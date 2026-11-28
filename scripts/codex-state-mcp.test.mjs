@@ -1081,7 +1081,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.doesNotMatch(readFileSync(join(logbook, "tasks.tsv"), "utf8"), /\nT2\t/);
   assert.equal(await call("task_set", { task: "T1", fields: { priority: "none" } }).then((r) => r.error), `sage: ${scale} T1 is framed, so its priority does not clear: set another one. Nothing changed.`);
 
-  assert.equal((await call("task_set", { task: "T1", fields: { state: "merged" } })).error, "sage: T1 cannot go from framed to merged. Next: designing, briefed");
+  assert.equal((await call("task_set", { task: "T1", fields: { state: "merged" } })).error, "sage: T1 walks framed → merged and stops at verifying → verified: T1 has no verdicts yet. Nothing changed.");
   assert.equal(await call("task_set", { task: "T1", fields: { state: "briefed", branch: "codex/t1-a" } }), "T1 briefed · small · round 0 · route build,code-review,qa · codex/t1-a · P2");
 
   assert.match((await call("run_add", { task: "T1", role: "boss" })).error, /^sage: "boss" is not a role of a run\./);

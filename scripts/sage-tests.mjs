@@ -118,8 +118,10 @@ function crash(s, edit = {}, vars = {}) {
   return lock;
 }
 
+const SKIP = ["--why", "the test skips the design step"];
+const skips = (s, t) => (rows(s.dir, "tasks").find((r) => r.id === t).route.split(",").includes("design") ? SKIP : []);
 const toReviewing = (s, t) => {
-  for (const state of ["briefed", "building", "reviewing"]) s.ok("task", t, "set", `state=${state}`);
+  for (const state of ["briefed", "building", "reviewing"]) s.ok("task", t, "set", `state=${state}`, ...(state === "briefed" ? skips(s, t) : []));
 };
 
 test("a task's size gives its least route, and a risk adds the security review", () => {
@@ -138,7 +140,8 @@ test("a task's size gives its least route, and a risk adds the security review",
 test("a task moves only along the design's states", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-  assert.match(s.no("task", "T1", "set", "state=verified"), /cannot go from framed to verified\. Next: designing, briefed/);
+  assert.equal(s.no("task", "T1", "set", "state=verified"), "sage: T1 walks framed → verified and stops at verifying → verified: T1 has no verdicts yet. Nothing changed.", "T1268: the walk names the step that refuses");
+  assert.equal(s.no("task", "T1", "set", "state=held"), "sage: T1 cannot go from framed to held. Next: designing, briefed", "a walk passes no side state");
   toReviewing(s, "T1");
   assert.match(s.ok("task", "T1", "set", "state=abandoned"), /^T1 abandoned/, "any state may be abandoned");
 });
@@ -631,7 +634,7 @@ test("T584: a build arena on a large task waits for briefed, once its design may
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "large", "--add", "arena", "--why", "no clear answer");
   const candidate = ["run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-c1", "--candidate", "1"];
   assert.match(s.no(...candidate), /^sage: T1 is large and framed, so its arena is a design arena/);
-  s.ok("task", "T1", "set", "state=briefed");
+  s.ok("task", "T1", "set", "state=briefed", ...SKIP);
   assert.match(s.ok(...candidate), /^R1 running · implementer on T1 · sage\/t1-c1 · candidate 1/);
 });
 
@@ -833,7 +836,7 @@ test("T266-LEAD-STATE: a concluded, merged or abandoned task takes no lead run, 
   s.ok("task", "T2", "set", "state=verified");
   s.ok("task", "T2", "set", "state=merged");
   s.ok("task", "T3", "set", "state=abandoned");
-  s.ok("task", "T4", "set", "state=briefed", "state=building", "state=reviewing", "state=verifying");
+  s.ok("task", "T4", "set", "state=verifying");
   s.ok("verdict", "T4", "--kind", "evidence-clean");
   s.ok("task", "T4", "set", "state=concluded");
   for (const [t, state] of [["T2", "merged"], ["T3", "abandoned"], ["T4", "concluded"]]) {
@@ -2068,7 +2071,7 @@ test("an investigation ends at concluded, after a clean evidence review recorded
   assert.match(s.no("task", "T1", "set", "state=concluded"), /needs a clean evidence review as its latest verdict/, "only the latest verdict counts");
   s.ok("verdict", "T1", "--kind", "evidence-clean");
   assert.match(s.ok("task", "T1", "set", "state=concluded"), /^T1 concluded/);
-  assert.match(s.no("task", "T1", "set", "state=reviewing"), /cannot go from concluded to reviewing\. Next: none/);
+  assert.equal(s.no("task", "T1", "set", "state=reviewing"), "sage: T1 is concluded, and an ended task does not move. Nothing changed.");
   assert.equal(s.ok("status").split("\n")[1], "tasks   1 · concluded 1");
   assert.deepEqual(rows(s.dir, "ledger").map((r) => `${r.kind}:${r.sha}`), ["evidence-clean:", "findings:", "evidence-clean:"], "the merge check reads no row without a SHA");
 
@@ -3519,7 +3522,7 @@ test("T336: a task with an unmet wait takes no lead, implementer, investigate or
   }
   assert.equal(runs(), before, "a refused run is not written");
   for (const [role, more] of [["designer", ["--branch", "sage/t2-design"]], ["pe", []], ["code-reviewer", []], ["qa", []]]) assert.match(s.ok("run", "add", "T2", "--role", role, ...more), new RegExp(`^R\\d+ running · ${role} on T2`), role);
-  s.ok("task", "T2", "set", "state=briefed");
+  s.ok("task", "T2", "set", "state=briefed", ...SKIP);
   assert.equal(s.no("task", "T2", "set", "state=building"), UNMET("T2", "T1 (building)", "move to building"));
   assert.equal(rows(s.dir, "tasks")[1].state, "briefed", "the refused move changes nothing");
   stateIs(s, "T1", "merged");
@@ -4052,7 +4055,7 @@ test("T337: the pilot stays in its milestone until a new pilot is proposed; no t
 test("R1208-2, R1217-1: a started task joins a milestone only after the owner approves it and its pilot is merged: before that, only a framed or briefed task with no build run joins", () => {
   const s = store();
   for (const title of ["Pilot", "Building", "Leading", "Briefed", "Later"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  s.ok("task", "T2", "set", "state=briefed", "state=building");
+  s.ok("task", "T2", "set", "state=building");
   s.ok("run", "add", "T3", "--role", "lead");
   s.ok("task", "T4", "set", "state=briefed");
   const nothing = " Nothing changed.";
@@ -4192,7 +4195,7 @@ test("T337: a task that joins a milestone after the owner approved its breakdown
 test("R1225-2: a concluded pilot lets a started task join; an abandoned pilot does not", () => {
   const s = store();
   for (const title of ["Pilot", "Building", "Other pilot", "Also building"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  for (const t of ["T2", "T4"]) s.ok("task", t, "set", "state=briefed", "state=building");
+  for (const t of ["T2", "T4"]) s.ok("task", t, "set", "state=building");
   propose(s, "T1", "Codex support");
   s.ok("gate", "answer", "G1", "--option", "1");
   stateIs(s, "T1", "concluded");
@@ -5959,7 +5962,7 @@ test("T1269: drop= refuses another step, a small task, a ui or design task, an e
     assert.match(said, here, `${id} ${kv}`);
   }
   assert.match(s.no("task", "T1", "set", "drop=ux-review"), /Here it has no --why\./);
-  assert.match(s.no("task", "T1", "set", "kind=docs", "--why", "a reason"), /--why gives the reason of an abandon or of a dropped step/);
+  assert.match(s.no("task", "T1", "set", "kind=docs", "--why", "a reason"), /--why gives the reason of an abandon, of a dropped step/);
   assert.deepEqual({ routes: routes(), trail: trail(s.dir).length }, kept, "a refusal changes no route and writes no decision");
   s.ok("task", "T1", "set", "drop=ux-review", "--why", "no screen");
   assert.match(s.no("task", "T1", "set", "drop=ux-review", "--why", "again"), /Here T1's route has no ux-review\./);

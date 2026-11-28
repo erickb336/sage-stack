@@ -99,6 +99,23 @@ const NEXT = {
   abandoned: [],
 };
 const STATES = Object.keys(NEXT);
+const SIDE = ["held", "repairing", "replan"];
+const earlier = (a, b) => STATES.indexOf(a) < STATES.indexOf(b);
+function pathOf(task, to) {
+  const from = task.state;
+  if ((NEXT[from] ?? []).includes(to)) return [from, to];
+  if (SIDE.includes(from)) return [];
+  const prev = new Map([[from, ""]]), queue = [from];
+  for (const at of queue) for (const next of NEXT[at] ?? []) {
+    if (prev.has(next) || earlier(next, at) || SIDE.includes(next) || (next === "pr-ready" && to !== next)) continue;
+    prev.set(next, at);
+    queue.push(next);
+  }
+  if (!prev.has(to)) return [];
+  const path = [to];
+  while (path[0] !== from) path.unshift(prev.get(path[0]));
+  return path;
+}
 const DEFAULTS = { max_agents: AGENT_CAPS.max_agents, max_leads: AGENT_CAPS.max_leads, "cycles.small": 1, "cycles.large": 2, "cycles.risk": 2, max_rounds: 3, arena: 3, arena_models: "inherit,inherit,inherit", cap_total: AGENT_CAPS.cap_total, ...modelDefaults };
 const FLOOR = { "cycles.large": 2, "cycles.risk": 2 };
 const floor = (key) => FLOOR[key] ?? 1;
@@ -233,7 +250,8 @@ const candidateBar = (task, landing, candidates, runs) => {
   return "";
 };
 const landingBar = (task, runs) => candidateBar(task, task.branch, runs.filter(isCandidate), runs);
-const moveBar = (changes, { task, runs }) => (changes.includes("state=verified") ? landingBar(task, runs) : changes.includes("state=concluded") ? openBar(task, runs) : "");
+const moveBar = (state, task, runs) => (state === "verified" ? landingBar(task, runs) : state === "concluded" ? openBar(task, runs) : "");
+const whyBar = (id) => `--why gives the reason of an abandon, of a dropped step, of a move back that is not a step of the table of moves, or of a skip of the design step: for example sage task ${id} set state=abandoned --why "<reason>". Nothing changed.`;
 const candidateOf = (value) => {
   const k = cell(value);
   return /^[1-9]\d*$/.test(k) ? k : refuse(`--candidate is a whole number from 1, not ${JSON.stringify(visible(String(value)))}. Nothing changed.`);
@@ -1922,7 +1940,52 @@ function planTaskChanges(before, id, changes, at, facts) {
   const task = matches[0], decided = [], graph = waitGraph(tasks, facts.milestones, facts.gates, decisions), had = prsOf(task, decisions, facts.ledger);
   const approvals = changes.filter(kv => kv.startsWith("approval="));
   const states = changes.filter(kv => kv.startsWith("state="));
-  const resume = task.state === "held" && task.hold === "round" && states.some(kv => kv !== "state=abandoned");
+  if (states.length > 1) refuse(`${task.id} takes one state= in each command: name the state that it should reach, and the state tool walks the steps on the way. Nothing changed.`);
+  const resume = task.state === "held" && task.hold === "round" && states.some(kv => kv !== "state=abandoned" && kv !== "state=held");
+  let same = false, skipped = false, walked = [], reasoned = changes.some((kv) => kv === "state=abandoned" || kv.startsWith("drop="));
+  const step = (was, v) => {
+    task.state = v;
+    if (was === "framed" && v === "briefed" && list(task.route).includes("design")) {
+      if (!facts.reason) refuse(`${task.id}'s route has a design step, and framed → briefed skips it. Give the reason: sage task ${task.id} set state=${states[0].slice(6)} --why "<reason>", or walk to the owner's design approval: sage task ${task.id} set state=awaiting-you. Nothing changed.`);
+      skipped = true;
+    }
+    if (was === "awaiting-you" && v === "briefed" && !designApproved(facts.gates, task.id)) refuse(`${task.id} moves from awaiting-you to briefed only on the owner's approval of its design. Ask it with a design question: sage gate add ${task.id} --design <the design's page or folder in the task's pages folder> --question "<q>" --recommend 1 --message <file>. The owner's Approve, or Approve with your words, moves ${task.id} to briefed; New version moves it to designing. Nothing changed.`);
+    if (["building", "merged", "concluded"].includes(v)) waitsMet(task, graph, `move to ${v}`);
+    if (was === "held" && task.hold === "round" && v !== "abandoned") {
+      task.extra = String(allowance);
+      const approval = approvals[0].slice(9);
+      task.approvals = [task.approvals, approval].filter(Boolean).join(",");
+      const decision = `held → ${v}: one more repair round (${approval})`;
+      if (!decisions.some(row => row.task === task.id && row.decision === decision)) decided.push({ at, task: task.id, decision, why: "owner approval" });
+    }
+    if (was === "held" || v === "held") task.hold = "";
+    if (was === "replan") task.keys = "";
+    if (v === "briefed" && earlier(v, was)) {
+      for (const r of runs.filter((r) => r.task === task.id && r.role === "lead" && LIVE.includes(r.status))) {
+        Object.assign(r, { status: "blocked", ended: at });
+        decided.push({ at: at, task: task.id, decision: `${r.id} blocked: ${task.id} went back to briefed`, why: "a re-plan: a new lead starts with the new brief" });
+      }
+    }
+    const build = builds(task);
+    if ((v === "verified" && !build) || (v === "concluded" && build)) refuse(`${task.id} ${build ? "has a build block, so it ends at verified" : "has no build block, so it ends at concluded"}`);
+    if (v === "verifying" || v === "concluded") {
+      const open = blockingOf(facts.findings, task.id);
+      if (open.length) refuse(`${task.id} has open findings: ${open.map((f) => `${f.key} (${f.triage || "not triaged"})`).join(", ")}. Close or dismiss each one first.`);
+    }
+    if (v === "concluded" && facts.ledger.filter((r) => r.task === task.id).at(-1)?.kind !== "evidence-clean") {
+      refuse(`${task.id} needs a clean evidence review as its latest verdict: sage verdict ${task.id} --kind evidence-clean --run <R>`);
+    }
+    if (v === "verified") {
+      const rows = facts.ledger.filter((r) => r.task === task.id);
+      const tip = task.branch && branchTip(facts.project, task.branch, facts.env);
+      const head = tip || rows.at(-1)?.sha || refuse(`${task.id} has no verdicts yet`);
+      const dir = storeDir(facts.project, facts.env), checkout = tip ? branchCheckout(dir, facts.project, task.branch, facts.env) : undefined;
+      const carry = carryOver(checkout, task, head, rows);
+      const r = judge("", task, facts.findings, decisions, task.id, carry.rows, 1, { docs: docsOf(dir, checkout, head) });
+      if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}`);
+    }
+    if (["merged", "concluded", "abandoned"].includes(v)) decided.push({ at: at, task: task.id, decision: `state ${v}`, why: (v === "abandoned" && facts.why) || "task set" });
+  };
   let allowance;
   if (resume || approvals.length) {
     if (approvals.length !== 1 || states.length !== 1 || !["state=building", "state=briefed"].includes(states[0])
@@ -1936,45 +1999,17 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (adoption && ((k === "branch" && adoption.branch !== undefined && v !== adoption.branch) || (k === "pr" && adoption.pr !== undefined && v !== adoption.pr))) refuse(`${task.id}'s adoption keeps ${[adoption.pr && `PR ${adoption.pr}`, adoption.branch && `branch ${adoption.branch}`].filter(Boolean).join(" and ")}. Nothing changed.`);
     if (k === "state") {
       if (v === "repairing") refuse("start a repair with: sage round <task>");
-      const was = task.state;
-      move(task, v);
-      if (was === "awaiting-you" && v === "briefed" && !designApproved(facts.gates, task.id)) refuse(`${task.id} moves from awaiting-you to briefed only on the owner's approval of its design. Ask it with a design question: sage gate add ${task.id} --design <the design's page or folder in the task's pages folder> --question "<q>" --recommend 1 --message <file>. The owner's Approve, or Approve with your words, moves ${task.id} to briefed; New version moves it to designing. Nothing changed.`);
-      if (["building", "merged", "concluded"].includes(v)) waitsMet(task, graph, `move to ${v}`);
-      if (was === "held" && task.hold === "round" && v !== "abandoned") {
-        task.extra = String(allowance);
-        const approval = approvals[0].slice(9);
-        task.approvals = [task.approvals, approval].filter(Boolean).join(",");
-        const decision = `held → ${v}: one more repair round (${approval})`;
-        if (!decisions.some(row => row.task === task.id && row.decision === decision)) decided.push({ at, task: task.id, decision, why: "owner approval" });
+      if (v === task.state) { same = true; continue; }
+      const { path, back } = walkOf(task, v, facts), mark = decided.length;
+      for (let i = 1; i < path.length; i++) {
+        try { step(path[i - 1], path[i]); } catch (error) { throw walkRefusal(error, task, path, i); }
       }
-      if (was === "held" || v === "held") task.hold = "";
-      if (was === "replan") task.keys = "";
-      if (v === "briefed" && ["held", "replan"].includes(was)) {
-
-        for (const r of runs.filter((r) => r.task === task.id && r.role === "lead" && LIVE.includes(r.status))) {
-          Object.assign(r, { status: "blocked", ended: at });
-          decided.push({ at: at, task: task.id, decision: `${r.id} blocked: ${task.id} went back to briefed`, why: "a re-plan: a new lead starts with the new brief" });
-        }
-      }
-      const build = builds(task);
-      if ((v === "verified" && !build) || (v === "concluded" && build)) refuse(`${task.id} ${build ? "has a build block, so it ends at verified" : "has no build block, so it ends at concluded"}`);
-      if (v === "verifying" || v === "concluded") {
-        const open = blockingOf(facts.findings, task.id);
-        if (open.length) refuse(`${task.id} has open findings: ${open.map((f) => `${f.key} (${f.triage || "not triaged"})`).join(", ")}. Close or dismiss each one first.`);
-      }
-      if (v === "concluded" && facts.ledger.filter((r) => r.task === task.id).at(-1)?.kind !== "evidence-clean") {
-        refuse(`${task.id} needs a clean evidence review as its latest verdict: sage verdict ${task.id} --kind evidence-clean --run <R>`);
-      }
-      if (v === "verified") {
-        const rows = facts.ledger.filter((r) => r.task === task.id);
-        const tip = task.branch && branchTip(facts.project, task.branch, facts.env);
-        const head = tip || rows.at(-1)?.sha || refuse(`${task.id} has no verdicts yet`);
-        const dir = storeDir(facts.project, facts.env), checkout = tip ? branchCheckout(dir, facts.project, task.branch, facts.env) : undefined;
-        const carry = carryOver(checkout, task, head, rows);
-        const r = judge("", task, facts.findings, decisions, task.id, carry.rows, 1, { docs: docsOf(dir, checkout, head) });
-        if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}`);
-      }
-      if (["merged", "concluded", "abandoned"].includes(v)) decided.push({ at: at, task: task.id, decision: `state ${v}`, why: (v === "abandoned" && facts.why) || "task set" });
+      const skip = skipped ? "skipped the design step" : "", route = path.join(" → ");
+      const row = back ? [`back ${route}`, facts.reason] : path.length > 2 ? [`walked ${route}`, skip ? `${skip}: ${facts.reason}` : "task set"] : skip ? [skip, facts.reason] : undefined;
+      if (row) decided.splice(mark, 0, { at, task: task.id, decision: row[0], why: row[1] });
+      note += `${back ? ` · back from ${path[0]}` : path.length > 2 ? ` · walked ${route}` : ""}${skip ? ` · ${skip}` : ""}`;
+      reasoned ||= back || skipped;
+      walked = path;
     } else if (k === "pr") {
       decided.push(...(notHeld(task, "pr="), setPr(task, v, "task set", at)));
       if (v) apartFromPilot(task, graph, [...decisions, ...decided], facts.ledger, "pr", had);
@@ -2029,8 +2064,27 @@ function planTaskChanges(before, id, changes, at, facts) {
       }
     } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, priority=, kind=, waits=, milestone=, release=, drop= or approval=`);
   }
-  return { task, tasks, runs, decisions: [...decisions, ...decided], note };
+  for (let i = 1; i < walked.length; i++) {
+    const bar = moveBar(walked[i], task, runs);
+    if (bar) throw walkRefusal(new Refusal(bar), task, walked, i);
+  }
+  if (facts.reason && !reasoned) refuse(whyBar(task.id));
+  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same };
 }
+
+function walkOf(task, to, { gates, reason }) {
+  const from = task.state, path = to === "abandoned" ? [from, to] : pathOf(task, to), nothing = " Nothing changed.";
+  if (!STATES.includes(to) || to === "abandoned" || !earlier(to, from)) return path.length ? { path, back: false } : noMove(task, to);
+  if (ENDED.includes(from)) refuse(`${task.id} is ${from}, and an ended task does not move.${nothing}`);
+  if (!path.length && (SIDE.includes(from) || SIDE.includes(to))) noMove(task, to);
+  if (["framed", "designing"].includes(to) && gates.some((g) => g.kind === DESIGN_GATE && g.task === task.id && !g.answer)) refuse(`${task.id} has an open design question, so it cannot move back to ${to}: an answer to it would count for a later design. Wait for the owner's answer first.${nothing}`);
+  if (earlier(to, "briefed") && designApproved(gates, task.id)) refuse(`${task.id} has the owner's approval of its design, so it does not move back before briefed. A new design is a new task: abandon this one with --why, then frame it again.${nothing}`);
+  if (path.length) return { path, back: false };
+  if (!reason) refuse(`${task.id} moves back from ${from} to ${to} only with the reason: sage task ${task.id} set state=${to} --why "<reason>".${nothing}`);
+  return { path: [from, to], back: true };
+}
+const walkRefusal = (error, task, path, i) => (!(error instanceof Refusal) || path.length < 3 ? error
+  : new Refusal(`${task.id} walks ${path[0]} → ${path.at(-1)} and stops at ${path[i - 1]} → ${path[i]}: ${error.message.replace(/(\.? Nothing changed)?\.$/, "")}. Nothing changed.`));
 
 const tag = (key, value) => value === "none" ? "" : TASK_KINDS.includes(value) ? value
   : refuse(`${key} is one of ${TASK_KINDS.join(", ")}, or none to clear it; not "${visible(String(value ?? ""))}". Nothing changed.`);
@@ -2058,8 +2112,9 @@ function frame(dir, title, size, risk, add, tags = {}) {
 const tagsOf = (task) => `${task.priority ? ` · ${task.priority}` : ""}${task.kind ? ` · kind ${task.kind}` : ""}${task.milestone ? ` · milestone ${task.milestone}` : task.release ? ` · release ${oneLine(task.release)}` : ""}${task.chief ? ` · chief ${task.chief}` : ""}`;
 const framed = (task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}`;
 
+const noMove = (task, to) => refuse(`${task.id} cannot go from ${task.state} to ${to}. Next: ${(NEXT[task.state] ?? []).join(", ") || "none"}`);
 function move(task, to) {
-  if (to !== "abandoned" && !(NEXT[task.state] ?? []).includes(to)) refuse(`${task.id} cannot go from ${task.state} to ${to}. Next: ${(NEXT[task.state] ?? []).join(", ") || "none"}`);
+  if (to !== "abandoned" && !(NEXT[task.state] ?? []).includes(to)) noMove(task, to);
   task.state = to;
 }
 
@@ -3447,13 +3502,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       const { tasks, task } = taskOf(dir, need(sub, "the task id"));
       let note = "";
-      if (opt.why !== undefined && (id !== "set" || !more.some((kv) => kv === "state=abandoned" || kv.startsWith("drop=")) || !cell(opt.why))) refuse(`--why gives the reason of an abandon or of a dropped step: give a reason with state=abandoned or drop=ux-review, for example sage task ${task.id} set state=abandoned --why "<reason>". Nothing changed.`);
+      if (opt.why !== undefined && (id !== "set" || !more.some((kv) => kv.startsWith("state=") || kv.startsWith("drop=")) || !cell(opt.why))) refuse(whyBar(task.id));
       const why = opt.why === undefined ? undefined : [cell(opt.why), opt.chief && `abandoned by ${opt.chief}${task.chief ? "" : ", with no owning chief"}`].filter(Boolean).join(" · ");
       if (id === "set") {
         const before = { tasks, runs: read(dir, "runs"), decisions: read(dir, "decisions") };
         const planned = planTaskChanges(before, task.id, more, now(), { ...Object.fromEntries(["findings", "ledger", "gates", "milestones", "releases"].map((t) => [t, read(dir, t)])), maxRounds: config(env, dir).max_rounds, why, reason: cell(opt.why ?? ""), project, env });
-        const bar = moveBar(more, planned);
-        if (bar) refuse(bar);
+        if (planned.same && ["tasks", "runs", "decisions"].every((t) => JSON.stringify(planned[t]) === JSON.stringify(before[t]))) return `${task.id} is ${task.state} already. Nothing changed.`;
         const merging = task.state !== "merged" && planned.task.state === "merged";
         if (JSON.stringify(planned.decisions) !== JSON.stringify(before.decisions)) write(dir, "decisions", planned.decisions);
         if (JSON.stringify(planned.runs) !== JSON.stringify(before.runs)) write(dir, "runs", planned.runs);
