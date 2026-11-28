@@ -12,6 +12,7 @@ import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { buildBoardModel, createStateTool, readBoardSources, renderBoardText, renderTaskText, sharedRoot } from "../packages/sage-core/index.mjs";
 import { githubRemote } from "../packages/sage-core/shared-root.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
+import { ownerWrite } from "../packages/sage-board/writes.mjs";
 
 const acting = (run, options) => (argv, env) => run([...argv, ...options(argv[argv.indexOf("--project") + 1], argv, { native: "test-chief" }, env)], env);
 const claudeSage = acting(claudeRun, actorOptions), codexSage = acting(tool.sage, tool.actorOptions);
@@ -2821,4 +2822,17 @@ test("rule 3: a folder that is not a Git repository starts a legacy logbook, so 
   mkdirSync(plain);
   assert.match(w.claude("init", "--project", plain), new RegExp(`^logbook ${w.claudeRoot}/plain-[0-9a-f]{6}$`));
   assert.deepEqual(w.bound(), []);
+});
+
+test("F-T846-1: a checkout whose folder name ends in a space keeps one logbook from a subfolder and a linked worktree, and the board reads and writes it", (t) => {
+  const w = world(t), spaced = w.repo("spaced "), worktree = join(w.base, "tree ");
+  mkdirSync(join(spaced, "src"));
+  git(spaced, "worktree", "add", "-q", "-b", "side", worktree);
+  const logbook = claudeSage(["init", "--project", spaced], w.env).replace(/^logbook /, "");
+  assert.equal(readFileSync(join(logbook, "checkout.txt"), "utf8"), `${spaced}\n`);
+  for (const folder of [join(spaced, "src"), worktree]) assert.equal(claudeSage(["logbook", "--project", folder], w.env), logbook, `${folder} uses the checkout's logbook`);
+  const [read] = readBoardSources([{ id: "claude", path: w.claudeRoot }]);
+  assert.deepEqual(read.projects.map((book) => book.checkout), [spaced], "the board keeps the space at the end of the checkout");
+  assert.equal(ownerWrite({ shared: w.shared, folder: basename(logbook), argv: ["config", "archived=yes"], root: w.claudeRoot }, w.env).code, 0, "the board's archive reaches the logbook");
+  assert.equal(JSON.parse(readFileSync(join(logbook, "config.json"), "utf8")).archived, true);
 });

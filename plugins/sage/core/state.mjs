@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { SPEND_FIELDS, USAGE_FIELDS, measureTotals, spendText, tokenCount, usageText, usageRegistry, usageSnapshot, validUsageSnapshot, usageSummary } from "./usage.mjs";
-import { readLocalGit } from "./local-git.mjs";
+import { gitPaths, readLocalGit } from "./local-git.mjs";
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -20,7 +20,7 @@ import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN,
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
-import { MOVES, PLAN_MAX, checkoutGone, createSharedRoot, githubRemote, sharedRoot, unreadableFolder } from "./shared-root.mjs";
+import { MOVES, PLAN_MAX, checkoutGone, checkoutLine, createSharedRoot, githubRemote, sharedRoot, unreadableFolder } from "./shared-root.mjs";
 import { changedText, countsOf, endText, gateQuestion, gateText, localTime, mapHtml, mismatchText, previewText, providersOf, reconciliationText, startText, stepText, stoppedText, title } from "./move-text.mjs";
 import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
@@ -184,7 +184,7 @@ function git(args, env = process.env) {
 
 function projectRoot(path) {
   try {
-    const [common, gitDir, top] = readLocalGit(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]).toString().trim().split("\n");
+    const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
     const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
     const main = realGit === realCommon && dirname(realCommon) === realTop;
     const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
@@ -3283,7 +3283,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       try { source = realpathSync(path); } catch { refuse("the source logbook does not exist. Nothing changed."); }
       const identity = { provider, task: sourceTask, logbook: source, project: projectRoot(project), pr, branch };
       if (source === realpathSync(dir) || basename(source) !== basename(dir)
-        || readRegular(join(source, "checkout.txt"))?.trim() !== identity.project) refuse("the source logbook must belong to this project under another provider root. Nothing changed.");
+        || checkoutLine(readRegular(join(source, "checkout.txt"))) !== identity.project) refuse("the source logbook must belong to this project under another provider root. Nothing changed.");
       const prior = adoptionOf(task);
       if (prior) {
         if (Object.entries(identity).some(([key, value]) => prior[key] !== value)) refuse(`${task.id} already has a conflicting adoption. Nothing changed.`);

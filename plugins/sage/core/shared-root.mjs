@@ -10,6 +10,7 @@ const BINDINGS = ["root", "folder", "commits", "at"];
 const PLUGINS = ["provider", "contract", "at"];
 const CONTRACT = "2";
 export const LOGBOOK_FOLDER = /^[a-z0-9-]+-[0-9a-f]{6}$/;
+export const checkoutLine = (text) => (text?.endsWith("\n") ? text.slice(0, -1) : text);
 const COMMITS = /^(?:[0-9a-f]{40,64}(?:,[0-9a-f]{40,64})*)?$/;
 const SHALLOW = "A shallow clone needs its full history here: run git fetch --unshallow in it, then try again.";
 const LASTS = "Note: no sage command can change this answer later.";
@@ -240,7 +241,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
         if (!logbook) continue;
         let told;
         try {
-          told = readRegular(join(dir, "checkout.txt"), { link: false, max: 65536 })?.trim();
+          told = checkoutLine(readRegular(join(dir, "checkout.txt"), { link: false, max: 65536 }));
         } catch {}
         const at = told && isAbsolute(told) ? realOf(told) : undefined;
         if (name === folder) sources.push({ provider: root.provider, dir, checkout: at ?? key, own: true });
