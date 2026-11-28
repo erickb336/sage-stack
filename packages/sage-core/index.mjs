@@ -26,7 +26,7 @@ export { buildBoardModel } from "./board-model.mjs";
 export { AGENT_QUIET_MS, agentFlag } from "./agent-flag.mjs";
 export { boardOverview, runFailure, taskPanel } from "./board-overview.mjs";
 export { boardStats } from "./board-stats.mjs";
-export { SCRIPT_PAGE_NOTE, WORDS_MAX, chiefName, headingId, prName, runWord, taskWord, milestoneWord, releaseWord } from "./state-words.mjs";
+export { SCRIPT_PAGE_NOTE, WORDS_MAX, chiefName, headingId, markKept, prName, runWord, taskWord, milestoneWord, releaseWord } from "./state-words.mjs";
 export { renderBoardText, renderTaskText, renderBoardStatus } from "./board-render.mjs";
 export { boardProjectKey, boardView, landingRule } from "./board-view.mjs";
 export { BOARD_PORT, KINDS, LONG_WIDTH, PAGE_MAX, PAGE_TYPES, WIDTH, frameLines, pageBlock, pageType } from "./message.mjs";

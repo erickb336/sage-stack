@@ -2,7 +2,7 @@ import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { headingId, pageFile, pageTaskFolder, pageType } from "../sage-core/index.mjs";
 import { listPages } from "./pages.mjs";
-import { designVersions, readerUrl } from "./reader.mjs";
+import { designVersions, pageBlockFile, readerUrl } from "./reader.mjs";
 
 export const MAX = 8;
 const RUN = /^R[1-9]\d*$/, TASK = /^T[1-9]\d*$/;
@@ -30,9 +30,10 @@ export function gateMaterial({ model, task, gate, message }) {
   };
   const blocks = [], walk = list => (Array.isArray(list) ? list : []).forEach(block => block?.t === "section" ? walk(block.body) : block?.t === "page" && blocks.push(block));
   walk(message?.blocks);
-  for (const block of blocks) {
-    if (typeof block.file !== "string" || !pageType(block.file)) continue;
-    const id = block.task ?? task.id, owner = TASK.test(id) && model.tasks.find(item => item.project === task.project && item.id === id);
+  for (const named of blocks) {
+    const id = named.task ?? task.id, block = { ...named, file: pageBlockFile(named, id) };
+    if (!block.file || !pageType(block.file)) continue;
+    const owner = TASK.test(id) && model.tasks.find(item => item.project === task.project && item.id === id);
     const answer = typeof block.answer === "string" ? block.answer : undefined, part = typeof block.part === "string" && /\.md$/.test(block.file) ? block.part : undefined;
     const why = `${gate.id} names it in the question${owner && owner.id !== task.id ? `; it is a page of ${owner.id}` : ""}.${answer ? ` It shows answer ${answer}.` : ""}`;
     const title = typeof block.title === "string" && block.title.trim() ? block.title.trim() : block.file;

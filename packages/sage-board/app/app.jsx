@@ -62,8 +62,17 @@ function useHashPage(ready) {
       const link = event.target.closest?.('a[href^="#"], a[href^="/read/"]');
       if (link && plainClick(event) && link.target !== "_blank") history.replaceState({ ...history.state, scroll: scrollY, focus: link.getAttribute("href"), nth: same(link.getAttribute("href")).indexOf(link) }, "");
     };
+    const themed = event => {
+      const link = event.target.closest?.('a[href^="/read/"]');
+      if (!link) return;
+      const url = new URL(link.href);
+      if (document.documentElement.dataset.theme === "light") url.searchParams.set("theme", "light"); else url.searchParams.delete("theme");
+      link.href = `${url.pathname}${url.search}${url.hash}`;
+    };
+    const opens = ["click", "auxclick", "contextmenu"];
     addEventListener("hashchange", changed); addEventListener("scroll", placeOfShownPage, { passive: true }); document.addEventListener("click", keep, true);
-    return () => { removeEventListener("hashchange", changed); removeEventListener("scroll", placeOfShownPage); document.removeEventListener("click", keep, true); };
+    for (const name of opens) document.addEventListener(name, themed, true);
+    return () => { removeEventListener("hashchange", changed); removeEventListener("scroll", placeOfShownPage); document.removeEventListener("click", keep, true); for (const name of opens) document.removeEventListener(name, themed, true); };
   }, []);
   useEffect(() => {
     const kept = history.state, from = left.current;

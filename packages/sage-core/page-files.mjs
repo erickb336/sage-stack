@@ -20,8 +20,6 @@ export function pageTaskFolder(logbook, task, env = process.env) {
 
 export const pageFile = (folder, file, read = false) => pageType(file) ? plainFile(join(folder, file), PAGE_MAX, read) : null;
 
-// The link rules of every file that the board opens from a pages folder: no symbolic link anywhere in the path,
-// one name only (no hard link), a regular file of at most max bytes, and the file that was checked is the file that is read.
 export function plainFile(want, max, read = false) {
   let fd;
   try {

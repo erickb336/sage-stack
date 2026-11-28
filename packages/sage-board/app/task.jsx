@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AgentRing, age, otherCounts, span, stateText, tokens } from "./agent.jsx";
-import { MARKS, OBJECTS, UNKNOWN, chiefName as nameOf, prName, shown, taskWord } from "../../sage-core/state-words.mjs";
+import { MARKS, OBJECTS, UNKNOWN, chiefName as nameOf, markKept, prName, shown, taskWord } from "../../sage-core/state-words.mjs";
 import { answerOf, problemOf } from "./use-model.js";
 
 export const questionLink = key => `#question?key=${encodeURIComponent(key)}`;
@@ -29,13 +29,8 @@ function when(at, now) {
   return date.toDateString() === today.toDateString() ? clock : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock}`;
 }
 const hex = c => c.codePointAt(0).toString(16).padStart(4, "0");
-const JOINS = /[\p{L}\p{M}]/u, NOT_JOINED = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}]/u, PICTURE = /\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]?$/u;
-const joined = (c, before, after) => JOINS.test(before.slice(-1)) && JOINS.test(after[0] ?? "") && !NOT_JOINED.test(before.slice(-1)) && !NOT_JOINED.test(after[0])
-  || c === "\u200d" && PICTURE.test(before) && /^\p{Extended_Pictographic}/u.test(after);
-const kept = (c, before, after) => /[\u200c\u200d]/.test(c) ? joined(c, before, after)
-  : /[\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}]/u.test(c) && (/[\p{Extended_Pictographic}\p{Ideographic}]$/u.test(before) || /[#*0-9]$/.test(before) && after[0] === "\u20e3");
 export const controlsShown = text => String(text ?? "").replace(/\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{2,6}\u{e007f}|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (c, at, all) =>
-  c.length > 2 || kept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c
+  c.length > 2 || markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c
   : ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" })[c] ?? (c.length > 1 ? `\\u{${hex(c)}}` : `\\u${hex(c)}`));
 export const encodeKey = key => btoa(String.fromCharCode(...new TextEncoder().encode(key))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export function readLink(key, kind, arg) {
@@ -299,7 +294,7 @@ function Artifacts({ task }) {
       </>}
       {task.runs.length > 0 && <>
         <h4>Briefs and reports</h4>
-        <ul className="files">{task.runs.map(run => <li key={run.id}><a href={runLink(task.key, run.id)} data-run={run.id}>{run.id} · {run.role}</a><span>{run.brief ? <a href={read("brief", run.id)}>Brief</a> : <span className="faint">No brief</span>} · {run.report ? <a href={read("report", run.id)}>Report</a> : <span className="faint">{run.status === "running" ? "Report when it ends" : "No report"}</span>}</span></li>)}</ul>
+        <ul className="files">{task.runs.map(run => <li key={run.id}><a href={runLink(task.key, run.id)} data-run={run.id}>{run.id} · {run.role}</a><span>{run.brief ? <a href={read("brief", run.id)}>Brief<span className="sr"> of {run.id}</span></a> : <span className="faint">No brief</span>} · {run.report ? <a href={read("report", run.id)}>Report<span className="sr"> of {run.id}</span></a> : <span className="faint">{run.status === "running" ? "Report when it ends" : "No report"}</span>}</span></li>)}</ul>
       </>}
       {files.pages?.length > 0 && <>
         <h4>Pages folder</h4>
