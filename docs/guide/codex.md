@@ -298,7 +298,8 @@ With sage mode and autopilot on, the chief lands a verified pull request itself.
 - The Codex that runs is 0.164 or later.
 - Codex's own record of the session has your on phrase since this start of the session. After a restart, a resume or a fork, send it again.
 - That on phrase is the one that turned autopilot on in the mode file: the latest on phrase that started its own turn.
-- The trusted hook identifies the call from the main thread, in the one exact form of the command. Codex's record proves its active turn since this session started. A nested call needs no separate call row.
+- The trusted hook identifies the call from the main thread, in the one exact form of the command. Codex's record proves its latest active turn. A nested call needs no separate call row.
+- A turn that started before the saved session mark must be the only active turn. For a turn that starts at or after the mark, unfinished turns from before the mark can remain as history. The owner's authorization must still follow the mark.
 - `node` and `gh` are outside the folders that Codex's sandbox can write (the project, its folder and the temporary folders).
 - The merge check passes for that head commit.
 
