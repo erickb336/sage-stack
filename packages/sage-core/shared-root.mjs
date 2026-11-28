@@ -10,6 +10,9 @@ const BINDINGS = ["root", "folder", "commits", "at"];
 const PLUGINS = ["provider", "contract", "at"];
 const CONTRACT = "2";
 export const LOGBOOK_FOLDER = /^[a-z0-9-]+-[0-9a-f]{6}$/;
+export const realOf = (path) => {
+  try { return realpathSync.native(path); } catch { return path; }
+};
 export const checkoutLine = (text) => (text?.endsWith("\n") ? text.slice(0, -1) : text);
 const COMMITS = /^(?:[0-9a-f]{40,64}(?:,[0-9a-f]{40,64})*)?$/;
 const SHALLOW = "A shallow clone needs its full history here: run git fetch --unshallow in it, then try again.";
@@ -80,9 +83,6 @@ export const checkoutLabel = (checkouts, root) => {
 const NO_FOLDER = ["ENOENT", "ENOTDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_ARG_TYPE"];
 
 export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLogbook, enroll, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, swap, visible, withLock }) {
-  const realOf = (path) => {
-    try { return realpathSync.native(path); } catch { return path; }
-  };
   const sameDir = (a, b) => {
     if (typeof a !== "string" || typeof b !== "string") return false;
     if (a === b) return true;

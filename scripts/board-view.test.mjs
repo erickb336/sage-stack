@@ -189,3 +189,19 @@ test("F-T846-5: this project is the logbook of this checkout only; another check
   const shown = board(mine);
   assert.ok(shown.includes("Own task") && !shown.includes("Other checkout task"), shown);
 });
+
+const caseBlind = (() => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-case-"));
+  try { mkdirSync(join(dir, "Probe")); return fs.realpathSync.native(join(dir, "probe")) === fs.realpathSync.native(join(dir, "Probe")); } catch { return false; } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+test("F-T846-15: a path in another letter case still finds this checkout's legacy logbook, in the chat board and the board link", { skip: !caseBlind && "the temp folder is on a case-sensitive volume, where a path in another case is another folder" }, t => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks"), real = join(dir, "MyApp"), typed = join(dir, "myapp");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tool = createStateTool({ defaultRoot: () => root }), env = { ...process.env, SAGE_HOME: root }, sources = [{ id: "current", path: root }];
+  mkdirSync(real); execFileSync("git", ["init", "-q", real]);
+  tool.sage(["init", "--project", real], env);
+  tool.sage(["task", "add", "--name", "Own task", "--priority", "P2", "--title", "Own task", "--size", "small", "--project", real], env);
+  tool.sage(["task", "T1", "set", "state=briefed", "--project", real], env);
+  assert.equal(boardProjectKey({ sources, project: typed }), basename(tool.storeDir(real, env)));
+  assert.ok(tool.sage(["board", "this", "--view", "chat", "--project", typed], env).includes("Own task"));
+});

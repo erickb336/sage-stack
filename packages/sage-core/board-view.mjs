@@ -1,10 +1,11 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { readBoardSources } from "./board-reader.mjs";
 import { buildBoardModel, projectName } from "./board-model.mjs";
 import { renderBoardText, renderTaskText, renderBoardStatus } from "./board-render.mjs";
 import { createStateTool } from "./state.mjs";
 import { logbookFolder } from "./logbook-fields.mjs";
+import { realOf } from "./shared-root.mjs";
 
 export function landingRule(sources, logbookKey = null) {
   const { mergeCheck, boardLandingCheck } = createStateTool({ defaultRoot: () => { throw new Error("the board names each root"); } });
@@ -23,7 +24,7 @@ export const sessionRoots = (root, legacy, provider) => [...new Set([root, ...le
 
 const fold = value => String(value).normalize("NFC").toLowerCase();
 const bare = name => name.replace(/-[0-9a-f]{6}$/, "");
-const real = path => { try { return realpathSync(path); } catch { return resolve(path); } };
+const real = path => realOf(resolve(path));
 function checkoutOf(folder) {
   const start = real(folder);
   try {
