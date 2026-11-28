@@ -61,7 +61,7 @@ test("SAMPLE complete candidates link to their own saved prototypes and exact to
     assert.match(card, new RegExp(`${candidate} .*${run}`));
     assert.match(card, new RegExp(`class="score">${total}</span> of 12`));
     assert.match(card, new RegExp(`>${choice}<`));
-    const href = /href="([^"]+)">Open its prototype/.exec(card)?.[1];
+    const href = /href="([^"]+)">Open the prototype of/.exec(card)?.[1];
     assert.equal(href, `/pages/sample-arena-abc123/T1/designs/${candidate}/index.html`);
     assert.match(readFileSync(join(w.pages, "designs", candidate, "index.html"), "utf8"), new RegExp(`Fictional prototype ${candidate}`));
   }
@@ -77,7 +77,7 @@ for (const status of ["failed", "blocked"]) test(`SAMPLE ${status} run remains v
   assert.match(page.cards[2], /C .*R3/);
   assert.match(page.cards[2], new RegExp(`State: [^<]*${status}`));
   unassessed(page.cards[2]);
-  assert.doesNotMatch(page.cards[2], /Open its prototype/);
+  assert.doesNotMatch(page.cards[2], /Open the prototype of/);
   assert.match(page.cards[0], /class="score">11/);
 });
 
@@ -89,7 +89,7 @@ for (const status of ["failed", "blocked"]) test(`SAMPLE ${status} run retains i
   assert.match(page.cards[0], /A .*R1/);
   assert.match(page.cards[0], new RegExp(`State: [^<]*${status}`));
   unassessed(page.cards[0]);
-  assert.match(page.cards[0], /href="\/pages\/sample-arena-abc123\/T1\/designs\/A\/index.html">Open its prototype/);
+  assert.match(page.cards[0], /href="\/pages\/sample-arena-abc123\/T1\/designs\/A\/index.html">Open the prototype of/);
   assert.doesNotMatch(page.html, /Base: candidate A/);
   assert.match(page.cards[1], /class="score">10/);
   assert.doesNotMatch(page.cards[1], />Grafted</);
@@ -100,7 +100,7 @@ test("SAMPLE artifact-free saved version cannot supply a score or a base", t => 
   rmSync(join(w.pages, "designs", "A", "index.html"));
   const page = w.read();
   unassessed(page.cards[0]);
-  assert.doesNotMatch(page.cards[0], /Open its prototype/);
+  assert.doesNotMatch(page.cards[0], /Open the prototype of/);
   assert.doesNotMatch(page.html, /Base: candidate A/);
   assert.match(page.cards[1], /class="score">10/);
 });
@@ -113,7 +113,7 @@ test("SAMPLE mismatched run cannot borrow a candidate title, prototype, or score
     assert.equal(page.cards.length, 3);
     assert.match(page.cards[0], /A .*R1/);
     unassessed(page.cards[0]);
-    assert.doesNotMatch(page.cards[0], /list first|Open its prototype/);
+    assert.doesNotMatch(page.cards[0], /list first|Open the prototype of/);
     assert.doesNotMatch(page.html, /Base: candidate A/);
     assert.match(page.cards[1], /search first/);
     assert.match(page.cards[1], /designs\/B\/index.html/);

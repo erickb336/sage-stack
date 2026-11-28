@@ -18,13 +18,13 @@ export function pageTaskFolder(logbook, task, env = process.env) {
   } catch { return null; }
 }
 
-export function pageFile(folder, file, read = false) {
-  if (!pageType(file)) return null;
-  const want = join(folder, file);
+export const pageFile = (folder, file, read = false) => pageType(file) ? plainFile(join(folder, file), PAGE_MAX, read) : null;
+
+export function plainFile(want, max, read = false) {
   let fd;
   try {
     fd = openSync(want, OPEN);
-    const opened = () => { const info = fstatSync(fd, { bigint: true }); return info.isFile() && info.nlink === 1n && info.size <= BigInt(PAGE_MAX) ? info : null; };
+    const opened = () => { const info = fstatSync(fd, { bigint: true }); return info.isFile() && info.nlink === 1n && info.size <= BigInt(max) ? info : null; };
     const first = opened(), at = first && realpathSync(want) === want ? statSync(want, { bigint: true }) : null, last = at && opened();
     if (!last || at.dev !== last.dev || at.ino !== last.ino || last.ctimeNs !== first.ctimeNs) return null;
     const size = Number(last.size);

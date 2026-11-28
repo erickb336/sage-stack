@@ -121,8 +121,8 @@ test("fictional arena route preserves failed candidates and unknown evidence on 
       assert.match(await page.locator("body").innerText(), /Base: candidate A/);
       assert.match(await page.locator("body").innerText(), /From B: clear search/);
       assert.match(await page.locator("body").innerText(), /C: no artifact/);
-      assert.equal(await page.getByRole("link", { name: "Open its prototype", exact: true }).count(), 2);
-      for (const link of await page.getByRole("link", { name: /^Open (its|the final) prototype$/ }).all()) {
+      assert.deepEqual(await page.getByRole("link", { name: /^Open the prototype of / }).allInnerTexts(), ["Open the prototype of A", "Open the prototype of B"], "F-T1075-37: each candidate's link names its candidate; failed C has none");
+      for (const link of await page.getByRole("link", { name: /^Open (the prototype of [AB]|the final prototype)$/ }).all()) {
         const target = new URL(await link.getAttribute("href"), url);
         assert.equal(target.origin, new URL(url).origin);
         const response = await page.request.get(target.href);

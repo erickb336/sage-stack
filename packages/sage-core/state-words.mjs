@@ -108,6 +108,11 @@ export const KINDS = { design: ["◇", "Design"], ui: ["▢", "UI"], orchestrati
 
 const each = (keys, word) => Object.fromEntries(keys.map(key => [key, [word]]));
 const ended = Object.fromEntries(Object.entries(ENDS).map(([state, word]) => [state, [word]]));
+const JOINS = /[\p{L}\p{M}]/u, NOT_JOINED = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}]/u, PICTURE = /\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]?$/u;
+const joined = (c, before, after) => JOINS.test(before.slice(-1)) && JOINS.test(after[0] ?? "") && !NOT_JOINED.test(before.slice(-1)) && !NOT_JOINED.test(after[0])
+  || c === "\u200d" && PICTURE.test(before) && /^\p{Extended_Pictographic}/u.test(after);
+export const markKept = (c, before, after) => /[\u200c\u200d]/.test(c) ? joined(c, before, after)
+  : /[\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}]/u.test(c) && (/[\p{Extended_Pictographic}\p{Ideographic}]$/u.test(before) || /[#*0-9]$/.test(before) && after[0] === "\u20e3");
 export const headingId = text => `h-${String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "part"}`;
 export const SCRIPT_PAGE_NOTE = "This page runs its own scripts in a sandbox. They cannot read the board, your files or other pages, but they can send the text of this page to another site.";
 export const OBJECTS = {
