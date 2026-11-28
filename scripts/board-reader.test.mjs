@@ -65,7 +65,7 @@ test("arena attaches versions only to explicit candidate run identities", t => {
     assert.equal(page.cards.length, 3);
     assert.match(page.cards[0], /A .*R1/);
     assert.match(page.cards[0], /Not assessed/);
-    assert.doesNotMatch(page.cards[0], /list first|class="score"|>Base<|Open its prototype/);
+    assert.doesNotMatch(page.cards[0], /list first|class="score"|>Base<|Open the prototype of/);
     assert.doesNotMatch(page.text, /Base: candidate A/);
   }
 });
@@ -94,7 +94,7 @@ test("arena leaves artifact-free saved versions and unmatched judge evidence not
   rmSync(join(w.pages, "designs", "A", "index.html"));
   const page = w.read();
   assert.match(page.cards[0], /Not assessed/);
-  assert.doesNotMatch(page.cards[0], /class="score"|>Base<|Open its prototype/);
+  assert.doesNotMatch(page.cards[0], /class="score"|>Base<|Open the prototype of/);
   assert.doesNotMatch(page.text, /Base: candidate A/);
 });
 
