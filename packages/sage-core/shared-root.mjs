@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ghGet } from "./branch-protection.mjs";
 import { readLocalGit } from "./local-git.mjs";
+import { logbookFolder as folderOf } from "./logbook-fields.mjs";
 import { stoppedText } from "./move-text.mjs";
 
 const BINDINGS = ["root", "folder", "commits", "at"];
@@ -79,7 +79,7 @@ export const checkoutLabel = (checkouts, root) => {
 
 const NO_FOLDER = ["ENOENT", "ENOTDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_ARG_TYPE"];
 
-export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLogbook, enroll, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, slug, swap, visible, withLock }) {
+export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLogbook, enroll, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, swap, visible, withLock }) {
   const realOf = (path) => {
     try { return realpathSync.native(path); } catch { return path; }
   };
@@ -101,7 +101,6 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
     if (env.SAGE_SHARED_HOME && !isAbsolute(env.SAGE_SHARED_HOME)) refuse(`SAGE_SHARED_HOME is ${JSON.stringify(visible(env.SAGE_SHARED_HOME))}, but it must be an absolute path, so that each folder finds the same shared root. Nothing changed. Ask the user to fix it.`);
     return sharedRoot(env);
   };
-  const folderOf = (checkout) => `${slug(basename(checkout))}-${createHash("sha1").update(checkout).digest("hex").slice(0, 6)}`;
   const roots = (env) => {
     const seenPaths = new Map();
     for (const { provider: name, path } of [{ provider: provider ?? null, path: sageRoot(env) }, ...legacyRoots(env)]) if (!seenPaths.has(resolve(path))) seenPaths.set(resolve(path), name);
