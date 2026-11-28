@@ -79,6 +79,26 @@ A **cycle** is one full set of fresh reviews and QA on one commit. A new commit 
 
 A task is **verified** after 1 clean cycle. With autopilot on, it **merges** after its clean cycles on the same commit: 1 for a tiny or small task, 2 for a large task or any task with a risk flag.
 
+**One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the picture above, and each step on the way runs its own check:
+
+- building: the tasks that it waits for are merged or concluded;
+- verifying and concluded: no finding is open;
+- concluded: the latest verdict is a clean evidence review;
+- verified: one clean cycle on the head (the full merge check runs at the merge);
+- awaiting you to briefed: your approval of the design.
+
+When a check refuses, nothing changes, and the refusal names the step: "T12 walks briefed → reviewing and stops at briefed → building: …". One decision row keeps the path, for example "walked briefed → building → reviewing".
+
+A walk never passes held, repairing or replan. The same state again changes nothing. A lead still moves its task one step at a time.
+
+**Back moves.** A move back that is one step of the picture, such as verifying back to reviewing, needs nothing more. Any other move back, such as designing back to framed, needs the chief's reason (`--why`), and the decision trail keeps it. A task never moves back:
+
+- from held, repairing or replan;
+- to a state before briefed, after your approval of its design;
+- to framed or designing while your design question is open, so that your answer counts only for the design that you saw.
+
+A large task that goes from framed to briefed, past its design step, needs the chief's reason too. Without it, the chief gives one, or walks the task to your design approval.
+
 Every task has a priority, from P0 (your current focus and what blocks it) to P3 (parked but kept). The chief sets it when it adds the task.
 
 Every task has a name too: 1 to 4 words, such as "Board names", so that you can tell one task from another without its id. The chief sets it when it adds the task, and no two open tasks share one. The chief can rename a task with `sage task <T> set name="<name>"`, and the decision trail keeps the old name.
