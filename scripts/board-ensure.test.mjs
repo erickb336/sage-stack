@@ -10,9 +10,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { finished } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { configId, createBoardConfig, readBoardConfig, runBoardCli } from "../packages/sage-board/cli.mjs";
+import { createBoardConfig, readBoardConfig, runBoardCli } from "../packages/sage-board/cli.mjs";
 import { createBoardServer } from "../packages/sage-board/server.mjs";
-import { boardPort } from "../packages/sage-core/index.mjs";
+import { boardPort, configId } from "../packages/sage-core/index.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const CLI = fileURLToPath(new URL("../packages/sage-board/cli.mjs", import.meta.url));
@@ -149,19 +149,38 @@ test("T1208: when this shell cannot reach 127.0.0.1 but the board's log has its 
   } finally { await stop(dir, port); }
 });
 
-test("T1208: when this shell cannot reach 127.0.0.1 and the server does not start, ensure keeps its failure text and exit code 1, also when the log has a ready line from an earlier start", async (t) => {
+const listensLine = (port) => `sage board: a program listens on 127.0.0.1:${port}, but this shell cannot connect to it (for example a sandbox), so ensure starts no second board. If it is the board, open http://127.0.0.1:${port}/ in a browser. If it is another program: Stop that program, or move the board to a free port: run node ${CLI} board --port ${port + 1} (any free port from 1024 to 65535 works).\n`;
+
+test("T1218 F-T1218-2: when the board runs but this shell cannot connect to it, ensure says that a program listens on the port, starts no second board, and exits with the unreachable code", async (t) => {
+  const { dir, env, config } = scratch(t);
+  const port = await boardCommandPort();
+  try {
+    assert.equal((await board(CLI, ["--ensure", "--port", String(port)], env)).status, 0);
+    const log = join(dirname(config), "board.log"), pid = readFileSync(join(dirname(config), "board.pid"), "utf8"), logged = readFileSync(log, "utf8");
+    const run = await board(CLI, ["--ensure"], { ...env, NODE_OPTIONS: UNREACHABLE });
+    assert.equal(run.stderr, listensLine(port));
+    assert.equal(run.status, 3, "the code of a shell that cannot reach the board, not 1");
+    assert.equal(run.stdout, "");
+    assert.equal(readFileSync(log, "utf8"), logged, "no second server wrote to the log");
+    assert.equal(readFileSync(join(dirname(config), "board.pid"), "utf8"), pid);
+    assert.match((await get(port)).board, new RegExp(`^id=${configId(config)}; pid=${pid.trim()}; started=\\d+$`), "the first board answers");
+  } finally { await stop(dir, port); }
+});
+
+test("T1218 F-T1218-2: when another program holds the port and this shell cannot connect to it, ensure gives the same line and starts nothing, also when the log has a ready line from an earlier start", async (t) => {
   const { dir, env, config } = scratch(t);
   const port = await boardCommandPort();
   createBoardConfig(config, { sources: [{ id: "sample", path: join(dir, "logbooks") }], port });
-  const log = join(dirname(config), "board.log");
-  writeFileSync(log, `Sage board: http://127.0.0.1:${port}/ · only on this Mac.\n`, { mode: 0o600 });
+  const log = join(dirname(config), "board.log"), earlier = `Sage board: http://127.0.0.1:${port}/ · only on this Mac.\n`;
+  writeFileSync(log, earlier, { mode: 0o600 });
   const holder = createServer();
   await new Promise((done) => holder.listen(port, "127.0.0.1", done));
   try {
     const run = await board(CLI, ["--ensure"], { ...env, NODE_OPTIONS: UNREACHABLE });
-    assert.equal(run.stderr, `sage board: the board server did not start. See its log: ${log}\n`);
-    assert.equal(run.status, 1);
-    assert.match(readFileSync(log, "utf8"), new RegExp(`\\nsage board: Board port ${port} is already in use\\.`), "this start failed: another program holds the port");
+    assert.equal(run.stderr, listensLine(port));
+    assert.equal(run.status, 3);
+    assert.equal(readFileSync(log, "utf8"), earlier, "no server started");
+    assert.equal(existsSync(join(dirname(config), "board.pid")), false);
   } finally { await new Promise((done) => holder.close(done)); await stop(dir, port); }
 });
 
@@ -279,6 +298,100 @@ test("T216: two ensures at once start one board, and board.pid names the process
     const answering = (await get(port)).board.match(/pid=(\d+)/)[1];
     assert.equal(readFileSync(join(dirname(config), "board.pid"), "utf8"), `${answering}\n`);
   } finally { await stop(dir, port); }
+});
+
+const SLOW_ANSWER = `--import=${JSON.stringify(fileURLToPath(new URL("./fixtures/slow-answer-board.mjs", import.meta.url)))}`;
+
+test("T1271: while the first ensure's board holds the port and does not answer yet, a second ensure waits for it and exits 0, with one board", async (t) => {
+  const { dir, env, config } = scratch(t);
+  const port = await boardCommandPort(), bound = join(dir, "bound");
+  try {
+    assert.equal((await board(CLI, ["--setup", "--port", String(port)], env)).status, 0);
+    const first = board(CLI, ["--ensure"], { ...env, NODE_OPTIONS: SLOW_ANSWER, BOARD_TEST_BOUND_FILE: bound });
+    for (const end = Date.now() + 10_000; !existsSync(bound) && Date.now() < end;) await new Promise((wake) => setTimeout(wake, 20));
+    assert.equal(existsSync(bound), true, "the first ensure's board holds the port");
+    const second = await board(CLI, ["--ensure"], env);
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(second.stdout, `Sage board is running: http://127.0.0.1:${port}/ · only on this Mac.\n`);
+    const started = await first;
+    assert.equal(started.status, 0, started.stderr);
+    assert.equal(started.stdout, `Sage board started: http://127.0.0.1:${port}/ · only on this Mac.\n`);
+    const log = readFileSync(join(dirname(config), "board.log"), "utf8");
+    assert.equal(log.split(`Sage board: http://127.0.0.1:${port}/ · only on this Mac.\n`).length, 2, "one server started");
+    const answering = (await get(port)).board.match(/pid=(\d+)/)[1];
+    assert.equal(readFileSync(join(dirname(config), "board.pid"), "utf8"), `${answering}\n`);
+  } finally { await stop(dir, port); }
+});
+
+const leaveLock = (lock, age) => { writeFileSync(lock, "4242 stopped\n", { mode: 0o600 }); const at = new Date(Date.now() - age); utimesSync(lock, at, at); };
+const LOCK_AGES = { "no start lock": null, "a fresh start lock": 0, "a stale start lock": 60_000 };
+
+test("T1271 F-T1271-3: two ensures at once on a stale start lock start one board, both exit 0, and the lock is gone", async (t) => {
+  const { dir, env, config } = scratch(t);
+  const port = await boardCommandPort(), folder = dirname(config);
+  try {
+    assert.equal((await board(CLI, ["--setup", "--port", String(port)], env)).status, 0);
+    leaveLock(join(folder, "board.lock"), LOCK_AGES["a stale start lock"]);
+    const both = await Promise.all([board(CLI, ["--ensure"], env), board(CLI, ["--ensure"], env)]);
+    for (const run of both) assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(both.map((run) => run.stdout.replace(/^Sage board (started|is running): .*\n$/, "$1")).sort(), ["is running", "started"]);
+    assert.equal(readFileSync(join(folder, "board.log"), "utf8").split(`Sage board: http://127.0.0.1:${port}/ · only on this Mac.\n`).length, 2, "one server started");
+    assert.deepEqual(readdirSync(folder).filter((name) => name.startsWith("board.lock")), []);
+  } finally { await stop(dir, port); }
+});
+
+test("T1271 F-T1271-2: a start lock left by a stopped ensure does not hold an ensure while the board answers", async (t) => {
+  const { dir, env, config } = scratch(t);
+  const port = await boardCommandPort();
+  try {
+    assert.equal((await board(CLI, ["--ensure", "--port", String(port)], env)).status, 0);
+    leaveLock(join(dirname(config), "board.lock"), LOCK_AGES["a fresh start lock"]);
+    const from = Date.now(), run = await board(CLI, ["--ensure"], env);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, `Sage board is running: http://127.0.0.1:${port}/ · only on this Mac.\n`);
+    assert.ok(Date.now() - from < 15_000, "timing-ok: a wait for the lock to go stale lasts 30 s, so 15 s leaves a wide margin on a busy machine");
+  } finally { await stop(dir, port); }
+});
+
+test("T1271 F-T1271-1: a shell that cannot write the board's folder, with or without a start lock there, says that the board runs", async (t) => {
+  const { dir, env, config } = scratch(t);
+  const port = await boardCommandPort(), folder = dirname(config);
+  try {
+    assert.equal((await board(CLI, ["--ensure", "--port", String(port)], env)).status, 0);
+    for (const [name, age] of Object.entries(LOCK_AGES)) {
+      if (age !== null) leaveLock(join(folder, "board.lock"), age);
+      chmodSync(folder, 0o500);
+      try {
+        const run = await board(CLI, ["--ensure"], env);
+        assert.equal(run.stderr, "", name);
+        assert.equal(run.stdout, `Sage board is running: http://127.0.0.1:${port}/ · only on this Mac.\n`, name);
+        assert.equal(run.status, 0, name);
+        const unreachable = await board(CLI, ["--ensure"], { ...env, NODE_OPTIONS: UNREACHABLE });
+        assert.equal(unreachable.stderr, listensLine(port), name);
+        assert.equal(unreachable.status, 3, name);
+      } finally { chmodSync(folder, 0o700); rmSync(join(folder, "board.lock"), { force: true }); }
+    }
+  } finally { await stop(dir, port); }
+});
+
+test("T1271 F-T1218-2 F-T1271-1: a shell that cannot write the board's folder, with or without a start lock there, still says that a program listens that it cannot connect to", async (t) => {
+  const { dir, env, config } = scratch(t);
+  const port = await boardCommandPort(), folder = dirname(config);
+  createBoardConfig(config, { sources: [{ id: "sample", path: join(dir, "logbooks") }], port });
+  const holder = createServer();
+  await new Promise((done) => holder.listen(port, "127.0.0.1", done));
+  try {
+    for (const [name, age] of Object.entries(LOCK_AGES)) {
+      if (age !== null) leaveLock(join(folder, "board.lock"), age);
+      chmodSync(folder, 0o500);
+      try {
+        const run = await board(CLI, ["--ensure"], { ...env, NODE_OPTIONS: UNREACHABLE });
+        assert.equal(run.stderr, listensLine(port), name);
+        assert.equal(run.status, 3, name);
+        assert.deepEqual(readdirSync(folder), age === null ? ["board.json"] : ["board.json", "board.lock"], name);
+      } finally { chmodSync(folder, 0o700); rmSync(join(folder, "board.lock"), { force: true }); }
+    }
+  } finally { await new Promise((done) => holder.close(done)); await stop(dir, port); }
 });
 
 test("T216: board --stop stops this config's board, and ensure says when the config changed after the start (F-T216-7)", async (t) => {

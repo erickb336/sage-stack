@@ -237,7 +237,18 @@ The other kinds are a progress note, a request understood, an explainer, an inci
 
 A picture is plain text first, at most 46 columns wide, so it reads the same in a terminal and in the app. A message with a picture, or a message that is too long for the chat, also names its page:
 
-- The Page block is `Page ·` and a title, then the board's link to the page, then its file path on your Mac. A click on the link opens the page from the board server: in the Claude desktop app's Browser pane, in the Codex app's built-in browser, or in your default browser from a terminal ([the pages of a task](board.md#the-pages-of-a-task)). When the board does not run, use the file path: in the Claude desktop app, a click on it opens the page in the Browser pane.
+- The Page block is `Page ·` and a title, then the page's link and its file path on your Mac. Before the message goes out, the message command asks the board if it answers (1 s at most). The order of the lines tells you the answer:
+  - **The board answers:** the link comes first, then the file path. A click on the link opens the page from the board server: in the Claude desktop app's Browser pane, in the Codex app's built-in browser, or in your default browser from a terminal ([the pages of a task](board.md#the-pages-of-a-task)).
+  - **The board does not answer:** the file path comes first, then a line that says so with the command that starts the board, then the link. Open the file: in the Claude desktop app, a click on the path opens the page in the Browser pane. Or start the board, and then the link works.
+
+  ```text
+  Page · Showing visuals in every app
+    /Users/you/sage-worktrees/sage-43265b/pages/T1000/research.html
+    The board does not answer now; open the file, or start the board with `node <board folder>/cli.mjs board --ensure`.
+    http://127.0.0.1:43123/pages/sage-43265b/T1000/research.html
+  ```
+
+  Only the board of your board config counts: the board that started from `~/.config/sage-board/board.json` and answers on the port in `board.port`, next to it. Another board on that port, a board of another config or an older board without an id, counts as a board that does not answer.
 - The page shows the whole message, with each picture drawn as an image from the same text.
 - A Page block of a question may also name the answer that its page shows (`answer`, for example `A`) and, for a `.md` page, the heading to open at (`part`). The board uses them to link the question to its material.
 - The message command refuses any message that holds `#pair=`, the mark of a board pairing link: a pairing link goes in the chat text only.
@@ -315,7 +326,10 @@ The lead also ends blocked in any state that its file does not name. The chief t
 - repairing to reviewing: a fix key that stays open after a blocked report gets the next round, or a replan;
 - reviewing to verifying: the checks passed.
 
-The chief may also move a low or new finding to a follow-up task. Then it starts a fresh lead, which goes on from the logbook.
+The chief may also move a low or new finding to a follow-up task, and then start a fresh lead, which goes on from the logbook. For a fix key of the round:
+
+- a low one moves with the chief's reason, which the decision trail keeps, and with no question to you;
+- a medium one moves only after you answer its question, because a moved finding no longer blocks the merge.
 
 The chief keeps what only it does: your questions, the checks verdict after `gh pr checks`, the move to verified, the follow-up tasks, and the merge.
 
@@ -824,8 +838,11 @@ A Claude chief adds `--chief C<n>` to each command below. A Codex chief calls th
 | `sage unclaim <T>` | The owning chief. The task has no active or unknown run. | The task has no owning chief, and the next pick-up of another chief takes it. The chief that unclaimed it gets it back only through a takeover gate. Its work and reports stay. |
 | `sage gate give <T> --to C<n>` | You, or the chief when you ask: your act, so it names no chief. | The same takeover gate as `gate replace`, to the one chief that you name. The receiving chief applies your answer. In Codex, the `gate_give` tool. |
 | `sage gate replace <T> --to C<n>` | Any chief: for a task of another, live chief, or for a task that it unclaimed itself. | The takeover gate for you, with the options approve and decline, or the gate that is open already for the same task and chiefs. It asks "Hand T331 and PR 92 from C2 (codex) to C1 (claude)?", names each run that will end as failed, with its role, and the task's title. It says what each answer does, and that the branch keeps its name, the PR its number and the verdicts stay. |
+| `sage gate replace T4,T7,T9 --to C<n>` | Any chief: for the tasks of one other, live chief. | One takeover gate for the whole list. It asks "Hand 3 tasks from C2 (codex) to C1 (claude)?", and its Ref line names the tasks, their PRs and each run that will end as failed, so it reads the same with 3 tasks or 50. Approve moves every task of the list in one write; decline moves none. |
 
 - An unclaim that waits for a run names the takeover gate too: a run of unknown status may never end, and only a takeover ends it.
+- A list opens no gate when one of its tasks cannot move. The refusal names each one: a task that is not in the logbook, is merged, concluded or abandoned, belongs to the new chief already or to another chief, has no owning chief (it gets a gate of its own), is in another open takeover gate, or is in the list twice. Nothing changes: take them out of the list and run it again.
+- At your answer, a list moves all its tasks or none. When one task changed after the gate opened (a new owning chief, or a new run), the answer approve refuses, names the task or the run, and moves none: answer decline, and the chief opens a new gate.
 - A transfer changes no run: each run keeps the chief that dispatched it.
 - You answer a takeover gate as you answer any gate, and only once. The answer approve does one write: it sets the chief, ends each named run as failed, and writes the typed `handover` cell. A gate of an older sage has the options replace and keep, and still answers: replace does the same write.
 - The branch keeps its name, and the PR keeps its number.
@@ -933,7 +950,7 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 - **The shared root**: `~/.sage/`, or `SAGE_SHARED_HOME`. It holds the logbooks that Claude and Codex share, `bindings.tsv` (which checkout uses which logbook), `plugins.tsv` (which providers ran) and the cycle counts of the shared logbooks. See [Shared logbooks](#shared-logbooks).
 - **The hook's state**: `~/.claude/sage/.hooks/`. It keeps the mode, autopilot and the agent slots.
 - **The pages** of each task: `~/sage-worktrees/<project>-<hash>/pages/<task>/`, outside the logbook. Agents save their research pages and designs there. The chief makes the folder and prints its path.
-- **The board's config**: `~/.config/sage-board/`, when you use the board server. It holds `board.json`, `board.log` and `board.pid`.
+- **The board's config**: `~/.config/sage-board/`, when you use the board server. It holds `board.json`, `board.log` and `board.pid`, and `board.lock` while `board --ensure` starts the board.
 - **The board's login service**, when you install it ([Optional login startup](../../packages/sage-board/README.md#optional-login-startup)): the login file `~/Library/LaunchAgents/dev.sage.board.plist`, and the installed copy of the board in `~/.local/share/sage-board/service/`.
 - **The board's old export folder**: `~/.local/share/sage-board/pages/`, when an older board's setup named it. An older board saved its HTML file exports there; the board of today exports nothing.
 
