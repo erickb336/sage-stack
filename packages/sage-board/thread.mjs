@@ -6,7 +6,7 @@ import { AGENT_QUIET_MS, DESIGNS_FOLDER, readActions, readHookNotes, readBoardSo
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
-import { briefAbout, changeText, designSummary, logbookDir, readerPage, recordedPages, runFiles } from "./reader.mjs";
+import { briefAbout, changeText, designSummary, logbookDir, notFoundPage, readerPage, recordedPages, runFiles } from "./reader.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 export const GATE = /^G[1-9]\d*$/, LOGBOOK = /^([A-Za-z0-9_-]{1,80})\/([a-z0-9-]+-[0-9a-f]{6})$/;
@@ -138,7 +138,8 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   function readerAnswer(url, origin) {
     let page;
     try { page = readerPage({ model, configured, url, origin, render }); } catch { return text(503, "The board cannot read this document now. Reload the page to try again."); }
-    return page ? { status: 200, type: "text/html; charset=utf-8", body: page.top + page.rest, policy: page.policy } : text(404, "This document is not on the board.");
+    page ??= notFoundPage(url);
+    return { status: page.status, type: "text/html; charset=utf-8", body: page.top + page.rest, policy: page.policy };
   }
 
   function actionsAnswer(url) {

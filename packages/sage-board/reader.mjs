@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { BRIEF_FIELDS, LONG_WIDTH, chiefName, headingId, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, readReport, taskPanel } from "../sage-core/index.mjs";
+import { BRIEF_FIELDS, LONG_WIDTH, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, readReport, taskPanel } from "../sage-core/index.mjs";
 
-const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, c => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
-const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8;
+const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, (c, at, all) => markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
+const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8, PICTURES_MAX = 500;
 const RUN = /^R[1-9]\d*$/, GATE = /^G[1-9]\d*$/, NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const DEFAULT_LABELS = ["Default", "If you do not answer"];
 const PICTURE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
@@ -14,7 +14,7 @@ const pad = n => String(n).padStart(2, "0");
 const esc = text => marksShown(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const b64 = key => Buffer.from(key).toString("base64url");
 function dedent(text) {
-  const [first, ...rest] = String(text ?? "").split(/\r?\n/), indent = Math.min(...rest.filter(line => line.trim()).map(line => /^[ \t]*/.exec(line)[0].length));
+  const [first, ...rest] = String(text ?? "").split(/\r?\n/), indent = rest.reduce((least, line) => line.trim() ? Math.min(least, /^[ \t]*/.exec(line)[0].length) : least, Infinity);
   return [first.trim(), ...rest.map(line => line.slice(Number.isFinite(indent) ? indent : 0))].join("\n").trim();
 }
 const firstLine = text => String(text ?? "").trim().split(/\r?\n/)[0] ?? "";
@@ -34,7 +34,12 @@ export function readBrief(dir, taskId, run) {
 export function readRunReport(dir, folder, task, run) {
   let text = dir ? readText(join(dir, "reports", `${run.id}.md`)) : undefined, from = "reports";
   if (text === undefined && folder && pageFile(folder, `${run.id}-report.md`)) { text = pageFile(folder, `${run.id}-report.md`, true).bytes.toString("utf8"); from = "page"; }
-  if (text === undefined && dir) { const kept = readJson(join(dir, "kept", `${run.id}.json`)); if (kept?.task === task.id && kept.run === run.id && typeof kept.text === "string") { text = kept.text; from = "kept"; } }
+  const raw = text === undefined && dir ? readText(join(dir, "kept", `${run.id}.json`)) : undefined;
+  if (raw !== undefined) {
+    let kept;
+    try { kept = JSON.parse(raw); } catch { throw unread("Its kept file is not valid JSON."); }
+    if (kept?.task === task.id && kept.run === run.id && typeof kept.text === "string") { text = kept.text; from = "kept"; }
+  }
   return { text, from };
 }
 const shown = read => { try { return read(); } catch { return true; } };
@@ -114,6 +119,7 @@ function notOpened(file) {
 function readJson(file, max = TEXT_MAX) {
   try { const text = readText(file, max); return text === undefined ? undefined : JSON.parse(text); } catch { return null; }
 }
+const jsonOf = bytes => { try { return bytes && JSON.parse(bytes.toString("utf8")); } catch { return null; } };
 const folderNames = dir => { try { return lstatSync(dir).isDirectory() ? readdirSync(dir).sort((a, b) => a.localeCompare(b, "en", { numeric: true })) : []; } catch { return []; } };
 
 function when(at, now) {
@@ -148,12 +154,13 @@ export function readerUrl(key, kind, arg, view = {}) {
   return `/read/${b64(key)}/${kind}${arg ? `/${arg}` : ""}${query ? `?${query}` : ""}`;
 }
 
+const versionNames = folder => folderNames(folder && join(folder, "designs")).filter(name => NAME.test(name) && !name.startsWith("."));
 export function designVersions(folder) {
   const root = folder && join(folder, "designs");
-  return folderNames(root).filter(name => NAME.test(name) && !name.startsWith(".")).slice(0, VERSIONS_MAX).flatMap(name => {
+  return versionNames(folder).slice(-VERSIONS_MAX).flatMap(name => {
     const dir = join(root, name);
     try { if (!lstatSync(dir).isDirectory()) return []; } catch { return []; }
-    const json = readJson(join(dir, "version.json"), 256 * 1024), meta = json && typeof json === "object" && !Array.isArray(json) ? json : {};
+    const json = jsonOf(plainFile(join(dir, "version.json"), 256 * 1024, true)?.bytes), meta = json && typeof json === "object" && !Array.isArray(json) ? json : {};
     const files = folderNames(dir).filter(file => pageFile(folder, `designs/${name}/${file}`));
     const own = value => typeof value === "string" && files.includes(value) ? value : null;
     const text = value => typeof value === "string" && value.trim() ? value.trim().slice(0, 2000) : null;
@@ -177,19 +184,28 @@ export function designVersions(folder) {
   });
 }
 
+export function pageBlockFile(block, taskId) {
+  if (typeof block?.file === "string") return block.file;
+  const path = typeof block?.path === "string" ? block.path : "", at = path.lastIndexOf(`/${taskId}/`);
+  return at < 0 ? null : path.slice(at + taskId.length + 2);
+}
+
 const plainVersion = version => !version.candidate && !version.final;
 export function designSummary(logbook, taskId) {
   const versions = designVersions(pageTaskFolder(logbook, taskId));
   return { versions: versions.filter(plainVersion).length, arena: versions.some(version => !plainVersion(version)) };
 }
 
-export function recordedPages(task, folder) {
-  return (task.decisionRows ?? []).flatMap(row => {
+export function recordedPages(task, folder, only = null) {
+  const newest = new Map();
+  for (const row of task.decisionRows ?? []) {
     const match = /^page (.+) sha256 ([0-9a-f]{64})$/.exec(String(row.decision ?? "")), at = match ? match[1].lastIndexOf(`/${task.id}/`) : -1;
     const file = at < 0 ? "" : match[1].slice(at + task.id.length + 2);
-    if (!pageType(file)) return [];
-    const bytes = folder ? pageFile(folder, file, true)?.bytes : null;
-    return [{ file, sha: match[2], at: row.at, state: !bytes ? "gone" : createHash("sha256").update(bytes).digest("hex") === match[2] ? "same" : "changed" }];
+    if (pageType(file) && (only === null || file === only)) { newest.delete(file); newest.set(file, { file, sha: match[2], at: row.at }); }
+  }
+  return [...newest.values()].map(item => {
+    const bytes = folder ? pageFile(folder, item.file, true)?.bytes : null;
+    return { ...item, state: !bytes ? "gone" : createHash("sha256").update(bytes).digest("hex") === item.sha ? "same" : "changed" };
   });
 }
 
@@ -203,28 +219,28 @@ main{max-width:1240px;margin:0 auto;padding:22px 32px 64px}.where{display:flex;a
 .kind{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:600}h1{font-size:26px;font-weight:600;margin:6px 0 14px;overflow-wrap:anywhere}
 .facts{display:flex;flex-wrap:wrap;gap:6px 40px;margin:0 0 22px}.facts div{min-width:0}.facts dt{color:var(--muted);font-size:12.5px}.facts dd{margin:2px 0 0;overflow-wrap:anywhere}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:32px}.side h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}.side ul{list-style:none;padding:0;margin:0 0 18px}.side li{margin:0 0 6px;overflow-wrap:anywhere}.side p{color:var(--muted);font-size:13px}
-.bar{display:flex;gap:16px;justify-content:flex-end;margin-bottom:10px}
-details{border:1px solid var(--line);border-radius:12px;background:var(--card);margin:0 0 12px}summary{display:flex;gap:24px;align-items:baseline;padding:14px 18px;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+.bar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px}.bar a,.side li>a{display:inline-block;padding:3px 4px;min-height:24px}.side li>a{padding:3px 0}
+details{border:1px solid var(--line);border-radius:12px;background:var(--card);margin:0 0 12px}summary{display:flex;gap:24px;align-items:baseline;padding:14px 18px;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:"\\25B8";margin-left:auto;color:var(--muted);font-size:18px;line-height:1}details[open]>summary::after{content:"\\25BE"}
 .fname{font-family:var(--mono);font-size:12.5px;letter-spacing:.06em;font-weight:600;min-width:150px}.first{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}details[open] .first{display:none}
-.body{padding:0 18px 16px 192px;overflow-wrap:anywhere}.body>:first-child{margin-top:0}
-.result{border:1px solid var(--accent);background:var(--accent-fill);border-radius:12px;padding:16px 20px;margin:0 0 14px}.result .lead{font-size:20px;font-weight:600;margin:4px 0 6px}
+.body{padding:0 18px 16px;overflow-wrap:anywhere}.body>:first-child{margin-top:0}
+.result{overflow-wrap:anywhere;border:1px solid var(--accent);background:var(--accent-fill);border-radius:12px;padding:16px 20px;margin:0 0 14px}.result .lead{font-size:20px;font-weight:600;margin:4px 0 6px}
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);border-radius:999px;padding:1px 10px;font-size:12.5px;white-space:nowrap}.pill.done,.pill.base{color:var(--done);border-color:var(--done)}.pill.blocked,.pill.high,.pill.fail{color:var(--fail);border-color:var(--fail)}.pill.question,.pill.medium{color:var(--need);border-color:var(--need)}.pill.grafted,.pill.today{color:var(--accent);border-color:var(--accent)}
 .finding{display:grid;grid-template-columns:90px 50px minmax(0,1fr);gap:4px 14px;padding:12px 0;border-top:1px dashed var(--line-2)}.finding:first-child{border-top:0}.finding .det{grid-column:3;font-family:var(--mono);font-size:12.5px;color:var(--muted);white-space:pre-wrap}
 .note{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px 20px;margin:0 0 14px}.note.fail{border-color:var(--fail);background:var(--fail-fill)}.note.need{border-color:var(--need);background:var(--need-fill)}
 .doc{display:grid;grid-template-columns:minmax(0,68ch) 220px;gap:40px}.md{overflow-wrap:anywhere}.md h2{font-size:19px;margin:24px 0 8px}.md h3{font-size:16px;margin:18px 0 6px}.md h4,.md h5,.md h6{font-size:14px;margin:16px 0 6px}.md p,.md ul,.md ol,.md table,.md pre{margin:0 0 12px}
-.md table{border-collapse:collapse;display:block;overflow-x:auto}.md th,.md td{border:1px solid var(--line-2);padding:5px 9px;text-align:left}.md pre{background:var(--card-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto}.md code{font-family:var(--mono);font-size:12.5px}
+.md table{border-collapse:collapse;display:block;overflow-x:auto;overflow-wrap:normal}.md th,.md td{border:1px solid var(--line-2);padding:5px 9px;text-align:left}.md .al-right{text-align:right}.md .al-center{text-align:center}.md :is(ul,ol) :is(ul,ol) :is(ul,ol) :is(ul,ol) :is(ul,ol) :is(ul,ol){padding-left:0;list-style-position:inside}.md pre,pre.md{border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;background:linear-gradient(90deg,var(--card-2) 40%,transparent) left/28px 100% local,linear-gradient(270deg,var(--card-2) 40%,transparent) right/28px 100% local,radial-gradient(farthest-side at 0 50%,var(--muted),transparent) left/8px 100% scroll,radial-gradient(farthest-side at 100% 50%,var(--muted),transparent) right/8px 100% scroll,var(--card-2);background-repeat:no-repeat}.md code{font-family:var(--mono);font-size:12.5px}
 .zoom img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:var(--card-2)}.note>.sec:first-child{margin-top:0}.off{color:var(--muted);text-decoration:underline dotted}
 .zoom:target{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.86);display:grid;place-items:center;padding:24px}.zoom:target img{max-height:90vh;max-width:96vw;width:auto}.zoom .x{display:none}.zoom:target .x{display:block;position:fixed;top:16px;right:24px;color:#fff;background:#000;padding:6px 12px;border-radius:8px}
-.toc{position:sticky;top:16px;align-self:start;font-size:13px}.toc a{display:block;color:var(--muted);text-decoration:none;padding:2px 0}.toc .l2{padding-left:12px}
+.toc{position:sticky;top:16px;align-self:start;font-size:13px}.toc a{display:block;color:var(--muted);text-decoration:none;padding:3px 0;min-height:24px}.toc .l2{padding-left:12px}
 .switch{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px}.version{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px 18px;min-width:0}.version h2{font-size:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:12px 0}.shot{margin:0}.shot figcaption{color:var(--muted);font-size:12.5px}
 .decision{border-top:1px solid var(--line);padding:10px 0 0;margin-top:10px}.faint{color:var(--faint)}.muted{color:var(--muted)}.mono{font-family:var(--mono);font-size:12.5px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin:0 0 24px}.card{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px}.card.base{border-color:var(--done)}.card h3{display:flex;justify-content:space-between;align-items:center;margin:0 0 10px}.score{font-size:20px;font-weight:600}
-table.scores{border-collapse:collapse;width:100%;margin:0 0 24px}.scores th,.scores td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left}.scores svg{width:60px;height:6px;margin-right:8px;vertical-align:middle}.scores .t{fill:var(--line-2)}.scores .v{fill:var(--accent)}
-h2.sec{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px}.answer{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px 18px;margin:0 0 12px}.answer.pick{border-color:var(--accent)}.answer dl{margin:8px 0 0}.answer dt{font-weight:600;margin:8px 0 2px}.answer dd{margin:0}h3.sub{font-size:15px;font-weight:600;margin:18px 0 10px}
-.skel{border:1px solid var(--line);border-radius:12px;padding:24px;display:grid;gap:18px}.skel i{display:block;height:28px;border-radius:8px;background:var(--line)}.skel i:nth-child(3n){height:120px}.skel:has(~ .ready){display:none}
+table.scores{border-collapse:collapse;width:100%;margin:0 0 24px}.wide{overflow-x:auto;margin:0 0 24px}.wide table.scores{margin:0}.wide td{white-space:nowrap}.scores th,.scores td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left}.scores svg{width:60px;height:6px;margin-right:8px;vertical-align:middle}.scores .t{fill:var(--line-2)}.scores .v{fill:var(--accent)}
+h2.sec{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px}.asked{margin:0 0 16px}.answer{overflow-wrap:anywhere;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px 18px;margin:0 0 12px}.answer.pick{border-color:var(--accent)}.answer dl{margin:8px 0 0}.answer dt{font-weight:600;margin:8px 0 2px}.answer dd{margin:0}h3.sub{font-size:15px;font-weight:600;margin:18px 0 10px}
+.skip{position:absolute;left:-9999px;top:8px;z-index:10;background:var(--card);padding:6px 12px;border-radius:8px}.skip:focus{left:16px}.skel{border:1px solid var(--line);border-radius:12px;padding:24px;display:grid;gap:18px}.skel i{display:block;height:28px;border-radius:8px;background:var(--line)}.skel i:nth-child(3n){height:120px}.skel:has(~ .ready){display:none}
 .inb main{max-width:none;padding:14px 18px 32px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-@media (max-width:720px){main{padding:16px 16px 48px}.top{height:auto;min-height:52px;flex-wrap:wrap;padding:8px 16px}.cols,.doc,.pair{grid-template-columns:minmax(0,1fr)}summary{flex-wrap:wrap;gap:2px 12px}.fname{min-width:0}.body{padding:0 16px 14px}pre.md{overflow-x:auto}}`;
+@media (max-width:720px){main{padding:16px 16px 48px}.top{height:auto;min-height:52px;flex-wrap:wrap;padding:8px 16px}.cols,.doc,.pair{grid-template-columns:minmax(0,1fr)}summary{flex-wrap:wrap;gap:2px 12px}.fname{min-width:0}.body{padding:0 16px 14px}.doc .toc{order:-1;position:static}.md :is(ul,ol){padding-left:22px}}`;
 const STYLE_HASH = `'sha256-${createHash("sha256").update(CSS).digest("base64")}'`;
 
 export function readerPolicy(origin, logbook, taskId, framed = false) {
@@ -234,9 +250,9 @@ export function readerPolicy(origin, logbook, taskId, framed = false) {
 
 function frame(view, { project, title, crumb, back, file, state }) {
   const flip = { ...view, theme: view.theme === "light" ? "dark" : "light" };
-  return `<!doctype html><html lang="en" data-theme="${view.theme}"${view.in ? ' class="inb"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(title)} · sage board</title><style>${CSS}</style></head><body>
+  return `<!doctype html><html lang="en" data-theme="${view.theme}"${view.in ? ' class="inb"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(title)} · sage board</title><style>${CSS}</style></head><body><a class="skip" href="#main">Skip to the content</a>
 ${view.in ? "" : `<header class="top"><a href="/app/">sage board</a><span aria-hidden="true">/</span><span>${esc(project)}</span><span aria-hidden="true">/</span><b>${esc(crumb)}</b><span class="grow"></span><span>${esc(state)}</span><a class="btn" href="${esc(readerUrl(view.key, view.kind, view.arg, flip))}">Switch to the ${flip.theme} theme</a></header>
-`}<main><nav class="where" aria-label="Where">${view.in ? "" : `<a class="back" href="${esc(back.href)}">&#8592; ${esc(back.text)}</a><span>${esc(back.where)}</span>`}<span class="grow"></span>${file ?? ""}</nav>
+`}<main id="main"><nav class="where" aria-label="Where">${view.in ? "" : `<a class="back" href="${esc(back.href)}">&#8592; ${esc(back.text)}</a><span>${esc(back.where)}</span>`}<span class="grow"></span>${file ?? ""}</nav>
 <div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>`;
 }
 const linksOut = html => html.replace(/<a\b([^>]*?) href="([^"]*)"/g, (all, attrs, href) => href.startsWith("#") || href.startsWith("/read/") && href.includes("in=board") ? all
@@ -245,6 +261,13 @@ const linksOut = html => html.replace(/<a\b([^>]*?) href="([^"]*)"/g, (all, attr
 const END = "</main></body></html>\n";
 const facts = items => `<dl class="facts">${items.filter(Boolean).map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
 const note = (text, kind = "") => `<div class="note ${kind}" role="${kind === "fail" ? "alert" : "note"}">${text}</div>`;
+
+export function notFoundPage(url) {
+  const theme = parseReaderUrl(url)?.theme ?? (/[?&]theme=light(?:&|$)/.test(String(url)) ? "light" : "dark");
+  const rest = `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Not on the board · sage board</title><style>${CSS}</style></head><body>
+<header class="top"><a href="/app/">sage board</a></header><main id="main"><div class="ready"><p class="kind">Not found</p><h1>This document is not on the board</h1>${note("The address names no task, run, page or question that the board reads now. The task may be in a project that the board does not show, or the address may be cut. <a href=\"/app/\">Open the board</a>", "need")}</div>${END}`;
+  return { status: 404, policy: readerPolicy(), top: "", rest };
+}
 
 export function readerPage({ model, configured, url, origin, render }) {
   const view = parseReaderUrl(url);
@@ -263,7 +286,7 @@ export function readerPage({ model, configured, url, origin, render }) {
   const run = RUN.test(view.arg ?? "") ? task.runs.find(item => item.id === view.arg) : null;
   const chief = item => item?.chief ? esc(chiefName(item.chief, item.provider)) : panel.chief ? esc(chiefName(panel.chief.id, panel.chief.provider)) : "not recorded";
   const taskHref = `/app/#task?key=${encodeURIComponent(view.key)}`, taskA = (label = task.id) => `<a href="${esc(taskHref)}">${esc(label)}</a>`, taskLink = taskA();
-  const picture = (file, alt, n, src = pagesBase + file) => `<span class="zoom" id="p${n}"><a href="#p${n}" aria-label="Enlarge the picture ${esc(alt || file)}"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></a><a class="x" href="#_">Close the picture</a></span>`;
+  const picture = (file, alt, n, src = pagesBase + file) => `<span class="zoom" id="p${n}"><a id="o${n}" href="#p${n}" aria-label="Enlarge the picture ${esc(alt || file)}"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></a><a class="x" href="#o${n}">Close the picture</a></span>`;
   let pictures = 0;
   const markdown = (text, base = "") => { const out = render(text, {
     href: raw => {
@@ -272,12 +295,13 @@ export function readerPage({ model, configured, url, origin, render }) {
       if (/^https:\/\//i.test(raw)) return /[\s\x00-\x1f"<>\\]/.test(url) ? null : raw;
       if (/[\\\x00-\x1f]/.test(url)) return null;
       const [pathPart, fragment] = url.split("#"), path = pathPart.split("?")[0];
-      if (!path) return fragment ? `#h-${fragment.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-")}` : null;
+      if (!path) return fragment ? `#${headingId(fragment)}` : null;
       const target = posix.normalize(posix.join(base, path));
       if (target.startsWith("..") || target.startsWith("/") || !pageType(target)) return null;
-      return target.endsWith(".md") ? link("page", target) : pagesBase + target;
+      return target.endsWith(".md") ? `${link("page", target)}${fragment ? `#${headingId(fragment)}` : ""}` : pagesBase + target;
     },
     picture: (raw, alt) => {
+      if (pictures >= PICTURES_MAX) return `<span class="off">Picture not shown: ${esc(alt || "no name")}. The reader shows the first ${PICTURES_MAX} pictures of a page.</span>`;
       if (DATA_PICTURE.test(raw)) return picture("a picture in the page", alt, ++pictures, raw);
       let path;
       try { path = decodeURIComponent(String(raw)).split(/[?#]/)[0]; } catch { return null; }
@@ -285,13 +309,22 @@ export function readerPage({ model, configured, url, origin, render }) {
       if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(path) || target.startsWith("..") || target.startsWith("/") || !PICTURE.test(target) || !folder || !pageFile(folder, target)) return null;
       return picture(target, alt, ++pictures);
     },
-  }); return { ...out, html: marksShown(out.html) }; };
-  const field = (name, body, open, more = "") => `<details${open ? " open" : ""}><summary><span class="fname">${esc(name)}</span><span class="first">${esc(firstLine(body).replace(/^(?:[-*+]|\d+[.)])\s+/, ""))}${more}</span></summary><div class="body md">${body ? markdown(body).html : `<p class="muted">This field is empty.</p>`}</div></details>`;
+  }); return { ...out, html: linkPages(marksShown(out.html)) }; };
+  const own = folder && new RegExp(`${esc(folder).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/([\\w./-]*[\\w/])`, "g");
+  const linkPages = html => {
+    if (!own) return html;
+    let inLink = 0;
+    return html.split(/(<[^>]*>)/).map(part => {
+      if (part.startsWith("<")) { if (/^<a\b/.test(part)) inLink++; else if (/^<\/a>/.test(part)) inLink = Math.max(0, inLink - 1); return part; }
+      return inLink ? part : part.replace(own, (all, file) => pageType(file) && !posix.normalize(file).startsWith("..") ? `<a href="${esc(file.endsWith(".md") ? link("page", file) : pagesBase + file)}">${all}</a>` : all);
+    }).join("");
+  };
+  const field = (name, body, open, more = "", after = "") => `<details${open ? " open" : ""}><summary><span class="fname">${esc(name)}</span><span class="first">${esc(firstLine(body).replace(/^(?:[-*+]|\d+[.)])\s+/, ""))}${more}</span></summary><div class="body md">${body ? markdown(body).html : `<p class="muted">This field is empty.</p>`}${after}</div></details>`;
   const openBar = `<div class="bar"><a href="${esc(link(view.kind, view.arg, { open: "all" }))}">Open all</a><a href="${esc(link(view.kind, view.arg, { open: "none" }))}">Close all</a></div>`;
   const isOpen = (name, first) => view.open === "all" || view.open !== "none" && first.includes(name);
   const other = (kind, run) => runFiles(dir, folder, task, run)[kind] ? `<a href="${esc(link(kind, run.id))}">${kind === "brief" ? "Brief" : "Report"} of ${esc(run.id)}</a>`
     : `<span class="faint">${kind === "brief" ? "No brief" : run.status === "running" ? "Report when it ends" : "No report"}</span>`;
-  const runMissing = () => ({ crumb: view.arg, title: `${view.kind === "brief" ? "Brief" : "Report"} of ${view.arg}`, body: note(`The logbook has no run ${esc(view.arg)} of ${esc(task.id)}.`, "fail") });
+  const runMissing = () => ({ crumb: view.arg, title: `${view.kind === "brief" ? "Brief" : "Report"} of ${view.arg}`, body: note(`The logbook has no run ${esc(view.arg)} of ${esc(task.id)}.`, "fail"), missing: true });
 
   const pages = {
     brief() {
@@ -319,26 +352,28 @@ export function readerPage({ model, configured, url, origin, render }) {
       const ran = run.ended ? `${when(run.started, model.at)}–${when(run.ended, model.at)}` : `${when(run.started, model.at)}–`;
       const fields = text === undefined ? [] : fieldsOf(text, REPORT_FIELDS), of = name => { const item = fields.find(entry => entry.name === name); return item ? dedent([item.rest, ...item.lines].join("\n")) : ""; };
       const status = /^(done|blocked|question)\b/i.exec(of("STATUS"))?.[1].toLowerCase() ?? null;
-      const head = [["Status", status ? `<span class="pill ${status}">${runWord(status).text}</span>` : run.status === "running" ? `<span class="pill">${runWord("running").text}</span>` : "not given"], ["Run", esc(run.id)], ["Role", esc(run.role)], ["Chief", chief(run)], ["Model", esc(run.model || "not recorded")], ["Ran", esc(ran)]];
+      const head = [["Status", status ? `<span class="pill ${status}">${runWord(status).text}</span>` : run.status ? `<span class="pill">${esc(runWord(run.status).text)}</span>` : "not recorded"], ["Run", esc(run.id)], ["Role", esc(run.role)], ["Chief", chief(run)], ["Model", esc(run.model || "not recorded")], ["Ran", esc(ran)]];
       const side = `<aside class="side"><h2>Links</h2><ul>${panel.prUrl ? `<li><a href="${esc(panel.prUrl)}">${esc(prName(panel.pr))}</a></li>` : ""}<li>${other("brief", run)}</li><li>${taskA(`Task ${task.id}`)}</li></ul></aside>`;
       if (problem) return { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>The board cannot read this report.</b> ${esc(problem)}`, "fail") };
+      if (text === undefined && run.status === "queued") return { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(run.role)} ${esc(run.id)} waits for an agent slot. The board shows the report when the run ends; reload this page then.`, "need") };
       if (text === undefined) return run.status === "running"
         ? { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(run.role)} ${esc(run.id)} runs (${minutes(run.started, model.at)} min). The board shows the report when the run ends; reload this page then.`, "need") }
         : { crumb: run.id, title: `Report of ${run.id}`, head, body: became + note(`<b>Not kept.</b> The logbook keeps no report of ${esc(run.id)}. sage keeps reports only for newer runs and for reviews; this run is older, or its report was not kept.`) };
       const result = of("RESULT"), findings = readReport(text).findings;
       const runRows = (task.findings ?? []).filter(entry => entry.run === run.id || String(entry.key).startsWith(`${run.id}-`));
+      const unnamed = (task.findings ?? []).filter(entry => !entry.run && !RUN.test(String(entry.key).split("-")[0])).length;
       const stateOf = row => row.movedTo ? `moved to ${row.movedTo}` : row.status || row.triage || "";
-      const lead = firstLine(result);
+      const lead = firstLine(result), said = of("FINDINGS").split(/\r?\n/), intro = said.slice(0, (i => i < 0 ? said.length : i)(said.findIndex(line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line)))).join(" ").trim();
       const findingRows = findings.map(item => `<div class="finding"><span><span class="pill ${item.severity}">${item.severity}</span></span><span class="mono">${esc(item.key)}</span><span>${esc(item.summary)}</span>${item.details.length ? `<span class="det">${esc(item.details.join("\n"))}</span>` : ""}</div>`).join("");
       const body = `${became}<section class="result" aria-label="RESULT"><span class="fname">RESULT</span><p class="lead">${esc(lead || "No RESULT")}</p><div class="md">${markdown(result.split(/\r?\n/).slice(1).join("\n")).html}</div></section>${openBar}${
-        findings.length ? `<details${view.open !== "none" ? " open" : ""}><summary><span class="fname">FINDINGS</span><span class="first">${findings.length} ${findings.length === 1 ? "finding" : "findings"}</span></summary><div class="body">${findingRows}</div></details>` : field("FINDINGS", of("FINDINGS"), view.open !== "none")}<h2 class="sec">In the logbook</h2>${runRows.length
+        findings.length ? `<details${view.open !== "none" ? " open" : ""}><summary><span class="fname">FINDINGS</span><span class="first">${findings.length} ${findings.length === 1 ? "finding" : "findings"}</span></summary><div class="body">${intro ? `<p>${esc(intro)}</p>` : ""}${findingRows}</div></details>` : field("FINDINGS", of("FINDINGS"), view.open !== "none")}<h2 class="sec">In the logbook</h2>${runRows.length
           ? `<p class="muted">The logbook's own record of these findings, with their states:</p><table class="scores"><thead><tr><th scope="col">Finding</th><th scope="col">Severity</th><th scope="col">Summary</th><th scope="col">State</th></tr></thead><tbody>${runRows.map(row => `<tr><td class="mono">${esc(row.key)}</td><td>${esc(row.severity || "not recorded")}</td><td>${esc(row.summary || "not recorded")}</td><td>${esc(stateOf(row) || "not recorded")}</td></tr>`).join("")}</tbody></table>`
-          : `<p class="muted">The logbook has no finding of ${esc(run.id)}.</p>`}${
-        ["QUESTIONS", "EVIDENCE", "NOT VERIFIED", "BRANCH"].map(name => field(name, of(name), isOpen(name, /^none\.?$/i.test(of("QUESTIONS")) ? ["NOT VERIFIED", "BRANCH"] : ["QUESTIONS", "NOT VERIFIED", "BRANCH"]))).join("")}`;
+          : `<p class="muted">The logbook has no finding of ${esc(run.id)}.${unnamed ? ` ${unnamed === 1 ? `One finding of ${esc(task.id)} names no run` : `${unnamed} findings of ${esc(task.id)} name no run`}, so the logbook cannot say which run found ${unnamed === 1 ? "it" : "them"}.` : ""}</p>`}${
+        ["QUESTIONS", "EVIDENCE", "NOT VERIFIED", "BRANCH"].map(name => field(name, of(name), isOpen(name, /^none\.?$/i.test(of("QUESTIONS")) ? ["NOT VERIFIED", "BRANCH"] : ["QUESTIONS", "NOT VERIFIED", "BRANCH"]), "", name === "BRANCH" && panel.prUrl ? `<p><a href="${esc(panel.prUrl)}">Open ${esc(prName(panel.pr))}</a></p>` : "")).join("")}`;
       return { crumb: run.id, title: `Report of ${run.id} · ${run.role}`, head, body, side, file: from.startsWith("<a") ? from.replace(">Open", ' class="btn">Open') : `<span class="faint mono">${esc(from)}</span>` };
     },
     page() {
-      const file = view.arg, recorded = recordedPages(task, folder).filter(item => item.file === file).at(-1);
+      const file = view.arg, [recorded] = recordedPages(task, folder, file);
       const head = [["Task", taskLink], ["File", `<span class="mono">${esc(file)}</span>`], recorded && ["Recorded", esc(`${when(recorded.at, model.at)} · ${recorded.state === "same" ? "the same as recorded" : recorded.state === "changed" ? "changed since it was recorded" : "gone"}`)]];
       const got = folder ? pageFile(folder, file, true) : null;
       const why = !got && folder ? notOpened(join(folder, file)) : null;
@@ -347,8 +382,13 @@ export function readerPage({ model, configured, url, origin, render }) {
         ? `<b>The file is gone from the pages folder.</b> The logbook still has its record: <span class="mono">${esc(file)}</span>, sha256 <span class="mono">${esc(recorded.sha.slice(0, 16))}…</span>, recorded ${esc(when(recorded.at, model.at))}.`
         : `<b>This page is not in the task's pages folder.</b> It may be gone, or not written yet. The logbook has no record of it.`, "need") };
       if (got.size > MD_MAX) return { crumb: file, title: file, head, body: note("This Markdown page is over 2 MiB, so the reader does not show it. Open the file instead."), file: `<a class="btn" href="${esc(pagesBase + file)}">Open the file</a>` };
-      const { html, headings, title } = markdown(got.bytes.toString("utf8"), posix.dirname(file) === "." ? "" : posix.dirname(file));
-      const top = Math.min(...headings.map(item => item.level)), toc = headings.length > 1 ? `<nav class="toc" aria-label="Contents"><h2 class="sec">Contents</h2>${headings.filter(item => item.level <= top + 1).map(item => `<a class="l${item.level - top + 1}" href="#${esc(item.id)}">${esc(item.text)}</a>`).join("")}</nav>` : "<span></span>";
+      const open = { file: `<a class="btn" href="${esc(pagesBase + file)}">Open the file</a>` };
+      let words;
+      try { words = got.bytes.includes(0) ? null : new TextDecoder("utf-8", { fatal: true }).decode(got.bytes); } catch { words = null; }
+      if (words === null) return { crumb: file, title: file, head, body: note("<b>This file is not text.</b> It holds bytes that are not UTF-8 text, so the reader does not show it as a page."), ...open };
+      if (!words.trim()) return { crumb: file, title: file, head, body: note("<b>This page is empty.</b> The file has no text."), ...open };
+      const { html, headings, title } = markdown(words, posix.dirname(file) === "." ? "" : posix.dirname(file));
+      const top = headings.reduce((least, item) => Math.min(least, item.level), 6), toc = headings.length > 1 ? `<nav class="toc" aria-label="Contents"><h2 class="sec">Contents</h2>${headings.filter(item => item.level <= top + 1).map(item => `<a class="l${item.level - top + 1}" href="#${esc(item.id)}">${esc(item.text)}</a>`).join("")}</nav>` : "<span></span>";
       return { crumb: file, title: title ?? file, head, body: `<div class="doc"><article class="md">${html}</article>${toc}</div>`, file: `<a class="btn" href="${esc(pagesBase + file)}">Open the file</a>` };
     },
     design() {
@@ -356,15 +396,15 @@ export function readerPage({ model, configured, url, origin, render }) {
       const head = [["Task", taskLink], ["Versions", versions.length ? esc(`${versions[0].name} to ${versions.at(-1).name}`) : "none"]];
       if (!versions.length) return { crumb: "Design", title: `Design of ${task.id}`, head, body: note(designer
         ? `<b>Not written yet.</b> designer ${esc(designer.id)} runs (${minutes(designer.started, model.at)} min). The board shows the design when the run saves it in designs/&lt;version&gt;/; reload this page then.`
-        : `<b>No design versions.</b> This task's pages folder has no designs/&lt;version&gt;/ folder.`, designer ? "need" : "") };
+        : `<b>No design versions.</b> This task's pages folder has no designs/&lt;version&gt;/ folder.`, designer ? "need" : ""), missing: !designer };
       const today = versions.filter(item => item.today).at(-1) ?? versions.at(-1), byName = name => versions.find(item => item.name === name);
       const gates = task.gateRows ?? [];
       const card = (version, side) => {
         const decisions = version.gates.map(id => gates.find(gate => gate.id === id)).filter(Boolean);
         return `<section class="version" aria-label="${esc(version.name)}"><h2>${esc(version.title ?? version.name)} <span class="faint">· ${esc(version.at ? when(version.at, model.at) : "date not recorded")}</span>${version === today ? ` <span class="pill today">Today</span>` : ""}${version.run ? ` <span class="faint mono">designer ${esc(version.run)}</span>` : ""}</h2>
-${version.about ? `<p>${esc(version.about)}</p>` : ""}<p class="switch">${version.prototype ? `<a class="btn" href="${esc(`${pagesBase}designs/${version.name}/${version.prototype}`)}">Open the prototype</a>` : `<span class="muted">No prototype in this version.</span>`}${version.notes ? ` <a href="${esc(link("page", `designs/${version.name}/${version.notes}`))}">Read the design notes</a>` : ""}</p>
-${version.shots.length ? `<div class="gallery">${version.shots.slice(0, SHOTS_MAX).map((shot, i) => `<figure class="shot">${picture(`designs/${version.name}/${shot.file}`, shot.caption ?? shot.file, `${side}${i}`)}${shot.caption ? `<figcaption>${esc(shot.caption)}</figcaption>` : ""}</figure>`).join("")}</div>${version.shots.length > SHOTS_MAX ? `<p class="muted">${version.shots.length - SHOTS_MAX} more pictures are in the pages folder.</p>` : ""}` : `<p class="muted">No screenshots in this version.</p>`}
-${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(gate.id)}</b> · ${esc(firstLine(gate.question))}</p><p>${gate.answer ? `You answered: <b>${esc(gate.answer)}</b>` : "Open: no answer yet."}${optionsOf(gate).some(option => option !== gate.answer) ? ` <span class="muted">· the other options: ${esc(optionsOf(gate).filter(option => option !== gate.answer).join(", "))}</span>` : ""} <span class="faint">· ${esc(when(gate.at, model.at))}</span></p></div>`).join("") : `<p class="faint">No decision of yours is recorded on this version.</p>`}</section>`;
+${version.about ? `<p>${esc(version.about)}</p>` : ""}<p class="switch">${version.prototype ? `<a class="btn" href="${esc(`${pagesBase}designs/${version.name}/${version.prototype}`)}">Open the prototype<span class="sr"> of ${esc(version.name)}</span></a>` : `<span class="muted">No prototype in this version.</span>`}${version.notes ? ` <a href="${esc(link("page", `designs/${version.name}/${version.notes}`))}">Read the design notes<span class="sr"> of ${esc(version.name)}</span></a>` : ""}</p>
+${version.shots.length ? `<div class="gallery">${version.shots.slice(0, SHOTS_MAX).map((shot, i) => `<figure class="shot">${picture(`designs/${version.name}/${shot.file}`, shot.caption ?? `Screenshot ${i + 1} of design ${version.title ?? version.name}`, `${side}${i}`)}${shot.caption ? `<figcaption>${esc(shot.caption)}</figcaption>` : ""}</figure>`).join("")}</div>${version.shots.length > SHOTS_MAX ? `<p class="muted">${version.shots.length - SHOTS_MAX} more pictures are in the pages folder.</p>` : ""}` : `<p class="muted">No screenshots in this version.</p>`}
+${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(gate.id)}</b> · ${esc(firstLine(gate.question))}</p><p>${gate.answer ? `You answered: <b>${esc(gate.answer)}</b>${byName(gate.answer.trim()) ? ` · it chose ${esc(gate.answer.trim())}` : ""}` : "Open: no answer yet."}${optionsOf(gate).some(option => option !== gate.answer) ? ` <span class="muted">· the other options: ${esc(optionsOf(gate).filter(option => option !== gate.answer).join(", "))}</span>` : ""} <span class="faint">· asked ${esc(when(gate.at, model.at))}</span></p></div>`).join("") : `<p class="faint">No decision of yours is recorded on this version.</p>`}</section>`;
       };
       const chips = (current, name, extra) => `<div class="switch" role="group" aria-label="${esc(name)}">${versions.map(version => `<a class="btn" href="${esc(link("design", null, extra(version.name)))}"${version === current ? ` aria-current="true"` : ""}>${esc(version.name)}${version === today ? " · today" : ""}</a>`).join("")}</div>`;
       const mode = `<div class="switch" role="group" aria-label="View"><a class="btn" href="${esc(link("design", null, {}))}"${view.view === "today" ? ` aria-current="true"` : ""}>Today</a><a class="btn" href="${esc(link("design", null, { view: "compare" }))}"${view.view === "compare" ? ` aria-current="true"` : ""}>Compare two</a><span class="muted">${plural(versions.length, "version")} · ${plural(new Set(versions.flatMap(version => version.gates)).size, "decision")} by you</span></div>`;
@@ -376,7 +416,8 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
         const shown = byName(view.v) ?? today;
         body = `${mode}${chips(shown, "Version", name => ({ v: name }))}${card(shown, "v")}`;
       }
-      return { crumb: "Design", title: `Design of ${task.id} · ${task.title}`, head: [...head, ["Today", esc(today.name)]], body, file: `<a class="btn" href="${esc(pagesBase)}">Open the pages index</a>` };
+      const folders = versionNames(folder).length, cut = folders > VERSIONS_MAX ? note(`The pages folder holds ${folders} version folders. The reader shows the newest ${VERSIONS_MAX}, by name.`) : "";
+      return { crumb: "Design", title: `Design of ${task.id} · ${task.title}`, head: [...head, ["Today", esc(today.name)]], body: cut + body, file: `<a class="btn" href="${esc(pagesBase)}">Open the pages index</a>` };
     },
     arena() {
       const versions = designVersions(folder), candidates = task.runs.filter(item => item.candidate && ["designer", "implementer"].includes(item.role));
@@ -385,7 +426,7 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
       const head = [["Task", taskLink], ["Judge", judge ? esc(`arena-judge ${judge.id}`) : "not recorded"], ["Chief", chief(judge)], ["Judged", esc(final?.at ? when(final.at, model.at) : "not recorded")]];
       if (!candidates.length && !final) return { crumb: "Arena", title: `Arena of ${task.id}`, head, body: note(judge?.status === "running"
         ? `<b>Not written yet.</b> arena-judge ${esc(judge.id)} runs (${minutes(judge.started, model.at)} min). The board shows the arena when the judge saves designs/&lt;version&gt;/version.json; reload this page then.`
-        : "<b>No arena recorded.</b> No designs/&lt;version&gt;/version.json in this task's pages folder names a candidate or a judge's final.", judge?.status === "running" ? "need" : "") };
+        : "<b>No arena recorded.</b> No design version of this task names a candidate or the judge's final.", judge?.status === "running" ? "need" : ""), missing: judge?.status !== "running" };
       const f = final?.final, best = (f?.rubric.length ?? 0) * (f?.max ?? 5);
       const assessed = candidates.map(run => {
         const matches = versions.filter(item => item.candidate === run.candidate && item.run === run.id && !item.final);
@@ -399,27 +440,27 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
       const selected = name => assessed.find(item => item.run.candidate === name)?.scores;
       const selection = f?.base && selected(f.base) && f.grafted.every(selected);
       const use = item => !item.scores ? ["", "Not assessed"] : !selection ? ["", "Not assessed"] : f.base === item.run.candidate ? ["base", "Base"] : f.grafted.includes(item.run.candidate) ? ["grafted", "Grafted"] : ["", "Not used"];
-      const shot = (version, id) => version.shots[0] ? picture(`designs/${version.name}/${version.shots[0].file}`, version.shots[0].caption ?? version.name, id) : `<p class="muted">No picture.</p>`;
+      const shot = (version, id) => version.shots[0] ? picture(`designs/${version.name}/${version.shots[0].file}`, version.shots[0].caption ?? `Screenshot of ${version.title ?? version.name}`, id) : `<p class="muted">No picture.</p>`;
       const cards = `<h2 class="sec">Candidates</h2><div class="cards">${assessed.map((item, i) => {
         const { run, version, total } = item, [kind, word] = use(item);
-        return `<section class="card ${kind}"><h3><span>${esc(run.candidate)} <span class="faint mono">${esc(run.id)}</span></span><span class="pill ${kind}">${word}</span></h3><p>State: ${esc(runWord(run.status).text)}</p>${version ? `${shot(version, `c${i}`)}<p><b>${esc(version.angle ?? version.title ?? version.name)}</b></p>` : `<p class="muted">No saved version matches this candidate run.</p>`}${total !== null ? `<p><span class="score">${total}</span> of ${best}</p>` : `<p class="muted">Not assessed: missing or incomplete evidence.</p>`}${version?.strong ? `<p><span class="muted">Strong</span> ${esc(version.strong)}</p>` : ""}${version?.weak ? `<p><span class="muted">Weak</span> ${esc(version.weak)}</p>` : ""}${version?.prototype ? `<p><a href="${esc(`${pagesBase}designs/${version.name}/${version.prototype}`)}">Open its prototype</a></p>` : ""}</section>`;
+        return `<section class="card ${kind}"><h3><span>${esc(run.candidate)} <span class="faint mono">${esc(run.id)}</span></span><span class="pill ${kind}">${word}</span></h3><p>State: ${esc(runWord(run.status).text)}</p>${version ? `${shot(version, `c${i}`)}<p><b>${esc(version.angle ?? version.title ?? version.name)}</b></p>` : `<p class="muted">No saved version matches this candidate run.</p>`}${total !== null ? `<p><span class="score">${total}</span> of ${best}</p>` : `<p class="muted">Not assessed: missing or incomplete evidence.</p>`}${version?.strong ? `<p><span class="muted">Strong</span> ${esc(version.strong)}</p>` : ""}${version?.weak ? `<p><span class="muted">Weak</span> ${esc(version.weak)}</p>` : ""}${version?.prototype ? `<p><a href="${esc(`${pagesBase}designs/${version.name}/${version.prototype}`)}">Open the prototype of ${esc(run.candidate)}</a></p>` : ""}</section>`;
       }).join("") || `<p class="muted">No candidate is recorded.</p>`}</div>`;
       const bar = (n, max) => `<svg aria-hidden="true" viewBox="0 0 60 6"><rect class="t" width="60" height="6" rx="3"/><rect class="v" width="${Math.max(0, Math.min(60, Math.round(60 * n / max)))}" height="6" rx="3"/></svg>`;
-      const scores = f?.rubric.length && candidates.length ? `<h2 class="sec">Scores</h2><table class="scores"><thead><tr><th scope="col">Rubric</th>${assessed.map(({ run }) => `<th scope="col">${esc(run.candidate)} ${esc(run.id)}</th>`).join("")}</tr></thead><tbody>${f.rubric.map((line, row) => `<tr><th scope="row">${esc(line)}</th>${assessed.map(item => { const n = item.scores?.[row]; return `<td>${n !== undefined ? `${bar(n, f.max)}${n} of ${f.max}` : "not assessed"}</td>`; }).join("")}</tr>`).join("")}<tr><th scope="row">Total</th>${assessed.map(item => `<td>${item.total !== null ? `<b>${item.total}</b> of ${best}` : "not assessed"}</td>`).join("")}</tr></tbody></table>` : "";
+      const scores = f?.rubric.length && candidates.length ? `<h2 class="sec">Scores</h2><div class="wide"><table class="scores"><thead><tr><th scope="col">Rubric</th>${assessed.map(({ run }) => `<th scope="col">${esc(run.candidate)} ${esc(run.id)}</th>`).join("")}</tr></thead><tbody>${f.rubric.map((line, row) => `<tr><th scope="row">${esc(line)}</th>${assessed.map(item => { const n = item.scores?.[row]; return `<td>${n !== undefined ? `${bar(n, f.max)}${n} of ${f.max}` : "not assessed"}</td>`; }).join("")}</tr>`).join("")}<tr><th scope="row">Total</th>${assessed.map(item => `<td>${item.total !== null ? `<b>${item.total}</b> of ${best}` : "not assessed"}</td>`).join("")}</tr></tbody></table></div>` : "";
       const gate = f?.gate && (task.gateRows ?? []).find(row => row.id === f.gate);
-      const judged = final ? `<h2 class="sec">Final</h2><div class="version"><div class="pair"><div>${shot(final, "f")}</div><div>${selection ? `<p><b>Base: candidate ${esc(f.base)}.</b> ${esc(f.why ?? "")}</p>${f.grafts.length ? `<h2 class="sec">Grafted in</h2><ul>${f.grafts.map(item => `<li>${esc(item)}</li>`).join("")}</ul>` : ""}${f.unused.length ? `<h2 class="sec">Not used</h2><ul>${f.unused.map(item => `<li>${esc(item)}</li>`).join("")}</ul>` : ""}` : note("Not assessed: the selection has missing or incomplete candidate evidence.")}${gate ? note(gate.answer ? `You answered ${esc(gate.id)}: <b>${esc(gate.answer)}</b>, at ${esc(when(gate.at, model.at))}.` : `${esc(gate.id)} waits for your answer: ${esc(firstLine(gate.question))}`, gate.answer ? "" : "need") : ""}${final.prototype ? `<p><a href="${esc(`${pagesBase}designs/${final.name}/${final.prototype}`)}">Open the final prototype</a></p>` : ""}</div></div></div>` : note("The judge's final is not saved yet.");
+      const judged = final ? `<h2 class="sec">Final</h2><div class="version"><div class="pair"><div>${shot(final, "f")}</div><div>${selection ? `<p><b>Base: candidate ${esc(f.base)}.</b> ${esc(f.why ?? "")}</p>${f.grafts.length ? `<h2 class="sec">Grafted in</h2><ul>${f.grafts.map(item => `<li>${esc(item)}</li>`).join("")}</ul>` : ""}${f.unused.length ? `<h2 class="sec">Not used</h2><ul>${f.unused.map(item => `<li>${esc(item)}</li>`).join("")}</ul>` : ""}` : note("Not assessed: the selection has missing or incomplete candidate evidence.")}${gate ? note(gate.answer ? `You answered ${esc(gate.id)}: <b>${esc(gate.answer)}</b>. <span class="faint">It was asked at ${esc(when(gate.at, model.at))}.</span>` : `${esc(gate.id)} waits for your answer: ${esc(firstLine(gate.question))}`, gate.answer ? "" : "need") : ""}${final.prototype ? `<p><a href="${esc(`${pagesBase}designs/${final.name}/${final.prototype}`)}">Open the final prototype</a></p>` : ""}</div></div></div>` : note("The judge's final is not saved yet.");
       return { crumb: "Arena", title: `Arena of ${task.id}: ${candidates.length} ${candidates.length === 1 ? "candidate" : "candidates"}${final ? " and the final" : ""}`, head, body: `${cards}${scores}${judged}`, file: `<a class="btn" href="${esc(pagesBase)}">Open the pages index</a>` };
     },
     question() {
       const gate = (task.gateRows ?? []).find(row => row.id === view.arg);
-      if (!gate) return { crumb: view.arg, title: view.arg, body: note(`The logbook has no question ${esc(view.arg)} on ${esc(task.id)}. It may have moved to another task.`, "fail") };
+      if (!gate) return { crumb: view.arg, title: view.arg, body: note(`The logbook has no question ${esc(view.arg)} on ${esc(task.id)}. It may have moved to another task.`, "fail"), missing: true };
       const kept = dir ? readJson(join(dir, "gates", `${gate.id}.json`)) : undefined, message = kept?.message?.kind === "question" && Array.isArray(kept.message.blocks) ? kept.message : null;
       const options = optionsOf(gate), owner = panel.chief ? chiefName(panel.chief.id, panel.chief.provider) : "The chief";
       const ownerId = panel.chief?.id ?? "The chief";
       const blocks = [], pagesOf = [];
       const walk = (list, batch = false) => (list ?? []).forEach(block => {
         if (block?.t === "section" && Array.isArray(block.body)) { const at = blocks.push({ t: "heading", text: block.label }); walk(block.body, true); if (blocks.length === at) blocks.pop(); }
-        else if (block?.t === "table" && Array.isArray(block.head) && /^answer$/i.test(String(block.head[0]).trim())) blocks.push({ t: "answers", table: block, batch });
+        else if (block?.t === "table" && Array.isArray(block.head) && Array.isArray(block.rows) && /^answer$/i.test(String(block.head[0]).trim())) blocks.push({ t: "answers", table: block, batch });
         else if (block?.t === "page") pagesOf.push(block);
         else if (block) blocks.push(block);
       });
@@ -439,34 +480,40 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
         : block.t === "toggle" && Array.isArray(block.after) && Array.isArray(block.today) ? [["After", block.after], ["Today", block.today]].map(([label, side]) => `<h3 class="sub">${label}</h3>${side.map(item => pre(item?.title, Array.isArray(item?.lines) ? item.lines : [])).join("")}`).join("")
         : block.t === "changes" && Array.isArray(block.rows) ? grid(["Place", "Today", "After", "Why"], block.rows.map(row => [row?.where, row?.today, row?.after, row?.why]))
         : block.t === "table" && Array.isArray(block.head) && Array.isArray(block.rows) ? grid(block.head, block.rows, block.caption) : "")
-        || note(`<b>Not shown here.</b> This page cannot show one part of the question (${text(block.t)}). ${shownPage ? `<a href="${esc(shownPage)}">Open the question's message page</a>` : "Read it in the chief's chat."}`, "need");
-      const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase() || String(a).trim().toLowerCase().replace(/^[a-z0-9]\s*[·:.)-]\s*/, "") === String(b).trim().toLowerCase();
+        || note(`<b>Not shown here.</b> This page cannot show one part of the question (${text(block.t) || "a part with no type"}). ${shownPage ? `<a href="${esc(shownPage)}">Open the question's message page</a>` : "Read it in the chief's chat."}`, "need");
+      const CODE = /^([a-z0-9]{1,3})\s*[·:.)-]\s*/i, code = value => CODE.exec(String(value).trim())?.[1].toLowerCase() ?? null;
+      const same = (row, answer, batch = false) => {
+        const a = String(row).trim().toLowerCase(), b = String(answer).trim().toLowerCase(), own = code(row);
+        return a === b || a.replace(CODE, "") === b || own !== null && (own === b || own === code(answer) || batch && /\d/.test(own) && b.split(/[\s,;]+/).includes(own));
+      };
       const answerCards = ({ table, batch }) => {
         const rows = table ? table.rows.filter(Array.isArray) : options.map(option => [option]);
         const pickIndex = table && Number.isInteger(table.pick) && rows[table.pick] ? table.pick : rows.findIndex(row => gate.recommendation && same(row[0], gate.recommendation));
         const ordered = pickIndex >= 0 ? [rows[pickIndex], ...rows.filter((_, i) => i !== pickIndex)] : rows;
-        return `${batch ? "" : `<h2 class="sec">Answers</h2>`}${muted(table?.caption)}${ordered.map((row, i) => `<section class="answer${i === 0 && pickIndex >= 0 ? " pick" : ""}"><h3>${text(String(row[0]))}${i === 0 && pickIndex >= 0 ? ` <span class="pill grafted">${esc(ownerId)}'s pick</span>` : ""}${gate.answer && same(row[0], gate.answer) ? ` <span class="pill done">Your answer</span>` : ""}</h3>${row.length > 1 ? `<dl>${row.slice(1).map((cell, k) => `<dt>${text(table.head[k + 1])}</dt><dd>${text(cell)}</dd>`).join("")}</dl>` : ""}</section>`).join("")}`;
+        return `${batch ? "" : `<h2 class="sec">Answers</h2>`}${muted(table?.caption)}${ordered.map((row, i) => `<section class="answer${i === 0 && pickIndex >= 0 ? " pick" : ""}"><h3>${text(String(row[0]))}${i === 0 && pickIndex >= 0 ? ` <span class="pill grafted">${esc(ownerId)}'s pick</span>` : ""}${gate.answer && same(row[0], gate.answer, batch) ? ` <span class="pill done">Your answer</span>` : ""}</h3>${row.length > 1 ? `<dl>${row.slice(1).map((cell, k) => `<dt>${text(table.head[k + 1])}</dt><dd>${text(cell)}</dd>`).join("")}</dl>` : ""}</section>`).join("")}`;
       };
-      const readMore = [`<li>${taskA(`Task ${task.id}`)} · ${esc(task.title)}</li>`, ...pagesOf.filter(block => typeof block.file === "string").map(block => {
+      const readMore = [`<li>${taskA(`Task ${task.id}`)} · ${esc(task.title)}</li>`, ...pagesOf.map(block => ({ ...block, file: pageBlockFile(block, block.task ?? task.id) })).filter(block => block.file).map(block => {
         const owner = (block.task ?? task.id) === task.id ? task : model.tasks.find(item => item.project === task.project && item.id === block.task), at = typeof block.part === "string" ? `#${headingId(block.part)}` : "";
         const where = owner && pageType(block.file) ? (block.file.endsWith(".md") ? (owner === task ? link("page", block.file, { back: `q-${gate.id}` }) : readerUrl(owner.key, "page", block.file, { theme: view.theme })) + at : `/pages/${panel.logbook}/${owner.id}/${block.file}`) : null;
-        return `<li>${where ? `<a href="${esc(where)}">${text(block.title)}</a>` : `${text(block.title)} <span class="faint">(in ${text(block.task)}'s pages folder)</span>`}</li>`;
+        const title = text(block.title) || esc(block.file);
+        return `<li>${where ? `<a href="${esc(where)}">${title}</a>` : `${title} <span class="faint">(in ${text(block.task)}'s pages folder)</span>`}</li>`;
       })];
       const summary = designSummary(panel.logbook, task.id);
       if (summary.versions) readMore.push(`<li><a href="${esc(link("design", null, { back: `q-${gate.id}` }))}">Design · ${summary.versions} ${summary.versions === 1 ? "version" : "versions"}</a></li>`);
+      if (summary.arena) readMore.push(`<li><a href="${esc(link("arena", null, { back: `q-${gate.id}` }))}">Arena · the candidates, the scores and the judge's final</a></li>`);
       const shelved = model.projects?.some(project => project.archived && project.books?.includes(task.project));
       const status = gate.answer ? note(`<b>Answered: ${esc(gate.answer)}.</b> The first answer wins; to change it, tell the chief in its chat.`) : "";
-      const head = `<p class="muted">${esc(owner)} · <span class="mono">${esc(gate.id)}</span> · asked ${esc(when(gate.at, model.at) + ago(gate.at, model.at))} · ${taskLink} · ${esc(task.title)}</p>`;
-      const body = `${status}${message ? "" : note(`<b>Not kept.</b> The logbook keeps no full message of ${esc(gate.id)} (sage keeps the full message only for newer questions that the chief asks with a message). The board shows its question and options only.`)}
+      const head = `<p class="muted asked">${esc(owner)} · <span class="mono">${esc(gate.id)}</span> · asked ${esc(when(gate.at, model.at) + ago(gate.at, model.at))} · ${taskLink} · ${esc(task.title)}</p>`;
+      const body = `${status}${message ? "" : note(`<b>Not kept.</b> The logbook has only the question and the options of ${esc(gate.id)}, not its full message. sage keeps the full message only for newer questions.`)}
 ${blocks.map(render).join("")}<h2 class="sec">Links</h2><ul>${readMore.join("")}</ul>${gate.answer ? "" : shelved ? note(`<b>${esc(task.projectName)} is archived.</b> It takes no answer. Restore brings the project back where it was, and you answer on the board. <a class="btn" href="${esc(questionHref(task, gate.id))}">Open it on the board</a>`, "need") : note(`<b>Answer on the board or in the chat.</b> The first answer wins. <a class="btn" href="${esc(questionHref(task, gate.id))}">Answer on the board</a>`)}`;
       return { crumb: gate.id, title: message?.title ?? firstLine(gate.question), head, body, raw: true };
     },
   };
 
-  const page = pages[view.kind]();
+  const page = pages[view.kind](), status = page.missing ? 404 : 200;
   const policy = readerPolicy(origin, panel.logbook, task.id, !!view.in);
   const top = frame(view, { project: task.projectName, title: page.title, crumb: view.kind === "question" ? "Overview" : "Tasks", back, file: page.file, state });
   const kind = { brief: "Brief", report: "Report", page: "Markdown page", design: "Design", arena: "Arena", question: "Question" }[view.kind];
   const rest = `<div class="ready">${staleNote}<p class="kind">${kind}</p><h1>${esc(page.title)}</h1>${page.raw ? page.head : page.head ? facts(page.head) : ""}${page.side ? `<div class="cols"><div>${page.body}</div>${page.side}</div>` : page.body}</div>${END}`;
-  return view.in ? { policy, top: linksOut(top), rest: linksOut(rest) } : { policy, top, rest };
+  return view.in ? { status, policy, top: linksOut(top), rest: linksOut(rest) } : { status, policy, top, rest };
 }

@@ -443,7 +443,7 @@ The report of the run that asked shows "This became G4." at its top, with a link
 
 The reader (`/read/...`) shows what the agents made as plain pages of the board, each with a back link to where you came from: a brief, a report, a Markdown page with its contents list and its pictures, a design (one version, or two side by side), an arena (the candidates, the scores and the judge's final), and a question. It runs no script. Its question page says "Answer on the board or in the chat", with a link to the question view.
 
-A page says "not written yet" while its run runs, "not kept" for a run older than the kept briefs, and "gone" for a recorded page that is no longer in the pages folder. The [board service guide](../../packages/sage-board/README.md#the-reader-for-agent-documents-t1064) gives its routes and its safety rules.
+A page says "not written yet" while its run runs or waits, "not kept" for a run older than the kept briefs, "gone" for a recorded page that is no longer in the pages folder, "not text" for a file that is not text, and "empty" for a page with no text. An address that names nothing on the board gives a page that says so, with a link to the board. The [board service guide](../../packages/sage-board/README.md#the-reader-for-agent-documents-t1064) gives its routes and its safety rules.
 
 ## Narrow windows
 
