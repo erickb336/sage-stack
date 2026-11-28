@@ -184,7 +184,11 @@ test("T1064: a design shows today's version or two versions side by side, each w
   assert.doesNotMatch(today.html, /designs\/A\//, "arena candidates are not design versions");
   const compare = read(w, "T10", "design", null, { view: "compare" });
   assert.deepEqual([...compare.html.matchAll(/<section class="version" aria-label="(\w+)">/g)].map(match => match[1]), ["v1", "v2"]);
-  assert.match(compare.text, /G7 · Which design for the share sheet\? You answered: v2 · the other options: v1/);
+  const decisionsOf = page => Object.fromEntries([...page.html.matchAll(/<section class="version" aria-label="(\w+)">([\s\S]*?)<\/section>/g)].map(([, name, card]) => [name, [...card.matchAll(/<div class="decision">([\s\S]*?)<\/div>/g)].map(([, row]) => row.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").replace(/ · asked .*/, ""))]));
+  assert.deepEqual(decisionsOf(compare), { v1: ["G7 · Which design for the share sheet?You answered: v2 · it chose v2 · the other options: v1"], v2: [] }, "F-T1075-32: the decision stays under v1, which lists it, and names the version it chose");
+  const model = w.model();
+  model.tasks.find(item => item.key === KEY("T10")).gateRows.find(gate => gate.id === "G7").answer = "Neither: ask again";
+  assert.deepEqual(decisionsOf(read(w, "T10", "design", null, { view: "compare" }, model)).v1, ["G7 · Which design for the share sheet?You answered: Neither: ask again · the other options: v2, v1"], "an answer that names no version chooses none");
   const arena = read(w, "T10", "arena");
   assert.deepEqual([...arena.html.matchAll(/<section class="card[^"]*"><h3><span>(\w+) .*?<span class="pill[^"]*">([\w ]+)<\/span><\/h3>.*?<span class="score">(\d+)<\/span> of (\d+)/g)].map(match => match.slice(1)), [["A", "Base", "21", "25"], ["B", "Not used", "17", "25"]]);
   assert.match(arena.text, /Fits the brief 5 of 5 3 of 5/);
