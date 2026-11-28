@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -438,4 +438,19 @@ test("T1126 F-T1126-1, F-T1126-10: Back opens the task's Artifacts tab, as its c
   writeFileSync(join(w.logbook, "briefs", "R5.md"), "Run R5 · task T3 (code-reviewer)\nGOAL review\n");
   assert.deepEqual(links(read(w, "T3", "brief", "R7").html), ["link: Report of R7", "link: Task T3"], "a kept report is linked");
   assert.deepEqual(links(read(w, "T3", "report", "R5").html).slice(1), ["link: Brief of R5", "link: Task T3"], "a kept brief is linked");
+});
+
+test("T1075 F-T1075-1, F-T1075-18: a design version's version.json opens only under the pages folder's link rules: a hard link or a symbolic link to a file outside is not read", t => {
+  const w = world(t), design = join(w.pages, "T10", "designs");
+  writeFileSync(join(w.dir, "outside.json"), JSON.stringify({ title: "Outside title", about: "A file outside the pages folder." }));
+  for (const [name, make] of [["v3", linkSync], ["v4", symlinkSync]]) {
+    mkdirSync(join(design, name));
+    make(join(w.dir, "outside.json"), join(design, name, "version.json"));
+    const page = read(w, "T10", "design", null, { v: name });
+    assert.match(page.text, new RegExp(`${name} · date not recorded`), `${name} shows as a plain version folder`);
+    assert.doesNotMatch(page.text, /Outside title|A file outside/, `${name}: the reader does not read a linked version.json`);
+  }
+  mkdirSync(join(design, "v5"));
+  writeFileSync(join(design, "v5", "version.json"), JSON.stringify({ title: "Own title" }));
+  assert.match(read(w, "T10", "design", null, { v: "v5" }).text, /Own title/, "a version.json with one name is read");
 });

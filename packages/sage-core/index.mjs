@@ -31,7 +31,7 @@ export { renderBoardText, renderTaskText, renderBoardStatus } from "./board-rend
 export { boardProjectKey, boardView, landingRule } from "./board-view.mjs";
 export { BOARD_PORT, KINDS, LONG_WIDTH, PAGE_MAX, PAGE_TYPES, WIDTH, frameLines, pageBlock, pageType } from "./message.mjs";
 export { PAGE_POLICY, SWITCH_SCRIPT } from "./message-page.mjs";
-export { boardPort, pageFile, pageTaskFolder } from "./page-files.mjs";
+export { boardPort, pageFile, pageTaskFolder, plainFile } from "./page-files.mjs";
 export { BOARD_CONFIG, boardAnswers, boardDownLine, boardFolder, boardLinkStop, configId, PORT_FILE, probeBoard } from "./board-probe.mjs";
 export { kindOf, messageMiss, pageProblems, renderMessage, textProblems } from "./message-checks.mjs";
 export { parseBoardIntent, boardNote, BOARD_PHRASES } from "./board-intent.mjs";

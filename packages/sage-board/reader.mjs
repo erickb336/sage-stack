@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { BRIEF_FIELDS, LONG_WIDTH, chiefName, headingId, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, readReport, taskPanel } from "../sage-core/index.mjs";
+import { BRIEF_FIELDS, LONG_WIDTH, chiefName, headingId, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, readReport, taskPanel } from "../sage-core/index.mjs";
 
 const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, c => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8;
@@ -114,6 +114,7 @@ function notOpened(file) {
 function readJson(file, max = TEXT_MAX) {
   try { const text = readText(file, max); return text === undefined ? undefined : JSON.parse(text); } catch { return null; }
 }
+const jsonOf = bytes => { try { return bytes && JSON.parse(bytes.toString("utf8")); } catch { return null; } };
 const folderNames = dir => { try { return lstatSync(dir).isDirectory() ? readdirSync(dir).sort((a, b) => a.localeCompare(b, "en", { numeric: true })) : []; } catch { return []; } };
 
 function when(at, now) {
@@ -153,7 +154,7 @@ export function designVersions(folder) {
   return folderNames(root).filter(name => NAME.test(name) && !name.startsWith(".")).slice(0, VERSIONS_MAX).flatMap(name => {
     const dir = join(root, name);
     try { if (!lstatSync(dir).isDirectory()) return []; } catch { return []; }
-    const json = readJson(join(dir, "version.json"), 256 * 1024), meta = json && typeof json === "object" && !Array.isArray(json) ? json : {};
+    const json = jsonOf(plainFile(join(dir, "version.json"), 256 * 1024, true)?.bytes), meta = json && typeof json === "object" && !Array.isArray(json) ? json : {};
     const files = folderNames(dir).filter(file => pageFile(folder, `designs/${name}/${file}`));
     const own = value => typeof value === "string" && files.includes(value) ? value : null;
     const text = value => typeof value === "string" && value.trim() ? value.trim().slice(0, 2000) : null;
