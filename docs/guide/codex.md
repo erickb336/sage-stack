@@ -262,6 +262,7 @@ Send each phrase alone, as the whole message, in any letter case.
 - With autopilot off, the chief prepares a reviewed pull request for you to merge in GitHub. It reports the PR link, exact head commit and evidence.
 - Send an on phrase when Codex is idle. An off phrase works at any time: sent with Enter while Codex works, it stops merges from Codex's next step. A phrase that you queue with Tab waits until the turn ends.
 - An on phrase sent with Enter while Codex works joins the running turn, and counts for nothing: the chief tells you so. Press Esc first, then send it. In the terminal UI, an on phrase that you queue with Tab counts: it starts the next turn when the current turn ends.
+- When an on phrase does not count, sage reports the observed reason: a reused saved turn, an opening message already recorded, missing evidence, an unsupported or unknown origin, or a record it could not read. An opening message alone does not prove queued delivery. Missing evidence stays unknown; an identical retry is not a known fix.
 - To stop a merge now, press Esc (see [Stop a merge](#stop-a-merge)).
 - Only your own typed message switches a mode: Codex gives the hook no agent text. A Codex review or approval check sends its own prompt, and that prompt switches nothing.
 - A message near a phrase switches nothing. The chief asks you for the exact phrase, unless your message was a question.

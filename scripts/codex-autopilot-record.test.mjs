@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const PLUGIN = fileURLToPath(new URL("../plugins/sage-codex", import.meta.url));
-const { readRecord, autopilotSwitch, onCanCount, turnAborted, dispatchBinding } = await import(join(PLUGIN, "hooks/owner-record.mjs"));
+const { readRecord, autopilotSwitch, onRefusal, turnAborted, dispatchBinding } = await import(join(PLUGIN, "hooks/owner-record.mjs"));
 const { exactPhrase, switchModes } = await import(join(PLUGIN, "core/index.mjs"));
 const { markFile } = await import(join(PLUGIN, "hooks/start-mark.mjs"));
 const { modeDirectory } = await import(join(PLUGIN, "hooks/sage-codex-hook.mjs"));
@@ -239,7 +239,7 @@ test("F-T677-31: an on that joins a main-thread turn that a subagent's report st
   const woken = [started("woken", start.payload.turn_attribution.turn_trigger), lines[at], inTurn(lines[at + 1], "woken")];
   assert.deepEqual([woken[0].payload.turn_attribution.turn_trigger, woken[1].payload, woken[2].payload.type], ["composer", { trigger_turn: false }, "agent_message"]);
   assert.deepEqual(decide([...lines, ...woken, inTurn(on, "woken")]), OFF, "the owner's on joins the woken turn: autopilot stays off");
-  assert.equal(onCanCount(read([...lines, ...woken]), "woken"), false, "the mode hook sees that the turn has started");
+  assert.match(onRefusal(read([...lines, ...woken]), "woken"), /opening message/, "the mode hook sees a recorded opener");
   assert.deepEqual(decide([...lines, ...woken, started("next", "composer"), inTurn(on, "next")]), ON);
 });
 
@@ -254,15 +254,16 @@ test("F-T677-33: the on that counts must be the on whose turn the mode file save
   assertPlain(DID.reason);
 });
 
-test("onCanCount: the mode hook's view of a turn before Codex records the owner's message", () => {
+test("onRefusal: the mode hook's view of a turn before Codex records the owner's message", () => {
   const lines = RECORDS["app-steer"];
   const starts = lines.filter((o) => o.payload.type === "task_started").map((o) => o.payload.turn_id);
   const record = read(lines);
-  assert.equal(onCanCount(record, starts[1]), false, "a turn that WAIT started: an on now joins it");
-  assert.equal(onCanCount(read(lines.slice(0, lines.indexOf(lines.find((o) => o.payload.type === "task_started" && o.payload.turn_id === starts[3])) + 2)), starts[3]), true, "a composer turn with no message yet");
-  assert.equal(onCanCount(record, "a-turn-not-written-yet"), true, "Codex has not written the turn yet: the gate decides");
-  for (const trigger of ["composer_queue", "goal", "queue"]) assert.equal(onCanCount(read([...lines, started("q", trigger)]), "q"), false, trigger);
-  assert.equal(onCanCount(read([...lines, started("q", "user")]), "q"), true, "the terminal UI's turn");
+  assert.match(onRefusal(record, starts[1]), /opening message/, "a turn that WAIT started");
+  assert.equal(onRefusal(read(lines.slice(0, lines.indexOf(lines.find((o) => o.payload.type === "task_started" && o.payload.turn_id === starts[3])) + 2)), starts[3]), undefined, "a composer turn with no message yet");
+  assert.equal(onRefusal(record, "a-turn-not-written-yet"), undefined, "Codex has not written the turn yet: the gate decides");
+  for (const trigger of ["composer_queue", "goal", "queue", "unknown-origin"]) assert.match(onRefusal(read([...lines, started("q", trigger)]), "q"), /origin.*unsupported or unknown/, trigger);
+  for (const trigger of [undefined, null]) assert.match(onRefusal(read([...lines, started("q", trigger)]), "q"), /origin.*missing/);
+  for (const trigger of ["user", "exec", "composer"]) assert.equal(onRefusal(read([...lines, started("q", trigger)]), "q"), undefined, trigger);
 });
 
 test("the switches agree with core's mode rules: an on counts only while sage mode is on (F-T663-2)", () => {
