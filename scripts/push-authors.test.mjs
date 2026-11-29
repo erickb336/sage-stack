@@ -102,7 +102,17 @@ test("T1214: more than 1,000 new commits are refused, and the user pushes them",
   const stream = Array.from({ length: 1001 }, (_, i) => `commit refs/heads/sage/t9-push\ncommitter t <${IDENTITY.email}> ${1_700_000_000 + i} +0000\ndata 2\nc\n${i === 0 ? `from ${r.base}\n` : ""}\n`).join("");
   const imported = spawnSync("git", ["-C", r.repo, "fast-import", "--quiet", "--force"], { input: stream, encoding: "utf8", env: r.env });
   assert.equal(imported.status, 0, imported.stderr);
-  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", /^this push sends more than 1,000 new commits on sage\/t9-push, so the hook does not check their emails, and it refuses the push\. The user pushes it\.$/);
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", /^this push sends more than 1,000 new commits on sage\/t9-push, so the hook does not check their emails, and it refuses the push\. If origin may hold some of them already, run git -C \S+ fetch origin first: a commit that this checkout has not fetched counts as new\. Otherwise the user pushes it\.$/);
+});
+
+test("T1214: a commit on the remote that the checkout has not fetched counts as new, so the refusal says to fetch first; after the fetch the push passes", (t) => {
+  const r = repository(t);
+  const theirs = r.commit("theirs.txt");
+  r.git(["update-ref", "refs/remotes/origin/sage/t9-push", r.base]);
+  const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
+  assert.match(said ?? "passed", new RegExp(`: ${theirs.slice(0, 7)} \\(author and committer ${MACHINE}\\)\\. Nothing was sent\\. If origin may hold some of them already, run git -C ${r.repo} fetch origin first: a commit that this checkout has not fetched counts as new\\.`));
+  r.git(["update-ref", "refs/remotes/origin/sage/t9-push", theirs]);
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "the fetch shows that the remote holds the commit, so it is not new");
 });
 
 test("T1214: a branch that git cannot list refuses the push and names the branch", (t) => {

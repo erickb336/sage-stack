@@ -337,7 +337,7 @@ test("T1214: with the logbook setting commit_email, both hooks refuse a push tha
     const rootOnly = {};
     for (const role of AGENT) {
       rootOnly[role] = ROLES[role](`git -C ${T} push -u origin ${mine[role]}`);
-      assert.match(rootOnly[role] ?? "passed", new RegExp(`^sage: this push sends 1 commit on ${mine[role].replace("/", "\\/")} whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): ${first.slice(0, 7)} \\(author and committer t@example\\.com\\)\\. Nothing was sent\\. The new commits are not one straight line`), role);
+      assert.match(rootOnly[role] ?? "passed", new RegExp(`^sage: this push sends 1 commit on ${mine[role].replace("/", "\\/")} whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): ${first.slice(0, 7)} \\(author and committer t@example\\.com\\)\\. Nothing was sent\\. If origin may hold some of them already, run git -C \\S+ fetch origin first: a commit that this checkout has not fetched counts as new\\. The new commits are not one straight line`), role);
     }
     execFileSync("git", ["-C", PROJECT, "update-ref", BASE_REF, first]);
     for (const branch of Object.values(mine)) {

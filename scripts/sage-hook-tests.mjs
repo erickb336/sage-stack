@@ -5174,11 +5174,8 @@ test("T1214 F-T1214-1: a slow GitHub stops the merge check at the hook's 8 s dea
   const answers = join(mkdtempSync(join(tmpdir(), "sage-slow-gh-")), "github.json");
   writeFileSync(answers, JSON.stringify({ sleep: 2500, dates: { [SHA]: "2026-11-21T02:00:00Z" }, merged: [{ number: 50, merged: "2026-11-21T03:00:00Z", files: ["a.txt"] }] }));
   const s = autopilotSession({ SAGE_TEST_GH: answers });
-  const from = Date.now();
   const reason = denied(s.send(bash(MERGE)));
-  const took = Date.now() - from;
-  assert.match(reason ?? "allowed", /^sage: the merge check refuses: the hook's 8 s deadline ran out (?:during|before) gh api .*\. Nothing merged\. Run the merge again in a minute; if it fails again, tell the user\./);
-  assert.ok(took < 10_000, `the hook answered in ${took} ms (timing-ok: Claude Code cancels a hook at 10 s and lets the merge run; the deadline is 8 s from the hook's start, and four GitHub reads of 2.5 s each take 10 s without it)`);
+  assert.match(reason ?? "allowed", /^sage: the merge check refuses: the hook's 8 s deadline ran out (?:during|before) gh api .*\. Nothing merged\. Run the merge again in a minute; if it fails again, tell the user\./, "four GitHub reads of 2.5 s each take 10 s, Claude's limit; the 8 s deadline from the hook's start refuses first, with no timing assertion (standing order 26)");
 });
 
 test("T439: two tasks on one branch and PR merge under autopilot only when each passes; another branch for one task refuses", () => {

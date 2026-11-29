@@ -47,3 +47,22 @@ test("T1214: a logbook lock wait takes the time left of the hook's deadline when
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("T1214: a deadline at zero refuses the push before any read starts; with time left, the same push runs its git reads, each with GIT_NO_LAZY_FETCH=1", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-deadline-zero-")));
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
+  const fakes = join(dir, "bin"), seen = join(dir, "seen.txt");
+  mkdirSync(fakes);
+  for (const name of ["git", "gh"]) writeFileSync(join(fakes, name), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(seen)}, ${JSON.stringify(name)} + " lazy-fetch=" + process.env.GIT_NO_LAZY_FETCH + " " + process.argv.slice(2).join(" ") + "\\n");\n`, { mode: 0o755 });
+  process.env.PATH = `${fakes}:${path}`;
+  const { createPushPolicy, startDeadline } = await import("../packages/sage-core/index.mjs");
+  const push = () => createPushPolicy().pushProblem(`git -C ${dir} push -u origin sage/t9-push`, dir);
+  startDeadline("claude", Date.now() - 9000);
+  assert.match(push() ?? "passed", /^the hook's 8 s deadline ran out before git config, so it refuses the push\. Nothing was sent\./);
+  assert.equal(readFileSync(seen, { encoding: "utf8", flag: "a+" }), "", "no git or gh read started");
+  startDeadline("claude");
+  push();
+  const reads = readFileSync(seen, "utf8").split("\n").filter(Boolean);
+  assert.ok(reads.length > 0 && reads.every((line) => !line.startsWith("git ") || line.startsWith("git lazy-fetch=1 ")), reads.join("\n"));
+});

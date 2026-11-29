@@ -71,12 +71,13 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
         const [ids, author = "", committer = ""] = line.split("\0"), [sha, ...parents] = ids.split(" ").filter(Boolean);
         return { sha, parents, author, committer };
       });
-      if (commits.length > MOST_COMMITS) return `this push sends more than ${MOST_COMMITS.toLocaleString("en")} new commits on ${branch}, so the hook does not check their emails, and it refuses the push. The user pushes it.`;
+      const fetch = `If ${remote} may hold some of them already, run git -C ${sh(dir)} fetch ${remote} first: a commit that this checkout has not fetched counts as new.`;
+      if (commits.length > MOST_COMMITS) return `this push sends more than ${MOST_COMMITS.toLocaleString("en")} new commits on ${branch}, so the hook does not check their emails, and it refuses the push. ${fetch} Otherwise the user pushes it.`;
       const bad = commits.filter((c) => !same(c.author) || !same(c.committer));
       if (!bad.length) continue;
       const who = (c) => (!same(c.author) && !same(c.committer) && c.author === c.committer ? `author and committer ${c.author}` : [!same(c.author) && `author ${c.author}`, !same(c.committer) && `committer ${c.committer}`].filter(Boolean).join(", "));
       const named = `${bad.slice(0, 5).map((c) => `${c.sha.slice(0, 7)} (${who(c)})`).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}`;
-      const said = `this push sends ${bad.length} commit${bad.length === 1 ? "" : "s"} on ${branch} whose email is not the project's no-reply identity ${wanted.email} (the logbook setting commit_email): ${named}. Nothing was sent.`;
+      const said = `this push sends ${bad.length} commit${bad.length === 1 ? "" : "s"} on ${branch} whose email is not the project's no-reply identity ${wanted.email} (the logbook setting commit_email): ${named}. Nothing was sent. ${fetch}`;
       const linear = commits.every((c, i) => c.parents.length === 1 && (i === commits.length - 1 || c.parents[0] === commits[i + 1].sha));
       if (!linear) return `${said} The new commits are not one straight line (they hold a merge commit or a root commit), so there is no rewrite line: a rebase would also rewrite main's commits. Report this to the chief.`;
       return `${said} Rewrite the new commits with that identity, then push again: git -C ${sh(dir)} ${identityWords(wanted)} rebase --exec 'git commit --amend --no-edit --reset-author' ${commits.at(-1).parents[0]} ${sh(branch)}`;
