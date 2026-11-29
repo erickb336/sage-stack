@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { renderMessage } from "../packages/sage-core/message-checks.mjs";
 import { SWITCH_SCRIPT } from "../packages/sage-core/message-page.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -75,11 +76,11 @@ before(async () => {
     reached.push(request.url); heard.set(request.url, request.headers);
     response.writeHead(204); response.end();
   });
-  await new Promise((accept) => other.listen(0, "127.0.0.1", accept));
-  otherPort = other.address().port;
+  otherPort = await boardCommandPort();
+  await new Promise((accept) => other.listen(otherPort, "127.0.0.1", accept));
   before_ = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
-  board = createBoardServer({ sources: [{ id: "sample", path: join(dir, "source") }], port: 0, app: loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url))) });
+  board = createBoardServer({ sources: [{ id: "sample", path: join(dir, "source") }], port: await boardCommandPort(), app: loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url))) });
   ({ port: boardPort } = await board.start());
   await board.ready();
   const otherSite = `http://localhost:${otherPort}`;

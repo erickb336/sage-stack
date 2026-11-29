@@ -10,6 +10,7 @@ import { createBoardServer } from "../packages/sage-board/server.mjs";
 import { readerUrl } from "../packages/sage-board/reader.mjs";
 import { ARENA_KEY, writeArenaFixture } from "./fixtures/board-arena.mjs";
 import { createBoardServer as createBuiltBoardServer } from "../plugins/sage-codex/board/server.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 
@@ -21,7 +22,7 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
   const artifacts = process.env.ARENA_SCREENSHOTS;
   if (artifacts) mkdirSync(artifacts, { recursive: true });
   try {
-    board = createBuiltBoardServer({ sources: fixture.sources, port: 0 });
+    board = createBuiltBoardServer({ sources: fixture.sources, port: await boardCommandPort() });
     ({ port } = await board.start());
     await board.ready();
     browser = await chromium.launch();
@@ -106,7 +107,7 @@ test("fictional arena route preserves failed candidates and unknown evidence on 
   const artifacts = process.env.ARENA_SCREENSHOTS;
   if (artifacts) mkdirSync(artifacts, { recursive: true });
   try {
-    board = createBoardServer({ sources: fixture.sources, port: 0 });
+    board = createBoardServer({ sources: fixture.sources, port: await boardCommandPort() });
     ({ port } = await board.start());
     await board.ready();
     browser = await chromium.launch();

@@ -18,6 +18,7 @@ import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = "2026-11-13T12:00:00.000Z";
@@ -163,7 +164,7 @@ const get = (base, path, headers = {}) => new Promise((accept, reject) => {
   req.on("error", reject); req.end();
 });
 async function serve(t, w) {
-  const server = quietBoard({ sources: w.sources, port: 0, app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), clock: () => NOW });
+  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), clock: () => NOW });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();
