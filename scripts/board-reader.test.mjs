@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { readActions, readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
+import { renderBoardText } from "../packages/sage-core/board-render.mjs";
 import { copyDesign } from "../packages/sage-core/design-copy.mjs";
 import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { renderMarkdown } from "../packages/sage-board/markdown.mjs";
@@ -203,7 +204,7 @@ test("recorded screenshots embed only digest-verified raster bytes; config error
 });
 
 
-test("damaged task identities and states are diagnostics, and repeated artifacts share a read budget", t => {
+test("damaged task identities and states are diagnostics, and repeated artifacts share their logbook's read budget", t => {
   const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const project = join(root, "sample-abcdef"), artifacts = join(project, "artifacts"); mkdirSync(artifacts, { recursive: true });
@@ -219,9 +220,38 @@ test("damaged task identities and states are diagnostics, and repeated artifacts
   const records = Array.from({ length: 80 }, (_, i) => ({ id: `O${i + 1}`, task: "T1", kind: "artifact", source: "fixture", basis: "observed", observedAt: at, recordedAt: at, data: { type: "proof", label: `Sample ${i + 1}`, path: "artifacts/proof.txt", sha256: digest } }));
   writeFileSync(join(project, "observations.json"), JSON.stringify({ version: 1, records }));
   const result = read();
-  assert.ok(result.diagnostics.some(message => message.endsWith("board aggregate read limit exceeded")));
+  assert.equal(result.overLimit, 16 * 1024 * 1024);
+  assert.ok(!result.diagnostics.some(message => /limit/.test(message)), "a logbook over its limit is not a damaged logbook");
   assert.ok(Object.keys(result.contents).length < records.length);
   assert.ok(Object.values(result.contents).reduce((bytes, content) => bytes + Buffer.byteLength(content.text ?? ""), 0) <= 16 * 1024 * 1024);
+});
+
+test("T1289: each logbook has its own read limit; a logbook over it names its project and what to do, and the other projects keep their data", t => {
+  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const at = "2026-11-29T10:00:00.000Z", body = "sample proof\n".repeat(22000), digest = createHash("sha256").update(body).digest("hex");
+  const book = (folder, count) => {
+    const dir = join(root, folder); mkdirSync(join(dir, "artifacts"), { recursive: true });
+    writeFileSync(join(dir, "tasks.tsv"), "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\nT1\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\n");
+    for (const [name, columns] of Object.entries({ runs: "id task role round candidate branch status tokens report started ended", findings: "task key round source severity summary triage reason status", ledger: "task pr sha kind cycle run at", gates: "id task question options recommendation default answer at", decisions: "at task decision why" })) writeFileSync(join(dir, `${name}.tsv`), `${columns.split(" ").join("\t")}\n`);
+    writeFileSync(join(dir, "artifacts", "proof.txt"), body);
+    writeFileSync(join(dir, "observations.json"), JSON.stringify({ version: 1, records: Array.from({ length: count }, (_, i) => ({ id: `O${i + 1}`, task: "T1", kind: "artifact", source: "fixture", basis: "observed", observedAt: at, recordedAt: at, data: { type: "proof", label: `Sample ${i + 1}`, path: "artifacts/proof.txt", sha256: digest } })) }));
+  };
+  book("alpha-aaaaaa", 40); book("bravo-bbbbbb", 80); book("charlie-cccccc", 40);
+  const read = readBoardSources([{ id: "sample", label: "Claude", path: root }], { now: Date.parse(at) }), [alpha, bravo, charlie] = read[0].projects;
+  assert.deepEqual([alpha, charlie].map(project => [Object.keys(project.contents).length, project.overLimit, project.diagnostics]), [[40, undefined, []], [40, undefined, []]]);
+  assert.equal(bravo.overLimit, 16 * 1024 * 1024);
+  assert.deepEqual(bravo.diagnostics, []);
+  assert.ok(Object.keys(bravo.contents).length < 80);
+  assert.equal(bravo.tables.tasks.length, 1, "the part that fits still shows");
+  const model = buildBoardModel(read, { now: at });
+  assert.deepEqual(model.diagnostics, [], "no diagnostic, so the board publishes this read as live, not as its last good read");
+  assert.deepEqual(model.tasks.map(task => task.project).sort(), ["sample/alpha-aaaaaa", "sample/bravo-bbbbbb", "sample/charlie-cccccc"]);
+  const limits = model.milestoneNeeds.filter(need => need.kind === "limit");
+  assert.deepEqual(limits.map(need => need.title), ["The Claude logbook of bravo is too large to read"]);
+  assert.match(limits[0].text, /read limit of 16 MiB for one logbook.*Ask the chief to open a task that raises the limit\. The other projects stay current\./);
+  assert.deepEqual(model.projects.filter(project => project.unread.length).map(project => [project.name, project.unread.map(book => [book.logbook, book.tables, /16 MiB/.test(book.overLimit)])]), [["bravo", [["Claude", [], true]]]], "the red note of the page names only the logbook over its limit");
+  assert.match(renderBoardText(model), /The Claude logbook of bravo is too large to read/);
 });
 
 test("T233 C3: the milestones table: missing is no rows while no task names a milestone, else a diagnostic; a damaged header, two rows of one id, or a bad pilot or gate cell make it unreadable; a bad milestone cell shows as ?", t => {
