@@ -33,7 +33,7 @@ export function readLocalGit(project, args, input, { timeout: cap = 5000, maxBuf
   try {
     return execFileSync(trustedGit(), ["--no-replace-objects", "-c", "core.commitGraph=false", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
       "-c", "protocol.allow=never", "-C", project, ...args],
-    { env, input, timeout, maxBuffer, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"] });
+    { env, input, timeout, maxBuffer, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
   } catch (e) {
     const late = e?.code === "ETIMEDOUT" && timedOut(what, cap, timeout);
     throw late instanceof LateRead ? late : e;

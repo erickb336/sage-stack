@@ -1947,7 +1947,7 @@ test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh sti
   const r = spawnSync(process.execPath, [driver, JSON.stringify(input), "22000"], { encoding: "utf8", env: { ...w.env, PATH: `${stalled}:${w.env.PATH}` }, timeout: 30_000, killSignal: "SIGKILL" });
   assert.equal(r.error, undefined, "the dispatch answered before the gh's 60 s stall ended");
   assert.equal(r.status, 0, r.stderr);
-  assert.match(denied(JSON.parse(r.stdout)) ?? "allowed", /^sage: the hook's 24 s deadline ran out (?:during|before) the read of the default branch from GitHub, so it refuses the push\. Nothing was sent\. Push again in a minute; if it fails again, tell the chief\.?$/);
+  assert.match(denied(JSON.parse(r.stdout)) ?? "allowed", /^sage: the hook could not check this push in time \(the hook's 24 s deadline ran out (?:during|before) the read of the default branch from GitHub\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.?$/);
 });
 
 test("T1214: Codex's merge check gets only the pull request and its SHA; the shared merge answer reads the head branch, and a failed read refuses", async (t) => {

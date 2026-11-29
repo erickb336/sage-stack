@@ -1,5 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,18 +52,34 @@ test("T1214: a logbook lock wait takes the time left of the hook's deadline when
 test("T1214: a deadline at zero refuses the push before any read starts; with time left, the same push runs its git reads, each with GIT_NO_LAZY_FETCH=1", async (t) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-deadline-zero-")));
   const path = process.env.PATH;
-  t.after(() => { process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
+  const { createPushPolicy, endDeadline, startDeadline } = await import("../packages/sage-core/index.mjs");
+  t.after(() => { endDeadline(); process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
   const fakes = join(dir, "bin"), seen = join(dir, "seen.txt");
   mkdirSync(fakes);
   for (const name of ["git", "gh"]) writeFileSync(join(fakes, name), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(seen)}, ${JSON.stringify(name)} + " lazy-fetch=" + process.env.GIT_NO_LAZY_FETCH + " " + process.argv.slice(2).join(" ") + "\\n");\n`, { mode: 0o755 });
   process.env.PATH = `${fakes}:${path}`;
-  const { createPushPolicy, startDeadline } = await import("../packages/sage-core/index.mjs");
   const push = () => createPushPolicy().pushProblem(`git -C ${dir} push -u origin sage/t9-push`, dir);
   startDeadline("claude", Date.now() - 9000);
-  assert.match(push() ?? "passed", /^the hook's 8 s deadline ran out before git config, so it refuses the push\. Nothing was sent\./);
+  assert.match(push() ?? "passed", /^the hook could not check this push in time \(the hook's 8 s deadline ran out before the read of the push's settings \(git config\)\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.$/);
   assert.equal(readFileSync(seen, { encoding: "utf8", flag: "a+" }), "", "no git or gh read started");
   startDeadline("claude");
   push();
   const reads = readFileSync(seen, "utf8").split("\n").filter(Boolean);
   assert.ok(reads.length > 0 && reads.every((line) => !line.startsWith("git ") || line.startsWith("git lazy-fetch=1 ")), reads.join("\n"));
+});
+
+test("T1214 F-T1214-12: with time left on the deadline, a GitHub read slower than its own 3 s refuses the push as a slow read, without the gh login text and the push form", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-slow-gh-push-")));
+  const path = process.env.PATH;
+  const { createPushPolicy, endDeadline, startDeadline } = await import("../packages/sage-core/index.mjs");
+  t.after(() => { endDeadline(); process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
+  const fakes = join(dir, "bin"), repo = join(dir, "repo"), env = { ...process.env, HOME: dir };
+  mkdirSync(fakes);
+  writeFileSync(join(fakes, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
+  for (const args of [["init", "-q", "-b", "sage/t9-push", repo], ["-C", repo, "remote", "add", "origin", "https://github.com/acme/project.git"]]) assert.equal(spawnSync("git", args, { env }).status, 0);
+  process.env.PATH = `${fakes}:${path}`;
+  startDeadline("codex");
+  const said = createPushPolicy().pushProblem(`git -C ${repo} push -u origin sage/t9-push`, repo);
+  assert.match(said ?? "passed", /^the hook could not check this push in time \(the read of the default branch from GitHub did not answer in 3 seconds\), so it refuses the push\. Nothing was sent\. Push again in a minute\./, "the 24 s deadline has time left; the read's own 3 s cap ends it");
+  assert.doesNotMatch(said, /logged in|Push only with/);
 });

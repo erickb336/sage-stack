@@ -154,3 +154,22 @@ test("T1214: with no merge before the head in GitHub's list, the files come from
   assert.ok(calls.includes("pulls/650/files?per_page=100"), "no merge before the head, so GitHub gives the files");
   assert.equal(mainOverlap(634, PR_634.head, "/nowhere", {}, github({ closed: [{ ...same, merged: "2026-11-21T02:28:14Z" }] }).gh), "", "one second before the head: the head's CI holds it");
 });
+
+test("T1214 F-T1214-17: a git read that fails for another reason than a missing merge says Nothing merged and gives git's error, with no fetch step", (t) => {
+  const w = laterMerges(t), plain = join(w.dir, "not-a-checkout");
+  mkdirSync(plain);
+  const said = mainOverlap(634, PR_634.head, plain, {}, github({ dates: LOCAL, closed: listed(w) }).gh);
+  assert.match(said, /^the merge check cannot read the files of the later merges into main from git in this checkout \(git rev-parse: fatal: not a git repository.*\), so it refuses the merge\. Nothing merged\. Tell the user\.$/);
+  assert.doesNotMatch(said, /fetch/);
+});
+
+test("T1214 F-T1214-16: when the deadline runs out before the read of the PR's head, the merge answer gives the same text as the other deadline refusals", async (t) => {
+  const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
+  t.after(() => core.endDeadline());
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-late-head-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  core.startDeadline("claude", Date.now() - 9000);
+  const { ok, reason } = tool.mergeAnswer("a".repeat(40), { ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, { pr: "41", project: dir, session: "s1" });
+  assert.equal(ok, false);
+  assert.equal(reason, "the hook's 8 s deadline ran out before gh pr view 41. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.");
+});

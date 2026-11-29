@@ -5,6 +5,7 @@ import { GH_READ_MS, GIT_READ_MS, LateRead, readTime, timedOut } from "./host-li
 import { readLocalGit } from "./local-git.mjs";
 
 export const PR = /^[1-9][0-9]*$/;
+export const lateMerge = (e) => `${e.message}. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.`;
 
 export function pullRequestHead(pr, cwd, env = process.env) {
   if (!/^\d+$/.test(String(pr ?? "")) || !BigInt(pr)) throw new Error("the merge names no pull request number");
@@ -88,7 +89,7 @@ function laterFiles(read, base, after) {
   const git = (args, input) => {
     try { return read(args, input); } catch (e) {
       if (e instanceof LateRead) throw e;
-      throw new Refused(`the merge check cannot read the files of the later merges into main from git in this checkout (git ${args[0]}: ${String(e?.message ?? e).split("\n")[0]}), so it refuses the merge. Run git fetch origin, then merge again.`);
+      throw new Refused(`the merge check cannot read the files of the later merges into main from git in this checkout (git ${args[0]}: ${String(e?.stderr ?? "").trim().split("\n")[0] || e?.message || e}), so it refuses the merge. Nothing merged. Tell the user.`);
     }
   };
   if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") throw new Refused("this checkout is shallow, so it cannot read the files of the later merges into main. Nothing merged. Run git fetch --unshallow origin, then merge again.");
@@ -128,7 +129,7 @@ export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, en
       .map((m) => ({ n: m.n, files: [...new Set(m.files.filter((p) => mine.has(p)))] })).filter((m) => m.files.length).sort((a, b) => a.n - b.n);
   } catch (e) {
     if (e instanceof Refused) return e.message;
-    if (e instanceof LateRead) return `${e.message}. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.`;
+    if (e instanceof LateRead) return lateMerge(e);
     return `the merge check cannot read from GitHub which merges into the base branch came after the last CI of PR ${pr} (${e?.message ?? e}), so it refuses the merge. Check that gh is logged in, then check again.`;
   }
   if (!hits.length) return "";

@@ -41,6 +41,12 @@ function repository(t) {
 }
 
 const PUSH = (repo) => `git -C ${repo} push -u origin sage/t9-push`;
+const lineOf = (said) => /Rewrite the new commits with that identity, then push again: (git .*)$/.exec(said ?? "")?.[1];
+function runLine(r, said) {
+  const [run, ...more] = programsRun(lineOf(said), r.repo);
+  assert.equal(more.length, 0, "the line is one git command");
+  return spawnSync("git", run.args, { encoding: "utf8", env: r.env });
+}
 
 test("T1214: a push that sends a commit with another email is refused and names each commit; nothing is checked without commit_email", (t) => {
   const r = repository(t);
@@ -71,8 +77,11 @@ test("T1214: the rewrite line of a straight line of new commits sets the project
   r.commit("b.txt", IDENTITY.email);
   r.commit("c.txt");
   const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
-  const line = /Rewrite the new commits with that identity, then push again: (git .*)$/.exec(said ?? "")?.[1];
-  assert.equal(line, `git -C ${r.repo} -c user.name='Some One' -c user.email=${IDENTITY.email} rebase --exec 'git commit --amend --no-edit --reset-author' ${r.base} sage/t9-push`, said);
+  const line = lineOf(said);
+  assert.equal(line, `git -C ${r.repo} -c user.name='Some One' -c user.email=${IDENTITY.email} rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty' ${r.base} sage/t9-push`, said);
+  assert.ok(said.indexOf("fetch origin and push again") < said.indexOf("If the push is still refused") && said.indexOf("If the push is still refused") < said.indexOf(line), "first the fetch, then the line, in that order (F-T1214-18)");
+  assert.match(said, /the rewrite line at the end is only for your own commits that a wrong local email made\. Never rewrite a commit by another person, because the line makes you its author: the user pushes such a commit, so report it: an agent tells the chief, and the chief tells the user\. Rewrite the new commits/, "the line is not for a commit by another person (F-T1214-4)");
+  assert.doesNotMatch(said, /stays on/, "the push is of the checked-out branch, so no note about the checkout");
   assert.equal(agentCommandProblem(line, r.repo, process.env.PATH, { identity }), undefined, "E4 reads the -c words of the line and allows it");
   const [run] = programsRun(line, r.repo);
   const done = spawnSync("git", run.args, { encoding: "utf8", env: r.env });
@@ -91,7 +100,7 @@ test("T1214: new commits that hold a merge commit get no rewrite line, because a
   r.git(["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
   const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
   assert.match(said ?? "passed", /^this push sends 3 commits on sage\/t9-push whose email is not/, "the branch's commit, main's commit (not on the remote) and the merge");
-  assert.match(said, /not one straight line .* so there is no rewrite line: a rebase would also rewrite main's commits\. Report this to the chief\.$/);
+  assert.match(said, /fetch origin and push again\. .* If the push is still refused: the new commits are not one straight line .* so there is no rewrite line: a rebase would also rewrite main's commits\. Report it: an agent tells the chief, and the chief tells the user\.$/);
   assert.doesNotMatch(said, /rebase --exec/);
   r.git(["update-ref", "refs/remotes/origin/main", later]);
   assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", /^this push sends 2 commits .*no rewrite line/, "main's commit on the remote is not new; the merge still is");
@@ -102,7 +111,7 @@ test("T1214: more than 1,000 new commits are refused, and the user pushes them",
   const stream = Array.from({ length: 1001 }, (_, i) => `commit refs/heads/sage/t9-push\ncommitter t <${IDENTITY.email}> ${1_700_000_000 + i} +0000\ndata 2\nc\n${i === 0 ? `from ${r.base}\n` : ""}\n`).join("");
   const imported = spawnSync("git", ["-C", r.repo, "fast-import", "--quiet", "--force"], { input: stream, encoding: "utf8", env: r.env });
   assert.equal(imported.status, 0, imported.stderr);
-  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", /^this push sends more than 1,000 new commits on sage\/t9-push, so the hook does not check their emails, and it refuses the push\. If origin may hold some of them already, run git -C \S+ fetch origin first: a commit that this checkout has not fetched counts as new\. Otherwise the user pushes it\.$/);
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", /^this push sends more than 1,000 new commits on sage\/t9-push, so the hook does not check their emails, and it refuses the push\. First, if origin may hold some of them already, run git -C \S+ fetch origin and push again\. A commit that this checkout has not fetched counts as new\. If it is still refused, the user pushes it\.$/);
 });
 
 test("T1214: a commit on the remote that the checkout has not fetched counts as new, so the refusal says to fetch first; after the fetch the push passes", (t) => {
@@ -110,12 +119,92 @@ test("T1214: a commit on the remote that the checkout has not fetched counts as 
   const theirs = r.commit("theirs.txt");
   r.git(["update-ref", "refs/remotes/origin/sage/t9-push", r.base]);
   const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
-  assert.match(said ?? "passed", new RegExp(`: ${theirs.slice(0, 7)} \\(author and committer ${MACHINE}\\)\\. Nothing was sent\\. If origin may hold some of them already, run git -C ${r.repo} fetch origin first: a commit that this checkout has not fetched counts as new\\.`));
+  assert.match(said ?? "passed", new RegExp(`: ${theirs.slice(0, 7)} \\(author and committer ${MACHINE}\\)\\. Nothing was sent\\. First, if origin may hold some of them already, run git -C ${r.repo} fetch origin and push again\\. A commit that this checkout has not fetched counts as new\\.`));
   r.git(["update-ref", "refs/remotes/origin/sage/t9-push", theirs]);
   assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "the fetch shows that the remote holds the commit, so it is not new");
 });
 
 test("T1214: a branch that git cannot list refuses the push and names the branch", (t) => {
   const r = repository(t);
-  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-gone`, r.repo, { identity }) ?? "passed", /^the hook cannot read the new commits of sage\/t9-gone .*refuses the push/);
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-gone`, r.repo, { identity }) ?? "passed", /^the hook cannot read the new commits of sage\/t9-gone .*refuses the push\. Check that sage\/t9-gone is a local branch or tag of /);
+});
+
+test("T1214 F-T1214-3: a commit with the project's author email and a machine-name committer email is refused, and the refusal names the committer", (t) => {
+  const r = repository(t);
+  writeFileSync(join(r.repo, "a.txt"), "a\n");
+  r.git(["add", "a.txt"]);
+  const r2 = spawnSync("git", ["-C", r.repo, "commit", "-q", "-m", "a"], { encoding: "utf8", env: { ...r.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: IDENTITY.email, GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: MACHINE } });
+  assert.equal(r2.status, 0, r2.stderr);
+  const sha = r.git(["rev-parse", "HEAD"]);
+  assert.equal(r.git(["log", "-1", "--format=%ae %ce"]), `${IDENTITY.email} ${MACHINE}`, "the fixture: a good author and a machine-name committer");
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", new RegExp(`^this push sends 1 commit on sage/t9-push whose email is not .*: ${sha.slice(0, 7)} \\(committer ${MACHINE}\\)\\. Nothing was sent\\.`));
+});
+
+test("T1214 F-T1214-10: the rewrite line completes on new commits that hold an empty commit, and keeps the empty commit", (t) => {
+  const r = repository(t);
+  r.commit("a.txt");
+  r.git(["commit", "-q", "--allow-empty", "-m", "trigger CI"]);
+  r.commit("b.txt");
+  const done = runLine(r, policy.pushProblem(PUSH(r.repo), r.repo, { identity }));
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(spawnSync("git", ["-C", r.repo, "rev-parse", "-q", "--verify", "REBASE_HEAD"], { env: r.env }).status, 1, "no rebase is left open");
+  assert.deepEqual(r.authors(), Array(3).fill(`${IDENTITY.email} ${IDENTITY.email}`), "all 3 new commits, the empty one too, have the identity");
+  assert.equal(r.git(["log", "-1", "--format=%s", "HEAD~1"]), "trigger CI", "the empty commit is kept");
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined);
+});
+
+test("T1214 F-T1214-13: for a push of a branch that is not checked out, the refusal says that the line leaves the checkout on that branch and how to switch back", (t) => {
+  const r = repository(t);
+  r.commit("a.txt");
+  r.git(["checkout", "-q", "-b", "sage/t9-other"]);
+  const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
+  assert.match(said ?? "passed", new RegExp(`The line checks out sage/t9-push, so ${r.repo} stays on sage/t9-push after it: switch back with git -C ${r.repo} switch sage/t9-other\\. Rewrite the new commits`));
+  assert.equal(runLine(r, said).status, 0);
+  assert.equal(r.git(["branch", "--show-current"]), "sage/t9-push", "the note is true: the checkout is on the pushed branch");
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined);
+});
+
+test("T1214 F-T1214-14: a tag push checks the commits that the tag sends: another email is refused with no rewrite line; the identity passes", (t) => {
+  const r = repository(t);
+  const PUSH_TAG = (tag) => `git -C ${r.repo} push origin ${tag}`;
+  const theirs = r.commit("a.txt");
+  r.git(["tag", "v1"]);
+  r.git(["tag", "-a", "-m", "annotated", "v1a"]);
+  for (const tag of ["v1", "v1a"]) {
+    const said = policy.pushProblem(PUSH_TAG(tag), r.repo, { identity });
+    assert.match(said ?? "passed", new RegExp(`^this push sends 1 commit on ${tag} whose email is not .*: ${theirs.slice(0, 7)} \\(author and committer ${MACHINE}\\)\\. Nothing was sent\\. .* If the push is still refused: ${tag} is a tag, so there is no rewrite line\\. Report it: `), tag);
+    assert.doesNotMatch(said, /local branch|rebase/, tag);
+  }
+  r.git(["checkout", "-q", "-b", "sage/t9-good", "main"]);
+  r.commit("good.txt", IDENTITY.email);
+  r.git(["tag", "v2"]);
+  assert.equal(policy.pushProblem(PUSH_TAG("v2"), r.repo, { identity }), undefined, "a tag whose new commits have the identity passes");
+});
+
+test("T1214 F-T1214-9: an identity reader that fails refuses the push with its error; a reader that finds no setting turns the check off", (t) => {
+  const r = repository(t);
+  r.commit("a.txt");
+  const broken = () => { throw new Error("the logbook's config.json is damaged"); };
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity: broken }) ?? "passed", /^the hook cannot read the project's setting commit_email \(the logbook's config\.json is damaged\), so it cannot check the emails of the new commits, and it refuses the push\. Nothing was sent\./);
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity: () => undefined }), undefined);
+});
+
+test("T1214 F-T1214-7: when the hook's deadline runs out after the push form's reads, the reads of the logbook and the owner bar refuse the push; they do not pass it", async (t) => {
+  const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
+  t.after(() => core.endDeadline());
+  const r = repository(t), worktree = join(r.repo, "..", "worktree"), env = { ...process.env, SAGE_HOME: join(r.repo, "..", "sage-home") };
+  r.git(["branch", "sage/t9-wt"]);
+  r.git(["worktree", "add", "-q", worktree, "sage/t9-wt"]);
+  spawnSync("git", ["-C", worktree, "-c", "user.name=t", "-c", `user.email=${MACHINE}`, "commit", "-q", "--allow-empty", "-m", "machine"], { env: r.env });
+  const logbook = tool.storeDir(r.repo, env);
+  mkdirSync(logbook, { recursive: true });
+  writeFileSync(join(logbook, "config.json"), JSON.stringify({ commit_email: IDENTITY.email }));
+  const hookIdentity = (dir) => core.commitIdentity(tool.storeDir(dir, env));
+  const pushes = core.createPushPolicy({ readGh: fakeGh }), push = `git -C ${worktree} push -u origin sage/t9-wt`;
+  assert.match(pushes.pushProblem(push, worktree, { identity: hookIdentity }) ?? "passed", /^this push sends 1 commit on sage\/t9-wt /, "with time left, the worktree finds the project's logbook");
+  const late = (read) => (...args) => { core.startDeadline("claude", Date.now() - 9000); return read(...args); };
+  const lateText = /^the hook could not check this push in time \(the hook's 8 s deadline ran out before git rev-parse\), so it refuses the push\. Nothing was sent\. Push again in a minute\./;
+  assert.match(pushes.pushProblem(push, worktree, { identity: late(hookIdentity) }) ?? "passed", lateText, "the identity read");
+  core.endDeadline();
+  assert.match(pushes.pushProblem(push, worktree, { owner: late((dir, branch) => tool.branchBar(dir, branch, "s1", env)), identity: hookIdentity }) ?? "passed", lateText, "the owner bar");
 });

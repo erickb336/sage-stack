@@ -337,7 +337,7 @@ test("T1214: with the logbook setting commit_email, both hooks refuse a push tha
     const rootOnly = {};
     for (const role of AGENT) {
       rootOnly[role] = ROLES[role](`git -C ${T} push -u origin ${mine[role]}`);
-      assert.match(rootOnly[role] ?? "passed", new RegExp(`^sage: this push sends 1 commit on ${mine[role].replace("/", "\\/")} whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): ${first.slice(0, 7)} \\(author and committer t@example\\.com\\)\\. Nothing was sent\\. If origin may hold some of them already, run git -C \\S+ fetch origin first: a commit that this checkout has not fetched counts as new\\. The new commits are not one straight line`), role);
+      assert.match(rootOnly[role] ?? "passed", new RegExp(`^sage: this push sends 1 commit on ${mine[role].replace("/", "\\/")} whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): ${first.slice(0, 7)} \\(author and committer t@example\\.com\\)\\. Nothing was sent\\. First, if origin may hold some of them already, run git -C \\S+ fetch origin and push again\\. A commit that this checkout has not fetched counts as new\\. If the push is still refused: the new commits are not one straight line`), role);
     }
     execFileSync("git", ["-C", PROJECT, "update-ref", BASE_REF, first]);
     for (const branch of Object.values(mine)) {
@@ -348,7 +348,7 @@ test("T1214: with the logbook setting commit_email, both hooks refuse a push tha
     for (const role of AGENT) {
       const said = ROLES[role](`git -C ${T} push -u origin ${mine[role]}`);
       lines[role] = /then push again: (git .*?)\.?$/.exec(said ?? "")?.[1];
-      assert.equal(lines[role], `git -C ${T} -c user.name='Some One' -c user.email=${EMAIL} rebase --exec 'git commit --amend --no-edit --reset-author' ${first} ${mine[role]}`, said);
+      assert.equal(lines[role], `git -C ${T} -c user.name='Some One' -c user.email=${EMAIL} rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty' ${first} ${mine[role]}`, said);
       for (const agent of AGENT) assert.equal(ROLES[agent](lines[role]), undefined, `${agent} runs the line of the ${role}`);
     }
   } finally {

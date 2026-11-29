@@ -11,8 +11,8 @@ import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { logbookIdentity } from "./board-reader.mjs";
-import { PR, USERS_FOLDER, USERS_TITLE, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
-import { timeLeft } from "./host-limits.mjs";
+import { PR, USERS_FOLDER, USERS_TITLE, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { LateRead, timeLeft } from "./host-limits.mjs";
 import { REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
@@ -207,7 +207,8 @@ function projectRoot(path) {
     const main = realGit === realCommon && dirname(realCommon) === realTop;
     const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
     return main || linked ? dirname(common) : resolve(path);
-  } catch {
+  } catch (e) {
+    if (e instanceof LateRead) throw e;
     return resolve(path);
   }
 }
@@ -2381,7 +2382,7 @@ function mergeCheck(sha, env = process.env, options = {}) {
 function mergeAnswer(sha, env, { pr, project, session }) {
   let head;
   try { head = pullRequestHead(pr, project, env); } catch (e) {
-    return { ok: false, reason: `it cannot read the head branch of PR ${pr} from GitHub (${e?.message ?? e}), so it refuses the merge. Try again, or tell the user.` };
+    return { ok: false, reason: e instanceof LateRead ? lateMerge(e) : `it cannot read the head branch of PR ${pr} from GitHub (${e?.message ?? e}), so it refuses the merge. Nothing merged. Try again, or tell the user.` };
   }
   return assessMerge(sha, env, { pr, head, project, session });
 }
