@@ -544,6 +544,8 @@ function savedWriteColumns(tables, deny) {
 function runFrame(dir, project, task, role, branch, candidate, env) {
   if (!RUN_ROLES.includes(role)) refuse(`${JSON.stringify(role)} is not a role of a run. Roles: ${RUN_ROLES.join(", ")}.`);
   if (WAIT_ROLES.includes(role)) waitsMet(task, graphOf(dir), `${role} run`);
+  const tip = Object.hasOwn(BACKS, role) && builds(task) && task.branch ? branchTip(project, task.branch, env) : "";
+  if (tip && read(dir, "ledger").some((r) => r.task === task.id && r.kind === "checks-fail" && r.sha === tip)) refuse(`${task.id}'s head ${tip.slice(0, 7)} has checks-fail in the ledger, which blocks that SHA for good, so a ${role} run on it is refused: repair it first (a CI repair round), then review the new head. Nothing changed.`);
   if (role === "lead") {
     if (["merged", "abandoned", "concluded"].includes(task.state)) refuse(`${task.id} is ${task.state}, so it takes no lead run: the task has ended.`);
     if (!builds(task)) refuse(`${task.id} is an investigation: it has no build and no pull request, so it takes no lead run. The chief runs its steps.`);
@@ -906,7 +908,13 @@ function reportHead(kept, run) {
   return { sha: kept.sha || head };
 }
 
-function proofOf(dir, f, decision, id) {
+const LEDGER_PROOF = { checks: "checks-fail" };
+
+function proofOf(dir, f, decision, id, head) {
+  if (id === undefined) {
+    const kind = LEDGER_PROOF[f.source], sha = kind && decision === "fix" ? head() : "";
+    return sha && read(dir, "ledger").some((r) => r.task === f.task && r.kind === kind && r.sha === sha) ? { outcome: kind, sha } : undefined;
+  }
   const run = read(dir, "runs").find((r) => r.id === id), how = "A proof check is the done qa run that reran the finding's proof on its head (the proof-check reference).";
   const no = (why) => refuse(`${why}. ${how} Nothing changed.`);
   if (decision === "ask") no("--proof goes with fix or dismiss, not with ask");
@@ -3237,7 +3245,7 @@ function abandonsUnclaimed(task, [, set, ...changes], opt, lead) {
 
 function leadProblem(view, lead, request, project, env = process.env) {
   const head = () => { const branch = view.task(lead.task)?.branch; return branch ? branchTip(project, branch, env) : ""; };
-  return leadPolicy(request, { lead, view, ofTask, branchOfTask, head });
+  return leadPolicy(request, { lead, view, ofTask, branchOfTask, head, proof: (finding) => proofOf(view.dir, finding, "fix", undefined, head) });
 }
 
 const askedMilestone = (id, renamed) => (id === undefined ? undefined : (renamed.get(id) ?? id));
@@ -3761,10 +3769,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const big = t === "dismiss" && f.status === "open" && f.severity === "low" && roundKeys(taskOf(dir, id).task).includes(f.key)
           ? findings.filter((g) => g.task === id && g.status === "open" && g.severity !== "low").map((g) => g.key) : [];
         if (big.length) refuse(`${f.key} is a low fix of ${id}'s current round, and ${big.join(", ")} is open: ${f.key} joins the next round with it, so it is not dismissed now.`);
-        const proof = opt.proof === undefined ? undefined : proofOf(dir, f, t, opt.proof);
+        const proof = proofOf(dir, f, t, opt.proof, () => { const branch = taskOf(dir, id).task.branch; return branch ? branchTip(project, branch, env) : ""; });
         const reason = proof && proof.outcome === "not reproduced" ? `not reproduced in ${opt.proof}${opt.reason ? `: ${opt.reason}` : ""}` : opt.reason;
         if (t === "dismiss") Object.assign(f, { reason: need(reason, "--reason for a dismissal"), status: "dismissed" });
-        if (proof) write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t} --proof ${opt.proof}`, why: `${opt.proof} ${proof.outcome} on ${proof.sha}` }]);
+        if (proof) write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` }]);
         f.triage = t;
       } else if (sub === "close") {
         if (f.triage !== "fix" && f.triage !== "ask") refuse(`${f.key} is not triaged as fix or ask`);

@@ -303,6 +303,16 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 | High, and the proof check did not show it again, or it has no proof | It gives the finding to the chief, which decides. |
 | Low | It leaves the finding open on the task's polish list, dismisses it with a reason, adds it to a round, or gives it to the chief to move to a follow-up task. |
 
+**When CI fails.** The lead waits for CI on each head before its reviews and QA (`wait.mjs <T> --ci` in Claude Code, `ci-wait.mjs <T>` in Codex). When CI fails while the task is at reviewing, the lead repairs it itself, in a round:
+
+1. It reads the log of each failed job with the command that the wait prints: `gh api repos/<owner>/<repo>/actions/jobs/<id>/logs --allow-escape-sequences`. This command writes no file, so the sandbox lets it run.
+2. It records `checks-fail` on its own head and its own pull request, and adds a finding with source `checks`. That finding needs no proof check: the checks-fail on the head backs it.
+3. It runs the repair round, which counts toward the limit of 3 rounds. After CI passes on the repair's head, it closes the finding and runs the cycle on that head.
+
+The lead repairs every failure on its head, also one that its pull request did not cause: a flaky test is a bug. A checks-fail blocks its commit for good, and the state tool refuses a review or QA run on that commit. A lead never records `checks-pass`: that verdict and the merge stay the chief's.
+
+The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fails on a repair's head (the task is at repairing), the wait cannot read the result (for example, a check was cancelled), or the task is held. The chief then records the checks verdict.
+
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
 
 - one command and the output line that shows the problem, or a screenshot and its steps;
