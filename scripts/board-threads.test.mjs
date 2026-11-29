@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -176,7 +176,7 @@ test("T1294: a read with the same content and a new time sends no second model, 
   const f = await board(t, { clock: () => now }), events = stream(f); t.after(() => events.close());
   assert.equal((await events.model(model => has(model, "Sample first task"))).at, T0);
   now = T1;
-  writeFileSync(join(f.project, "unrelated.txt"), "sample\n");
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
   const read = await events.find(frame => frame.event === "read");
   assert.deepEqual(read.data, { at: T1 }, "the read event carries the time of the new read");
   assert.ok(read.bytes < 80, `the read event is small: ${read.bytes} bytes`);
@@ -207,7 +207,7 @@ test("T1294: a page that reads its stream slowly gets the newest model and read 
     await events.model(model => has(model, `Sample wide title ${i} `));
   }
   now = "2026-11-29T10:30:00.000Z";
-  writeFileSync(join(f.project, "unrelated.txt"), "sample\n");
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
   await events.find(frame => frame.event === "read" && frame.data.at === now);
   slow.incoming.setEncoding("utf8");
   slow.incoming.on("data", chunk => {

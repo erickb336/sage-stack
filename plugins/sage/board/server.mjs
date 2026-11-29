@@ -1,9 +1,9 @@
-import { readFileSync, watch } from "node:fs";
+import { lstatSync, readFileSync, watch } from "node:fs";
 import { createServer } from "node:http";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
-import { sharedRoot, BOARD_PORT, WORDS_MAX } from "../core/index.mjs";
+import { boardRead, sharedRoot, BOARD_PORT, WORDS_MAX } from "../core/index.mjs";
 import { COOKIE, boardAccess } from "./access.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
 import { GATE, LOGBOOK, serve } from "./thread.mjs";
@@ -20,7 +20,6 @@ const MAX_CLIENTS = 16;
 const own = (object, name) => Object.hasOwn(object, name);
 const SETTLE_READS = [250, 1000, 3000, 7000, 15000];
 const LIGHT_EVERY = 2000;
-const BOOK = /^[a-z0-9-]+-[0-9a-f]{6}$/;
 const READING = "Reading the logbooks. The board answers when its first read ends.";
 const READING_AGAIN = "The board is reading again. Try again in a moment.";
 const RESTARTS = 3, RESTART_WINDOW = 5 * 60_000, RESTART_WAIT = 30_000;
@@ -194,16 +193,21 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     send(client, `event: notice\ndata: ${JSON.stringify({ text: shownNotice(client) })}\n\n`);
   }
 
-  function lightOf(path, filename) {
-    const name = filename == null ? null : String(filename);
-    for (const source of configured) {
-      if (path !== source.path && !path.startsWith(source.path + sep)) continue;
-      const parts = path === source.path ? [] : path.slice(source.path.length + 1).split(sep);
-      if (parts[0] === ".hooks" || !parts.length && name === ".hooks") return { hooks: source.id };
-      if (BOOK.test(parts[0] ?? "") && (parts[1] === "actions" || parts.length === 1 && name === "actions")) return { book: `${source.id}/${parts[0]}`, folder: parts.length === 1 };
-    }
-    return null;
+  function partsOf(path) {
+    const source = configured.find(item => path === item.path || path.startsWith(item.path + sep));
+    return source ? { source, parts: path === source.path ? [] : path.slice(source.path.length + 1).split(sep) } : null;
   }
+
+  function changed(path, name) {
+    const found = partsOf(path);
+    if (!found) return schedule();
+    const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
+    if (kind === "light") lightSchedule(parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}`, folder: parts.length === 2 });
+    else if (kind) schedule();
+  }
+
+  const identity = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return stat ? `${stat.dev}:${stat.ino}` : null; };
+  const replaced = plan => plan.children.some(child => identity(join(plan.path, child)) !== (watchers.get(join(plan.path, child))?.plan.identity ?? null));
 
   function lightSchedule(change) {
     if (change.hooks) dirty.hooks.add(change.hooks);
@@ -234,7 +238,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     settleTimer.unref();
   }
 
-  function reconcileWatchers({ plan: number, folders, light: lightPlan = false }) {
+  function reconcileWatchers({ plan: number, folders }) {
     if (closed || number < planShown) return;
     planShown = number;
     const plans = new Map(folders.map(plan => [plan.path, plan]));
@@ -247,23 +251,23 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       try {
         const item = { plan, watcher: null };
         item.watcher = watch(plan.path, (event, filename) => {
-          if (event !== "rename" && !item.plan.all && filename && !item.plan.children.includes(String(filename))) return;
+          const name = filename == null ? null : String(filename);
+          onWatch?.(item.plan.path, name);
+          if (!item.plan.all && name !== null && !item.plan.children.includes(name) && (event !== "rename" || !replaced(item.plan))) return;
           watchErrors.clear();
-          onWatch?.(item.plan.path, filename == null ? null : String(filename));
-          const change = lightOf(item.plan.path, filename);
-          if (change) lightSchedule(change); else schedule();
+          changed(item.plan.path, name);
         });
         item.watcher.on("error", () => {
           item.watcher.close(); watchers.delete(key);
           watchErrors.set(key, { source: "board", message: "File watching is unavailable; the displayed board may be stale." });
           schedule();
         });
-        watchers.set(key, item); added = true;
+        watchers.set(key, item); added ||= boardRead(partsOf(key)?.parts ?? []) !== "light";
       } catch (error) {
         if (error.code !== "ENOENT") watchErrors.set(key, { source: "board", message: "File watching is unavailable; the displayed board may be stale." });
       }
     }
-    if (added && !lightPlan) settle();
+    if (added) settle();
   }
 
   function refresh() {

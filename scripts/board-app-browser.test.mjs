@@ -91,7 +91,7 @@ test("T1294: a read with the same content moves the page's read time through the
   assert.equal(await page.getByRole("status").textContent(), `Live · read ${await shown(now)}`);
   const before = await page.evaluate(() => ({ ...window.boardEvents }));
   now = new Date(start + 60_000).toISOString();
-  writeFileSync(join(project, "unrelated.txt"), "sample\n");
+  writeFileSync(join(project, "tasks.tsv"), readFileSync(join(project, "tasks.tsv")));
   await page.getByRole("status").filter({ hasText: `Live · read ${await shown(now)}` }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.boardEvents), { model: before.model, read: before.read + 1 }, "the new time came in a read event, and no model came again");
   assert.deepEqual(problems, []);

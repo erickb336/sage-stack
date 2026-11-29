@@ -610,7 +610,7 @@ test("F-T1215-16, F-T1215-19: every script that starts a board with no settle re
   assert.deepEqual(files.filter(name => theOptionNotNamedInThisFile.test(readFileSync(join(scripts, name), "utf8"))), [], "pass no settle reads to createBoardServer: use quietBoard from scripts/fixtures/quiet-board.mjs, whose ready() waits until the watchers report its probe files and the reads end");
 });
 
-test("F-T1215-16: a quiet board's ready() waits for the read that its probe file started (held 500 ms, as on a loaded Mac), so a new stream's next model is the test's own write", async t => {
+test("F-T1215-16, T1293: a quiet board's probe files start no read, so ready() returns with no read held and a new stream's next model is the test's own write", async t => {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-quiet-")), root = join(dir, "source"), project = populate(root);
   const holds = new Int32Array(new SharedArrayBuffer(16)), release = () => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
   const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, holds });
@@ -618,14 +618,11 @@ test("F-T1215-16: a quiet board's ready() waits for the read that its probe file
   const f = { port: (await server.start()).port }, first = events(f);
   await first.next(); first.close();
   Atomics.store(holds, 0, 1);
-  const ready = server.ready();
-  while (Atomics.load(holds, 1) < 1) await new Promise(wake => setTimeout(wake, 10));
-  let released = Infinity;
-  setTimeout(() => { released = Date.now(); release(); }, 500);
-  await ready;
+  await server.ready();
+  assert.equal(Atomics.load(holds, 1), 0, "no read started for the probe files while ready() waited");
+  release();
   const stream = events(f); t.after(() => stream.close());
-  const current = await stream.next();
-  assert.ok(Date.parse(current.at) >= released, "ready() returned after the held read ended, and a new stream starts with that read");
+  await stream.next();
   writeFileSync(join(project, "tasks.tsv"), tasks(row("Sample title after ready")));
   assert.ok(has(await stream.next(), "Sample title after ready"), "the model after the current one is the test's write, not a read of a probe file");
 });
@@ -666,7 +663,7 @@ test("T1223: a model over the size limit sends a red notice, not an ended stream
   assert.match(notice, / No read fit since this page opened, so the page has nothing to show yet\. /, "F-T1216-34: a page with no earlier read is not told that it shows one");
   assert.deepEqual([stream.seen.some(frame => frame.type === "model"), stream.ended()], [false, false], "no model over the limit, and the stream stays open");
   const started = new Promise(accept => { readStarts = accept; });
-  writeFileSync(join(f.project, "unrelated.txt"), "sample\n");
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
   await started; await f.server.idle();
   writeFileSync(join(f.project, "tasks.pending"), tasks(row("Sample short title"))); renameSync(join(f.project, "tasks.pending"), join(f.project, "tasks.tsv"));
   const model = JSON.parse((await stream.next(frame => frame.type === "model")).data);
