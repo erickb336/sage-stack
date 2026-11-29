@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, sep } from "node:path";
-import { readLocalGit } from "./local-git.mjs";
+import { gitPaths } from "./local-git.mjs";
 
 const valid = value => typeof value === "string" && value.length > 0 && value.length <= 4096 && !/\p{Cc}/u.test(value);
 const unavailable = () => { throw Error("Checkout path evidence is unavailable"); };
@@ -58,7 +58,7 @@ export function verifiedCheckout(path) {
       if (dirname(root) === root) return { verified: false };
       root = dirname(root);
     }
-    const values = readLocalGit(root, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]).toString().trim().split("\n");
+    const values = gitPaths(root, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]);
     if (values.length !== 3 || !values.every(isAbsolute)) return { verified: false };
     const [checkoutRoot, commonGitDir, gitDir] = values.map(value => realpathSync.native(value));
     if (checkoutRoot !== root || basename(commonGitDir) !== ".git") return { verified: false };
@@ -74,7 +74,7 @@ export function verifiedCheckout(path) {
       backlink = lstatSync(path).isFile() && resolveCheckoutPath(value, gitDir).canonicalTarget === marker;
     }
     if (!main && !backlink) return { verified: false };
-    const owner = readLocalGit(dirname(commonGitDir), ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]).toString().trim().split("\n");
+    const owner = gitPaths(dirname(commonGitDir), ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]);
     if (owner.length !== 3 || realpathSync.native(owner[0]) !== dirname(commonGitDir)
       || realpathSync.native(owner[1]) !== commonGitDir || realpathSync.native(owner[2]) !== commonGitDir) return { verified: false };
     return { verified: true, checkoutRoot, commonGitDir, gitDir, ...resolved };

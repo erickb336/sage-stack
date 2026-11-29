@@ -37,6 +37,7 @@ export function agentCaps(config) {
   return { total: countOf(c.cap_total) ?? AGENT_CAPS.cap_total, cap: project => countOf(c[`cap.${project}`]) ?? max };
 }
 export const slug = name => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+export const logbookFolder = checkout => `${slug(basename(checkout))}-${createHash("sha1").update(checkout).digest("hex").slice(0, 6)}`;
 export const capNames = (folder, bindings) => [...new Set([folder.replace(/-[0-9a-f]{6}$/, ""), ...bindings.filter(row => row.folder === folder).map(row => slug(basename(row.root)))])];
 export function projectLimits(logbook, roots, names) {
   const held = logbook && typeof logbook === "object" && !Array.isArray(logbook) ? logbook : {};

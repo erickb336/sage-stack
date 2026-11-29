@@ -32,3 +32,5 @@ export function readLocalGit(project, args, input, { timeout = 5000, maxBuffer =
     "-c", "protocol.allow=never", "-C", project, ...args],
   { env, input, timeout, maxBuffer, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"] });
 }
+
+export const gitPaths = (project, args) => readLocalGit(project, args).toString().replace(/\n$/, "").split("\n");
