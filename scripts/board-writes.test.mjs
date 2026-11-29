@@ -65,7 +65,7 @@ async function board(t, { ready = true, ...options } = {}) {
   as("gate", "add", "--message", QUESTION, "T1", "--question", "Can a viewer copy a shared list?", "--options", "yes|no", "--recommend", "yes");
   const config = join(base, "home", ".config", "sage-board", "board.json");
   const stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: 0, app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { create: createBoardServer });
+  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { create: createBoardServer });
   t.after(() => server.close());
   const { port } = await server.start();
   if (ready) await server.ready();

@@ -16,6 +16,7 @@ import { writeSampleLogbooks } from "./board-sample.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
@@ -61,7 +62,7 @@ async function answering(t) {
   as("gate", "add", "T2", "--design", "designs/final", "--question", "Approve design v1 of the receipt mail?", "--recommend", "1", "--message", pageQuestion("T2", "designs/final/index.html"));
   as("gate", "add", "--message", QUESTION, "T3", "--question", "Send crash reports on their own?", "--options", "yes|no", "--recommend", "yes");
   const config = join(base, "home", ".config", "sage-board", "board.json"), stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: 0, app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
+  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: env.SAGE_SHARED_HOME }])], { output: () => {}, env });
@@ -156,7 +157,7 @@ async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
     for (const [name, columns] of Object.entries(TABLES)) writeFileSync(join(quiet, `${name}.tsv`), `${columns.join("\t")}\n`);
     if (damaged) writeFileSync(join(logbooks, "sample-app-abc123", "runs.tsv"), "not a header\n");
   }
-  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: 0, app: APP, ...(maxModel && { maxModel }) });
+  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, ...(maxModel && { maxModel }) });
   const { port } = await server.start();
   await server.ready();
   t.after(async () => { await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; rmSync(dir, { recursive: true, force: true }); });
@@ -272,7 +273,7 @@ async function sample(t, { archivedGate = false } = {}) {
     const book = join(dir, "sample", "codex", readdirSync(join(dir, "sample", "codex")).find(name => name.startsWith("old-site-")));
     appendFileSync(join(book, "gates.tsv"), `${TABLES.gates.map(column => ({ id: "G1", task: "T3", question: "Sample: keep the old site up?", options: "yes|no", recommendation: "yes", at: new Date(Date.parse(now) - 60_000).toISOString() })[column] ?? "").join("\t")}\n`);
   }
-  const server = quietBoard({ sources, port: 0, app: APP });
+  const server = quietBoard({ sources, port: await boardCommandPort(), app: APP });
   const { port } = await server.start();
   await server.ready();
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -328,7 +329,7 @@ async function named(t) {
   row("tasks", { id: "T15", title: "Sample lone task of a milestone with a long name", size: "small", route: "build,code-review,qa", state: "building", round: "0", milestone: "M4" });
   row("gates", { id: "G9", task: "T15", question: "Approve milestone M4? No task builds before you approve.", options: "approve|change|drop", recommendation: "approve", answer: "approve", at: new Date(Date.now() - 3_600_000).toISOString() });
   row("milestones", { id: "M4", name: "A milestone whose name runs on and on past the width of a phone", goal: "Sample goal.", pilot: "T15", gate: "G9", at: new Date(Date.now() - 3_600_000).toISOString() });
-  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: 0, app: APP });
+  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP });
   const { port } = await server.start();
   await server.ready();
   t.after(async () => { await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; rmSync(dir, { recursive: true, force: true }); });
