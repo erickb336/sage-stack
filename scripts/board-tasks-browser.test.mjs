@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -63,7 +63,9 @@ async function settles(read, expected, message) {
 const filter = (page, name) => page.getByRole("combobox", { name: `Filter by ${name}`, exact: true });
 
 test("T1061, T1064, T1059: J2 and J3 are within two clicks of the Overview, and a Needs you row opens its question view in one and the full question in two", async t => {
-  const { page, base, requests, problems } = await open(t);
+  const { page, base, requests, problems, logbook } = await open(t);
+  mkdirSync(join(logbook, "gates"), { recursive: true });
+  writeFileSync(join(logbook, "gates", "G4.json"), JSON.stringify({ gate: "G4", task: "T10", message: { kind: "question", title: "Can a viewer copy a shared list into their own lists?", blocks: [] } }));
   let clicks = 0;
   const click = async locator => { clicks++; await locator.click(); };
 

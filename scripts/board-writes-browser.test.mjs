@@ -552,7 +552,6 @@ test("F-T1076-13: a write whose connection drops after the server got it says th
 
 test("F-T1077-13, F-T1077-12, F-T1077-9: the give form takes focus, Esc closes it and gives focus back to Give; the takeover row names the chief that takes the task; only a kept message gets the reader link", async t => {
   const w = await openBoard(t), { page } = w;
-  w.as("C1", "gate", "add", "T1", "--question", "Sample plain question with no kept message?", "--options", "a|b");
   await w.pair();
   const stopped = page.locator(`[data-stopped$="/C3"]`);
   await stopped.getByRole("button", { name: "Give to another chief" }).click();
@@ -565,8 +564,9 @@ test("F-T1077-13, F-T1077-12, F-T1077-9: the give form takes focus, Esc closes i
   const row = page.locator(".needs > li[data-need]").filter({ has: page.locator(".q", { hasText: /^Hand T3 from/ }) });
   await row.waitFor();
   assert.match(await row.locator(".meta").textContent(), /^chief C1/, "C1 takes T3, as the question view says");
+  w.as("C1", "gate", "add", "T1", "--question", "Sample plain question with no kept message?", "--options", "a|b", "--recommend", "a");
   const question = id => page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/${id}`)}`);
-  await question("G3");
+  await question("G4");
   await page.locator("#question-h").filter({ hasText: "Sample plain question with no kept message?" }).waitFor();
   assert.equal(await page.getByRole("link", { name: "Read the full question" }).count(), 0);
   await question("G1");
