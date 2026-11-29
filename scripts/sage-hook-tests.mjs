@@ -5400,14 +5400,14 @@ test("F-T284-5: a lead repairs only through round: no finding close and no verdi
   assert.match(denied(stateRun(s, `verdict T1 --kind checks-pass --sha ${NEW} --pr 5`)) ?? "", /the checks-(?:pass|fail) verdict is the chief's/, "no fix is due: only a low one, so only the checks rule refuses it (T482)");
 });
 
-test("F-T284-6: a lead's verdict names a finished run of its task whose role gives that kind; a checks verdict is the sage's", () => {
+test("F-T284-6: a lead's verdict names a finished run of its task whose role gives that kind; a checks-pass verdict is the sage's", () => {
   const s = leadSession();
   leadAdd(s, "code-reviewer");
   helpRun(s, "R5", "code-reviewer");
   s.sage("run", "done", "R5", "--status", "done", "--tokens", "1");
   const v = (kind, run) => denied(stateRun(s, `verdict T1 --kind ${kind} --sha ${s.head()} --pr 5${run ? ` --run ${run}` : ""}`));
   for (const [kind, run] of [["qa-pass", "R4"], ["review-clean", "R5"]]) assert.equal(v(kind, run), undefined, `${kind} ${run}`);
-  for (const [kind, run] of [["checks-pass"], ["checks-fail"], ["checks-pass", "R4"]]) assert.match(v(kind, run) ?? "", /the checks-(?:pass|fail) verdict is the chief's/, `${kind} ${run ?? ""} (T482)`);
+  for (const [kind, run] of [["checks-pass"], ["checks-pass", "R4"]]) assert.match(v(kind, run) ?? "", /the checks-pass verdict is the chief's/, `${kind} ${run ?? ""} (T482, T1212)`);
   const tool = (kind, run) => leadWrite(s, `verdict T1 --kind ${kind} --sha ${s.head()} --pr 5 --run ${run}`);
   assert.match(tool("qa-pass", "R2") ?? "", /^sage: R2 still runs: end it after its helper's report \(sage run done R2 --status done --tokens <n>\), then record its verdict\./, "a running run (F-T289-36)");
   for (const [kind, run] of [["qa-pass"], ["evidence-clean", "R5"]]) assert.match(v(kind, run) ?? "", LEAD_RULE, `${kind} ${run ?? "(no run)"}`);
@@ -6699,10 +6699,10 @@ test("T482 cap: a lead runs up to 9 helpers at once; the tenth waits", () => {
   assert.match(denied(s.send(nested("sage:qa", "nine-10"))) ?? "", /^sage: this lead already has 9 children\. Wait for one of your helpers to stop: run node \S+\/hooks\/wait\.mjs T\d+ in the project's folder/);
 });
 
-test("T482 F2: a lead records no checks verdict, with a run or without", () => {
+test("T482 F2, T1212: a lead records no checks-pass verdict, with a run or without", () => {
   const s = leadSession();
-  assert.match(denied(stateRun(s, `verdict T1 --kind checks-pass --sha ${s.head()} --cycle 1 --pr 5`)) ?? "", /the checks-(?:pass|fail) verdict is the chief's/, "with no run");
-  assert.match(leadVerdict(s, "checks-fail", "R4") ?? "", /the checks-(?:pass|fail) verdict is the chief's/, "with a run");
+  assert.match(denied(stateRun(s, `verdict T1 --kind checks-pass --sha ${s.head()} --cycle 1 --pr 5`)) ?? "", /the checks-pass verdict is the chief's/, "with no run");
+  assert.match(leadVerdict(s, "checks-pass", "R4") ?? "", /the checks-pass verdict is the chief's/, "with a run");
 });
 
 test("T482 F2, T483, T815, T956: the state tool refuses a review or QA verdict that no kept report backs; the hook holds no rule of the sage's verdict", () => {
@@ -7575,4 +7575,27 @@ test("T1175 F-T1175-8: the brief's run line binds a helper only to the slot of t
   for (const { child } of kids) s.send({ hook_event_name: "SubagentStart", ...child });
   for (const { transcript } of kids) assert.equal(transcript.stop(report("PASS")), undefined);
   for (const { run } of kids) assert.match(keptQa(s, run), /has no kept report/, `${run}: a run line of another task binds no slot`);
+});
+
+test("T1212: a lead records checks-fail on its own head and PR, never checks-pass; its checks finding takes fix with no --proof and closes only on a new head", () => {
+  const s = leadSession();
+  setState(s, "T1", "reviewing");
+  const HEAD = s.head(), ledger = () => readFileSync(join(s.sage("logbook"), "ledger.tsv"), "utf8");
+  for (const args of [`verdict T1 --kind checks-pass --sha ${HEAD} --pr 5`, `verdict T1 --kind checks-pass --sha ${HEAD} --pr 5 --run R4`]) assert.match(leadWrite(s, args) ?? "", /^sage: the checks-pass verdict is the chief's/, args);
+  assert.match(leadWrite(s, `verdict T1 --kind checks-fail --sha ${"b".repeat(40)} --pr 5`) ?? "", /^sage: a lead records checks-fail only on the head of T1's branch, [0-9a-f]{40}, where wait T1 --ci printed CI fail\./, "a SHA that is not the branch's head");
+  assert.match(leadWrite(s, `verdict T1 --kind checks-fail --sha ${HEAD} --pr 6`) ?? "", /^sage: a lead's verdict names its task's PR \(pr 5\)/, "another task's PR");
+  const helper = { agent_id: "child-R4", agent_type: "sage:qa" };
+  assert.match(denied(stateRun(s, `verdict T1 --kind checks-fail --sha ${HEAD} --pr 5`, helper)) ?? "", /Only the chief writes the logbook/, "a helper of the lead records no verdict");
+  assert.doesNotMatch(ledger(), /checks-/, "nothing recorded yet");
+  assert.equal(leadWrite(s, "finding add T1 --source checks --severity medium --summary=ci-build-fails"), undefined, "the checks finding");
+  assert.match(leadWrite(s, "finding triage T1 F-T1-3 fix") ?? "", /^sage: F-T1-3 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "no checks-fail on the head yet");
+  assert.equal(leadWrite(s, `verdict T1 --kind checks-fail --sha ${HEAD} --pr 5`), undefined, "checks-fail on its own head and PR, with no run");
+  assert.match(ledger(), new RegExp(`^T1\t5\t${HEAD}\tchecks-fail\t`, "m"));
+  assert.match(leadWrite(s, "finding triage T1 F-T1-2 fix") ?? "", /^sage: F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "a qa finding still needs its proof check");
+  assert.equal(leadWrite(s, "finding triage T1 F-T1-3 fix"), undefined, "the checks-fail on the head backs the checks finding");
+  assert.match(readFileSync(join(s.sage("logbook"), "decisions.tsv"), "utf8"), new RegExp(`\tF-T1-3 fix\tchecks-fail on ${HEAD}`), "the decision trail names what backs it");
+  assert.equal(leadWrite(s, "round T1"), undefined, "the repair round");
+  assert.match(leadWrite(s, "finding close T1 F-T1-3") ?? "", /^sage: F-T1-3's checks failed on the head of T1's branch: close it after the repair's commit, when wait T1 --ci prints CI pass on the new head\./, "the same head");
+  assert.notEqual(s.commit(), HEAD, "the repair's commit");
+  assert.equal(leadWrite(s, "finding close T1 F-T1-3"), undefined, "a new head");
 });
