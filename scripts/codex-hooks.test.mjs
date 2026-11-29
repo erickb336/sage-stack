@@ -13,6 +13,7 @@ import { dispatch, ROUTES } from "../plugins/sage-codex/hooks/dispatch.mjs";
 import { planHooks } from "../plugins/sage-codex/hooks/launch.mjs";
 import { markFile } from "../plugins/sage-codex/hooks/start-mark.mjs";
 import { modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
+import { readTime } from "../plugins/sage-codex/core/index.mjs";
 
 const PLUGIN = join(ROOT, "plugins/sage-codex");
 const MERGE = `gh pr merge 41 --squash --match-head-commit ${"a".repeat(40)}`;
@@ -82,6 +83,7 @@ test("the dispatcher runs each hook only for the sources and tools that its matc
   const deny = await dispatch("PreToolUse", pre("Bash", MERGE), {});
   assert.equal(deny.hookSpecificOutput.permissionDecision, "deny");
   assert.match(deny.hookSpecificOutput.permissionDecisionReason, /^sage: in Codex, only sage's merge command merges/);
+  assert.equal(readTime(3_600_000, "a later read"), 3_600_000, "the hook call's 24 s deadline ends with the call, so a later read in this process keeps its own cap (F-T1214-5)");
   for (const tool of ["read_file", "web_search", "Edit"]) assert.equal(await dispatch("PreToolUse", pre(tool, MERGE), {}), undefined, tool);
   assert.equal(await dispatch("PermissionRequest", { ...pre("apply_patch", "x"), hook_event_name: "PermissionRequest" }, {}), undefined);
   assert.equal(await dispatch("PostToolUse", { ...pre("Bash", "ls"), hook_event_name: "PostToolUse" }, {}), undefined);

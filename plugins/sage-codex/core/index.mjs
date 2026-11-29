@@ -4,7 +4,7 @@ export { DESIGNS_FOLDER } from "./design-copy.mjs";
 export { writerClass } from "./chiefs.mjs";
 export { chiefBeat, chiefEnd, chiefResume, clearLink, clearNote, readLiveRecord, sessionState, sessionsLine } from "./chief-live.mjs";
 export { readLocalGit } from "./local-git.mjs";
-export { DEADLINE_SHARE, HOST_LIMITS, readTime, startDeadline, timedOut } from "./host-limits.mjs";
+export { DEADLINE_SHARE, endDeadline, GH_READ_MS, HOST_LIMITS, readTime, startDeadline, timedOut } from "./host-limits.mjs";
 export { sandboxLine, sandboxState, sandboxStatus } from "./sandbox-state.mjs";
 export { KEPT_FILE_MAX, agentCaps } from "./logbook-fields.mjs";
 export { checkoutContains, resolveCheckoutPath, verifiedCheckout } from "./checkout-path.mjs";

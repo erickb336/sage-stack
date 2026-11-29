@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { boardLinkStop, chiefBeat, startDeadline } from "sage-core";
+import { boardLinkStop, chiefBeat, endDeadline, startDeadline } from "sage-core";
 import { readMode, tool } from "../skills/sage/sage.mjs";
 import { briefAnswer } from "./brief-hook.mjs";
 import { gateAnswer } from "./gate-hook.mjs";
@@ -70,7 +70,11 @@ export function pickup(event, input, output, env = process.env) {
 const TIMED = new Set(["PreToolUse", "PermissionRequest"]);
 export async function dispatch(event, input, context) {
   if (TIMED.has(event)) startDeadline("codex", context?.started ?? Date.now());
-  const output = pickup(event, input, await routed(event, input, context));
-  setImmediate(() => beat(input));
-  return output;
+  try {
+    const output = pickup(event, input, await routed(event, input, context));
+    setImmediate(() => beat(input));
+    return output;
+  } finally {
+    endDeadline();
+  }
 }

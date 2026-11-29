@@ -3,7 +3,8 @@ export const DEADLINE_SHARE = 0.8;
 export const GH_READ_MS = 3000;
 export const GIT_READ_MS = 2000;
 
-export class LateRead extends Error {}
+export class SlowRead extends Error {}
+export class LateRead extends SlowRead {}
 
 let deadline;
 
@@ -12,6 +13,10 @@ export function startDeadline(host, started = Date.now()) {
   const seconds = HOST_LIMITS[host] * DEADLINE_SHARE;
   deadline = { seconds, end: started + seconds * 1000 };
   return deadline.end;
+}
+
+export function endDeadline() {
+  deadline = undefined;
 }
 
 export const timeLeft = (cap) => (deadline ? Math.max(0, Math.min(cap, Math.floor(deadline.end - Date.now()))) : cap);
@@ -25,5 +30,5 @@ export function readTime(cap, what) {
 export function timedOut(what, cap, given) {
   return deadline && given < cap
     ? new LateRead(`the hook's ${deadline.seconds} s deadline ran out during ${what}`)
-    : new Error(`${what} did not answer in ${cap / 1000} seconds`);
+    : new SlowRead(`${what} did not answer in ${cap / 1000} seconds`);
 }
