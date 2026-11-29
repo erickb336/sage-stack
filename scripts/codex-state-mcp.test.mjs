@@ -441,7 +441,7 @@ test("T947: in a cycle, a lead triages a medium or high finding fix, or drops a 
   await add(w, "high", "c.js:3 a crash");
   await add(w, "medium", "d.js:4 a leak");
   const proof = await proofCheck(w, { "F-T1-1": "not reproduced", "F-T1-2": "not reproduced", "F-T1-3": "reproduced" });
-  assert.equal((await triage(w, "F-T1-3")).denied, `sage: F-T1-3 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-3 reproduced or could not run. Run the proof check first (the proof-check reference)`);
+  assert.equal((await triage(w, "F-T1-3")).denied, `sage: F-T1-3 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-3 reproduced or could not run (a finding with source checks needs none when the ledger has checks-fail on the head). Run the proof check first (the proof-check reference)`);
   assert.equal((await triage(w, "F-T1-2")).denied?.startsWith("sage: F-T1-2 is high: in a cycle, a lead triages it fix only with --proof"), true);
   assert.match((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss", reason: "r" })).denied, /^sage: F-T1-1 is medium: a lead dismisses it only with --proof R<n>, the done proof check whose report says F-T1-1 not reproduced/);
   assert.match((await triage(w, "F-T1-2", "dismiss", proof)).denied, /^sage: F-T1-2 is high: a lead never dismisses it, also when the proof check did not reproduce it\. Report it, or triage it fix: the chief decides/);

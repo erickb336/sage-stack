@@ -2202,7 +2202,7 @@ test("T947: in a cycle, a lead triages a medium or high finding fix, or drops a 
   for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
   s.sage("finding", "add", "T1", "--source", "qa", "--severity", "high", "--summary", "c", "--run", "R1", "--class", "other");
   const refused = (args, why) => assert.match(denied(stateRun(s, args)) ?? "", why, args);
-  refused("finding triage T1 F-T1-2 fix", /^sage: F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-2 reproduced or could not run\./);
+  refused("finding triage T1 F-T1-2 fix", /^sage: F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-2 reproduced or could not run \(a finding with source checks needs none when the ledger has checks-fail on the head\)\./);
   refused("finding triage T1 F-T1-3 fix", /^sage: F-T1-3 is high: in a cycle, a lead triages it fix only with --proof R<n>/);
   refused("finding triage T1 F-T1-2 dismiss --reason=x", /^sage: F-T1-2 is medium: a lead dismisses it only with --proof R<n>, the done proof check whose report says F-T1-2 not reproduced\./);
   refused("finding triage T1 F-T1-3 dismiss --proof R4", /^sage: F-T1-3 is high: a lead never dismisses it, also when the proof check did not reproduce it\. Report it, or triage it fix: the chief decides\./);
