@@ -3,10 +3,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { syncBuiltinESMExports } from "node:module";
 import { changedPart, readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
@@ -293,6 +294,26 @@ async function until(port, ok) {
   }
   throw new Error("the board page never matched");
 }
+
+test("T1289: the server stays live while one logbook is over its read limit: the red note and Needs you name it, and a change of another project shows", async t => {
+  const w = world(t), harbor = join(w.claudeRoot, HARBOR), body = "sample proof\n".repeat(22000), sha256 = createHash("sha256").update(body).digest("hex"), at = iso(-MIN);
+  mkdirSync(join(harbor, "artifacts"));
+  writeFileSync(join(harbor, "artifacts", "proof.txt"), body);
+  writeFileSync(join(harbor, "observations.json"), JSON.stringify({ version: 1, records: Array.from({ length: 80 }, (_, i) => ({ id: `O${i + 1}`, task: "T41", kind: "artifact", source: "fixture", basis: "observed", observedAt: at, recordedAt: at, data: { type: "proof", label: `Proof ${i + 1}`, path: "artifacts/proof.txt", sha256 } })) }));
+  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: APP });
+  t.after(() => server.close());
+  const { port } = await server.start();
+  await server.ready();
+  const first = await boardModel(port), group = first.projects.find(project => project.books.includes(`claude/${HARBOR}`));
+  assert.deepEqual([first.stale, first.problems], [false, []], "a logbook over its limit does not hold the board at its last good read");
+  assert.deepEqual(group.unread.map(book => book.overLimit), ["its Claude logbook is larger than the board's read limit of 16 MiB for one logbook, so the board shows only the part that fits. Ask the chief to open a task that raises the limit."]);
+  assert.ok(first.needs.some(need => need.question === `The Claude logbook of ${group.name} is too large to read`));
+  assert.match(JSON.stringify(first), /Legacy task at work/, "the part that fits shows");
+  const tasks = join(w.shared, FOLDER, "tasks.tsv");
+  writeFileSync(`${tasks}.next`, sheet(COLS.tasks, [task("T322", "A change after the limit", "framed")]));
+  renameSync(`${tasks}.next`, tasks);
+  await until(port, text => text.includes("A change after the limit"));
+});
 
 test("a legacy project's board is the same with the shared root missing, empty or holding another project", t => {
   const w = world(t), legacy = [w.sources[0]];
@@ -602,6 +623,23 @@ test("F-T624-15 and F-T624-25: an open gate on a finished old task does not need
   const open = card(model, "T91");
   assert.deepEqual([open.holder, open.column, open.old.finished], ["Old · Claude · read-only", "building", false]);
   assert.match(renderTaskText(open), /An open task of the old Claude logbook\\\. The move did not take it to the shared logbook\\\. It stays there/);
+});
+
+test("T1289: the board reads each logbook once: a moved provider logbook reads only as an old source, and the model is the one of the provider roots without their moved logbooks", t => {
+  const w = world(t), opened = [], open = fs.openSync;
+  fs.openSync = function (path) { opened.push(String(path)); return open.apply(this, arguments); };
+  syncBuiltinESMExports();
+  let read;
+  try { read = readBoardSources(w.sources, { now: NOW }); } finally { fs.openSync = open; syncBuiltinESMExports(); }
+  const books = opened.filter(path => [w.claudeRoot, w.codexRoot, w.shared].some(root => path.startsWith(`${root}/`)));
+  assert.deepEqual(books.filter((path, i) => books.indexOf(path) !== i), [], "no logbook file opens twice (a checkout's .git/config is not a logbook file)");
+  assert.ok(opened.includes(join(w.claudeRoot, FOLDER, "tasks.tsv")) && opened.includes(join(w.codexRoot, FOLDER, "tasks.tsv")), "each moved logbook is still read, once");
+  assert.deepEqual(read.map(source => source.projects.map(project => [project.key, project.old?.of ?? null])), [[[`claude/${HARBOR}`, null]], [], [[`shared/${FOLDER}`, null], [`claude/${FOLDER}`, `shared/${FOLDER}`], [`codex/${FOLDER}`, `shared/${FOLDER}`]]]);
+  const moved = new Set([join(w.claudeRoot, FOLDER), join(w.codexRoot, FOLDER)]);
+  const alone = w.sources.slice(0, 2).map(source => readBoardSources([source], { now: NOW })[0]).map((source, i) => ({ ...source, projects: source.projects.filter(project => !moved.has(join(w.sources[i].path, project.name))) }));
+  assert.equal(alone[0].projects.length + alone[1].projects.length, 1);
+  const digest = snapshots => { const { at, ...model } = buildBoardModel(snapshots, { now: iso() }); return createHash("sha256").update(JSON.stringify(model)).digest("hex"); };
+  assert.equal(digest(read), digest([...alone, read[2]]));
 });
 
 test("F-T624-16: a source of another id at the shared root's path reads as the shared root, as readSources counts it", t => {

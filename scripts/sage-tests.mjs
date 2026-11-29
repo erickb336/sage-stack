@@ -6004,3 +6004,28 @@ test("T1269: the chief moves a low fix key of the round with --why and no gate; 
   finding(s, "T1", "--source", "code-reviewer", "--severity", "high", "--summary", "a crash");
   assert.match(s.no("finding", "move", "T1", "F-T1-3", "--to", "Crash", "--why", "later"), /F-T1-3 is high, so it blocks T1 until it is fixed/);
 });
+
+test("T980, T1212: a review or QA run add is refused on a head with checks-fail in the ledger; an implementer run add is not, and the repair's new head takes reviews again", () => {
+  const bare = store();
+  const git = (...args) => execFileSync("git", ["-C", bare.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("branch", "sage/t1-a");
+  const s = { ...bare, dir: bare.ok("init").replace(/^\S+ /, "") };
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
+  s.ok("task", "T1", "set", "branch=sage/t1-a", "pr=5");
+  toReviewing(s, "T1");
+  const head = git("rev-parse", "sage/t1-a");
+  s.ok("verdict", "T1", "--sha", "a".repeat(40), "--kind", "checks-fail");
+  assert.match(s.ok("run", "add", "T1", "--role", "code-reviewer"), /^R1 running · code-reviewer on T1/, "a checks-fail on another SHA does not stop a review of the head");
+  s.ok("verdict", "T1", "--sha", head, "--kind", "checks-fail");
+  for (const role of ["code-reviewer", "security-reviewer", "ux-reviewer", "qa"]) {
+    assert.equal(s.no("run", "add", "T1", "--role", role), `sage: T1's head ${head.slice(0, 7)} has checks-fail in the ledger, which blocks that SHA for good, so a ${role} run on it is refused: repair it first (a CI repair round), then review the new head. Nothing changed.`, role);
+  }
+  assert.deepEqual(rows(s.dir, "runs").map((r) => r.id), ["R1"], "a refused run is not written");
+  assert.match(s.ok("run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-a"), /^R2 running · implementer on T1/, "the repair's implementer");
+  s.ok("run", "done", "R2", "--status", "done", "--tokens", "1");
+  git("commit", "-q", "--allow-empty", "-m", "fix");
+  git("branch", "-f", "sage/t1-a", "main");
+  assert.match(s.ok("run", "add", "T1", "--role", "qa"), /^R3 running · qa on T1/, "the new head takes QA");
+});

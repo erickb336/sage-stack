@@ -4,15 +4,16 @@ import { createHash } from "node:crypto";
 import { validateObservations } from "./observations.mjs";
 import { capNames, logbookSettings } from "./logbook-fields.mjs";
 import { MILESTONE_ID, TASK_ID, checkMilestones, renameRows } from "./milestone-rules.mjs";
-import { BINDING_COLUMNS, bindingRow, checkoutGone, checkoutLine, githubRemote, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
-import { chiefsWhole } from "./chiefs.mjs";
+import { BINDING_COLUMNS, LOGBOOK_FOLDER, bindingRow, checkoutGone, checkoutLine, githubRemote, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
+import { CHIEF, chiefsWhole } from "./chiefs.mjs";
 import { LIVE_FOLDER, NAMES_FILE, chiefNames, liveRecord } from "./chief-live.mjs";
 import { MOVES } from "./shared-root.mjs";
 import { DESIGNS_FOLDER, MANIFEST } from "./design-copy.mjs";
 
 const parseJson = text => { try { return JSON.parse(text); } catch { throw new Error("invalid JSON"); } };
 const MAX_FILE = 4 * 1024 * 1024;
-const MAX_READ = 16 * 1024 * 1024;
+const MAX_LOGBOOK_READ = 16 * 1024 * 1024;
+const OVER_LIMIT = "logbook read limit exceeded";
 const TASK_STATES = new Set("framed designing awaiting-you briefed building held reviewing repairing replan verifying verified pr-ready merged concluded abandoned".split(" "));
 const TABLES = {
   tasks: "id title size risk route state branch pr round keys",
@@ -30,7 +31,7 @@ function regularBytes(file, budget) {
   try {
     const before = fstatSync(fd);
     if (!before.isFile() || before.size > MAX_FILE) throw new Error("not a bounded regular file");
-    if (budget && before.size > budget.remaining) throw new Error("board aggregate read limit exceeded");
+    if (budget && before.size > budget.remaining) { budget.over = true; throw new Error(OVER_LIMIT); }
     if (budget) budget.remaining -= before.size;
     const buffer = Buffer.alloc(Math.min(MAX_FILE + 1, before.size + 1));
     let bytes = 0, count;
@@ -182,6 +183,21 @@ export function readActions(logbook, run, limit = 20) {
   } finally { closeSync(fd); }
 }
 
+const SOURCE_FILES = new Set(["config.json", "bindings.tsv"]);
+const LOGBOOK_FILES = new Set([...Object.keys(TABLES), "programs", "chiefs", "sources"].map(name => `${name}.tsv`).concat("observations.json", "checkout.txt", "config.json", "moved.json", NAMES_FILE, DESIGNS_FOLDER));
+const LOGBOOK_FOLDERS = new Map([[LIVE_FOLDER, [CHIEF, ".json"]], ["kept", [/^R[1-9]\d*$/, ".json"]], ["reports", [/^R[1-9]\d*$/, ".md"]]]);
+const named = ([id, end], name) => name.endsWith(end) && id.test(name.slice(0, -end.length));
+export function boardRead(parts) {
+  const [top, inner, name, ...deeper] = parts;
+  if (top === undefined) return "folder";
+  if (top === ".hooks" || LOGBOOK_FOLDER.test(top) && inner === "actions") return "light";
+  if (top === MOVES) return inner === undefined ? "folder" : name === undefined && named([LOGBOOK_FOLDER, ".json"], inner) ? "read" : null;
+  if (!LOGBOOK_FOLDER.test(top)) return inner === undefined && SOURCE_FILES.has(top) ? "read" : null;
+  if (inner === undefined) return "folder";
+  if (name === undefined) return LOGBOOK_FOLDERS.has(inner) ? "folder" : LOGBOOK_FILES.has(inner) ? "read" : null;
+  return !deeper.length && LOGBOOK_FOLDERS.has(inner) && named(LOGBOOK_FOLDERS.get(inner), name) ? "read" : null;
+}
+
 export const SHARED = "shared";
 export const hookProvider = source => source.hookProvider ?? source.provider ?? null;
 const RECEIPTS = ["usage-requests", "replace-requests"];
@@ -298,12 +314,14 @@ function approvedDesigns(directory, budget, project) {
   return rows;
 }
 
-function consistentRead(directory, base, budget, options) {
-  const share = budget.remaining;
+function consistentRead(directory, base, options) {
   for (let attempt = 1; ; attempt++) {
-    budget.remaining = share;
-    const before = fingerprint(directory);
+    const budget = { remaining: MAX_LOGBOOK_READ, over: false }, before = fingerprint(directory);
     const project = readLogbook(directory, { ...base, tables: {}, diagnostics: [], warnings: [] }, budget, { ...options, attempt });
+    if (budget.over) {
+      const fits = message => !message.endsWith(OVER_LIMIT);
+      Object.assign(project, { overLimit: MAX_LOGBOOK_READ, diagnostics: project.diagnostics.filter(fits), warnings: project.warnings.filter(fits) });
+    }
     const changed = project.diagnostics.filter(message => CHANGED.test(message)).map(changedPart);
     const dropped = changed.includes("the whole logbook") ? ["the whole logbook"] : [...new Set(changed)];
     if (!dropped.length && fingerprint(directory) === before) return project;
@@ -311,9 +329,9 @@ function consistentRead(directory, base, budget, options) {
   }
 }
 
-function bindingsOf(root, budget) {
+function bindingsOf(root) {
   try {
-    const found = sheet(join(root, "bindings.tsv"), budget);
+    const found = sheet(join(root, "bindings.tsv"));
     if (!exact(found, BINDING_COLUMNS) || !found.rows.every(bindingRow) || new Set(found.rows.map(row => row.root)).size !== found.rows.length) throw damaged();
     return { rows: found.rows, problem: null };
   } catch (error) { return { rows: [], problem: error.code === "ENOENT" ? null : `bindings: ${error.code ?? error.message}` }; }
@@ -325,9 +343,9 @@ function linkedCheckouts(rows, folder) {
 }
 
 const OLD_PROVIDERS = ["claude", "codex"];
-function oldSources(directory, roots, budget, project) {
+function oldSources(directory, roots, project) {
   let found;
-  try { found = sheet(join(directory, "sources.tsv"), budget); }
+  try { found = sheet(join(directory, "sources.tsv")); }
   catch (error) { if (error.code !== "ENOENT") project.notes.push(`sources: ${error.code ?? error.message}`); return []; }
   if (!exact(found, ["provider", "path", "at"]) || found.rows.length > MAX_OLD) { project.notes.push("sources: damaged table"); return []; }
   return found.rows.flatMap((row, i) => {
@@ -346,7 +364,6 @@ function oldSources(directory, roots, budget, project) {
 export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null } = {}) {
   if (!Array.isArray(sources) || sources.length > 32) throw new TypeError("board sources must be an array of at most 32 roots");
   if (logbookKey !== null && !/^[a-zA-Z0-9_-]{1,80}\/[a-z0-9-]+-[0-9a-f]{6}$/.test(logbookKey)) throw new TypeError("invalid logbook key");
-  const budget = { remaining: MAX_READ };
   const ids = new Set(), identities = new Set(), moved = new Set();
   const roots = [];
   for (const item of [...sources.filter(source => source?.id !== SHARED).map(source => ({ id: source.id, path: source.path, provider: source.provider })), ...providerRoots.map(root => ({ id: null, ...root }))]) {
@@ -355,9 +372,11 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     if (!known) roots.push({ id: item.id, path, provider });
     else known.provider ??= provider;
   }
-  const results = sources.map(source => {
+  for (const source of sources) {
     if (!source || !/^[a-zA-Z0-9_-]{1,80}$/.test(source.id ?? "") || ids.has(source.id) || !isAbsolute(source.path ?? "")) throw new TypeError("each board source needs a unique id and an absolute path");
     ids.add(source.id);
+  }
+  const readSource = source => {
     const shared = source.id === SHARED;
     const result = { id: source.id, label: source.label ?? source.id, provider: source.provider ?? null, ...(source.hookProvider && { hookProvider: source.hookProvider }), ...(shared && { shared: true }), config: {}, projects: [], diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null } };
     if (logbookKey !== null && !logbookKey.startsWith(`${source.id}/`)) return result;
@@ -370,32 +389,33 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
       if (identities.has(identity)) throw new Error("duplicate physical source");
       identities.add(identity);
       try {
-        const config = parseJson(regular(join(source.path, "config.json"), budget));
+        const config = parseJson(regular(join(source.path, "config.json")));
         if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config is not an object");
         result.config = config;
       } catch (error) { if (error.code !== "ENOENT") result.diagnostics.push(`config: ${error.code ?? error.message}`); }
-      const entries = readdirSync(source.path, { withFileTypes: true }).filter(entry => /^[a-z0-9-]+-[0-9a-f]{6}$/.test(entry.name) && (logbookKey === null || `${source.id}/${entry.name}` === logbookKey)).sort((a,b) => a.name.localeCompare(b.name));
+      const entries = readdirSync(source.path, { withFileTypes: true }).filter(entry => LOGBOOK_FOLDER.test(entry.name) && (logbookKey === null || `${source.id}/${entry.name}` === logbookKey)).sort((a,b) => a.name.localeCompare(b.name));
       if (entries.length > 4096) throw new Error("board project count exceeds 4096");
-      const bindings = shared && entries.length ? bindingsOf(source.path, budget) : null;
+      const bindings = shared && entries.length ? bindingsOf(source.path) : null;
       for (const entry of entries) {
+        if (!shared && moved.has(join(resolve(source.path), entry.name))) continue;
         const base = { key: `${source.id}/${entry.name}`, source: source.id, name: entry.name, logbook: createHash("sha256").update(join(source.path, entry.name)).digest("hex"), ...(shared && { shared: true }) };
         if (!entry.isDirectory() || entry.isSymbolicLink()) { result.projects.push({ ...base, tables: {}, diagnostics: ["project is not a directory"], warnings: [] }); continue; }
         const directory = join(source.path, entry.name);
         const owner = shared ? ownerOf(bindings.rows, entry.name) : undefined;
-        const project = consistentRead(directory, base, budget, { now, bound: shared ? owner?.root ?? null : undefined, duringRead });
+        const project = consistentRead(directory, base, { now, bound: shared ? owner?.root ?? null : undefined, duringRead });
         if (bindings?.problem) project.diagnostics.push(bindings.problem);
         if (shared) Object.assign(project, linkedCheckouts(bindings.rows, entry.name), { capNames: capNames(entry.name, bindings.rows) });
         result.projects.push(project);
         if (!shared) continue;
         project.notes = [];
-        const olds = oldSources(directory, roots, budget, project);
+        const olds = oldSources(directory, roots, project);
         const movedAt = olds.map(old => old.at).filter(at => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(at ?? "") && !Number.isNaN(Date.parse(at))).sort()[0];
         if (movedAt && !lstatSync(join(source.path, MOVES, `${entry.name}.json`), { throwIfNoEntry: false })) project.movedAt = movedAt;
         for (const old of olds) {
           const folder = basename(old.path), key = `${old.root.id ?? `old-${old.provider}`}/${folder}`;
           if (moved.has(old.path) || result.projects.some(other => other.key === key)) { project.notes.push(`sources: ${folder} is named twice`); continue; }
           moved.add(old.path);
-          try { result.projects.push(consistentRead(old.path, { key, source: source.id, name: folder, logbook: createHash("sha256").update(old.path).digest("hex"), old: { provider: old.provider, of: base.key } }, budget, { now, chiefs: false, duringRead })); }
+          try { result.projects.push(consistentRead(old.path, { key, source: source.id, name: folder, logbook: createHash("sha256").update(old.path).digest("hex"), old: { provider: old.provider, of: base.key } }, { now, chiefs: false, duringRead })); }
           catch (error) { project.notes.push(`sources: ${folder} cannot be read (${error.code ?? error.message})`); }
         }
       }
@@ -404,7 +424,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
       if (after.dev !== root.dev || after.ino !== root.ino || !after.isDirectory()) throw new Error("source changed during the read");
     } catch (error) { result.diagnostics.push(error.code ?? error.message); result.projects = []; }
     return result;
-  });
-  for (const [i, result] of results.entries()) if (!result.shared) result.projects = result.projects.filter(project => !moved.has(join(resolve(sources[i].path), project.name)));
-  return results;
+  };
+  const sharedFirst = sources.map(source => source.id === SHARED ? readSource(source) : null);
+  return sources.map((source, i) => sharedFirst[i] ?? readSource(source));
 }
