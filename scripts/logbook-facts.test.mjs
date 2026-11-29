@@ -136,7 +136,7 @@ test("T1124 R11: a merged task keeps its PR's \"What changes for users\" part fr
   const w = world(t, { remote: "https://github.com/example/sample.git" });
   tasks(w, 2, "tiny");
   for (const task of ["T1", "T2"]) {
-    w.ok("task", task, "set", "state=briefed", "state=building", "state=reviewing", "state=verifying");
+    w.ok("task", task, "set", "state=verifying");
     w.ok("verdict", task, "--sha", SHA, "--kind", "checks-pass");
     w.ok("task", task, "set", "state=verified");
   }
@@ -154,14 +154,14 @@ test("T1124 R11: a merged task keeps its PR's \"What changes for users\" part fr
 test("T1124 R11: a project with no GitHub remote asks gh nothing, and a gh failure never stops the merge", (t) => {
   const plain = world(t);
   tasks(plain, 1, "tiny");
-  plain.ok("task", "T1", "set", "state=briefed", "state=building", "state=reviewing", "state=verifying");
+  plain.ok("task", "T1", "set", "state=verifying");
   plain.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   plain.ok("task", "T1", "set", "state=verified", "pr=7");
   assert.doesNotMatch(plain.ok("task", "T1", "set", "state=merged"), /What changes for users/);
   assert.deepEqual(plain.ghCalls(), []);
   const failing = world(t, { remote: "git@github.com:example/sample.git" });
   tasks(failing, 1, "tiny");
-  failing.ok("task", "T1", "set", "state=briefed", "state=building", "state=reviewing", "state=verifying");
+  failing.ok("task", "T1", "set", "state=verifying");
   failing.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   failing.ok("task", "T1", "set", "state=verified", "pr=9");
   assert.match(failing.ok("task", "T1", "set", "state=merged"), /^T1 merged · .* · PR 9's "What changes for users" is not kept: gh pr view 9 failed$/);

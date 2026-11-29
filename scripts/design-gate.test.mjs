@@ -207,10 +207,8 @@ test("T1222: a design task moves from awaiting-you to briefed only when its late
   assert.match(w.refused(() => w.as("task", "T1", "set", "state=briefed")), rule, "the latest design gate counts: New version is not an approval");
   w.ask("designs/final", "Approve design v3?");
   assert.match(w.refused(() => w.as("task", "T1", "set", "state=briefed")), rule, "an open design gate is not an approval");
-  w.as("task", "T1", "set", "state=designing");
-  w.owner("gate", "answer", "G4", "--option", "1");
-  awaiting(w);
-  assert.match(w.as("task", "T1", "set", "state=briefed"), /^T1 /, "an approved latest design gate lets the chief move it");
+  assert.match(w.refused(() => w.as("task", "T1", "set", "state=designing")), /^T1 has an open design question G4, so it cannot move back to designing: .* sage gate answer G4 --option 3\. That moves T1 to designing\. Nothing changed\.$/,"T1268 F2: an answer given after a back move would count for a later design");
+  assert.match(w.owner("gate", "answer", "G4", "--option", "1"), /· T1 awaiting-you → briefed ·/, "an approved latest design gate moves it");
   assert.equal(w.task().state, "briefed");
 });
 

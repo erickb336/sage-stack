@@ -47,7 +47,8 @@ function world(t, { size = "large", risk = ["--risk", "input"], origin = true } 
   cli("init");
   ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", size, ...risk);
   ok("task", "T1", "set", "branch=sage/t1", "pr=41");
-  for (const state of ["briefed", "building", "reviewing"]) ok("task", "T1", "set", `state=${state}`);
+  const skipsDesign = size === "large" ? ["--why", "the test skips the design step"] : [];
+  for (const state of ["briefed", "building", "reviewing"]) ok("task", "T1", "set", `state=${state}`, ...(state === "briefed" ? skipsDesign : []));
   return {
     project, git, work, fetch, ok, cli, run,
     checked: (sha) => ok("verdict", "T1", "--sha", sha, "--kind", "checks-pass", "--cycle", "1", "--pr", "41"),

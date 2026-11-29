@@ -26,7 +26,7 @@ Ordinary code reads and source-discovery searches are not authorization evidence
 
 Use `status` for a logbook read, or the trusted literal command form in [commands](commands.md). Scoped task reads require the hook's absolute Node executable, this provider's absolute CLI and the assigned absolute project. A refused incidental action does not cancel independent allowed work; stop that action without another shell form.
 
-- `task_set`: give `task` and `fields`, with string values, for example `{"task": "T12", "fields": {"state": "reviewing"}}`. The fields are `state` (framed to briefed, briefed to building, building to reviewing, reviewing to verifying, verifying to reviewing, repairing to reviewing), `branch` and `pr`.
+- `task_set`: give `task` and `fields`, with string values, for example `{"task": "T12", "fields": {"state": "reviewing"}}`. The fields are `state` (framed to briefed, briefed to building, building to reviewing, reviewing to verifying, verifying to reviewing, repairing to reviewing), `branch` and `pr`. A lead moves one step in each call: the tool refuses a lead's target that is more than one step away, because only the chief walks a task over several steps.
 - `verdict`: give `task`, `kind` (`review-clean`, `security-clean`, `ux-clean`, `qa-pass`, `qa-fail` or `findings`), `sha`, `cycle`, `pr` and the `run` whose kept report backs it, after you end that run. The `checks-pass` and `checks-fail` verdicts are the chief's.
 - `lint`: give `task` and `sha`, to see early the lines that the chief's lint will name. It records `lint-pass` or `lint-fail`, which only `lint` writes. The chief runs it on the final head before the merge.
 
