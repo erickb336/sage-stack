@@ -564,10 +564,10 @@ test("F-T1077-13, F-T1077-12, F-T1077-9: the give form takes focus, Esc closes i
   const row = page.locator(".needs > li[data-need]").filter({ has: page.locator(".q", { hasText: /^Hand T3 from/ }) });
   await row.waitFor();
   assert.match(await row.locator(".meta").textContent(), /^chief C1/, "C1 takes T3, as the question view says");
-  w.as("C1", "gate", "add", "T1", "--question", "Sample plain question with no kept message?", "--options", "a|b", "--recommend", "a");
+  rmSync(join(w.dir, "gates", "G2.json"));
   const question = id => page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/${id}`)}`);
-  await question("G4");
-  await page.locator("#question-h").filter({ hasText: "Sample plain question with no kept message?" }).waitFor();
+  await question("G2");
+  await page.locator("#question-h").filter({ hasText: "Crash reports: send them on their own, or ask each time?" }).waitFor();
   assert.equal(await page.getByRole("link", { name: "Read the full question" }).count(), 0);
   await question("G1");
   await page.locator("#question-h").filter({ hasText: MESSAGE.title }).waitFor();
