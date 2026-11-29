@@ -171,9 +171,39 @@ test("T1137: Archive from the picker asks first, names what the logbook keeps an
   await page.goto(`${w.origin}/app/#tasks?project=${basename(w.dirs.lantern)}`);
   await banner.waitFor();
   assert.equal(await page.getByRole("button", { name: "Undo" }).count(), 1, "Undo stays while the page moves");
-  await page.getByRole("button", { name: "Undo" }).click();
+  const projectKey = await banner.getAttribute("data-archived");
+  const archivedProject = await page.evaluate(key => new Promise((resolve, reject) => {
+    const source = new EventSource("/app/events");
+    const finish = (error, project) => { clearTimeout(deadline); source.close(); if (error) reject(error); else resolve(project); };
+    const deadline = setTimeout(() => finish(new Error("The archived model did not arrive")), 30_000);
+    source.addEventListener("error", () => finish(new Error("The archive model stream failed")));
+    source.addEventListener("model", event => {
+      const project = JSON.parse(event.data).projects.find(item => item.key === key);
+      if (project?.archived && project.archives > 0) finish(null, { key: project.key, archives: project.archives });
+    });
+  }), projectKey);
+  assert.equal(archivedProject.archives, 1, "the first archive has one generation");
+  const dismissal = `${archivedProject.key} ${archivedProject.archives}`;
+  const savedDismissals = () => page.evaluate(() => JSON.parse(localStorage.getItem("board-welcome-closed") ?? "[]"));
+  assert.deepEqual(await savedDismissals(), [], "the archived generation has no saved dismissal before Undo");
+  const reached = Promise.withResolvers(), release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route("**/api/restore", async route => { reached.resolve(); await release.promise; await route.continue(); }, { times: 1 });
+  const response = page.waitForResponse(reply => reply.url() === `${w.origin}/api/restore` && reply.request().method() === "POST");
+  try {
+    await page.getByRole("button", { name: "Undo" }).click();
+    await reached.promise;
+    assert.equal(w.archived("lantern"), true, "the held Restore request has not changed the project");
+    assert.deepEqual(await savedDismissals(), [], "an unfinished Undo has not saved its dismissal");
+  } finally { release.resolve(); }
+  const restored = await response;
+  assert.equal(restored.status(), 200, "Undo gets a successful Restore response");
+  assert.equal((await restored.json()).ok, true, "Restore confirms the write completed");
   await banner.waitFor({ state: "detached" });
   assert.equal(w.archived("lantern"), false, "Undo restores the project");
+  await page.waitForFunction(expected => JSON.parse(localStorage.getItem("board-welcome-closed") ?? "[]").includes(expected), dismissal);
+  assert.deepEqual(await savedDismissals(), [dismissal], "completed Undo saves only the exact project and archive generation before navigation");
+  t.diagnostic(`Undo Restore status ${restored.status()}; archived generation ${archivedProject.archives}; saved dismissal ${dismissal}`);
 
   const welcome = page.locator(".welcome");
   await page.goto(`${w.origin}/app/#overview?project=${basename(w.dirs.lantern)}`);
