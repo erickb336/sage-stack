@@ -69,7 +69,7 @@ async function fixture(t, more = {}) {
   logbook(source, LOGBOOK);
   const root = sampleRoot(base), before = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = root;
-  const server = createBoardServer({ sources: [{ id: "sample", path: source, label: "Sample" }], port: 0, app: loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url))), ...more });
+  const server = createBoardServer({ sources: [{ id: "sample", path: source, label: "Sample" }], port: await boardCommandPort(), app: loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url))), ...more });
   t.after(async () => { await server.close(); if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; rmSync(base, { recursive: true, force: true }); });
   const { port } = await server.start();
   await server.ready();
@@ -411,7 +411,7 @@ test("T1218 F-T1218-4: a board of another config, or a board with no id, on the 
   const msg = { ...question, blocks: question.blocks.map((b) => (b.t === "page" ? { ...b, task: "T1", file: "research.html" } : b)) };
   const ensure = `node ${fileURLToPath(new URL("../plugins/sage/board/cli.mjs", import.meta.url))} board --ensure`;
   for (const [what, id] of [["another config", "0123456789abcdef"], ["no id", undefined]]) {
-    const other = createBoardServer({ sources, port: 0, ...(id && { id }) });
+    const other = createBoardServer({ sources, port: await boardCommandPort(), ...(id && { id }) });
     const { port } = await other.start();
     await other.ready();
     try {
@@ -479,7 +479,7 @@ async function messageSandbox(t) {
   process.env.SAGE_WORKTREES = env.SAGE_WORKTREES;
   const sources = [{ id: "sample", path: dirname(book) }], config = join(env.HOME, ".config", "sage-board", "board.json");
   createBoardConfig(config, { sources, port: await boardCommandPort() });
-  const server = createBoardServer({ sources, port: 0, id: configId(config) });
+  const server = createBoardServer({ sources, port: await boardCommandPort(), id: configId(config) });
   t.after(async () => { await server.close(); if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; });
   const { port } = await server.start();
   await server.ready();

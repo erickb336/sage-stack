@@ -1,0 +1,12 @@
+id: no-system-picked-test-port
+language: JavaScript
+severity: error
+message: "A server on port 0 gets a port that the system picks. On Linux that can be 43123, the owner's board port, and then the owner-port guard refuses the test's own connection (T1276). Give the server a free port from scripts/fixtures/board-port.mjs: port: await boardCommandPort()."
+files: ["scripts/**"]
+rule:
+  any:
+    - pattern: { context: "({ port: 0 })", selector: pair }
+    - pattern: $SERVER.listen(0, $$$REST)
+    - pattern: $SERVER.listen(0)
+  not:
+    inside: { pattern: assert.throws($$$ARGS), stopBy: end }

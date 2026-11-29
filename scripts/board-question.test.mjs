@@ -18,6 +18,7 @@ import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = "2026-11-13T12:00:00.000Z";
@@ -74,7 +75,7 @@ test("T1121 R6: the material of a question lists the pages that it names, then i
   assert.deepEqual([pe.src, pe.at], [readerUrl(KEY("T10"), "page", "pe-check.md", { in: "board" }), "h-the-data"]);
   assert.equal(pe.open, `${readerUrl(KEY("T10"), "page", "pe-check.md")}#h-the-data`);
   const page = readerPage({ model: w.model(), configured: w.sources, url: pe.src, origin: ORIGIN, render: renderMarkdown });
-  assert.match(page.rest, /<h3 id="h-the-data">The data<\/h3>/, "a named part opens at the heading that the reader renders");
+  assert.match(page.rest, /<h2 id="h-the-data">The data<\/h2>/, "a named part opens at the heading that the reader renders");
   assert.deepEqual([list.items[3].frame, list.items[3].src], ["script", "/pages/sample-app-abc123/T10/designs/v2/index.html"], "a prototype opens in a frame that runs its scripts");
   assert.equal(list.items[5].why, "R8 asked G4: its report.");
 });
@@ -157,13 +158,13 @@ test("T1156 F-T1156-1, -19: one rule gives a failed run's reason to the chat boa
 const get = (base, path, headers = {}) => new Promise((accept, reject) => {
   const req = request(`${base}${path}`, { headers }, response => {
     let body = ""; response.setEncoding("utf8");
-    if (path === "/app/events") { response.once("data", part => { body += part; req.destroy(); accept({ status: response.statusCode, headers: response.headers, body }); }); return; }
+    if (path === "/app/events") { response.on("data", part => { body += part; if (/\ndata: .*\n/.test(body)) { req.destroy(); accept({ status: response.statusCode, headers: response.headers, body }); } }); return; }
     response.on("data", part => { body += part; }); response.on("end", () => accept({ status: response.statusCode, headers: response.headers, body }));
   });
   req.on("error", reject); req.end();
 });
 async function serve(t, w) {
-  const server = quietBoard({ sources: w.sources, port: 0, app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), clock: () => NOW });
+  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), clock: () => NOW });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();
@@ -209,7 +210,7 @@ test("T1121 F-T1121-5: in a framed reader page, only a link to a board page stay
 test("T1121 F-T1121-20: in the framed design page, the design notes open in the frame, and the prototype and the pages index open a new tab; no link moves the board's window", t => {
   const w = world(t);
   const page = readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY("T10"), "design", null, { in: "board" }), origin: ORIGIN, render: renderMarkdown });
-  const html = page.top + page.rest, links = [...html.matchAll(/<a [^>]*>[^<]*<\/a>/g)].map(([a]) => a);
+  const html = (page.top + page.rest).replace(/<span class="sr">[^<]*<\/span>/g, ""), links = [...html.matchAll(/<a [^>]*>[^<]*<\/a>/g)].map(([a]) => a);
   const find = text => links.find(a => a.endsWith(`>${text}</a>`));
   assert.match(find("Read the design notes"), /^<a href="\/read\/[\w-]+\/page\/designs\/v2\/notes\.md\?in=board">/);
   assert.match(find("Open the prototype"), /^<a class="btn" target="_blank" rel="noopener noreferrer" href="\/pages\/sample-app-abc123\/T10\/designs\/v2\/index\.html">/);

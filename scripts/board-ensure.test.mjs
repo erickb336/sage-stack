@@ -270,7 +270,8 @@ test("T1135 F-T1135-3: ensure --name-hex names the asked project in the link; a 
 test("T216: ensure gives one line when another program holds the port, and starts nothing", async (t) => {
   const { dir, env, config } = scratch(t);
   const other = createHttpServer((request, response) => response.end("another program\n"));
-  await new Promise((accept) => other.listen(0, "127.0.0.1", accept));
+  const otherPort = await boardCommandPort();
+  await new Promise((accept) => other.listen(otherPort, "127.0.0.1", accept));
   const { port } = other.address();
   try {
     assert.equal((await board(CLI, ["--setup", "--port", String(port)], env)).status, 0);
@@ -431,7 +432,7 @@ test("T395: the documented port change (stop, edit the port, ask again) leaves o
   } finally { await stop(dir, oldPort); }
 });
 
-const listen = async (server) => { await new Promise((accept) => server.listen(0, "127.0.0.1", accept)); return server.address().port; };
+const listen = async (server) => { const port = await boardCommandPort(); await new Promise((accept) => server.listen(port, "127.0.0.1", accept)); return port; };
 const shut = async (server) => { server.closeAllConnections?.(); await new Promise((accept) => server.close(accept)); };
 const olderBoard = () => createHttpServer((request, response) => {
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'", "Cross-Origin-Resource-Policy": "same-origin" });
@@ -552,7 +553,8 @@ test("T1079: board --port refuses a port that another program holds on 127.0.0.1
     const kept = snapshot(config), pidFile = join(dirname(config), "board.pid"), pid = readFileSync(pidFile, "utf8"), running = (await get(port)).board;
     for (const host of ["127.0.0.1", "0.0.0.0", "::"]) {
       const holder = createHttpServer((request, response) => response.end("another program\n"));
-      const held = await new Promise((accept) => { holder.once("error", (error) => accept(error.code)); holder.listen(0, host, () => accept(null)); });
+      const holderPort = await boardCommandPort();
+      const held = await new Promise((accept) => { holder.once("error", (error) => accept(error.code)); holder.listen(holderPort, host, () => accept(null)); });
       if (held && host !== "::") throw new Error(`the test cannot hold a port on ${host} (${held})`);
       await t.test(`a program on ${host}`, { skip: held ? `IPv6 is not available on this machine (${held})` : false }, async () => {
         const busyPort = holder.address().port;
@@ -658,7 +660,7 @@ test("T216: ensure names an older board server and how to stop it; stop sends it
     assert.deepEqual(lines, []);
     assert.equal((await get(port)).status, 200, "the older board still runs");
   } finally { await shut(older); }
-  const unnamed = createBoardServer({ ...readBoardConfig(config), port: 0 });
+  const unnamed = createBoardServer({ ...readBoardConfig(config), port: await boardCommandPort() });
   try {
     await unnamed.start();
     const at = unnamed.address().port, path = join(dir, "unnamed", "board.json");
