@@ -177,12 +177,11 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
   const start = record.turns.get(turn);
   if (!Number.isInteger(start)) return { refused: "turn-start-indeterminate" };
   if (start !== record.latestStart) return { refused: "turn-not-latest" };
-  if (start < mark.lines) return { refused: "turn-before-boundary" };
   if (!record.active.has(turn)) return { refused: "turn-inactive" };
   if (record.aborted.has(turn)) return { refused: "turn-aborted" };
   for (const active of record.active) {
     const began = record.turns.get(active);
-    if (active !== turn && (!Number.isInteger(began) || began >= mark.lines)) return { refused: "competing-active-turn" };
+    if (active !== turn && (!Number.isInteger(began) || !(began < mark.lines && mark.lines <= start))) return { refused: "competing-active-turn" };
   }
   if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, start))) return { refused: "call-before-turn" };
   return { turnStart: start };

@@ -66,16 +66,18 @@ test("T1261: binding refusal codes disclose only the failed predicate", () => {
     ["invalid-call-id", (r, m, d) => { d.callId = "bad/call"; }],
     ["child-dispatch", (r, m, d) => { d.child = true; }],
     ["record-session-mismatch", r => { r.session = "another-session"; }],
+    ["record-session-mismatch", r => { delete r.session; }],
     ["non-root-record", r => { r.root = false; }],
+    ["non-root-record", r => { delete r.root; }],
     ["mark-session-mismatch", (r, m) => { m.session = "another-session"; }],
     ["invalid-mark-source", (r, m) => { m.source = "compact"; }],
     ["invalid-mark-pid", (r, m) => { m.pid = 0; }],
+    ["invalid-mark-pid", (r, m) => { delete m.pid; }],
     ["invalid-mark-boundary", (r, m) => { m.lines = -1; }],
     ["invalid-mark-boundary", (r, m) => { m.lines = 11; }],
     ["turn-start-indeterminate", r => { r.turns.delete(turn); }],
     ["turn-start-indeterminate", r => { r.turns.set(turn, null); }],
     ["turn-not-latest", r => { r.latestStart = 6; }],
-    ["turn-before-boundary", (r, m) => { m.lines = 6; }],
     ["turn-inactive", r => { r.active.delete(turn); }],
     ["turn-aborted", r => { r.aborted.add(turn); }],
     ["competing-active-turn", r => { r.active.add("other"); r.turns.set("other", 4); }],
@@ -83,9 +85,9 @@ test("T1261: binding refusal codes disclose only the failed predicate", () => {
     ["competing-active-turn", r => { r.active.add("other"); }],
     ["call-before-turn", r => { r.calls.set(callId, 4); }],
   ];
-  for (const [refused, change] of cases) {
+  for (const lines of [4, 6]) for (const [refused, change] of cases) {
     const record = { session, root: true, lines: 10, latestStart: 5, turns: new Map([[turn, 5]]), active: new Set([turn]), aborted: new Set(), calls: new Map() };
-    const mark = { session, source: "startup", pid: 4242, lines: 4 };
+    const mark = { session, source: "startup", pid: 4242, lines };
     const dispatch = { session, turn, callId };
     assert.deepEqual(dispatchBinding(record, mark, dispatch), { turnStart: 5 }, "an absent nested call row is allowed");
     change(record, mark, dispatch);
@@ -103,7 +105,7 @@ test("T1087: root dispatch evidence uses recorded lifecycle and startup boundari
   for (const terminal of ["task_complete", "turn_aborted"]) {
     assert.deepEqual(dispatchBinding(read([...base, { type: "event_msg", payload: { type: terminal, turn_id: TURN } }]), mark, binding), { refused: "turn-inactive" });
   }
-  assert.deepEqual(dispatchBinding(read(base), { ...mark, lines: 2 }, binding), { refused: "turn-before-boundary" });
+  assert.deepEqual(dispatchBinding(read(base), { ...mark, lines: 2 }, binding), { turnStart: 1 });
   assert.deepEqual(dispatchBinding(read([...base, started(TURN, "composer")]), mark, binding), { refused: "turn-start-indeterminate" });
   assert.deepEqual(dispatchBinding(read([...base, started("another", "composer")]), mark, binding), { refused: "turn-not-latest" });
   assert.deepEqual(dispatchBinding(read([...base, started("another", "composer"), { type: "event_msg", payload: { type: "task_complete", turn_id: "another" } }]), mark, binding), { refused: "turn-not-latest" });
@@ -127,6 +129,23 @@ function withMode(lines) {
   const first = lines.findIndex((o) => o.payload.type === "task_started");
   return [...lines.slice(0, first), started("mode-turn", lines[first].payload.turn_attribution.turn_trigger), owner("mode-turn", "sage mode"), ...lines.slice(first)];
 }
+
+test("T1275: a sole active pre-mark turn keeps fresh owner authorization", () => {
+  const lines = [META, started(TURN, "composer"), owner(TURN, "autopilot on")];
+  const mark = { session: META.payload.id, source: "resume", lines: 2, pid: 4242, sage: true };
+  const record = read(lines);
+  assert.deepEqual(sw(record, mark, TURN), ON);
+  assert.deepEqual(dispatchBinding(record, mark, { session: META.payload.id, turn: TURN, callId: "nested-resume" }), { turnStart: 1 });
+  assert.deepEqual(sw(record, { ...mark, lines: 3 }, TURN), NONE, "approval before the mark is stale");
+});
+
+test("T1275: two pre-mark active turns remain ambiguous", () => {
+  const lines = [META, started("other", "composer"), started(TURN, "composer"), owner(TURN, "autopilot on")];
+  const mark = { session: META.payload.id, source: "resume", lines: 3, pid: 4242, sage: true };
+  const record = read(lines);
+  assert.deepEqual(sw(record, mark, TURN), ON);
+  assert.deepEqual(dispatchBinding(record, mark, { session: META.payload.id, turn: TURN, callId: "nested-resume" }), { refused: "competing-active-turn" });
+});
 let turns = 0;
 const turn = (trigger, ...texts) => texts.flatMap((text) => { const id = `turn-${++turns}`; return [started(id, trigger), owner(id, text)]; });
 
