@@ -2077,7 +2077,8 @@ function walkOf(task, to, { gates, reason }) {
   if (!STATES.includes(to) || to === "abandoned" || !earlier(to, from)) return path.length ? { path, back: false } : noMove(task, to);
   if (ENDED.includes(from)) refuse(`${task.id} is ${from}, and an ended task does not move.${nothing}`);
   if (!path.length && (SIDE.includes(from) || SIDE.includes(to))) noMove(task, to);
-  if (["framed", "designing"].includes(to) && gates.some((g) => g.kind === DESIGN_GATE && g.task === task.id && !g.answer)) refuse(`${task.id} has an open design question, so it cannot move back to ${to}: an answer to it would count for a later design. Wait for the owner's answer first.${nothing}`);
+  const asked = ["framed", "designing"].includes(to) && gates.find((g) => g.kind === DESIGN_GATE && g.task === task.id && !g.answer);
+  if (asked) refuse(`${task.id} has an open design question ${asked.id}, so it cannot move back to ${to}: an answer to it would count for a later design. Close the question or wait for the owner's answer. To close it, ask the owner for New version, then record it: sage gate answer ${asked.id} --option 3. That moves ${task.id} to designing.${nothing}`);
   if (earlier(to, "briefed") && designApproved(gates, task.id)) refuse(`${task.id} has the owner's approval of its design, so it does not move back before briefed. A new design is a new task: abandon this one with --why, then frame it again.${nothing}`);
   if (path.length) return { path, back: false };
   if (!reason) refuse(`${task.id} moves back from ${from} to ${to} only with the reason: sage task ${task.id} set state=${to} --why "<reason>".${nothing}`);

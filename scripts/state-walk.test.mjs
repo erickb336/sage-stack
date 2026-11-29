@@ -46,8 +46,52 @@ function world(t) {
     writeFileSync(join(pages, "designs", "final", "index.html"), "<h1>SAMPLE design</h1>\n");
     return as("gate", "add", id, "--design", "designs/final", "--question", "Approve the design?", "--recommend", "1", "--message", pageQuestion(id, "designs/final/index.html")).split(" ")[0];
   };
-  return { env, project, dir, as, refused, add, set, state, trail, finding, design };
+  const branch = (name) => {
+    execFileSync("git", ["-C", project, "switch", "-q", "-c", name]);
+    writeFileSync(join(project, "app.mjs"), `export const branch = ${JSON.stringify(name)};\n`);
+    execFileSync("git", ["-C", project, "add", "app.mjs"]);
+    execFileSync("git", ["-C", project, "commit", "-q", "-m", name], { env: gitEnv });
+    const tip = execFileSync("git", ["-C", project, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    execFileSync("git", ["-C", project, "switch", "-q", "main"]);
+    return tip;
+  };
+  const verdicts = (id, sha, ...kinds) => { for (const kind of kinds) as("verdict", id, "--sha", sha, "--kind", kind, "--cycle", "1"); };
+  return { env, project, dir, as, refused, add, set, state, trail, finding, design, branch, verdicts };
 }
+
+test("T1268 success: a small task walks framed → verified in one command with its branch and PR, on the clean cycle of the branch tip", (t) => {
+  const w = world(t);
+  const id = w.add("small"), branch = `sage/${id.toLowerCase()}`;
+  const tip = w.branch(branch);
+  w.verdicts(id, SHA, "checks-pass", "review-clean", "qa-pass");
+  assert.match(w.refused("task", id, "set", `branch=${branch}`, "pr=12", "state=verified"), new RegExp(`stops at verifying → verified: ${id} is not verified on ${tip.slice(0, 7)}: `), "a clean cycle on another SHA does not count: the head is the branch tip");
+  w.verdicts(id, tip, "checks-pass", "review-clean", "qa-pass");
+  assert.equal(w.set(id, `branch=${branch}`, "pr=12", "state=verified"), `${id} verified · small · round 0 · route build,code-review,qa · ${branch} · PR 12 · P2 · walked framed → briefed → building → reviewing → verifying → verified`);
+  assert.deepEqual(w.trail(id), [["PR none → 12", "task set"], ["walked framed → briefed → building → reviewing → verifying → verified", "task set"]], "the PR row of pr=, then one walk row");
+});
+
+test("T1268 success: the design charts' one-command walks reach merged and concluded", (t) => {
+  const w = world(t);
+  const tiny = w.add("tiny"), tinyBranch = `sage/${tiny.toLowerCase()}`;
+  w.verdicts(tiny, w.branch(tinyBranch), "checks-pass");
+  assert.equal(w.set(tiny, `branch=${tinyBranch}`, "pr=21", "state=merged"), `${tiny} merged · tiny · round 0 · route build · ${tinyBranch} · PR 21 · P2 · walked framed → briefed → building → reviewing → verifying → verified → merged`);
+  assert.deepEqual(w.trail(tiny), [["PR none → 21", "task set"], ["walked framed → briefed → building → reviewing → verifying → verified → merged", "task set"], ["state merged", "task set"]], "tiny: framed → merged");
+
+  const look = w.add("investigate");
+  w.as("verdict", look, "--kind", "evidence-clean");
+  assert.equal(w.set(look, "state=concluded"), `${look} concluded · investigate · round 0 · route investigate,evidence-review · P2 · walked framed → briefed → building → reviewing → verifying → concluded`);
+  assert.deepEqual(w.trail(look), [["walked framed → briefed → building → reviewing → verifying → concluded", "task set"], ["state concluded", "task set"]], "investigation: framed → concluded");
+
+  const large = w.add("large"), largeBranch = `sage/${large.toLowerCase()}`;
+  w.set(large, "state=awaiting-you");
+  w.as("gate", "answer", w.design(large), "--option", "1");
+  assert.equal(w.state(large), "briefed", "the owner's approval moves it to briefed");
+  const route = claude.read(w.dir, "tasks").find((r) => r.id === large).route;
+  w.verdicts(large, w.branch(largeBranch), "checks-pass", "review-clean", "security-clean", "ux-clean", "qa-pass");
+  const mark = w.trail(large).length;
+  assert.equal(w.set(large, `branch=${largeBranch}`, "pr=34", "state=merged"), `${large} merged · large · round 0 · route ${route} · ${largeBranch} · PR 34 · P2 · walked briefed → building → reviewing → verifying → verified → merged`);
+  assert.deepEqual(w.trail(large).slice(mark), [["PR none → 34", "task set"], ["walked briefed → building → reviewing → verifying → verified → merged", "task set"], ["state merged", "task set"]], "large: briefed → merged");
+});
 
 test("T1268 test 2 and an investigation: a walk runs the wait check at building, and passes building when only that check guards it", (t) => {
   const w = world(t);
@@ -141,7 +185,7 @@ test("T1268 test 7: a back move needs --why unless it is a move of the table, ne
   w.set(asked, "state=awaiting-you");
   const gate = w.design(asked);
   for (const to of ["framed", "designing"]) {
-    assert.equal(w.refused("task", asked, "set", `state=${to}`, "--why", "split it"), `${asked} has an open design question, so it cannot move back to ${to}: an answer to it would count for a later design. Wait for the owner's answer first. Nothing changed.`);
+    assert.equal(w.refused("task", asked, "set", `state=${to}`, "--why", "split it"), `${asked} has an open design question ${gate}, so it cannot move back to ${to}: an answer to it would count for a later design. Close the question or wait for the owner's answer. To close it, ask the owner for New version, then record it: sage gate answer ${gate} --option 3. That moves ${asked} to designing. Nothing changed.`);
   }
   assert.match(w.refused("task", asked, "set", "state=designing"), /has an open design question/, "also the plain move of the table");
   w.as("gate", "answer", gate, "--option", "1");
