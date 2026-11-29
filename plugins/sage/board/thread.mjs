@@ -93,7 +93,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       if (row && run.status === "failed") run.why = failureOf({ dir, task, run: row })?.text ?? null;
       if (row && run.role === "arena-judge") run.report = runFiles(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task, row).report;
     }
-    const data = JSON.stringify(overview), event = bytes(data), now = Date.now();
+    const { at, ...content } = overview, body = JSON.stringify(content), data = `{"at":${JSON.stringify(at)},${body.slice(1)}`, event = bytes(data), now = Date.now();
     const boundary = model.tasks.reduce((first, task) => {
       const at = task.completedAt === null ? NaN : task.completedAt + 7 * 86400000 + 1;
       return Number.isFinite(at) && at > now ? Math.min(first, at) : first;
@@ -107,7 +107,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       tasks,
     };
     const seed = agentRows(model).map(row => ({ source: row.source ?? null, logbook: row.logbook ?? null, runId: row.runId ?? null, slot: row.slot?.name ?? null, activity: row.activity }));
-    post({ type: "published", seq, event, sent: digest(data), facts, rows: seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
+    post({ type: "published", seq, event, at, sent: digest(body), facts, rows: seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
   }
 
   function taskAnswer(key) {
