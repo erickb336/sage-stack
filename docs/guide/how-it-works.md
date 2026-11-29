@@ -106,6 +106,8 @@ Abandoned is not a row of the table: the chief stops a task with `state=abandone
 - verifying and concluded: no finding is open;
 - verified: one clean cycle on the head (the full merge check runs at the merge);
 - verified: the branch is not the branch of an arena candidate, and the arena step has ended;
+- verified, in a project with a GitHub remote: the PR's description has a part under the heading `## What changes for users` ("What changed" and "for you" also count, in any letter case), or the move refuses with the fix (`gh pr edit <n> --body-file <file>`). A PR with no change for users has the heading with one line that says so;
+- verified: when `gh` cannot read the description, the move refuses; a `pr=` on a verified task gets the same check;
 - concluded: the latest verdict is a clean evidence review, and the arena step has ended.
 
 When a check refuses, nothing changes, and the refusal names the step: "T12 walks briefed → reviewing and stops at briefed → building: …". One decision row keeps the path, for example "walked briefed → building → reviewing".

@@ -18,7 +18,8 @@ export function pullRequestHead(pr, cwd, env = process.env) {
 
 export const USERS_FOLDER = "for-users";
 export const USERS_MAX = 64 * 1024;
-const USERS_HEADING = /^ {0,3}(#{1,6})[ \t]+what changes for users[ \t]*:?[ \t]*#*[ \t]*$/i;
+export const USERS_TITLE = "What changes for users";
+const USERS_HEADING = /^ {0,3}(#{1,6})[ \t]+what change[sd] for (?:users|you)[ \t]*:?[ \t]*#*[ \t]*$/i;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/, FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 export function usersPart(body) {

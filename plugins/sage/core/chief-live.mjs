@@ -181,7 +181,7 @@ export function boardChiefs({ rows, live = {}, names = {}, runs = [], waits = []
     const found = sessionState(record ?? { at: null }, { running, gates }, now, null);
     const state = !beat && found.state === "quiet" ? null : found.state, reason = found.reason, stopped = state && state === "stopped";
     return {
-      id: row.id, provider: row.provider, name: names[row.id] ?? defaultChiefName(row, beat), named: Object.hasOwn(names, row.id), startedAt: utc(row.at) ? new Date(row.at).toISOString() : null,
+      id: row.id, provider: row.provider, name: names[row.id] ?? defaultChiefName(row, beat), named: Object.hasOwn(names, row.id), given: names[row.id] ?? "", startedAt: utc(row.at) ? new Date(row.at).toISOString() : null,
       checkout: beat?.checkout ?? null, sageMode: stopped ? null : beat?.sageMode ?? null, autopilot: stopped ? null : beat?.autopilot ?? null,
       heartbeat: iso(heartbeat), agents: running, tasks: owners.filter((chief) => chief === row.id).length,
       session: state, reason, endedAt: iso(record?.endedAt ?? null), confirmed: !!record?.confirmed, lost: stopped ? running : 0,

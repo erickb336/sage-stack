@@ -549,3 +549,27 @@ test("F-T1076-13: a write whose connection drops after the server got it says th
   assert.equal(await page.getByText(/Not recorded|Nothing was written/).count(), 0, "no claim that the write did not land");
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the write landed");
 });
+
+test("F-T1077-13, F-T1077-12, F-T1077-9: the give form takes focus, Esc closes it and gives focus back to Give; the takeover row names the chief that takes the task; only a kept message gets the reader link", async t => {
+  const w = await openBoard(t), { page } = w;
+  await w.pair();
+  const stopped = page.locator(`[data-stopped$="/C3"]`);
+  await stopped.getByRole("button", { name: "Give to another chief" }).click();
+  await page.waitForFunction(() => document.activeElement?.matches('.give input[type="radio"]'));
+  await page.keyboard.press("Escape");
+  await stopped.locator(".give").waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.matches("[data-give]"));
+  await stopped.getByRole("button", { name: "Give to another chief" }).click();
+  await stopped.getByRole("button", { name: "Open the takeover question" }).click();
+  const row = page.locator(".needs > li[data-need]").filter({ has: page.locator(".q", { hasText: /^Hand T3 from/ }) });
+  await row.waitFor();
+  assert.match(await row.locator(".meta").textContent(), /^chief C1/, "C1 takes T3, as the question view says");
+  rmSync(join(w.dir, "gates", "G2.json"));
+  const question = id => page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/${id}`)}`);
+  await question("G2");
+  await page.locator("#question-h").filter({ hasText: "Crash reports: send them on their own, or ask each time?" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Read the full question" }).count(), 0);
+  await question("G1");
+  await page.locator("#question-h").filter({ hasText: MESSAGE.title }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Read the full question" }).count(), 1);
+});
