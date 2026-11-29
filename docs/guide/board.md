@@ -418,6 +418,8 @@ The board reads Stats from the newest read of the logbooks, also while the other
 
 A click on a question in Needs you opens the question view (`/app/#question?key=<gate key>`): the full question as the chief kept it, the question's default (for example "If you do not answer: C1 takes A"), then each answer as a card, with the chief's pick first. With a paired browser, you pick an answer and Send it here ([Act from the board](#act-from-the-board)). "Read the full question" opens it in the reader.
 
+The reader link shows only when the logbook keeps the full message. The reader's "Back to the question" comes back here, and the reader shows an answer that you sent from the board until the chief picks it up.
+
 **Material** is beside the answers: what you may need to read before you answer, at most 8 items, in this order:
 
 1. **Named:** the pages that the question names. A page of another task in the same logbook opens too. A page of a task that the board does not have in that logbook (for example a task of the other logbook of the same repository) shows a note instead.
