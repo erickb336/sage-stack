@@ -79,25 +79,50 @@ A **cycle** is one full set of fresh reviews and QA on one commit. A new commit 
 
 A task is **verified** after 1 clean cycle. With autopilot on, it **merges** after its clean cycles on the same commit: 1 for a tiny or small task, 2 for a large task or any task with a risk flag.
 
-**One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the picture above, and each step on the way runs its own check:
+**The table of moves.** The state tool keeps one table of the moves that a task can make in one step. The picture above shows most of them; the table adds designing and awaiting you.
 
-- building: the tasks that it waits for are merged or concluded;
+| From | One step to |
+| --- | --- |
+| framed | designing, briefed |
+| designing | awaiting you |
+| awaiting you | briefed, designing |
+| briefed | building |
+| building | reviewing, held |
+| held | building, briefed |
+| reviewing | verifying |
+| repairing | reviewing |
+| replan | briefed |
+| verifying | verified, concluded, reviewing |
+| verified | merged, pr-ready, reviewing |
+| pr-ready | merged, reviewing |
+
+Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`).
+
+**One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the table of moves, and each step on the way runs its own check:
+
+- building, merged and concluded: the tasks that it waits for are merged or concluded;
+- framed to briefed, on a route with a design step: the chief's reason (see below);
+- awaiting you to briefed: your approval of the design;
 - verifying and concluded: no finding is open;
-- concluded: the latest verdict is a clean evidence review;
 - verified: one clean cycle on the head (the full merge check runs at the merge);
-- awaiting you to briefed: your approval of the design.
+- verified: the branch is not the branch of an arena candidate, and the arena step has ended;
+- concluded: the latest verdict is a clean evidence review, and the arena step has ended.
 
 When a check refuses, nothing changes, and the refusal names the step: "T12 walks briefed → reviewing and stops at briefed → building: …". One decision row keeps the path, for example "walked briefed → building → reviewing".
 
-A walk never passes held, repairing or replan. The same state again changes nothing. A lead still moves its task one step at a time.
+A walk never passes held, repairing or replan, and it passes pr-ready only as its target. The same state again changes nothing. A lead still moves its task one step at a time.
 
-**Back moves.** A move back that is one step of the picture, such as verifying back to reviewing, needs nothing more. Any other move back, such as designing back to framed, needs the chief's reason (`--why`), and the decision trail keeps it. A task never moves back:
+**One state in each command.** Two `state=` in one command refuse, and nothing changes. Name only the state at the end: the walk does the steps on the way.
+
+**Back moves.** A move back that is one step of the table of moves, such as verifying back to reviewing, needs nothing more. Any other move back, such as designing back to framed, needs the chief's reason (`--why`), and the decision trail keeps it. A task never moves back:
 
 - from held, repairing or replan;
 - to a state before briefed, after your approval of its design;
-- to framed or designing while your design question is open, so that your answer counts only for the design that you saw.
+- to framed or designing while your design question is open, so that your answer counts only for the design that you saw. The chief waits for your answer, or asks you for New version, which closes the question and moves the task to designing.
 
-A large task that goes from framed to briefed, past its design step, needs the chief's reason too. Without it, the chief gives one, or walks the task to your design approval.
+**The design step.** A large task has a design step, and the chief can add one to a task of any size. A move from framed to briefed skips that step, so it needs the chief's reason too, or a walk to your design approval instead.
+
+**Where the reason goes.** `--why` goes only with an abandon, a dropped step, a move back that is not one step of the table of moves, or a skip of the design step. On a plain walk, such as briefed to reviewing, `--why` refuses, so that no decision row keeps a reason that nothing asked for.
 
 Every task has a priority, from P0 (your current focus and what blocks it) to P3 (parked but kept). The chief sets it when it adds the task.
 
