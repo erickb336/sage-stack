@@ -21,7 +21,7 @@ export { PHRASES, exactPhrase, hasPhrase, phrasesNear, phraseHelp, switchModes, 
 export { BRIEF_FIELDS, briefSections, missingBriefFields } from "./brief.mjs";
 export { renderRoleInstructions, renderReportInstructions, renderChiefInstructions, ROLE_PRINCIPLES } from "./roles.mjs";
 export { askingRun, boardAnswer, commitIdentity, FINDING_CLASSES, optionsOf, PRIORITIES, PRIORITY_SCALE, startsInSageMode } from "./logbook-fields.mjs";
-export { readActions, readBoardSources, readHookNotes } from "./board-reader.mjs";
+export { boardRead, readActions, readBoardSources, readHookNotes } from "./board-reader.mjs";
 export { buildBoardModel } from "./board-model.mjs";
 export { AGENT_QUIET_MS, agentFlag } from "./agent-flag.mjs";
 export { boardOverview, runFailure, taskPanel } from "./board-overview.mjs";

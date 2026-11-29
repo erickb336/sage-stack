@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { validateObservations } from "./observations.mjs";
 import { capNames, logbookSettings } from "./logbook-fields.mjs";
 import { MILESTONE_ID, TASK_ID, checkMilestones, renameRows } from "./milestone-rules.mjs";
-import { BINDING_COLUMNS, bindingRow, checkoutGone, checkoutLine, githubRemote, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
-import { chiefsWhole } from "./chiefs.mjs";
+import { BINDING_COLUMNS, LOGBOOK_FOLDER, bindingRow, checkoutGone, checkoutLine, githubRemote, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
+import { CHIEF, chiefsWhole } from "./chiefs.mjs";
 import { LIVE_FOLDER, NAMES_FILE, chiefNames, liveRecord } from "./chief-live.mjs";
 import { MOVES } from "./shared-root.mjs";
 import { DESIGNS_FOLDER, MANIFEST } from "./design-copy.mjs";
@@ -181,6 +181,21 @@ export function readActions(logbook, run, limit = 20) {
     found.actions = found.actions.slice(-limit);
     return found;
   } finally { closeSync(fd); }
+}
+
+const SOURCE_FILES = new Set(["config.json", "bindings.tsv"]);
+const LOGBOOK_FILES = new Set([...Object.keys(TABLES), "programs", "chiefs", "sources"].map(name => `${name}.tsv`).concat("observations.json", "checkout.txt", "config.json", "moved.json", NAMES_FILE, DESIGNS_FOLDER));
+const LOGBOOK_FOLDERS = new Map([[LIVE_FOLDER, [CHIEF, ".json"]], ["kept", [/^R[1-9]\d*$/, ".json"]], ["reports", [/^R[1-9]\d*$/, ".md"]]]);
+const named = ([id, end], name) => name.endsWith(end) && id.test(name.slice(0, -end.length));
+export function boardRead(parts) {
+  const [top, inner, name, ...deeper] = parts;
+  if (top === undefined) return "folder";
+  if (top === ".hooks" || LOGBOOK_FOLDER.test(top) && inner === "actions") return "light";
+  if (top === MOVES) return inner === undefined ? "folder" : name === undefined && named([LOGBOOK_FOLDER, ".json"], inner) ? "read" : null;
+  if (!LOGBOOK_FOLDER.test(top)) return inner === undefined && SOURCE_FILES.has(top) ? "read" : null;
+  if (inner === undefined) return "folder";
+  if (name === undefined) return LOGBOOK_FOLDERS.has(inner) ? "folder" : LOGBOOK_FILES.has(inner) ? "read" : null;
+  return !deeper.length && LOGBOOK_FOLDERS.has(inner) && named(LOGBOOK_FOLDERS.get(inner), name) ? "read" : null;
 }
 
 export const SHARED = "shared";
@@ -378,7 +393,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
         if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config is not an object");
         result.config = config;
       } catch (error) { if (error.code !== "ENOENT") result.diagnostics.push(`config: ${error.code ?? error.message}`); }
-      const entries = readdirSync(source.path, { withFileTypes: true }).filter(entry => /^[a-z0-9-]+-[0-9a-f]{6}$/.test(entry.name) && (logbookKey === null || `${source.id}/${entry.name}` === logbookKey)).sort((a,b) => a.name.localeCompare(b.name));
+      const entries = readdirSync(source.path, { withFileTypes: true }).filter(entry => LOGBOOK_FOLDER.test(entry.name) && (logbookKey === null || `${source.id}/${entry.name}` === logbookKey)).sort((a,b) => a.name.localeCompare(b.name));
       if (entries.length > 4096) throw new Error("board project count exceeds 4096");
       const bindings = shared && entries.length ? bindingsOf(source.path) : null;
       for (const entry of entries) {

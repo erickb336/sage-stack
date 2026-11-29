@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DESIGNS_FOLDER, readActions, readHookNotes, readBoardSources, buildBoardModel, boardOverview, boardStats, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, boardRead, readActions, readHookNotes, readBoardSources, buildBoardModel, boardOverview, boardStats, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -33,12 +33,12 @@ function watchPlan(configured) {
     if (child) { if (!plan.children.includes(child)) plan.children.push(child); } else plan.all = true;
     plans.set(path, plan);
   };
-  const tree = path => {
+  const tree = (path, parts) => {
     add(path);
-    for (const entry of readdirSync(path, { withFileTypes: true })) if (entry.isDirectory() && entry.name !== DESIGNS_FOLDER) try { tree(join(path, entry.name)); } catch {}
+    for (const entry of readdirSync(path, { withFileTypes: true })) if (entry.isDirectory() && ["folder", "light"].includes(boardRead([...parts, entry.name]))) try { tree(join(path, entry.name), [...parts, entry.name]); } catch {}
   };
   for (const source of configured) {
-    try { tree(source.path); } catch {}
+    try { tree(source.path, []); } catch {}
     let ancestor = dirname(source.path);
     for (;;) {
       try { add(ancestor, source.path.slice(ancestor.length + (ancestor.endsWith(sep) ? 0 : 1)).split(sep)[0]); break; }
@@ -185,7 +185,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       if (folders || ids.length) {
         const walked = watchPlan(configured), plan = walkNumber();
         hold(4);
-        post({ type: "plan", plan, light: true, folders: walked });
+        post({ type: "plan", plan, folders: walked });
       }
       for (const id of ids) {
         const notes = readHookNotes(configured.find(source => source.id === id).path);
