@@ -126,7 +126,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   chief("init");
   if (config.length) chief("config", ...config);
   chief("task", "add", "--name", tname(), "--priority", "P2", "--title", "example", "--size", size, ...add.flatMap((block) => ["--add", block, "--why", "a-screen-first"]));
-  if (!framed) chief("task", "T1", "set", "state=briefed");
+  if (!framed) chief("task", "T1", "set", "state=briefed", ...(size === "large" ? ["--why", "the test skips the design step"] : []));
   chief("run", "add", "T1", "--role", "lead");
   assert.equal(p.startLead(), undefined, "the sage starts lead-T1");
   p.commit = () => {
