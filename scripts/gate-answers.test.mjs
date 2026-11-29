@@ -290,7 +290,7 @@ for (const provider of ["claude", "codex"]) {
     writeFileSync(join(w.dir, "chiefs.tsv"), `${readFileSync(join(w.dir, "chiefs.tsv"), "utf8")}C3\tclaude\tclaude-3\t2026-01-01T00:00:00Z\n`);
     assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C2"), /^G1 open · /);
     const before = readFileSync(join(w.dir, "gates.tsv"), "utf8");
-    assert.equal(w.refused(provider, "gate", "give", "T1", "--to", "C3"), "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G1 first (or undo your board answer to it), then give T1 again. Nothing changed.");
+    assert.equal(w.refused(provider, "gate", "give", "T1", "--to", "C3"), "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G1 first, then give T1 again (an answer on the board counts once the chief picks it up). Nothing changed.");
     assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "no second takeover question");
     w.owner(provider, "gate", "answer", "G1", "--option", "2", "--via", "chat");
     assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C3"), /^G2 open · Hand T1 from C1 \(claude\) to C3 \(claude\)\?/);

@@ -467,7 +467,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const refused = { problem: "The board cannot send this write: it names no question, task or chief of a shared logbook." };
     if (!argv || !source) return reply(400, refused);
     if (!facts) return reply(503, { problem: READING });
-    if (!facts.shared.includes(source.id)) return reply(400, refused);
+    if (!facts.shared.includes(source.id)) return reply(400, { problem: "The board writes only a shared logbook, and this one belongs to one Claude or Codex install. Do it in the chief's chat. Nothing changed." });
     const shelved = facts.projects.find(project => project.archived && project.logbooks.includes(body.logbook));
     if (shelved) return reply(409, { ok: false, text: `${shelved.name} is archived, so the board records no answer or other write for it. Restore it first, then try again. Nothing changed.` });
     const done = await write({ shared: source.path, folder: book[2], argv });

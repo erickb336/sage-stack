@@ -125,7 +125,7 @@ function Banner({ model, link, lostAt, now, own }) {
   );
   if (model?.stale && !own) return (
     <div className="banner fail" role="alert"><AlertIcon />
-      <div><b>The board cannot read the logbook.</b> The data below is from {age(model.at, now)}. It reads again when the logbook changes.
+      <div><b>The board cannot read the logbook.</b>{model.tasks.length > 0 && ` The data below is from ${age(model.at, now)}.`} It reads again when the logbook changes.
         {model.problems.length > 0 && <ul>{model.problems.slice(0, 3).map(problem => <li key={problem}>{problem}</li>)}</ul>}
       </div>
     </div>

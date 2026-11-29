@@ -330,7 +330,7 @@ Each task has one page, at `/app/#task?key=<task key>`. The Overview, Tasks, Age
 
 About shows, in this order:
 
-- for a merged task, "What changed for you": the "What changes for users" part of its PR's description, which the logbook keeps when the task merges; else the RESULT of its newest lead's report, labelled; else "The board has no text for this change";
+- for a merged task, "What changed for you": the "What changes for users" part of its PR's description, which the logbook keeps when the task merges (the move to verified refuses a PR without that part; see [How it works](how-it-works.md)); else the RESULT of its newest lead's report, labelled; else "The board has no text for this change";
 - for each failed run with no later run of the same role, while the task is open: "Failed run", the reason and where it comes from (the run's failure line, else the RESULT of its kept report, else the chief's "R12 failed:" decision, else "No reason recorded"), and a link to its report when the logbook keeps one;
 - Milestone, Before and after ("Comes after" and "Needed by"), Goal, Why, Criteria, Status and Cost, then the links to the brief, the reports, the pull request and the milestone. A task that stopped shows no step as "now".
 
@@ -417,6 +417,8 @@ The board reads Stats from the newest read of the logbooks, also while the other
 <img alt="The question view of G4, with SAMPLE DATA: the question, its chief and task, then each answer as a card with its next step and its cost, the chief's pick first." src="../assets/board-question.png" width="100%">
 
 A click on a question in Needs you opens the question view (`/app/#question?key=<gate key>`): the full question as the chief kept it, the question's default (for example "If you do not answer: C1 takes A"), then each answer as a card, with the chief's pick first. With a paired browser, you pick an answer and Send it here ([Act from the board](#act-from-the-board)). "Read the full question" opens it in the reader.
+
+The reader link shows only when the logbook keeps the full message. The reader's "Back to the question" comes back here, and the reader shows an answer that you sent from the board until the chief picks it up.
 
 **Material** is beside the answers: what you may need to read before you answer, at most 8 items, in this order:
 

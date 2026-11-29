@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PROJECT, answerOf, problemOf, when } from "./use-model.js";
-import { DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerOption, chiefName, runWord } from "../../sage-core/state-words.mjs";
+import { DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerNames, chiefName, runWord } from "../../sage-core/state-words.mjs";
 import { RestoreButton, day } from "./archive.jsx";
 import { chiefState, chiefSub, encodeKey, questionLink, taskLink } from "./task.jsx";
 import { othersLine, projectHref } from "./projects.jsx";
@@ -163,7 +163,7 @@ const dot = chief => chief.stopped ? "stopped" : chief.waitsForOwner ? "waits" :
 const STATE = { live: chiefState("live"), quiet: chiefState("quiet"), stopped: chiefState("stopped"), waits: chiefState("waits"), unknown: UNKNOWN };
 
 function ChiefMenu({ chief, onFilter, close }) {
-  const [name, setName] = useState(chief.named ? chief.name.replace(new RegExp(` · ${chief.id}$`), "") : ""), [said, setSaid] = useState(null);
+  const [name, setName] = useState(chief.named ? chief.given : ""), [said, setSaid] = useState(null);
   const writes = useAccess();
   const save = async event => {
     event.preventDefault();
@@ -228,16 +228,16 @@ export function GiveBox({ task, logbook, from, chiefs, close }) {
   const [to, setTo] = useState(sorted[0]?.id ?? null), [said, setSaid] = useState(null);
   const give = async () => setSaid(await post("give", { logbook, task: task.id, to }));
   return (
-    <div className="give" role="group" aria-label={`Give ${task.id} to another chief`}>
+    <div className="give" role="group" aria-label={`Give ${task.id} to another chief`} onKeyDown={event => { if (event.key === "Escape") close(); }}>
       {sorted.length ? sorted.map((chief, i) => (
         <label key={chief.id} className="pickable">
-          <input type="radio" name={`give-${task.key}`} checked={to === chief.id} onChange={() => setTo(chief.id)} />
+          <input type="radio" name={`give-${task.key}`} checked={to === chief.id} onChange={() => setTo(chief.id)} autoFocus={!i} />
           <span><b>{chiefName(chief.id, chief.provider)}</b> · {chiefSub(chief)}{i === 0 && <span className="badge pick">Recommended</span>}</span>
         </label>
       )) : <p className="hint">No other chief of this project is live. Start a chief, then give the task to it.</p>}
       <p className="hint">The board opens the takeover question. Nothing moves until you answer it in Needs you.</p>
       <span className="row-btns">
-        <button type="button" className="btn" onClick={close}>Cancel</button>
+        <button type="button" className="btn" onClick={close} autoFocus={!sorted.length}>Cancel</button>
         <button type="button" className="btn primary" disabled={!to || said?.ok} onClick={give}>Open the takeover question</button>
       </span>
       {said && <p className={said.ok ? "done" : "refused"} role="status">{said.ok ? `${said.text.split(" Runs that end")[0]} Answer it in Needs you.` : said.text}</p>}
@@ -305,8 +305,8 @@ const itemId = item => `${item.task}/${item.file ?? item.kind}`;
 const shows = (item, option, i) => !!item.answer && (same(item.answer, option) || same(item.answer, String.fromCharCode(65 + i)));
 const narrow = () => matchMedia("(max-width: 1279px)").matches;
 const pickKey = key => `board-pick ${key}`;
-const keptPick = key => { try { const n = Number(sessionStorage.getItem(pickKey(key))); return Number.isInteger(n) && sessionStorage.getItem(pickKey(key)) !== null ? n : null; } catch { return null; } };
-const keepPick = (key, n) => { try { n === null ? sessionStorage.removeItem(pickKey(key)) : sessionStorage.setItem(pickKey(key), String(n)); } catch {} };
+const keptPick = key => { try { return sessionStorage.getItem(pickKey(key)); } catch { return null; } };
+const keepPick = (key, option) => { try { option === null ? sessionStorage.removeItem(pickKey(key)) : sessionStorage.setItem(pickKey(key), option); } catch {} };
 const pagesPath = gate => `/pages/${gate.logbook.slice(gate.logbook.indexOf("/") + 1)}/${gate.task.id}/`;
 function itemOf(gate, id) {
   const found = gate.material.items.find(entry => itemId(entry) === id);
@@ -401,8 +401,8 @@ function Next({ model, gate }) {
 
 export function QuestionView({ needKey, openId, model, theme, project }) {
   const { gate, problem } = useGate(needKey, model.at), writes = useAccess(), archived = !!project?.archived;
-  const [pick, setPickState] = useState(() => keptPick(needKey)), [words, setWords] = useState(""), [said, setSaid] = useState(null), [busy, setBusy] = useState(false), sending = useRef(false), closed = useRef(null), was = useRef(archived), bar = useRef(null);
-  const setPick = n => { setPickState(n); keepPick(needKey, n); };
+  const [picked, setPicked] = useState(() => keptPick(needKey)), [words, setWords] = useState(""), [said, setSaid] = useState(null), [busy, setBusy] = useState(false), sending = useRef(false), closed = useRef(null), was = useRef(archived), bar = useRef(null);
+  const setPick = n => { const option = n === null ? null : gate.options[n]; setPicked(option); keepPick(needKey, option); };
   const setOpen = id => {
     if (!id) closed.current = openId;
     const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
@@ -424,9 +424,10 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
     return () => { watch.disconnect(); page.style.removeProperty("--qbar"); };
   }, [openId, !gate]);
   if (!gate) return <div className="page-h"><a href="#" className="back">‹ Needs you</a><h1 id="question-h" tabIndex={-1}>{problem === "gone" ? "This question is not on the board" : problem ? "The board cannot read this question now" : "Reading the question"}</h1>{problem && !["gone", "read"].includes(problem) && <p className="none" role="alert">{problem}</p>}</div>;
+  const pick = gate.options.includes(picked) ? gate.options.indexOf(picked) : null;
   const rows = answerRows(gate.message), unanswered = !gate.answer && !gate.answered, chief = chiefOf(model.chiefs, gate.logbook, gate.owner), owner = chief ? chiefName(chief.id, chief.provider) : gate.owner ?? "the chief";
   const item = itemOf(gate, openId), ready = unanswered && writes === "paired" && !archived && !said?.ok;
-  const tone = !said ? null : said.ok ? "done" : said.json?.pending ? "note" : "refused";
+  const tone = !said ? null : said.ok ? "done" : said.json?.pending ? "note" : "refused", told = said && (unanswered || tone !== "refused");
   const kept = archived ? `The project is archived now, so it waits until you restore it. Then ${owner} picks it up.` : `It waits for ${owner} to pick it up, at its next step.`;
   const result = !said ? null : said.ok ? (said.text.startsWith(gate.id) ? `You answered ${gate.id}: ${gate.options[pick]}. Recorded in the logbook. ${kept}` : said.text) : `${tone === "note" ? "" : "Not recorded. "}${said.text}`;
   const needsWords = gate.options[pick] === DESIGN_OPTIONS[1], cannotSend = pick === null || busy || needsWords && !words.trim();
@@ -454,15 +455,15 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
         : <p>{pick === null ? "Pick one answer." : <>Your answer: <b>{gate.options[pick]}</b></>} <span className="grow" />
             <button type="button" className="btn" onClick={() => setPick(null)}>Clear</button>
             <button type="button" className="btn primary" disabled={cannotSend} onClick={send}>Send answer</button></p>}
-      {said && !said.ok && <p className={tone} role="alert" id="said" tabIndex={-1}>{result}</p>}
+      {told && !said.ok && <p className={tone} role="alert" id="said" tabIndex={-1}>{result}</p>}
       {ready && <p className="hint">The first answer wins: from the board or from the chief's chat. A later answer is refused and names the first one.</p>}
     </div>;
   const form = <div className="q-form">
     <h2 className="lbl">Answers</h2>
     <div className="answers" role="radiogroup" aria-label="Answers">
       {gate.options.map((option, i) => {
-        const row = rows.rows.find(item => same(item[0], option) || same(item[0].replace(/^[A-Z]\s*[·:.)-]\s*/, ""), option));
-        const chosen = [gate.answer, gate.answered?.answer].some(answer => answer && answerOption(gate.options, answer) === i), drawn = gate.material.items.find(item => shows(item, option, i));
+        const row = rows.rows.find(item => answerNames(item[0], option));
+        const chosen = [gate.answer, gate.answered?.answer].some(answer => answer && answerNames(option, answer)), drawn = gate.material.items.find(item => shows(item, option, i));
         return (
           <label key={option} className={`answer${pick === i ? " picked" : ""}${chosen ? " chosen" : ""}`}>
             <input type="radio" name="answer" disabled={!ready} checked={pick === i} onChange={() => setPick(i)} />
@@ -480,7 +481,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
     <article className={`question${item ? " reading" : ""}`} aria-labelledby="question-h">
       <div className="q-main">
         <a href="#" className="back">‹ Needs you</a>
-        <p className="facts-line">{owner} · <span className="mono">{gate.id}</span> · asked {gate.at ? clock(gate.at) : "at a time not recorded"} · <a href={`/read/${encodeKey(gate.task.key)}/question/${gate.id}${theme === "light" ? "?theme=light" : ""}`}>Read the full question</a></p>
+        <p className="facts-line">{owner} · <span className="mono">{gate.id}</span> · asked {gate.at ? clock(gate.at) : "at a time not recorded"}{gate.message && <> · <a href={`/read/${encodeKey(gate.task.key)}/question/${gate.id}${theme === "light" ? "?theme=light" : ""}`}>Read the full question</a></>}</p>
         <h1 id="question-h" tabIndex={-1}>{gate.message?.title ?? gate.text ?? gate.question}</h1>
         {gate.default && <p className="facts-line">If you do not answer: {gate.owner ?? "the chief"} takes {gate.default}.</p>}
         {top && !item && sendBox}
@@ -500,7 +501,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
           <button type="button" className="btn primary" disabled={cannotSend} onClick={send}>Send</button></>}</p>
         {wordsField}
         {archived && unanswered && !said ? <p className="said">{project.name} is archived: restore it to answer.</p>
-          : said && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next model={model} gate={gate} />}</>}</div>}
+          : told && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next model={model} gate={gate} />}</>}</div>}
     </article>
   );
 }

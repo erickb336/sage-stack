@@ -39,7 +39,7 @@ function call(port, path, { method = "POST", headers = {}, body } = {}) {
   });
 }
 
-async function board(t, { ready = true, ...options } = {}) {
+async function board(t, { ready = true, more = [], ...options } = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-writes-")));
   const saved = { ...process.env };
   t.after(async () => {
@@ -65,7 +65,7 @@ async function board(t, { ready = true, ...options } = {}) {
   as("gate", "add", "--message", QUESTION, "T1", "--question", "Can a viewer copy a shared list?", "--options", "yes|no", "--recommend", "yes");
   const config = join(base, "home", ".config", "sage-board", "board.json");
   const stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { create: createBoardServer });
+  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { create: createBoardServer });
   t.after(() => server.close());
   const { port } = await server.start();
   if (ready) await server.ready();
@@ -533,7 +533,7 @@ test("F-T1059-47: while a takeover question for a task is open, to any chief, a 
   const before = w.gates();
   const second = await give("C3");
   assert.equal(second.status, 409, second.text);
-  assert.equal(second.json.text, "G2 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G2 first (or undo your board answer to it), then give T1 again. Nothing changed.");
+  assert.equal(second.json.text, "G2 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G2 first, then give T1 again (an answer on the board counts once the chief picks it up). Nothing changed.");
   assert.equal(w.gates(), before, "no second takeover question");
   assert.match((await give("C2")).json.text, /^G2 is open already · /, "the same give names the same question");
   claude.sage(["gate", "answer", "G2", "--option", "1", "--via", "board", "--project", w.project], w.env);
@@ -651,4 +651,34 @@ test("F-T1076-2: closing the board waits for a write that the board stopped wait
   free();
   await closing;
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the board closed only after its open write ended");
+});
+
+test("F-T1077-5: a write to a logbook that is not shared says that the board writes only a shared logbook, and changes nothing", async t => {
+  const own = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-own-")));
+  t.after(() => rmSync(own, { recursive: true, force: true }));
+  const w = await board(t, { more: [{ id: "claude", label: "Claude", provider: "claude", path: own }] }), p = await pair(w);
+  const before = w.gates();
+  const sent = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: "claude/sample-app-abc123", gate: "G1", option: 1, digest: "0123456789abcdef" } });
+  assert.equal(sent.status, 400, sent.text);
+  assert.equal(sent.json.problem, "The board writes only a shared logbook, and this one belongs to one Claude or Codex install. Do it in the chief's chat. Nothing changed.");
+  assert.equal(w.gates(), before);
+});
+
+test("F-T1077-4: a chief that is silent for 9 h and waits for the owner still waits after the owner answers on the board, until it picks the answer up", async t => {
+  const w = await board(t);
+  mkdirSync(join(w.dir, "live"), { recursive: true });
+  writeFileSync(join(w.dir, "live", "C1.json"), JSON.stringify({ provider: "claude", checkout: w.project, sageMode: true, autopilot: false, at: new Date(Date.now() - 9 * 3600_000).toISOString() }));
+  const c1 = async () => (await needs(w)).chiefs.find(chief => chief.id === "C1");
+  await waitFor(async () => (await c1())?.waitsForOwner === true, "C1 waits for the owner's answer to G1");
+  claude.sage(["gate", "answer", "G1", "--option", "1", "--via", "board", "--project", w.project], w.env);
+  await waitFor(async () => (await needs(w)).answered.some(item => item.gateId === "G1"), "the board answer shows");
+  assert.deepEqual((({ waitsForOwner, stopped }) => ({ waitsForOwner, stopped }))(await c1()), { waitsForOwner: true, stopped: false }, "not stopped: its tasks do not pass on before it picks the answer up");
+});
+
+test("F-T1077-27: a write from a browser whose pairing is gone says how to pair again, and gives no reload advice", async t => {
+  const w = await board(t), p = await pair(w);
+  assert.equal((await call(w.port, "/api/unpair", { headers: w.own, body: {} })).status, 200);
+  const sent = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 1, digest: "0123456789abcdef" } });
+  assert.equal(sent.status, 401, sent.text);
+  assert.match(sent.json.problem, /^This browser is not paired with the board\. To pair it, type show board in a chief's chat, and click the link that it sends; or use the Terminal code of the pairing card\.$/);
 });

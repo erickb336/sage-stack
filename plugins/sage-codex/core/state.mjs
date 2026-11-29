@@ -11,7 +11,7 @@ import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { logbookIdentity } from "./board-reader.mjs";
-import { PR, USERS_FOLDER, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { PR, USERS_FOLDER, USERS_TITLE, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { timeLeft } from "./host-limits.mjs";
 import { REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
@@ -2070,7 +2070,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (bar) throw walkRefusal(new Refusal(bar), task, walked, i);
   }
   if (facts.reason && !reasoned) refuse(whyBar(task.id));
-  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same };
+  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same, walked };
 }
 
 function walkOf(task, to, { gates, reason }) {
@@ -3079,15 +3079,26 @@ function keepRunText(project, { kind, run, task, text }, env = process.env) {
   renameSync(temp, file);
   return file;
 }
+function prRepository(project) {
+  try { return githubRemote(readLocalGit(projectRoot(resolve(project)), ["config", "--get", "remote.origin.url"]).toString().trim()); } catch { return undefined; }
+}
+function usersPartBar(project, task, env) {
+  const repository = prRepository(project);
+  if (!repository || !task.pr) return;
+  const again = `then move ${task.id} to verified again. Nothing changed.`;
+  let text;
+  try { text = usersPart(pullRequestBody(task.pr, repository, project, env)); }
+  catch (error) { refuse(`${task.id} reaches verified only when the description of PR ${task.pr} has its "${USERS_TITLE}" part, and sage cannot read the description: ${error.message}. Check gh (gh auth status), ${again}`); }
+  if (!text) refuse(`PR ${task.pr} of ${task.id} has no "${USERS_TITLE}" part (at most 64 KiB) in its description, so the board would have no text for this change. Add the heading "## ${USERS_TITLE}" with what the user can now see or do (or one line that says that nothing changes for users): gh pr edit ${task.pr} --body-file <file>, ${again}`);
+}
 function keepUsersText(dir, project, task, env) {
-  let repository;
-  try { repository = githubRemote(readLocalGit(projectRoot(resolve(project)), ["config", "--get", "remote.origin.url"]).toString().trim()); } catch {}
+  const repository = prRepository(project);
   if (!repository || !task.pr) return "";
-  const what = `PR ${task.pr}'s "What changes for users"`;
+  const what = `PR ${task.pr}'s "${USERS_TITLE}"`;
   let text;
   try { text = usersPart(pullRequestBody(task.pr, repository, project, env)); }
   catch (error) { return ` · ${what} is not kept: ${error.message}`; }
-  if (!text) return ` · PR ${task.pr} has no "What changes for users" part (at most 64 KiB), so the board has no text for this change`;
+  if (!text) return ` · PR ${task.pr} has no "${USERS_TITLE}" part (at most 64 KiB), so the board has no text for this change`;
   const folder = join(dir, USERS_FOLDER), temp = join(folder, `.${task.id}-${randomUUID()}.tmp`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(temp, `${text}\n`, { mode: 0o600, flag: "wx" });
@@ -3519,6 +3530,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const planned = planTaskChanges(before, task.id, more, now(), { ...Object.fromEntries(["findings", "ledger", "gates", "milestones", "releases"].map((t) => [t, read(dir, t)])), maxRounds: config(env, dir).max_rounds, why, reason: cell(opt.why ?? ""), project, env });
         if (planned.same && ["tasks", "runs", "decisions"].every((t) => JSON.stringify(planned[t]) === JSON.stringify(before[t]))) return `${task.id} is ${task.state} already. Nothing changed.`;
         const merging = task.state !== "merged" && planned.task.state === "merged";
+        if (planned.walked.slice(1).includes("verified") || (planned.task.state === "verified" && planned.task.pr !== task.pr)) usersPartBar(project, planned.task, env);
         if (JSON.stringify(planned.decisions) !== JSON.stringify(before.decisions)) write(dir, "decisions", planned.decisions);
         if (JSON.stringify(planned.runs) !== JSON.stringify(before.runs)) write(dir, "runs", planned.runs);
         write(dir, "tasks", planned.tasks);
@@ -3909,7 +3921,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const { task } = taskOf(dir, id), to = chiefNamed(dir, opt.to);
         if (task.chief === to) refuse(`${task.id} already belongs to ${to}. Nothing changed.`);
         const other = openTakeovers(gates, task).find(({ p }) => p.to !== to)?.g;
-        if (other) refuse(`${other.id} is open already: it asks to hand ${task.id} to ${chiefLabel(dir, replaceOf(other).to)}. A task has one open takeover question at a time: ${sub === "give" ? `answer ${other.id} first (or undo your board answer to it), then give ${task.id} again` : `ask the owner to answer ${other.id} first, then ask for ${task.id} again`}. Nothing changed.`);
+        if (other) refuse(`${other.id} is open already: it asks to hand ${task.id} to ${chiefLabel(dir, replaceOf(other).to)}. A task has one open takeover question at a time: ${sub === "give" ? `answer ${other.id} first, then give ${task.id} again (an answer on the board counts once the chief picks it up)` : `ask the owner to answer ${other.id} first, then ask for ${task.id} again`}. Nothing changed.`);
         return takeoverGate(dir, task, to);
       }
       if (sub === "answer" || sub === "undo") {

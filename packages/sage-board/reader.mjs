@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { BRIEF_FIELDS, LONG_WIDTH, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, readReport, taskPanel } from "../sage-core/index.mjs";
+import { BRIEF_FIELDS, LONG_WIDTH, answerNames, boardAnswer, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, readReport, taskPanel } from "../sage-core/index.mjs";
 
 const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, (c, at, all) => markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8, PICTURES_MAX = 500;
@@ -18,6 +18,7 @@ function dedent(text) {
   return [first.trim(), ...rest.map(line => line.slice(Number.isFinite(indent) ? indent : 0))].join("\n").trim();
 }
 const firstLine = text => String(text ?? "").trim().split(/\r?\n/)[0] ?? "";
+export const gateTitle = gate => { const first = String(gate.question ?? "").split(/\r?\n|\u2028/)[0].trim(); return gate.kind === "replace" ? /^[^?]*\?/.exec(first)?.[0] ?? first : first; };
 const questionHref = (task, gate) => `/app/#question?key=${encodeURIComponent(`${task.project}/${gate}`)}`;
 
 export function readBrief(dir, taskId, run) {
@@ -184,10 +185,12 @@ export function designVersions(folder) {
   });
 }
 
-export function pageBlockFile(block, taskId) {
+export function pageBlockFile(block, logbook, taskId) {
   if (typeof block?.file === "string") return block.file;
-  const path = typeof block?.path === "string" ? block.path : "", at = path.lastIndexOf(`/${taskId}/`);
-  return at < 0 ? null : path.slice(at + taskId.length + 2);
+  const folder = pageTaskFolder(logbook, taskId), path = typeof block?.path === "string" ? block.path : "";
+  let real;
+  try { real = realpathSync(path); } catch { real = posix.normalize(path); }
+  return folder && real.startsWith(`${folder}/`) ? real.slice(folder.length + 1) : null;
 }
 
 const plainVersion = version => !version.candidate && !version.final;
@@ -214,7 +217,7 @@ const CSS = `:root{--bg:#09090b;--card:#111114;--card-2:#17171b;--line:#222228;-
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text)}body{font:14px/1.55 var(--font)}a{color:inherit}h1,h2,h3,p{margin:0}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
 .top{display:flex;align-items:center;gap:12px;height:52px;padding:0 24px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--muted)}.top b{color:var(--text);font-weight:500}.grow{flex:1}
-main{max-width:1240px;margin:0 auto;padding:22px 32px 64px}.where{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px;color:var(--muted)}.where>span{min-width:0;overflow-wrap:anywhere}.back{color:var(--text);font-weight:500}
+main{max-width:1240px;margin:0 auto;padding:22px 32px 64px}.where{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px;color:var(--muted)}.where>span{min-width:0;overflow-wrap:anywhere}.back{color:var(--text);font-weight:500}.top a,.where a{display:inline-flex;align-items:center;min-height:24px}
 .btn{display:inline-block;border:1px solid var(--line-2);border-radius:8px;padding:5px 12px;text-decoration:none;color:var(--text);background:var(--card)}.btn[aria-current]{border-color:var(--accent);background:var(--accent-fill)}
 .kind{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:600}h1{font-size:26px;font-weight:600;margin:6px 0 14px;overflow-wrap:anywhere}
 .facts{display:flex;flex-wrap:wrap;gap:6px 40px;margin:0 0 22px}.facts div{min-width:0}.facts dt{color:var(--muted);font-size:12.5px}.facts dd{margin:2px 0 0;overflow-wrap:anywhere}
@@ -277,8 +280,8 @@ export function readerPage({ model, configured, url, origin, render }) {
   const dir = logbookDir(configured, task), folder = pageTaskFolder(panel.logbook, task.id);
   const pagesBase = `/pages/${panel.logbook}/${task.id}/`;
   const question = view.back.startsWith("q-") ? view.back.slice(2) : null;
-  const back = question ? { href: readerUrl(view.key, "question", question, { theme: view.theme }), text: `Back to ${question}`, where: `Overview / Needs you / ${question}` }
-    : view.kind === "question" ? { href: "/app/#", text: "Back to Needs you", where: `Overview / Needs you / ${view.arg}` }
+  const back = question ? { href: readerUrl(view.key, "question", question, { theme: view.theme }), text: `Back to ${question}`, where: `Needs you / ${question}` }
+    : view.kind === "question" ? { href: questionHref(task, view.arg), text: "Back to the question", where: `Needs you / ${view.arg}` }
     : { href: `/app/#task?key=${encodeURIComponent(view.key)}&tab=artifacts`, text: `Back to ${task.id}`, where: `${task.id} · ${task.title} / Artifacts` };
   const link = (kind, arg, extra = {}) => readerUrl(view.key, kind, arg, { theme: view.theme, back: view.back, ...(view.in && { in: view.in }), ...extra });
   const staleNote = model.stale ? note(`<b>The board cannot read the logbook now.</b> This is the copy that it read at ${esc(when(model.at, model.at))}.`, "fail") : "";
@@ -425,7 +428,7 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
       const judge = task.runs.filter(item => item.role === "arena-judge").at(-1);
       const head = [["Task", taskLink], ["Judge", judge ? esc(`arena-judge ${judge.id}`) : "not recorded"], ["Chief", chief(judge)], ["Judged", esc(final?.at ? when(final.at, model.at) : "not recorded")]];
       if (!candidates.length && !final) return { crumb: "Arena", title: `Arena of ${task.id}`, head, body: note(judge?.status === "running"
-        ? `<b>Not written yet.</b> arena-judge ${esc(judge.id)} runs (${minutes(judge.started, model.at)} min). The board shows the arena when the judge saves designs/&lt;version&gt;/version.json; reload this page then.`
+        ? `<b>Not written yet.</b> arena-judge ${esc(judge.id)} runs (${minutes(judge.started, model.at)} min). The board shows the arena when the judge saves its scores and the final; reload this page then.`
         : "<b>No arena recorded.</b> No design version of this task names a candidate or the judge's final.", judge?.status === "running" ? "need" : ""), missing: judge?.status !== "running" };
       const f = final?.final, best = (f?.rubric.length ?? 0) * (f?.max ?? 5);
       const assessed = candidates.map(run => {
@@ -481,18 +484,14 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
         : block.t === "changes" && Array.isArray(block.rows) ? grid(["Place", "Today", "After", "Why"], block.rows.map(row => [row?.where, row?.today, row?.after, row?.why]))
         : block.t === "table" && Array.isArray(block.head) && Array.isArray(block.rows) ? grid(block.head, block.rows, block.caption) : "")
         || note(`<b>Not shown here.</b> This page cannot show one part of the question (${text(block.t) || "a part with no type"}). ${shownPage ? `<a href="${esc(shownPage)}">Open the question's message page</a>` : "Read it in the chief's chat."}`, "need");
-      const CODE = /^([a-z0-9]{1,3})\s*[·:.)-]\s*/i, code = value => CODE.exec(String(value).trim())?.[1].toLowerCase() ?? null;
-      const same = (row, answer, batch = false) => {
-        const a = String(row).trim().toLowerCase(), b = String(answer).trim().toLowerCase(), own = code(row);
-        return a === b || a.replace(CODE, "") === b || own !== null && (own === b || own === code(answer) || batch && /\d/.test(own) && b.split(/[\s,;]+/).includes(own));
-      };
+      const board = boardAnswer(gate), answer = gate.answer || board?.answer;
       const answerCards = ({ table, batch }) => {
         const rows = table ? table.rows.filter(Array.isArray) : options.map(option => [option]);
-        const pickIndex = table && Number.isInteger(table.pick) && rows[table.pick] ? table.pick : rows.findIndex(row => gate.recommendation && same(row[0], gate.recommendation));
+        const pickIndex = table && Number.isInteger(table.pick) && rows[table.pick] ? table.pick : rows.findIndex(row => gate.recommendation && answerNames(row[0], gate.recommendation));
         const ordered = pickIndex >= 0 ? [rows[pickIndex], ...rows.filter((_, i) => i !== pickIndex)] : rows;
-        return `${batch ? "" : `<h2 class="sec">Answers</h2>`}${muted(table?.caption)}${ordered.map((row, i) => `<section class="answer${i === 0 && pickIndex >= 0 ? " pick" : ""}"><h3>${text(String(row[0]))}${i === 0 && pickIndex >= 0 ? ` <span class="pill grafted">${esc(ownerId)}'s pick</span>` : ""}${gate.answer && same(row[0], gate.answer, batch) ? ` <span class="pill done">Your answer</span>` : ""}</h3>${row.length > 1 ? `<dl>${row.slice(1).map((cell, k) => `<dt>${text(table.head[k + 1])}</dt><dd>${text(cell)}</dd>`).join("")}</dl>` : ""}</section>`).join("")}`;
+        return `${batch ? "" : `<h2 class="sec">Answers</h2>`}${muted(table?.caption)}${ordered.map((row, i) => `<section class="answer${i === 0 && pickIndex >= 0 ? " pick" : ""}"><h3>${text(String(row[0]))}${i === 0 && pickIndex >= 0 ? ` <span class="pill grafted">${esc(ownerId)}'s pick</span>` : ""}${answer && answerNames(row[0], answer, batch) ? ` <span class="pill done">Your answer</span>` : ""}</h3>${row.length > 1 ? `<dl>${row.slice(1).map((cell, k) => `<dt>${text(table.head[k + 1])}</dt><dd>${text(cell)}</dd>`).join("")}</dl>` : ""}</section>`).join("")}`;
       };
-      const readMore = [`<li>${taskA(`Task ${task.id}`)} · ${esc(task.title)}</li>`, ...pagesOf.map(block => ({ ...block, file: pageBlockFile(block, block.task ?? task.id) })).filter(block => block.file).map(block => {
+      const readMore = [`<li>${taskA(`Task ${task.id}`)} · ${esc(task.title)}</li>`, ...pagesOf.map(block => ({ ...block, file: pageBlockFile(block, panel.logbook, block.task ?? task.id) })).filter(block => block.file).map(block => {
         const owner = (block.task ?? task.id) === task.id ? task : model.tasks.find(item => item.project === task.project && item.id === block.task), at = typeof block.part === "string" ? `#${headingId(block.part)}` : "";
         const where = owner && pageType(block.file) ? (block.file.endsWith(".md") ? (owner === task ? link("page", block.file, { back: `q-${gate.id}` }) : readerUrl(owner.key, "page", block.file, { theme: view.theme })) + at : `/pages/${panel.logbook}/${owner.id}/${block.file}`) : null;
         const title = text(block.title) || esc(block.file);
@@ -502,17 +501,18 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
       if (summary.versions) readMore.push(`<li><a href="${esc(link("design", null, { back: `q-${gate.id}` }))}">Design · ${summary.versions} ${summary.versions === 1 ? "version" : "versions"}</a></li>`);
       if (summary.arena) readMore.push(`<li><a href="${esc(link("arena", null, { back: `q-${gate.id}` }))}">Arena · the candidates, the scores and the judge's final</a></li>`);
       const shelved = model.projects?.some(project => project.archived && project.books?.includes(task.project));
-      const status = gate.answer ? note(`<b>Answered: ${esc(gate.answer)}.</b> The first answer wins; to change it, tell the chief in its chat.`) : "";
+      const status = gate.answer ? note(`<b>Answered: ${esc(gate.answer)}.</b> The first answer wins; to change it, tell the chief in its chat.`)
+        : board ? note(`<b>You answered ${esc(board.answer)} on the board at ${esc(when(board.at, model.at))}.</b> It waits for ${esc(owner)} to pick it up. Until then, Undo on the board takes it back. <a class="btn" href="${esc(questionHref(task, gate.id))}">Open it on the board</a>`) : "";
       const head = `<p class="muted asked">${esc(owner)} · <span class="mono">${esc(gate.id)}</span> · asked ${esc(when(gate.at, model.at) + ago(gate.at, model.at))} · ${taskLink} · ${esc(task.title)}</p>`;
       const body = `${status}${message ? "" : note(`<b>Not kept.</b> The logbook has only the question and the options of ${esc(gate.id)}, not its full message. sage keeps the full message only for newer questions.`)}
-${blocks.map(render).join("")}<h2 class="sec">Links</h2><ul>${readMore.join("")}</ul>${gate.answer ? "" : shelved ? note(`<b>${esc(task.projectName)} is archived.</b> It takes no answer. Restore brings the project back where it was, and you answer on the board. <a class="btn" href="${esc(questionHref(task, gate.id))}">Open it on the board</a>`, "need") : note(`<b>Answer on the board or in the chat.</b> The first answer wins. <a class="btn" href="${esc(questionHref(task, gate.id))}">Answer on the board</a>`)}`;
-      return { crumb: gate.id, title: message?.title ?? firstLine(gate.question), head, body, raw: true };
+${blocks.map(render).join("")}<h2 class="sec">Links</h2><ul>${readMore.join("")}</ul>${answer ? "" : shelved ? note(`<b>${esc(task.projectName)} is archived.</b> It takes no answer. Restore brings the project back where it was, and you answer on the board. <a class="btn" href="${esc(questionHref(task, gate.id))}">Open it on the board</a>`, "need") : note(`<b>Answer on the board or in the chat.</b> The first answer wins. <a class="btn" href="${esc(questionHref(task, gate.id))}">Answer on the board</a>`)}`;
+      return { crumb: gate.id, title: message?.title ?? gateTitle(gate), head, body, raw: true };
     },
   };
 
   const page = pages[view.kind](), status = page.missing ? 404 : 200;
   const policy = readerPolicy(origin, panel.logbook, task.id, !!view.in);
-  const top = frame(view, { project: task.projectName, title: page.title, crumb: view.kind === "question" ? "Overview" : "Tasks", back, file: page.file, state });
+  const top = frame(view, { project: task.projectName, title: page.title, crumb: view.kind === "question" ? "Needs you" : "Tasks", back, file: page.file, state });
   const kind = { brief: "Brief", report: "Report", page: "Markdown page", design: "Design", arena: "Arena", question: "Question" }[view.kind];
   const rest = `<div class="ready">${staleNote}<p class="kind">${kind}</p><h1>${esc(page.title)}</h1>${page.raw ? page.head : page.head ? facts(page.head) : ""}${page.side ? `<div class="cols"><div>${page.body}</div>${page.side}</div>` : page.body}</div>${END}`;
   return view.in ? { status, policy, top: linksOut(top), rest: linksOut(rest) } : { status, policy, top, rest };
