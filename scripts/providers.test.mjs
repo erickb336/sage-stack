@@ -1106,6 +1106,38 @@ async function roleInstructionsFixture(t, provider = "codex") {
   return { ...f, api, bindings };
 }
 
+test("T1262: printed Codex role references resolve outside the installed plugin", async t => {
+  const f = await roleInstructionsFixture(t);
+  const original = f.plugin;
+  f.plugin = join(f.dir, "installed plugin");
+  cpSync(original, f.plugin, { recursive: true });
+  f.api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  rmSync(original, { recursive: true });
+  const helper = join(f.plugin, "skills/sage/role.mjs");
+  for (const role of ["lead", ...Object.keys(f.bindings).filter(key => !["lead", "common", "report"].includes(key))]) {
+    const result = spawnSync(process.execPath, [helper, role], { encoding: "utf8", cwd: f.dir });
+    assert.equal(result.status, 0, result.stderr);
+    const instructions = f.api.renderRoleInstructions(role, f.bindings[role]);
+    for (const [, path] of instructions.matchAll(/`(core\/references\/[^`]+)`/g)) {
+      const target = join(f.plugin, path);
+      assert.ok(result.stdout.includes(`\`${target}\``), `${role}: ${path} must name its installed file`);
+      assert.ok(readFileSync(target, "utf8").length > 0, target);
+    }
+    assert.ok(result.stdout.replaceAll(`${f.plugin}/core/references/`, "core/references/").startsWith(instructions));
+    assert.ok(result.stdout.endsWith(`${f.api.renderReportInstructions(f.bindings.report)}\n`));
+    if (role === "lead") {
+      const links = [...result.stdout.matchAll(/\]\(<([^>]+)>\)/g)].map(([, target]) => target);
+      assert.deepEqual(links, [
+        `${join(f.plugin, "skills/sage/references/roles.md")}#canonical-first-read`,
+        join(f.plugin, "skills/sage/references/commands.md"),
+        join(f.plugin, "core/references/proof-check.md"),
+      ]);
+      for (const target of links) assert.ok(readFileSync(target.split("#")[0], "utf8").length > 0, target);
+      assert.match(readFileSync(links[0].split("#")[0], "utf8"), /^## Canonical first read$/m);
+    }
+  }
+});
+
 test("shared role instructions ship outside the checkout and generate existing specialist bodies", async t => {
   const roles = ["implementer", "pe", "designer", "arena-judge", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "investigate", "evidence-review"];
   for (const provider of ["claude", "codex"]) {
@@ -2142,7 +2174,7 @@ test("T85 isolated public PE and designer helpers render shared contracts and tr
     const result = spawnSync(process.execPath, [helper, role], { encoding: "utf8", cwd: f.dir });
     assert.equal(result.status, 0, result.stderr);
     const approvals = readFileSync(join(f.plugin, `skills/sage/references/${role === "designer" ? "approvals" : "sandbox-refusal"}.md`), "utf8").trim();
-    assert.ok(result.stdout.startsWith(`${f.api.renderRoleInstructions(role, f.bindings[role])}\n\n# The principles of your role\n\n## `));
+    assert.ok(result.stdout.replaceAll(`${f.plugin}/core/references/`, "core/references/").startsWith(`${f.api.renderRoleInstructions(role, f.bindings[role])}\n\n# The principles of your role\n\n## `));
     assert.ok(result.stdout.endsWith(`\n\n${approvals}\n\n${f.api.renderReportInstructions(f.bindings.report)}\n`));
     for (const field of f.api.REPORT_FIELDS) assert.match(result.stdout, new RegExp(`^${field} +`, "m"));
     assert.match(result.stdout, role === "pe" ? /You change nothing/ : /Use sample data, and label it as sample data/);
