@@ -6,7 +6,7 @@ import { appendFileSync, mkdtempSync, readSync, rmSync, statSync, truncateSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readRecord, callInRecord, autopilotSwitch, onCanCount, turnAborted, RECORD_BUDGET } from "../../plugins/sage-codex/hooks/owner-record.mjs";
+import { readRecord, callInRecord, autopilotSwitch, onRefusal, turnAborted, RECORD_BUDGET } from "../../plugins/sage-codex/hooks/owner-record.mjs";
 import { handle } from "../../plugins/sage-codex/hooks/sage-codex-hook.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "sage-long-record-"));
@@ -38,7 +38,7 @@ test("T1069: chunks preserve UTF-8, ordering, last metadata, and call positions"
   for (const chunk of [1, 2, 7, 65536]) {
     const record = readRecord(file, { budget: { chunk } });
     assert.equal(record.refused, undefined);
-    assert.equal(onCanCount(record, "turn"), false);
+    assert.match(onRefusal(record, "turn"), /opening message/);
     assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, "turn").on, false, "first opener remains before last metadata");
     assert.equal(callInRecord(record, "é🐸", 7), true);
     assert.equal(callInRecord(record, "é🐸", 8), false);
@@ -142,7 +142,7 @@ test("T1069: dense retained facts succeed below the budget and never silently ev
   }
   const start = performance.now(), record = readRecord(file);
   assert.equal(record.refused, undefined);
-  assert.equal(onCanCount(record, "turn-99999"), true);
+  assert.equal(onRefusal(record, "turn-99999"), undefined);
   assert.equal(callInRecord(record, "first", 0), true);
   assert.match(readRecord(file, { budget: { facts: 100_000 } }).refused, /projection exceeds 100000 facts/);
   console.log(JSON.stringify({ denseBytes: statSync(file).size, facts: 100001, elapsedMs: performance.now() - start, peakRssKiB: process.resourceUsage().maxRSS }));

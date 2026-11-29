@@ -104,7 +104,8 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         record.turns.set(detached(p.turn_id), record.turns.has(p.turn_id) ? null : i);
         record.latestStart = i;
         record.active.add(detached(p.turn_id));
-        record.trigger.set(detached(p.turn_id), PERSON.has(p.turn_attribution?.turn_trigger));
+        const trigger = p.turn_attribution?.turn_trigger;
+        record.trigger.set(detached(p.turn_id), trigger == null ? null : PERSON.has(trigger));
       }
       if (entry.type === "event_msg" && ["task_complete", "turn_aborted"].includes(p.type)) {
         if (!dispatchId(p.turn_id)) return FORM("invalid terminal turn id");
@@ -187,9 +188,13 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
   return { turnStart: start };
 }
 
-export function onCanCount(record, turn) {
+export function onRefusal(record, turn) {
   const { trigger, opener } = record;
-  return !opener.has(turn) && (!trigger.has(turn) || trigger.get(turn));
+  if (opener.has(turn)) return "Codex already records an opening message for this turn; that alone does not show whether this message was queued";
+  if (!trigger.has(turn) || trigger.get(turn)) return undefined;
+  return trigger.get(turn) === null
+    ? "the recorded turn origin is missing, so sage cannot establish a fresh owner activation"
+    : "the recorded turn origin is unsupported or unknown, so sage cannot establish a fresh owner activation";
 }
 
 export function autopilotSwitch(record, mark, onTurn) {
