@@ -13,6 +13,7 @@ const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMark
 const NO_READER = "The reader's Markdown renderer is not in this copy of the board. Run the board from the sage plugin, or run npm ci and npm run build.";
 
 const MAX_MODEL = 8 * 1024 * 1024;
+const BLOCKED_FOR = 30_000;
 const megabytes = bytes => `${Math.round(bytes / 104857.6) / 10} MB`;
 const TOO_BIG = (size, limit, fit) => `The board could not send its newest read: its data is ${megabytes(size)}, and the limit is ${megabytes(limit)}. ${fit ? "The page shows the last read that fit." : "No read fit since this page opened, so the page has nothing to show yet."} Ask the chief to look, or archive a project that has many old tasks.`;
 const MAX_CLIENTS = 16;
@@ -103,7 +104,7 @@ function jsonBody(request) {
   });
 }
 
-export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL } = {}) {
+export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR } = {}) {
   if (!Number.isSafeInteger(port) || port !== 0 && (port < 1024 || port > 65535)) throw new TypeError("board port must be an integer from 1024 through 65535, or 0 for a free port that the system picks");
   if (clock !== null && typeof clock !== "function") throw new TypeError("the board clock must be a function that gives an ISO time");
   if (!Number.isSafeInteger(maxModel) || maxModel < 1) throw new TypeError("the board's model limit must be a positive number of bytes");
@@ -158,7 +159,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (client.blocked) { client.pending = message; return; }
     if (!client.response.write(message)) {
       client.blocked = true;
-      client.deadline = setTimeout(() => client.response.destroy(), 30_000);
+      client.deadline = setTimeout(() => client.response.destroy(), blockedFor);
       client.deadline.unref();
       client.response.once("drain", () => {
         clearTimeout(client.deadline); client.blocked = false;

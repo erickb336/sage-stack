@@ -193,7 +193,8 @@ test("T1294: a read with the same content and a new time sends no second model, 
 
 test("T1294: a page that reads its stream slowly gets the newest model and read time when it catches up, not a read time for an older model", async t => {
   let now = "2026-11-29T10:00:00.000Z";
-  const f = await board(t, { clock: () => now }), events = stream(f); t.after(() => events.close());
+  const keptBlocked = "the server keeps the blocked page for 1 hour here, not 30 s: it stays paused while 9 reads end, which took 17 s to 76 s on a busy Mac (F-T1294-2, F-T1294-4), and the test's own 30 s guards end the test first";
+  const f = await board(t, { clock: () => now, blockedFor: 3_600_000 }), events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
   const slow = { frames: [], buffer: "" };
   const req = request({ host: "127.0.0.1", port: f.port, path: "/app/events", agent: false, headers: { Host: `127.0.0.1:${f.port}` } }, incoming => { slow.incoming = incoming; incoming.pause(); });
@@ -218,7 +219,7 @@ test("T1294: a page that reads its stream slowly gets the newest model and read 
     }
   });
   slow.incoming.resume();
-  await until(() => slow.model && has(slow.model, "Sample wide title 8 ") && slow.model.at === now, "the slow page holds the newest model with the newest read time");
+  await until(() => slow.model && has(slow.model, "Sample wide title 8 ") && slow.model.at === now, `the slow page holds the newest model with the newest read time (${keptBlocked})`);
 });
 
 test("T1215 (C7): when the answering thread stops, the request that it held gets 'reading again'; the pages answer after the next read, and a new thread reads the next change", async t => {
