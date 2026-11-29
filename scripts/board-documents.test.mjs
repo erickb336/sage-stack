@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,10 +10,11 @@ import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { readReport } from "../packages/sage-core/index.mjs";
 import { renderMarkdown } from "../packages/sage-board/markdown.mjs";
-import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
+import { readerPage, readerUrl, recordedPages } from "../packages/sage-board/reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = "2026-11-13T12:00:00.000Z";
@@ -184,7 +185,11 @@ test("T1064: a design shows today's version or two versions side by side, each w
   assert.doesNotMatch(today.html, /designs\/A\//, "arena candidates are not design versions");
   const compare = read(w, "T10", "design", null, { view: "compare" });
   assert.deepEqual([...compare.html.matchAll(/<section class="version" aria-label="(\w+)">/g)].map(match => match[1]), ["v1", "v2"]);
-  assert.match(compare.text, /G7 · Which design for the share sheet\? You answered: v2 · the other options: v1/);
+  const decisionsOf = page => Object.fromEntries([...page.html.matchAll(/<section class="version" aria-label="(\w+)">([\s\S]*?)<\/section>/g)].map(([, name, card]) => [name, [...card.matchAll(/<div class="decision">([\s\S]*?)<\/div>/g)].map(([, row]) => row.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").replace(/ · asked .*/, ""))]));
+  assert.deepEqual(decisionsOf(compare), { v1: ["G7 · Which design for the share sheet?You answered: v2 · it chose v2 · the other options: v1"], v2: [] }, "F-T1075-32: the decision stays under v1, which lists it, and names the version it chose");
+  const model = w.model();
+  model.tasks.find(item => item.key === KEY("T10")).gateRows.find(gate => gate.id === "G7").answer = "Neither: ask again";
+  assert.deepEqual(decisionsOf(read(w, "T10", "design", null, { view: "compare" }, model)).v1, ["G7 · Which design for the share sheet?You answered: Neither: ask again · the other options: v2, v1"], "an answer that names no version chooses none");
   const arena = read(w, "T10", "arena");
   assert.deepEqual([...arena.html.matchAll(/<section class="card[^"]*"><h3><span>(\w+) .*?<span class="pill[^"]*">([\w ]+)<\/span><\/h3>.*?<span class="score">(\d+)<\/span> of (\d+)/g)].map(match => match.slice(1)), [["A", "Base", "21", "25"], ["B", "Not used", "17", "25"]]);
   assert.match(arena.text, /Fits the brief 5 of 5 3 of 5/);
@@ -202,7 +207,7 @@ test("T1064, T1093: the full question view shows the kept message in one column,
   assert.match(page.html, /<a class="back" href="\/app\/#">&#8592; Back to Needs you<\/a>/);
   assert.match(read(w, "T10", "page", "designs/v2/notes.md", { back: "q-G4" }).html, /<a class="back" href="\/read\/[\w-]+\/question\/G4">&#8592; Back to G4<\/a>/, "a page opened from the question returns to it");
   const old = read(w, "T30", "question", "G5");
-  assert.match(old.text, /Not kept\. The logbook keeps no full message of G5/);
+  assert.match(old.text, /Not kept\. The logbook has only the question and the options of G5, not its full message\./);
   assert.deepEqual([...old.html.matchAll(/<section class="answer[^"]*"><h3>([^<]+)/g)].map(match => match[1].trim()), ["A: ask each time", "B: send them"], "the gate's options, the recommendation first");
 });
 
@@ -361,7 +366,7 @@ const get = (base, path, headers = {}) => new Promise((accept, reject) => {
 
 test("T1064: the server serves the reader script-free under the sandbox policy, pictures only from the task's pages folder, and the task panel lists the design and the recorded pages", async t => {
   const w = world(t, { hostile: true });
-  const server = quietBoard({ sources: w.sources, port: 0, app: loadBoardApp(join(ROOT, "plugins/sage/board/app")) });
+  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")) });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();
@@ -381,7 +386,7 @@ test("T1064: the server serves the reader script-free under the sandbox policy, 
   assert.deepEqual(panel.files.designs, { versions: 2, arena: true });
   const limits = JSON.parse((await get(base, `/app/task/${Buffer.from(KEY("T3")).toString("base64url")}`)).body);
   assert.deepEqual(limits.files.recorded.map(item => [item.file, item.state]), [["gone-plan.md", "gone"], ["notes.md", "changed"]]);
-  const bare = quietBoard({ sources: w.sources, port: 0, app: null, reader: false });
+  const bare = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: null, reader: false });
   t.after(() => bare.close());
   const { port: barePort } = await bare.start(), missing = await get(`http://127.0.0.1:${barePort}`, readerUrl(KEY("T3"), "brief", "R7"));
   await bare.ready();
@@ -407,7 +412,7 @@ test("T1126: the task panel says which runs have a brief or a report, the same a
   writeFileSync(join(w.logbook, "reports", "R80.md"), "STATUS done\nRESULT ready. Sign-in shows one message\n  when a session ends.\nEVIDENCE none\n");
   writeFileSync(join(w.logbook, "reports", "R81.md"), "STATUS done\nRESULT an older lead's result\n");
   writeFileSync(join(w.logbook, "reports", "R83.md"), "STATUS done\nRESULT the lead's result, which the PR's text replaces\n");
-  const server = quietBoard({ sources: w.sources, port: 0, app: loadBoardApp(join(ROOT, "plugins/sage/board/app")) });
+  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")) });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();
@@ -438,4 +443,102 @@ test("T1126 F-T1126-1, F-T1126-10: Back opens the task's Artifacts tab, as its c
   writeFileSync(join(w.logbook, "briefs", "R5.md"), "Run R5 · task T3 (code-reviewer)\nGOAL review\n");
   assert.deepEqual(links(read(w, "T3", "brief", "R7").html), ["link: Report of R7", "link: Task T3"], "a kept report is linked");
   assert.deepEqual(links(read(w, "T3", "report", "R5").html).slice(1), ["link: Brief of R5", "link: Task T3"], "a kept brief is linked");
+});
+
+test("T1075 F-T1075-1, F-T1075-18: a design version's version.json opens only under the pages folder's link rules: a hard link or a symbolic link to a file outside is not read", t => {
+  const w = world(t), design = join(w.pages, "T10", "designs");
+  writeFileSync(join(w.dir, "outside.json"), JSON.stringify({ title: "Outside title", about: "A file outside the pages folder." }));
+  for (const [name, make] of [["v3", linkSync], ["v4", symlinkSync]]) {
+    mkdirSync(join(design, name));
+    make(join(w.dir, "outside.json"), join(design, name, "version.json"));
+    const page = read(w, "T10", "design", null, { v: name });
+    assert.match(page.text, new RegExp(`${name} · date not recorded`), `${name} shows as a plain version folder`);
+    assert.doesNotMatch(page.text, /Outside title|A file outside/, `${name}: the reader does not read a linked version.json`);
+  }
+  mkdirSync(join(design, "v5"));
+  writeFileSync(join(design, "v5", "version.json"), JSON.stringify({ title: "Own title" }));
+  assert.match(read(w, "T10", "design", null, { v: "v5" }).text, /Own title/, "a version.json with one name is read");
+});
+
+function addFixtureRows(w, table, rows) {
+  const file = join(w.logbook, `${table}.tsv`), columns = readFileSync(file, "utf8").split("\n")[0].split("\t");
+  writeFileSync(file, readFileSync(file, "utf8") + rows.map(row => columns.map(column => row[column] ?? "").join("\t")).join("\n") + "\n");
+}
+
+test("T1075: each reader state says what it is: a missing run, question, design or arena answers 404; a queued run waits; an unreadable kept report says why; a binary or empty page says so", t => {
+  const w = world(t);
+  for (const [task, kind, arg] of [["T3", "brief", "R99"], ["T3", "report", "R99"], ["T10", "question", "G99"], ["T3", "design", null], ["T3", "arena", null]]) assert.equal(read(w, task, kind, arg).status, 404, `${kind} ${arg ?? ""}`);
+  for (const [task, kind, arg] of [["T3", "brief", "R7"], ["T10", "design", null], ["T10", "arena", null], ["T10", "question", "G4"]]) assert.equal(read(w, task, kind, arg).status, 200, `${kind} ${arg ?? ""}`);
+  addFixtureRows(w, "runs", [{ id: "R13", task: "T3", role: "qa", round: "0", status: "queued", chief: "C1" }, { id: "R14", task: "T3", role: "security-reviewer", round: "0", status: "done", started: NOW, ended: NOW, chief: "C1" }]);
+  writeFileSync(join(w.logbook, "kept", "R14.json"), "{ not json");
+  assert.match(read(w, "T3", "report", "R13").text, /Not written yet\. qa R13 waits for an agent slot\./);
+  assert.match(read(w, "T3", "report", "R14").text, /The board cannot read this report\. Its kept file is not valid JSON\./);
+  writeFileSync(join(w.pages, "T3", "binary.md"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe]));
+  writeFileSync(join(w.pages, "T3", "empty.md"), "\n");
+  assert.match(read(w, "T3", "page", "binary.md").text, /This file is not text\./);
+  assert.doesNotMatch(read(w, "T3", "page", "binary.md").html, /�/);
+  assert.match(read(w, "T3", "page", "empty.md").text, /This page is empty\./);
+});
+
+test("T1075: a page of 400,000 headings and a page of many pictures render; the reader shows the first 500 pictures of a page", t => {
+  const w = world(t);
+  writeFileSync(join(w.pages, "T3", "headings.md"), Array.from({ length: 400_000 }, () => "## a").join("\n"));
+  assert.equal(read(w, "T3", "page", "headings.md").status, 200);
+  writeFileSync(join(w.pages, "T3", "pictures.md"), "![](retry.svg)".repeat(600));
+  const page = read(w, "T3", "page", "pictures.md");
+  assert.equal([...page.html.matchAll(/<img /g)].length, 500);
+  assert.match(page.text, /The reader shows the first 500 pictures of a page\./);
+});
+
+test("T1075: Markdown keeps its heading steps under the title, its table alignment as a class, joiners that emoji and scripts need, and links to headings in GitHub's form", t => {
+  const w = world(t);
+  const levels = read(w, "T3", "page", "retry-design.md").html.replace(/<nav class="toc"[\s\S]*?<\/nav>/, "");
+  assert.deepEqual([...levels.matchAll(/<(h[1-6])\b/g)].map(match => match[1]), ["h1", "h2", "h2"], "the title is h1 and the page's ## headings are h2");
+  writeFileSync(join(w.pages, "T3", "more.md"), "# More\n\n- [new](#whats-new) [rule](retry-design.md#the-rule)\n\n## What's new?\n\n| a | b |\n| :- | -: |\n| 1 | 2 |\n\nA family: \u{1F468}‍\u{1F469}. Bidi: ‮evil.\n");
+  const page = read(w, "T3", "page", "more.md");
+  assert.match(page.html, /<a href="#h-what-s-new">new<\/a>/);
+  assert.match(page.html, /<a href="\/read\/[\w-]+\/page\/retry-design\.md#h-the-rule">rule<\/a>/);
+  assert.match(page.html, /<th class="al-left">a<\/th>\s*<th class="al-right">b<\/th>/);
+  assert.doesNotMatch(page.html, / style="/, "no style attribute, which the reader's policy blocks");
+  assert.match(page.html, /\u{1F468}‍\u{1F469}/u);
+  assert.match(page.text, /\[U\+202E\]evil/);
+});
+
+test("T1075: a report shows the words before its first finding, the PR under BRANCH, a pages-folder path as a link, and the findings that name no run", t => {
+  const w = world(t);
+  writeFileSync(join(w.logbook, "reports", "R7.md"), `STATUS        done\nRESULT        FINDINGS.\nEVIDENCE      the screen ${realpathSync(w.pages)}/T3/retry.svg\nFINDINGS      Two findings, both in the view:\n- F1 low src/a.js:1 one\n- F2 low src/a.js:2 two\nBRANCH        sage/t3-limits\n`);
+  addFixtureRows(w, "findings", [{ task: "T3", key: "F-T3-9", round: "0", source: "qa", severity: "low", summary: "an-older-row", triage: "fix", status: "open", run: "", class: "copy" }]);
+  const page = read(w, "T3", "report", "R7");
+  assert.match(page.text, /FINDINGS 2 findings ▸?\s*Two findings, both in the view:/);
+  assert.match(page.html, /<a href="\/pages\/sample-app-abc123\/T3\/retry\.svg">[^<]*\/T3\/retry\.svg<\/a>/);
+  assert.match(page.html, /<a href="https:\/\/github\.com\/[^"]+\/pull\/12">Open PR 12<\/a>/);
+  assert.match(page.text, /The logbook has no finding of R7\. One finding of T3 names no run/);
+});
+
+test("T1075: the question view marks the answer that names its option by code, in a batch too; links a page part named by its path and the arena; names a part with no type", t => {
+  const w = world(t), file = join(w.logbook, "gates", "G4.json"), kept = JSON.parse(readFileSync(file, "utf8"));
+  addFixtureRows(w, "gates", [{ id: "G21", task: "T10", question: "Which?", options: "A|B", recommendation: "A", answer: "A", at: NOW }, { id: "G22", task: "T10", question: "Two", options: "1A|1B|2A|2B", answer: "1B, 2A", at: NOW }]);
+  writeFileSync(join(w.logbook, "gates", "G21.json"), JSON.stringify({ ...kept, gate: "G21", message: { kind: "question", title: "Which?", blocks: [
+    { t: "table", head: ["Answer", "Next"], rows: [["A: yes", "Build."], ["B: no", "Stop."]] }, { t: "", text: "x" }, { t: "table", head: ["Answer"], rows: "not a list" },
+    { t: "page", title: "Notes by path", path: join(w.pages, "T10", "designs", "v2", "notes.md") }] } }));
+  writeFileSync(join(w.logbook, "gates", "G22.json"), JSON.stringify({ ...kept, gate: "G22", message: { kind: "question", title: "Two", blocks: [
+    { t: "section", label: "Question 1", body: [{ t: "table", head: ["Answer"], rows: [["1A: blue"], ["1B: red"]] }] }, { t: "section", label: "Question 2", body: [{ t: "table", head: ["Answer"], rows: [["2A: small"], ["2B: large"]] }] }] } }));
+  const one = read(w, "T10", "question", "G21");
+  assert.equal(one.status, 200, "rows that are not a list do not stop the page");
+  assert.deepEqual([...one.html.matchAll(/<h3>([^<]+?) ?(?:<span class="pill grafted">[^<]*<\/span> ?)?<span class="pill done">Your answer/g)].map(match => match[1]), ["A: yes"]);
+  assert.match(one.text, /one part of the question \(a part with no type\)/);
+  assert.match(one.html, /<a href="\/read\/[\w-]+\/page\/designs\/v2\/notes\.md\?back=q-G21">Notes by path<\/a>/);
+  assert.match(one.html, /<a href="\/read\/[\w-]+\/arena\?back=q-G21">Arena/);
+  assert.deepEqual([...read(w, "T10", "question", "G22").html.matchAll(/<h3>([^<]+?) ?(?:<span class="pill grafted">[^<]*<\/span> ?)?<span class="pill done">Your answer/g)].map(match => match[1]), ["1B: red", "2A: small"]);
+});
+
+test("T1075: a design keeps its newest 30 versions and says how many folders it holds; a recorded page shows once, with its newest record", t => {
+  const w = world(t);
+  for (let i = 1; i <= 32; i++) mkdirSync(join(w.pages, "T3", "designs", `v${String(i).padStart(2, "0")}`), { recursive: true });
+  const design = read(w, "T3", "design");
+  assert.match(design.text, /Versions v03 to v32 Today v32/);
+  assert.match(design.text, /The pages folder holds 32 version folders\. The reader shows the newest 30, by name\./);
+  addFixtureRows(w, "decisions", [{ at: NOW, task: "T3", decision: `page ${w.pages}/T3/notes.md sha256 ${"ef".repeat(32)}`, why: "again" }]);
+  const task = w.model().tasks.find(item => item.key === KEY("T3"));
+  assert.deepEqual(recordedPages(task, join(w.pages, "T3")).map(item => [item.file, item.sha.slice(0, 2)]), [["gone-plan.md", "ab"], ["notes.md", "ef"]]);
 });

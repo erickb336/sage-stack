@@ -1,9 +1,11 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { lstatSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { readBoardSources } from "./board-reader.mjs";
 import { buildBoardModel, projectName } from "./board-model.mjs";
 import { renderBoardText, renderTaskText, renderBoardStatus } from "./board-render.mjs";
 import { createStateTool } from "./state.mjs";
+import { logbookFolder } from "./logbook-fields.mjs";
+import { realOf } from "./shared-root.mjs";
 
 export function landingRule(sources, logbookKey = null) {
   const { mergeCheck, boardLandingCheck } = createStateTool({ defaultRoot: () => { throw new Error("the board names each root"); } });
@@ -22,7 +24,7 @@ export const sessionRoots = (root, legacy, provider) => [...new Set([root, ...le
 
 const fold = value => String(value).normalize("NFC").toLowerCase();
 const bare = name => name.replace(/-[0-9a-f]{6}$/, "");
-const real = path => { try { return realpathSync(path); } catch { return resolve(path); } };
+const real = path => realOf(resolve(path));
 function checkoutOf(folder) {
   const start = real(folder);
   try {
@@ -43,7 +45,8 @@ function groupsOfThis(snapshots, project, here, now) {
   let mine = projects.filter(book => book.key === here);
   if (!mine.length) mine = projects.filter(book => book.checkout && real(book.checkout) === root);
   if (!mine.length) mine = projects.filter(book => book.shared && (book.checkouts ?? []).some(item => real(item.root) === root));
-  if (!mine.length) mine = projects.filter(book => !book.shared && !book.old && fold(bare(book.name)) === fold(basename(root)));
+  const folders = new Set([root, resolve(project)].map(logbookFolder));
+  if (!mine.length) mine = projects.filter(book => !book.shared && !book.old && folders.has(book.name));
   return buildBoardModel(snapshots, { now }).projects.filter(group => group.books.some(key => mine.some(book => book.key === key)));
 }
 function groupsNamed(snapshots, name, now) {

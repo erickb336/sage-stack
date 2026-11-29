@@ -11,6 +11,7 @@ import { readerUrl } from "../packages/sage-board/reader.mjs";
 import { HOSTILE_TEXT, UNICODE_TEXT, writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,7 +29,7 @@ async function openBoard(t, options = {}, path = "/app/#overview") {
     const config = join(book, "config.json");
     writeFileSync(config, JSON.stringify({ ...existsSync(config) && JSON.parse(readFileSync(config, "utf8")), name: "twin" }));
   }
-  const server = quietBoard({ sources: [{ ...source, path: join(dir, "logbooks") }], port: 0, app: APP });
+  const server = quietBoard({ sources: [{ ...source, path: join(dir, "logbooks") }], port: await boardCommandPort(), app: APP });
   const { port } = await server.start();
   await server.ready();
   const base = `http://127.0.0.1:${port}`;
@@ -75,8 +76,8 @@ test("T1061, T1064, T1059: J2 and J3 are within two clicks of the Overview, and 
   assert.match(await page.locator(".about-s p.now").first().textContent(), /^In progress: 0 of 1 review cycle passed\./);
   await page.getByRole("tab", { name: /^Artifacts/ }).click();
   const made = await page.locator("#tab-panel .files a:not([data-run])").allTextContents();
-  assert.deepEqual(made.filter(text => !["Brief", "Report"].includes(text)), ["limits-design.html", "notes.md", "Limits design note", "R5 · code-reviewer · done"], "J3: what its agents made, one tab further (T1126: About is the first tab)");
-  assert.deepEqual(await page.locator('#tab-panel h4:text-is("Briefs and reports") + ul > li').evaluateAll(list => list.map(item => [item.firstChild.textContent, [...item.querySelectorAll("a:not([data-run])")].map(a => a.textContent).join(" ")])), [["R5 · code-reviewer", "Report"], ["R6 · qa", "Brief"], ["R7 · implementer", ""]], "T1126 S16: a Brief or Report link only where the logbook keeps one");
+  assert.deepEqual(made.filter(text => !/^(Brief|Report) of R\d+$/.test(text)), ["limits-design.html", "notes.md", "Limits design note", "R5 · code-reviewer · done"], "J3: what its agents made, one tab further (T1126: About is the first tab)");
+  assert.deepEqual(await page.locator('#tab-panel h4:text-is("Briefs and reports") + ul > li').evaluateAll(list => list.map(item => [item.firstChild.textContent, [...item.querySelectorAll("a:not([data-run])")].map(a => a.textContent).join(" ")])), [["R5 · code-reviewer", "Report of R5"], ["R6 · qa", "Brief of R6"], ["R7 · implementer", ""]], "T1126 S16: a Brief or Report link only where the logbook keeps one; F-T1075-37: each link names its run for a screen reader");
   assert.equal(await page.getByRole("link", { name: "limits-design.html" }).getAttribute("href"), "/pages/sample-app-abc123/T3/limits-design.html");
   assert.match(await page.getByRole("link", { name: "notes.md" }).getAttribute("href"), /^\/read\/[\w-]+\/page\/notes\.md$/, "a Markdown page opens in the reader");
   assert.match(await page.locator("#tab-panel").textContent(), /R5 · code-reviewer · done.*CLEAN\. The limits change is correct\..*sage_qa_t3_r6\.json/);

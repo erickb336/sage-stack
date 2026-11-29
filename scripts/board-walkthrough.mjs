@@ -10,6 +10,7 @@ import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { isMain } from "./is-main.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const OUT = { dark: "docs/assets/board-walkthrough-dark.gif", light: "docs/assets/board-walkthrough-light.gif" };
@@ -309,7 +310,7 @@ export async function record({ theme = "dark", tour = false, fps = FPS, browserP
     mkdirSync(stateDir, { mode: 0o700 });
     server = quietBoard({
       sources: [{ id: "shared", label: "Shared", path: join(dir, "logbooks") }],
-      port: 0, app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), stateDir,
+      port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), stateDir,
       pairCommand: "node <sage>/board/cli.mjs board --pair", write: () => ({ code: 1, text: "The walkthrough sample records no writes." }),
     });
     const { port } = await server.start();

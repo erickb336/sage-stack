@@ -9,6 +9,7 @@ import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { APP_SOURCE, BUDGET, budgetProblems, licencesOf } from "./board-app.mjs";
 import { writeAppLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGINS = ["plugins/sage", "plugins/sage-codex"];
@@ -16,7 +17,7 @@ const PLUGINS = ["plugins/sage", "plugins/sage-codex"];
 async function board(t, { app = loadBoardApp(join(ROOT, "plugins/sage/board/app")), now = new Date().toISOString() } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-app-")), root = join(dir, "logbooks");
   const project = writeAppLogbook(root, now);
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: 0, app });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app });
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   await server.ready();

@@ -14,6 +14,7 @@ import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { budgetOf } from "../packages/sage-board/reader.mjs";
 import { ABOUT, appTables, writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = "2026-11-13T12:00:00.000Z";
@@ -30,7 +31,7 @@ function world(t, options) {
 const modelOf = sources => buildBoardModel(readBoardSources(sources, { now: Date.parse(NOW) }), { now: NOW });
 
 async function serve(t, sources, more = {}) {
-  const server = quietBoard({ sources, port: 0, app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), ...more });
+  const server = quietBoard({ sources, port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), ...more });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();

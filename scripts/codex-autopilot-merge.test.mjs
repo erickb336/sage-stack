@@ -130,6 +130,29 @@ test("T1087: concurrent consumption executes one fake merge", async () => {
   rmSync(GH_LOG);
 });
 
+test("T1275: final binding accepts a sole pre-mark turn and refuses pre-mark competition", () => {
+  for (const competing of [false, true]) {
+    const s = session();
+    const start = s.lines.find(row => row.payload.type === "task_started" && row.payload.turn_id === s.onTurn);
+    const owner = s.lines.find(row => row.payload.role === "user" && row.payload.content?.[0]?.text === "autopilot on");
+    s.turn = s.onTurn;
+    s.lines = [s.lines[0], ...(competing ? [{ type: "event_msg", payload: { type: "task_started", turn_id: "other-before-mark" } }] : []), start, owner];
+    writeFileSync(s.transcript, s.lines.map(JSON.stringify).join("\n") + "\n");
+    const mark = { session: SESSION, source: "resume", lines: s.lines.length - 1, pid: 4242, sage: true };
+    writeFileSync(s.startFile, JSON.stringify(mark));
+    const file = permit(s, { mark, turnStart: s.lines.length - 2 });
+    if (competing) assertRefused(merge(s), `the admitted root turn or owner authorization changed. ${AGAIN}`, "two pre-mark active turns");
+    else {
+      assert.deepEqual(merge(s), { status: 0, stdout: `${MARKER}\n`, stderr: "" });
+      assert.equal(ghCalls().length, 1);
+      assert.equal(ghCalls()[0].args.at(-1), SHA);
+      rmSync(GH_LOG);
+      assertRefused(merge(s), `this command has no merge permit, or its merge permit was used. ${AGAIN}`, "one use only");
+    }
+    assert.equal(existsSync(file), false);
+  }
+});
+
 test("F-T663-21: a permit that the caller writes in a folder of its own SAGE_HOME, CODEX_HOME or HOME is not taken", () => {
   const s = session();
   const forged = join(SCRATCH, `forged-${s.env.CODEX_TOOL_CALL_ID}`);

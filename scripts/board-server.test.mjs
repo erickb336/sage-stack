@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const HEADERS = {
   tasks: "id title size risk route state branch pr round keys",
@@ -40,7 +41,7 @@ async function fixture(t, { missing = false, id, clock, before, quiet = false, p
   if (!missing) populate(root);
   before?.(join(root, "project-abcdef"));
   const sources = [{ id: "sample", path: root, label: "Sample source" }];
-  const options = { sources, port: 0, id, app: APP, ...(clock ? { clock } : {}), ...(maxModel ? { maxModel } : {}) };
+  const options = { sources, port: await boardCommandPort(), id, app: APP, ...(clock ? { clock } : {}), ...(maxModel ? { maxModel } : {}) };
   const server = quiet ? quietBoard(options, probe === undefined ? {} : { probe }) : createBoardServer(options);
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
@@ -347,7 +348,7 @@ test("T314 R1042-2: a bad name or archived value in a logbook's config.json is a
 test("F-T216-19: a root that appears while the board starts does not stop the start, and close ends", async t => {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-server-")), root = join(dir, "source");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const server = createBoardServer({ sources: [{ id: "sample", path: root, label: "Sample source" }], port: 0 });
+  const server = createBoardServer({ sources: [{ id: "sample", path: root, label: "Sample source" }], port: await boardCommandPort() });
   const within = (promise, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} did not finish`)), 10_000).unref())]);
   const started = server.start();
   await new Promise(wake => setTimeout(wake, 30));
@@ -447,7 +448,7 @@ async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hook
   if (quiet) { const long = new Date(Date.now() - 40 * 60_000); for (const name of slotOnly ? ["slot-2", "slot-1"] : ["slot-1"]) utimesSync(join(root, ".hooks", "slots", name), long, long); }
   mkdirSync(join(project, "actions"));
   let reads = 0;
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: 0, ...(lightEvery ? { lightEvery } : {}), duringRead: () => { reads++; },
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), ...(lightEvery ? { lightEvery } : {}), duringRead: () => { reads++; },
     app: loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url))) });
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
@@ -612,7 +613,7 @@ test("F-T1215-16, F-T1215-19: every script that starts a board with no settle re
 test("F-T1215-16: a quiet board's ready() waits for the read that its probe file started (held 500 ms, as on a loaded Mac), so a new stream's next model is the test's own write", async t => {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-quiet-")), root = join(dir, "source"), project = populate(root);
   const holds = new Int32Array(new SharedArrayBuffer(16)), release = () => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: 0, app: APP, holds });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, holds });
   t.after(async () => { release(); await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const f = { port: (await server.start()).port }, first = events(f);
   await first.next(); first.close();

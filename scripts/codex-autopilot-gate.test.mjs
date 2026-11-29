@@ -115,7 +115,7 @@ test("T1261: admission reports static binding reasons after owner authorization"
     const w = world({ mark: { lines: 0, pid: PPID, ...mark } });
     for (const row of extra) appendFileSync(w.transcript, JSON.stringify(row) + "\n");
     rmSync(GH_LOG, { force: true });
-    assert.equal(denied(await w.run(w.input(COMMAND, fields))), `sage: this merge dispatch has no matching active root turn since this session started (${code}). Investigate this reason before another merge attempt`, code);
+    assert.equal(denied(await w.run(w.input(COMMAND, fields))), `sage: this merge dispatch has no matching active root turn (${code}). Investigate this reason before another merge attempt`, code);
     assert.deepEqual([w.checks, permits(), ghCalls()], [[], [], []], code);
   }
 });
@@ -193,6 +193,41 @@ function resumedWorld(boundary) {
   return world({ lines, mark: { source: "resume", lines: boundary, pid: PPID } });
 }
 
+function earlierStartWorld(competing = false) {
+  const lines = withMode(RECORDS["exec-on"]).filter(row => row.payload.type !== "task_complete" || row.payload.turn_id !== TURN);
+  if (competing) lines.splice(1, 0, { type: "event_msg", payload: { type: "task_started", turn_id: "other-before-mark" } });
+  const boundary = lines.findIndex(row => row.payload.type === "task_started" && row.payload.turn_id === TURN) + 1;
+  return world({ lines, mark: { source: "resume", lines: boundary, pid: PPID, sage: true } });
+}
+
+test("T1275: sole pre-mark active turn admits and executes one fake merge", async () => {
+  for (const call of [CALL, "nested-resume-call"]) {
+    clearPermits();
+    const w = earlierStartWorld();
+    assert.equal(await w.run(w.input(COMMAND, { tool_use_id: call })), undefined);
+    assert.deepEqual(w.checks, [{ pr: "41", sha: SHA, cwd: w.project }]);
+    assert.equal(permits().length, 1);
+    rmSync(GH_LOG, { force: true });
+    const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
+      env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: call } });
+    const first = execute();
+    assert.equal(first.status, 0, first.stderr);
+    assert.deepEqual(ghCalls(), [["pr", "merge", "41", "--repo", "example-owner/example.repo", "--squash", "--delete-branch", "--match-head-commit", SHA]]);
+    assert.deepEqual(permits(), []);
+    assert.equal(execute().status, 1);
+    assert.equal(ghCalls().length, 1);
+    rmSync(GH_LOG);
+  }
+});
+
+test("T1275: competing pre-mark active turns refuse admission", async () => {
+  clearPermits();
+  const w = earlierStartWorld(true);
+  rmSync(GH_LOG, { force: true });
+  assert.match(denied(await w.run(w.input())), /\(competing-active-turn\)/);
+  assert.deepEqual([w.checks, permits(), ghCalls()], [[], [], []]);
+});
+
 test("F-T1087-1: resumed unfinished history permits one current merge after a completed owner turn", async () => {
   clearPermits();
   const w = resumedWorld(2);
@@ -220,15 +255,17 @@ test("F-T1087-1: two unfinished post-start turns refuse even when the requested 
   assert.deepEqual([w.checks, permits(), ghCalls()], [[], [], []]);
 });
 
-test("T1087: final reread refuses changed startup, terminal turn, session and owner binding", async () => {
-  for (const change of ["start", "complete", "ambiguous", "session", "owner", "missing record", "truncated record"]) {
+test("T1087, T1275: final reread refuses changed startup, terminal turn, session and owner binding", async () => {
+  for (const makeWorld of [world, earlierStartWorld]) for (const change of ["start", "complete", "cancel", "off", "ambiguous", "session", "owner", "missing record", "truncated record"]) {
     clearPermits();
-    const w = world();
+    const w = makeWorld();
     assert.equal(await w.run(w.input()), undefined);
     const file = join(permitFolder, permits()[0]);
     const saved = JSON.parse(readFileSync(file, "utf8"));
     if (change === "start") writeFileSync(saved.startFile, JSON.stringify({ ...saved.mark, pid: PPID + 1 }));
     if (change === "complete") appendFileSync(w.transcript, JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: TURN } }) + "\n");
+    if (change === "cancel") appendFileSync(w.transcript, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: TURN } }) + "\n");
+    if (change === "off") appendFileSync(w.transcript, JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "autopilot off" }] } }) + "\n");
     if (change === "ambiguous") appendFileSync(w.transcript, JSON.stringify({ type: "event_msg", payload: { type: "task_started", turn_id: "later" } }) + "\n");
     if (change === "session") writeFileSync(w.transcript, readFileSync(w.transcript, "utf8").replaceAll(SESSION, "other-session"));
     if (change === "owner") writeFileSync(w.modeFile, JSON.stringify({ sage: true, autopilot: true, onTurn: "other-owner-turn" }));

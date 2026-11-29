@@ -14,6 +14,7 @@ import { startLink } from "../plugins/sage/board/access.mjs";
 import { createBoardServer, loadBoardApp } from "../plugins/sage/board/server.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/#overview", import.meta.url).pathname);
@@ -65,7 +66,7 @@ async function openBoard(t, { viewport = { width: 1440, height: 1000 }, duringRe
   dirs.meadowClaude = claude.storeDir(meadow, inClaude);
   const sources = [{ id: "claude", label: "Claude", provider: "claude", path: inClaude.SAGE_HOME }, { id: "codex", label: "Codex", provider: "codex", path: inCodex.SAGE_HOME }, { id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }];
   const config = join(base, "home", ".config", "sage-board", "board.json"), stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources, port: 0, app: APP, duringRead, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
+  const server = quietBoard({ sources, port: await boardCommandPort(), app: APP, duringRead, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify(sources)], { output: () => {}, env });
