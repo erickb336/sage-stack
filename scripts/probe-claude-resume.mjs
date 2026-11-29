@@ -5,8 +5,9 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
-function fakeMessagesApi() {
+async function fakeMessagesApi() {
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', chunk => { body += chunk; });
@@ -31,7 +32,8 @@ function fakeMessagesApi() {
       response.end(JSON.stringify({ ...message, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' }));
     });
   });
-  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+  const port = await boardCommandPort();
+  return new Promise(resolve => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 
 function scratchHome(folder, port) {

@@ -1,15 +1,19 @@
-import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ghGet } from "./branch-protection.mjs";
 import { readLocalGit } from "./local-git.mjs";
+import { logbookFolder as folderOf } from "./logbook-fields.mjs";
 import { stoppedText } from "./move-text.mjs";
 
 const BINDINGS = ["root", "folder", "commits", "at"];
 const PLUGINS = ["provider", "contract", "at"];
 const CONTRACT = "2";
 export const LOGBOOK_FOLDER = /^[a-z0-9-]+-[0-9a-f]{6}$/;
+export const realOf = (path) => {
+  try { return realpathSync.native(path); } catch { return path; }
+};
+export const checkoutLine = (text) => (text?.endsWith("\n") ? text.slice(0, -1) : text);
 const COMMITS = /^(?:[0-9a-f]{40,64}(?:,[0-9a-f]{40,64})*)?$/;
 const SHALLOW = "A shallow clone needs its full history here: run git fetch --unshallow in it, then try again.";
 const LASTS = "Note: no sage command can change this answer later.";
@@ -78,10 +82,7 @@ export const checkoutLabel = (checkouts, root) => {
 
 const NO_FOLDER = ["ENOENT", "ENOTDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_ARG_TYPE"];
 
-export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLogbook, enroll, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, slug, swap, visible, withLock }) {
-  const realOf = (path) => {
-    try { return realpathSync.native(path); } catch { return path; }
-  };
+export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLogbook, enroll, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, swap, visible, withLock }) {
   const sameDir = (a, b) => {
     if (typeof a !== "string" || typeof b !== "string") return false;
     if (a === b) return true;
@@ -100,7 +101,6 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
     if (env.SAGE_SHARED_HOME && !isAbsolute(env.SAGE_SHARED_HOME)) refuse(`SAGE_SHARED_HOME is ${JSON.stringify(visible(env.SAGE_SHARED_HOME))}, but it must be an absolute path, so that each folder finds the same shared root. Nothing changed. Ask the user to fix it.`);
     return sharedRoot(env);
   };
-  const folderOf = (checkout) => `${slug(basename(checkout))}-${createHash("sha1").update(checkout).digest("hex").slice(0, 6)}`;
   const roots = (env) => {
     const seenPaths = new Map();
     for (const { provider: name, path } of [{ provider: provider ?? null, path: sageRoot(env) }, ...legacyRoots(env)]) if (!seenPaths.has(resolve(path))) seenPaths.set(resolve(path), name);
@@ -240,7 +240,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
         if (!logbook) continue;
         let told;
         try {
-          told = readRegular(join(dir, "checkout.txt"), { link: false, max: 65536 })?.trim();
+          told = checkoutLine(readRegular(join(dir, "checkout.txt"), { link: false, max: 65536 }));
         } catch {}
         const at = told && isAbsolute(told) ? realOf(told) : undefined;
         if (name === folder) sources.push({ provider: root.provider, dir, checkout: at ?? key, own: true });

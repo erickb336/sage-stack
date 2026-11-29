@@ -1,0 +1,13 @@
+id: no-system-picked-test-port
+valid:
+  - 'const server = quietBoard({ sources, port: await boardCommandPort(), app: APP });'
+  - 'await new Promise((accept) => other.listen(await boardCommandPort(), "127.0.0.1", accept));'
+  - 'holder.listen(port, "127.0.0.1", done);'
+  - 'const options = { port: 43200, timeout: 0 };'
+  - 'assert.throws(() => createBoardConfig(file, { sources, port: 0 }), /1024 to 65535/);'
+invalid:
+  - 'const server = quietBoard({ sources, port: 0, app: APP }, { create: createBoardServer });'
+  - 'const server = createBoardServer({ sources: readSources(old, env), port: 0, app: APP });'
+  - 'await new Promise((accept) => other.listen(0, "127.0.0.1", accept));'
+  - 'return new Promise(resolve => server.listen(0, () => resolve(server)));'
+  - 'server.listen(0);'

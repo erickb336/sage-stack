@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { createStateTool } from "../sage-core/index.mjs";
+import { checkoutLine, createStateTool } from "../sage-core/index.mjs";
 
 const OWNER = [["gate", "answer"], ["gate", "undo"], ["gate", "give"], ["chief", "name"]];
 export const ARCHIVE_JOBS = { archive: ["config", "archived=yes"], restore: ["config", "archived=no"] };
@@ -25,7 +25,7 @@ function toldCheckout(dir) {
   let told = "";
   try {
     const file = join(dir, "checkout.txt"), stat = lstatSync(file);
-    if (stat.isFile() && stat.size <= 65536) told = readFileSync(file, "utf8").trim();
+    if (stat.isFile() && stat.size <= 65536) told = checkoutLine(readFileSync(file, "utf8"));
   } catch {}
   if (!isAbsolute(told)) return { unnamed: true, at: [] };
   try { return { at: [realpathSync(told)] }; } catch { return { at: [] }; }

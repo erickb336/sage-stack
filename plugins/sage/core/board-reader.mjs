@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { validateObservations } from "./observations.mjs";
 import { capNames, logbookSettings } from "./logbook-fields.mjs";
 import { MILESTONE_ID, TASK_ID, checkMilestones, renameRows } from "./milestone-rules.mjs";
-import { BINDING_COLUMNS, bindingRow, checkoutGone, githubRemote, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
+import { BINDING_COLUMNS, bindingRow, checkoutGone, checkoutLine, githubRemote, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
 import { chiefsWhole } from "./chiefs.mjs";
 import { LIVE_FOLDER, NAMES_FILE, chiefNames, liveRecord } from "./chief-live.mjs";
 import { MOVES } from "./shared-root.mjs";
@@ -91,7 +91,7 @@ function githubRemotes(config) {
 export function logbookIdentity(directory, budget = null, into = { diagnostics: [], warnings: [] }, bound = undefined) {
   const found = { checkout: undefined, repository: null, upstream: null, archived: false };
   if (bound !== undefined) found.checkout = bound ?? undefined;
-  else try { found.checkout = regular(join(directory, "checkout.txt"), budget).trim(); }
+  else try { found.checkout = checkoutLine(regular(join(directory, "checkout.txt"), budget)); }
   catch (error) { if (error.code !== "ENOENT") into.diagnostics.push(`checkout: ${error.code ?? error.message}`); }
   const remotes = (() => { try { return isAbsolute(found.checkout ?? "") ? githubRemotes(regular(join(found.checkout, ".git", "config"), budget)) : {}; } catch { return {}; } })();
   found.repository = remotes.origin ?? null;

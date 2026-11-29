@@ -11,6 +11,7 @@ import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { HOSTILE_TEXT, writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,7 +39,7 @@ async function open(t, options = {}, { path = "/app/#overview", theme = "dark", 
   }
   const stateDir = seen === undefined ? null : join(dir, "state");
   if (stateDir) mkdirSync(stateDir, { mode: 0o700 });
-  const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: 0, app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" });
+  const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" });
   const { port } = await server.start();
   await server.ready();
   const base = `http://127.0.0.1:${port}`;

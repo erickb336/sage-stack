@@ -11,6 +11,7 @@ import { readerUrl } from "../packages/sage-board/reader.mjs";
 import { HOSTILE_TEXT, UNICODE_TEXT, writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,7 +29,7 @@ async function openBoard(t, options = {}, path = "/app/#overview") {
     const config = join(book, "config.json");
     writeFileSync(config, JSON.stringify({ ...existsSync(config) && JSON.parse(readFileSync(config, "utf8")), name: "twin" }));
   }
-  const server = quietBoard({ sources: [{ ...source, path: join(dir, "logbooks") }], port: 0, app: APP });
+  const server = quietBoard({ sources: [{ ...source, path: join(dir, "logbooks") }], port: await boardCommandPort(), app: APP });
   const { port } = await server.start();
   await server.ready();
   const base = `http://127.0.0.1:${port}`;

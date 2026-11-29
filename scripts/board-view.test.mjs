@@ -5,11 +5,11 @@ import { execFileSync } from "node:child_process";
 import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createStateTool } from "../packages/sage-core/index.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
-import { landingRule } from "../packages/sage-core/board-view.mjs";
+import { boardProjectKey, landingRule } from "../packages/sage-core/board-view.mjs";
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -171,3 +171,37 @@ for (const autopilot of [false, true]) for (const globalState of ["unavailable",
     assert.deepEqual(snapshot(root), before);
   });
 }
+
+test("F-T846-5: this project is the logbook of this checkout only; another checkout with the same folder name never shows as this one, in the chat board or the board link", t => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks"), mine = join(dir, "a", "app"), other = join(dir, "b", "app");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tool = createStateTool({ defaultRoot: () => root }), env = { ...process.env, SAGE_HOME: root }, sources = [{ id: "current", path: root }];
+  const add = (project, title) => tool.sage(["task", "add", "--name", title, "--priority", "P2", "--title", title, "--size", "small", "--project", project], env);
+  const board = project => tool.sage(["board", "this", "--view", "chat", "--project", project], env);
+  for (const folder of [mine, other]) mkdirSync(folder, { recursive: true });
+  tool.sage(["init", "--project", other], env); add(other, "Other checkout task");
+  tool.sage(["task", "T1", "set", "state=briefed", "--project", other], env);
+  assert.throws(() => board(mine), /No recorded project matches this board scope/, "a checkout with no logbook shows no other checkout's tasks");
+  assert.equal(boardProjectKey({ sources, project: mine }), null, "and the board link opens no other checkout");
+  tool.sage(["init", "--project", mine], env); add(mine, "Own task");
+  assert.equal(boardProjectKey({ sources, project: mine }), basename(tool.storeDir(mine, env)), "its own logbook, also before it records its checkout");
+  tool.sage(["task", "T1", "set", "state=briefed", "--project", mine], env);
+  const shown = board(mine);
+  assert.ok(shown.includes("Own task") && !shown.includes("Other checkout task"), shown);
+});
+
+const caseBlind = (() => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-case-"));
+  try { mkdirSync(join(dir, "Probe")); return fs.realpathSync.native(join(dir, "probe")) === fs.realpathSync.native(join(dir, "Probe")); } catch { return false; } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+test("F-T846-15: a path in another letter case still finds this checkout's legacy logbook, in the chat board and the board link", { skip: !caseBlind && "the temp folder is on a case-sensitive volume, where a path in another case is another folder" }, t => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks"), real = join(dir, "MyApp"), typed = join(dir, "myapp");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tool = createStateTool({ defaultRoot: () => root }), env = { ...process.env, SAGE_HOME: root }, sources = [{ id: "current", path: root }];
+  mkdirSync(real); execFileSync("git", ["init", "-q", real]);
+  tool.sage(["init", "--project", real], env);
+  tool.sage(["task", "add", "--name", "Own task", "--priority", "P2", "--title", "Own task", "--size", "small", "--project", real], env);
+  tool.sage(["task", "T1", "set", "state=briefed", "--project", real], env);
+  assert.equal(boardProjectKey({ sources, project: typed }), basename(tool.storeDir(real, env)));
+  assert.ok(tool.sage(["board", "this", "--view", "chat", "--project", typed], env).includes("Own task"));
+});

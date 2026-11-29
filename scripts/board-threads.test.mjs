@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const HEADERS = {
   tasks: "id title size risk route state branch pr round keys",
@@ -51,7 +52,7 @@ async function board(t, { ready = true, root, logbook, ...options } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-threads-"));
   root ??= join(dir, "source");
   const project = writeLogbook(root, logbook);
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: 0, app: APP, ...options });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options });
   t.after(async () => { if (options.holds) { Atomics.store(options.holds, 0, 0); Atomics.notify(options.holds, 0); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   if (ready) await within(server.ready(), "the first read");
