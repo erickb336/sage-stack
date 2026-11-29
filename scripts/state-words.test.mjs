@@ -341,3 +341,17 @@ test("F-T1096-4: a task whose state the board cannot read shows the word unknown
   const board = model({ row: task("T1", "half-done") });
   assert.equal(renderTaskText(board.tasks[0]).split("\n")[1], "one · sample · unknown · small");
 });
+
+test("F-T1077-36: one rule says which row an answer names, for the board app and the reader: the whole text, the text after its code, the code alone, each code of a batch answer, and a design answer with words", () => {
+  const names = (label, answer, batch) => words.answerNames(label, answer, batch);
+  assert.deepEqual([names("A: yes", "A: yes"), names("A: yes", "yes"), names("A: yes", "a"), names("A: yes", "A · yes"), names("B: no", "A")], [true, true, true, true, false]);
+  assert.deepEqual([names("1B: red", "1B, 2A", true), names("2A: small", "1B, 2A", true), names("2B: large", "1B, 2A", true), names("1B: red", "1B, 2A")], [true, true, false, false], "a list of codes names rows only in a batch question");
+  assert.equal(names(words.DESIGN_OPTIONS[1], words.withWords("a wider sheet")), true);
+  assert.equal(words.answerOption(["A: yes", "B: no"], "a"), -1, "the state tool's own rule stays exact");
+});
+
+test("F-T1077-34: a heading's id is the one that a link in GitHub's form names", () => {
+  assert.equal(words.headingId("What's new?"), words.headingId("whats-new"));
+  assert.equal(words.headingId("Step 2: run it"), words.headingId("step-2-run-it"));
+  assert.equal(words.headingId("a_b c"), words.headingId("a_b-c"));
+});

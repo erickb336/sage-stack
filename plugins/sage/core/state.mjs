@@ -3900,7 +3900,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const { task } = taskOf(dir, id), to = chiefNamed(dir, opt.to);
         if (task.chief === to) refuse(`${task.id} already belongs to ${to}. Nothing changed.`);
         const other = openTakeovers(gates, task).find(({ p }) => p.to !== to)?.g;
-        if (other) refuse(`${other.id} is open already: it asks to hand ${task.id} to ${chiefLabel(dir, replaceOf(other).to)}. A task has one open takeover question at a time: ${sub === "give" ? `answer ${other.id} first (or undo your board answer to it), then give ${task.id} again` : `ask the owner to answer ${other.id} first, then ask for ${task.id} again`}. Nothing changed.`);
+        if (other) refuse(`${other.id} is open already: it asks to hand ${task.id} to ${chiefLabel(dir, replaceOf(other).to)}. A task has one open takeover question at a time: ${sub === "give" ? `answer ${other.id} first, then give ${task.id} again (an answer on the board counts once the chief picks it up)` : `ask the owner to answer ${other.id} first, then ask for ${task.id} again`}. Nothing changed.`);
         return takeoverGate(dir, task, to);
       }
       if (sub === "answer" || sub === "undo") {

@@ -100,8 +100,8 @@ test("T1061, T1064, T1059: J2 and J3 are within two clicks of the Overview, and 
   assert.equal((await page.request.get(page.url())).status(), 200, "the reader's question page answers 200");
   assert.equal(clicks, 2, "J1: the full question in two clicks");
   assert.match(await page.locator("main").textContent(), /Answers.*A: yes, as a new private list.*C1's pick.*B: no/s, "the chief's pick first");
-  await page.getByRole("link", { name: /Back to Needs you/ }).click();
-  await page.getByRole("heading", { name: "Needs you" }).waitFor();
+  await page.getByRole("link", { name: /Back to the question/ }).click();
+  await page.locator("#question-h").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
   await page.goto(`${base}${taskPage("T10")}`);
   await taskTitle(page).filter({ hasText: "Sample sync design" }).waitFor();
   await page.getByRole("tab", { name: /Decisions/ }).click();
