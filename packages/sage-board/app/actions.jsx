@@ -427,7 +427,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
   const pick = gate.options.includes(picked) ? gate.options.indexOf(picked) : null;
   const rows = answerRows(gate.message), unanswered = !gate.answer && !gate.answered, chief = chiefOf(model.chiefs, gate.logbook, gate.owner), owner = chief ? chiefName(chief.id, chief.provider) : gate.owner ?? "the chief";
   const item = itemOf(gate, openId), ready = unanswered && writes === "paired" && !archived && !said?.ok;
-  const tone = !said ? null : said.ok ? "done" : said.json?.pending ? "note" : "refused";
+  const tone = !said ? null : said.ok ? "done" : said.json?.pending ? "note" : "refused", told = said && (unanswered || tone !== "refused");
   const kept = archived ? `The project is archived now, so it waits until you restore it. Then ${owner} picks it up.` : `It waits for ${owner} to pick it up, at its next step.`;
   const result = !said ? null : said.ok ? (said.text.startsWith(gate.id) ? `You answered ${gate.id}: ${gate.options[pick]}. Recorded in the logbook. ${kept}` : said.text) : `${tone === "note" ? "" : "Not recorded. "}${said.text}`;
   const needsWords = gate.options[pick] === DESIGN_OPTIONS[1], cannotSend = pick === null || busy || needsWords && !words.trim();
@@ -455,7 +455,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
         : <p>{pick === null ? "Pick one answer." : <>Your answer: <b>{gate.options[pick]}</b></>} <span className="grow" />
             <button type="button" className="btn" onClick={() => setPick(null)}>Clear</button>
             <button type="button" className="btn primary" disabled={cannotSend} onClick={send}>Send answer</button></p>}
-      {said && !said.ok && unanswered && <p className={tone} role="alert" id="said" tabIndex={-1}>{result}</p>}
+      {told && !said.ok && <p className={tone} role="alert" id="said" tabIndex={-1}>{result}</p>}
       {ready && <p className="hint">The first answer wins: from the board or from the chief's chat. A later answer is refused and names the first one.</p>}
     </div>;
   const form = <div className="q-form">
@@ -501,7 +501,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
           <button type="button" className="btn primary" disabled={cannotSend} onClick={send}>Send</button></>}</p>
         {wordsField}
         {archived && unanswered && !said ? <p className="said">{project.name} is archived: restore it to answer.</p>
-          : said && (said.ok || unanswered) && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next model={model} gate={gate} />}</>}</div>}
+          : told && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next model={model} gate={gate} />}</>}</div>}
     </article>
   );
 }
