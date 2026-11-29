@@ -2367,12 +2367,15 @@ function lintNeed(checkout) {
 }
 
 function mergeCheck(sha, env = process.env, options = {}) {
-  if (!options.pr || options.head !== undefined || options.session === undefined) return assessMerge(sha, env, options);
+  return assessMerge(sha, env, options);
+}
+
+function mergeAnswer(sha, env, { pr, project, session }) {
   let head;
-  try { head = pullRequestHead(options.pr, options.project, env); } catch (e) {
-    return { ok: false, reason: `it cannot read the head branch of PR ${options.pr} from GitHub (${e?.message ?? e}), so it refuses the merge. Try again, or tell the user.` };
+  try { head = pullRequestHead(pr, project, env); } catch (e) {
+    return { ok: false, reason: `it cannot read the head branch of PR ${pr} from GitHub (${e?.message ?? e}), so it refuses the merge. Try again, or tell the user.` };
   }
-  return assessMerge(sha, env, { ...options, head });
+  return assessMerge(sha, env, { pr, head, project, session });
 }
 
 function boardLandingCheck(sha, env, logbook, pr, checkout) {
@@ -4191,5 +4194,5 @@ const { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pl
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

@@ -950,7 +950,7 @@ function gitGate(event, command, state, cwd, main, session) {
   let verdict;
   try {
     if (stateTool.error) throw stateTool.error;
-    verdict = stateTool.mergeCheck(merge.sha, process.env, { pr: merge.pr, project: realpathSync.native(cwd), session });
+    verdict = stateTool.mergeAnswer(merge.sha, process.env, { pr: merge.pr, project: realpathSync.native(cwd), session });
   } catch (e) {
     verdict = { reason: `it could not run (${e?.message ?? e}), so it refuses every merge. Tell the user.` };
   }

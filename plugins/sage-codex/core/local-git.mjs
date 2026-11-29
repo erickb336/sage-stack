@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import { readTime, timedOut } from "./host-limits.mjs";
+import { LateRead, readTime, timedOut } from "./host-limits.mjs";
 
 function trustedGit() {
   const candidates = process.platform === "darwin"
@@ -35,7 +35,8 @@ export function readLocalGit(project, args, input, { timeout: cap = 5000, maxBuf
       "-c", "protocol.allow=never", "-C", project, ...args],
     { env, input, timeout, maxBuffer, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"] });
   } catch (e) {
-    throw e?.code === "ETIMEDOUT" ? timedOut(what, cap, timeout) : e;
+    const late = e?.code === "ETIMEDOUT" && timedOut(what, cap, timeout);
+    throw late instanceof LateRead ? late : e;
   }
 }
 

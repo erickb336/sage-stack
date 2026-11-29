@@ -327,7 +327,7 @@ export const NO_GATE = `sage's gate is not running. If sage's hooks are not inst
 export async function checkMerge({ pr, sha }, cwd, env = process.env, session) {
   try {
     const { tool } = await import("../skills/sage/sage.mjs");
-    const verdict = tool.mergeCheck(sha, env, { pr, project: realpathSync.native(cwd), session });
+    const verdict = tool.mergeAnswer(sha, env, { pr, project: realpathSync.native(cwd), session });
     return verdict?.ok === true ? { ok: true } : { ok: false, reason: `sage: the merge check refuses: ${verdict?.reason}` };
   } catch (error) {
     return { ok: false, reason: `sage: the merge check could not run (${error?.message ?? error}), so it refuses every merge. Tell the user.` };
