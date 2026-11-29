@@ -827,3 +827,9 @@ for (const [name, say, tool] of [["Claude", claudeSay, claudeTool], ["Codex", co
   tool(w);
   assert.equal(passedOnOf(w), null, "F-T1186-9: the chief came back with sage mode on after the pass-on, so the old note goes");
 });
+
+test("F-T1077-17: a chief's stored name stays whole for the rename field, also when it ends in the chief's id; the id that the board adds to tell twins apart is not part of it", () => {
+  const now = Date.parse("2026-11-13T12:00:00.000Z"), at = "2026-11-13T08:30:00.000Z", rows = [{ id: "C1", provider: "claude", at }, { id: "C2", provider: "claude", at }, { id: "C3", provider: "codex", at }];
+  const chiefs = boardChiefs({ rows, names: { C1: "Desk", C2: "Desk", C3: "Night · C3" }, now });
+  assert.deepEqual(chiefs.map(({ name, given }) => [name, given]), [["Desk · C1", "Desk"], ["Desk · C2", "Desk"], ["Night · C3", "Night · C3"]]);
+});
