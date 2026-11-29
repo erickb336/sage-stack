@@ -29,6 +29,10 @@ export function useModel(url) {
         try { model = JSON.parse(event.data); model.chiefs = (model.chiefs ?? []).map(localName); } catch { return; }
         setState(previous => ({ ...previous, model, link: "live", lostAt: null }));
       });
+      source.addEventListener("read", event => {
+        const { at } = JSON.parse(event.data);
+        setState(previous => ({ ...previous, model: { ...previous.model, at } }));
+      });
       source.addEventListener("notice", event => {
         let text = null;
         try { text = JSON.parse(event.data).text; } catch { return; }

@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -83,8 +83,8 @@ function stream(f) {
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       for (let end; (end = buffer.indexOf("\n\n")) !== -1;) {
-        const lines = buffer.slice(0, end).split("\n"); buffer = buffer.slice(end + 2);
-        frames.push({ event: lines.find(line => line.startsWith("event: "))?.slice(7), data: JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)) });
+        const frame = buffer.slice(0, end), lines = frame.split("\n"); buffer = buffer.slice(end + 2);
+        frames.push({ event: lines.find(line => line.startsWith("event: "))?.slice(7), data: JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)), bytes: Buffer.byteLength(frame) + 2 });
       }
       check();
     }
@@ -168,6 +168,58 @@ test("T1215: a failed read keeps the newest good read, not an older one, marked 
   writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample repaired title"));
   const repaired = await events.model(model => !model.stale && has(model, "Sample repaired title"));
   assert.deepEqual(repaired.problems, []);
+});
+
+test("T1294: a read with the same content and a new time sends no second model, only a small read event; a new page gets the model with the current time at once", async t => {
+  const T0 = "2026-11-29T10:00:00.000Z", T1 = "2026-11-29T10:07:00.000Z", T2 = "2026-11-29T10:09:00.000Z";
+  let now = T0;
+  const f = await board(t, { clock: () => now }), events = stream(f); t.after(() => events.close());
+  assert.equal((await events.model(model => has(model, "Sample first task"))).at, T0);
+  now = T1;
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  const read = await events.find(frame => frame.event === "read");
+  assert.deepEqual(read.data, { at: T1 }, "the read event carries the time of the new read");
+  assert.ok(read.bytes < 80, `the read event is small: ${read.bytes} bytes`);
+  assert.equal(events.models().length, 1, "the read with the same content sent no second model");
+  const fresh = stream(f); t.after(() => fresh.close());
+  const first = await fresh.find(() => true);
+  assert.deepEqual([first.event, first.data.at], ["model", T1], "a new page gets the model with the time of the last read, in one event");
+  now = T2;
+  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample changed title"));
+  const changed = await events.model(model => has(model, "Sample changed title"));
+  assert.equal(changed.at, T2, "a new model carries its own read time");
+  assert.deepEqual(events.frames.filter(frame => frame.event === "read").map(frame => frame.data.at), [T1], "no read event repeats the time that a model event carried");
+});
+
+test("T1294: a page that reads its stream slowly gets the newest model and read time when it catches up, not a read time for an older model", async t => {
+  let now = "2026-11-29T10:00:00.000Z";
+  const keptBlocked = "the server keeps the blocked page for 1 hour here, not 30 s: it stays paused while 9 reads end, which took 17 s to 76 s on a busy Mac (F-T1294-2, F-T1294-4), and the test's own 30 s guards end the test first";
+  const f = await board(t, { clock: () => now, blockedFor: 3_600_000 }), events = stream(f); t.after(() => events.close());
+  await events.model(model => has(model, "Sample first task"));
+  const slow = { frames: [], buffer: "" };
+  const req = request({ host: "127.0.0.1", port: f.port, path: "/app/events", agent: false, headers: { Host: `127.0.0.1:${f.port}` } }, incoming => { slow.incoming = incoming; incoming.pause(); });
+  req.on("error", () => {}); req.end(); t.after(() => req.destroy());
+  await until(() => slow.incoming, "the slow page is connected");
+  const wide = i => `Sample wide title ${i} ${"x".repeat(600_000)}`;
+  for (let i = 1; i <= 8; i++) {
+    now = `2026-11-29T10:0${i}:00.000Z`;
+    writeFileSync(join(f.project, "tasks.tsv"), tasks(wide(i)));
+    await events.model(model => has(model, `Sample wide title ${i} `));
+  }
+  now = "2026-11-29T10:30:00.000Z";
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  await events.find(frame => frame.event === "read" && frame.data.at === now);
+  slow.incoming.setEncoding("utf8");
+  slow.incoming.on("data", chunk => {
+    slow.buffer += chunk;
+    for (let end; (end = slow.buffer.indexOf("\n\n")) !== -1;) {
+      const lines = slow.buffer.slice(0, end).split("\n"); slow.buffer = slow.buffer.slice(end + 2);
+      const data = JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)), event = lines.find(line => line.startsWith("event: "))?.slice(7);
+      if (event === "model") slow.model = data; else if (event === "read" && slow.model) slow.model = { ...slow.model, at: data.at };
+    }
+  });
+  slow.incoming.resume();
+  await until(() => slow.model && has(slow.model, "Sample wide title 8 ") && slow.model.at === now, `the slow page holds the newest model with the newest read time (${keptBlocked})`);
 });
 
 test("T1215 (C7): when the answering thread stops, the request that it held gets 'reading again'; the pages answer after the next read, and a new thread reads the next change", async t => {
