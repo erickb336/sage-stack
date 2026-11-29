@@ -1,14 +1,17 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
+import { GH_READ_MS, GIT_READ_MS, LateRead, readTime, timedOut } from "./host-limits.mjs";
+import { readLocalGit } from "./local-git.mjs";
 
 export const PR = /^[1-9][0-9]*$/;
 
 export function pullRequestHead(pr, cwd, env = process.env) {
   if (!/^\d+$/.test(String(pr ?? "")) || !BigInt(pr)) throw new Error("the merge names no pull request number");
   pr = String(BigInt(pr));
-  const r = spawnSync("gh", ["pr", "view", pr, "--json", "headRefName,isCrossRepository"], { cwd, encoding: "utf8", timeout: 5000, killSignal: "SIGKILL", maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"], env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
-  if (r.error) throw new Error(r.error.code === "ETIMEDOUT" ? "gh did not answer in 5 seconds" : r.error.message);
+  const timeout = readTime(GH_READ_MS, `gh pr view ${pr}`);
+  const r = spawnSync("gh", ["pr", "view", pr, "--json", "headRefName,isCrossRepository"], { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"], env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
+  if (r.error) throw r.error.code === "ETIMEDOUT" ? timedOut(`gh pr view ${pr}`, GH_READ_MS, timeout) : r.error;
   if (r.status !== 0) throw new Error(`gh pr view ${pr} failed`);
   const view = JSON.parse(r.stdout);
   if (view?.isCrossRepository !== false) throw new Error(`PR ${pr} is not a branch of this repository`);
@@ -59,39 +62,72 @@ export function keptUsersText(logbook, task) {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
-const MERGES_MAX = 100, FILES_MAX = 3000, REPO = "repos/{owner}/{repo}";
-const ghRead = (cwd, env) => (args) => {
+const MERGES_MAX = 100, FILES_MAX = 3000, PAGES_MS = 15000, REPO = "repos/{owner}/{repo}", SHA = /^[0-9a-f]{40}$/;
+const ghRead = (cwd, env) => (args, what = `gh ${args.slice(0, 2).join(" ")}`) => {
   const { GH_HOST, GH_REPO, ...rest } = env;
-  const r = spawnSync("gh", args, { cwd, encoding: "utf8", timeout: 15000, killSignal: "SIGKILL", maxBuffer: 2 ** 24, stdio: ["ignore", "pipe", "pipe"], env: { ...rest, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
-  if (r.error) throw new Error(r.error.code === "ETIMEDOUT" ? `gh ${args.slice(0, 2).join(" ")} did not answer in 15 seconds` : r.error.message);
+  const cap = args.includes("--paginate") ? PAGES_MS : GH_READ_MS, timeout = readTime(cap, what);
+  const r = spawnSync("gh", args, { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 2 ** 24, stdio: ["ignore", "pipe", "pipe"], env: { ...rest, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
+  if (r.error) throw r.error.code === "ETIMEDOUT" ? timedOut(what, cap, timeout) : r.error;
   if (r.status !== 0) throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${(r.stderr || r.stdout).trim().split("\n")[0]}`);
   return args.includes("--paginate") ? r.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line)) : JSON.parse(r.stdout);
 };
+const localRead = (cwd) => (args, input) => readLocalGit(cwd, args, input, { timeout: GIT_READ_MS }).toString();
 const isTime = (text) => typeof text === "string" && !Number.isNaN(Date.parse(text));
 
 function changedFiles(gh, n, count) {
-  const list = gh(["api", `${REPO}/pulls/${n}/files?per_page=100`, "--paginate", "--jq", ".[] | .filename | @json"]);
+  const list = gh(["api", `${REPO}/pulls/${n}/files?per_page=100`, "--paginate", "--jq", ".[] | .filename | @json"], `gh api pulls/${n}/files`);
   if (!Array.isArray(list) || list.some((path) => typeof path !== "string")) throw new Error(`GitHub gave no list of the changed files of PR ${n}`);
   if (count !== undefined && list.length < count) throw new Error(`GitHub listed only ${list.length} of the ${count} changed files of PR ${n}`);
   if (count === undefined && list.length >= FILES_MAX) throw new Error(`PR ${n} has ${FILES_MAX} or more changed files, and GitHub lists only ${FILES_MAX}`);
   return list;
 }
 
-export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, env)) {
+class Refused extends Error {}
+function laterFiles(read, base, after) {
+  const git = (args, input) => {
+    try { return read(args, input); } catch (e) {
+      if (e instanceof LateRead) throw e;
+      throw new Refused(`the merge check cannot read the files of the later merges into main from git in this checkout (git ${args[0]}: ${String(e?.message ?? e).split("\n")[0]}), so it refuses the merge. Run git fetch origin, then merge again.`);
+    }
+  };
+  if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") throw new Refused("this checkout is shallow, so it cannot read the files of the later merges into main. Nothing merged. Run git fetch --unshallow origin, then merge again.");
+  const found = git(["cat-file", "--batch-check=%(objectname) %(objecttype)"], [base, ...after].map((m) => `${m.sha}\n`).join("")).split("\n");
+  const missing = [base, ...after].find((m, i) => found[i] !== `${m.sha} commit`);
+  if (missing) throw new Refused(`this checkout does not have main's merge ${missing.sha.slice(0, 7)} (PR ${missing.number}), so it cannot read the files of the later merges. Nothing merged. Run git fetch origin, then merge again.`);
+  const owner = new Map(after.map((m) => [m.sha, m.number])), files = new Map(after.map((m) => [m.number, []]));
+  let open = [], commit;
+  const close = () => { if (owner.has(commit)) files.get(owner.get(commit)).push(...open.splice(0)); };
+  for (const word of git(["log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-only", "-z", "--format=%x01%H", "--topo-order", "--reverse", `^${base.sha}`, ...after.map((m) => m.sha), "--"]).split("\0")) {
+    const token = word.replace(/^\n/, "");
+    if (!token.startsWith("\x01")) { if (token) open.push(token); continue; }
+    close();
+    commit = token.slice(1);
+  }
+  close();
+  return after.map((m) => ({ n: m.number, files: files.get(m.number) }));
+}
+
+export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, env), git = localRead(cwd)) {
   let base, since, closed, after, hits;
   try {
     const view = gh(["api", `${REPO}/pulls/${pr}`, "--jq", "{base: .base.ref, changed: .changed_files}"]);
     since = gh(["api", `${REPO}/commits/${sha}`, "--jq", "{date: .commit.committer.date}"]).date;
     if (typeof view?.base !== "string" || !Number.isInteger(view.changed) || !isTime(since)) throw new Error("GitHub gave no base branch, count of changed files or commit time");
     base = view.base;
-    closed = gh(["api", `${REPO}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=${MERGES_MAX}`, "--jq", "[.[] | {number, merged: .merged_at, updated: .updated_at}]"]);
+    closed = gh(["api", `${REPO}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=${MERGES_MAX}`, "--jq", "[.[] | {number, merged: .merged_at, updated: .updated_at, sha: .merge_commit_sha}]"]);
     if (!Array.isArray(closed) || closed.some((m) => !Number.isInteger(m?.number) || !isTime(m.updated) || (m.merged !== null && !isTime(m.merged)))) throw new Error("GitHub gave a closed pull request with no number, update time or merge time");
     if (closed.length >= MERGES_MAX && closed.every((m) => Date.parse(m.updated) >= Date.parse(since))) return `${MERGES_MAX} or more pull requests into ${base} closed or changed after the head ${sha.slice(0, 7)} of PR ${pr}, so the merge check refuses: CI may never have run on a head that holds their merges. Merge ${base} into the branch, wait for CI to pass on the new head, then check again.`;
-    after = closed.filter((m) => m.merged && m.number !== Number(pr) && Date.parse(m.merged) > Date.parse(since)).sort((a, b) => a.number - b.number);
+    const merges = closed.filter((m) => m.merged && m.number !== Number(pr)).sort((a, b) => Date.parse(a.merged) - Date.parse(b.merged) || a.number - b.number);
+    after = merges.filter((m) => Date.parse(m.merged) >= Date.parse(since));
     if (!after.length) return "";
+    const before = merges.findLast((m) => Date.parse(m.merged) < Date.parse(since));
     const mine = new Set(changedFiles(gh, pr, view.changed));
-    hits = after.map((m) => ({ n: m.number, files: changedFiles(gh, m.number).filter((p) => mine.has(p)) })).filter((m) => m.files.length);
+    const local = before && [before, ...after].every((m) => SHA.test(m.sha ?? ""));
+    hits = (local ? laterFiles(git, before, after) : after.map((m) => ({ n: m.number, files: changedFiles(gh, m.number) })))
+      .map((m) => ({ n: m.n, files: [...new Set(m.files.filter((p) => mine.has(p)))] })).filter((m) => m.files.length).sort((a, b) => a.n - b.n);
   } catch (e) {
+    if (e instanceof Refused) return e.message;
+    if (e instanceof LateRead) return `${e.message}. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.`;
     return `the merge check cannot read from GitHub which merges into the base branch came after the last CI of PR ${pr} (${e?.message ?? e}), so it refuses the merge. Check that gh is logged in, then check again.`;
   }
   if (!hits.length) return "";

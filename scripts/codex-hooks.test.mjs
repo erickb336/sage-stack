@@ -176,7 +176,9 @@ test("the launcher runs the dispatcher of the version that Codex uses: local, el
   for (const name of ["0.9.0", "0.10.0", "0.10.0-alpha.1", "0.2.0"]) marker(s, name);
   writeFileSync(join(s.codex, "plugins/cache/sage/sage/9.9.9"), "a file is no version");
   const run = (event, input = { hook_event_name: event }) => { const r = s.launch(event, input); assert.equal(r.status, 0, r.stderr); return r.stdout ? JSON.parse(r.stdout) : undefined; };
-  assert.deepEqual(run("SubagentStop"), { version: "0.10.0", event: "SubagentStop", input: { hook_event_name: "SubagentStop" }, context: { codexHome: s.codex, launcherVersion: 2 } });
+  const from = Date.now(), first = run("SubagentStop");
+  assert.ok(first.context.started <= Date.now() && first.context.started >= from, "the launcher passes the time it started, so that the hook's deadline counts from there");
+  assert.deepEqual(first, { version: "0.10.0", event: "SubagentStop", input: { hook_event_name: "SubagentStop" }, context: { codexHome: s.codex, launcherVersion: 2, started: first.context.started } });
   marker(s, "local");
   assert.equal(run("PreToolUse").version, "local");
   assert.equal(run("PreToolUse", "not json").input, undefined, "an input that is not JSON reaches the dispatcher as undefined");

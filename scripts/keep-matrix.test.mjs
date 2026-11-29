@@ -325,3 +325,35 @@ test("T1103: with the logbook setting commit_email, both hooks refuse an agent's
   }
   for (const role of AGENT) assert.equal(ROLES[role](`git -C ${T} commit -m x`), undefined, `${role}: the setting is gone`);
 });
+
+test("T1214: with the logbook setting commit_email, both hooks refuse a push that sends a commit with another email, give the same rewrite line, and the commit rule allows that line", () => {
+  const EMAIL = "12345+someone@users.noreply.github.com", BASE_REF = "refs/remotes/origin/t1214-base";
+  const first = execFileSync("git", ["-C", PROJECT, "rev-parse", "main"], { encoding: "utf8" }).trim();
+  const mine = { "claude agent": "sage/t1-a", "codex agent": "sage/t2-b" };
+  const tips = Object.fromEntries(Object.values(mine).map((branch) => [branch, execFileSync("git", ["-C", PROJECT, "rev-parse", branch], { encoding: "utf8" }).trim()]));
+  for (const role of AGENT) assert.equal(ROLES[role](`git -C ${T} push -u origin ${mine[role]}`), undefined, `${role}: no setting, no author check`);
+  claude.sage(["config", `commit_email=${EMAIL}`, "commit_name=Some One", "--project", PROJECT, "--chief", C1], env);
+  try {
+    const rootOnly = {};
+    for (const role of AGENT) {
+      rootOnly[role] = ROLES[role](`git -C ${T} push -u origin ${mine[role]}`);
+      assert.match(rootOnly[role] ?? "passed", new RegExp(`^sage: this push sends 1 commit on ${mine[role].replace("/", "\\/")} whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): ${first.slice(0, 7)} \\(author and committer t@example\\.com\\)\\. Nothing was sent\\. The new commits are not one straight line`), role);
+    }
+    execFileSync("git", ["-C", PROJECT, "update-ref", BASE_REF, first]);
+    for (const branch of Object.values(mine)) {
+      const next = execFileSync("git", ["-C", PROJECT, "commit-tree", `${first}^{tree}`, "-p", first, "-m", "by a machine name"], { env: { ...gitEnv, GIT_AUTHOR_EMAIL: "someone@build-host.local", GIT_COMMITTER_EMAIL: "someone@build-host.local" }, encoding: "utf8" }).trim();
+      execFileSync("git", ["-C", PROJECT, "update-ref", `refs/heads/${branch}`, next]);
+    }
+    const lines = {};
+    for (const role of AGENT) {
+      const said = ROLES[role](`git -C ${T} push -u origin ${mine[role]}`);
+      lines[role] = /then push again: (git .*?)\.?$/.exec(said ?? "")?.[1];
+      assert.equal(lines[role], `git -C ${T} -c user.name='Some One' -c user.email=${EMAIL} rebase --exec 'git commit --amend --no-edit --reset-author' ${first} ${mine[role]}`, said);
+      for (const agent of AGENT) assert.equal(ROLES[agent](lines[role]), undefined, `${agent} runs the line of the ${role}`);
+    }
+  } finally {
+    claude.sage(["config", "commit_email=", "commit_name=", "--project", PROJECT, "--chief", C1], env);
+    execFileSync("git", ["-C", PROJECT, "update-ref", "-d", BASE_REF]);
+    for (const [branch, tip] of Object.entries(tips)) execFileSync("git", ["-C", PROJECT, "update-ref", `refs/heads/${branch}`, tip]);
+  }
+});

@@ -2,26 +2,27 @@ import { execFileSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
+import { identityWords, sh } from "./agent-rules.mjs";
+import { GH_READ_MS, GIT_READ_MS, LateRead, readTime, timedOut } from "./host-limits.mjs";
 
 export function gitHubRepository(url) {
   const m = /^(?:(?:https|ssh):\/\/(?:[^@\/\s?#%]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|[^@\/\s:?#%]+@(?:ssh\.)?github\.com:)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(url ?? "");
   return m && !/^\.+$/.test(m[1]) && !/^\.+$/.test(m[2]) ? `${m[1]}/${m[2]}` : undefined;
 }
 
-export function readGit(dir, args) {
+function timedRead(program, args, cap, env, what) {
+  const timeout = readTime(cap, what);
   try {
-    return execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined } });
-  } catch {
+    return execFileSync(program, args, { encoding: "utf8", timeout, maxBuffer: 2 ** 24, stdio: ["ignore", "pipe", "ignore"], env });
+  } catch (e) {
+    const late = e?.code === "ETIMEDOUT" && timedOut(what, cap, timeout);
+    if (late instanceof LateRead) throw late;
     return undefined;
   }
 }
-export function readGh(args) {
-  try {
-    return execFileSync("gh", args, { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GH_HOST: undefined, GH_REPO: undefined } });
-  } catch {
-    return undefined;
-  }
-}
+export const readGit = (dir, args) => timedRead("git", ["-C", dir, ...args], GIT_READ_MS, { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_NO_LAZY_FETCH: "1" }, `git ${args[0]}`);
+export const readGh = (args) => timedRead("gh", args, GH_READ_MS, { ...process.env, GH_HOST: undefined, GH_REPO: undefined }, "the read of the default branch from GitHub");
+const MOST_COMMITS = 1000;
 
 export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReader = readGh, mainReason = "work reaches main only through a pull request. Push the task's branch and open a pull request.", moveNote = "" } = {}) {
   if (typeof gitReader !== "function") throw new TypeError("readGit must be a function");
@@ -31,7 +32,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   const pushText = (text) => /\bpush\b/i.test(/\bgit\b([\s\S]*)/i.exec(text)?.[1] ?? "");
   const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
   const refuse = (why) => `${why} Push only with ${PUSH_FORM}.`;
-  function pushProblem(command, cwd, { owner } = {}) {
+  function pushProblem(command, cwd, { owner, identity } = {}) {
     let programs;
     try {
       ({ programs } = programsRun(command, cwd, undefined, { contextEvidence: true }));
@@ -39,16 +40,46 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       return pushText(bare(command)) ? refuse(unreadable(e, "a push")) : undefined;
     }
     defaults.clear();
-    for (const { run, wrapper, uncertainDirectory } of programs) {
-      if (wrapper) continue;
-      if (programName(run.word) === "git" && /^push$/i.test(gitSubcommand(run.args, 0))) {
-        const form = pushForm(run.args, uncertainDirectory ? undefined : run.dir ?? cwd);
-        if (typeof form === "string") return refuse(form);
-        const bar = ownerWhy(form, owner);
-        if (bar) return bar;
+    try {
+      for (const { run, wrapper, uncertainDirectory } of programs) {
+        if (wrapper) continue;
+        if (programName(run.word) === "git" && /^push$/i.test(gitSubcommand(run.args, 0))) {
+          const form = pushForm(run.args, uncertainDirectory ? undefined : run.dir ?? cwd);
+          if (typeof form === "string") return refuse(form);
+          const bar = ownerWhy(form, owner) ?? authorWhy(form, identity);
+          if (bar) return bar;
+        }
+        const send = sendsOtherwise(run.word, run.args);
+        if (send) return send.alone ? send.why : refuse(send);
       }
-      const send = sendsOtherwise(run.word, run.args);
-      if (send) return send.alone ? send.why : refuse(send);
+    } catch (e) {
+      if (!(e instanceof LateRead)) throw e;
+      return `${e.message}, so it refuses the push. Nothing was sent. Push again in a minute; if it fails again, tell the chief.`;
+    }
+    return undefined;
+  }
+  function authorWhy({ dir, remote, branches, remove }, identity) {
+    if (remove || !identity) return undefined;
+    let wanted;
+    try { wanted = identity(dir); } catch { wanted = undefined; }
+    if (typeof wanted?.email !== "string" || !wanted.email) return undefined;
+    const same = (email) => email.toLowerCase() === wanted.email.toLowerCase();
+    for (const branch of branches) {
+      const out = gitOut(dir, ["log", `--max-count=${MOST_COMMITS + 1}`, "--topo-order", "--no-show-signature", "--format=%H %P%x00%ae%x00%ce", `refs/heads/${branch}`, "--not", `--remotes=${remote}`, "--"]);
+      if (out === undefined) return `the hook cannot read the new commits of ${branch} (git log refs/heads/${branch} --not --remotes=${remote}), so it cannot check their emails, and it refuses the push. Check that ${branch} is a local branch of ${dir}.`;
+      const commits = out.split("\n").filter(Boolean).map((line) => {
+        const [ids, author = "", committer = ""] = line.split("\0"), [sha, ...parents] = ids.split(" ").filter(Boolean);
+        return { sha, parents, author, committer };
+      });
+      if (commits.length > MOST_COMMITS) return `this push sends more than ${MOST_COMMITS.toLocaleString("en")} new commits on ${branch}, so the hook does not check their emails, and it refuses the push. The user pushes it.`;
+      const bad = commits.filter((c) => !same(c.author) || !same(c.committer));
+      if (!bad.length) continue;
+      const who = (c) => (!same(c.author) && !same(c.committer) && c.author === c.committer ? `author and committer ${c.author}` : [!same(c.author) && `author ${c.author}`, !same(c.committer) && `committer ${c.committer}`].filter(Boolean).join(", "));
+      const named = `${bad.slice(0, 5).map((c) => `${c.sha.slice(0, 7)} (${who(c)})`).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}`;
+      const said = `this push sends ${bad.length} commit${bad.length === 1 ? "" : "s"} on ${branch} whose email is not the project's no-reply identity ${wanted.email} (the logbook setting commit_email): ${named}. Nothing was sent.`;
+      const linear = commits.every((c, i) => c.parents.length === 1 && (i === commits.length - 1 || c.parents[0] === commits[i + 1].sha));
+      if (!linear) return `${said} The new commits are not one straight line (they hold a merge commit or a root commit), so there is no rewrite line: a rebase would also rewrite main's commits. Report this to the chief.`;
+      return `${said} Rewrite the new commits with that identity, then push again: git -C ${sh(dir)} ${identityWords(wanted)} rebase --exec 'git commit --amend --no-edit --reset-author' ${commits.at(-1).parents[0]} ${sh(branch)}`;
     }
     return undefined;
   }
@@ -140,7 +171,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     const target = remoteDefault(remote, values);
     if (target.why) return target.why;
     const head = target.name.toLowerCase();
-    const sent = { dir, branches: branches.map((name) => name.replace(/^(?:refs\/)?(?:heads\/)?/i, "")) };
+    const sent = { dir, remote, remove, branches: branches.map((name) => name.replace(/^(?:refs\/)?(?:heads\/)?/i, "")) };
     const onDefault = sent.branches.find((to) => to.toLowerCase() === head);
     if (onDefault) return `${onDefault} is the default branch of ${remote}: ${mainReason}`;
     if (remove) return sent;

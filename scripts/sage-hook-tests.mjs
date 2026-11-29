@@ -824,14 +824,14 @@ test("the exact form is refused when GitHub does not show a first creation at on
 test("a gh call that does not answer in time is a refusal, not an ask (T24)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { sleep: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh did not answer in time\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 5 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "the hook stopped gh before its 30 s of sleep ended");
 });
 
 test("a gh that ignores SIGTERM is killed at the timeout, so the refusal comes inside the hook's 10 seconds (T29 GH-SIGTERM-IGNORED)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { stubborn: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh did not answer in time\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 5 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "SIGKILL stopped gh before its 15 s of sleep ended; a SIGTERM would have waited for them");
 });
 
@@ -1711,7 +1711,7 @@ test("the rule holds for every tool that runs a command: Monitor, PowerShell and
     assert.equal(denied(s.send({ ...tool(name, { command: read, description: "d" }), ...AGENT })), undefined, `${name}: a read`);
   }
   assert.match(denied(s.send({ ...tool("mcp__terminal__run_in_terminal", { script: forged }), ...AGENT })) ?? "", ONLY_CHIEF, "the command in another field");
-  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse[0].matcher;
+  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse.map((group) => group.matcher).join("|");
   for (const name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run_in_terminal", "Write"]) assert.match(name, new RegExp(`^(?:${matcher})$`), `Claude Code sends ${name} to the hook`);
 });
 
@@ -3128,7 +3128,7 @@ test("T229, T1059: the board config rule refuses the ordinary shapes, the board'
     rmSync(dir, { recursive: true, force: true });
   }
   assert.deepEqual(wrong, []);
-  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse[0].matcher;
+  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse.map((group) => group.matcher).join("|");
   for (const name of ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"]) assert.match(name, new RegExp(`^(?:${matcher})$`), `Claude Code sends ${name} to the hook`);
 });
 
@@ -5162,12 +5162,23 @@ test("F-T273-8: a task in the PR's history with another branch refuses the merge
 });
 
 test("F-T273-8: a failed, slow or fork read of the head branch refuses the merge (fail closed)", () => {
-  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_HEAD: "slow" }, /gh did not answer in 5 seconds/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
+  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_HEAD: "slow" }, /gh pr view 41 did not answer in 3 seconds/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
     const s = autopilotSession(env);
     const reason = denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`)));
-    assert.match(reason ?? "", /^sage: the hook could not read the head branch of PR 41 from GitHub \(/, JSON.stringify(env));
+    assert.match(reason ?? "", /^sage: the merge check refuses: it cannot read the head branch of PR 41 from GitHub \(/, JSON.stringify(env));
     assert.match(reason ?? "", why, JSON.stringify(env));
   }
+});
+
+test("T1214 F-T1214-1: a slow GitHub stops the merge check at the hook's 8 s deadline, before Claude's 10 s limit, and the merge is refused with the deadline named", () => {
+  const answers = join(mkdtempSync(join(tmpdir(), "sage-slow-gh-")), "github.json");
+  writeFileSync(answers, JSON.stringify({ sleep: 2500, dates: { [SHA]: "2026-11-21T02:00:00Z" }, merged: [{ number: 50, merged: "2026-11-21T03:00:00Z", files: ["a.txt"] }] }));
+  const s = autopilotSession({ SAGE_TEST_GH: answers });
+  const from = Date.now();
+  const reason = denied(s.send(bash(MERGE)));
+  const took = Date.now() - from;
+  assert.match(reason ?? "allowed", /^sage: the merge check refuses: the hook's 8 s deadline ran out (?:during|before) gh api .*\. Nothing merged\. Run the merge again in a minute; if it fails again, tell the user\./);
+  assert.ok(took < 10_000, `the hook answered in ${took} ms (timing-ok: Claude Code cancels a hook at 10 s and lets the merge run; the deadline is 8 s from the hook's start, and four GitHub reads of 2.5 s each take 10 s without it)`);
 });
 
 test("T439: two tasks on one branch and PR merge under autopilot only when each passes; another branch for one task refuses", () => {

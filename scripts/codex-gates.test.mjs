@@ -1933,6 +1933,23 @@ test("in sage mode a push takes core's push form, as in the Claude hook; outside
   assert.equal(w.send(pre("Bash", "git push --force origin sage/t1")), undefined, "outside sage mode");
 });
 
+test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh still gets an answer: the push is refused, with the deadline named", (t) => {
+  const w = world(t);
+  spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  w.mode({ sage: true, autopilot: false });
+  w.typed("sage mode");
+  const stalled = join(w.dir, "stalled");
+  mkdirSync(stalled);
+  writeFileSync(join(stalled, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
+  const driver = join(w.dir, "dispatch-driver.mjs");
+  writeFileSync(driver, `import { dispatch } from ${JSON.stringify(new URL("../plugins/sage-codex/hooks/dispatch.mjs", import.meta.url).href)};\nconst out = await dispatch("PreToolUse", JSON.parse(process.argv[2]), { started: Date.now() - Number(process.argv[3]) });\nprocess.stdout.write(JSON.stringify(out ?? null), () => process.exit(0));\n`);
+  const input = { ...pre("Bash", "git push -u origin sage/t1"), transcript_path: w.transcript, cwd: w.project };
+  const r = spawnSync(process.execPath, [driver, JSON.stringify(input), "22000"], { encoding: "utf8", env: { ...w.env, PATH: `${stalled}:${w.env.PATH}` }, timeout: 30_000, killSignal: "SIGKILL" });
+  assert.equal(r.error, undefined, "the dispatch answered before the gh's 60 s stall ended");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(denied(JSON.parse(r.stdout)) ?? "allowed", /^sage: the hook's 24 s deadline ran out (?:during|before) the read of the default branch from GitHub, so it refuses the push\. Nothing was sent\. Push again in a minute; if it fails again, tell the chief\.?$/);
+});
+
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });

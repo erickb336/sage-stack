@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { boardLinkStop, chiefBeat } from "../core/index.mjs";
+import { boardLinkStop, chiefBeat, startDeadline } from "../core/index.mjs";
 import { readMode, tool } from "../skills/sage/sage.mjs";
 import { briefAnswer } from "./brief-hook.mjs";
 import { gateAnswer } from "./gate-hook.mjs";
@@ -67,7 +67,9 @@ export function pickup(event, input, output, env = process.env) {
   return { ...output, hookSpecificOutput: { hookEventName: event, additionalContext: given ? `${given}\n\n---\n\n${note}` : note } };
 }
 
+const TIMED = new Set(["PreToolUse", "PermissionRequest"]);
 export async function dispatch(event, input, context) {
+  if (TIMED.has(event)) startDeadline("codex", context?.started ?? Date.now());
   const output = pickup(event, input, await routed(event, input, context));
   setImmediate(() => beat(input));
   return output;

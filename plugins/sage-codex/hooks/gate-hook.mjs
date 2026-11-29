@@ -5,7 +5,7 @@ import { accessSync, constants, existsSync, linkSync, mkdirSync, readdirSync, re
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_GH, agentCommandProblem, agentGh, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, pullRequestHead, readModeFile, readOnlyPlace, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, TEAM } from "../core/index.mjs";
+import { AGENT_GH, agentCommandProblem, agentGh, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, TEAM } from "../core/index.mjs";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { verificationOptions } from "../skills/sage/verify-install.mjs";
 import { privateDirectory, readState } from "./hook-state.mjs";
@@ -325,15 +325,9 @@ export function takeProof(meta, name, env = process.env, input) {
 export const NO_GATE = `sage's gate is not running. If sage's hooks are not installed yet, tell the user. To install them, ${ASK_INSTALL}. Then the user trusts them with /hooks in the Codex CLI (or the app's hook review), and you try again.`;
 
 export async function checkMerge({ pr, sha }, cwd, env = process.env, session) {
-  let head;
-  try {
-    head = pullRequestHead(pr, cwd, env);
-  } catch (error) {
-    return { ok: false, reason: `sage: the hook could not read the head branch of PR ${pr} from GitHub (${error?.message ?? error}), so it refuses the merge. Try again, or tell the user.` };
-  }
   try {
     const { tool } = await import("../skills/sage/sage.mjs");
-    const verdict = tool.mergeCheck(sha, env, { pr, head, project: realpathSync.native(cwd), session });
+    const verdict = tool.mergeCheck(sha, env, { pr, project: realpathSync.native(cwd), session });
     return verdict?.ok === true ? { ok: true } : { ok: false, reason: `sage: the merge check refuses: ${verdict?.reason}` };
   } catch (error) {
     return { ok: false, reason: `sage: the merge check could not run (${error?.message ?? error}), so it refuses every merge. Tell the user.` };
@@ -377,7 +371,7 @@ function runningCodex(roots, env) {
     const binary = real(join(dir, "apply_patch"));
     if (!binary || inside(binary, roots)) continue;
     try {
-      const out = execFileSync(binary, ["--version"], { env, encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+      const out = execFileSync(binary, ["--version"], { env, encoding: "utf8", timeout: readTime(5000, "apply_patch --version"), stdio: ["ignore", "pipe", "ignore"] });
       return /^codex-cli (\S+)\s*$/.exec(out)?.[1] ?? null;
     } catch { return null; }
   }
@@ -385,7 +379,7 @@ function runningCodex(roots, env) {
 }
 function repositoryOf(gh, cwd, env) {
   try {
-    const name = execFileSync(gh, ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { argv0: "gh", cwd, env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }, encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const name = execFileSync(gh, ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { argv0: "gh", cwd, env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }, encoding: "utf8", timeout: readTime(3000, "gh repo view"), stdio: ["ignore", "pipe", "ignore"] }).trim();
     return /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(name) ? name : undefined;
   } catch { return undefined; }
 }
@@ -586,7 +580,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   }
   const gh = thread.child ? ghProblem(f.command, f.cwd, env) : undefined;
   if (gh) return refuse(thread, gh);
-  const push = pushes.pushProblem(f.command, f.cwd, { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env) });
+  const push = pushes.pushProblem(f.command, f.cwd, { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env), identity: (dir) => commitIdentity(tool.storeDir(dir, env)) });
   if (push) return deny(`sage: ${push}`);
   return undefined;
 }
