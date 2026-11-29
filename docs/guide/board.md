@@ -330,7 +330,7 @@ Each task has one page, at `/app/#task?key=<task key>`. The Overview, Tasks, Age
 
 About shows, in this order:
 
-- for a merged task, "What changed for you": the "What changes for users" part of its PR's description, which the logbook keeps when the task merges; else the RESULT of its newest lead's report, labelled; else "The board has no text for this change";
+- for a merged task, "What changed for you": the "What changes for users" part of its PR's description, which the logbook keeps when the task merges (the move to verified refuses a PR without that part; see [How it works](how-it-works.md)); else the RESULT of its newest lead's report, labelled; else "The board has no text for this change";
 - for each failed run with no later run of the same role, while the task is open: "Failed run", the reason and where it comes from (the run's failure line, else the RESULT of its kept report, else the chief's "R12 failed:" decision, else "No reason recorded"), and a link to its report when the logbook keeps one;
 - Milestone, Before and after ("Comes after" and "Needed by"), Goal, Why, Criteria, Status and Cost, then the links to the brief, the reports, the pull request and the milestone. A task that stopped shows no step as "now".
 
