@@ -21,7 +21,7 @@ process.on("exit", () => rmSync(SCRATCH_HOME, { recursive: true, force: true }))
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/gate-hook.mjs", import.meta.url));
 const TOOL = fileURLToPath(new URL("../plugins/sage-codex/skills/sage/sage.mjs", import.meta.url));
-const { gate, readMode, codexRuns } = await import(HOOK);
+const { checkMerge, gate, readMode, codexRuns } = await import(HOOK);
 const UNREADABLE = "sage: the hook could not read this tool call, so it refuses it. Codex may have changed its hook input: update the sage plugin, or tell the user";
 const { stateKey } = await import(new URL("../plugins/sage-codex/hooks/hook-state.mjs", import.meta.url));
 const { recordBrief } = await import(new URL("../plugins/sage-codex/hooks/brief-hook.mjs", import.meta.url));
@@ -1948,6 +1948,21 @@ test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh sti
   assert.equal(r.error, undefined, "the dispatch answered before the gh's 60 s stall ended");
   assert.equal(r.status, 0, r.stderr);
   assert.match(denied(JSON.parse(r.stdout)) ?? "allowed", /^sage: the hook's 24 s deadline ran out (?:during|before) the read of the default branch from GitHub, so it refuses the push\. Nothing was sent\. Push again in a minute; if it fails again, tell the chief\.?$/);
+});
+
+test("T1214: Codex's merge check gets only the pull request and its SHA; the shared merge answer reads the head branch, and a failed read refuses", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-head-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sha = "a".repeat(40), env = { ...process.env, SAGE_HOME: join(dir, "sage") };
+  const failed = await checkMerge({ pr: "41", sha }, dir, env);
+  assert.equal(failed.ok, false);
+  assert.match(failed.reason, /^sage: the merge check refuses: it cannot read the head branch of PR 41 from GitHub \(gh pr view 41 failed\), so it refuses the merge\./, "the same refusal as in Claude's hook, from the state tool");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), `#!${process.execPath}\nprocess.stdout.write(process.argv[2] === "pr" ? JSON.stringify({ headRefName: "sage/t1-head", isCrossRepository: false }) : "");\nprocess.exit(process.argv[2] === "pr" ? 0 : 1);\n`, { mode: 0o755 });
+  const read = await checkMerge({ pr: "41", sha }, dir, { ...env, PATH: `${bin}:${env.PATH}` });
+  assert.equal(read.ok, false);
+  assert.match(read.reason, /^sage: the merge check refuses: no verdicts recorded for a{40}\./, "with the head read, the merge check itself judges the SHA");
 });
 
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {
