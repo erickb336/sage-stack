@@ -319,6 +319,24 @@ test("T1215 (C5): a write before the board's first read ends gets 503 Reading th
   assert.equal(answered.status, 200, answered.text);
 });
 
+test("T1299: while the board shows its last saved read after a restart, a write of a question that the saved read shows gets 503 Reading the logbooks and writes nothing", async t => {
+  const w = await board(t), digest = (await needs(w)).needs.find(item => item.gate === "G1").digest;
+  await w.server.close();
+  const holds = new Int32Array(new SharedArrayBuffer(16));
+  Atomics.store(holds, 0, 1);
+  t.after(() => release(holds));
+  const again = quietBoard({ sources: [{ id: "shared", label: "Shared", path: w.env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir: w.stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", holds }, { create: createBoardServer });
+  t.after(() => again.close());
+  const { port } = await again.start(), w2 = { ...w, port, own: { ...w.own, Origin: `http://127.0.0.1:${port}` } };
+  await readHeld(holds);
+  const shown = await Promise.race([needs(w2), new Promise((_, reject) => setTimeout(() => reject(new Error("the stream sent no saved read while the first read ran")), 20_000).unref())]);
+  assert.ok(shown.saved && shown.needs.some(item => item.gate === "G1" && item.digest === digest), "the page shows the saved question, with its answer button");
+  const p = await pair(w2), before = w.gates();
+  const refused = await call(port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 1, digest } });
+  assert.deepEqual([refused.status, refused.json.problem], [503, "Reading the logbooks. The board answers when its first read ends."]);
+  assert.equal(w.gates(), before, "nothing reached the logbook");
+});
+
 test("T1215 (C1): a write sent during the read that follows an archive gets the state tool's refusal; after that read ends, the board refuses it itself", async t => {
   const holds = new Int32Array(new SharedArrayBuffer(16));
   t.after(() => release(holds));

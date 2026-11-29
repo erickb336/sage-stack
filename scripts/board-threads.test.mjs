@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -153,6 +153,70 @@ test("T1215 (C5): before its first read ends the board listens, its shell answer
   await within(f.server.ready(), "the first read");
   await events.model(model => has(model, "Sample first task"));
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample first task");
+});
+
+const PAIR = "node /sample/board/cli.mjs board --pair", SAVED_AT = "2026-11-14T12:00:00.000Z";
+function savingBoards(t) {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-saved-")), root = join(dir, "source"), stateDir = join(dir, "state");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const saving = { root, stateDir, pairCommand: PAIR, clock: () => SAVED_AT };
+  return {
+    root, stateDir,
+    async ran(label = "Sample") { const f = await board(t, { ...saving, sources: [{ id: "sample", path: root, label }] }); await f.server.close(); },
+    async held({ label = "Sample", title = "Sample title after the restart" } = {}) {
+      const holds = newHolds();
+      Atomics.store(holds, 0, 1);
+      const f = await board(t, { ...saving, holds, ready: false, logbook: { title }, sources: [{ id: "sample", path: root, label }] }), events = stream(f);
+      t.after(() => { events.close(); release(holds); });
+      await readHeld(holds);
+      return { f, events, holds };
+    },
+  };
+}
+
+test("T1299: after a restart the stream shows the last saved read at once, marked as saved with its time, while the first read runs; model pages and stats still say Reading the logbooks; the read's end replaces it", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  const { f, events, holds } = await boards.held();
+  const shown = await events.model();
+  assert.equal(shown.saved, SAVED_AT, "the saved read says that it is old, and from when");
+  assert.ok(has(shown, "Sample first task") && !has(shown, "Sample title after the restart"), "it is the read from before the restart");
+  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats"]) {
+    const reply = await get(f, path);
+    assert.deepEqual([reply.status, reply.body], [503, READING], path);
+  }
+  release(holds);
+  const live = await events.model(model => has(model, "Sample title after the restart"));
+  assert.equal(live.saved, undefined, "the first read replaces the saved read");
+  assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample title after the restart");
+});
+
+async function startsAsBeforeThenSaves(boards, label) {
+  const { f, events, holds } = await boards.held({ label });
+  await wait(300);
+  assert.equal(events.models().length, 0, "no saved read: no model until the first read ends");
+  release(holds);
+  assert.equal((await events.model()).saved, undefined);
+  await f.server.close();
+  const next = await boards.held({ label, title: "Sample title of the next start" });
+  assert.ok(has(await next.events.model(), "Sample title after the restart"), "the board saved its own read in place of the one that it did not show");
+}
+
+test("T1299: a saved read of another board config is not shown: the board starts as before, and saves its own read", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  await startsAsBeforeThenSaves(boards, "Sample with another label");
+});
+
+for (const [what, spoil] of [
+  ["broken", file => writeFileSync(file, '{"config":"cut off in the mid')],
+  ["unreadable", file => chmodSync(file, 0)],
+  ["a link", file => { renameSync(file, `${file}.kept`); symlinkSync(`${file}.kept`, file); }],
+]) test(`T1299: a saved read that is ${what} is not shown: the board starts as before, and saves its own read`, { skip: what === "unreadable" && process.getuid?.() === 0 && "root reads any file" }, async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  for (const name of existsSync(boards.stateDir) ? readdirSync(boards.stateDir) : []) spoil(join(boards.stateDir, name));
+  await startsAsBeforeThenSaves(boards);
 });
 
 test("T1215: a failed read keeps the newest good read, not an older one, marked as not updated; the next good read clears the mark", async t => {
