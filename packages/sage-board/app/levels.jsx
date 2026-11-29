@@ -353,7 +353,7 @@ function ListPart({ id, label, keys, rows, names, byProject, fresh, all: everyth
 }
 
 function Since({ all, live, needs, books, since, previous, now }) {
-  const from = since ?? time(all.at) - DAY;
+  const from = since ?? time(now) - DAY;
   const merged = all.tasks.filter(row => live(row.project) && row.state === "merged" && time(row.doneAt) > from).length;
   const asked = needs.filter(need => time(need.askedAt) > from).length;
   const flags = books.reduce((n, book) => n + book.look, 0);

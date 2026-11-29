@@ -31,7 +31,7 @@ export function gateMaterial({ model, task, gate, message }) {
   const blocks = [], walk = list => (Array.isArray(list) ? list : []).forEach(block => block?.t === "section" ? walk(block.body) : block?.t === "page" && blocks.push(block));
   walk(message?.blocks);
   for (const named of blocks) {
-    const id = named.task ?? task.id, block = { ...named, file: pageBlockFile(named, id) };
+    const id = named.task ?? task.id, block = { ...named, file: pageBlockFile(named, logbook, id) };
     if (!block.file || !pageType(block.file)) continue;
     const owner = TASK.test(id) && model.tasks.find(item => item.project === task.project && item.id === id);
     const answer = typeof block.answer === "string" ? block.answer : undefined, part = typeof block.part === "string" && /\.md$/.test(block.file) ? block.part : undefined;
