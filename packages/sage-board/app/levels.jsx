@@ -365,11 +365,12 @@ function Since({ all, live, needs, books, since, previous, now }) {
   );
 }
 
-const unreadLine = (project, names) => project.unread.map(book => `${names.get(project.key)}: the board cannot read the ${book.tables.join(", ")} ${book.tables.length === 1 ? "table" : "tables"} of its ${book.logbook} logbook.`).join(" ");
+const REPAIR = "Ask the chief to repair the logbook.";
+const unreadLine = (book, name) => `${name}: ${book.overLimit ?? `the board cannot read the ${book.tables.join(", ")} ${book.tables.length === 1 ? "table" : "tables"} of its ${book.logbook} logbook. ${REPAIR}`}`;
 function Unread({ projects, names }) {
   const bad = projects.filter(project => project.unread?.length || project.problem);
   if (!bad.length) return null;
-  return <div className="lv-note bad" role="alert" data-part="failure">{bad.map(project => <p key={project.key}>{project.unread?.length ? unreadLine(project, names) : `${names.get(project.key)}: ${project.problem}`} Ask the chief to repair the logbook. The rest of the board is current.</p>)}</div>;
+  return <div className="lv-note bad" role="alert" data-part="failure">{bad.map(project => <p key={project.key}>{project.unread?.length ? project.unread.map(book => unreadLine(book, names.get(project.key))).join(" ") : `${names.get(project.key)}: ${project.problem} ${REPAIR}`} The rest of the board is current.</p>)}</div>;
 }
 
 

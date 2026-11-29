@@ -406,7 +406,7 @@ function approvedDesigns(sources, byKey) {
   }
 }
 const DAY_MS = 86400000, ACTIVE_DAYS = 14, OLDER_DAYS = 30;
-const PROBLEM_NEEDS = ["logbook", "milestones", "releases", "missing", "source", "unread"];
+const PROBLEM_NEEDS = ["logbook", "limit", "milestones", "releases", "missing", "source", "unread"];
 const bookTimes = project => [...(project.tables.decisions ?? NONE).map(row => row.at), ...(project.tables.gates ?? NONE).flatMap(gate => [gate.at, boardAnswer(gate)?.at])].map(time).filter(at => at !== null);
 const ARCHIVE_ROWS = ["project archived", "project restored"];
 const logbookLabel = ({ source }) => source.provider ? source.label ?? source.provider : "shared";
@@ -712,7 +712,13 @@ function logbookNeeds(source, project, group) {
     ...(milestones.length && !noTasks ? [item("milestones", "The milestones table cannot be read", `${milestones.map(reasonOf).join(". ")}. The board shows the tasks without their milestones. Ask the chief to repair the logbook.`, hides)] : []),
     ...(releases && !noTasks ? [item("releases", "The releases table cannot be read", `${reasonOf(releases)}. The board shows the tasks without their releases. Ask the chief to repair the logbook.`, hides)] : []),
     ...(lost.length ? [item("logbook", `The ${title(source.label)} logbook cannot be read`, `${folder ?? why.map(reasonOf).join(". ")}. ${shows} Ask the chief to repair the logbook.`, hides && why.some(message => /^(tasks|programs|milestones): /.test(message)))] : []),
+    ...(project.overLimit ? [item("limit", `The ${bookName(source, project)} logbook of ${group.name} is too large to read`, `The logbook is ${overLimitText(project)} The other projects stay current.`, hides)] : []),
   ];
+}
+const bookName = (source, project) => project.old ? `old ${title(project.old.provider)}` : title(source.label);
+function overLimitText(project) {
+  const left = TABLE_NAMES.filter(name => cannotRead(project, name)).map(name => `${name}.tsv`);
+  return `larger than the board's read limit of ${project.overLimit / 1048576} MiB for one logbook, so the board shows only the part that fits${left.length ? `, without ${left.join(", ")}` : ""}. Ask the chief to open a task that raises the limit.`;
 }
 const withoutMilestones = project => !cannotRead(project, "milestones") || !project.tables.tasks ? project : { ...project, tables: { ...project.tables, milestones: undefined, tasks: project.tables.tasks.map(task => ({ ...task, milestone: "" })) } };
 
@@ -763,7 +769,7 @@ export function buildBoardModel(input,{ now = new Date().toISOString(), landing 
     const pickups = shared.flatMap(({ project }) => pickupsOf(project.tables.decisions ?? NONE).filter(item => at - Date.parse(item.at) <= 7 * 86400000).map(item => ({ ...item, key: `${project.key}/${item.at}/${item.to}`, logbook: project.key })))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const chiefs = shared.flatMap(({ project }) => boardChiefs({ pickups: pickups.filter(item => item.logbook === project.key), rows: project.chiefs ?? NONE, live: project.chiefLive, names: project.chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => task.runs), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
-    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, pickups, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: book.project.old ? `old ${title(book.project.old.provider)}` : title(book.source.label), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)) })).filter(book => book.tables.length), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
+    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, pickups, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook is ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
       list: listOf(group.archived, needsOwner, last, at), ...archiveFacts(group.books.filter(book => !book.project.old), own) };
   }).sort((a, b) => LISTS.indexOf(a.list) - LISTS.indexOf(b.list) || (a.list === "needs" ? b.needsOwner - a.needsOwner : 0) || (Date.parse(b.lastActivity ?? 0) || 0) - (Date.parse(a.lastActivity ?? 0) || 0) || a.name.localeCompare(b.name));
   const archived = projects.filter(project => project.archived).map(project => ({ key: project.key, name: project.name, tasks: project.tasks, needsOwner: project.needsOwner }));
