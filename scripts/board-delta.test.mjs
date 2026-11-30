@@ -216,12 +216,13 @@ test("T1296: while the model is over the size limit the board sends no delta; wh
   const measure = await board(t), size = (await fresh(measure)).bytes;
   const f = await board(t, { maxModel: size + 4000 }), page = connect(f); t.after(() => page.close());
   await page.until(frame => frame.event === "model", "the first model");
+  await f.change(...titled("Sample title that fits"));
   await f.change(titled(`Sample over the limit ${"w".repeat(8000)}`)[0], null);
   await page.until(frame => frame.event === "notice" && frame.data.text, "the over-limit notice");
   await f.change(...titled("Sample short title"));
   const back = await page.until(frame => frame.model && has(frame.model, "Sample short title"), "the model that fits");
   assert.equal(back.event, "model", "a whole model, as the deltas over the limit left the ring");
-  assert.deepEqual(page.kinds().filter(kind => ["model", "delta"].includes(kind)), ["model", "model"], "no delta while the model was over the limit");
+  assert.deepEqual(page.kinds().filter(kind => ["model", "delta"].includes(kind)), ["model", "delta", "model"], "a delta while the model fits, none while it was over the limit");
   await same(f, page);
 });
 
