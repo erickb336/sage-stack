@@ -181,12 +181,21 @@ test("T1214 F-T1214-14: a tag push checks the commits that the tag sends: anothe
   assert.equal(policy.pushProblem(PUSH_TAG("v2"), r.repo, { identity }), undefined, "a tag whose new commits have the identity passes");
 });
 
-test("T1214 F-T1214-9: an identity reader that fails refuses the push with its error; a reader that finds no setting turns the check off", (t) => {
+test("T1214 F-T1214-9: an identity reader that fails refuses the push with its error; a reader that finds no setting turns the check off", async (t) => {
   const r = repository(t);
   r.commit("a.txt");
   const broken = () => { throw new Error("the logbook's config.json is damaged"); };
   assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity: broken }) ?? "passed", /^the hook cannot read the project's setting commit_email \(the logbook's config\.json is damaged\), so it cannot check the emails of the new commits, and it refuses the push\. Nothing was sent\./);
   assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity: () => undefined }), undefined);
+  const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
+  const env = { ...process.env, SAGE_HOME: join(r.repo, "..", "sage-home") }, logbook = tool.storeDir(r.repo, env);
+  const hookIdentity = (dir) => core.commitIdentity(tool.storeDir(dir, env));
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity: hookIdentity }), undefined, "no logbook: the check is off");
+  mkdirSync(logbook, { recursive: true });
+  writeFileSync(join(logbook, "config.json"), "{ not json");
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity: hookIdentity }) ?? "passed", /^the hook cannot read the project's setting commit_email \(.*JSON.*\), so it cannot check/, "a damaged config.json is a read error, not an unset setting");
+  writeFileSync(join(logbook, "config.json"), "{}");
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity: hookIdentity }), undefined, "a logbook with no commit_email: the check is off");
 });
 
 test("T1214 F-T1214-7: when the hook's deadline runs out after the push form's reads, the reads of the logbook and the owner bar refuse the push; they do not pass it", async (t) => {
