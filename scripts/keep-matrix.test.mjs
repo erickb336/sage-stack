@@ -348,7 +348,7 @@ test("T1214: with the logbook setting commit_email, both hooks refuse a push tha
     for (const role of AGENT) {
       const said = ROLES[role](`git -C ${T} push -u origin ${mine[role]}`);
       lines[role] = /then push again: (git .*?)\.?$/.exec(said ?? "")?.[1];
-      assert.equal(lines[role], `git -C ${T} -c user.name='Some One' -c user.email=${EMAIL} rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty' ${first} ${mine[role]}`, said);
+      assert.equal(lines[role], `git -C ${T} -c user.name='Some One' -c user.email=${EMAIL} rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty --allow-empty-message' ${first} ${mine[role]}`, said);
       for (const agent of AGENT) assert.equal(ROLES[agent](lines[role]), undefined, `${agent} runs the line of the ${role}`);
     }
   } finally {

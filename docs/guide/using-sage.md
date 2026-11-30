@@ -447,21 +447,22 @@ sage config commit_email=12345+name@users.noreply.github.com commit_name="Your N
 
 The commit rule above checks the command. The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
 
-- **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). For a tag push, it reads the new commits of the tag in the same way. Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
-- **The rule:** the author email and the committer email of each new commit equal `commit_email`, in any letter case. One commit with another email refuses the whole push, and the refusal names up to 5 of these commits. Nothing is sent.
+- **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
+- **Tags:** for a tag push, it reads the new commits of the tag in the same way, and the tag itself when it is an annotated tag. A push with `--follow-tags` (or with the git setting `push.followTags`) also sends the annotated tags that point at its new commits, so the check reads them too.
+- **The rule:** the author email and the committer email of each new commit, and the tagger email of each annotated tag, equal `commit_email`, in any letter case. One commit or tag with another email refuses the whole push, and the refusal names up to 5 of them. Nothing is sent.
 - **It passes:** a branch delete, a push with no new commits, and every push when `commit_email` is not set.
 - **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
 - **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
 - **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
-- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit. The commit rule allows it:
+- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit and a commit with an empty message. The commit rule allows it:
 
   ```sh
-  git -C <dir> -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty' <base> <branch>
+  git -C <dir> -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty --allow-empty-message' <base> <branch>
   ```
 
-  `<base>` is the parent of the oldest new commit, so only the new commits change. When the push is of a branch that is not checked out, the line checks out that branch, and the refusal gives the command to switch back.
+  `<base>` is the parent of the oldest new commit, so only the new commits change. When the branch is checked out in another worktree, the line runs in that worktree (`-C <worktree>`). When the branch is not checked out anywhere, the line checks out that branch, and the refusal gives the command to switch back.
 - **A commit by another person** (for example a contributor's commit that an agent picks into a branch) is refused too. The line is only for the agent's own commits that a wrong local email made, because it would make the agent the author of the other person's commit. The agent reports the refusal to the chief, the chief tells you, and you push the commit yourself.
-- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push gets no line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
+- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push, and an annotated tag with another email, get no line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
 
 ## The merge check and the hook's time limit
 

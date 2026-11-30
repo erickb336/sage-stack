@@ -78,7 +78,7 @@ test("T1214: the rewrite line of a straight line of new commits sets the project
   r.commit("c.txt");
   const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
   const line = lineOf(said);
-  assert.equal(line, `git -C ${r.repo} -c user.name='Some One' -c user.email=${IDENTITY.email} rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty' ${r.base} sage/t9-push`, said);
+  assert.equal(line, `git -C ${r.repo} -c user.name='Some One' -c user.email=${IDENTITY.email} rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty --allow-empty-message' ${r.base} sage/t9-push`, said);
   assert.ok(said.indexOf("fetch origin and push again") < said.indexOf("If the push is still refused") && said.indexOf("If the push is still refused") < said.indexOf(line), "first the fetch, then the line, in that order (F-T1214-18)");
   assert.match(said, /the rewrite line at the end is only for your own commits that a wrong local email made\. Never rewrite a commit by another person, because the line makes you its author: the user pushes such a commit, so report it: an agent tells the chief, and the chief tells the user\. Rewrite the new commits/, "the line is not for a commit by another person (F-T1214-4)");
   assert.doesNotMatch(said, /stays on/, "the push is of the checked-out branch, so no note about the checkout");
@@ -172,7 +172,8 @@ test("T1214 F-T1214-14: a tag push checks the commits that the tag sends: anothe
   r.git(["tag", "-a", "-m", "annotated", "v1a"]);
   for (const tag of ["v1", "v1a"]) {
     const said = policy.pushProblem(PUSH_TAG(tag), r.repo, { identity });
-    assert.match(said ?? "passed", new RegExp(`^this push sends 1 commit on ${tag} whose email is not .*: ${theirs.slice(0, 7)} \\(author and committer ${MACHINE}\\)\\. Nothing was sent\\. .* If the push is still refused: ${tag} is a tag, so there is no rewrite line\\. Report it: `), tag);
+    const annotated = tag === "v1a" ? [" and 1 tag", `, tag v1a \\(tagger ${MACHINE}\\)`] : ["", ""];
+    assert.match(said ?? "passed", new RegExp(`^this push sends 1 commit${annotated[0]} on ${tag} whose email is not .*: ${theirs.slice(0, 7)} \\(author and committer ${MACHINE}\\)${annotated[1]}\\. Nothing was sent\\. .* If the push is still refused: ${tag} is a tag, so there is no rewrite line\\. Report it: `), tag);
     assert.doesNotMatch(said, /local branch|rebase/, tag);
   }
   r.git(["checkout", "-q", "-b", "sage/t9-good", "main"]);
@@ -216,6 +217,61 @@ test("T1214 F-T1214-7: when the hook's deadline runs out after the push form's r
   assert.match(pushes.pushProblem(push, worktree, { identity: late(hookIdentity) }) ?? "passed", lateText, "the identity read");
   core.endDeadline();
   assert.match(pushes.pushProblem(push, worktree, { owner: late((dir, branch) => tool.branchBar(dir, branch, "s1", env)), identity: hookIdentity }) ?? "passed", lateText, "the owner bar");
+});
+
+test("T1214 F-T1214-25: a tag push and a branch push with --follow-tags (or push.followTags) refuse an annotated tag whose tagger email is not the identity; a lightweight tag and a tag by the identity pass", (t) => {
+  const r = repository(t);
+  r.git(["tag", "-a", "-m", "release", "v1-machine", "main"]);
+  r.git(["tag", "-a", "-m", "release", "v1-good", "main"], IDENTITY.email);
+  r.git(["tag", "v1-light", "main"]);
+  const PUSH_TAG = (tag) => `git -C ${r.repo} push origin ${tag}`;
+  const said = policy.pushProblem(PUSH_TAG("v1-machine"), r.repo, { identity });
+  assert.match(said ?? "passed", new RegExp(`^this push sends 1 tag on v1-machine whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): tag v1-machine \\(tagger ${MACHINE}\\)\\. Nothing was sent\\. .* v1-machine is a tag, so there is no rewrite line\\. Report it: `), "main is on the remote, so the tag sends no new commit, only its tag object");
+  assert.equal(policy.pushProblem(PUSH_TAG("v1-good"), r.repo, { identity }), undefined, "an annotated tag by the identity passes");
+  assert.equal(policy.pushProblem(PUSH_TAG("v1-light"), r.repo, { identity }), undefined, "a lightweight tag has no tagger");
+
+  r.commit("a.txt", IDENTITY.email);
+  r.git(["tag", "-a", "-m", "on the branch", "v2-machine"]);
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "a branch push without --follow-tags sends no tag");
+  const follow = `git -C ${r.repo} push -u --follow-tags origin sage/t9-push`;
+  assert.match(policy.pushProblem(follow, r.repo, { identity }) ?? "passed", new RegExp(`^this push sends 1 tag on sage/t9-push whose email is not .*: tag v2-machine \\(tagger ${MACHINE}\\)\\. Nothing was sent\\. .* v2-machine is a tag, so there is no rewrite line\\.`), "--follow-tags sends the annotated tag on the new commit");
+  r.git(["config", "push.followTags", "true"]);
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", /^this push sends 1 tag on sage\/t9-push .*tag v2-machine/, "push.followTags=true makes every push follow tags");
+  r.git(["config", "push.followTags", "false"]);
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "push.followTags=false sends no tag");
+  r.git(["tag", "-d", "v2-machine"]);
+  r.git(["tag", "-a", "-m", "on the branch", "v2-good"], IDENTITY.email);
+  r.git(["tag", "v2-light"]);
+  assert.equal(policy.pushProblem(follow, r.repo, { identity }), undefined, "with --follow-tags, a tag by the identity and a lightweight tag pass");
+});
+
+test("T1214 F-T1214-23: the rewrite line completes on a new commit with an empty message", (t) => {
+  const r = repository(t);
+  writeFileSync(join(r.repo, "a.txt"), "a\n");
+  r.git(["add", "a.txt"]);
+  r.git(["commit", "-q", "--allow-empty-message", "-m", ""]);
+  r.commit("b.txt");
+  const done = runLine(r, policy.pushProblem(PUSH(r.repo), r.repo, { identity }));
+  assert.equal(done.status, 0, done.stderr);
+  assert.deepEqual(r.authors(), Array(2).fill(`${IDENTITY.email} ${IDENTITY.email}`));
+  assert.equal(r.git(["log", "-1", "--format=%s", "HEAD~1"]), "", "the message stays empty");
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined);
+});
+
+test("T1214 F-T1214-29: for a branch that is checked out in another worktree, the rewrite line runs in that worktree and completes", (t) => {
+  const r = repository(t);
+  r.commit("a.txt");
+  r.git(["checkout", "-q", "-b", "sage/t9-other", "main"]);
+  const other = join(r.repo, "..", "other");
+  r.git(["worktree", "add", "-q", other, "sage/t9-push"]);
+  const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
+  const done = runLine(r, said);
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(said ?? "passed", new RegExp(`sage/t9-push is checked out in ${other}, so the line runs there\\. Rewrite the new commits with that identity, then push again: git -C ${other} `));
+  assert.doesNotMatch(said, /stays on|switch back/);
+  assert.deepEqual(r.authors(), [`${IDENTITY.email} ${IDENTITY.email}`]);
+  assert.equal(r.git(["branch", "--show-current"]), "sage/t9-other", "the checkout of the push stays on its branch");
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined);
 });
 
 test("T1214 F-T1214-21 F-T1214-26: when the project's own git read runs out with time left on the deadline, the identity read and the owner bar refuse the push; they do not read another folder and pass", async (t) => {
