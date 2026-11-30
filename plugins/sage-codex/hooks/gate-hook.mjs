@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, existsSync, linkSync, mkdirSync, readdirSync, realpathSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { AGENT_GH, agentCommandProblem, agentGh, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, TEAM } from "../core/index.mjs";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { verificationOptions } from "../skills/sage/verify-install.mjs";
@@ -54,7 +54,6 @@ const V1_REFUSED = "sage: in sage mode, no thread uses multi-agent v1's send_inp
 const AGENT_GH_TEXT = `${Object.entries(AGENT_GH).map(([group, subs]) => `gh ${group} ${subs.join(", ")}`).join("; ")}; and gh api with GET`;
 const NO_GH = (run) => `sage: in sage mode, an agent runs only these gh commands: ${AGENT_GH_TEXT}. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} is not one of them. Ask the chief to run any other gh command.`;
 
-export const CHILD_READS = new Set(["status", "standing", "merge_check"]);
 const SAGE_TOOL = /^mcp__sage__(.+)$/;
 const SPAWN = /(?:spawn|resume)_agent$/;
 const SEND_INPUT = /^(?:(?:multi_agent_v1)?send_input|(?!mcp__).*(?:send_message|followup_task))$/;
@@ -75,7 +74,6 @@ function ghProblem(command, cwd, env) {
   const run = runs.find((r) => !agentGh(r));
   return run && NO_GH(run);
 }
-const childMayCall = (name, input) => CHILD_READS.has(name) || (name === "pages" && ["record", "run", "text"].every((key) => input[key] === undefined));
 const CHILD_PAGES_PROJECT = "sage: a child requests pages only from its assigned shared project. The project binding is missing, unreadable or belongs to another project. Ask the chief to check the assigned checkout.";
 
 function childPagesProject(caller, input, env) {
@@ -97,10 +95,11 @@ function leadStopped({ task: own, run }, view, start = false) {
 }
 const UNREAD_LOGBOOK = (error) => `sage: the gate could not read the logbook for this lead (${error?.message ?? error}), so it refuses this call. Tell the chief.`;
 
-export function callerRefusal(caller, name, input, env = process.env) {
+export function callerRefusal(caller, name, input, env = process.env, argv) {
   if (caller.role === "chief") return undefined;
-  if (caller.role !== "lead" || CHILD_READS.has(name)) {
-    if (!childMayCall(name, input)) return CHILD_LOGBOOK;
+  const reads = argv !== undefined && tool.readsOnly(argv);
+  if (caller.role !== "lead" || (reads && name !== "pages")) {
+    if (!reads) return CHILD_LOGBOOK;
     return name === "pages" ? childPagesProject(caller, input, env) : undefined;
   }
   const own = caller.task, request = { ...input, command: name.replaceAll("_", " ") };
@@ -256,7 +255,6 @@ export function codexRuns(command, cwd = "/", env = process.env) {
 }
 const runsPatch = (command, cwd, env) => { try { return programsRun(command, cwd, env.PATH ?? "").some((p) => PATCH_NAME.test(programName(p.word))); } catch { return true; } };
 
-const PROJECT_BOUND_READS = new Set(["task", "config"]);
 const STATE_SCRIPT = /(?:^|\/)(?:skills\/sage\/sage\.mjs|mcp\/state-server\.mjs)$/;
 const LITERAL_WORD = /(?:[A-Za-z0-9_./,:=+-]|'[^'\r\n]*'|"[^"$`\\\r\n]*")+/;
 const LITERAL_COMMAND = new RegExp(`^[ \\t]*${LITERAL_WORD.source}(?:[ \\t]+${LITERAL_WORD.source})*[ \\t]*$`);
@@ -299,11 +297,18 @@ export function stateToolWrites(command, cwd = "/", env = process.env) {
     const file = real(script) ?? script;
     if (!own.has(file) && !STATE_SCRIPT.test(file) && !STATE_SCRIPT.test(script)) continue;
     if (/state-server\.mjs$/.test(file) || /state-server\.mjs$/.test(script)) return true;
-    if (!tool.readsOnly(args) || PROJECT_BOUND_READS.has(args[0])) return true;
+    const form = tool.stateForm(args);
+    if (form?.kind !== "read" || form.scoped) return true;
   }
   return false;
 }
 
+async function toolArgv(name, input) {
+  try {
+    const { TOOLS, argvFor } = await import(pathToFileURL(join(ROOT, "mcp/tools.mjs")).href);
+    return Object.hasOwn(TOOLS, name) ? argvFor(name, input) : undefined;
+  } catch { return undefined; }
+}
 const proofFile = (env, id) => join(modeDirectory(env), "proofs", `${createHash("sha256").update(id).digest("hex")}.json`);
 const comparisonHash = input => createHash("sha256").update(JSON.stringify([input?.project, input?.task, input?.run, input?.sha256])).digest("hex");
 export function writeProof({ tool_use_id: id, session_id: session, tool_name: tool, tool_input: input }, env = process.env, caller) {
@@ -491,7 +496,8 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   }
   const sageTool = SAGE_TOOL.exec(f.tool);
   if (sageTool) {
-    const caller = callerOf(thread, f.cwd, sageTool[1]), why = callerRefusal(caller, sageTool[1], f.input, env);
+    const caller = callerOf(thread, f.cwd, sageTool[1]), argv = caller.role === "chief" ? undefined : await toolArgv(sageTool[1], f.input);
+    const why = callerRefusal(caller, sageTool[1], f.input, env, argv);
     if (why) return refuse(thread, why);
     if (sageTool[1] === "report_compare") {
       const requested = typeof f.input.project === "string" && isAbsolute(f.input.project) ? real(tool.projectRoot(f.input.project)) : undefined;

@@ -14,6 +14,7 @@ import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { REPORT_FIELDS } from "../packages/sage-core/report.mjs";
 import { readReport } from "../packages/sage-core/report-reader.mjs";
+import { READ_LIST } from "../packages/sage-core/state-forms.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
 import { splitTest } from "./test-split.mjs";
@@ -3570,7 +3571,7 @@ test("F-T815-14: a long word keeps its start and its end, so the root part shows
     assert.ok(shown.includes(root.slice(0, 40)), "the start of the root shows");
   }
   const agent = denied(s.send(bash(`echo x > ${root}/p/a.tsv`, FEATURE, AGENT))) ?? "";
-  assert.match(agent, /\[--project <path>\] \(config without a key=value, and no other option\)\./);
+  assert.ok(agent.includes(`<${READ_LIST}> [--project <path>]. Report what`), agent);
   assert.doesNotMatch(agent, /with config with no/);
 });
 
@@ -3724,7 +3725,7 @@ test("Q3-N1WORD, T815: every run of the state tool's write is refused wherever t
   for (const command of cases) {
     const answer = denied(s.send(bash(command, FEATURE, AGENT))) ?? "";
     assert.match(answer, ONLY_CHIEF, command);
-    assert.match(answer, /node <path to skills\/sage\/sage\.mjs> (?:<status, merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key> or help>|status \(or merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key>, help\))/, command);
+    assert.ok(answer.includes(`node <path to skills/sage/sage.mjs> <${READ_LIST}>`) || answer.includes(`node <path to skills/sage/sage.mjs> with a read form (${READ_LIST})`), `${command}: ${answer}`);
   }
   assert.equal(denied(s.send(bash(`python3 -c "import json; print(len(open('${path}').read()))"`, FEATURE, AGENT))), undefined, "a read of the tool's source");
 });

@@ -516,7 +516,7 @@ function moveCheck({ owner, repo, branch }) {
   }
 }
 
-const READ_FORM = "node <path to skills/sage/sage.mjs> <status, merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key> or help> [--project <path>] (config without a key=value, and no other option)";
+const READ_FORM = `node <path to skills/sage/sage.mjs> <${core.READ_LIST}> [--project <path>]`;
 const PLAIN = /^[\w./=:@,+-]+(?:[ \t]+[\w./=:@,+-]+)*$/;
 const fields = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(fields) : []);
 const fold = (text) => text.normalize("NFKC").toLowerCase();
@@ -672,7 +672,7 @@ function leadProblem(input, cmd, pos, opt, slots) {
   if (view.shared && (opt.lead !== lead.run || opt.chief !== undefined)) return `this project's logbook is shared, so a lead's write names its lead run: add --lead ${lead.run}, with no --chief.`;
   return leadEndProblem(request, view, { lead, slots });
 }
-const READ_WAY = "To run a read command of the state tool, run node <path to skills/sage/sage.mjs> status (or merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key>, help), with the path of the copy that this hook loads; to read the file, use cat <path> or git show <sha>:<path>.";
+const READ_WAY = `To run a read command of the state tool, run node <path to skills/sage/sage.mjs> with a read form (${core.READ_LIST}), with the path of the copy that this hook loads; to read the file, use cat <path> or git show <sha>:<path>.`;
 function optionsOf(args) {
   const pos = [], opt = Object.create(null);
   let twice;
@@ -707,8 +707,8 @@ function chiefIdProblem(input) {
   if (input.tool_name !== "Bash") return undefined;
   const { words, env } = chiefWriteWords(input) ?? {};
   if (!words?.length) return undefined;
-  const [cmd, ...args] = words, { pos, opt } = optionsOf(args), kind = core.writerClass(cmd, pos).kind, answers = cmd === "gate" && pos[0] === "answer";
-  if (kind === "read" || (kind === "owner" && !answers)) return undefined;
+  const [cmd, ...args] = words, { pos, opt } = optionsOf(args), kind = core.writerClass(cmd, pos, opt).kind, answers = cmd === "gate" && pos[0] === "answer";
+  if (core.namesNoChief(kind) || (kind === "owner" && !answers)) return undefined;
   let id;
   try {
     id = stateTool.chiefFor(realpathSync.native(resolve(input.cwd ?? process.cwd(), opt.project ?? env.SAGE_PROJECT ?? ".")), input.session_id, env, answers);

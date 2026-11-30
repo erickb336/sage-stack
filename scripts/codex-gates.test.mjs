@@ -1678,7 +1678,7 @@ test("a child runs only the read commands of the state tool from the shell, and 
   const writes = [`node ${TOOL} verdict T1 --sha ${SHA} --kind review-clean --cycle 1`, `node ${TOOL} gate G1 answer 1`, `node ${plugin}mcp/state-server.mjs`,
     `cd ${plugin}skills/sage && node ./sage.mjs task T1 set state=verified`, `node ${copy} verdict T1`, `node ${TOOL} pages T1 record /p.html`,
     `bash -c "node ${TOOL} log T1 --decision x --why y"`];
-  const reads = [`node ${TOOL} status`, `node ${TOOL} status --project ${w.project}`, `node ${TOOL} standing`, `node ${TOOL} merge-check ${SHA}`, `node ${TOOL} pages T1`, "node scripts/build.mjs", "npm test"];
+  const reads = [`node ${TOOL} status`, `node ${TOOL} status --project ${w.project}`, `node ${TOOL} standing`, `node ${TOOL} merge-check --sha ${SHA}`, `node ${TOOL} pages T1`, "node scripts/build.mjs", "npm test"];
   for (const mode of [{ sage: false, autopilot: false }, { sage: true, autopilot: false }]) {
     w.mode(mode);
     for (const path of ["/root/sage_implementer_t1", "/root/sage_code_reviewer_t1", "/root/worker_1"]) {
@@ -1690,9 +1690,8 @@ test("a child runs only the read commands of the state tool from the shell, and 
 });
 
 test("T658: the gate treats move as a write: only the chief calls the move tool or runs move from the shell, also its read-only preview", async (t) => {
-  const { TOOLS } = await import(new URL("../plugins/sage-codex/mcp/state-server.mjs", import.meta.url));
-  const { CHILD_READS } = await import(HOOK);
-  assert.deepEqual([Object.hasOwn(TOOLS, "move"), CHILD_READS.has("move")], [true, false]);
+  const { TOOLS, argvFor } = await import(new URL("../plugins/sage-codex/mcp/state-server.mjs", import.meta.url));
+  assert.deepEqual([Object.hasOwn(TOOLS, "move"), codexTool.readsOnly(argvFor("move", { project: CWD, preview: true }))], [true, false]);
   const w = world(t);
   const shell = [`node ${TOOL} move --preview`, `node ${TOOL} move --preview --project ${w.project}`, `node ${TOOL} move --plan 7c41e09a`, `node ${TOOL} move --gate G1`];
   const calls = [["move", { preview: true }], ["move", { plan: "7c41e09a" }], ["move", { gate: "G1" }]];
@@ -1708,11 +1707,10 @@ test("T658: the gate treats move as a write: only the chief calls the move tool 
   }
 });
 
-test("T927: only the chief calls the worktrees tool or runs worktrees from the shell, also its listing; a lead and a role agent never prune", async (t) => {
+test("T927, T1282: only the chief prunes worktrees, with the tool or from the shell; the listing is a read form that every agent runs", async (t) => {
   const { TOOLS, argvFor } = await import(new URL("../plugins/sage-codex/mcp/state-server.mjs", import.meta.url));
-  const { CHILD_READS } = await import(HOOK);
-  assert.deepEqual([argvFor("worktrees", { project: CWD }), argvFor("worktrees", { project: CWD, prune: true }), CHILD_READS.has("worktrees")],
-    [["worktrees", `--project=${CWD}`], ["worktrees", "prune", "--yes", `--project=${CWD}`], false]);
+  assert.deepEqual([argvFor("worktrees", { project: CWD }), argvFor("worktrees", { project: CWD, prune: true })].map((argv) => [argv, codexTool.readsOnly(argv)]),
+    [[["worktrees", `--project=${CWD}`], true], [["worktrees", "prune", "--yes", `--project=${CWD}`], false]]);
   assert.ok(Object.hasOwn(TOOLS, "worktrees"));
   const w = world(t);
   const shell = [`node ${TOOL} worktrees`, `node ${TOOL} worktrees prune --yes --project ${w.project}`];
@@ -1721,8 +1719,8 @@ test("T927: only the chief calls the worktrees tool or runs worktrees from the s
   for (const mode of [{ sage: false, autopilot: false }, { sage: true, autopilot: false }]) {
     w.mode(mode);
     for (const path of ["/root/sage_implementer_t1_r1", "/root/sage_qa_t1_r1", "/root/sage_lead_t1_r1"]) {
-      assert.deepEqual(shell.map((c) => denied(w.send(pre("Bash", c, w.child(path))))?.replace(/ \(.*\)/, "")), shell.map(() => (path.includes("lead") ? "sage: a lead records with the sage MCP tools, not from the shell. Use one of these, or put what the logbook needs in your report" : LOGBOOK)), path);
-      assert.deepEqual(calls.map(([name, args]) => denied(w.send(mcp(name, args, w.child(path))))), calls.map(() => (path.includes("lead") ? LEAD : LOGBOOK)), path);
+      assert.deepEqual(shell.map((c) => denied(w.send(pre("Bash", c, w.child(path))))?.replace(/ \(.*\)/, "")), [undefined, path.includes("lead") ? "sage: a lead records with the sage MCP tools, not from the shell. Use one of these, or put what the logbook needs in your report" : LOGBOOK], path);
+      assert.deepEqual(calls.map(([name, args]) => denied(w.send(mcp(name, args, w.child(path))))), [undefined, path.includes("lead") ? LEAD : LOGBOOK], path);
     }
     assert.deepEqual(calls.map(([name, args]) => denied(w.send(mcp(name, args)))), calls.map(() => undefined), "the chief calls the worktrees tool");
     assert.deepEqual(shell.map((c) => denied(w.send(pre("Bash", c)))), shell.map(() => undefined), "the chief runs worktrees from the shell");
