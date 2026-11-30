@@ -15,6 +15,7 @@ import { backed } from "./verdict-backing.mjs";
 import { REPORT_FIELDS } from "../packages/sage-core/report.mjs";
 import { readReport } from "../packages/sage-core/report-reader.mjs";
 import { READ_LIST } from "../packages/sage-core/state-forms.mjs";
+import { ROLE_PRINCIPLES } from "../packages/sage-core/roles.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
 import { splitTest } from "./test-split.mjs";
@@ -143,7 +144,8 @@ test("sage mode makes the session the chief of staff, and only subagents may cha
   assert.match(on, /sage mode is on/);
   assert.match(on, /# Chief of staff \(sage mode\)/);
   assert.match(on, /The state tool: node \S+\/skills\/sage\/sage\.mjs <command> --project <path>\. Each shell call starts fresh, so write this full command every time/);
-  assert.match(on, /Load these skills now: sage:sage, sage:principle-never-block-on-the-human/);
+  const chiefSkills = ["sage:sage", ...ROLE_PRINCIPLES["chief-of-staff"].map((p) => `sage:principle-${p}`), "sage:dictionary"];
+  assert.ok(on.includes(`Load these skills now: ${chiefSkills.join(", ")}.`), "the chief loads the sage skill, its principles in role-map order, then the dictionary");
   assert.doesNotMatch(on, /^(?:name: chief-of-staff|skills:)$/m, "the agent's frontmatter is left out");
   assert.match(denied(s.send(edit())), /Brief an implementer to make this change/);
   assert.equal(s.send(edit({ agent_id: "a1", agent_type: "sage:implementer" })), undefined, "an implementer may edit");
