@@ -107,7 +107,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       if (tag) {
         const ofCommits = bad.length > tags.length ? ` ${fetch} If the push is still refused: ${branch} is a tag, so there is no rewrite line. ${capital(REPORT)}.` : "";
         const ofTag = tags.length ? ` A fetch does not change the tagger email. Make the tag again with that identity, then push it again by name: git -C ${sh(dir)} ${identityWords(wanted)} tag -f -a -m <message> ${sh(branch)} ${sh(`${branch}^{}`)}. If you did not make the tag, ${REPORT}.` : "";
-        return `${sends}${ofCommits}${ofTag} A branch push sends no tags, so the task's branch can go without them: git -C ${sh(dir)} push ${remote} <branch>.`;
+        return `${sends}${ofCommits}${ofTag} A branch push with --no-follow-tags sends no tags, so the task's branch can go without them: git -C ${sh(dir)} push --no-follow-tags ${remote} <branch>.`;
       }
       const linear = commits.every((c, i) => c.parents.length === 1 && (i === commits.length - 1 || c.parents[0] === commits[i + 1].sha));
       if (!linear) return `${said} the new commits are not one straight line (they hold a merge commit or a root commit), so there is no rewrite line: a rebase would also rewrite main's commits. ${capital(REPORT)}.`;
@@ -174,7 +174,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     return name.length > 3 && names.some((n) => n.startsWith(name));
   };
   const FORCE = "sage mode never force-pushes. Push a new commit instead.";
-  const followsTags = (dir, words) => `a push that follows tags (--follow-tags, or the git setting push.followTags) also sends annotated tags that it does not name, and the hook checks the email of a tag only when the push names it, so it refuses the push. Nothing was sent. Push the branch without its tags: git -C ${sh(dir)} push --no-follow-tags ${words.filter((w) => !/^--(?:no-)?follow-tags$/.test(w)).map(sh).join(" ")}. Push a tag by its name: git -C ${sh(dir)} push <remote> <tag>.`;
+  const followsTags = (dir, words) => `a push that follows tags (--follow-tags, or the git setting push.followTags) also sends annotated tags that it does not name, and the hook checks the email of a tag only when the push names it, so it refuses the push. Nothing was sent. Run the same push without the tags that it does not name: git -C ${sh(dir)} push --no-follow-tags ${words.filter((w) => !/^--(?:no-)?follow-tags$/.test(w)).map(sh).join(" ")}. Push a tag by its name in the same form: git -C ${sh(dir)} push --no-follow-tags <remote> <tag>.`;
   function pushForm(words, dir) {
     let force = false;
     let main = false;
@@ -216,9 +216,9 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     const sent = { dir, remote, remove, branches: branches.map((name) => name.replace(/^(?:refs\/)?(?:heads\/)?/i, "")) };
     const onDefault = sent.branches.find((to) => to.toLowerCase() === head);
     if (onDefault) return `${onDefault} is the default branch of ${remote}: ${mainReason}`;
-    if (remove) return sent;
     const follow = settings.split("\0").filter((s) => s === "push.followtags" || s.startsWith("push.followtags\n")).at(-1);
     if (follow !== undefined && !/^push\.followtags\n(?:false|no|off|0|)$/i.test(follow) && !pushed.includes("--no-follow-tags")) return followsTags(dir, pushed);
+    if (remove) return sent;
     const branch = gitOut(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?.trim();
     if (branch !== undefined && (!branch || /[\x00-\x20\x7f]/.test(branch))) throw new TypeError("readGit must return a branch name for rev-parse");
     return branch && (MAIN_REF.test(branch) || branch.toLowerCase() === head) ? `this checkout is on ${branch}. Push from the task's worktree, on the task's branch.` : { ...sent, current: branch };

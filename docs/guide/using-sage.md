@@ -449,9 +449,9 @@ The commit rule above checks the command. The author check reads the commits the
 
 - **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
 - **Tags:** for a tag push, it reads the new commits of the tag in the same way, and the tag itself when it is an annotated tag. A tag goes only by its name.
-- **Follow tags:** the hook refuses a branch push with `--follow-tags`, or while the git setting `push.followTags` is on, because such a push also sends annotated tags that it does not name. The refusal gives the same push with `--no-follow-tags`, which sends the branch without its tags.
+- **Follow tags:** the hook refuses a push with `--follow-tags`, or while the git setting `push.followTags` is on, because such a push also sends annotated tags that it does not name. This includes a branch delete and a push of a tag by its name. The refusal gives the same push with `--no-follow-tags`, which sends no tag that it does not name.
 - **The rule:** the author email and the committer email of each new commit, and the tagger email of each annotated tag, equal `commit_email`, in any letter case. One commit or tag with another email refuses the whole push, and the refusal names up to 5 of them. Nothing is sent.
-- **It passes:** a branch delete, a push with no new commits, and every push when `commit_email` is not set.
+- **It passes:** a branch delete (with `--no-follow-tags` while `push.followTags` is on), a push with no new commits, and every push when `commit_email` is not set.
 - **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
 - **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
 - **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
