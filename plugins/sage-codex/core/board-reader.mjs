@@ -27,18 +27,18 @@ const TABLES = {
 };
 
 let round = null;
-export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0, outside: new Map() });
-function outside(path, read, fallback) {
-  if (!round) return read();
-  if (!round.outside) {
-    if (round.cache.kept.has(path)) round.touched.set(path, round.cache.kept.get(path));
-    return round.cache.outside.has(path) ? round.cache.outside.get(path) : fallback;
-  }
-  const value = read();
-  round.seen.set(path, value);
-  return value;
+export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0, outside: new Map(), wanted: new Map() });
+const OUTSIDE = {
+  gone: path => gone({ root: path }),
+  remotes: path => { try { return parsed(path, null, githubRemotes); } catch { return {}; } },
+};
+export const readOutside = (kind, path) => OUTSIDE[kind](path);
+function outside(kind, path, fallback) {
+  if (!round) return readOutside(kind, path);
+  round.wanted.set(path, kind);
+  return round.cache.outside.has(path) ? round.cache.outside.get(path) : fallback;
 }
-const goneAt = path => outside(path, () => gone({ root: path }), false);
+const goneAt = path => outside("gone", path, false);
 const goneRow = row => goneAt(row.root), checkoutGone = ({ root }) => goneAt(join(root, ".git"));
 function touch(path, entry, old) {
   if (!round) return entry;
@@ -130,9 +130,10 @@ export function logbookIdentity(directory, budget = null, into = { diagnostics: 
   else try { found.checkout = parsed(join(directory, "checkout.txt"), budget, checkoutLine); }
   catch (error) { if (error.code !== "ENOENT") into.diagnostics.push(`checkout: ${error.code ?? error.message}`); }
   const config = isAbsolute(found.checkout ?? "") ? join(found.checkout, ".git", "config") : null;
-  const remotes = config ? outside(config, () => { try { return parsed(config, null, githubRemotes); } catch { return {}; } }, {}) : {};
-  found.repository = remotes.origin ?? null;
-  found.upstream = remotes.upstream ?? null;
+  const remotes = config ? outside("remotes", config, null) : {};
+  if (!remotes) found.remoteUnread = true;
+  found.repository = remotes?.origin ?? null;
+  found.upstream = remotes?.upstream ?? null;
   try {
     const settings = parsed(join(directory, "config.json"), budget, text => logbookSettings(parseJson(text)));
     if (settings.name !== null) found.displayName = settings.name;
@@ -427,7 +428,7 @@ function oldSources(directory, roots, project) {
   });
 }
 
-export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null, cache = null, outside: fresh = true } = {}) {
+export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null, cache = null } = {}) {
   if (!Array.isArray(sources) || sources.length > 32) throw new TypeError("board sources must be an array of at most 32 roots");
   if (logbookKey !== null && !/^[a-zA-Z0-9_-]{1,80}\/[a-z0-9-]+-[0-9a-f]{6}$/.test(logbookKey)) throw new TypeError("invalid logbook key");
   const ids = new Set(), identities = new Set(), moved = new Set();
@@ -499,7 +500,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     } catch (error) { result.diagnostics.push(error.code ?? error.message); result.projects = []; }
     return result;
   };
-  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map(), outside: fresh, seen: new Map() };
+  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map(), wanted: new Map() };
   try {
     const sharedFirst = sources.map(source => source.id === SHARED ? readSource(source) : null);
     return sources.map((source, i) => sharedFirst[i] ?? readSource(source));
@@ -507,7 +508,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     if (round) {
       for (const [path, entry] of cache.kept) if (!round.touched.has(path)) cache.changed.add(entry.kind);
       cache.kept = round.touched;
-      if (round.outside) cache.outside = round.seen;
+      cache.wanted = round.wanted;
     }
     round = null;
   }

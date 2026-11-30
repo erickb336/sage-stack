@@ -146,6 +146,7 @@ export { readLocalGit } from "./local-git.mjs";
 export { readModeFile } from "./mode-policy.mjs";
 export { readOnlyPlace } from "./agent-rules.mjs";
 export { readOnlyShell } from "./agent-rules.mjs";
+export { readOutside } from "./board-reader.mjs";
 export { readReport } from "./report-reader.mjs";
 export { readTime } from "./host-limits.mjs";
 export { releaseWord } from "./state-words.mjs";

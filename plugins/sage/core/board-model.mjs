@@ -488,14 +488,14 @@ function projectGroups(sources) {
     const merged = { name: projects[0].name, displayName: first("displayName"), upstream: first("upstream"), repository: first("repository"), checkout: first("checkout") };
     const full = repoPath(merged.upstream) ?? repoPath(merged.repository), folder = merged.checkout ? plainName(basename(merged.checkout)) : null;
     const all = group.books.map(book => book.project), problem = all.flatMap(project => project.diagnostics)[0] ?? null;
-    const remote = full ? `${full}${!merged.displayName && repoPath(merged.upstream) ? " (upstream)" : ""}` : null;
+    const remote = full ? `${full}${!merged.displayName && repoPath(merged.upstream) ? " (upstream)" : ""}` : null, unread = projects.some(project => project.remoteUnread);
     const linked = own.flatMap(book => book.project.checkouts ?? NONE), live = linked.filter(item => !item.gone);
     const where = live.length > 1 ? `${live.length} checkouts: ${live.map(item => checkoutLabel(linked, item.root)).join(", ")}` : folder && `folder ${folder}`;
     for (const book of own) for (const name of book.project.foreignCheckouts ?? NONE) note([book], `A checkout named ${name} is linked to this logbook, but it has no first commit in common with it. sage does not use that link: commands in ${name} stop and offer a new link. Ask the chief in ${name}.`);
-    const sub = merged.checkout || remote ? [remote ?? "no GitHub remote", where] : [`logbook ${merged.name}`];
+    const remoteText = remote ?? (unread ? "GitHub remote not read yet" : "no GitHub remote"), sub = merged.checkout || remote ? [remoteText, where] : [`logbook ${merged.name}`];
     Object.assign(group, {
       name: projectName(merged),
-      remote, path: merged.checkout ?? null,
+      remoteText, path: merged.checkout ?? null,
       archived: archived.length > 0 && archived.length === trusted.length, problem: problem && plainProblem(problem),
       mixed: archived.length > 0 && archived.length < trusted.length ? { archived: archived.map(logbookLabel), shown: trusted.filter(book => !book.project.archived).map(logbookLabel) } : null,
       providers: unique(group.books.flatMap(book => book.project.old ? [title(book.project.old.provider)] : book.project.shared ? (book.project.chiefs ?? []).map(chief => title(chief.provider)) : [title(standIn(book.source))])),
@@ -510,7 +510,7 @@ function projectGroups(sources) {
     const others = twins.filter(other => other !== group && line(other) === line(group)), parts = group.path.split(/[\\/]/).filter(Boolean);
     const end = n => parts.slice(-n).join("/"), clone = [group, ...others].map(item => item.key).sort().indexOf(group.key) + 1;
     let n = 1; while (n < parts.length && others.some(other => other.path.split(/[\\/]/).filter(Boolean).slice(-n).join("/") === end(n))) n++;
-    Object.assign(group, { sub: `clone ${clone} · ${group.remote ?? "no GitHub remote"}`, pathSub: `…/${end(n)} · ${group.remote ?? "no GitHub remote"}` });
+    Object.assign(group, { sub: `clone ${clone} · ${group.remoteText}`, pathSub: `…/${end(n)} · ${group.remoteText}` });
   }
   return { groups, notes };
 }
