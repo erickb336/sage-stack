@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { applyDelta, pageLists } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
@@ -21,6 +21,20 @@ let liveRead = false;
 export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
 
 const shownOf = held => ({ ...held, chiefs: (held.chiefs ?? []).map(localName), ...pageLists(held) });
+const keyOf = item => typeof item?.key === "string" ? item.key : null;
+function reuseUnchanged(was, now) {
+  if (was === now || Object(was) !== was || Object(now) !== now || Array.isArray(was) !== Array.isArray(now)) return now;
+  if (Array.isArray(now)) {
+    const byKey = keyOf(now[0]) !== null && new Map(was.map(item => [keyOf(item), item]));
+    let same = was.length === now.length;
+    const next = now.map((item, i) => { const value = reuseUnchanged(byKey ? byKey.get(keyOf(item)) : was[i], item); same &&= value === was[i]; return value; });
+    return same ? was : next;
+  }
+  const next = {};
+  let same = Object.keys(was).length === Object.keys(now).length;
+  for (const name in now) { next[name] = reuseUnchanged(was[name], now[name]); same &&= next[name] === was[name] && name in was; }
+  return same ? was : next;
+}
 const APP = new URL(import.meta.url).pathname.split("/").pop(), RELOADED = "sage-board-reloaded";
 const reloadFor = build => {
   try {
@@ -34,11 +48,11 @@ const reloadFor = build => {
 export function useModel(url) {
   const [state, setState] = useState({ model: null, link: "connecting", lostAt: null, notice: null });
   useEffect(() => {
-    let source, timer, closed = false, held = null, id = null, build = null;
+    let source, timer, closed = false, held = null, id = null, build = null, shown = null;
     const show = (next, nextId = id) => {
-      const model = shownOf(next);
+      const model = shown = reuseUnchanged(shown, shownOf(next));
       held = next; id = nextId;
-      setState(previous => ({ ...previous, model, link: "live", lostAt: null }));
+      startTransition(() => setState(previous => ({ ...previous, model, link: "live", lostAt: null })));
     };
     const open = () => {
       held = null; id = null;
