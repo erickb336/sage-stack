@@ -493,6 +493,19 @@ test('T578 the merge check skips another project that holds a saved change, with
   assert.equal(readFileSync(join(two.dir, MARKER), 'utf8'), before, 'the merge check of a project settles only that project');
 });
 
+const rootBytes = root => readdirSync(root, { recursive: true }).sort().map(name => [name, fs.statSync(join(root, name)).isFile() ? readFileSync(join(root, name), 'utf8') : '']);
+test('T1282 (F-T1282-1): the command line\'s merge-check is a read form, so it never finishes a saved change; it names the logbook as skipped, and the hook\'s merge check still finishes it', t => {
+  const f = fixture(t), { env, one } = f;
+  savedUsage(t, one);
+  const before = rootBytes(env.SAGE_HOME);
+  let refused;
+  try { one.run(claude, 'merge-check', '--sha', SHA); } catch (error) { refused = error.message; }
+  assert.ok(refused?.endsWith(`Skipped ${basename(one.dir)}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.`), refused);
+  assert.deepEqual(rootBytes(env.SAGE_HOME), before, 'the read wrote nothing in the sage root, and the saved change is still there');
+  assert.equal(mergeCheck(SHA, env, { project: one.project }).reason.includes('Skipped'), false, 'the merge check of a merge finishes the change first');
+  assert.equal(existsSync(join(one.dir, MARKER)), false);
+});
+
 const DAMAGE = {
   'text with no fields': file => writeFileSync(file, '{}'),
   'text that is not JSON': file => writeFileSync(file, 'not json'),
