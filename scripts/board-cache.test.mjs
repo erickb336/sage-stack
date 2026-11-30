@@ -10,6 +10,10 @@ import * as reader from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { boardStats } from "../packages/sage-core/board-stats.mjs";
+import { fileURLToPath } from "node:url";
+import { loadBoardApp } from "../packages/sage-board/server.mjs";
+import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const T0 = Date.parse("2026-11-29T10:00:00.000Z"), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const iso = ms => new Date(ms).toISOString();
@@ -175,4 +179,59 @@ test("T1295 (F-T1295-1): each file that the reader reads is a part of the one ta
     return attempts < 2;
   }).map(path => relative(w.base, path));
   assert.deepEqual(missed, [], "a write in place to each file during the read (the same folder, a new change time) is seen, and the read starts again");
+});
+
+const app = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url)));
+function models(port) {
+  const frames = [], controller = new AbortController();
+  (async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/app/events`, { signal: controller.signal }), reader = response.body.getReader(), decoder = new TextDecoder();
+    for (let buffer = ""; ;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      for (let end; (end = buffer.indexOf("\n\n")) !== -1; buffer = buffer.slice(end + 2)) {
+        const lines = buffer.slice(0, end).split("\n");
+        if (lines.includes("event: model")) frames.push(JSON.parse(lines.find(text => text.startsWith("data: ")).slice(6)));
+      }
+    }
+  })().catch(() => {});
+  const until = async (check, what) => { for (let i = 0; i < 200; i++) { const found = frames.findLast(check); if (found) return found; await new Promise(wake => setTimeout(wake, 50)); } assert.fail(`no model: ${what}`); };
+  return { frames, until, close: () => controller.abort() };
+}
+
+test("T1295 (F-T1295-2): a chief's heartbeat reads one small file again, and the next model shows the new heartbeat", async t => {
+  const w = world(); w.now = T0;
+  const real = { openSync: fs.openSync, readSync: fs.readSync }, paths = new Map(), read = [];
+  fs.openSync = (path, ...rest) => { const fd = real.openSync(path, ...rest); paths.set(fd, String(path)); return fd; };
+  fs.readSync = (fd, ...rest) => { read.push(paths.get(fd)); return real.readSync(fd, ...rest); };
+  syncBuiltinESMExports();
+  const board = quietBoard({ sources: w.sources, providerRoots: w.providerRoots, port: await boardCommandPort(), clock: () => iso(w.now), duringRead: () => {}, app });
+  t.after(async () => { await board.close(); Object.assign(fs, real); syncBuiltinESMExports(); rmSync(w.base, { recursive: true, force: true }); });
+  const { port } = await board.start();
+  await board.ready();
+  const stream = models(port); t.after(() => stream.close());
+  await stream.until(model => model.chiefs.some(chief => chief.id === "C1"), "the first model");
+  read.length = 0;
+  w.now = T0 + 2 * MIN;
+  const file = join(w.book, "live", "C1.json"), beat = iso(T0 + 2 * MIN);
+  writeFileSync(`${file}.tmp`, live(T0 + 2 * MIN)); renameSync(`${file}.tmp`, file);
+  await stream.until(model => model.chiefs.find(chief => chief.id === "C1")?.heartbeat === beat, "the model with the new heartbeat");
+  await board.idle();
+  assert.deepEqual([...new Set(read)].map(path => relative(w.base, path)), [`shared/${SHARED}/live/C1.json`], "the board read only the changed live record again");
+});
+
+test("T1295: with no file change, the board builds again at least once a minute (here every 0.3 s), so a limit of time shows", async t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-cache-time-"))), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  logbook(join(root, "quiet-abcdef"), { tasks: [task("T1", "Sample quiet task", "framed")], decisions: [{ at: iso(start - 14 * DAY + 10 * MIN), task: "T1", decision: "state framed", why: "sample" }] });
+  let now = start;
+  const board = quietBoard({ sources: [{ id: "sample", path: root }], port: await boardCommandPort(), clock: () => iso(now), timeEvery: 300, app });
+  t.after(() => board.close());
+  const { port } = await board.start();
+  await board.ready();
+  const stream = models(port); t.after(() => stream.close());
+  assert.equal((await stream.until(model => model.projects.length, "the first model")).projects[0].list, "active", "its last activity is 13 days and 23 h 50 min ago");
+  now = start + 20 * MIN;
+  assert.equal((await stream.until(model => model.projects[0]?.list === "quiet", "the model after 14 days")).projects[0].list, "quiet");
 });
