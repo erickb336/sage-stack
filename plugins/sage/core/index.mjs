@@ -65,6 +65,7 @@ export { boardView } from "./board-view.mjs";
 export { branchProtection } from "./branch-protection.mjs";
 export { briefSections } from "./brief.mjs";
 export { buildBoardModel } from "./board-model.mjs";
+export { cardCache } from "./board-model.mjs";
 export { checkoutContains } from "./checkout-path.mjs";
 export { checkoutLine } from "./shared-root.mjs";
 export { chiefBeat } from "./chief-live.mjs";

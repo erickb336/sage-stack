@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { ago } from "./overview.jsx";
 import { ChiefDot, chiefName, controlsShown, ofChief, taskLink } from "./task.jsx";
 import { useNow, when } from "./use-model.js";
@@ -14,11 +14,11 @@ const number = id => Number(String(id).replace(/^\D+/, "")) || 0;
 const GROUPS = {
   milestone: { name: OBJECTS.milestone.label, of: task => task.milestone?.key ?? "", title: task => task.milestone?.title ?? "No milestone" },
   priority: { name: "Priority", of: task => task.priority ?? "", title: task => task.priority ?? "No priority", rank: key => order(PRIORITIES, key) },
-  chief: { name: OBJECTS.chief.label, of: task => task.who, title: task => task.who, rank: key => key.startsWith("No chief") ? 1 : 0 },
+  chief: { name: OBJECTS.chief.label, of: task => chiefName(task.chief), title: task => chiefName(task.chief), rank: key => key.startsWith("No chief") ? 1 : 0 },
   state: { name: "State", of: task => task.word ?? "", title: task => task.word ?? `State ${UNKNOWN}`, rank: key => order(WORDS, key) },
 };
 const FILTERS = [
-  ["chief", OBJECTS.chief.label, task => task.who],
+  ["chief", OBJECTS.chief.label, task => chiefName(task.chief)],
   ["provider", "Provider", task => task.chief?.provider ?? NONE],
   ["priority", "Priority", task => task.priority ?? NONE],
   ["kind", "Kind", task => task.kind ?? NONE],
@@ -30,7 +30,7 @@ function StepMark({ status }) {
   return step.word === "needs you" || step.flag ? <><span aria-hidden="true">{step.mark} </span><span className="sr">{step.text}: </span></> : null;
 }
 
-function Row({ task, at }) {
+const Row = memo(function Row({ task, at }) {
   const age = task.lastActivity ? ago(task.lastActivity, at) : null, shown = task.conflicts.slice(0, SHOWN_CONFLICTS), more = task.conflicts.length - shown.length;
   return (
     <li>
@@ -51,7 +51,7 @@ function Row({ task, at }) {
       </a>
     </li>
   );
-}
+});
 
 function Group({ group, milestone, why, focus, open, shown, toggle, row }) {
   const ended = group.tasks.filter(task => task.ended), live = group.tasks.filter(task => !task.ended);
@@ -96,7 +96,7 @@ export function Tasks({ model, params, chief = null }) {
   const filters = Object.fromEntries(FILTERS.map(([key]) => [key, params.get(key) ?? ""]));
   const go = changes => { location.hash = hashOf(location.hash.split("?")[1] ?? "", changes); };
 
-  const tasks = useMemo(() => model.tasks.map(task => ({ ...task, who: chiefName(task.chief) })), [model.tasks]);
+  const tasks = model.tasks;
   const options = useMemo(() => Object.fromEntries(FILTERS.map(([key, , value]) => [key, [...new Set(tasks.map(value))].sort((a, b) => key === "state" ? order(WORDS, a) - order(WORDS, b) : a.localeCompare(b))])), [tasks]);
   const shown = useMemo(() => tasks.filter(task => ofChief(task, chief) && (!focus || task.milestone?.key === focus) && (!since || task.state === "merged" && Date.parse(task.doneAt) > since) && FILTERS.every(([key, , value]) => !filters[key] || value(task) === filters[key])), [tasks, chief, focus, since, ...Object.values(filters)]);
   const groups = useMemo(() => {
