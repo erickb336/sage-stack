@@ -1,8 +1,8 @@
 import { PRIORITIES } from "./state-words.mjs";
 
-const DAY = 86_400_000, DONE_DAYS = 7;
+export const DAY = 86_400_000, DONE_MS = 7 * DAY;
 const ROW_STATES = ["needs", "work", "waits", "done"];
-const time = value => {
+export const time = value => {
   const at = typeof value === "number" ? value : Date.parse(value);
   return Number.isFinite(at) ? at : null;
 };
@@ -13,13 +13,13 @@ function levelsOf({ tasks: rows, needs, milestones, designs, projects, at: when 
   const at = time(when), asked = new Map();
   for (const [i, need] of needs.entries()) if (need.task && !asked.has(need.task.key)) asked.set(need.task.key, i);
   const agents = new Map(rows.map(row => [row.key, row.agents]));
-  const recent = row => row.row !== "done" || time(row.doneAt) > at - DONE_DAYS * DAY;
+  const recent = row => row.row !== "done" || time(row.doneAt) > at - DONE_MS;
   const plan = (a, b) => rank(a.priority) - rank(b.priority) || number(a.id) - number(b.id);
   const ORDER = { needs: (a, b) => (asked.get(a.key) ?? needs.length) - (asked.get(b.key) ?? needs.length) || plan(a, b), work: plan, waits: plan, done: (a, b) => time(b.doneAt) - time(a.doneAt) || plan(a, b) };
   const keys = list => list.map(item => item.key);
   const level = (own, mine, shown = recent) => {
     const lists = Object.fromEntries(ROW_STATES.map(state => [state, keys(own.filter(row => row.row === state && shown(row)).sort(ORDER[state]))]));
-    return { ...lists, agents: lists.work.reduce((n, key) => n + agents.get(key), 0), designs: keys(designs.filter(mine)) };
+    return { ...lists, agents: lists.work.reduce((n, key) => n + (agents.get(key) ?? 0), 0), designs: keys(designs.filter(mine)) };
   };
   const archived = new Set(projects.filter(project => project.archived).map(project => project.key)), live = item => !archived.has(item.project);
   return {
@@ -30,17 +30,7 @@ function levelsOf({ tasks: rows, needs, milestones, designs, projects, at: when 
   };
 }
 
-function searchRows({ tasks: rows, designs, projects }) {
-  const archived = new Set(projects.filter(project => project.archived).map(project => project.key));
-  const hit = (kind, key, id, label, project, rank, at, extra) => ({ kind, key, id, label, project, rank: archived.has(project) ? 2 : rank, at: at ?? null, ...extra });
-  return [
-    ...rows.map(row => hit("task", row.key, row.id, row.title, row.project, row.row === "done" ? 1 : 0, row.lastActivity, { row: row.row, name: row.name, named: row.named })),
-    ...designs.map(design => hit("design", design.key, design.id, design.title, design.project, 1, design.at)),
-    ...projects.map(project => hit("project", project.key, null, project.name, project.key, 0, project.lastActivity)),
-  ].sort((a, b) => a.rank - b.rank || (time(b.at) ?? 0) - (time(a.at) ?? 0) || a.key.localeCompare(b.key));
-}
-
-export const pageLists = model => ({ levels: levelsOf(model), search: searchRows(model) });
+export const pageLists = model => ({ levels: levelsOf(model) });
 
 const keyed = value => Array.isArray(value) && value.length > 0 && value.every(item => typeof item?.key === "string") && new Set(value.map(item => item.key)).size === value.length;
 const partOf = value => keyed(value) ? new Map(value.map(item => [item.key, JSON.stringify(item)])) : JSON.stringify(value);

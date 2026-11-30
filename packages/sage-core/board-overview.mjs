@@ -5,15 +5,11 @@ import { needsLook } from "./agent-flag.mjs";
 import { TEAM } from "./role-policy.mjs";
 import { milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
+import { DAY, DONE_MS, time } from "./board-page.mjs";
 
-const DAY = 86_400_000, DONE_DAYS = 7;
 const ENDED = ["merged", "concluded", "abandoned"];
 const MOVING = ["design", "building", "review", "ready"];
 export const isMoving = task => { const row = rowState(task); return row === "work" || row === "waits" && MOVING.includes(task.column); };
-const time = value => {
-  const at = typeof value === "number" ? value : Date.parse(value);
-  return Number.isFinite(at) ? at : null;
-};
 const iso = value => { const at = time(value); return at === null ? null : new Date(at).toISOString(); };
 const title = text => text ? `${String(text).charAt(0).toUpperCase()}${String(text).slice(1)}` : text;
 const rank = priority => priority ? PRIORITIES.indexOf(priority) : PRIORITIES.length;
@@ -184,7 +180,7 @@ export function boardOverview(model) {
   const milestones = model.milestones.filter(milestone => milestone.state !== "dropped").flatMap(milestone => {
     const own = milestone.tasks.map(key => byKey.get(key)).filter(Boolean);
     const open = own.filter(task => !ENDED.includes(task.state)), { lastDone, moving, doneAt, says, need, mark, tone } = milestoneSays(milestone, own);
-    if (milestone.state === "done" && !(lastDone > at - DONE_DAYS * DAY)) { hiddenDone[milestone.group] = (hiddenDone[milestone.group] ?? 0) + 1; return []; }
+    if (milestone.state === "done" && !(lastDone > at - DONE_MS)) { hiddenDone[milestone.group] = (hiddenDone[milestone.group] ?? 0) + 1; return []; }
     return [{
       key: milestone.key,
       id: milestone.id,
