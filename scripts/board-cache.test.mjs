@@ -1,0 +1,237 @@
+import "./test-env.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs, { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+import * as reader from "../packages/sage-core/board-reader.mjs";
+import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { boardOverview } from "../packages/sage-core/board-overview.mjs";
+import { boardStats } from "../packages/sage-core/board-stats.mjs";
+import { fileURLToPath } from "node:url";
+import { loadBoardApp } from "../packages/sage-board/server.mjs";
+import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
+
+const T0 = Date.parse("2026-11-29T10:00:00.000Z"), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const iso = ms => new Date(ms).toISOString();
+const SHARED = "lantern-4be1a2", OLD = "lantern-4be1a2", HARBOR = "harbor-90c1de";
+const COLS = {
+  tasks: "id title size risk route state branch pr round keys priority kind chief",
+  runs: "id task role round candidate branch status tokens report started ended chief",
+  findings: "task key round source severity summary triage reason status",
+  ledger: "task pr sha kind cycle run at",
+  gates: "id task question options recommendation default answer at",
+  decisions: "at task decision why",
+  milestones: "id name goal pilot gate at",
+};
+const line = (columns, row) => columns.split(" ").map(column => row[column] ?? "").join("\t");
+const sheet = (columns, rows = []) => `${[columns.split(" ").join("\t"), ...rows.map(row => line(columns, row))].join("\n")}\n`;
+const task = (id, title, state, fields = {}) => ({ id, title, size: "small", route: "build,code-review,qa", state, branch: `sage/${id.toLowerCase()}`, round: "0", priority: "P2", ...fields });
+const run = (id, taskId, role, status, started, fields = {}) => ({ id, task: taskId, role, round: "0", status, started: iso(started), ...fields });
+const live = at => `${JSON.stringify({ provider: "claude", checkout: "/sample/lantern", sageMode: true, autopilot: false, at: iso(at), onAt: iso(T0 - HOUR) })}\n`;
+const proof = "sample proof\n".repeat(22000), proofDigest = createHash("sha256").update(proof).digest("hex");
+
+function logbook(dir, rows, files = {}) {
+  mkdirSync(dir, { recursive: true });
+  for (const [name, columns] of Object.entries(COLS)) writeFileSync(join(dir, `${name}.tsv`), sheet(columns, rows[name]));
+  for (const [name, text] of Object.entries(files)) { mkdirSync(join(dir, name, ".."), { recursive: true }); writeFileSync(join(dir, name), text); }
+}
+
+function world() {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-cache-")));
+  const shared = join(base, "shared"), claude = join(base, "claude", "sage"), checkout = join(base, "lantern");
+  mkdirSync(join(checkout, ".git"), { recursive: true });
+  writeFileSync(join(checkout, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:sample-owner/lantern.git\n`);
+  mkdirSync(shared, { recursive: true });
+  writeFileSync(join(shared, "bindings.tsv"), `root\tfolder\tcommits\tat\n${checkout}\t${SHARED}\t${"a".repeat(40)}\t2026-10-01T00:00:00Z\n`);
+  const book = join(shared, SHARED), old = join(claude, OLD), harbor = join(claude, HARBOR);
+  logbook(book, {
+    tasks: [task("T1", "Sample task in review", "building", { chief: "C1", pr: "12" }), task("T2", "Sample merged task", "merged", { chief: "C2" }), task("T3", "Sample framed task", "framed")],
+    runs: [run("R1", "T1", "implementer", "running", T0 - 20 * MIN, { chief: "C1" }), run("R2", "T2", "implementer", "done", T0 - 3 * HOUR, { chief: "C2", ended: iso(T0 - 2 * HOUR) })],
+    decisions: [{ at: iso(T0 - 2 * HOUR), task: "T2", decision: "state merged", why: "sample" }],
+  }, {
+    "chiefs.tsv": "id\tprovider\tnative\tat\nC1\tclaude\tsample-a\t2026-11-01T00:00:00Z\nC2\tcodex\tsample-b\t2026-11-01T00:00:00Z\n",
+    "live/C1.json": live(T0 - MIN), "live/C2.json": live(T0 - 2 * MIN), "chief-names.json": `{"C1":"Sample chief"}\n`,
+    "sources.tsv": `provider\tpath\tat\nclaude\t${old}\t${iso(T0 - 2 * DAY)}\n`, "config.json": "{}\n",
+    "observations.json": `${JSON.stringify({ version: 1, records: [{ id: "O1", task: "T1", kind: "artifact", source: "fixture", basis: "observed", observedAt: iso(T0 - HOUR), recordedAt: iso(T0 - HOUR), data: { type: "proof", label: "Sample proof", path: "artifacts/proof.txt", sha256: createHash("sha256").update("sample\n").digest("hex") } }] })}\n`,
+    "artifacts/proof.txt": "sample\n",
+    "designs/T3/G1/manifest.json": `${JSON.stringify({ task: "T3", gate: "G1", design: "sample.html", answer: "approve", at: iso(T0 - DAY), files: ["sample.html"] })}\n`,
+  });
+  logbook(old, { tasks: [task("T7", "Sample old task", "merged")], decisions: [{ at: iso(T0 - 2 * DAY), task: "T7", decision: "state merged", why: "sample" }] }, {
+    "checkout.txt": `${checkout}\n`,
+    "observations.json": `${JSON.stringify({ version: 1, records: [{ id: "O2", task: "T7", kind: "mode", source: "fixture", basis: "observed", observedAt: iso(T0 + 20 * MIN), recordedAt: iso(T0 + 20 * MIN), data: { session: "sample", autopilot: true } }] })}\n`,
+  });
+  logbook(harbor, {
+    tasks: [task("T4", "Sample harbor task", "building"), task("T5", "Sample done harbor task", "merged")],
+    runs: [run("R4", "T4", "qa", "running", T0 - 5 * MIN), run("R5", "T5", "implementer", "done", T0 - 3 * DAY, { ended: iso(T0 - 3 * DAY + HOUR) })],
+    decisions: [{ at: iso(T0 - 3 * DAY + HOUR), task: "T5", decision: "state merged", why: "sample" }],
+  }, { "checkout.txt": `${join(base, "harbor")}\n` });
+  const slot = (name, marks, at) => { const dir = join(claude, ".hooks", "slots", name); mkdirSync(dir, { recursive: true }); for (const mark of marks) writeFileSync(join(dir, mark), ""); utimesSync(dir, new Date(at), new Date(at)); };
+  slot("slot-1", ["ok", "project-harbor", "role-sage_qa", "run-R4"], T0 - MIN);
+  const sources = [{ id: "claude", label: "Claude", provider: "claude", path: claude }, { id: "shared", label: "Shared", path: shared }];
+  return { base, shared, claude, book, old, harbor, checkout, slot, sources, providerRoots: [{ path: claude, provider: "claude" }] };
+}
+
+const plain = value => JSON.parse(JSON.stringify(value));
+const keys = model => [null, ...model.projects.map(project => project.key)];
+const views = model => ({ model: plain(model), overview: plain(boardOverview(model)), stats: keys(model).map(key => plain(boardStats(model, key))) });
+
+function steps(w) {
+  let runs = 10, state = "building", damaged = false, over = false, moved = false, recorded = false, linked = false, archived = false, slot2 = false;
+  const tasks = join(w.harbor, "tasks.tsv"), harborTasks = readFileSync(tasks, "utf8");
+  return [
+    { name: "an added run", expect: "cards", change: () => appendFileSync(join(w.harbor, "runs.tsv"), `${line(COLS.runs, run(`R${++runs}`, "T4", "code-reviewer", "done", w.now - MIN, { ended: iso(w.now) }))}\n`) },
+    { name: "a state change", expect: "cards", change: () => { state = state === "building" ? "reviewing" : "building"; const file = join(w.book, "tasks.tsv"); writeFileSync(file, readFileSync(file, "utf8").replace(/\t(building|reviewing)\t/, `\t${state}\t`)); } },
+    { name: "a heartbeat", expect: "live", change: () => { const file = join(w.book, "live", "C1.json"), temp = `${file}.tmp`; writeFileSync(temp, live(w.now)); renameSync(temp, file); } },
+    { name: "a write with the same bytes", expect: "same", change: () => writeFileSync(join(w.book, "decisions.tsv"), readFileSync(join(w.book, "decisions.tsv"))) },
+    { name: "a damaged header", expect: "cards", change: () => { damaged = !damaged; writeFileSync(tasks, damaged ? `id\ttitle\n${harborTasks}` : harborTasks); } },
+    { name: "a logbook over the read limit", expect: "cards", change: () => {
+      over = !over;
+      mkdirSync(join(w.harbor, "artifacts"), { recursive: true }); writeFileSync(join(w.harbor, "artifacts", "big.txt"), proof);
+      const records = over ? Array.from({ length: 80 }, (_, i) => ({ id: `O${i + 1}`, task: "T4", kind: "artifact", source: "fixture", basis: "observed", observedAt: iso(T0 - HOUR), recordedAt: iso(T0 - HOUR), data: { type: "proof", label: `Sample ${i + 1}`, path: "artifacts/big.txt", sha256: proofDigest } })) : [];
+      writeFileSync(join(w.harbor, "observations.json"), JSON.stringify({ version: 1, records }));
+    } },
+    { name: "a new moved.json", expect: "cards", change: () => { moved = !moved; if (moved) writeFileSync(join(w.old, "moved.json"), "{}\n"); else rmSync(join(w.old, "moved.json")); } },
+    { name: "a move record of the shared root", expect: () => moved ? "cards" : "same", change: () => {
+      const file = join(w.shared, "moves", `${SHARED}.json`); recorded = !recorded;
+      if (recorded) { mkdirSync(join(w.shared, "moves"), { recursive: true }); writeFileSync(file, "{}\n"); } else rmSync(file);
+    } },
+    { name: "a link swap", expect: "cards", change: () => {
+      linked = !linked;
+      const file = join(w.harbor, "checkout.txt"), copy = join(w.base, "checkout-copy.txt");
+      if (linked) { writeFileSync(copy, readFileSync(file)); rmSync(file); symlinkSync(copy, file); } else { rmSync(file); writeFileSync(file, readFileSync(copy)); }
+    } },
+    { name: "the archived setting", expect: "cards", change: () => { archived = !archived; writeFileSync(join(w.book, "config.json"), `${JSON.stringify({ archived })}\n`); } },
+    { name: "a hook slot that comes or goes", expect: "cards", change: () => { slot2 = !slot2; if (slot2) w.slot("slot-2", ["ok", "project-lantern", "role-sage_implementer", "run-R1"], w.now); else rmSync(join(w.claude, ".hooks", "slots", "slot-2"), { recursive: true }); } },
+    { name: "a hook slot's new time", expect: "live", change: () => utimesSync(join(w.claude, ".hooks", "slots", "slot-1"), new Date(w.now), new Date(w.now)) },
+    { name: "a clock step over the chief's 30 min quiet time, when the old logbook's observations become valid", expect: "cards", time: 31 * MIN },
+    { name: "a clock step over 24 h, when a run's clock goes stale", expect: "same", time: DAY + MIN },
+    { name: "a clock step over 7 days, when a done task leaves the board", expect: "same", time: 7 * DAY + MIN },
+  ];
+}
+
+function replay(w, list, t) {
+  const cache = reader.readCache(), read = () => reader.readBoardSources(w.sources, { cache, now: w.now, providerRoots: w.providerRoots });
+  let before = read(), model = buildBoardModel(before, { now: iso(w.now) });
+  const kinds = [];
+  for (const step of list) {
+    if (step.time) w.now += step.time;
+    step.change?.();
+    const cached = read(), fresh = reader.readBoardSources(w.sources, { now: w.now, providerRoots: w.providerRoots }), change = reader.readChange(cache, before, cached);
+    assert.deepEqual(plain(cached), plain(fresh), `${step.name}: the cached read is the read with no cache`);
+    const kept = model;
+    model = step.time || change === "cards" ? buildBoardModel(cached, { now: iso(w.now) }) : change === "live" ? buildBoardModel(cached, { keep: model }) : model;
+    if (change !== "same") before = cached;
+    assert.deepEqual(views(model), views(buildBoardModel(fresh, { now: model.at })), `${step.name}: the model, the overview and the stats are those of a full build at ${model.at}`);
+    kinds.push([step.name, change, typeof step.expect === "function" ? step.expect() : step.expect]);
+    t?.(step, { cache, change, kept, model });
+  }
+  return kinds;
+}
+
+test("T1295: the read cache and the kept cards give the same read, model, overview and stats as a full build after each replayed change, and find the right kind of change", t => {
+  const w = world(); w.now = T0;
+  t.after(() => rmSync(w.base, { recursive: true, force: true }));
+  const list = steps(w), counted = [];
+  const kinds = replay(w, [...list, ...list.filter(step => !step.time)], (step, { cache, change, kept, model }) => {
+    if (step.name === "a heartbeat") counted.push({ reads: cache.reads, change, cards: model.tasks.length > 0, kept: model.tasks.length === kept.tasks.length && model.tasks.every((card, i) => card === kept.tasks[i]) });
+  });
+  assert.deepEqual(kinds.map(([name, change]) => [name, change]), kinds.map(([name, , expect]) => [name, expect]), "each change is found as the kind that it is");
+  assert.deepEqual(counted, [{ reads: 1, change: "live", cards: true, kept: true }, { reads: 1, change: "live", cards: true, kept: true }], "a heartbeat reads one small file again and builds no card: each card is the one of the model before");
+});
+
+test("T1295: the replay in a random order from a fixed seed gives a full build's read, model, overview and stats after each change", t => {
+  const w = world(); w.now = T0;
+  t.after(() => rmSync(w.base, { recursive: true, force: true }));
+  let seed = 1295;
+  const random = () => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const list = steps(w), order = Array.from({ length: 60 }, () => list[Math.floor(random() * list.length)]);
+  const kinds = replay(w, order);
+  assert.ok(kinds.some(([, change]) => change === "live") && kinds.some(([, change]) => change === "same") && kinds.some(([, change]) => change === "cards"), "the random order has each kind of change");
+});
+
+test("T1295 (F-T1295-1): each file that the reader reads is a part of the one table: a change to it starts a read, and a change during a read starts the read again", t => {
+  const w = world(); w.now = T0;
+  const real = fs.openSync, opened = new Set();
+  t.after(() => { fs.openSync = real; syncBuiltinESMExports(); rmSync(w.base, { recursive: true, force: true }); });
+  fs.openSync = (path, ...rest) => { opened.add(String(path)); return real(path, ...rest); };
+  syncBuiltinESMExports();
+  reader.readBoardSources(w.sources, { now: w.now, providerRoots: w.providerRoots });
+  fs.openSync = real; syncBuiltinESMExports();
+  const books = new Map([[w.book, `shared/${SHARED}`], [w.harbor, `claude/${HARBOR}`]]), ofBook = path => [...books.keys()].find(book => path.startsWith(book + sep));
+  const files = [...opened].filter(path => ofBook(path) && fs.existsSync(path) && !path.includes(`${sep}artifacts${sep}`) && !path.includes(`${sep}designs${sep}`));
+  assert.deepEqual(files.map(path => relative(w.base, path)).sort(), [
+    ...["chief-names.json", "chiefs.tsv", "config.json", "decisions.tsv", "findings.tsv", "gates.tsv", "ledger.tsv", "live/C1.json", "live/C2.json", "milestones.tsv", "observations.json", "runs.tsv", "sources.tsv", "tasks.tsv"].map(name => `shared/${SHARED}/${name}`),
+    ...["checkout.txt", "decisions.tsv", "findings.tsv", "gates.tsv", "ledger.tsv", "milestones.tsv", "runs.tsv", "tasks.tsv"].map(name => `claude/sage/${HARBOR}/${name}`),
+  ].sort(), "the files of the sample logbooks that the reader opens");
+  const unwatched = files.filter(path => !reader.boardRead(relative(join(ofBook(path), ".."), path).split(sep)));
+  assert.deepEqual(unwatched, [], "a change to each file that the reader reads starts a read");
+  const missed = files.filter(path => {
+    let attempts = 0;
+    reader.readBoardSources(w.sources, { now: w.now, providerRoots: w.providerRoots, duringRead: (key, attempt) => {
+      if (key !== books.get(ofBook(path))) return;
+      attempts = Math.max(attempts, attempt);
+      if (attempt === 1) { const later = new Date(Date.now() + 5000); writeFileSync(path, readFileSync(path)); utimesSync(path, later, later); }
+    } });
+    return attempts < 2;
+  }).map(path => relative(w.base, path));
+  assert.deepEqual(missed, [], "a write in place to each file during the read (the same folder, a new change time) is seen, and the read starts again");
+});
+
+const app = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url)));
+function models(port) {
+  const frames = [], controller = new AbortController();
+  (async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/app/events`, { signal: controller.signal }), reader = response.body.getReader(), decoder = new TextDecoder();
+    for (let buffer = ""; ;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      for (let end; (end = buffer.indexOf("\n\n")) !== -1; buffer = buffer.slice(end + 2)) {
+        const lines = buffer.slice(0, end).split("\n");
+        if (lines.includes("event: model")) frames.push(JSON.parse(lines.find(text => text.startsWith("data: ")).slice(6)));
+      }
+    }
+  })().catch(() => {});
+  const until = async (check, what) => { for (let i = 0; i < 200; i++) { const found = frames.findLast(check); if (found) return found; await new Promise(wake => setTimeout(wake, 50)); } assert.fail(`no model: ${what}`); };
+  return { frames, until, close: () => controller.abort() };
+}
+
+test("T1295 (F-T1295-2): a chief's heartbeat reads one small file again, and the next model shows the new heartbeat", async t => {
+  const w = world(); w.now = T0;
+  const real = { openSync: fs.openSync, readSync: fs.readSync }, paths = new Map(), read = [];
+  fs.openSync = (path, ...rest) => { const fd = real.openSync(path, ...rest); paths.set(fd, String(path)); return fd; };
+  fs.readSync = (fd, ...rest) => { read.push(paths.get(fd)); return real.readSync(fd, ...rest); };
+  syncBuiltinESMExports();
+  const board = quietBoard({ sources: w.sources, providerRoots: w.providerRoots, port: await boardCommandPort(), clock: () => iso(w.now), duringRead: () => {}, app });
+  t.after(async () => { await board.close(); Object.assign(fs, real); syncBuiltinESMExports(); rmSync(w.base, { recursive: true, force: true }); });
+  const { port } = await board.start();
+  await board.ready();
+  const stream = models(port); t.after(() => stream.close());
+  await stream.until(model => model.chiefs.some(chief => chief.id === "C1"), "the first model");
+  read.length = 0;
+  w.now = T0 + 2 * MIN;
+  const file = join(w.book, "live", "C1.json"), beat = iso(T0 + 2 * MIN);
+  writeFileSync(`${file}.tmp`, live(T0 + 2 * MIN)); renameSync(`${file}.tmp`, file);
+  await stream.until(model => model.chiefs.find(chief => chief.id === "C1")?.heartbeat === beat, "the model with the new heartbeat");
+  await board.idle();
+  assert.deepEqual([...new Set(read)].map(path => relative(w.base, path)), [`shared/${SHARED}/live/C1.json`], "the board read only the changed live record again");
+});
+
+test("T1295: with no file change, the board builds again at least once a minute (here every 0.3 s), so a limit of time shows", async t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-cache-time-"))), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  logbook(join(root, "quiet-abcdef"), { tasks: [task("T1", "Sample quiet task", "framed")], decisions: [{ at: iso(start - 14 * DAY + 10 * MIN), task: "T1", decision: "state framed", why: "sample" }] });
+  let now = start;
+  const board = quietBoard({ sources: [{ id: "sample", path: root }], port: await boardCommandPort(), clock: () => iso(now), timeEvery: 300, app });
+  t.after(() => board.close());
+  const { port } = await board.start();
+  await board.ready();
+  const stream = models(port); t.after(() => stream.close());
+  assert.equal((await stream.until(model => model.projects.length, "the first model")).projects[0].list, "active", "its last activity is 13 days and 23 h 50 min ago");
+  now = start + 20 * MIN;
+  assert.equal((await stream.until(model => model.projects[0]?.list === "quiet", "the model after 14 days")).projects[0].list, "quiet");
+});
