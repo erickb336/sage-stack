@@ -107,7 +107,9 @@ async function heldRead(holds) {
 }
 const SAVED_READ_AT = "2026-11-14T09:30:00.000Z";
 const watchPage = () => {
-  window.boardSources = []; window.boardHeadings = [];
+  window.boardSources = []; window.boardHeadings = []; window.boardTaskAnswers = [];
+  const realFetch = window.fetch;
+  window.fetch = (...args) => realFetch(...args).then(response => { if (String(args[0]).startsWith("/app/task/")) window.boardTaskAnswers.push(response.status); return response; });
   const Real = window.EventSource;
   window.EventSource = class extends Real { constructor(...args) { super(...args); window.boardSources.push(this); } };
   new MutationObserver(() => { const text = document.querySelector("main h1")?.textContent; if (text && window.boardHeadings.at(-1) !== text) window.boardHeadings.push(text); }).observe(document, { subtree: true, childList: true, characterData: true });
@@ -143,7 +145,7 @@ test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved
   const top = page.locator("header .live"), heading = page.locator("main h1");
   await top.filter({ hasText: "Saved read" }).waitFor();
   assert.equal(await top.textContent(), `Saved read from ${await shown(SAVED_READ_AT)} · reading the logbooks`, "F-T1299-3, -4: the saved read, named by the time of its own read");
-  await page.waitForResponse(response => response.url().includes("/app/task/") && response.status() === 503).then(response => response.finished());
+  await page.waitForFunction(() => window.boardTaskAnswers.includes(503));
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.equal(await heading.textContent(), "Reading the task", "F-T1299-5: the first read still runs, so the task page waits, as on a first start");
   assert.equal(await page.locator(".about-skel").count(), 1, "with its skeleton");
@@ -154,6 +156,7 @@ test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved
   await heading.filter({ hasText: "Sample shared limits" }).waitFor();
   await top.filter({ hasText: /^Live · read / }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.boardHeadings), ["Reading the task", "Sample shared limits T3"], "F-T1299-5: the page fills in by itself, with no error heading on the way");
+  assert.match((await page.evaluate(() => window.boardTaskAnswers)).join(" "), /^(503 )+200( 200)*$/, "the task page asked during the first read, and again when it ended");
   assert.deepEqual(problems, []);
 });
 
