@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
+import { testFiles } from "./test-commands.mjs";
 
 const helper = () => import("./browser-prerequisite.mjs");
+const boardBrowserFiles = () => testFiles(join(import.meta.dirname, "..")).browser.filter(file => file.endsWith("-browser.test.mjs"));
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "browser-prerequisite-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -21,8 +23,8 @@ function fixture(t) {
 
 test("every browser test checks the shared prerequisite before it can start a board", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  const files = pkg.scripts["test:browser"].split(/\s+/).filter(word => word.endsWith("-browser.test.mjs"));
-  assert.equal(files.length, 16);
+  const files = boardBrowserFiles();
+  assert.ok(files.length >= 16, files.join(", "));
   for (const file of files) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     assert.ok(/const chromium = requireBrowser\(\);/.test(source), file);
@@ -43,8 +45,7 @@ test("installed pinned metadata selects its exact cache revision; all browser en
   assert.ok(seen.executable.startsWith(env.PLAYWRIGHT_BROWSERS_PATH));
   assert.match(seen.executable, /chromium_headless_shell-1193/);
   rmSync(env.PLAYWRIGHT_BROWSERS_PATH, { recursive: true });
-  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  for (const file of pkg.scripts["test:browser"].split(/\s+/).filter(word => word.endsWith("-browser.test.mjs"))) {
+  for (const file of boardBrowserFiles()) {
     const probe = `import net from 'node:net'; import { chromium } from 'playwright'; let browsers = 0, listeners = 0; chromium.launch = async () => { browsers++; throw new Error('unexpected browser'); }; net.Server.prototype.listen = function () { listeners++; throw new Error('unexpected listener'); }; try { await import(${JSON.stringify(`./${file}`)}); throw new Error('prerequisite did not fail'); } catch (error) { if (!String(error).includes('Browser prerequisite:')) throw error; } console.log(JSON.stringify({ browsers, listeners }));`;
     const failed = spawnSync(process.execPath, ["--input-type=module", "-e", probe], { cwd: root, env, encoding: "utf8" });
     assert.equal(failed.status, 0, `${file}: ${failed.stderr}`);

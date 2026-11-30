@@ -3,20 +3,21 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { unrunTestFiles } from "./test-commands.mjs";
+import { testFiles, unrunTestFiles } from "./test-commands.mjs";
 
-test("a test file that no test command names is reported by its path, in any folder (T350)", (t) => {
+test("each scripts/*.test.mjs runs with no list to edit, a browser one in test:browser, and a test file in any other folder is reported by its path (T350, T1308)", (t) => {
   const root = mkdtempSync(join(tmpdir(), "sage-test-commands-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (path, text = "") => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
-  write("package.json", JSON.stringify({ scripts: {
-    test: "env -u NODE_TEST_CONTEXT node --test scripts/a.test.mjs pkg/*.test.mjs",
-    "test:browser": "node --test scripts/b.test.mjs",
-  } }));
   for (const path of [
-    "scripts/a.test.mjs", "scripts/b.test.mjs", "pkg/d.test.mjs", "scripts/helper.mjs",
-    "scripts/c.test.mjs", "scripts/fixtures/e.test.mjs", "pkg/sub/f.test.mjs",
+    "scripts/a.test.mjs", "scripts/b-browser.test.mjs", "scripts/browser-c.test.mjs", "scripts/publication-env.test.mjs",
+    "scripts/x-tests.mjs", "scripts/x-1.test.mjs", "pkg/d.test.mjs", "scripts/helper.mjs",
+    "scripts/fixtures/e.test.mjs", "pkg/sub/f.test.mjs",
     "plugins/p.test.mjs", "node_modules/m.test.mjs", "pkg/node_modules/n.test.mjs", ".claude/w.test.mjs",
   ]) write(path);
-  assert.deepEqual(unrunTestFiles(root), ["pkg/sub/f.test.mjs", "scripts/c.test.mjs", "scripts/fixtures/e.test.mjs"]);
+  assert.deepEqual(testFiles(root), {
+    test: ["scripts/a.test.mjs", "scripts/x-1.test.mjs"],
+    browser: ["scripts/b-browser.test.mjs", "scripts/browser-c.test.mjs", "scripts/publication-env.test.mjs"],
+  });
+  assert.deepEqual(unrunTestFiles(root), ["pkg/d.test.mjs", "pkg/sub/f.test.mjs", "scripts/fixtures/e.test.mjs"]);
 });

@@ -7,6 +7,8 @@ import { TASK_KINDS } from "../packages/sage-core/logbook-fields.mjs";
 import { BRIEF_FIELDS, REPORT_FIELDS } from "../plugins/sage/hooks/sage-hook.mjs";
 import { handle as codexModeHook } from "../plugins/sage-codex/hooks/sage-codex-hook.mjs";
 import { EVENTS as CODEX_EVENTS } from "../plugins/sage-codex/hooks/entries.mjs";
+import { DEADLINE_SHARE as CODEX_SHARE, TIMEOUTS as CODEX_TIMEOUTS } from "../plugins/sage-codex/hooks/launch.mjs";
+import { hostLimitProblems } from "./host-limits-check.mjs";
 import { withoutPrinciplesTable } from "./principles-table.mjs";
 import { PRINCIPLES_PAGE } from "./dictionary.mjs";
 import { files as graphics } from "./graphics.mjs";
@@ -94,6 +96,7 @@ for (const [event, groups] of Object.entries(JSON.parse(readFileSync(join(PLUGIN
   const script = /\$\{CLAUDE_PLUGIN_ROOT\}\/([^"]+)"/.exec(h.command)?.[1];
   if (!script || !existsSync(join(PLUGIN, script))) problems.push(`hooks/claude.json ${event}: runs ${script ?? h.command}, which does not exist`);
 }
+problems.push(...hostLimitProblems(JSON.parse(readFileSync(join(PLUGIN, "hooks/claude.json"), "utf8")).hooks, CODEX_TIMEOUTS, CODEX_SHARE));
 if (JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin/plugin.json"), "utf8")).hooks !== "./hooks/claude.json") problems.push("plugin.json: Claude Code must load hooks/claude.json, the sage mode hook");
 
 if (!existsSync(join(ROOT, "principles/LICENSE-pstack"))) problems.push("principles/LICENSE-pstack: missing; pstack's MIT licence must ship with the principles adapted from it");
@@ -225,7 +228,13 @@ for (const f of [...new Set([...testFiles, ...imported])].filter((f) => existsSy
   });
 }
 
-for (const f of unrunTestFiles(ROOT)) problems.push(`${f}: no test command runs it; add it to "test" or "test:browser" in package.json`);
+const entry = readFileSync(join(ROOT, "packages/sage-core/index.mjs"), "utf8").trimEnd().split("\n");
+entry.forEach((line, k) => {
+  if (!/^export \{ [\w$]+ \} from "\.\/[\w.-]+\.mjs";$/.test(line)) problems.push(`packages/sage-core/index.mjs:${k + 1}: write one export on each line, as export { name } from "./module.mjs";, so that two pull requests that each add an export edit different lines`);
+  else if (k > 0 && entry[k - 1] >= line) problems.push(`packages/sage-core/index.mjs:${k + 1}: keep the export lines sorted and each once; this line goes before line ${k}`);
+});
+
+for (const f of unrunTestFiles(ROOT)) problems.push(`${f}: no test command runs it; npm test and npm run test:browser run each scripts/*.test.mjs, so move it into scripts/`);
 
 for (const dir of ["plugins/sage", "plugins/sage-codex"]) {
   for (const file of filesUnder(join(ROOT, dir))) {

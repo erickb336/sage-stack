@@ -11,7 +11,8 @@ import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { logbookIdentity } from "./board-reader.mjs";
-import { PR, USERS_FOLDER, USERS_TITLE, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { PR, USERS_FOLDER, USERS_TITLE, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
@@ -207,7 +208,8 @@ function projectRoot(path) {
     const main = realGit === realCommon && dirname(realCommon) === realTop;
     const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
     return main || linked ? dirname(common) : resolve(path);
-  } catch {
+  } catch (e) {
+    if (e instanceof SlowRead) throw e;
     return resolve(path);
   }
 }
@@ -2362,6 +2364,14 @@ function mergeCheck(sha, env = process.env, options = {}) {
   return assessMerge(sha, env, options);
 }
 
+function mergeAnswer(sha, env, { pr, project, session }) {
+  let head;
+  try { head = pullRequestHead(pr, project, env); } catch (e) {
+    return { ok: false, reason: e instanceof SlowRead ? lateMerge(e) : `it cannot read the head branch of PR ${pr} from GitHub (${e?.message ?? e}), so it refuses the merge. Nothing merged. Try again, or tell the user.` };
+  }
+  return assessMerge(sha, env, { pr, head, project, session });
+}
+
 function boardLandingCheck(sha, env, logbook, pr, checkout) {
   if (!/^[a-z0-9-]+-[0-9a-f]{6}$/.test(logbook)) throw new TypeError("invalid logbook folder");
   return assessMerge(sha, env, { pr, readOnly: true, checkout }, logbook);
@@ -4132,7 +4142,7 @@ function withLock(dir, fn) {
   const tmp = `${lock}.${token}`;
   mkdirSync(tmp);
   writeFileSync(join(tmp, `${token}.json`), JSON.stringify({ pid: process.pid, host: hostname(), machineId, ...(boot === null ? {} : { boot }), start: START, at: Date.now() }));
-  const t0 = Date.now();
+  const t0 = Date.now(), most = timeLeft(LOCK_WAIT_MS);
   for (let checked = ""; ; ) {
     try {
       renameSync(tmp, lock);
@@ -4148,7 +4158,7 @@ function withLock(dir, fn) {
     const checkStart = h && waited > 500 && checked !== h.file;
     if (checkStart) checked = h.file;
     if (h && gone(h, boot, checkStart, probe, machineId) && clear(lock, h.file)) continue;
-    if (waited >= LOCK_WAIT_MS) {
+    if (waited >= most) {
       rmSync(tmp, { recursive: true, force: true });
       const who = h ? `pid ${cell(h.pid)} on ${cell(h.host)} has held ${lock}${Number.isFinite(h.at) ? ` for ${((Date.now() - h.at) / 1000).toFixed(1)} s` : ""}` : `${lock} has no valid owner file`;
       refuse(`the logbook is busy: ${who}. Nothing changed. Run the command again; if no sage command runs${h ? ` on ${cell(h.host)}` : ""}, remove ${lock} first.`);
@@ -4191,5 +4201,5 @@ const { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pl
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

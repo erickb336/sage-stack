@@ -19,6 +19,7 @@ import { ROLE_PRINCIPLES } from "../packages/sage-core/roles.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
 import { splitTest } from "./test-split.mjs";
+import { testFiles } from "./test-commands.mjs";
 
 const CALL_MS = 60_000;
 const bounded = (options = {}) => ({ timeout: CALL_MS, killSignal: "SIGKILL", ...options });
@@ -521,7 +522,7 @@ test("the total cap counts the agents of all projects, and each refusal is logge
 
 const FORCE = /^sage: sage mode never force-pushes\. .*Push only with git \[-C <dir>\] push/;
 const TO_MAIN = /^sage: work reaches main only through a pull request\. .*Push only with git \[-C <dir>\] push/;
-const NOT_FORM = /^sage: .*Push only with git \[-C <dir>\] push \[-u\] \[--follow-tags\] \[-o <option>\] <remote> <branch>/;
+const NOT_FORM = /^sage: .*Push only with git \[-C <dir>\] push \[-u\] \[--no-follow-tags\] \[-o <option>\] <remote> <branch>/;
 const wrongRefusals = (s, cases, expected, cwd) => cases.flatMap((command) => {
   const reason = denied(s.send(bash(command, cwd))) ?? "allowed";
   return expected.test(reason) ? [] : [`${command} -> ${reason}`];
@@ -633,7 +634,7 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
 });
 
-test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --follow-tags, --delete, and a list around it", () => {
+test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
   const s = session();
   s.send(prompt("sage mode"));
   const pass = [
@@ -645,7 +646,7 @@ test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --foll
     "git push origin feature/main-fix",
     "git push origin main-fix",
     "git push --set-upstream origin claude/t4",
-    "git push --follow-tags -o ci.skip origin feat",
+    "git push --no-follow-tags -o ci.skip origin feat",
     "git push -o ci.skip origin feat/x",
     "git push --push-option=main origin feat/x",
     "git push -q --no-verify -u origin feat/x",
@@ -827,14 +828,14 @@ test("the exact form is refused when GitHub does not show a first creation at on
 test("a gh call that does not answer in time is a refusal, not an ask (T24)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { sleep: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh did not answer in time\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 3 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "the hook stopped gh before its 30 s of sleep ended");
 });
 
 test("a gh that ignores SIGTERM is killed at the timeout, so the refusal comes inside the hook's 10 seconds (T29 GH-SIGTERM-IGNORED)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { stubborn: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh did not answer in time\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 3 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "SIGKILL stopped gh before its 15 s of sleep ended; a SIGTERM would have waited for them");
 });
 
@@ -1714,7 +1715,7 @@ test("the rule holds for every tool that runs a command: Monitor, PowerShell and
     assert.equal(denied(s.send({ ...tool(name, { command: read, description: "d" }), ...AGENT })), undefined, `${name}: a read`);
   }
   assert.match(denied(s.send({ ...tool("mcp__terminal__run_in_terminal", { script: forged }), ...AGENT })) ?? "", ONLY_CHIEF, "the command in another field");
-  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse[0].matcher;
+  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse.map((group) => group.matcher).join("|");
   for (const name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run_in_terminal", "Write"]) assert.match(name, new RegExp(`^(?:${matcher})$`), `Claude Code sends ${name} to the hook`);
 });
 
@@ -3131,7 +3132,7 @@ test("T229, T1059: the board config rule refuses the ordinary shapes, the board'
     rmSync(dir, { recursive: true, force: true });
   }
   assert.deepEqual(wrong, []);
-  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse[0].matcher;
+  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse.map((group) => group.matcher).join("|");
   for (const name of ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"]) assert.match(name, new RegExp(`^(?:${matcher})$`), `Claude Code sends ${name} to the hook`);
 });
 
@@ -5165,12 +5166,22 @@ test("F-T273-8: a task in the PR's history with another branch refuses the merge
 });
 
 test("F-T273-8: a failed, slow or fork read of the head branch refuses the merge (fail closed)", () => {
-  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_HEAD: "slow" }, /gh did not answer in 5 seconds/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
+  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
     const s = autopilotSession(env);
     const reason = denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`)));
-    assert.match(reason ?? "", /^sage: the hook could not read the head branch of PR 41 from GitHub \(/, JSON.stringify(env));
+    assert.match(reason ?? "", /^sage: the merge check refuses: it cannot read the head branch of PR 41 from GitHub \(/, JSON.stringify(env));
     assert.match(reason ?? "", why, JSON.stringify(env));
   }
+  const slow = denied(autopilotSession({ FAKE_PR_HEAD: "slow" }).send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`)));
+  assert.equal(slow, "sage: the merge check refuses: gh pr view 41 did not answer in 3 seconds. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.", "a slow read gives the deadline text, not the gh login text (F-T1214-24)");
+});
+
+test("T1214 F-T1214-1: a slow GitHub stops the merge check at the hook's 8 s deadline, before Claude's 10 s limit, and the merge is refused with the deadline named", () => {
+  const answers = join(mkdtempSync(join(tmpdir(), "sage-slow-gh-")), "github.json");
+  writeFileSync(answers, JSON.stringify({ sleep: 60_000, sleepOn: "pulls/41/files", dates: { [SHA]: "2026-11-21T02:00:00Z" }, merged: [{ number: 50, merged: "2026-11-21T03:00:00Z", files: ["a.txt"] }] }));
+  const s = autopilotSession({ SAGE_TEST_GH: answers });
+  const reason = denied(s.send(bash(MERGE)));
+  assert.match(reason ?? "allowed", /^sage: the merge check refuses: the hook's 8 s deadline ran out (?:during|before) gh .*\. Nothing merged\. Run the merge again in a minute; if it fails again, tell the user\./, "the first reads answer at once; the read of PR 41's files stalls for 60 s, and its own cap is 15 s, so only the 8 s deadline can end it, under any load (standing order 26)");
 });
 
 test("T439: two tasks on one branch and PR merge under autopilot only when each passes; another branch for one task refuses", () => {
@@ -6517,9 +6528,9 @@ test("T956, T970: in Claude, core's gap rule holds the lead's next run add of th
 });
 
 test("F-T289-53: npm test runs each part of the hook tests once, so node runs them in parallel", () => {
-  const listed = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts.test.match(/scripts\/sage-hook[^ ]*\.mjs/g);
+  const listed = testFiles(fileURLToPath(new URL("..", import.meta.url))).test.filter((file) => file.startsWith("scripts/sage-hook"));
   const parts = Array.from({ length: PARTS }, (_, k) => k + 1);
-  assert.deepEqual(listed, parts.map((k) => `scripts/sage-hook-${k}.test.mjs`), "the parts, each once, and not this file itself");
+  assert.deepEqual(listed, parts.map((k) => `scripts/sage-hook-${k}.test.mjs`).sort(), "the parts, each once, and not this file itself");
   for (const k of parts) assert.match(readFileSync(new URL(`./sage-hook-${k}.test.mjs`, import.meta.url), "utf8"), new RegExp(`^globalThis\\.SAGE_HOOK_PART = ${k};\\nawait import\\("\\./sage-hook-tests\\.mjs"\\);$`, "m"), `part ${k}`);
 });
 

@@ -381,10 +381,17 @@ test("F-T1081-30: a logbook change keeps the pan and the zoom of the graph, and 
   await steadyView(page);
   const moved = await view();
   assert.notEqual(moved, fitted, "the drag and the zoom move the view");
+  const links = await page.evaluate(() => {
+    const count = () => document.querySelectorAll(".react-flow__edge").length;
+    window.fewestLinks = count();
+    new MutationObserver(() => { window.fewestLinks = Math.min(window.fewestLinks, count()); }).observe(document.querySelector(".graph"), { childList: true, subtree: true });
+    return count();
+  });
   editTable(logbook, "tasks", rows => rows.map(row => row.id === "T5" ? { ...row, title: `${row.title} (renamed)` } : row));
   await page.locator(".graph").getByText("(renamed)").first().waitFor();
   await page.waitForTimeout(300);
   assert.equal(await view(), moved, "the logbook change keeps the pan and the zoom");
+  assert.equal(await page.evaluate(() => window.fewestLinks), links, "F-T1308-5: the logbook change keeps each link drawn: no link leaves the graph while the boxes draw again");
   await page.setViewportSize({ width: 1000, height: 1000 });
   await page.waitForFunction(before => document.querySelector(".react-flow__viewport").style.transform !== before, moved);
   assert.equal(await inCanvas(page), 0, "a resize of the window refits the graph");

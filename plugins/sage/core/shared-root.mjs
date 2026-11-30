@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ghGet } from "./branch-protection.mjs";
+import { SlowRead } from "./host-limits.mjs";
 import { readLocalGit } from "./local-git.mjs";
 import { logbookFolder as folderOf } from "./logbook-fields.mjs";
 import { stoppedText } from "./move-text.mjs";
@@ -278,7 +279,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
       url = readLocalGit(checkout, ["config", "--get", "remote.origin.url"]).toString().trim();
     } catch (e) {
       if (e.status === 1) return null;
-      refuse(`refused: sage cannot read the GitHub remote of ${visible(checkout)} (${e.code ?? `git exit ${e.status}`}), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
+      refuse(`refused: sage cannot read the GitHub remote of ${visible(checkout)} (${e instanceof SlowRead ? e.message : e.code ?? `git exit ${e.status}`}), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
     }
     return githubRemote(url);
   }
@@ -300,7 +301,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
         return readLocalGit(checkout, args).toString();
       } catch (e) {
         if (typeof e.status === "number") return undefined;
-        refuse(e.code === "ETIMEDOUT" ? `git took more than 5 s to find the first commit of ${visible(checkout)}. sage made no row. Run the command again.` : `git cannot run on ${visible(checkout)} (${e.code ?? e.message}). sage made no row. Ask the user to check the Git install.`);
+        refuse(e instanceof SlowRead ? `git took more than 5 s to find the first commit of ${visible(checkout)}. sage made no row. Run the command again.` : `git cannot run on ${visible(checkout)} (${e.code ?? e.message}). sage made no row. Ask the user to check the Git install.`);
       }
     };
     const out = read(["rev-list", "--max-parents=0", "HEAD"]);

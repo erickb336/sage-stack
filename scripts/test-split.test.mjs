@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { testFiles } from "./test-commands.mjs";
 
 const SCRIPTS = import.meta.dirname;
 const scratch = mkdtempSync(join(tmpdir(), "test-split-"));
@@ -41,17 +42,19 @@ test("the part files of each split body together register each test of the body 
 });
 
 test("npm test runs the part files of a split body, never the body itself, which would run all its tests a second time", () => {
-  const { scripts } = JSON.parse(readFileSync(join(SCRIPTS, "..", "package.json"), "utf8"));
-  const words = `${scripts.test} ${scripts["test:browser"]}`.split(/\s+/);
-  assert.deepEqual(words.filter((word) => bodies.some((body) => word.endsWith(body))), []);
+  const { test: files, browser } = testFiles(join(SCRIPTS, ".."));
+  assert.deepEqual([...files, ...browser].filter((file) => bodies.some((body) => file.endsWith(body))), []);
+  for (const body of bodies) {
+    const parts = readdirSync(SCRIPTS).filter((file) => file.startsWith(body.replace(/tests\.mjs$/, "")) && /-\d+\.test\.mjs$/.test(file)).map((file) => `scripts/${file}`);
+    assert.deepEqual(parts.filter((file) => !files.includes(file)), [], `npm test runs each part file of ${body}`);
+  }
 });
 
 test("each CI shard runs the same number of part files of each split body, so that no shard runs two long parts while another runs none", () => {
-  const { scripts } = JSON.parse(readFileSync(join(SCRIPTS, "..", "package.json"), "utf8"));
   const workflow = readFileSync(join(SCRIPTS, "..", ".github", "workflows", "check.yml"), "utf8");
   const shards = Number(workflow.match(/TEST_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)$/m)?.[1]);
   assert.deepEqual(workflow.match(/^ +shard: \[([\d, ]+)\]$/m)?.[1].split(", ").map(Number), Array.from({ length: shards }, (_, k) => k + 1), `the test matrix of check.yml runs shards 1 to ${shards}, the N of its TEST_SHARD`);
-  const files = scripts.test.split(/\s+/).filter((word) => word.endsWith(".test.mjs")).sort();
+  const files = testFiles(join(SCRIPTS, "..")).test;
   for (const body of bodies) {
     const part = new RegExp(`^scripts/${body.replace(/-tests\.mjs$/, "")}-\\d+\\.test\\.mjs$`), per = Array(shards).fill(0);
     files.forEach((file, k) => part.test(file) && per[k % shards]++);
