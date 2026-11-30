@@ -12,6 +12,9 @@ if (slow && gate) {
   syncBuiltinESMExports();
 }
 
+const startFor = Number(process.env.SAGE_TEST_READER_START ?? 0);
+if (startFor && process.argv[1]?.endsWith("/sage-board/thread.mjs")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, startFor);
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { loadBoardApp } = await import("../../packages/sage-board/server.mjs");
   const { quietBoard } = await import("./quiet-board.mjs");

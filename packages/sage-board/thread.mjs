@@ -263,4 +263,8 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
 if (!isMainThread && workerData?.board) serve(parentPort, workerData.board);
 
 export const OUTSIDE_READER = fileURLToPath(import.meta.url);
-if (isMainThread && process.argv[1] === OUTSIDE_READER) for (const [path, kind] of JSON.parse(readFileSync(0, "utf8"))) writeSync(1, `${JSON.stringify([path, readOutside(kind, path)])}\n`);
+if (isMainThread && process.argv[1] === OUTSIDE_READER) {
+  const due = JSON.parse(readFileSync(0, "utf8"));
+  writeSync(1, "ready\n");
+  for (const [path, kind] of due) writeSync(1, `${JSON.stringify([path, readOutside(kind, path)])}\n`);
+}

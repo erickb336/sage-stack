@@ -358,15 +358,16 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const now = Date.now(), due = [...outside.wanted].filter(([path]) => !(now - (outside.known.get(path)?.at ?? -Infinity) < OUTSIDE_AGAIN)).sort(([a], [b]) => outside.slow.has(a) - outside.slow.has(b));
     if (!due.length) return;
     const answered = new Set();
-    let rest = "", changed = false, child;
+    let rest = "", changed = false, ready = false, child, limit;
     try { child = outside.child = spawnProcess(process.execPath, [OUTSIDE_READER], { stdio: ["pipe", "pipe", "ignore"] }); } catch { return; }
-    const limit = setTimeout(() => child.kill("SIGKILL"), outsideFor);
+    const stopIn = ms => { clearTimeout(limit); limit = setTimeout(() => child.kill("SIGKILL"), ms); limit.unref(); };
+    stopIn(OUTSIDE_AGAIN);
     const ended = () => {
       if (outside.child !== child) return;
       clearTimeout(limit);
       outside.child = null;
-      const waited = due.find(([path]) => !answered.has(path))?.[0];
-      if (waited) { outside.slow.add(waited); outside.known.set(waited, { ...outside.known.get(waited), at: Date.now() }); }
+      const waited = ready ? due.filter(([path]) => !answered.has(path)).slice(0, 1) : due;
+      for (const [path] of waited) { if (ready) outside.slow.add(path); outside.known.set(path, { ...outside.known.get(path), at: Date.now() }); }
       if (closed) return;
       if (changed) {
         const values = outsideValues();
@@ -376,13 +377,13 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       lookOutside();
       wakeIdlers();
     };
-    limit.unref();
     child.once("error", ended).once("close", ended);
     child.stdin.on("error", () => {}).end(JSON.stringify(due));
     child.stdout.setEncoding("utf8").on("data", text => {
       const lines = (rest + text).split("\n");
       rest = lines.pop();
       for (const line of lines) {
+        if (line === "ready") { ready = true; stopIn(outsideFor); continue; }
         const [path, value] = JSON.parse(line), old = outside.known.get(path);
         if (!outside.wanted.has(path)) continue;
         changed ||= !old || !("value" in old) || JSON.stringify(old.value) !== JSON.stringify(value);

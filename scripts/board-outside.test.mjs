@@ -76,10 +76,12 @@ test("T1321: while a checkout's .git/config read waits, the board starts in its 
   await board.until(model => remote(model, "slowpoke") === "sample-owner/slowpoke", START_MS, "the model with the remote after the read ended");
 });
 
-test("T1321: at the time limit, the board stops the read that waits and reads the other checkouts' remotes; the board keeps answering", async t => {
+test("T1321: at the time limit, the board stops the read that waits and reads the other checkouts' remotes; the board keeps answering; the limit counts from the reader's ready line, so a reader that starts more slowly than the limit still reads", async t => {
   const w = world(["aslow", "fast"]);
-  const board = await startBoard(t, w, { SAGE_TEST_OUTSIDE_FOR: "300" });
+  const LIMIT_MS = 1000, EACH_READER_STARTS_MORE_SLOWLY_THAN_THE_LIMIT_AS_ON_A_BUSY_CI_RUNNER = 1500, READER_START_MS = EACH_READER_STARTS_MORE_SLOWLY_THAN_THE_LIMIT_AS_ON_A_BUSY_CI_RUNNER;
+  const TWO_READER_STARTS_AND_ONE_LIMIT_TWICE_OVER_PLUS_THE_NORMAL_WAIT_FOR_A_BUSY_RUNNER = 2 * (2 * READER_START_MS + LIMIT_MS) + START_MS, REMOTE_MS = TWO_READER_STARTS_AND_ONE_LIMIT_TWICE_OVER_PLUS_THE_NORMAL_WAIT_FOR_A_BUSY_RUNNER;
+  const board = await startBoard(t, w, { SAGE_TEST_OUTSIDE_FOR: String(LIMIT_MS), SAGE_TEST_READER_START: String(READER_START_MS) });
   await board.until(model => model.projects.length === 2, START_MS, "the first model with both projects");
-  const shown = await board.until(model => remote(model, "fast") === "sample-owner/fast", START_MS, "the model with the fast checkout's remote");
+  const shown = await board.until(model => remote(model, "fast") === "sample-owner/fast", REMOTE_MS, "the model with the fast checkout's remote");
   assert.equal(remote(shown.model, "aslow"), UNREAD, "the remote of the checkout whose read waits stays unknown");
 });
