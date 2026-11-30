@@ -4,6 +4,7 @@ description: "Principal engineer. Before the build, checks that a plan or a desi
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit, Skill, Agent, SendMessage, mcp__*
 skills:
   - sage:report
+  - sage:principle-experience-first
   - sage:principle-foundational-thinking
   - sage:principle-exhaust-the-design-space
   - sage:principle-boundary-discipline

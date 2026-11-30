@@ -4,6 +4,7 @@ Read this compact index at entry. Choose skills from the actual available catalo
 
 | Decision or problem | Relevant principle skills |
 | --- | --- |
+| A decision or a recommendation: start from the customer | experience-first |
 | Product cases or experience | experience-first, exhaust-the-design-space |
 | Data model and structure | foundational-thinking, model-the-domain, type-system-discipline |
 | Validation and provider boundaries | boundary-discipline |

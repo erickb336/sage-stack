@@ -4,6 +4,7 @@ description: "Runs one task's pull request for the sage, from the build to its c
 tools: Bash, Read, Grep, Glob, Agent, SendMessage
 skills:
   - sage:report
+  - sage:principle-experience-first
   - sage:principle-never-block-on-the-human
   - sage:principle-prove-it-works
   - sage:dictionary
