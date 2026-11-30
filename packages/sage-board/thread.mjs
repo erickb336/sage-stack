@@ -147,11 +147,11 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   }
 
   function confirm({ seq, full = null, delta = null }) {
-    const own = proposed.get(seq), change = delta === null ? null : JSON.parse(delta);
+    const own = proposed.get(seq);
     for (const key of proposed.keys()) if (key <= seq) proposed.delete(key);
     if (own) sent = { seq, parts: own };
     else if (full) { const { at: _at, ...content } = JSON.parse(new TextDecoder().decode(full)); sent = { seq, parts: modelParts(content) }; }
-    else sent = change && sent?.seq === change.from ? { seq, parts: applyParts(sent.parts, change) } : null;
+    else { const change = delta && JSON.parse(delta); sent = change && sent?.seq === change.from ? { seq, parts: applyParts(sent.parts, change) } : null; }
   }
 
   function taskAnswer(key) {
