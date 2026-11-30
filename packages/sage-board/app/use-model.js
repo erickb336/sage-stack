@@ -16,7 +16,8 @@ export function useNow() {
 }
 
 export const answerOf = async response => response.ok ? response.json() : Promise.reject(response.status === 503 ? (await response.text()).trim() || 503 : response.status);
-export const problemOf = error => error === 404 ? "gone" : typeof error === "string" ? error : "read";
+let liveRead = false;
+export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
 
 export function useModel(url) {
   const [state, setState] = useState({ model: null, link: "connecting", lostAt: null, notice: null });
@@ -27,7 +28,12 @@ export function useModel(url) {
       source.addEventListener("model", event => {
         let model;
         try { model = JSON.parse(event.data); model.chiefs = (model.chiefs ?? []).map(localName); } catch { return; }
+        liveRead = !model.saved;
         setState(previous => ({ ...previous, model, link: "live", lostAt: null }));
+      });
+      source.addEventListener("read", event => {
+        const { at } = JSON.parse(event.data);
+        setState(previous => ({ ...previous, model: { ...previous.model, at } }));
       });
       source.addEventListener("notice", event => {
         let text = null;

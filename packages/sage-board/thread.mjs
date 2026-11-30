@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, boardRead, readActions, readHookNotes, readBoardSources, buildBoardModel, boardOverview, boardStats, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, boardOverview, boardStats, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -58,56 +58,87 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     Atomics.wait(holds, slot, 1);
   };
   const walkNumber = () => Atomics.add(walks, 0, 1) + 1;
-  let read = null, built = null, model = null;
+  let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
+  const cache = readCache();
   let rows = null, hooks = {}, activity = new Map();
 
   function planWatchers() {
     stop(3);
-    read = built = model = null;
+    read = built = model = shown = counted = null;
     let folders = [];
     try { folders = watchPlan(configured); } catch {}
     post({ type: "plan", plan: walkNumber(), folders, read: true });
   }
 
+  function readAll(slot) {
+    const found = readBoardSources(configured, { duringRead: duringRead ?? (() => hold(slot)), providerRoots, cache });
+    for (const [index, source] of found.entries()) if (!lstatSync(configured[index].path, { throwIfNoEntry: false })) source.diagnostics = source.diagnostics.filter(message => message !== "ENOENT");
+    return found;
+  }
+
   function readAndBuild({ now }) {
     let next, failed = false;
+    readAt = now ?? new Date().toISOString();
     try {
-      read = readBoardSources(configured, { duringRead: duringRead ?? (() => hold(0)), providerRoots });
-      for (const [index, source] of read.entries()) if (!lstatSync(configured[index].path, { throwIfNoEntry: false })) source.diagnostics = source.diagnostics.filter(message => message !== "ENOENT");
-      next = buildBoardModel(read, { now: now ?? new Date().toISOString(), landing });
-    } catch { failed = true; next = { ...buildBoardModel([], { now: now ?? new Date().toISOString() }), diagnostics: UNAVAILABLE }; }
-    built = next;
-    const keys = [null, ...next.projects.map(project => project.key)], numbers = keys.map(key => boardStats(next, key));
-    const stats = keys.map((key, i) => [key, bytes(JSON.stringify(numbers[i]))]);
+      read = readAll(0);
+      next = buildBoardModel(read, { now: readAt, landing });
+    } catch { failed = true; next = { ...buildBoardModel([], { now: readAt }), diagnostics: UNAVAILABLE }; }
+    built = next; checkable = !failed && !next.changing.length; behind = false;
+    report("full", failed);
+  }
+
+  function check({ now }) {
+    if (!built || !checkable || behind) return post({ type: "checked" });
+    let next;
+    try { next = readAll(5); } catch { behind = true; return post({ type: "checked" }); }
+    const change = readChange(cache, read, next);
+    if (change === "cards") { behind = true; return post({ type: "checked" }); }
+    if (change === "live") { read = next; built = buildBoardModel(read, { keep: built, landing }); }
+    readAt = now ?? new Date().toISOString();
+    report(change, false);
+  }
+
+  function report(kind, failed) {
+    const next = built;
+    if (counted?.built !== next) {
+      const keys = [null, ...next.projects.map(project => project.key)], numbers = keys.map(key => boardStats(next, key));
+      counted = { built: next, keys, texts: numbers.map(item => JSON.stringify(item)), digest: digest(JSON.stringify(numbers.map(item => ({ ...item, at: null })))) };
+    }
+    const stats = counted.keys.map((key, i) => [key, bytes(counted.texts[i])]);
     const shapes = Object.fromEntries((read ?? []).filter(source => source.hooks).map(source => [source.id, hookShape(source.hooks)]));
-    post({ type: "built", failed, diagnostics: next.diagnostics, changing: next.changing ?? [], digest: digest(JSON.stringify(numbers.map(item => ({ ...item, at: null })))), stats, hooks: shapes }, stats.map(([, body]) => body));
+    post({ type: "built", kind, failed, diagnostics: next.diagnostics, changing: next.changing ?? [], digest: counted.digest, stats, hooks: shapes }, stats.map(([, body]) => body));
   }
 
   function publish({ seq, diagnostics, changing, own, stats }) {
-    model = diagnostics.length ? { ...built, stale: true, diagnostics, changing }
-      : changing.length && !own ? { ...built, stale: false, changing: changing.map(item => ({ project: item.project, at: built.at })) }
-      : { ...built, stale: false };
-    const overview = { ...boardOverview(model), stats };
-    for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed" || run.role === "arena-judge") {
-      const task = model.tasks.find(item => item.key === run.task.key), row = task?.runs.find(item => item.id === run.id), dir = task && logbookDir(configured, task);
-      if (row && run.status === "failed") run.why = failureOf({ dir, task, run: row })?.text ?? null;
-      if (row && run.role === "arena-judge") run.report = runFiles(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task, row).report;
+    const key = JSON.stringify([diagnostics, changing, own, stats]);
+    if (shown?.built !== built || shown.key !== key) {
+      const next = diagnostics.length ? { ...built, stale: true, diagnostics, changing }
+        : changing.length && !own ? { ...built, stale: false, changing: changing.map(item => ({ project: item.project, at: built.at })) }
+        : { ...built, stale: false };
+      const overview = { ...boardOverview(next), stats };
+      for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed" || run.role === "arena-judge") {
+        const task = next.tasks.find(item => item.key === run.task.key), row = task?.runs.find(item => item.id === run.id), dir = task && logbookDir(configured, task);
+        if (row && run.status === "failed") run.why = failureOf({ dir, task, run: row })?.text ?? null;
+        if (row && run.role === "arena-judge") run.report = runFiles(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task, row).report;
+      }
+      const { at: _at, ...content } = overview, body = JSON.stringify(content), tasks = {};
+      for (const task of next.tasks) tasks[`${task.project.slice(task.project.indexOf("/") + 1)}/${task.id}`] ??= task.key;
+      const facts = {
+        shared: next.sources.filter(source => source.shared).map(source => source.id),
+        projects: next.projects.map(project => ({ key: project.key, name: project.name, archived: !!project.archived, logbooks: project.logbooks ?? [] })),
+        books: [...new Set(next.projects.flatMap(project => project.books ?? []).map(key => key.slice(key.indexOf("/") + 1)))],
+        tasks,
+      };
+      const seed = agentRows(next).map(row => ({ source: row.source ?? null, logbook: row.logbook ?? null, runId: row.runId ?? null, slot: row.slot?.name ?? null, activity: row.activity }));
+      shown = { built, key, model: next, body, sent: digest(body), facts, seed, next: overview.next };
     }
-    const data = JSON.stringify(overview), event = bytes(data), now = Date.now();
+    model = shown.model;
+    const event = bytes(`{"at":${JSON.stringify(readAt)},${shown.body.slice(1)}`), now = Date.now();
     const boundary = model.tasks.reduce((first, task) => {
       const at = task.completedAt === null ? NaN : task.completedAt + 7 * 86400000 + 1;
       return Number.isFinite(at) && at > now ? Math.min(first, at) : first;
-    }, Math.min(model.agents?.next > now ? model.agents.next : Infinity, overview.next > now ? overview.next : Infinity));
-    const tasks = {};
-    for (const task of model.tasks) tasks[`${task.project.slice(task.project.indexOf("/") + 1)}/${task.id}`] ??= task.key;
-    const facts = {
-      shared: model.sources.filter(source => source.shared).map(source => source.id),
-      projects: model.projects.map(project => ({ key: project.key, name: project.name, archived: !!project.archived, logbooks: project.logbooks ?? [] })),
-      books: [...new Set(model.projects.flatMap(project => project.books ?? []).map(key => key.slice(key.indexOf("/") + 1)))],
-      tasks,
-    };
-    const seed = agentRows(model).map(row => ({ source: row.source ?? null, logbook: row.logbook ?? null, runId: row.runId ?? null, slot: row.slot?.name ?? null, activity: row.activity }));
-    post({ type: "published", seq, event, sent: digest(data), facts, rows: seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
+    }, Math.min(model.agents?.next > now ? model.agents.next : Infinity, shown.next > now ? shown.next : Infinity));
+    post({ type: "published", seq, event, at: readAt, sent: shown.sent, facts: shown.facts, rows: shown.seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
   }
 
   function taskAnswer(key) {
@@ -209,7 +240,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     post({ type: "activity", changes, refresh });
   }
 
-  const handlers = { build: planWatchers, read: readAndBuild, publish, ask, seed, light, drop: () => { read = built = model = null; } };
+  const handlers = { build: planWatchers, read: readAndBuild, check, publish, ask, seed, light, drop: () => { read = built = model = shown = counted = null; } };
   port.on("message", message => handlers[message.type](message));
 }
 

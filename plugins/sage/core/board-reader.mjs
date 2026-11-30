@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { validateObservations } from "./observations.mjs";
 import { capNames, logbookSettings } from "./logbook-fields.mjs";
@@ -26,6 +26,16 @@ const TABLES = {
   releases: "name goal at",
 };
 
+let round = null;
+export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0 });
+function touch(path, entry, old) {
+  if (!round) return entry;
+  round.touched.set(path, entry);
+  if (entry !== old) round.cache.changed.add(entry.kind);
+  return entry;
+}
+const note = (path, kind, value) => { const old = round?.cache.kept.get(path); return touch(path, old?.value === value ? old : { kind, value }, old); };
+
 function regularBytes(file, budget) {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -33,6 +43,8 @@ function regularBytes(file, budget) {
     if (!before.isFile() || before.size > MAX_FILE) throw new Error("not a bounded regular file");
     if (budget && before.size > budget.remaining) { budget.over = true; throw new Error(OVER_LIMIT); }
     if (budget) budget.remaining -= before.size;
+    const id = `${before.dev}:${before.ino}:${before.size}:${before.mtimeMs}`, old = round?.cache.kept.get(file);
+    if (old?.id === id) return touch(file, old, old);
     const buffer = Buffer.alloc(Math.min(MAX_FILE + 1, before.size + 1));
     let bytes = 0, count;
     while (bytes < buffer.length && (count = readSync(fd, buffer, bytes, buffer.length - bytes, null)) > 0) bytes += count;
@@ -40,14 +52,25 @@ function regularBytes(file, budget) {
     const data = buffer.subarray(0, bytes);
     const after = fstatSync(fd);
     if (bytes !== before.size || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error("file changed during the read");
-    return data;
+    if (round) round.cache.reads++;
+    if (old?.bytes?.equals(data)) return touch(file, Object.assign(old, { id }), old);
+    return touch(file, { id, bytes: data, kind: kindOf(file) }, old);
   } finally { closeSync(fd); }
 }
 
-const regular = (file, budget) => new TextDecoder("utf-8", { fatal: true }).decode(regularBytes(file, budget));
+function parsed(file, budget, parse, { raw = false, since } = {}) {
+  const entry = regularBytes(file, budget);
+  if (!entry.parsed || since !== undefined && !(since >= entry.parsed.since)) {
+    try { entry.parsed = { value: parse(raw ? entry.bytes : new TextDecoder("utf-8", { fatal: true }).decode(entry.bytes)), since }; }
+    catch (error) { entry.parsed = since === undefined ? { error } : null; throw error; }
+  }
+  if (entry.parsed.error) throw entry.parsed.error;
+  return entry.parsed.value;
+}
 
-function table(file, name, budget, expected = TABLES[name]) {
-  const [[header] = [], ...lines] = regular(file, budget).replace(/^\uFEFF/, "").split(/\r?\n/).map((line, i) => [line, i + 1]).filter(([line]) => line);
+const table = (file, name, budget, expected) => parsed(file, budget, text => tableRows(text, name, expected));
+function tableRows(text, name, expected = TABLES[name]) {
+  const [[header] = [], ...lines] = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((line, i) => [line, i + 1]).filter(([line]) => line);
   const columns = header?.split("\t") ?? [];
   if (new Set(columns).size !== columns.length || !expected.split(" ").every(c => columns.includes(c))) throw new Error("damaged table header");
   const identities = new Set();
@@ -65,8 +88,8 @@ function table(file, name, budget, expected = TABLES[name]) {
   return name === "milestones" ? checkMilestones(rows, lines.map(([, number]) => number)) : rows;
 }
 
-function sheet(file, budget) {
-  const [header = "", ...lines] = regular(file, budget).replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
+function sheet(text) {
+  const [header = "", ...lines] = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
   const cols = header.split("\t");
   return { cols, lines, rows: lines.map(line => Object.fromEntries(cols.map((column, i) => [column, line.split("\t")[i] ?? ""]))) };
 }
@@ -92,13 +115,13 @@ function githubRemotes(config) {
 export function logbookIdentity(directory, budget = null, into = { diagnostics: [], warnings: [] }, bound = undefined) {
   const found = { checkout: undefined, repository: null, upstream: null, archived: false };
   if (bound !== undefined) found.checkout = bound ?? undefined;
-  else try { found.checkout = checkoutLine(regular(join(directory, "checkout.txt"), budget)); }
+  else try { found.checkout = parsed(join(directory, "checkout.txt"), budget, checkoutLine); }
   catch (error) { if (error.code !== "ENOENT") into.diagnostics.push(`checkout: ${error.code ?? error.message}`); }
-  const remotes = (() => { try { return isAbsolute(found.checkout ?? "") ? githubRemotes(regular(join(found.checkout, ".git", "config"), budget)) : {}; } catch { return {}; } })();
+  const remotes = (() => { try { return isAbsolute(found.checkout ?? "") ? parsed(join(found.checkout, ".git", "config"), budget, githubRemotes) : {}; } catch { return {}; } })();
   found.repository = remotes.origin ?? null;
   found.upstream = remotes.upstream ?? null;
   try {
-    const settings = logbookSettings(parseJson(regular(join(directory, "config.json"), budget)));
+    const settings = parsed(join(directory, "config.json"), budget, text => logbookSettings(parseJson(text)));
     if (settings.name !== null) found.displayName = settings.name;
     found.archived = settings.archived;
     found.limits = settings.limits;
@@ -184,8 +207,22 @@ export function readActions(logbook, run, limit = 20) {
 }
 
 const SOURCE_FILES = new Set(["config.json", "bindings.tsv"]);
-const LOGBOOK_FILES = new Set([...Object.keys(TABLES), "programs", "chiefs", "sources"].map(name => `${name}.tsv`).concat("observations.json", "checkout.txt", "config.json", "moved.json", NAMES_FILE, DESIGNS_FOLDER));
-const LOGBOOK_FOLDERS = new Map([[LIVE_FOLDER, [CHIEF, ".json"]], ["kept", [/^R[1-9]\d*$/, ".json"]], ["reports", [/^R[1-9]\d*$/, ".md"]]]);
+export const PARTS = [
+  ...[...Object.keys(TABLES), "programs", "chiefs", "sources"].map(name => ({ name: `${name}.tsv`, kind: "cards" })),
+  ...["observations.json", "checkout.txt", "config.json", "moved.json", DESIGNS_FOLDER].map(name => ({ name, kind: "cards" })),
+  { name: NAMES_FILE, kind: "live" },
+  { name: LIVE_FOLDER, files: [CHIEF, ".json"], kind: "live" },
+  { name: "kept", files: [/^R[1-9]\d*$/, ".json"], kind: "publish" },
+  { name: "reports", files: [/^R[1-9]\d*$/, ".md"], kind: "publish" },
+  { name: "review-pending.json", kind: "transaction" },
+  ...["usage-requests", "replace-requests"].map(name => ({ name, files: [/./, ""], kind: "transaction" })),
+];
+const PART = new Map(PARTS.map(part => [part.name, part]));
+const kindOf = path => {
+  const [book, folder, name] = path.split(sep).slice(-3), inner = PART.get(folder);
+  const part = LOGBOOK_FOLDER.test(folder) ? PART.get(name) : LOGBOOK_FOLDER.test(book) && inner?.files && named(inner.files, name) ? inner : null;
+  return part?.kind === "live" ? "live" : "cards";
+};
 const named = ([id, end], name) => name.endsWith(end) && id.test(name.slice(0, -end.length));
 export function boardRead(parts) {
   const [top, inner, name, ...deeper] = parts;
@@ -194,21 +231,29 @@ export function boardRead(parts) {
   if (top === MOVES) return inner === undefined ? "folder" : name === undefined && named([LOGBOOK_FOLDER, ".json"], inner) ? "read" : null;
   if (!LOGBOOK_FOLDER.test(top)) return inner === undefined && SOURCE_FILES.has(top) ? "read" : null;
   if (inner === undefined) return "folder";
-  if (name === undefined) return LOGBOOK_FOLDERS.has(inner) ? "folder" : LOGBOOK_FILES.has(inner) ? "read" : null;
-  return !deeper.length && LOGBOOK_FOLDERS.has(inner) && named(LOGBOOK_FOLDERS.get(inner), name) ? "read" : null;
+  const part = PART.get(inner), kind = part?.kind === "publish" ? "publish" : "read";
+  if (!part || part.kind === "transaction") return null;
+  if (name === undefined) return part.files ? "folder" : kind;
+  return !deeper.length && part.files && named(part.files, name) ? kind : null;
 }
 
 export const SHARED = "shared";
 export const hookProvider = source => source.hookProvider ?? source.provider ?? null;
-const RECEIPTS = ["usage-requests", "replace-requests"];
-const WATCHED = [...Object.keys(TABLES), "chiefs", "sources", "programs"].map(name => `${name}.tsv`).concat("review-pending.json");
 const MAX_ATTEMPTS = 3, MAX_OLD = 16;
 function fingerprint(directory) {
   const stat = path => { try { const s = lstatSync(path); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch (error) { return error.code; } };
-  const names = path => { try { const list = readdirSync(path); return list.length > 65536 ? `${list.length}` : list.sort().join("/"); } catch (error) { return error.code; } };
-  return JSON.stringify([stat(directory), ...WATCHED.map(name => stat(join(directory, name))), ...RECEIPTS.map(name => names(join(directory, name)))]);
+  const names = path => { try { const list = readdirSync(path); return list.length > 65536 ? `${list.length}` : list.sort(); } catch (error) { return error.code; } };
+  return JSON.stringify([stat(directory), ...PARTS.filter(part => part.kind !== "publish").map(({ name, files, kind }) => {
+    const path = join(directory, name), list = files ? names(path) : null;
+    return !files ? stat(path) : kind === "transaction" || !Array.isArray(list) ? list : list.filter(file => named(files, file)).map(file => `${file}=${stat(join(path, file))}`);
+  })]);
 }
 const CHANGED = /changed during the read$/;
+export function readChange(cache, before, after) {
+  const problems = read => JSON.stringify(read.map(source => [source.id, source.diagnostics, source.projects.map(project => [project.key, project.diagnostics, !!project.changing])]));
+  if (cache.changed.has("cards") || problems(before) !== problems(after)) return "cards";
+  return cache.changed.has("live") ? "live" : "same";
+}
 export const changedPart = message => message === "project changed during the read" ? "the whole logbook"
   : message.startsWith("artifact ") ? message.split(":")[0] : { observations: "observations.json", checkout: "checkout.txt" }[message.split(":")[0]] ?? `${message.split(":")[0]}.tsv`;
 
@@ -237,9 +282,7 @@ function readLogbook(directory, project, budget, { now, bound, chiefs = true, du
   if (gone.size && project.tables.milestones) project.tables.milestones = project.tables.milestones.filter(milestone => !gone.has(milestone.id));
   project.chiefs = [];
   if (chiefs) try {
-    const found = sheet(join(directory, "chiefs.tsv"), budget);
-    if (!chiefsWhole(found.cols, found.lines, found.rows)) throw damaged();
-    project.chiefs = found.rows;
+    project.chiefs = parsed(join(directory, "chiefs.tsv"), budget, text => { const found = sheet(text); if (!chiefsWhole(found.cols, found.lines, found.rows)) throw damaged(); return found.rows; });
   } catch (error) { if (error.code !== "ENOENT") { project.chiefs = null; project.diagnostics.push(`chiefs: ${error.code ?? error.message}`); } }
   project.chiefLive = {}, project.chiefNames = {};
   if (project.chiefs?.length) {
@@ -247,19 +290,21 @@ function readLogbook(directory, project, budget, { now, bound, chiefs = true, du
       const files = new Set(folder(join(directory, LIVE_FOLDER)) ?? []);
       for (const { id } of project.chiefs.filter(row => files.has(`${row.id}.json`))) {
         try {
-          const record = liveRecord(parseJson(regular(join(directory, LIVE_FOLDER, `${id}.json`), budget)));
-          if (!record) throw new Error("not a JSON object");
-          project.chiefLive[id] = record;
+          project.chiefLive[id] = parsed(join(directory, LIVE_FOLDER, `${id}.json`), budget, text => {
+            const record = liveRecord(parseJson(text));
+            if (!record) throw new Error("not a JSON object");
+            return record;
+          });
         } catch (error) { project.warnings.push(`${LIVE_FOLDER}/${id}.json: ${error.code ?? error.message}`); }
       }
     } catch (error) { project.warnings.push(`${LIVE_FOLDER}: ${error.code ?? error.message}`); }
     try {
-      const { names, bad } = chiefNames(parseJson(regular(join(directory, NAMES_FILE), budget)));
+      const { names, bad } = parsed(join(directory, NAMES_FILE), budget, text => chiefNames(parseJson(text)));
       project.chiefNames = names;
       project.warnings.push(...bad.map(problem => `${NAMES_FILE}: ${problem}`));
     } catch (error) { if (error.code !== "ENOENT") project.warnings.push(`${NAMES_FILE}: ${error.code ?? error.message}`); }
   }
-  try { project.observations = validateObservations(parseJson(regular(join(directory, "observations.json"), budget)), { now }); }
+  try { project.observations = parsed(join(directory, "observations.json"), budget, text => validateObservations(parseJson(text), { now }), { since: now }); }
   catch (error) {
     project.observations = { version: 1, records: [] };
     if (error.code !== "ENOENT") project.diagnostics.push(`observations: ${error.code ?? error.message}`);
@@ -277,14 +322,11 @@ function readLogbook(directory, project, budget, { now, bound, chiefs = true, du
       const parts = record.data.path.split("/");
       const parents = parts.slice(0, -1).map((_, i) => join(directory, ...parts.slice(0, i + 1)));
       const identities = parents.map(path => { const stat = lstatSync(path); if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("artifact parent is not a directory"); return `${stat.dev}:${stat.ino}`; });
-      const data = regularBytes(join(directory, ...parts), budget);
-      if (createHash("sha256").update(data).digest("hex") !== record.data.sha256) throw new Error("artifact digest does not match");
+      const { sha256, content, problem } = parsed(join(directory, ...parts), budget, data => ({ sha256: createHash("sha256").update(data).digest("hex"), ...artifactContent(parts.at(-1), data) }), { raw: true });
+      if (sha256 !== record.data.sha256) throw new Error("artifact digest does not match");
       for (const [i, path] of parents.entries()) { const stat = lstatSync(path); if (`${stat.dev}:${stat.ino}` !== identities[i] || !stat.isDirectory()) throw new Error("artifact parent changed during the read"); }
-      if (/\.(md|txt)$/i.test(parts.at(-1))) project.contents[record.id] = { kind: "text", text: new TextDecoder("utf-8", { fatal: true }).decode(data), verified: true };
-      else {
-        const mime = data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? "image/png" : data[0] === 255 && data[1] === 216 && data[2] === 255 ? "image/jpeg" : data.subarray(0, 4).toString("ascii") === "RIFF" && data.subarray(8, 12).toString("ascii") === "WEBP" ? "image/webp" : null;
-        project.contents[record.id] = mime ? { kind: "image", verified: true, dataUrl: `data:${mime};base64,${data.toString("base64")}` } : { kind: "attachment", verified: true };
-      }
+      if (problem) throw problem;
+      project.contents[record.id] = content;
     } catch (error) { project.diagnostics.push(`artifact ${record.id}: ${error.code ?? error.message}`); }
   }
   try { project.designs = approvedDesigns(directory, budget, project); } catch (error) { project.designs = []; project.warnings.push(`${DESIGNS_FOLDER}: ${error.code ?? error.message}`); }
@@ -296,6 +338,12 @@ function readLogbook(directory, project, budget, { now, bound, chiefs = true, du
   return project;
 }
 
+function artifactContent(name, data) {
+  if (/\.(md|txt)$/i.test(name)) { try { return { content: { kind: "text", text: new TextDecoder("utf-8", { fatal: true }).decode(data), verified: true } }; } catch (problem) { return { problem }; } }
+  const mime = data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? "image/png" : data[0] === 255 && data[1] === 216 && data[2] === 255 ? "image/jpeg" : data.subarray(0, 4).toString("ascii") === "RIFF" && data.subarray(8, 12).toString("ascii") === "WEBP" ? "image/webp" : null;
+  return { content: mime ? { kind: "image", verified: true, dataUrl: `data:${mime};base64,${data.toString("base64")}` } : { kind: "attachment", verified: true } };
+}
+
 const realFolder = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return !!stat?.isDirectory() && !stat.isSymbolicLink(); };
 function approvedDesigns(directory, budget, project) {
   const root = join(directory, DESIGNS_FOLDER), rows = [];
@@ -305,9 +353,11 @@ function approvedDesigns(directory, budget, project) {
       const file = `${DESIGNS_FOLDER}/${task}/${gate}/${MANIFEST}`;
       try {
         if (!realFolder(join(root, task, gate))) throw new Error("not a folder");
-        const kept = parseJson(regular(join(directory, file), budget));
-        if (kept?.task !== task || kept.gate !== gate || typeof kept.design !== "string" || typeof kept.answer !== "string" || !Number.isFinite(Date.parse(kept.at)) || !Array.isArray(kept.files)) throw new Error("damaged manifest");
-        rows.push({ task, gate, design: kept.design, answer: kept.answer, at: kept.at, files: kept.files.length });
+        rows.push(parsed(join(directory, file), budget, text => {
+          const kept = parseJson(text);
+          if (kept?.task !== task || kept.gate !== gate || typeof kept.design !== "string" || typeof kept.answer !== "string" || !Number.isFinite(Date.parse(kept.at)) || !Array.isArray(kept.files)) throw new Error("damaged manifest");
+          return { task, gate, design: kept.design, answer: kept.answer, at: kept.at, files: kept.files.length };
+        }));
       } catch (error) { project.warnings.push(`${file}: ${error.code ?? error.message}`); }
     }
   }
@@ -331,9 +381,12 @@ function consistentRead(directory, base, options) {
 
 function bindingsOf(root) {
   try {
-    const found = sheet(join(root, "bindings.tsv"));
-    if (!exact(found, BINDING_COLUMNS) || !found.rows.every(bindingRow) || new Set(found.rows.map(row => row.root)).size !== found.rows.length) throw damaged();
-    return { rows: found.rows, problem: null };
+    const rows = parsed(join(root, "bindings.tsv"), null, text => {
+      const found = sheet(text);
+      if (!exact(found, BINDING_COLUMNS) || !found.rows.every(bindingRow) || new Set(found.rows.map(row => row.root)).size !== found.rows.length) throw damaged();
+      return found.rows;
+    });
+    return { rows, problem: null };
   } catch (error) { return { rows: [], problem: error.code === "ENOENT" ? null : `bindings: ${error.code ?? error.message}` }; }
 }
 
@@ -345,7 +398,7 @@ function linkedCheckouts(rows, folder) {
 const OLD_PROVIDERS = ["claude", "codex"];
 function oldSources(directory, roots, project) {
   let found;
-  try { found = sheet(join(directory, "sources.tsv")); }
+  try { found = parsed(join(directory, "sources.tsv"), null, sheet); }
   catch (error) { if (error.code !== "ENOENT") project.notes.push(`sources: ${error.code ?? error.message}`); return []; }
   if (!exact(found, ["provider", "path", "at"]) || found.rows.length > MAX_OLD) { project.notes.push("sources: damaged table"); return []; }
   return found.rows.flatMap((row, i) => {
@@ -361,7 +414,7 @@ function oldSources(directory, roots, project) {
   });
 }
 
-export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null } = {}) {
+export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null, cache = null } = {}) {
   if (!Array.isArray(sources) || sources.length > 32) throw new TypeError("board sources must be an array of at most 32 roots");
   if (logbookKey !== null && !/^[a-zA-Z0-9_-]{1,80}\/[a-z0-9-]+-[0-9a-f]{6}$/.test(logbookKey)) throw new TypeError("invalid logbook key");
   const ids = new Set(), identities = new Set(), moved = new Set();
@@ -389,12 +442,15 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
       if (identities.has(identity)) throw new Error("duplicate physical source");
       identities.add(identity);
       try {
-        const config = parseJson(regular(join(source.path, "config.json")));
-        if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config is not an object");
-        result.config = config;
+        result.config = parsed(join(source.path, "config.json"), null, text => {
+          const config = parseJson(text);
+          if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config is not an object");
+          return config;
+        });
       } catch (error) { if (error.code !== "ENOENT") result.diagnostics.push(`config: ${error.code ?? error.message}`); }
       const entries = readdirSync(source.path, { withFileTypes: true }).filter(entry => LOGBOOK_FOLDER.test(entry.name) && (logbookKey === null || `${source.id}/${entry.name}` === logbookKey)).sort((a,b) => a.name.localeCompare(b.name));
       if (entries.length > 4096) throw new Error("board project count exceeds 4096");
+      note(`${source.path}${sep}`, "cards", entries.map(entry => `${entry.name}${entry.isDirectory() ? sep : ""}${entry.isSymbolicLink() ? "@" : ""}`).join("\n"));
       const bindings = shared && entries.length ? bindingsOf(source.path) : null;
       for (const entry of entries) {
         if (!shared && moved.has(join(resolve(source.path), entry.name))) continue;
@@ -410,7 +466,8 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
         project.notes = [];
         const olds = oldSources(directory, roots, project);
         const movedAt = olds.map(old => old.at).filter(at => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(at ?? "") && !Number.isNaN(Date.parse(at))).sort()[0];
-        if (movedAt && !lstatSync(join(source.path, MOVES, `${entry.name}.json`), { throwIfNoEntry: false })) project.movedAt = movedAt;
+        const move = join(source.path, MOVES, `${entry.name}.json`);
+        if (movedAt && !note(move, "cards", !!lstatSync(move, { throwIfNoEntry: false })).value) project.movedAt = movedAt;
         for (const old of olds) {
           const folder = basename(old.path), key = `${old.root.id ?? `old-${old.provider}`}/${folder}`;
           if (moved.has(old.path) || result.projects.some(other => other.key === key)) { project.notes.push(`sources: ${folder} is named twice`); continue; }
@@ -419,12 +476,25 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
           catch (error) { project.notes.push(`sources: ${folder} cannot be read (${error.code ?? error.message})`); }
         }
       }
-      if (logbookKey === null) result.hooks = readHookNotes(source.path);
+      if (logbookKey === null) {
+        const hooks = result.hooks = readHookNotes(source.path);
+        note(join(source.path, ".hooks"), "cards", JSON.stringify([hooks.present, hooks.problem, hooks.slots.map(slot => [slot.name, [...slot.marks].sort()]), hooks.helpers]));
+        note(join(source.path, ".hooks", "slots"), "live", JSON.stringify(hooks.slots.map(slot => slot.at)));
+      }
       const after = lstatSync(source.path);
       if (after.dev !== root.dev || after.ino !== root.ino || !after.isDirectory()) throw new Error("source changed during the read");
     } catch (error) { result.diagnostics.push(error.code ?? error.message); result.projects = []; }
     return result;
   };
-  const sharedFirst = sources.map(source => source.id === SHARED ? readSource(source) : null);
-  return sources.map((source, i) => sharedFirst[i] ?? readSource(source));
+  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map() };
+  try {
+    const sharedFirst = sources.map(source => source.id === SHARED ? readSource(source) : null);
+    return sources.map((source, i) => sharedFirst[i] ?? readSource(source));
+  } finally {
+    if (round) {
+      for (const [path, entry] of cache.kept) if (!round.touched.has(path)) cache.changed.add(entry.kind);
+      cache.kept = round.touched;
+    }
+    round = null;
+  }
 }
