@@ -74,7 +74,10 @@ To add a principle, add `principles/<name>.md`. A principle adapted from pstack 
    npm test
    TEST_SHARD=2/10 npm test                  # one CI part
    node --test scripts/lead-agent-2.test.mjs # one numbered file of a large test file
+   node scripts/test-commands.mjs --list     # the files of npm test; add browser for npm run test:browser
    ```
+
+   To add a test file, add `scripts/<name>.test.mjs`. There is no list of test files to edit: `npm test` runs each `scripts/*.test.mjs` file, and `npm run test:browser` runs each one with `browser` in its name instead. `scripts/test-commands.mjs` holds this rule, and its `BROWSER_JOB` names each other file of `npm run test:browser`, with its reason. `npm run check` fails on a test file in another folder, because no test command runs it.
 
    The three largest test files each run as numbered files: `scripts/sage-tests.mjs` as 10 (`scripts/sage-1.test.mjs` to `scripts/sage-10.test.mjs`), `scripts/lead-agent-tests.mjs` as 10 and `scripts/sage-hook-tests.mjs` as 20. Each numbered file sets its number and imports the large file. The large file takes `test` from `splitTest` in `scripts/test-split.mjs`, so numbered file k of n runs tests k, k + n, k + 2n and on. Because the count of numbered files is a multiple of the 10 CI parts, each CI part runs the same share of each large file. `scripts/test-split.test.mjs` proves that the numbered files run each test exactly once, and that each CI part gets the same count of them.
 
@@ -83,8 +86,7 @@ To add a principle, add `principles/<name>.md`. A principle adapted from pstack 
    1. Rename it to `scripts/<name>-tests.mjs`.
    2. In it, replace the import of `test` from `node:test` with `const test = splitTest(10, globalThis.<NAME>_PART);`, with `splitTest` from `./test-split.mjs`. Use a multiple of 10.
    3. Add `scripts/<name>-1.test.mjs` to `scripts/<name>-10.test.mjs`. File k has two lines: `globalThis.<NAME>_PART = k;` and `await import("./<name>-tests.mjs");`.
-   4. In the `test` script of `package.json`, replace the old file with the numbered files.
-   5. Run `node --test scripts/test-split.test.mjs`. Its message names the cause and the fix of a wrong count or number.
+   4. Run `node --test scripts/test-split.test.mjs`. Its message names the cause and the fix of a wrong count or number.
 
 7. Run the browser tests of the board. They are not in `npm test`, so that it stays fast. They use the Chromium headless shell of the pinned `playwright` devDependency. `npm ci` downloads no browser, so install it once:
 
