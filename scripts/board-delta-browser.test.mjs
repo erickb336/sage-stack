@@ -9,6 +9,7 @@ import { createBoardServer, loadBoardApp } from "../plugins/sage/board/server.mj
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { countRowRenders } from "./fixtures/react-renders.mjs";
 
 const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
@@ -26,17 +27,18 @@ function editTable(project, name, edit) {
   renameSync(`${file}.next`, file);
 }
 
-async function openPage(t, origin, now) {
+async function openPage(t, origin, now, { renders = false, hash = "" } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
   t.after(() => context.close());
   await context.route("**/*", route => /^http:\/\/127\.0\.0\.1:\d+\//.test(route.request().url()) ? route.continue() : route.abort());
+  if (renders) await context.addInitScript(countRowRenders);
   await context.addInitScript(() => {
     const Stream = window.EventSource;
-    window.boardFrames = []; window.boardStreams = [];
+    window.boardFrames = []; window.boardStreams = []; window.boardFrameCommits = [];
     window.EventSource = class extends Stream {
       constructor(...args) {
         super(...args); window.boardStreams.push(this);
-        for (const type of ["model", "delta"]) this.addEventListener(type, event => { window.boardFrames.push(type); window.boardId = event.lastEventId; });
+        for (const type of ["model", "delta"]) this.addEventListener(type, event => { window.boardFrames.push(type); window.boardFrameCommits.push(window.boardCommits?.length); window.boardId = event.lastEventId; });
       }
     };
   });
@@ -44,8 +46,8 @@ async function openPage(t, origin, now) {
   page.on("pageerror", error => problems.push(String(error)));
   t.after(() => assert.deepEqual(problems, [], "no script error on the page"));
   await page.clock.setFixedTime(now);
-  await page.goto(`${origin}/app/`);
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  await page.goto(`${origin}/app/${hash}`);
+  if (!hash) await page.locator("main h1", { hasText: "All projects" }).waitFor();
   return page;
 }
 
@@ -143,4 +145,52 @@ test("T1296: a page that applies the board's deltas ends with the same screen as
   const frames = await live.evaluate(() => window.boardFrames);
   assert.deepEqual([frames[0], frames.filter(type => type === "model").length], ["model", 1], `one whole model, then deltas: ${frames}`);
   assert.ok(frames.filter(type => type === "delta").length >= changes.length, `each change reached the page as a delta: ${frames}`);
+});
+
+const commits = page => page.evaluate(() => window.boardCommits.length);
+const renderedSince = (page, from) => page.evaluate(n => window.boardCommits.slice(n).flatMap(commit => commit.rendered), from);
+const sameRecords = page => page.evaluate(() => { window.recordsBefore = window.boardRecords; });
+const keptRecords = page => page.evaluate(() => [...window.boardRecords].filter(([id, record]) => window.recordsBefore.get(id) === record).map(([id]) => id));
+const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+test("T1298: a change of one task draws again only that task's row, and every other row keeps its record object", async t => {
+  const { origin, now, project, server } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true });
+  for (const [view, id, title] of [["", "T1", "Renamed bundle one"], ["#project?key=sample-app-abc123", "T4", "Renamed queue two"], ["#tasks", "T4", "Renamed queue three"]]) {
+    const where = view || "all projects", changed = `task shared/sample-app-abc123/${id}`;
+    await page.evaluate(hash => { location.hash = hash; }, view);
+    await page.locator(`[data-task="shared/sample-app-abc123/${id}"]`).first().waitFor();
+    await server.idle(); await nextFrame(page);
+    const before = await commits(page), rows = await page.evaluate(() => [...window.boardRecords.keys()]), frames = await page.evaluate(() => window.boardFrames.length);
+    assert.ok(rows.includes(changed) && rows.length > 5, `${where} shows ${id} among its rows: ${rows}`);
+    await sameRecords(page);
+    editTable(project, "tasks", list => list.map(row => row.id === id ? { ...row, title } : row));
+    await page.waitForFunction(count => window.boardFrames.length > count, frames);
+    await page.getByText(title).first().waitFor();
+    await server.idle(); await nextFrame(page);
+    assert.deepEqual([...new Set(await renderedSince(page, before))], [changed], `at ${where}, the update drew again ${id}'s row alone`);
+    assert.deepEqual(await keptRecords(page), rows.filter(row => row !== changed), `at ${where}, each row but ${id}'s shows the same record object`);
+  }
+});
+
+test("T1298: a read with no change, a delta that changes no shown record, and a whole model after a bad delta draw no row again, and each row keeps its record object", async t => {
+  const { origin, now } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true });
+  await page.waitForFunction(() => window.boardId);
+  await nextFrame(page);
+  const before = await commits(page), rows = await page.evaluate(() => [...window.boardRecords.keys()]);
+  assert.ok(rows.length > 5, `the page shows rows: ${rows}`);
+  await sameRecords(page);
+  await page.evaluate(start => {
+    const stream = window.boardStreams.at(-1), [epoch, n] = window.boardId.split("."), at = Number(n);
+    const delta = (from, id, minutes) => stream.dispatchEvent(new MessageEvent("delta", { lastEventId: `${epoch}.${id}`,
+      data: JSON.stringify({ from, at: new Date(start + minutes * 60_000).toISOString(), set: {}, upsert: {}, remove: {}, order: {}, counts: {} }) }));
+    stream.dispatchEvent(new MessageEvent("read", { data: JSON.stringify({ at: new Date(start + 60_000).toISOString() }) }));
+    delta(at, at + 1, 2);
+    delta(at + 9, at + 10, 3);
+  }, now.getTime());
+  await page.waitForFunction(() => window.boardFrames.filter(type => type === "model").length === 2);
+  await page.waitForFunction(() => window.boardCommits.length > window.boardFrameCommits.at(-1));
+  await shownProjects(page); await nextFrame(page);
+  assert.equal(await page.evaluate(() => window.boardStreams.length), 2, "the bad delta made the page open a new stream, which sent the whole model");
+  assert.deepEqual(await renderedSince(page, before), [], "no row drew again");
+  assert.deepEqual(await keptRecords(page), rows, "each row shows the same record object, also after the whole model");
 });
