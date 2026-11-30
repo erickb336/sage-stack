@@ -2727,6 +2727,31 @@ test("a GitHub remote that Git cannot read refuses the move preview, never takes
   assert.equal(refusalOf(() => w.claude("move", "--preview")), `sage: refused: sage cannot read the GitHub remote of ${clone} (ENOBUFS), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
 });
 
+test("T1214 F-T1214-34: a read of a GitHub remote that git does not answer in time refuses the move preview with the slow read, not an exit code (a helper serves each config's pipe until the clone's first commits and then a read of the project, so the clone's remote read waits out git's 5 s)", (t) => {
+  const w = moveWorld(t), clone = join(w.base, "clone");
+  git(w.base, "clone", "-q", w.project, clone);
+  origin(w.project, "https://github.com/owner/sage.git");
+  w.claude("init", "--project", clone);
+  const [own, other] = [w.project, clone].map((checkout) => {
+    const pipe = join(checkout, ".git", "slow-include");
+    execFileSync("mkfifo", [pipe]);
+    writeFileSync(join(checkout, ".git", "config"), `[include]\n\tpath = ${pipe}\n`, { flag: "a" });
+    return pipe;
+  });
+  const helper = join(w.base, "serve-until-remote-read.cjs");
+  writeFileSync(helper, `const fs = require("node:fs"), [own, other] = process.argv.slice(2), end = Date.now() + 20000;
+const serve = (pipe) => { try { fs.closeSync(fs.openSync(pipe, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)); return true; } catch { return false; } };
+let cloneRead = false;
+while (Date.now() < end) {
+  if (serve(other)) cloneRead = true;
+  if (serve(own) && cloneRead) break;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+}
+`);
+  spawn(process.execPath, [helper, own, other], { stdio: "ignore" }).unref();
+  assert.match(refusalOf(() => w.claude("move", "--preview")), new RegExp(`^sage: refused: sage cannot read the GitHub remote of ${clone} \\(git config did not answer in 5 seconds\\), so it cannot tell a clone of this repository from a fork\\. Nothing changed\\.`));
+});
+
 test("rule 3: a fork's logbook, the only logbook of the repository, makes init start a legacy logbook, as before (T646, F-T645-3)", (t) => {
   const w = ruleThree(t, ["claude\t1", "codex\t1"]), fork = join(w.base, "fork");
   git(w.base, "clone", "-q", w.project, fork);

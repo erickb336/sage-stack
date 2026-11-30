@@ -275,7 +275,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
       url = readLocalGit(checkout, ["config", "--get", "remote.origin.url"]).toString().trim();
     } catch (e) {
       if (e.status === 1) return null;
-      refuse(`refused: sage cannot read the GitHub remote of ${visible(checkout)} (${e.code ?? `git exit ${e.status}`}), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
+      refuse(`refused: sage cannot read the GitHub remote of ${visible(checkout)} (${e instanceof SlowRead ? e.message : e.code ?? `git exit ${e.status}`}), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
     }
     return githubRemote(url);
   }
