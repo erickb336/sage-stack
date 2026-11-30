@@ -26,7 +26,7 @@ export const readGit = (dir, args) => timedRead("git", ["-C", dir, ...args], GIT
 export const readGh = (args) => timedRead("gh", args, GH_READ_MS, { ...process.env, GH_HOST: undefined, GH_REPO: undefined }, "the read of the default branch from GitHub");
 const MOST_COMMITS = 1000;
 const REPORT = "report it: an agent tells the chief, and the chief tells the user";
-const shown = (email) => JSON.stringify(email.length > 80 ? `${email.slice(0, 80)}…` : email).slice(1, -1).replace(/[\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+const shown = (email) => JSON.stringify(email.length > 80 ? `${email.slice(0, 80)}…` : email).slice(1, -1).replace(/[\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReader = readGh, mainReason = "work reaches main only through a pull request. Push the task's branch and open a pull request.", moveNote = "" } = {}) {
   if (typeof gitReader !== "function") throw new TypeError("readGit must be a function");
@@ -238,11 +238,12 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     if (onDefault) return `${onDefault} is the default branch of ${remote}: ${mainReason}`;
     if (!["nothing", "matching", "simple", "upstream", "tracking", "current", undefined].includes(last("push.default"))) return `the git setting push.default=${last("push.default")} is not a value that git reads, so git stops each command in this checkout, and the hook refuses the push. Nothing was sent. Set push.default to nothing, matching, simple, upstream or current, in the letter case shown (git -C ${sh(dir)} config --show-origin push.default shows where it is set), then push again.`;
     const on = (key) => last(key) !== undefined && !OFF.test(last(key));
+    const [recurseKey, recurseValue] = entries.findLast(([name]) => name === "push.recursesubmodules" || name === "submodule.recurse") ?? [];
     const mappedBy = [all(`remote.${remote}.push`).length && `remote.${remote}.push`, !["simple", "current", "matching", "nothing", undefined].includes(last("push.default")) && `push.default=${last("push.default")}`].filter(Boolean);
     const loose = remove || !mappedBy.length ? [] : at.slice(1).filter((i) => !FULL.test(kept[i]));
     const problems = [
       (follows || on("push.followtags") && !noFollow) && FOLLOW,
-      recurseFlag || !recurse && (last("push.recursesubmodules") !== undefined ? !/^(?:check|false|no|off|0|)$/i.test(last("push.recursesubmodules")) : on("submodule.recurse")) && SUBMODULES,
+      recurseFlag || !recurse && recurseKey && !OFF.test(recurseValue) && !(recurseKey === "push.recursesubmodules" && /^check$/i.test(recurseValue)) && SUBMODULES,
       loose.length && { why: `the git setting ${mappedBy.join(" and ")} can send ${loose.map((i) => kept[i]).join(", ")} to another branch of ${remote}, such as main, when the push does not name the branch on ${remote}`, fix: `to the branch of the same name on ${remote}` },
     ].filter(Boolean);
     if (problems.length) {

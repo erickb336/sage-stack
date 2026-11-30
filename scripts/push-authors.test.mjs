@@ -450,10 +450,37 @@ test("T1314 F-T1314-17: a push that recurses into submodules (push.recurseSubmod
     r.git(["config", "push.recurseSubmodules", value]);
     assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, `push.recurseSubmodules=${value} sends no submodule commit`);
   }
-  r.git(["config", "submodule.recurse", "true"]);
-  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "push.recurseSubmodules wins over submodule.recurse, as in git");
   for (const flag of ["--recurse-submodules=on-demand", "--recurse-submodules=only"]) {
     assert.match(policy.pushProblem(`git -C ${r.repo} push ${flag} origin sage/t9-push`, r.repo, { identity }) ?? "passed", /also pushes new commits of submodules/, flag);
+  }
+});
+
+test("T1314 F-T1314-30: of push.recurseSubmodules and submodule.recurse, the key that comes last in git's config order decides, also across the global and local files, as in git", (t) => {
+  const global = join(realpathSync(mkdtempSync(join(tmpdir(), "sage-push-global-"))), "gitconfig");
+  writeFileSync(global, "");
+  const saved = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = global;
+  t.after(() => { if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = saved; rmSync(join(global, ".."), { recursive: true, force: true }); });
+  const cases = [
+    { first: ["push.recurseSubmodules", "false"], then: ["submodule.recurse", "true"], refused: true },
+    { first: ["push.recurseSubmodules", "check"], then: ["submodule.recurse", "true"], refused: true },
+    { first: ["submodule.recurse", "true"], then: ["push.recurseSubmodules", "false"], refused: false },
+    { first: ["submodule.recurse", "true"], then: ["push.recurseSubmodules", "check"], refused: false },
+    { first: ["push.recurseSubmodules", "on-demand"], then: ["submodule.recurse", "false"], refused: false },
+  ];
+  for (const scope of ["local", "global then local"]) {
+    for (const { first, then, refused } of cases) {
+      const r = repository(t);
+      r.commit("a.txt", IDENTITY.email);
+      if (scope === "local") r.git(["config", ...first]);
+      else writeFileSync(global, `[${first[0].split(".")[0]}]\n\t${first[0].split(".")[1]} = ${first[1]}\n`);
+      r.git(["config", ...then]);
+      const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
+      const what = `${scope}: ${first.join("=")} then ${then.join("=")}`;
+      if (refused) assert.match(said ?? "passed", /^a push that recurses into submodules /, what);
+      else assert.equal(said, undefined, what);
+      writeFileSync(global, "");
+    }
   }
 });
 
@@ -556,6 +583,16 @@ test("T1314 F-T1314-12: a refusal shows a commit email with control or bidi char
   assert.ok(said.includes("a\\u202eb@x.test"), said);
   assert.ok(!said.includes("‮"), "no raw bidi character");
   assert.ok(said.includes(`${"l".repeat(80)}…`) && !said.includes("l".repeat(81)), "a long email is cut at 80 characters");
+});
+
+test("T1314 F-T1314-31: a refusal escapes the Arabic letter mark, the byte order mark and the invisible operators U+2060 to U+2064 in a commit email", (t) => {
+  for (const code of [0x061c, 0xfeff, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064]) {
+    const r = repository(t);
+    r.commit("a.txt", `a${String.fromCharCode(code)}b@x.test`);
+    const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed";
+    assert.ok(said.includes(`a\\u${code.toString(16).padStart(4, "0")}b@x.test`), said);
+    assert.ok(!said.includes(String.fromCharCode(code)), `no raw U+${code.toString(16)}`);
+  }
 });
 
 test("T1314 F-T1314-11: the author check reads the commits themselves, not a git replace object", (t) => {
