@@ -37,6 +37,7 @@ process.kill = (pid, signal) => {
   send({ kind: "stop-request", pid });
 };
 childProcess.spawn = (command, args, options) => {
+  if (command === process.execPath && args.length === 1 && /\/(?:sage-)?board\/thread\.mjs$/.test(args[0])) return spawn(command, args, options);
   if (command !== process.execPath || args[1] !== "board") throw new Error("Unexpected test child");
   const child = spawn(command, [runner, ...args], { ...options, stdio: [...options.stdio, "ipc"] });
   children.add(child);

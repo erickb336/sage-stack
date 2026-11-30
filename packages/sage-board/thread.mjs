@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, cardCache, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, buildBoardModel, cardCache, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -59,7 +60,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   };
   const walkNumber = () => Atomics.add(walks, 0, 1) + 1;
   let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
-  const cache = readCache(), cards = cardCache();
+  const cache = readCache(), cards = cardCache(), outside = { known: new Map(), read: new Map(), model: new Map() };
   let rows = null, hooks = {}, activity = new Map();
   let sent = null;
   const proposed = new Map();
@@ -72,10 +73,17 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     post({ type: "plan", plan: walkNumber(), folders, read: true });
   }
 
-  function readAll(slot, outside = true) {
-    const found = readBoardSources(configured, { duringRead: duringRead ?? (() => hold(slot)), providerRoots, cache, outside });
+  function readAll(slot) {
+    const [found, wanted] = outsideRound(outside.known, () => readBoardSources(configured, { duringRead: duringRead ?? (() => hold(slot)), providerRoots, cache }));
+    outside.read = wanted;
     for (const [index, source] of found.entries()) if (source.diagnostics.includes("ENOENT") && !lstatSync(configured[index].path, { throwIfNoEntry: false })) source.diagnostics = source.diagnostics.filter(message => message !== "ENOENT");
     return found;
+  }
+
+  function buildModel(from, now) {
+    const [next, wanted] = outsideRound(outside.known, () => buildBoardModel(from, { now, landing, cards }));
+    outside.model = wanted;
+    return next;
   }
 
   function readAndBuild({ now }) {
@@ -83,7 +91,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     readAt = now ?? new Date().toISOString();
     try {
       read = readAll(0);
-      next = buildBoardModel(read, { now: readAt, landing, cards });
+      next = buildModel(read, readAt);
     } catch { failed = true; next = { ...buildBoardModel([], { now: readAt }), diagnostics: UNAVAILABLE }; }
     built = next; checkable = !failed && !next.changing.length; behind = false;
     report("full", failed);
@@ -92,10 +100,10 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   function check({ now }) {
     if (!built || !checkable || behind) return post({ type: "checked" });
     let next;
-    try { next = readAll(5, false); } catch { behind = true; return post({ type: "checked" }); }
+    try { next = readAll(5); } catch { behind = true; return post({ type: "checked" }); }
     const change = readChange(cache, read, next);
     if (change === "cards") { behind = true; return post({ type: "checked" }); }
-    if (change === "live") { read = next; built = buildBoardModel(read, { now: built.at, landing, cards }); }
+    if (change === "live") { read = next; built = buildModel(read, built.at); }
     readAt = now ?? new Date().toISOString();
     report(change, false);
   }
@@ -108,7 +116,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     }
     const stats = counted.keys.map((key, i) => [key, bytes(counted.texts[i])]);
     const shapes = Object.fromEntries((read ?? []).filter(source => source.hooks).map(source => [source.id, hookShape(source.hooks)]));
-    post({ type: "built", kind, failed, diagnostics: next.diagnostics, changing: next.changing ?? [], digest: counted.digest, stats, hooks: shapes }, stats.map(([, body]) => body));
+    post({ type: "built", kind, failed, diagnostics: next.diagnostics, changing: next.changing ?? [], digest: counted.digest, stats, hooks: shapes, outside: [...outside.read, ...outside.model] }, stats.map(([, body]) => body));
   }
 
   function publish({ seq, diagnostics, changing, own, stats }) {
@@ -254,9 +262,16 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     post({ type: "activity", changes, refresh });
   }
 
-  const handlers = { build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; } };
+  const handlers = { outside: ({ values }) => { outside.known = new Map(values); }, build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; } };
   port.on("message", message => handlers[message.type](message));
   return { model: () => built, cards };
 }
 
 if (!isMainThread && workerData?.board) serve(parentPort, workerData.board);
+
+export const OUTSIDE_READER = fileURLToPath(import.meta.url);
+if (isMainThread && process.argv[1] === OUTSIDE_READER) {
+  const due = JSON.parse(readFileSync(0, "utf8"));
+  writeSync(1, "ready\n");
+  for (const [key, kind] of due) writeSync(1, `${JSON.stringify([key, readOutside(kind, key)])}\n`);
+}

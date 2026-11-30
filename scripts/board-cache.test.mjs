@@ -149,7 +149,16 @@ function steps(w) {
 }
 
 function replay(w, list, t) {
-  const cache = reader.readCache(), cards = cardCache(), read = outside => reader.readBoardSources(w.sources, { cache, now: w.now, providerRoots: w.providerRoots, outside });
+  const cache = reader.readCache(), cards = cardCache();
+  let known = new Map();
+  const read = (full = true) => {
+    const [found, wanted] = reader.outsideRound(known, () => reader.readBoardSources(w.sources, { cache, now: w.now, providerRoots: w.providerRoots }));
+    if (!full) return found;
+    const values = new Map([...wanted].map(([key, kind]) => [key, reader.readOutside(kind, key)]));
+    if (JSON.stringify([...values]) === JSON.stringify([...known])) return found;
+    known = values;
+    return read();
+  };
   const build = (from, now, kept) => buildBoardModel(from, { now, landing: w.landing, ...(kept && { cards }) });
   let before = read(), model = build(before, iso(w.now), true), rows = boardOverview(model).tasks;
   const kinds = [];
@@ -322,7 +331,7 @@ test("T1303 (F-T1303-1): on the board's thread, a heartbeat builds no card and k
   assert.deepEqual(changed.tasks.filter((card, i) => card !== after.tasks[i]).map(card => card.key), [key], "every other card is the object of the model before");
 });
 
-test("T1303 (F-T1303-2): a check on the thread that answers the page reads no path outside the logbook roots, and the full read reads them", t => {
+test("T1303 (F-T1303-2), T1321: the board's threads read no path outside the logbook roots: a full read and a check use the values of the outside reader, and a path with no value reads as unknown", t => {
   const w = world(); w.now = T0;
   const names = ["lstatSync", "statSync", "openSync", "readdirSync", "readFileSync", "existsSync", "realpathSync"], real = Object.fromEntries(names.map(name => [name, fs[name]]));
   const paths = [];
@@ -330,17 +339,27 @@ test("T1303 (F-T1303-2): a check on the thread that answers the page reads no pa
   for (const name of names) fs[name] = (path, ...rest) => { paths.push(String(path)); return real[name](path, ...rest); };
   syncBuiltinESMExports();
   const roots = [w.shared, w.claude], beyond = () => [...new Set(paths)].filter(path => !roots.some(root => path === root || path.startsWith(root + sep))).map(path => relative(w.base, path)).sort();
+  const remote = () => board.model().projects.find(project => project.books.includes(`shared/${SHARED}`))?.sub.split(" · ")[0];
   const board = boardThread(w);
   paths.length = 0;
   board.post({ type: "read", now: iso(T0) });
-  assert.deepEqual(beyond(), ["harbor/.git/config", "lantern", "lantern/.git", "lantern/.git/config"], "a full read checks the bound checkout, its .git folder and the remotes of each checkout");
+  assert.deepEqual(beyond(), [], "the full read read no path outside the roots");
+  const wanted = board.sent.findLast(message => message.type === "built").outside;
+  assert.deepEqual(wanted.map(([path, kind]) => [relative(w.base, path), kind]).sort(), [["harbor/.git/config", "remotes"], ["lantern", "gone"], ["lantern/.git", "gone"], ["lantern/.git/config", "remotes"]],
+    "the build names the paths for the outside reader: the bound checkout, its .git folder and the remotes of each checkout");
+  assert.notEqual(remote(), "sample-owner/lantern", "with no value from the outside reader, the remote is unknown");
+  board.post({ type: "outside", values: wanted.map(([path, kind]) => [path, reader.readOutside(kind, path)]) });
+  paths.length = 0;
+  board.post({ type: "read", now: iso(T0) });
+  assert.deepEqual(beyond(), [], "the next full read read no path outside the roots");
+  assert.equal(remote(), "sample-owner/lantern", "the model shows the remote that the outside reader gave");
   beat(w, T0 + MIN);
   paths.length = 0;
   board.post({ type: "check", now: iso(T0 + MIN) });
   assert.equal(board.sent.at(-1).kind, "live", "the check found the heartbeat");
   assert.ok(paths.some(path => path.endsWith(join("live", "C1.json"))), "the check read the logbook");
   assert.deepEqual(beyond(), [], "the check read no path outside the roots");
-  assert.equal(board.model().projects.find(project => project.books.includes(`shared/${SHARED}`))?.sub.split(" · ")[0], "sample-owner/lantern", "the model keeps the remote of the last full read");
+  assert.equal(remote(), "sample-owner/lantern", "the model keeps the remote");
 });
 
 test("T1303 (F-T1303-7): the card cache keeps nothing of a logbook that left the board", () => {

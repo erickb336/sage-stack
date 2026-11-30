@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename, isAbsolute } from "node:path";
-import { githubRepository, hookProvider } from "./board-reader.mjs";
+import { githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, gateDigest, optionsOf, projectLimits, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
 import { chiefName, taskWord } from "./state-words.mjs";
@@ -278,13 +278,14 @@ const carried = new Map();
 function carryOver(checkout, task, head, rows) {
   const key = ENDED.includes(task.state) && checkout && JSON.stringify([checkout, task.id, task.route, head, rows.length]);
   if (key && carried.has(key)) return carried.get(key);
-  const result = (stateTool ??= createStateTool({ defaultRoot: () => { throw new Error("the board names each root"); } })).carryOver(checkout, task, head, rows);
-  if (key) carried.set(key, result);
+  const missed = outsideCounts().misses, result = (stateTool ??= createStateTool({ defaultRoot: () => { throw new Error("the board names each root"); } })).carryOver(checkout, task, head, rows);
+  if (key && outsideCounts().misses === missed) carried.set(key, result);
   return result;
 }
 
 function card(source, project, group, task, now, graph, landing, waits) {
   let until = Infinity, outside = false;
+  const used = outsideCounts().uses;
   const soon = at => { if (at > now && at < until) until = at; };
   const records = (byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE).filter(record => { const at = time(record.observedAt); soon(at); return at !== null && at <= now; });
   const pr = latest(records, "pr", data => String(data.number) === task.pr);
@@ -335,9 +336,10 @@ function card(source, project, group, task, now, graph, landing, waits) {
   const checkName = projectCheck ? "The project check" : "The merge check";
   const merge = !verified ? null : !head ? { ok: false, text: `The merge check is not checked, because the board does not know ${task.pr ? `the last commit of PR ${task.pr}` : "the task's PR"}.` }
     : !checked ? { ok: false, text: `The merge check is not checked on ${head.slice(0, 7)}, because this board cannot run it.` }
+    : checked.unread ? { ok: false, text: `${checkName} is not checked yet on ${head.slice(0, 7)}: the board is still reading the project's checkout.` }
     : checked.ok ? { ok: !projectCheck, text: `${checkName} passes on ${head.slice(0, 7)}. ${projectCheck ? "The global merge check is not checked. " : ""}The board does not check the PR's head branch.` }
     : { ok: false, text: `${checkName} refuses ${head.slice(0, 7)}. ${cap(checked.reason.split(/\.(?:\s|$)/)[0])}.` };
-  if (merge && !merge.ok) reasons.push({ kind: checked && !checked.ok ? "merge-refused" : "merge-check", text: merge.text });
+  if (merge && !merge.ok) reasons.push({ kind: checked && !checked.ok && !checked.unread ? "merge-refused" : "merge-check", text: merge.text });
   else if (merge && mode?.data.autopilot !== true) {
     const what = task.pr ? `review and merge PR ${task.pr}` : "review and merge it";
     reasons.push({ kind: "merge", mode: !!mode, text: mode ? `Autopilot is off, so ${what}.` : `The board cannot tell if autopilot is on, so ${what}.` });
@@ -379,7 +381,7 @@ function card(source, project, group, task, now, graph, landing, waits) {
   const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: waitLine(task, waits, column), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), column, prEvidence: pr, currentHead: head, modeEvidence: mode, completedAt, addedAt: rows(project, "decisions", task).find(row => row.decision === TASK_ADDED)?.at ?? null, boardAnswers, visible: column !== "done" || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons, problems, runs, ledger, gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task) };
   if (column === "done" && completedAt !== null) { soon(completedAt); soon(completedAt + DONE_MS + 1); }
   result.word = taskWord(result).word;
-  return { base: result, until: outside ? Math.min(until, now + OUTSIDE_MS) : until };
+  return { base: result, until: outsideCounts().uses > used ? now : outside ? Math.min(until, now + OUTSIDE_MS) : until };
 }
 const DONE_MS = 7 * 86400000, OUTSIDE_MS = 60_000;
 
@@ -488,14 +490,14 @@ function projectGroups(sources) {
     const merged = { name: projects[0].name, displayName: first("displayName"), upstream: first("upstream"), repository: first("repository"), checkout: first("checkout") };
     const full = repoPath(merged.upstream) ?? repoPath(merged.repository), folder = merged.checkout ? plainName(basename(merged.checkout)) : null;
     const all = group.books.map(book => book.project), problem = all.flatMap(project => project.diagnostics)[0] ?? null;
-    const remote = full ? `${full}${!merged.displayName && repoPath(merged.upstream) ? " (upstream)" : ""}` : null;
+    const remote = full ? `${full}${!merged.displayName && repoPath(merged.upstream) ? " (upstream)" : ""}` : null, unread = projects.some(project => project.remoteUnread);
     const linked = own.flatMap(book => book.project.checkouts ?? NONE), live = linked.filter(item => !item.gone);
     const where = live.length > 1 ? `${live.length} checkouts: ${live.map(item => checkoutLabel(linked, item.root)).join(", ")}` : folder && `folder ${folder}`;
     for (const book of own) for (const name of book.project.foreignCheckouts ?? NONE) note([book], `A checkout named ${name} is linked to this logbook, but it has no first commit in common with it. sage does not use that link: commands in ${name} stop and offer a new link. Ask the chief in ${name}.`);
-    const sub = merged.checkout || remote ? [remote ?? "no GitHub remote", where] : [`logbook ${merged.name}`];
+    const remoteText = remote ?? (unread ? "GitHub remote not read yet" : "no GitHub remote"), sub = merged.checkout || remote ? [remoteText, where] : [`logbook ${merged.name}`];
     Object.assign(group, {
       name: projectName(merged),
-      remote, path: merged.checkout ?? null,
+      remoteText, path: merged.checkout ?? null,
       archived: archived.length > 0 && archived.length === trusted.length, problem: problem && plainProblem(problem),
       mixed: archived.length > 0 && archived.length < trusted.length ? { archived: archived.map(logbookLabel), shown: trusted.filter(book => !book.project.archived).map(logbookLabel) } : null,
       providers: unique(group.books.flatMap(book => book.project.old ? [title(book.project.old.provider)] : book.project.shared ? (book.project.chiefs ?? []).map(chief => title(chief.provider)) : [title(standIn(book.source))])),
@@ -510,7 +512,7 @@ function projectGroups(sources) {
     const others = twins.filter(other => other !== group && line(other) === line(group)), parts = group.path.split(/[\\/]/).filter(Boolean);
     const end = n => parts.slice(-n).join("/"), clone = [group, ...others].map(item => item.key).sort().indexOf(group.key) + 1;
     let n = 1; while (n < parts.length && others.some(other => other.path.split(/[\\/]/).filter(Boolean).slice(-n).join("/") === end(n))) n++;
-    Object.assign(group, { sub: `clone ${clone} · ${group.remote ?? "no GitHub remote"}`, pathSub: `…/${end(n)} · ${group.remote ?? "no GitHub remote"}` });
+    Object.assign(group, { sub: `clone ${clone} · ${group.remoteText}`, pathSub: `…/${end(n)} · ${group.remoteText}` });
   }
   return { groups, notes };
 }
