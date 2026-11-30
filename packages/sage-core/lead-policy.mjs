@@ -1,6 +1,7 @@
 import { TEAM } from "./role-policy.mjs";
+import { LEAD_COMMANDS } from "./state-forms.mjs";
 
-export const LEAD_COMMANDS = ["run add", "run done", "finding add", "finding close", "finding triage", "verdict", "lint", "round", "task set", "pages"];
+export { LEAD_COMMANDS };
 const LEAD_KINDS = { "review-clean": "run", "security-clean": "run", "ux-clean": "run", "qa-pass": "run", "qa-fail": "run", findings: "run", "checks-fail": "head" };
 const LEAD_FIELDS = ["state", "branch", "pr"];
 const LEAD_MOVES = { framed: ["briefed"], briefed: ["building"], building: ["reviewing"], reviewing: ["verifying"], repairing: ["reviewing"], verifying: ["verified", "reviewing"], verified: ["reviewing"] };

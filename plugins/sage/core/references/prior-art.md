@@ -39,7 +39,7 @@ Where the table goes:
 
 The index keeps the sources that earlier runs read, so that the next run starts from them. It is one folder in sage's data root on the owner's Mac, `prior-art/` in the shared root (`~/.sage/prior-art/`), with one Markdown file for each topic, such as `reviews.md`, `boards.md` or `verification.md`. Each file holds one prior-art table. Claude and Codex read and write the same folder.
 
-- **An agent reads** the rows that its brief gives in CONTEXT. It does not run the state tool.
+- **An agent reads** the rows that its brief gives in CONTEXT. It may also print a topic with the state tool's read form `prior-art [<topic>]`; only the chief adds rows.
 - **An agent proposes** new rows and never writes the index. It saves the rows in a file `prior-art-<topic>.md` in its scratch folder, one row on each line, in the form of the table above. At the end of its RESULT, it names the file's full path: `Prior-art index <topic>: <path>`. The path has only letters, digits, `/`, `.`, `_` and `-`.
 
 - **The chief** puts a topic's rows in the brief's CONTEXT: `sage prior-art <topic>` prints them (Codex: the `prior_art` tool with `topic`). `sage prior-art` lists the topics.
