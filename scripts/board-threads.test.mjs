@@ -72,11 +72,11 @@ function get(f, path, { method = "GET" } = {}) {
   });
 }
 
-function stream(f) {
+function stream(f, headers = {}) {
   const frames = [], waiters = new Set(), controller = new AbortController();
   const check = () => { for (const waiter of waiters) { const found = frames.find(waiter.predicate); if (found) { waiters.delete(waiter); clearTimeout(waiter.timer); waiter.accept(found); } } };
   (async () => {
-    const response = await fetch(`http://127.0.0.1:${f.port}/app/events`, { signal: controller.signal });
+    const response = await fetch(`http://127.0.0.1:${f.port}/app/events`, { signal: controller.signal, headers });
     const reader = response.body.getReader(), decoder = new TextDecoder(), page = pageStream();
     for (;;) {
       const { value, done } = await reader.read();
@@ -195,7 +195,18 @@ test("T1299 (F-T1299-1): when the first read after a restart has the same conten
   release(holds);
   const live = await events.model(model => model.saved === undefined);
   assert.deepEqual([has(live, "Sample first task"), live.at], [true, RESTART_AT], "the live model, with the time of the new read");
-  assert.deepEqual(events.frames.map(frame => frame.event).filter(event => event !== "activity"), ["model", "model"], "a read event alone would leave the saved mark over the old data");
+  assert.deepEqual(events.frames.map(frame => frame.event).filter(event => !["activity", "app"].includes(event)), ["model", "model"], "a read event alone would leave the saved mark over the old data");
+});
+
+test("F-T1310-5: a page that reconnects while the board shows its saved read gets the saved read again, not nothing", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  const { f, events } = await boards.held();
+  const saved = await events.find(frame => frame.event === "model");
+  events.close();
+  const again = stream(f, saved.id ? { "Last-Event-ID": saved.id } : {}); t.after(() => again.close());
+  const shown = await again.model();
+  assert.equal(shown.saved, true, "the browser sends the id of the last event that it read, and the page gets the saved read");
 });
 
 async function startsAsBeforeThenSaves(boards, label) {
@@ -254,7 +265,7 @@ test("T1294: a read with the same content and a new time sends no second model, 
   assert.ok(read.bytes < 80, `the read event is small: ${read.bytes} bytes`);
   assert.equal(events.models().length, 1, "the read with the same content sent no second model");
   const fresh = stream(f); t.after(() => fresh.close());
-  const first = await fresh.find(() => true);
+  const first = await fresh.find(frame => frame.event !== "app");
   assert.deepEqual([first.event, first.data.at], ["model", T1], "a new page gets the model with the time of the last read, in one event");
   now = T2;
   writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample changed title"));

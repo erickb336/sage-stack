@@ -67,7 +67,7 @@ export function loadBoardApp(dir = APP_DIR) {
   let files;
   try { files = new Map(names.map(name => [name, { type: APP_TYPES[name.split(".").pop()], body: readFileSync(join(dir, name)) }])); } catch { return null; }
   const shell = (writes = "off", pair = null) => `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sage-writes" content="${writes}">${pair ? `<meta name="sage-pair" content="${pair.replace(/[&"<>]/g, c => `&#${c.charCodeAt(0)};`)}">` : ""}<title>Sage board</title><link rel="stylesheet" href="/app/${manifest.style}"><link rel="modulepreload" href="/app/${manifest.vendor}"><script type="module" src="/app/${manifest.script}"></script></head><body><div id="root"></div><noscript><p>This board needs scripts. The board in the chat needs none: send a message that starts with "show board".</p></noscript></body></html>`;
-  return { files, shell };
+  return { files, shell, script: manifest.script };
 }
 
 function appPolicy(origin) {
@@ -543,7 +543,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       response.flushHeaders();
       const last = EVENT_ID.exec(oneHeader(request, "last-event-id") ?? "");
       const client = { response, blocked: false, behind: false, pending: null, activity: null, deadline: null, epoch: last?.[1] ?? null, seq: last ? Number(last[2]) : null, at: null };
-      clients.add(client); response.once("close", () => removeClient(client)); publish(client);
+      clients.add(client); response.once("close", () => removeClient(client));
+      send(client, `event: app\ndata: ${JSON.stringify({ script: app.script })}\n\n`); publish(client);
       sendActivity(client, Object.fromEntries(activity));
       if (shownNotice()) sendNotice(client);
       return;
@@ -596,7 +597,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
           boards[0] = spawn(); boards[1] = spawn(); light = spawn();
           refresh();
           const saved = stateDir && savedRead(stateDir, saveKey, maxModel);
-          if (saved) { modelEvent = Buffer.from(`id: ${epoch}.${modelSeq}\nevent: model\ndata: ${saved}\n\n`); modelSize = Buffer.byteLength(saved); }
+          if (saved) { modelEvent = Buffer.from(`id: \nevent: model\ndata: ${saved}\n\n`); modelSize = Buffer.byteLength(saved); }
           accept(server.address());
         });
       });

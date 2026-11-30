@@ -240,18 +240,14 @@ test("T1223: an archived project keeps its own levels, and all projects leaves i
   assert.deepEqual(levels.projects["old-app-def456"].needs, ["codex/old-app-def456/T10", "codex/old-app-def456/T30"]);
 });
 
-test("T1223: the search rows hold open, ended and archived tasks, the approved designs and the projects, open work first", () => {
-  const live = source(), put = source(appTables(NOW), "codex");
-  Object.assign(put.projects[0], { key: "codex/old-app-def456", name: "old-app-def456", checkout: "/sample/old-app", displayName: "old app", archived: true });
-  live.projects[0].designs = [{ task: "T1", gate: "G6", design: "designs/final", answer: "Approve", at: "2026-11-12T10:00:00.000Z", files: 2 }];
-  const { search } = paged(boardOverview(buildBoardModel([live, put], { now: NOW })));
-  const of = (kind, project) => search.filter(row => row.kind === kind && row.project === project);
-  assert.deepEqual(of("task", "sample-app-abc123").map(row => [row.id, row.rank]).sort(), [["T1", 1], ["T10", 0], ["T11", 0], ["T2", 0], ["T20", 1], ["T21", 1], ["T3", 0], ["T30", 0], ["T4", 0]], "open 0, ended 1");
-  assert.ok(of("task", "old-app-def456").length === 9 && of("task", "old-app-def456").every(row => row.rank === 2), "archived: 2");
-  assert.deepEqual(of("design", "sample-app-abc123").map(row => [row.key, row.id, row.label, row.rank]), [[key("T1/G6"), "T1", "Sample pinned bundle", 1]]);
-  assert.deepEqual(search.filter(row => row.kind === "project").map(row => [row.key, row.label, row.rank]), [["sample-app-abc123", "sample app", 0], ["old-app-def456", "old app", 2]]);
-  assert.deepEqual(search.map(row => row.rank), search.map(row => row.rank).sort(), "rank order");
-  assert.equal(search.find(row => row.id === "T3").row, "work");
+test("F-T1310-4: a read whose task rows have no agent count, such as a read saved by an older board, counts 0 agents at each level, not NaN", () => {
+  const view = overview();
+  const { levels } = pageLists({ ...view, tasks: view.tasks.map(({ agents: _agents, ...row }) => row) });
+  assert.deepEqual([levels.all.agents, levels.projects["sample-app-abc123"].agents, levels.milestones[key("M1")].agents], [0, 0, 0]);
+});
+
+test("F-T1310-6, F-T1310-8: the page makes only the lists that a view reads: its levels, and no search rows", () => {
+  assert.deepEqual(Object.keys(pageLists(overview())), ["levels"]);
 });
 
 test("T1223: the approved-design rows: the newest approved design of each task that is not abandoned, newest first, on each level", () => {

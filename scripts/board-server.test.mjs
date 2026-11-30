@@ -501,7 +501,7 @@ test("T1100: 100 action appends and 100 slot renewals cause at most 1 full read 
   assert.equal(models(), shown, "the light path sends no model");
   const later = appFrames(f); t.after(() => later.close());
   await later.until(() => later.activity[R1]?.now?.call === call(100));
-  assert.deepEqual(later.frames.map(frame => frame.event), ["model", "activity"], "a new stream gets the model, then the activity of each running agent");
+  assert.deepEqual(later.frames.map(frame => frame.event), ["app", "model", "activity"], "a new stream gets the app build, the model, then the activity of each running agent");
 });
 
 test("T1100: a quiet agent that wakes, also one whose slot names no run, and a slot that comes, still get a full read, so the Agents data shows the new state", async t => {
