@@ -51,7 +51,7 @@ function world({ more = false } = {}) {
   const book = join(shared, SHARED), old = join(claude, OLD), harbor = join(claude, HARBOR);
   logbook(book, {
     tasks: [task("T1", "Sample task in review", "building", { chief: "C1", pr: "12", milestone: "M1" }), task("T2", "Sample merged task", "merged", { chief: "C2" }), task("T3", "Sample framed task", "framed", { milestone: "M1", waits: "T1" }),
-      ...more ? [task("T6", "Sample verified task", "verified", { chief: "C1", pr: "14" }), task("T8", "Sample asking task", "framed")] : []],
+      ...more ? [task("T6", "Sample verified task", "verified", { chief: "C1", pr: "14" }), task("T8", "Sample asking task", "framed"), task("T9", "Sample repairing task", "repairing", { chief: "C1", round: "1" }), task("T10", "Sample task that waits for a repair", "framed", { waits: "T9" })] : []],
     runs: [run("R1", "T1", "implementer", "running", T0 - 20 * MIN, { chief: "C1" }), run("R2", "T2", "implementer", "done", T0 - 3 * HOUR, { chief: "C2", ended: iso(T0 - 2 * HOUR) })],
     decisions: [{ at: iso(T0 - 2 * HOUR), task: "T2", decision: "state merged", why: "sample" }, { at: iso(T0 - HOUR), task: "T2", decision: "F-T2-1 moved to T3 as F-T3-1: Sample moved finding", why: "the follow-up task (from R2, low)" }],
     milestones: [{ id: "M1", name: "Sample milestone", goal: "sample", pilot: "T1", gate: "G2", at: iso(T0 - DAY) }, ...more ? [{ id: "M2", name: "Sample lost milestone", goal: "sample", pilot: "T8", gate: "G3", at: iso(T0 - DAY) }] : []],
@@ -89,7 +89,7 @@ const keys = model => [null, ...model.projects.map(project => project.key)];
 const views = model => ({ model: plain(model), overview: plain(boardOverview(model)), stats: keys(model).map(key => plain(boardStats(model, key))) });
 
 function steps(w) {
-  let runs = 10, state = "building", damaged = false, over = false, moved = false, recorded = false, linked = false, archived = false, slot2 = false, queued = false, renamed = false, summary = false, lost = false;
+  let runs = 10, state = "building", damaged = false, over = false, moved = false, recorded = false, linked = false, archived = false, slot2 = false, queued = false, renamed = false, summary = false, lost = false, rounds = false, asked = false, approved = false;
   const toggle = (file, a, b, on) => writeFileSync(file, readFileSync(file, "utf8").replace(on ? a : b, on ? b : a));
   const tasks = join(w.harbor, "tasks.tsv"), harborTasks = readFileSync(tasks, "utf8");
   return [
@@ -121,6 +121,15 @@ function steps(w) {
     { name: "a new name of a milestone with an open breakdown gate", expect: "cards", cards: 2, change: () => { renamed = !renamed; toggle(join(w.book, "milestones.tsv"), "\tSample milestone\t", "\tSample renamed milestone\t", renamed); } },
     { name: "a new summary of a finding that moved to another task", expect: "cards", cards: 2, change: () => { summary = !summary; toggle(join(w.book, "findings.tsv"), "\tSample moved finding\t", "\tSample changed finding\t", summary); } },
     { name: "a lost milestone that names another gate, which changes only the wait graph of a task with an open gate", expect: "cards", cards: 1, change: () => { lost = !lost; toggle(join(w.book, "milestones.tsv"), "\tT8\tG3\t", "\tT8\tG4\t", lost); } },
+    { name: "a new max_rounds setting of the shared root, which only the step line of a repairing task reads", expect: "cards", change: () => { rounds = !rounds; writeFileSync(join(w.shared, "config.json"), `${JSON.stringify(rounds ? { max_rounds: 5 } : {})}\n`); } },
+    { name: "an open gate on a task that another task waits for, which changes only the word of the wait on the waiting task", expect: "cards", cards: 1, change: () => {
+      asked = !asked;
+      if (asked) appendFileSync(join(w.book, "gates.tsv"), `${line(COLS.gates, { id: "G5", task: "T9", question: "Sample repair question?", options: "yes|no", recommendation: "yes", default: "yes", at: iso(w.now) })}\n`); else toggle(join(w.book, "gates.tsv"), /\nG5\t[^\n]*/, "", true);
+    } },
+    { name: "an approved design of a task, which changes no input of its card", expect: "cards", cards: 0, change: () => {
+      approved = !approved; const folder = join(w.book, "designs", "T10");
+      if (approved) { mkdirSync(join(folder, "G6"), { recursive: true }); writeFileSync(join(folder, "G6", "manifest.json"), `${JSON.stringify({ task: "T10", gate: "G6", design: "sample.html", answer: "approve", at: iso(w.now), files: ["sample.html"] })}\n`); } else rmSync(folder, { recursive: true });
+    } },
     { name: "a new merge check answer, then the 60 s time refresh", expect: "same", time: 61_000, change: () => { w.answer = !w.answer; } },
     { name: "a clock step over the chief's 30 min quiet time, when the old logbook's observations become valid", expect: "cards", time: 31 * MIN },
     { name: "a clock step over 24 h, when a run's clock goes stale", expect: "same", time: DAY + MIN },
@@ -310,4 +319,14 @@ test("T1303 (F-T1303-2): a check on the thread that answers the page reads no pa
   assert.ok(paths.some(path => path.endsWith(join("live", "C1.json"))), "the check read the logbook");
   assert.deepEqual(beyond(), [], "the check read no path outside the roots");
   assert.equal(board.model().projects.find(project => project.books.includes(`shared/${SHARED}`))?.sub.split(" · ")[0], "sample-owner/lantern", "the model keeps the remote of the last full read");
+});
+
+test("T1303 (F-T1303-7): the card cache keeps nothing of a logbook that left the board", () => {
+  const book = name => ({ key: `sample/${name}`, name, tables: { tasks: [task("T1", "Sample task", "framed")] }, observations: { version: 1, records: [] }, diagnostics: [], warnings: [] });
+  const sources = names => [{ id: "sample", label: "Sample", provider: "claude", config: {}, diagnostics: [], projects: names.map(book) }];
+  const cards = cardCache();
+  buildBoardModel(sources(["first-abcdef", "second-abcdef"]), { now: iso(T0), cards });
+  assert.deepEqual([...cards.contexts.keys()], ["sample/first-abcdef", "sample/second-abcdef"], "the cache keeps the context of each logbook of the build");
+  buildBoardModel(sources(["second-abcdef"]), { now: iso(T0), cards });
+  assert.deepEqual({ contexts: [...cards.contexts.keys()], cards: [...cards.entries.keys()] }, { contexts: ["sample/second-abcdef"], cards: ["sample/second-abcdef/T1"] }, "after the first logbook left, the cache keeps only the second logbook");
 });
