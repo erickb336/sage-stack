@@ -453,6 +453,7 @@ test("F-T633-4: a remote with a user or a token in its URL reads as its reposito
   assert.equal(githubRemote("https://x-access-token:SECRET123@github.com/sample-owner/lantern.git"), "sample-owner/lantern");
   assert.equal(githubRemote("https://someone@github.com/sample-owner/lantern"), "sample-owner/lantern");
   assert.equal(githubRemote("https://evil.example/@github.com/sample-owner/lantern"), null, "a path is no user");
+  assert.equal(githubRemote("ssh://git@github.com:22/sample-owner/lantern"), null, "a URL with a port is not a github.com remote");
   const { clone, prompts } = lanternWorld(t);
   git(clone, "remote", "set-url", "origin", "https://x-access-token:SECRET123@github.com/sample-owner/lantern.git");
   const [text] = prompts();

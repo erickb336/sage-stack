@@ -165,7 +165,8 @@ test("T1282: the chief names no --chief for a read form or a write outside the l
 
 test("T1282: each Markdown list of the agents' read forms is the table's list", () => {
   const list = `${READ_FORMS.slice(0, -1).map((f) => `\`${f}\``).join(", ")} and \`${READ_FORMS.at(-1)}\``;
-  for (const path of ["../plugins/sage/skills/sage/references/hook-rules.md", "../plugins/sage-codex/skills/sage/references/commands.md", "../plugins/sage/agents/lead.md", "../docs/guide/codex.md", "../docs/guide/using-sage.md"])
+  for (const path of ["../plugins/sage/skills/sage/references/hook-rules.md", "../plugins/sage-codex/skills/sage/references/commands.md", "../docs/guide/codex.md", "../docs/guide/using-sage.md"])
     assert.ok(readFileSync(at(path), "utf8").includes(list), `${path} lists the table's read forms`);
+  assert.ok(readFileSync(at("../plugins/sage/agents/lead.md"), "utf8").includes("(`skills/sage/references/hook-rules.md` lists them)"), "the lead file points to the hook-rules list");
   assert.doesNotMatch(readFileSync(at("../plugins/sage/core/references/prior-art.md"), "utf8"), /does not run the state tool/, "agents run the read forms (T1233)");
 });
