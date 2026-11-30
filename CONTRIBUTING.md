@@ -28,6 +28,8 @@ Edit only the sources. The build makes everything else, and `npm run check` fail
 
 To add a principle, add `principles/<name>.md`. A principle adapted from pstack has `source: pstack principle-<name>`, with the credit and the pstack version and commit that it was checked against (see [Credit](#credit)).
 
+To export a name from core, add one line to `packages/sage-core/index.mjs`, at its place in sorted order: `export { name } from "./module.mjs";`. `npm run check` fails on a line with two names and on a line out of order. So two pull requests that each add an export change different lines, and they merge with no conflict.
+
 ## Change it
 
 1. Install the pinned build dependencies. Installed plugins do not need this step.

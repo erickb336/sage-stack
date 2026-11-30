@@ -88,6 +88,21 @@ test("R1534-3: npm run check refuses a test file outside scripts/, which no test
   assert.equal(c.read("package.json"), pkg);
 });
 
+test("npm run check refuses a line of core's index.mjs with two exports, or out of sorted order, and names the line (T1308)", () => {
+  const c = copy(), lines = c.read("packages/sage-core/index.mjs").trimEnd().split("\n");
+  const from = (line) => line.slice(line.indexOf(" from "));
+  const later = lines.findIndex((line, k) => lines.findIndex((other) => from(other) === from(line)) < k), first = lines.findIndex((line) => from(line) === from(lines[later]));
+  lines[first] = lines[first].replace(" }", `, ${lines[later].match(/\{ (\w+) \}/)[1]} }`);
+  lines.splice(later, 1);
+  assert.ok(first < lines.length - 2, "the two-export line is not one of the two swapped lines");
+  lines.push(...lines.splice(-2).reverse());
+  c.write("packages/sage-core/index.mjs", `${lines.join("\n")}\n`);
+  const r = c.run("check");
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${first + 1}: write one export on each line`));
+  assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${lines.length}: keep the export lines sorted and each once; this line goes before line ${lines.length - 1}`));
+});
+
 test("npm run check refuses a wall-clock time under a fixed number of ms in a test, and names the file, line and fix (T53)", () => {
   const c = copy();
   const sample = (body) => c.write("scripts/sample.test.mjs", `import assert from "node:assert/strict";\n${body}\n`);
