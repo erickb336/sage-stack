@@ -18,6 +18,8 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
 
 const T0 = Date.parse("2026-11-29T10:00:00.000Z"), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const WINDOW = Date.parse("2026-10-05T00:00:00.000Z");
+const weekEnd = ms => { const day = new Date(ms); day.setUTCHours(0, 0, 0, 0); return day.getTime() + ((8 - day.getUTCDay()) % 7 || 7) * DAY; };
 const iso = ms => new Date(ms).toISOString();
 const SHARED = "lantern-4be1a2", OLD = "lantern-4be1a2", HARBOR = "harbor-90c1de";
 const COLS = {
@@ -52,9 +54,12 @@ function world({ more = false } = {}) {
   const book = join(shared, SHARED), old = join(claude, OLD), harbor = join(claude, HARBOR);
   logbook(book, {
     tasks: [task("T1", "Sample task in review", "building", { chief: "C1", pr: "12", milestone: "M1" }), task("T2", "Sample merged task", "merged", { chief: "C2" }), task("T3", "Sample framed task", "framed", { milestone: "M1", waits: "T1" }),
-      ...more ? [task("T6", "Sample verified task", "verified", { chief: "C1", pr: "14" }), task("T8", "Sample asking task", "framed"), task("T9", "Sample repairing task", "repairing", { chief: "C1", round: "1" }), task("T10", "Sample task that waits for a repair", "framed", { waits: "T9" })] : []],
-    runs: [run("R1", "T1", "implementer", "running", T0 - 20 * MIN, { chief: "C1" }), run("R2", "T2", "implementer", "done", T0 - 3 * HOUR, { chief: "C2", ended: iso(T0 - 2 * HOUR) })],
-    decisions: [{ at: iso(T0 - 2 * HOUR), task: "T2", decision: "state merged", why: "sample" }, { at: iso(T0 - HOUR), task: "T2", decision: "F-T2-1 moved to T3 as F-T3-1: Sample moved finding", why: "the follow-up task (from R2, low)" }],
+      ...more ? [task("T6", "Sample verified task", "verified", { chief: "C1", pr: "14" }), task("T8", "Sample asking task", "framed"), task("T9", "Sample repairing task", "repairing", { chief: "C1", round: "1" }), task("T10", "Sample task that waits for a repair", "framed", { waits: "T9" }),
+      task("T11", "Sample task merged in the oldest week of the stats", "merged", { chief: "C2", round: "2" })] : []],
+    runs: [run("R1", "T1", "implementer", "running", T0 - 20 * MIN, { chief: "C1" }), run("R2", "T2", "implementer", "done", T0 - 3 * HOUR, { chief: "C2", ended: iso(T0 - 2 * HOUR) }),
+      ...more ? [run("R7", "T11", "implementer", "done", WINDOW, { chief: "C2", ended: iso(WINDOW + HOUR), tokens: "3000" }), run("R8", "T2", "qa", "done", T0 - 50 * MIN, { chief: "C2", ended: iso(T0 + 10 * MIN), tokens: "500" })] : []],
+    decisions: [{ at: iso(T0 - 2 * HOUR), task: "T2", decision: "state merged", why: "sample" }, { at: iso(T0 - HOUR), task: "T2", decision: "F-T2-1 moved to T3 as F-T3-1: Sample moved finding", why: "the follow-up task (from R2, low)" },
+      ...more ? [{ at: iso(WINDOW + 2 * HOUR), task: "T11", decision: "state merged", why: "sample" }] : []],
     milestones: [{ id: "M1", name: "Sample milestone", goal: "sample", pilot: "T1", gate: "G2", at: iso(T0 - DAY) }, ...more ? [{ id: "M2", name: "Sample lost milestone", goal: "sample", pilot: "T8", gate: "G3", at: iso(T0 - DAY) }] : []],
     gates: [{ id: "G2", task: "T1", question: "Approve milestone M1 (Sample milestone)?", options: "approve|change|drop", recommendation: "approve", default: "approve", at: iso(T0 - DAY) },
       ...more ? [{ id: "G3", task: "T8", question: "Sample question?", options: "yes|no", recommendation: "yes", default: "yes", at: iso(T0 - DAY) }] : []],
@@ -90,11 +95,13 @@ const keys = model => [null, ...model.projects.map(project => project.key)];
 const views = model => ({ model: plain(model), overview: plain(boardOverview(model)), stats: keys(model).map(key => plain(boardStats(model, key))) });
 
 function steps(w) {
-  let runs = 10, state = "building", damaged = false, over = false, moved = false, recorded = false, linked = false, archived = false, slot2 = false, queued = false, renamed = false, summary = false, lost = false, rounds = false, asked = false, approved = false;
+  let runs = 10, ended = false, title = false, state = "building", damaged = false, over = false, moved = false, recorded = false, linked = false, archived = false, slot2 = false, queued = false, renamed = false, summary = false, lost = false, rounds = false, asked = false, approved = false;
   const toggle = (file, a, b, on) => writeFileSync(file, readFileSync(file, "utf8").replace(on ? a : b, on ? b : a));
   const tasks = join(w.harbor, "tasks.tsv"), harborTasks = readFileSync(tasks, "utf8");
   return [
     { name: "an added run", expect: "cards", cards: 1, change: () => appendFileSync(join(w.harbor, "runs.tsv"), `${line(COLS.runs, run(`R${++runs}`, "T4", "code-reviewer", "done", w.now - MIN, { ended: iso(w.now) }))}\n`) },
+    { name: "a run that ends now, on a merged task", expect: "cards", cards: 1, change: () => { ended = !ended; if (ended) appendFileSync(join(w.harbor, "runs.tsv"), `${line(COLS.runs, run("R9", "T5", "qa", "done", w.now - MIN, { ended: iso(w.now) }))}\n`); else toggle(join(w.harbor, "runs.tsv"), /\nR9\t[^\n]*/, "", true); } },
+    { name: "a clock step back 1 ms, as when the Mac's clock is set back, which takes the two runs that ended now out of the stats", expect: "same", time: -1 },
     { name: "a state change of a task that another task waits for", expect: "cards", cards: 2, change: () => { state = state === "building" ? "reviewing" : "building"; const file = join(w.book, "tasks.tsv"); writeFileSync(file, readFileSync(file, "utf8").replace(/\t(building|reviewing)\t/, `\t${state}\t`)); } },
     { name: "a heartbeat", expect: "live", change: () => { const file = join(w.book, "live", "C1.json"), temp = `${file}.tmp`; writeFileSync(temp, live(w.now)); renameSync(temp, file); } },
     { name: "a write with the same bytes", expect: "same", change: () => writeFileSync(join(w.book, "decisions.tsv"), readFileSync(join(w.book, "decisions.tsv"))) },
@@ -120,6 +127,7 @@ function steps(w) {
     { name: "a hook slot's new time", expect: "live", change: () => utimesSync(join(w.claude, ".hooks", "slots", "slot-1"), new Date(w.now), new Date(w.now)) },
     { name: "a run that joins the queue ahead of another run", expect: "cards", cards: 2, change: () => { queued = !queued; if (queued) appendFileSync(join(w.harbor, "runs.tsv"), `${line(COLS.runs, run("R3", "T5", "qa", "queued", w.now))}\n`); else toggle(join(w.harbor, "runs.tsv"), /\nR3\t[^\n]*/, "", true); } },
     { name: "a new name of a milestone with an open breakdown gate", expect: "cards", cards: 2, change: () => { renamed = !renamed; toggle(join(w.book, "milestones.tsv"), "\tSample milestone\t", "\tSample renamed milestone\t", renamed); } },
+    { name: "a new title of a task that another task waits for", expect: "cards", cards: 1, change: () => { title = !title; toggle(join(w.book, "tasks.tsv"), "\tSample repairing task\t", "\tSample renamed repairing task\t", title); } },
     { name: "a new summary of a finding that moved to another task", expect: "cards", cards: 2, change: () => { summary = !summary; toggle(join(w.book, "findings.tsv"), "\tSample moved finding\t", "\tSample changed finding\t", summary); } },
     { name: "a lost milestone that names another gate, which changes only the wait graph of a task with an open gate", expect: "cards", cards: 1, change: () => { lost = !lost; toggle(join(w.book, "milestones.tsv"), "\tT8\tG3\t", "\tT8\tG4\t", lost); } },
     { name: "a new max_rounds setting of the shared root, which only the step line of a repairing task reads", expect: "cards", change: () => { rounds = !rounds; writeFileSync(join(w.shared, "config.json"), `${JSON.stringify(rounds ? { max_rounds: 5 } : {})}\n`); } },
@@ -133,6 +141,8 @@ function steps(w) {
     } },
     { name: "a new merge check answer, then the 60 s time refresh", expect: "same", time: 61_000, change: () => { w.answer = !w.answer; } },
     { name: "a clock step over the chief's 30 min quiet time, when the old logbook's observations become valid", expect: "cards", time: 31 * MIN },
+    { name: "a clock step to the last millisecond of the week, when the oldest week of the stats still counts its merge and its run", expect: "same", time: () => weekEnd(w.now) - 1 - w.now },
+    { name: "a clock step of 1 ms over the start of a new week, when the oldest week leaves the stats", expect: "same", time: 1 },
     { name: "a clock step over 24 h, when a run's clock goes stale", expect: "same", time: DAY + MIN },
     { name: "a clock step over 7 days, when a done task leaves the board", expect: "same", time: 7 * DAY + MIN },
   ];
@@ -141,10 +151,10 @@ function steps(w) {
 function replay(w, list, t) {
   const cache = reader.readCache(), cards = cardCache(), read = outside => reader.readBoardSources(w.sources, { cache, now: w.now, providerRoots: w.providerRoots, outside });
   const build = (from, now, kept) => buildBoardModel(from, { now, landing: w.landing, ...(kept && { cards }) });
-  let before = read(), model = build(before, iso(w.now), true);
+  let before = read(), model = build(before, iso(w.now), true), rows = boardOverview(model).tasks;
   const kinds = [];
   for (const step of list) {
-    if (step.time) w.now += step.time;
+    w.now += typeof step.time === "function" ? step.time() : step.time ?? 0;
     step.change?.();
     const checked = read(false), change = reader.readChange(cache, before, checked);
     const cached = step.time || change === "cards" ? read() : checked, fresh = reader.readBoardSources(w.sources, { now: w.now, providerRoots: w.providerRoots });
@@ -157,6 +167,10 @@ function replay(w, list, t) {
     const was = new Map(kept.tasks.map(card => [card.key, card])), text = card => JSON.stringify(card);
     const wrong = model.tasks.filter(card => was.has(card.key) && (text(card) === text(was.get(card.key))) !== (card === was.get(card.key))).map(card => card.key);
     assert.deepEqual(wrong, [], `${step.name}: each card with the same content is the object of the model before, and each changed card is a new object`);
+    const shown = boardOverview(model).tasks, held = new Map(rows.map(row => [row.key, row])), cardOf = new Map(model.tasks.map(card => [card.key, card]));
+    const redone = shown.filter(row => held.has(row.key) && (text(row) === text(held.get(row.key)) && cardOf.get(row.key) === was.get(row.key) ? row !== held.get(row.key) : row === held.get(row.key))).map(row => row.key);
+    assert.deepEqual(redone, [], `${step.name}: the overview keeps the row object of each kept card whose row did not change, and makes a new row for each change`);
+    rows = shown;
     if (change === "live" && !step.time) assert.equal(cards.built, 0, `${step.name}: a change of live parts only builds no card`);
     if (step.cards !== undefined && model !== kept) assert.ok(cards.built <= step.cards, `${step.name}: the build made ${cards.built} cards, not at most ${step.cards}`);
     kinds.push([step.name, change, typeof step.expect === "function" ? step.expect() : step.expect]);
@@ -168,10 +182,21 @@ function replay(w, list, t) {
 test("T1295: the read cache and the kept cards give the same read, model, overview and stats as a full build after each replayed change, and find the right kind of change", t => {
   const w = world({ more: true }); w.now = T0;
   t.after(() => rmSync(w.base, { recursive: true, force: true }));
-  const list = steps(w), counted = [];
+  const list = steps(w), counted = [], totals = [];
   const kinds = replay(w, [...list, ...list.filter(step => !step.time)], (step, { cache, change, kept, model }) => {
     if (step.name === "a heartbeat") counted.push({ reads: cache.reads, change, cards: model.tasks.length > 0, kept: model.tasks.length === kept.tasks.length && model.tasks.every((card, i) => card === kept.tasks[i]) });
+    const { total } = boardStats(model);
+    totals.push([step.name.split(",")[0], total.merged, total.runs]);
   });
+  const moves = totals.slice(1).map(([name, merged, runs], i) => [name, merged - totals[i][1], runs - totals[i][2]]).filter(([name]) => name.startsWith("a clock step"));
+  assert.deepEqual(moves, [
+    ["a clock step back 1 ms", 0, -2],
+    ["a clock step over the chief's 30 min quiet time", 0, 1],
+    ["a clock step to the last millisecond of the week", 0, 0],
+    ["a clock step of 1 ms over the start of a new week", -1, -1],
+    ["a clock step over 24 h", 0, 0],
+    ["a clock step over 7 days", 0, 0],
+  ], "the stats leave out a run that ends after now and count it once the time reaches it, and drop the oldest week at the start of a new week");
   assert.deepEqual(kinds.map(([name, change]) => [name, change]), kinds.map(([name, , expect]) => [name, expect]), "each change is found as the kind that it is");
   assert.deepEqual(counted, [{ reads: 1, change: "live", cards: true, kept: true }, { reads: 1, change: "live", cards: true, kept: true }], "a heartbeat reads one small file again and builds no card: each card is the one of the model before");
 });

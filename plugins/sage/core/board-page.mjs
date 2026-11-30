@@ -33,7 +33,9 @@ function levelsOf({ tasks: rows, needs, milestones, designs, projects, at: when 
 export const pageLists = model => ({ levels: levelsOf(model) });
 
 const keyed = value => Array.isArray(value) && value.length > 0 && value.every(item => typeof item?.key === "string") && new Set(value.map(item => item.key)).size === value.length;
-const partOf = value => keyed(value) ? new Map(value.map(item => [item.key, JSON.stringify(item)])) : JSON.stringify(value);
+const texts = new WeakMap();
+const recordText = item => texts.get(item) ?? texts.set(item, JSON.stringify(item)).get(item);
+const partOf = value => keyed(value) ? new Map(value.map(item => [item.key, recordText(item)])) : JSON.stringify(value);
 const textOf = part => typeof part === "string" ? part : `[${[...part.values()].join(",")}]`;
 export const modelParts = content => new Map(Object.entries(content).filter(([, value]) => value !== undefined).map(([name, value]) => [name, partOf(value)]));
 export const modelText = parts => `{${[...parts].map(([name, part]) => `${JSON.stringify(name)}:${textOf(part)}`).join(",")}}`;
