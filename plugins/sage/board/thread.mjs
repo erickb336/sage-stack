@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, boardOverview, boardStats, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../core/index.mjs";
+import { AGENT_QUIET_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -61,6 +61,8 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
   const cache = readCache();
   let rows = null, hooks = {}, activity = new Map();
+  let sent = null;
+  const proposed = new Map();
 
   function planWatchers() {
     stop(3);
@@ -121,7 +123,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
         if (row && run.status === "failed") run.why = failureOf({ dir, task, run: row })?.text ?? null;
         if (row && run.role === "arena-judge") run.report = runFiles(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task, row).report;
       }
-      const { at: _at, ...content } = overview, body = JSON.stringify(content), tasks = {};
+      const { at: _at, ...content } = overview, parts = modelParts(content), body = modelText(parts), tasks = {};
       for (const task of next.tasks) tasks[`${task.project.slice(task.project.indexOf("/") + 1)}/${task.id}`] ??= task.key;
       const facts = {
         shared: next.sources.filter(source => source.shared).map(source => source.id),
@@ -130,15 +132,26 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
         tasks,
       };
       const seed = agentRows(next).map(row => ({ source: row.source ?? null, logbook: row.logbook ?? null, runId: row.runId ?? null, slot: row.slot?.name ?? null, activity: row.activity }));
-      shown = { built, key, model: next, body, sent: digest(body), facts, seed, next: overview.next };
+      shown = { built, key, model: next, parts, body, facts, seed, next: overview.next };
     }
     model = shown.model;
     const event = bytes(`{"at":${JSON.stringify(readAt)},${shown.body.slice(1)}`), now = Date.now();
+    let change = sent ? modelDelta(sent.parts, shown.parts, { from: sent.seq, at: readAt }) : { kind: "full" };
+    if (change.kind === "delta" && change.text.length >= shown.body.length) change = { kind: "full" };
+    if (change.kind !== "same") proposed.set(seq, shown.parts);
     const boundary = model.tasks.reduce((first, task) => {
       const at = task.completedAt === null ? NaN : task.completedAt + 7 * 86400000 + 1;
       return Number.isFinite(at) && at > now ? Math.min(first, at) : first;
     }, Math.min(model.agents?.next > now ? model.agents.next : Infinity, shown.next > now ? shown.next : Infinity));
-    post({ type: "published", seq, event, at: readAt, sent: shown.sent, facts: shown.facts, rows: shown.seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
+    post({ type: "published", seq, kind: change.kind, from: sent?.seq ?? null, delta: change.text ?? null, event, at: readAt, facts: shown.facts, rows: shown.seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
+  }
+
+  function confirm({ seq, full = null, delta = null }) {
+    const own = proposed.get(seq), change = delta === null ? null : JSON.parse(delta);
+    for (const key of proposed.keys()) if (key <= seq) proposed.delete(key);
+    if (own) sent = { seq, parts: own };
+    else if (full) { const { at: _at, ...content } = JSON.parse(new TextDecoder().decode(full)); sent = { seq, parts: modelParts(content) }; }
+    else sent = change && sent?.seq === change.from ? { seq, parts: applyParts(sent.parts, change) } : null;
   }
 
   function taskAnswer(key) {
@@ -240,7 +253,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     post({ type: "activity", changes, refresh });
   }
 
-  const handlers = { build: planWatchers, read: readAndBuild, check, publish, ask, seed, light, drop: () => { read = built = model = shown = counted = null; } };
+  const handlers = { build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; } };
   port.on("message", message => handlers[message.type](message));
 }
 

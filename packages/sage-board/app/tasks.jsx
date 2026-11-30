@@ -2,9 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ago } from "./overview.jsx";
 import { ChiefDot, chiefName, controlsShown, ofChief, taskLink } from "./task.jsx";
 import { useNow, when } from "./use-model.js";
-import { MARKS, OBJECTS, STEPS, UNKNOWN, URGENCY as WORDS, prName, shown } from "../../sage-core/state-words.mjs";
+import { MARKS, OBJECTS, PRIORITIES, STEPS, UNKNOWN, URGENCY as WORDS, prName, shown } from "../../sage-core/state-words.mjs";
 
-const PRIORITIES = ["P0", "P1", "P2", "P3"];
 const ENDED_WORDS = ["done", "stopped"];
 const NONE = "—", SHOWN_CONFLICTS = 1;
 const order = (list, value) => (list.indexOf(value) + 1 || list.length + 1);

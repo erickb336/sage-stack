@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
+import { pageStream } from "./fixtures/board-stream.mjs";
 
 const T0 = Date.parse("2026-11-29T10:00:00.000Z"), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const iso = ms => new Date(ms).toISOString();
@@ -185,15 +186,11 @@ const app = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", impo
 function models(port) {
   const frames = [], controller = new AbortController();
   (async () => {
-    const response = await fetch(`http://127.0.0.1:${port}/app/events`, { signal: controller.signal }), reader = response.body.getReader(), decoder = new TextDecoder();
-    for (let buffer = ""; ;) {
+    const response = await fetch(`http://127.0.0.1:${port}/app/events`, { signal: controller.signal }), reader = response.body.getReader(), decoder = new TextDecoder(), page = pageStream();
+    for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end; (end = buffer.indexOf("\n\n")) !== -1; buffer = buffer.slice(end + 2)) {
-        const lines = buffer.slice(0, end).split("\n");
-        if (lines.includes("event: model")) frames.push(JSON.parse(lines.find(text => text.startsWith("data: ")).slice(6)));
-      }
+      for (const frame of page.push(decoder.decode(value, { stream: true }))) if (frame.model) frames.push(frame.model);
     }
   })().catch(() => {});
   const until = async (check, what) => { for (let i = 0; i < 200; i++) { const found = frames.findLast(check); if (found) return found; await new Promise(wake => setTimeout(wake, 50)); } assert.fail(`no model: ${what}`); };

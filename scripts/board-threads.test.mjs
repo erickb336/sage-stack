@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
+import { pageStream } from "./fixtures/board-stream.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -76,22 +77,17 @@ function stream(f) {
   const check = () => { for (const waiter of waiters) { const found = frames.find(waiter.predicate); if (found) { waiters.delete(waiter); clearTimeout(waiter.timer); waiter.accept(found); } } };
   (async () => {
     const response = await fetch(`http://127.0.0.1:${f.port}/app/events`, { signal: controller.signal });
-    const reader = response.body.getReader(), decoder = new TextDecoder();
-    let buffer = "";
+    const reader = response.body.getReader(), decoder = new TextDecoder(), page = pageStream();
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end; (end = buffer.indexOf("\n\n")) !== -1;) {
-        const frame = buffer.slice(0, end), lines = frame.split("\n"); buffer = buffer.slice(end + 2);
-        frames.push({ event: lines.find(line => line.startsWith("event: "))?.slice(7), data: JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)), bytes: Buffer.byteLength(frame) + 2 });
-      }
+      frames.push(...page.push(decoder.decode(value, { stream: true })));
       check();
     }
   })().catch(() => {});
   return {
     frames,
-    models: () => frames.filter(frame => frame.event === "model").map(frame => frame.data),
+    models: () => frames.filter(frame => frame.model).map(frame => frame.model),
     next(predicate = () => true) {
       const seen = frames.length;
       return this.find((frame, i) => i >= seen && predicate(frame));
@@ -101,7 +97,7 @@ function stream(f) {
       if (found) return Promise.resolve(found);
       return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error("no matching board stream frame")); }, GUARD) }; waiters.add(waiter); });
     },
-    model(predicate = () => true) { return this.find(frame => frame.event === "model" && predicate(frame.data)).then(frame => frame.data); },
+    model(predicate = () => true) { return this.find(frame => frame.model && predicate(frame.model)).then(frame => frame.model); },
     close() { controller.abort(); },
   };
 }
@@ -272,7 +268,7 @@ test("T1294: a page that reads its stream slowly gets the newest model and read 
   const keptBlocked = "the server keeps the blocked page for 1 hour here, not 30 s: it stays paused while 9 reads end, which took 17 s to 76 s on a busy Mac (F-T1294-2, F-T1294-4), and the test's own 30 s guards end the test first";
   const f = await board(t, { clock: () => now, blockedFor: 3_600_000 }), events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
-  const slow = { frames: [], buffer: "" };
+  const slow = { page: pageStream() };
   const req = request({ host: "127.0.0.1", port: f.port, path: "/app/events", agent: false, headers: { Host: `127.0.0.1:${f.port}` } }, incoming => { slow.incoming = incoming; incoming.pause(); });
   req.on("error", () => {}); req.end(); t.after(() => req.destroy());
   await until(() => slow.incoming, "the slow page is connected");
@@ -286,14 +282,7 @@ test("T1294: a page that reads its stream slowly gets the newest model and read 
   writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
   await events.find(frame => frame.event === "read" && frame.data.at === now);
   slow.incoming.setEncoding("utf8");
-  slow.incoming.on("data", chunk => {
-    slow.buffer += chunk;
-    for (let end; (end = slow.buffer.indexOf("\n\n")) !== -1;) {
-      const lines = slow.buffer.slice(0, end).split("\n"); slow.buffer = slow.buffer.slice(end + 2);
-      const data = JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)), event = lines.find(line => line.startsWith("event: "))?.slice(7);
-      if (event === "model") slow.model = data; else if (event === "read" && slow.model) slow.model = { ...slow.model, at: data.at };
-    }
-  });
+  slow.incoming.on("data", chunk => { slow.page.push(chunk); slow.model = slow.page.model; });
   slow.incoming.resume();
   await until(() => slow.model && has(slow.model, "Sample wide title 8 ") && slow.model.at === now, `the slow page holds the newest model with the newest read time (${keptBlocked})`);
 });
