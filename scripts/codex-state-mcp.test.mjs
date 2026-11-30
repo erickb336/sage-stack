@@ -423,7 +423,7 @@ console.log("build\\t" + mode + "\\t1m\\thttps://example.invalid/runs/1");
   const passed = wait("pending pending pass");
   assert.equal(passed.out, `CI pass · PR 5 · ${sha}\nbuild pass\nCI passed on this head: start the reviews and QA on it.\n`, "it waits while CI runs, and ends at the pass");
   assert.deepEqual(passed.log, Array(3).fill(["pr view 5 --json headRefOid", "pr checks 5"]).flat(), "three looks, each with the two reads only");
-  assert.match(wait("fail").out, /^CI fail · PR 5 · [0-9a-f]{40}\nbuild fail\nCI failed on this head: start no review\. End blocked/);
+  assert.match(wait("fail").out, /^CI fail · PR 5 · [0-9a-f]{40}\nbuild fail\nCI failed on this head: start no review\. Read each failed job's log/);
   assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nThe pull request has no checks, so the project has no CI/, "no checks, after the grace for checks that come late");
 });
 
@@ -441,7 +441,7 @@ test("T947: in a cycle, a lead triages a medium or high finding fix, or drops a 
   await add(w, "high", "c.js:3 a crash");
   await add(w, "medium", "d.js:4 a leak");
   const proof = await proofCheck(w, { "F-T1-1": "not reproduced", "F-T1-2": "not reproduced", "F-T1-3": "reproduced" });
-  assert.equal((await triage(w, "F-T1-3")).denied, `sage: F-T1-3 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-3 reproduced or could not run. Run the proof check first (the proof-check reference)`);
+  assert.equal((await triage(w, "F-T1-3")).denied, `sage: F-T1-3 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-3 reproduced or could not run (a finding with source checks needs none when the ledger has checks-fail on the head). Run the proof check first (the proof-check reference)`);
   assert.equal((await triage(w, "F-T1-2")).denied?.startsWith("sage: F-T1-2 is high: in a cycle, a lead triages it fix only with --proof"), true);
   assert.match((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss", reason: "r" })).denied, /^sage: F-T1-1 is medium: a lead dismisses it only with --proof R<n>, the done proof check whose report says F-T1-1 not reproduced/);
   assert.match((await triage(w, "F-T1-2", "dismiss", proof)).denied, /^sage: F-T1-2 is high: a lead never dismisses it, also when the proof check did not reproduce it\. Report it, or triage it fix: the chief decides/);
@@ -1601,4 +1601,33 @@ test("T85 synthetic designer prototype, separate PE report and chief artifact re
   assert.match(await s.call("run_add", { task: "T1", role: "implementer", branch }), /^R3 running/);
   assert.equal(await s.call("run_done", { run: "R3", status: "blocked" }), "R3 blocked");
   console.log("T85 SYNTHETIC SAMPLE: designer R1 → recorded prototype/report → separate PE R2 → simulated owner answer → build R3; no verdict; missing-review merge refusal preserved; no installed execution");
+});
+
+test("T1212: a Codex lead records checks-fail on its own head and PR, never checks-pass, in the gate and in the server; a child records no verdict; the checks finding takes fix with no proof", async (t) => {
+  const w = await leadWorld(t), { lead } = w;
+  const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  git("commit", "-q", "--allow-empty", "-m", "work");
+  git("branch", "sage/t1-a");
+  const head = git("rev-parse", "sage/t1-a");
+  await lead("task_set", { task: "T1", fields: { state: "building" } });
+  await lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  let n = 0;
+  const server = (name, args) => {
+    const callId = `forced_t1212_${++n}`;
+    w.writeProof(name, callId, { role: "lead", task: "T1", run: "R1", project: w.project });
+    return w.call(name, args, { gate: false, callId });
+  };
+  const pass = { task: "T1", kind: "checks-pass", sha: head, pr: 5 }, fail = { ...pass, kind: "checks-fail" };
+  assert.match(String((await lead("verdict", pass)).denied), /^sage: the checks-pass verdict is the chief's/, "the gate");
+  assert.match(String((await server("verdict", pass)).error), /^sage: the checks-pass verdict is the chief's/, "the server");
+  assert.match(String((await lead("verdict", { ...fail, sha: "2".repeat(40) })).denied), /^sage: a lead records checks-fail only on the head of T1's branch, [0-9a-f]{40}, where/, "another SHA");
+  assert.match(String((await server("verdict", { ...fail, sha: "2".repeat(40) })).error), /^sage: a lead records checks-fail only on the head of T1's branch/, "another SHA, the server");
+  assert.match(String((await lead("verdict", { ...fail, pr: 6 })).denied), /^sage: a lead's verdict names its task's PR \(pr 5\)/, "another PR");
+  const LOGBOOK = "sage: role agents report; only the chief records the logbook. Put this in your report";
+  for (const agent of [`${LEAD}/sage_qa_t1_r5`, "/root/sage_implementer_t1_r5", "/root/sage_code_reviewer_t1_r5"]) assert.equal((await w.call("verdict", fail, { agent })).denied, LOGBOOK, agent);
+  assert.match(await lead("finding_add", { task: "T1", source: "checks", severity: "medium", summary: "the build fails in CI" }), /^F-T1-1 open · medium · T1/);
+  assert.match(String((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" })).denied), /^sage: F-T1-1 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "no checks-fail on the head yet");
+  assert.match(await lead("verdict", fail), new RegExp(`^T1 checks-fail · ${head.slice(0, 7)} · cycle 1`), "its own head and PR, with no run");
+  assert.equal((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" })).denied, undefined, "the checks-fail on the head backs the fix");
+  assert.match(await lead("run_add", { task: "T1", role: "qa" }).then((r) => String(r.error)), /^sage: T1's head [0-9a-f]{7} has checks-fail in the ledger/, "T980: no QA on the failed head");
 });

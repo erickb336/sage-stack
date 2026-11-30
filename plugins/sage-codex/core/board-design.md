@@ -6,7 +6,7 @@ This page holds the design of the board: the redesign of milestone M7, which the
 
 The new board is a React app that the build bundles into each plugin. The server on the Mac serves it at `http://127.0.0.1:<port>/app/` under a strict content security policy: no inline script or style, no `eval`, and no source outside the board's own address. It is for a desktop browser only. The text board in the chat stays the view that needs no scripts and no server.
 
-The app gets its data from one event stream, `/app/events`. Each message is `event: model` with the Overview model as JSON (`boardOverview` in core). The model holds text only, never HTML, and React escapes each text. When the stream breaks, the app keeps the last data, says when it is from, and connects again.
+The app gets its data from one event stream, `/app/events`. An `event: model` message has the Overview model as JSON (`boardOverview` in core), with the time of its read in `at`. The server sends a model only when its content changed; a read with the same content sends a small `event: read` message with the new `at` alone (T1294). The model holds text only, never HTML, and React escapes each text. When the stream breaks, the app keeps the last data, says when it is from, and connects again.
 
 ### The board tenets
 

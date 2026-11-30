@@ -20,11 +20,11 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false, edit, path = "/app/#overview" } = {}) {
+async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false, edit, path = "/app/#overview", boardClock, init } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-app-browser-")), root = join(dir, "logbooks");
   const project = writeAppLogbook(root, new Date().toISOString());
   edit?.(project, root);
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...(boardClock && { clock: boardClock }) });
   const { port } = await server.start();
   await server.ready();
   const base = `http://127.0.0.1:${port}`;
@@ -36,6 +36,7 @@ async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false
   page.on("pageerror", error => problems.push(String(error)));
   page.on("console", message => { if (message.type() === "error" || /Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
   if (clock) await page.clock.install();
+  if (init) await page.addInitScript(init);
   await page.goto(`${base}${path}`);
   await page.locator("main h1").first().waitFor();
   return { page, base, project, server, requests, problems };
@@ -75,6 +76,25 @@ test("T1054: the Overview updates live, keeps its data when the link breaks, and
   assert.match(await page.getByRole("status").textContent(), /^Not updated since .*\d\d:\d\d, just now · trying again$/);
   assert.equal(await page.locator(".needs li").count(), 2, "the last data stays");
   assert.ok(problems.every(text => /Failed to load resource|ERR_CONNECTION_REFUSED|EventSource/.test(text)), problems.join("\n"));
+});
+
+test("T1294: a read with the same content moves the page's read time through the small read event, with no new model", async t => {
+  const start = Date.now();
+  let now = new Date(start).toISOString();
+  const count = () => {
+    window.boardEvents = { model: 0, read: 0 };
+    const Real = window.EventSource;
+    window.EventSource = class extends Real { constructor(...args) { super(...args); for (const kind of ["model", "read"]) this.addEventListener(kind, () => window.boardEvents[kind]++); } };
+  };
+  const { page, project, problems } = await open(t, { boardClock: () => now, init: count });
+  const shown = at => page.evaluate(at => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), at);
+  assert.equal(await page.getByRole("status").textContent(), `Live · read ${await shown(now)}`);
+  const before = await page.evaluate(() => ({ ...window.boardEvents }));
+  now = new Date(start + 60_000).toISOString();
+  writeFileSync(join(project, "tasks.tsv"), readFileSync(join(project, "tasks.tsv")));
+  await page.getByRole("status").filter({ hasText: `Live · read ${await shown(now)}` }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.boardEvents), { model: before.model, read: before.read + 1 }, "the new time came in a read event, and no model came again");
+  assert.deepEqual(problems, []);
 });
 
 test("T1054: a logbook that the board cannot read shows the last data with a warning, not an empty board", async t => {
