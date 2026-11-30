@@ -140,7 +140,7 @@ test("T1214: a commit on the remote that the checkout has not fetched counts as 
 
 test("T1214: a branch that git cannot list refuses the push and names the branch", (t) => {
   const r = repository(t);
-  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-gone`, r.repo, { identity }) ?? "passed", /^the hook cannot read the new commits of sage\/t9-gone .*refuses the push\. Check that sage\/t9-gone is a local branch or tag of /);
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-gone`, r.repo, { identity }) ?? "passed", /^the hook cannot read the new commits of sage\/t9-gone .*refuses the push\. Nothing was sent\. Check that sage\/t9-gone is a local branch or tag of /);
 });
 
 test("T1214 F-T1214-3: a commit with the project's author email and a machine-name committer email is refused, and the refusal names the committer", (t) => {
@@ -390,4 +390,167 @@ test("T1214 F-T1214-21 F-T1214-26: when the project's own git read runs out with
   assert.match(pushes.pushProblem(push, worktree, { owner: stalled((dir, branch) => tool.branchBar(dir, branch, "s1", env)), identity: hookIdentity }) ?? "passed", slowText, "the owner bar");
   core.endDeadline();
   assert.match(pushes.pushProblem(push, worktree, { identity: hookIdentity }) ?? "passed", /^this push sends 1 commit on sage\/t9-wt /, "with git answering, the worktree finds the project's logbook");
+});
+
+const sentRefs = (r, args) => {
+  const done = spawnSync("git", ["-C", r.repo, "push", "--dry-run", "--porcelain", ...args], { encoding: "utf8", env: r.env });
+  assert.equal(done.status, 0, done.stderr);
+  return done.stdout.split("\n").filter((l) => l.includes("refs/")).map((l) => l.split("\t")[1]);
+};
+const lineAfter = (said, words) => new RegExp(`${words}: (git -C .*?)\\.(?: Push|$)`).exec(said ?? "")?.[1];
+function argsOf(r, line) {
+  const [run, ...more] = programsRun(line, r.repo);
+  assert.equal(more.length, 0, "the line is one git command");
+  return run.args.slice(run.args.indexOf("push") + 1);
+}
+
+test("T1314 F-T1314-18: a branch push that push.default=upstream or tracking, or a remote push refspec, sends onto main is refused; the line of the refusal names the branch on the remote, passes, and git sends it to the branch of the same name", (t) => {
+  const r = repository(t);
+  bareRemote(r);
+  r.commit("a.txt", IDENTITY.email);
+  r.git(["fetch", "-q", "origin"]);
+  r.git(["branch", "--set-upstream-to=origin/main"]);
+  const plain = ["origin", "sage/t9-push"];
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "with no such setting, the push passes");
+  assert.deepEqual(sentRefs(r, plain), ["refs/heads/sage/t9-push:refs/heads/sage/t9-push"]);
+  for (const [key, value] of [["push.default", "upstream"], ["push.default", "tracking"], ["remote.origin.push", "refs/heads/sage/t9-push:refs/heads/main"]]) {
+    r.git(["config", key, value]);
+    assert.deepEqual(sentRefs(r, plain), ["refs/heads/sage/t9-push:refs/heads/main"], `git sends the plain push onto main with ${key}=${value}`);
+    const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
+    assert.match(said ?? "passed", new RegExp(`^the git setting ${key.replace(".", "\\.")}.* can send sage/t9-push to another branch of origin, such as main, .*so it refuses the push\\. Nothing was sent\\.`), `${key}=${value}`);
+    const line = lineAfter(said, "Run the same push to the branch of the same name on origin");
+    assert.ok(line, said);
+    assert.equal(policy.pushProblem(line, r.repo, { identity }), undefined, `the line passes: ${line}`);
+    assert.deepEqual(sentRefs(r, argsOf(r, line)), ["refs/heads/sage/t9-push:refs/heads/sage/t9-push"], `and git sends it to the same name: ${line}`);
+    r.git(["config", "--unset-all", key]);
+  }
+  r.git(["config", "push.default", "simple"]);
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "push.default=simple sends a named branch to the same name");
+  r.git(["config", "remote.origin.push", "refs/heads/sage/t9-push:refs/heads/main"]);
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin refs/heads/sage/t9-push`, r.repo, { identity }) ?? "passed", /^the git setting remote\.origin\.push can send refs\/heads\/sage\/t9-push /, "a full source name is mapped too");
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-push:refs/heads/other`, r.repo, { identity }) ?? "passed", /is not part of the push form/, "another name on the remote stays refused");
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin main:refs/heads/main`, r.repo, { identity }) ?? "passed", /^work reaches main only through a pull request/);
+});
+
+test("T1314 F-T1314-17: a push that recurses into submodules (push.recurseSubmodules on-demand or only, submodule.recurse on, or the flag) is refused; the line of the refusal with --recurse-submodules=no passes; check and no pass", (t) => {
+  const r = repository(t);
+  bareRemote(r);
+  r.commit("a.txt", IDENTITY.email);
+  for (const [key, value] of [["push.recurseSubmodules", "on-demand"], ["push.recurseSubmodules", "only"], ["submodule.recurse", "true"]]) {
+    r.git(["config", key, value]);
+    const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
+    assert.match(said ?? "passed", /^a push that recurses into submodules .* so it refuses the push\. Nothing was sent\./, `${key}=${value}`);
+    const line = lineAfter(said, "Run the same push without the commits of the submodules");
+    assert.equal(line, `git -C ${r.repo} push --recurse-submodules=no -u origin sage/t9-push`);
+    assert.equal(policy.pushProblem(line, r.repo, { identity }), undefined, `the line passes: ${line}`);
+    assert.deepEqual(sentRefs(r, argsOf(r, line)), ["refs/heads/sage/t9-push:refs/heads/sage/t9-push"], line);
+    r.git(["config", "--unset-all", key]);
+  }
+  for (const value of ["check", "no", "false"]) {
+    r.git(["config", "push.recurseSubmodules", value]);
+    assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, `push.recurseSubmodules=${value} sends no submodule commit`);
+  }
+  r.git(["config", "submodule.recurse", "true"]);
+  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "push.recurseSubmodules wins over submodule.recurse, as in git");
+  for (const flag of ["--recurse-submodules=on-demand", "--recurse-submodules=only"]) {
+    assert.match(policy.pushProblem(`git -C ${r.repo} push ${flag} origin sage/t9-push`, r.repo, { identity }) ?? "passed", /also pushes new commits of submodules/, flag);
+  }
+});
+
+test("T1314 F-T1314-6 F-T1314-7 F-T1314-9: --no-follow-tags as the value of -o or --push-option does not turn off push.followTags; the delete form of the refusal's tail passes while push.followTags is on", (t) => {
+  const r = repository(t);
+  r.commit("a.txt", IDENTITY.email);
+  r.git(["config", "push.followTags", "true"]);
+  for (const option of ["-o --no-follow-tags", "--push-option=--no-follow-tags"]) {
+    assert.match(policy.pushProblem(`git -C ${r.repo} push ${option} origin sage/t9-push`, r.repo, { identity }) ?? "passed", /^a push that follows tags /, option);
+  }
+  const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity });
+  const remove = /To delete a branch: (git push .*?)\.$/.exec(said ?? "")?.[1];
+  assert.ok(remove, said);
+  const line = remove.replace("git push", `git -C ${r.repo} push`).replace(/\[(--no-follow-tags)\]/, "$1").replace("<remote>", "origin").replace("<branch>", "sage/t9-push");
+  assert.equal(policy.pushProblem(line, r.repo, { identity }), undefined, `the delete form passes: ${line}`);
+});
+
+test("T1314 F-T1314-5 F-T1314-15: a push of refs/tags/<tag> names the tag, not tags/<tag>; --tags is refused with the line that pushes a tag by its name", (t) => {
+  const r = repository(t);
+  r.git(["tag", "-a", "-m", "release", "v1-machine", "main"]);
+  const said = policy.pushProblem(`git -C ${r.repo} push origin refs/tags/v1-machine`, r.repo, { identity });
+  assert.match(said ?? "passed", /^this push sends 1 tag on v1-machine .*tag v1-machine \(tagger someone@build-host\.local\)/);
+  const tags = policy.pushProblem(`git -C ${r.repo} push --tags origin`, r.repo, { identity });
+  const line = /Push each tag by its name: (git .*?)\. Push only/.exec(tags ?? "")?.[1]?.replace("<remote>", "origin").replace("<tag>", "v1-good");
+  assert.ok(line, tags);
+  r.git(["tag", "-a", "-m", "release", "v1-good", "main"], IDENTITY.email);
+  assert.equal(policy.pushProblem(line, r.repo, { identity }), undefined, `the line passes: ${line}`);
+});
+
+test("T1314 F-T1314-4: a tag of another tag is refused, because the hook checks the outer tagger only", (t) => {
+  const r = repository(t);
+  r.git(["tag", "-a", "-m", "inner", "v1-inner", "main"]);
+  r.git(["tag", "-a", "-m", "outer", "v1-outer", "v1-inner"], IDENTITY.email);
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin v1-outer`, r.repo, { identity }) ?? "passed", /^v1-outer is not a tag of a commit \(the hook reads its object type as tag\), .* so it refuses the push\. Nothing was sent\./);
+});
+
+test("T1314 F-T1314-10 F-T1314-20 F-T1314-25: a tag whose new commit has another email gets no retag line and no branch push line; a tag with a bad tagger only gets a retag line that the shell reads as one command", (t) => {
+  const r = repository(t);
+  r.commit("a.txt");
+  r.git(["tag", "-a", "-m", "release", "v1", "HEAD"]);
+  const said = policy.pushProblem(`git -C ${r.repo} push origin v1`, r.repo, { identity });
+  assert.match(said ?? "passed", /^this push sends 1 commit and 1 tag on v1 .* v1 is a tag, so there is no rewrite line\. Report it: an agent tells the chief, and the chief tells the user\.$/);
+  assert.doesNotMatch(said, /Make the tag again|branch push/, "the steps of a bad commit do not send the agent to retag or push the branch");
+  r.git(["tag", "-a", "-m", "release", "v0", "main"]);
+  const tagger = policy.pushProblem(`git -C ${r.repo} push origin v0`, r.repo, { identity });
+  const remake = /then push it again by name: (git .*?)\. If you did not make the tag/.exec(tagger ?? "")?.[1];
+  assert.ok(remake, tagger);
+  const [run, ...more] = programsRun(remake, r.repo);
+  assert.equal(more.length, 0, "the line is one git command");
+  assert.deepEqual(run.args.slice(run.args.indexOf("-m"), run.args.indexOf("-m") + 2), ["-m", "<your message>"], "the message is one quoted word, not a redirect");
+});
+
+test("T1314 F-T1314-12: a refusal shows a commit email with control or bidi characters escaped, and cuts a long email", (t) => {
+  const r = repository(t);
+  const odd = `a‮b@x.test`, long = `${"l".repeat(200)}@x.test`;
+  r.commit("a.txt", odd);
+  r.commit("b.txt", long);
+  const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed";
+  assert.ok(said.includes("a\\u202eb@x.test"), said);
+  assert.ok(!said.includes("‮"), "no raw bidi character");
+  assert.ok(said.includes(`${"l".repeat(80)}…`) && !said.includes("l".repeat(81)), "a long email is cut at 80 characters");
+});
+
+test("T1314 F-T1314-11: the author check reads the commits themselves, not a git replace object", (t) => {
+  const r = repository(t);
+  const bad = r.commit("a.txt");
+  r.git(["checkout", "-q", "-b", "good", "main"]);
+  const good = r.commit("b.txt", IDENTITY.email);
+  r.git(["checkout", "-q", "sage/t9-push"]);
+  r.git(["replace", bad, good]);
+  assert.equal(r.git(["log", "-1", "--format=%ae", bad]), IDENTITY.email, "git log shows the replacement");
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", new RegExp(`^this push sends 1 commit .*${bad.slice(0, 7)} \\(author and committer ${MACHINE}\\)`));
+});
+
+test("T1314 F-T1314-3: the rewrite line names a worktree whose path has a line break", (t) => {
+  const r = repository(t);
+  r.commit("a.txt");
+  r.git(["checkout", "-q", "-b", "sage/t9-other", "main"]);
+  const other = join(r.repo, "..", "two\nlines");
+  r.git(["worktree", "add", "-q", other, "sage/t9-push"]);
+  const said = policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed";
+  assert.ok(said.includes(`sage/t9-push is checked out in ${other}, so the line runs there.`), said);
+});
+
+test("T1314 F-T1314-22: a git read that ignores SIGTERM still ends at its cap, so the push is refused in time", (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-push-sigterm-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fakes = join(dir, "bin");
+  mkdirSync(fakes);
+  writeFileSync(join(fakes, "git"), `#!${process.execPath}\nif (process.argv[2] === "--marker") { console.log("fake git"); process.exit(0); }\nprocess.on("SIGTERM", () => {});\nsetTimeout(() => {}, 20000);\n`, { mode: 0o755 });
+  assert.equal(spawnSync(join(fakes, "git"), ["--marker"], { encoding: "utf8" }).stdout.trim(), "fake git", "the fake answers first");
+  const path = process.env.PATH;
+  process.env.PATH = `${fakes}:${path}`;
+  t.after(() => { process.env.PATH = path; });
+  const started = Date.now();
+  const said = createPushPolicy({ readGh: fakeGh }).pushProblem(`git -C ${dir} push origin sage/t9-push`, dir) ?? "passed";
+  const took = Date.now() - started;
+  assert.match(said, /^the hook could not check this push in time \(the read of the push's settings \(git config\) did not answer in 2 seconds\)/);
+  assert.ok(took < 12000, `timing-ok: the 2 s cap ends the read; a SIGTERM that the fake ignores would wait for its 20 s (saw ${took} ms)`);
 });
