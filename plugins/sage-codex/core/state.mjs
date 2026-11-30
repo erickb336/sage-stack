@@ -4,13 +4,13 @@ import { gitPaths, readLocalGit } from "./local-git.mjs";
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
-import { logbookIdentity } from "./board-reader.mjs";
+import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { PR, USERS_FOLDER, USERS_TITLE, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { REPORT_FIELDS } from "./report.mjs";
@@ -40,7 +40,7 @@ import { boardAnswers, boardDownLine } from "./board-probe.mjs";
 import { DESIGN_OPTIONS, WORDS_MAX, answerOption, taskWord, withWords } from "./state-words.mjs";
 import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lintChange } from "./lint.mjs";
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
-import { DOCS_RULE, docsNote, docsOnly, docsPathsProblem, globsOf } from "./docs-only.mjs";
+import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
@@ -2176,7 +2176,7 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
 const cleanKinds = (task) => list(task.route).map((b) => VERDICT[b]).filter((k) => k && k !== "checks-pass");
 const kindsOf = (task, docs) => (docs?.only ? [] : cleanKinds(task));
 const cleanCycles = (task, rows, docs) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
-const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : docsOnly(checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths));
+const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths], null));
 
 function carryOver(checkout, task, head, all) {
   const own = all.filter((r) => String(r.sha).toLowerCase() === String(head).toLowerCase());
@@ -2186,57 +2186,8 @@ function carryOver(checkout, task, head, all) {
   const [best] = [...earlier].reverse().map(([sha, rows]) => ({ sha, rows, n: cleanCycles(task, rows) })).filter((c) => c.n).sort((a, b) => b.n - a.n);
   if (!best) return { rows: own };
   if (own.some((r) => REVIEWED.includes(r.kind))) return { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: it has review or QA verdicts of its own, so only its own cycles count.` };
-  let why;
-  try {
-    why = cleanMergesOfMain(checkout, best.sha, head, new Set([...earlier.keys()].filter((sha) => sha !== best.sha)));
-  } catch (e) {
-    why = `git could not read it (${e?.code ?? (typeof e?.status === "number" ? `exit ${e.status}` : e?.signal ?? e?.message)})${e?.status === 128 ? ": the folder is not a git clone, or it lacks origin/main or a head (fetch origin)" : ""}`;
-  }
+  const why = checkoutFact("carry", [checkout, best.sha, head, [...earlier.keys()].filter((sha) => sha !== best.sha)], "the board has not read the checkout yet");
   return why ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${why}.` } : { rows: [...own, ...best.rows], from: best.sha };
-}
-
-function cleanMergesOfMain(project, from, head, reviewed) {
-  const out = (args, input) => readLocalGit(project, args, input).toString();
-  const yes = (args) => {
-    try {
-      return out(args), true;
-    } catch (e) {
-      if (e?.status === 1) return false;
-      throw e;
-    }
-  };
-  const main = out(["rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/main^{commit}"]).trim();
-  const line = out(["rev-list", "--first-parent", "--parents", `${from}..${head}`]).trim().split("\n").filter(Boolean).map((l) => l.split(" "));
-  if (!line.length) return `${head} is not a later commit than ${from}`;
-  if (line.some(([, first], i) => first !== (line[i + 1]?.[0] ?? from))) return `${from} is not on the first-parent line of ${head} (a rebase or an amended commit)`;
-  const skipped = out(["rev-list", `${from}..${head}`]).split("\n").find((commit) => reviewed.has(commit));
-  if (skipped) return `${skipped}, between them, has a review or QA verdict of the task, which the carry would skip`;
-  for (const [commit, first, other, ...more] of line) {
-    if (!other || more.length) return `${commit} is not a merge of two parents`;
-    if (!yes(["merge-base", "--is-ancestor", other, main])) return `${commit} merges ${other}, which is not on origin/main (fetch origin if main moved)`;
-    const tree = (() => {
-      const write = mkdtempSync(join(tmpdir(), "sage-merge-tree-"));
-      try {
-        const objects = { write, read: out(["rev-parse", "--path-format=absolute", "--git-path", "objects"]).trim() };
-        return readLocalGit(project, [`--attr-source=${other}`, "-c", "core.attributesFile=/dev/null", "merge-tree", "--write-tree", "--no-messages", first, other], undefined, { objects }).toString().split("\n")[0];
-      } catch (e) {
-        if (e?.status === 1) return "conflict";
-        if (e?.status === 129) return "old git";
-        throw e;
-      } finally { rmSync(write, { recursive: true, force: true }); }
-    })();
-    if (tree === "conflict") return `${commit} merges ${other} with a conflict`;
-    if (tree === "old git") return "this Git has no --attr-source option, so it cannot read the merge with the attributes of main (update Git)";
-    if (tree !== out(["rev-parse", "--verify", `${commit}^{tree}`]).trim()) return `${commit} is not the clean merge of its parents (it resolves a conflict or adds an edit)`;
-  }
-  const patchId = (sha) => {
-    const base = out(["merge-base", main, sha]).trim();
-    const diff = readLocalGit(project, ["diff-tree", "-r", "-p", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, sha]);
-    return out(["patch-id", "--stable"], diff).split(" ")[0];
-  };
-  const [before, after] = [patchId(from), patchId(head)];
-  if (!before) return `${from} has no diff of its own from origin/main`;
-  return before === after ? "" : "the pull request's own diff changed (its patch-id is not the same)";
 }
 
 function takenAt(decisions, id) {
@@ -2349,15 +2300,7 @@ function adoptTask(dir, g, opt, project, env) {
   return `\n${framed(task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
 }
 
-function lintNeed(checkout) {
-  if (checkout === undefined) return null;
-  try {
-    const at = lintBase(checkout);
-    return at.config || (!at.main && at.local) ? at : null;
-  } catch (e) {
-    return { error: e?.code ?? (typeof e?.status === "number" ? `git exit ${e.status}` : e?.message ?? String(e)) };
-  }
-}
+const lintNeed = (checkout) => (checkout === undefined ? null : checkoutFact("lint", [checkout], null));
 
 const LIST_WRITE = "sage init";
 function mergeCheck(sha, env = process.env, options = {}) {

@@ -110,7 +110,7 @@ function jsonBody(request) {
   });
 }
 
-export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR, outsideFor = OUTSIDE_FOR } = {}) {
+export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR, outsideFor = OUTSIDE_FOR, outsideAgain = OUTSIDE_AGAIN } = {}) {
   if (!Number.isSafeInteger(port) || port !== 0 && (port < 1024 || port > 65535)) throw new TypeError("board port must be an integer from 1024 through 65535, or 0 for a free port that the system picks");
   if (clock !== null && typeof clock !== "function") throw new TypeError("the board clock must be a function that gives an ISO time");
   if (!Number.isSafeInteger(maxModel) || maxModel < 1) throw new TypeError("the board's model limit must be a positive number of bytes");
@@ -140,7 +140,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   let readyAccept, readyReject, savedAt = 0;
   const saveKey = [configured, providerRoots, app && [...app.files.keys()]];
   const idlers = [];
-  const outside = { known: new Map(), wanted: new Map(), slow: new Set(), child: null };
+  const outside = { known: new Map(), wanted: new Map(), slow: new Set(), child: null, timer: null };
   const readyPromise = new Promise((accept, reject) => { readyAccept = accept; readyReject = reject; });
   readyPromise.catch(() => {});
 
@@ -355,8 +355,14 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (wanted) outside.wanted = new Map(wanted);
     if (closed || outside.child) return;
     for (const path of outside.known.keys()) if (!outside.wanted.has(path)) outside.known.delete(path);
-    const now = Date.now(), due = [...outside.wanted].filter(([path]) => !(now - (outside.known.get(path)?.at ?? -Infinity) < OUTSIDE_AGAIN)).sort(([a], [b]) => outside.slow.has(a) - outside.slow.has(b));
-    if (!due.length) return;
+    const now = Date.now(), dueAt = path => (outside.known.get(path)?.at ?? -Infinity) + outsideAgain;
+    const due = [...outside.wanted].filter(([path]) => dueAt(path) <= now).sort(([a], [b]) => outside.slow.has(a) - outside.slow.has(b));
+    clearTimeout(outside.timer);
+    if (!due.length) {
+      const next = Math.min(...[...outside.wanted.keys()].map(dueAt));
+      if (next < Infinity) { outside.timer = setTimeout(lookOutside, next - now); outside.timer.unref(); }
+      return;
+    }
     const answered = new Set();
     let rest = "", changed = false, ready = false, child, limit;
     try { child = outside.child = spawnProcess(process.execPath, [OUTSIDE_READER], { stdio: ["pipe", "pipe", "ignore"] }); } catch { return; }
@@ -384,7 +390,9 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       rest = lines.pop();
       for (const line of lines) {
         if (line === "ready") { ready = true; stopIn(outsideFor); continue; }
-        const [path, value] = JSON.parse(line), old = outside.known.get(path);
+        let path, value;
+        try { [path, value] = JSON.parse(line); } catch { continue; }
+        const old = outside.known.get(path);
         if (!outside.wanted.has(path)) continue;
         changed ||= !old || !("value" in old) || JSON.stringify(old.value) !== JSON.stringify(value);
         outside.known.set(path, { value, at: Date.now() }); outside.slow.delete(path); answered.add(path);
@@ -663,6 +671,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       for (const asked of pending.values()) asked.done(null);
       pending.clear();
       outside.child?.kill("SIGKILL");
+      clearTimeout(outside.timer);
       const threads = [...boards, light].filter(Boolean).map(thread => thread.stop());
       closePromise = (async () => {
         if (startPromise) await startPromise.catch(() => {});

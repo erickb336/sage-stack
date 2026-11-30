@@ -21,6 +21,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const board = quietBoard({
     sources: JSON.parse(process.env.SAGE_TEST_SOURCES), port: Number(process.env.SAGE_TEST_PORT), duringRead: () => {},
     ...(process.env.SAGE_TEST_OUTSIDE_FOR && { outsideFor: Number(process.env.SAGE_TEST_OUTSIDE_FOR) }),
+    ...(process.env.SAGE_TEST_OUTSIDE_AGAIN && { outsideAgain: Number(process.env.SAGE_TEST_OUTSIDE_AGAIN) }),
     app: loadBoardApp(fileURLToPath(new URL("../../plugins/sage/board/app", import.meta.url))),
   });
   await board.start();

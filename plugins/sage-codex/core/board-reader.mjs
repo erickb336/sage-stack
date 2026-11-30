@@ -9,6 +9,7 @@ import { CHIEF, chiefsWhole } from "./chiefs.mjs";
 import { LIVE_FOLDER, NAMES_FILE, chiefNames, liveRecord } from "./chief-live.mjs";
 import { MOVES } from "./shared-root.mjs";
 import { DESIGNS_FOLDER, MANIFEST } from "./design-copy.mjs";
+import { CHECKOUT_FACTS } from "./checkout-facts.mjs";
 
 const parseJson = text => { try { return JSON.parse(text); } catch { throw new Error("invalid JSON"); } };
 const MAX_FILE = 4 * 1024 * 1024;
@@ -27,17 +28,28 @@ const TABLES = {
 };
 
 let round = null;
-export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0, outside: new Map(), wanted: new Map() });
+export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0 });
 const OUTSIDE = {
   gone: path => gone({ root: path }),
   remotes: path => { try { return parsed(path, null, githubRemotes); } catch { return {}; } },
+  ...Object.fromEntries(Object.entries(CHECKOUT_FACTS).map(([kind, read]) => [kind, key => read(...JSON.parse(key))])),
 };
-export const readOutside = (kind, path) => OUTSIDE[kind](path);
-function outside(kind, path, fallback) {
-  if (!round) return readOutside(kind, path);
-  round.wanted.set(path, kind);
-  return round.cache.outside.has(path) ? round.cache.outside.get(path) : fallback;
+export const readOutside = (kind, key) => OUTSIDE[kind](key);
+let outsideReads = null;
+export function outsideRound(known, work) {
+  outsideReads = { known, wanted: new Map(), uses: 0, misses: 0 };
+  try { return [work(), outsideReads.wanted]; } finally { outsideReads = null; }
 }
+export const outsideCounts = () => ({ uses: outsideReads?.uses ?? 0, misses: outsideReads?.misses ?? 0 });
+function outside(kind, key, fallback) {
+  if (!outsideReads) return readOutside(kind, key);
+  outsideReads.wanted.set(key, kind);
+  outsideReads.uses++;
+  if (outsideReads.known.has(key)) return outsideReads.known.get(key);
+  outsideReads.misses++;
+  return fallback;
+}
+export const checkoutFact = (kind, args, fallback) => outside(kind, JSON.stringify(args), fallback);
 const goneAt = path => outside("gone", path, false);
 const goneRow = row => goneAt(row.root), checkoutGone = ({ root }) => goneAt(join(root, ".git"));
 function touch(path, entry, old) {
@@ -500,7 +512,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     } catch (error) { result.diagnostics.push(error.code ?? error.message); result.projects = []; }
     return result;
   };
-  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map(), wanted: new Map() };
+  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map() };
   try {
     const sharedFirst = sources.map(source => source.id === SHARED ? readSource(source) : null);
     return sources.map((source, i) => sharedFirst[i] ?? readSource(source));
@@ -508,7 +520,6 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     if (round) {
       for (const [path, entry] of cache.kept) if (!round.touched.has(path)) cache.changed.add(entry.kind);
       cache.kept = round.touched;
-      cache.wanted = round.wanted;
     }
     round = null;
   }

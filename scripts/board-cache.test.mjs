@@ -150,12 +150,13 @@ function steps(w) {
 
 function replay(w, list, t) {
   const cache = reader.readCache(), cards = cardCache();
+  let known = new Map();
   const read = (full = true) => {
-    const found = reader.readBoardSources(w.sources, { cache, now: w.now, providerRoots: w.providerRoots });
+    const [found, wanted] = reader.outsideRound(known, () => reader.readBoardSources(w.sources, { cache, now: w.now, providerRoots: w.providerRoots }));
     if (!full) return found;
-    const values = [...cache.wanted].map(([path, kind]) => [path, reader.readOutside(kind, path)]);
-    if (JSON.stringify(values) === JSON.stringify([...cache.outside])) return found;
-    cache.outside = new Map(values);
+    const values = new Map([...wanted].map(([key, kind]) => [key, reader.readOutside(kind, key)]));
+    if (JSON.stringify([...values]) === JSON.stringify([...known])) return found;
+    known = values;
     return read();
   };
   const build = (from, now, kept) => buildBoardModel(from, { now, landing: w.landing, ...(kept && { cards }) });

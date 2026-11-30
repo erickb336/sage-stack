@@ -116,6 +116,7 @@ export { modelParts } from "./board-page.mjs";
 export { modelText } from "./board-page.mjs";
 export { namesNoChief } from "./state-forms.mjs";
 export { optionsOf } from "./logbook-fields.mjs";
+export { outsideRound } from "./board-reader.mjs";
 export { pageBlock } from "./message.mjs";
 export { pageFile } from "./page-files.mjs";
 export { pageProblems } from "./message-checks.mjs";
