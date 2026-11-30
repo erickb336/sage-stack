@@ -106,7 +106,7 @@ function useTheme() {
   return [theme, flip];
 }
 
-const dataAt = (model, link, lostAt) => link === "lost" && !model.stale ? lostAt : model.at;
+const dataAt = (model, link, lostAt) => link === "lost" && !model.stale && !model.saved ? lostAt : model.at;
 const age = (at, now) => `${when(at)}, ${ago(at, now)}`;
 
 function Status({ model, link, lostAt, now, notice }) {
@@ -114,7 +114,7 @@ function Status({ model, link, lostAt, now, notice }) {
   if (link === "connecting" && !model) return <span className="live" role="status"><span className="dot" />Reading the logbooks</span>;
   if (!model) return <span className="live bad" role="status"><span className="dot" />Cannot reach the board</span>;
   if (link === "lost") return <span className="live bad" role="status"><span className="dot" />Not updated since {age(dataAt(model, link, lostAt), now)} · trying again</span>;
-  if (model.saved) return <span className="live" role="status"><span className="dot" /><span>Saved read<span className="at"> from {when(model.saved)}</span> · reading<span className="at"> the logbooks</span></span></span>;
+  if (model.saved) return <span className="live" role="status"><span className="dot" /><span>Saved read<span className="at"> from {when(model.at)}</span> · reading<span className="at"> the logbooks</span></span></span>;
   if (model.stale) return <span className="live bad" role="status"><span className="dot" />Not updated since {age(model.at, now)}</span>;
   return <span className="live ok" role="status"><span className="dot" /><span>Live<span className="at"> · read {clock(model.at)}</span></span></span>;
 }

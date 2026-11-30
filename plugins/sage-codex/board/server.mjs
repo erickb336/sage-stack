@@ -309,7 +309,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const shown = shownNotice();
     modelEvent = Buffer.concat([Buffer.from(`id: ${++revision}\nevent: model\ndata: `), Buffer.from(message.event), Buffer.from("\n\n")]);
     modelSize = message.event.byteLength; modelSent = message.sent; modelAt = message.at;
-    if (stateDir && message.facts.projects.length && Date.now() - savedAt >= SAVE_EVERY) { savedAt = Date.now(); saveRead(stateDir, saveKey, clock ? clock() : new Date().toISOString(), message.event); }
+    if (stateDir && message.facts.projects.length && Date.now() - savedAt >= SAVE_EVERY) { savedAt = Date.now(); saveRead(stateDir, saveKey, message.event); }
     for (const client of clients) publish(client);
     if (shownNotice() !== shown) for (const client of clients) sendNotice(client);
     if (message.boundary !== null) { clearTimeout(boundaryTimer); boundaryTimer = setTimeout(schedule, Math.max(0, Math.min(message.boundary - Date.now(), 2_147_483_647))); boundaryTimer.unref(); }

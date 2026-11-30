@@ -155,18 +155,18 @@ test("T1215 (C5): before its first read ends the board listens, its shell answer
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample first task");
 });
 
-const PAIR = "node /sample/board/cli.mjs board --pair", SAVED_AT = "2026-11-14T12:00:00.000Z";
+const PAIR = "node /sample/board/cli.mjs board --pair", READ_AT = "2026-11-14T12:00:00.000Z", RESTART_AT = "2026-11-14T15:00:00.000Z";
 function savingBoards(t) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-saved-")), root = join(dir, "source"), stateDir = join(dir, "state");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const saving = { root, stateDir, pairCommand: PAIR, clock: () => SAVED_AT };
+  const saving = { root, stateDir, pairCommand: PAIR, clock: () => READ_AT };
   return {
     root, stateDir,
     async ran(label = "Sample") { const f = await board(t, { ...saving, sources: [{ id: "sample", path: root, label }] }); await f.server.close(); },
-    async held({ label = "Sample", title = "Sample title after the restart" } = {}) {
+    async held({ label = "Sample", title = "Sample title after the restart", at = READ_AT } = {}) {
       const holds = newHolds();
       Atomics.store(holds, 0, 1);
-      const f = await board(t, { ...saving, holds, ready: false, logbook: { title }, sources: [{ id: "sample", path: root, label }] }), events = stream(f);
+      const f = await board(t, { ...saving, clock: () => at, holds, ready: false, logbook: { title }, sources: [{ id: "sample", path: root, label }] }), events = stream(f);
       t.after(() => { events.close(); release(holds); });
       await readHeld(holds);
       return { f, events, holds };
@@ -179,7 +179,7 @@ test("T1299: after a restart the stream shows the last saved read at once, marke
   await boards.ran();
   const { f, events, holds } = await boards.held();
   const shown = await events.model();
-  assert.equal(shown.saved, SAVED_AT, "the saved read says that it is old, and from when");
+  assert.deepEqual([shown.saved, shown.at], [true, READ_AT], "the saved read says that it is old, and keeps the time of its own read");
   assert.ok(has(shown, "Sample first task") && !has(shown, "Sample title after the restart"), "it is the read from before the restart");
   for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats"]) {
     const reply = await get(f, path);
@@ -189,6 +189,17 @@ test("T1299: after a restart the stream shows the last saved read at once, marke
   const live = await events.model(model => has(model, "Sample title after the restart"));
   assert.equal(live.saved, undefined, "the first read replaces the saved read");
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample title after the restart");
+});
+
+test("T1299 (F-T1299-1): when the first read after a restart has the same content as the saved read, the page still gets a full live model with no saved mark, not only a read event", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  const { events, holds } = await boards.held({ title: "Sample first task", at: RESTART_AT });
+  assert.equal((await events.model()).saved, true);
+  release(holds);
+  const live = await events.model(model => model.saved === undefined);
+  assert.deepEqual([has(live, "Sample first task"), live.at], [true, RESTART_AT], "the live model, with the time of the new read");
+  assert.deepEqual(events.frames.map(frame => frame.event).filter(event => event !== "activity"), ["model", "model"], "a read event alone would leave the saved mark over the old data");
 });
 
 async function startsAsBeforeThenSaves(boards, label) {
@@ -212,6 +223,7 @@ for (const [what, spoil] of [
   ["broken", file => writeFileSync(file, '{"config":"cut off in the mid')],
   ["unreadable", file => chmodSync(file, 0)],
   ["a link", file => { renameSync(file, `${file}.kept`); symlinkSync(`${file}.kept`, file); }],
+  ["not dated (F-T1299-6: its read time is not a date)", file => { if (!file.endsWith("last-read.json")) return; const kept = JSON.parse(readFileSync(file, "utf8")); if ("saved" in kept) kept.saved = "not a date"; kept.model.at = "not a date"; writeFileSync(file, JSON.stringify(kept)); }],
 ]) test(`T1299: a saved read that is ${what} is not shown: the board starts as before, and saves its own read`, { skip: what === "unreadable" && process.getuid?.() === 0 && "root reads any file" }, async t => {
   const boards = savingBoards(t);
   await boards.ran();

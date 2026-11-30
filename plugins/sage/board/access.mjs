@@ -38,12 +38,13 @@ function writeFile(dir, name, body) {
 const SAVED = "last-read.json";
 export function savedRead(dir, key, max) {
   try {
-    const kept = readJson(dir, SAVED, max + 1024), data = kept?.key === sha(JSON.stringify(key)) && typeof kept.saved === "string" && kept.model && typeof kept.model === "object" && !Array.isArray(kept.model) && JSON.stringify({ ...kept.model, saved: kept.saved });
+    const kept = readJson(dir, SAVED, max + 1024), model = kept?.key === sha(JSON.stringify(key)) && kept.model;
+    const data = model && typeof model === "object" && !Array.isArray(model) && typeof model.at === "string" && Number.isFinite(Date.parse(model.at)) && JSON.stringify({ ...model, saved: true });
     return data && Buffer.byteLength(data) <= max ? data : null;
   } catch { return null; }
 }
-export function saveRead(dir, key, saved, event) {
-  try { writeFile(dir, SAVED, Buffer.concat([Buffer.from(`{"key":"${sha(JSON.stringify(key))}","saved":${JSON.stringify(saved)},"model":`), Buffer.from(event), Buffer.from("}\n")])); } catch {}
+export function saveRead(dir, key, event) {
+  try { writeFile(dir, SAVED, Buffer.concat([Buffer.from(`{"key":"${sha(JSON.stringify(key))}","model":`), Buffer.from(event), Buffer.from("}\n")])); } catch {}
 }
 
 export function startPairing(dir, now = Date.now()) {
