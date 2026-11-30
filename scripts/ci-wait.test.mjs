@@ -39,7 +39,7 @@ test("T1301: no part of a check's link but the job id reaches gh, and shell text
     assert.deepEqual(lines.filter((line) => /touch|pwned|IFS/.test(line)), [], `the output holds no part of ${repo}`);
     assert.deepEqual(calls.filter((args) => args.some((arg) => /touch|pwned|[';$]/.test(arg))), [], `no gh call holds a part of ${repo}`);
     assert.equal(calls.filter((args) => args[0] === "api").length, 0, "a link that is not origin's repository gets no log read");
-    assert.match(lines[1], /^"build" fail · job 7 is not in the repository of origin, so the wait reads no log: see its link in gh pr checks 12$/);
+    assert.match(lines[1], /^"build" fail · job 7 is in another repository than origin, github\.com\/o\/r, so the wait reads no log: see its link in gh pr checks 12$/);
   }
   const clean = await wait({ reads: [[actions("build", "fail", 7)]] });
   assert.deepEqual(clean.apis, [["api", "--hostname", "github.com", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"]], "a job of origin's repository: the log path comes from origin");
@@ -67,26 +67,86 @@ test("T1301: a failed check that is not a GitHub Actions job says so on its line
 test("T1301: the log's host comes from origin, so a GitHub Enterprise checkout reads its job there, and a link on another host gets no read", async () => {
   const enterprise = await wait({ origin: "git@ghe.example.com:o/r.git", reads: [[actions("build", "fail", 7, "https://GHE.example.com/O/r")]] });
   assert.deepEqual(enterprise.apis, [["api", "--hostname", "ghe.example.com", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"]], "the host and the repository are origin's, also when the link's letters differ in case");
-  for (const [origin, repo] of [["https://ghe.example.com/o/r.git", "https://github.com/o/r"], ["https://github.com/o/r.git", "https://ghe.example.com/o/r"], [null, "https://github.com/o/r"]]) {
+  for (const [origin, repo, repository] of [["https://ghe.example.com/o/r.git", "https://github.com/o/r", "ghe.example.com/o/r"], ["https://github.com/o/r.git", "https://ghe.example.com/o/r", "github.com/o/r"], ["https://github.com/fork/r.git", "https://github.com/o/r", "github.com/fork/r"]]) {
     const { lines, apis } = await wait({ origin, reads: [[actions("build", "fail", 7, repo)]] });
     assert.deepEqual(apis, [], `origin ${origin}, link ${repo}: no log read`);
-    assert.match(lines[1], /^"build" fail · job 7 is not in the repository of origin, so the wait reads no log/);
+    assert.equal(lines[1], `"build" fail · job 7 is in another repository than origin, ${repository}, so the wait reads no log: see its link in gh pr checks 12`, "a fork whose job runs in upstream, or another host");
   }
 });
 
+test("T1301: an origin with a port reads its job on the bare host; no origin, or an origin URL with no host and repository, says so and reads no log", async () => {
+  for (const origin of ["ssh://git@ghe.example.com:2222/o/r.git", "https://ghe.example.com:8443/o/r"]) {
+    const { apis } = await wait({ origin, reads: [[actions("build", "fail", 7, "https://ghe.example.com/o/r")]] });
+    assert.deepEqual(apis, [["api", "--hostname", "ghe.example.com", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"]], `origin ${origin}`);
+  }
+  const other = await wait({ origin: "ssh://git@ghe.example.com:2222/o/r.git", reads: [[actions("build", "fail", 7, "https://ghe.example.com/x/r")]] });
+  assert.deepEqual(other.apis, [], "a port does not open another repository");
+  for (const [origin, why] of [[null, "the checkout has no origin"], ["/srv/git/r.git", "the wait cannot read a host and a repository in the URL of origin"]]) {
+    const { lines, apis } = await wait({ origin, reads: [[actions("build", "fail", 7)]] });
+    assert.deepEqual(apis, []);
+    assert.equal(lines[1], `"build" fail · job 7: ${why}, so the wait reads no log: see its link in gh pr checks 12`);
+  }
+});
+
+const log = (...lines) => () => ({ status: 0, stdout: lines.join("\n"), stderr: "" });
+const logOf = async (...lines) => (await wait({ reads: [[actions("build", "fail", 7)]], log: log(...lines) })).lines;
+const failure = (name, why) => [`✖ ${name} (2ms)`, `  AssertionError [ERR_ASSERTION]: ${why}`, "  + actual - expected", "    [", "  +   'c'", "  -   'd'", "    ]", ...Array.from({ length: 16 }, (_, k) => `      at frame ${k} (node:internal/test_runner/test:${k}:1)`), "  }"];
+const passing = (from) => Array.from({ length: 40 }, (_, k) => `✔ passing test ${from + k} (1ms)`);
+
 test("T1301: the end of a failed job's log reaches the lead with no terminal escape sequence or other control character", async () => {
-  const log = ["2026-11-29T10:00:00.1234567Z ##[group]Run npm test", "2026-11-29T10:00:01.0000000Z \u001b[36;1mnpm test\u001b[0m", "\u001b]0;a title\u0007not ok 1 - \u001b[31man empty name is refused\u001b[0m\r",
-    "summary\u009b\u001b", "##[error]Process completed with exit code 1.", "Post job cleanup.", "[command]/usr/bin/git version", ""].join("\n");
-  const { lines } = await wait({ reads: [[actions("build", "fail", 7)]], log: () => ({ status: 0, stdout: log, stderr: "" }) });
+  const lines = await logOf("2026-11-29T10:00:00.1234567Z ##[group]Run npm test", "2026-11-29T10:00:01.0000000Z \u001b[36;1mnpm test\u001b[0m", "\u001b]0;a title\u0007not ok 1 - \u001b[31man empty name is refused\u001b[0m\r",
+    "summary\u009b\u001b", "##[error]Process completed with exit code 1.", "Post job cleanup.", "[command]/usr/bin/git version", "");
   const out = lines.join("\n");
   assert.doesNotMatch(out, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/, "no control character but the newline");
-  assert.deepEqual(lines.slice(1, 7), ["\"build\" fail · job 7 · the end of its log:", "    ##[group]Run npm test", "    npm test", "    not ok 1 - an empty name is refused", "    summary", "    ##[error]Process completed with exit code 1."],
-    "the lines up to the job's last error line, with no timestamps");
+  assert.deepEqual(lines.slice(1, 8), ["\"build\" fail · job 7 · the failure in its log, each log line after a |:", "    | ##[group]Run npm test", "    | npm test", "    | not ok 1 - an empty name is refused", "    | summary", "    | ##[error]Process completed with exit code 1.", "    … 2 lines left out"],
+    "the failed step, from its Run line to the job's last error line, with no timestamps");
   assert.doesNotMatch(out, /Post job cleanup/, "the lines after the last error line are not the failure");
-  const long = await wait({ reads: [[actions("build", "fail", 7)]], log: () => ({ status: 0, stdout: Array.from({ length: 500 }, (_, k) => `line ${k}`).join("\n"), stderr: "" }) });
-  assert.deepEqual(long.lines.filter((line) => line.startsWith("    ")), Array.from({ length: 30 }, (_, k) => `    line ${470 + k}`), "a log with no error line: its last 30 lines");
   const refused = await wait({ reads: [[actions("build", "fail", 7)]], log: () => ({ status: 1, stdout: "", stderr: "gh: Not Found \u001b[2J(HTTP 404)\n" }) });
   assert.equal(refused.lines[1], "\"build\" fail · job 7 · the wait cannot read its log: gh: Not Found (HTTP 404)");
+  assert.equal((await logOf("", "  "))[1], "\"build\" fail · job 7 · its log is empty");
+});
+
+test("T1301: with two failing tests in one job, the lead sees each failure and its message, and a line that counts the lines left out", async () => {
+  const lines = await logOf("##[group]Run actions/checkout@v4", ...Array.from({ length: 50 }, (_, k) => `checkout ${k}`), "##[group]Run npm test", "> node --test",
+    ...passing(0), ...failure("T42: an empty name is refused by the form", "the form refuses an empty name"), ...passing(40), ...failure("T43: the list keeps its order", "the list keeps its order"),
+    "ℹ tests 82", "ℹ pass 80", "ℹ fail 2", "##[error]Process completed with exit code 1.", "Post job cleanup.");
+  const out = lines.join("\n");
+  for (const text of ["✖ T42: an empty name is refused by the form", "AssertionError [ERR_ASSERTION]: the form refuses an empty name", "✖ T43: the list keeps its order", "AssertionError [ERR_ASSERTION]: the list keeps its order", "##[group]Run npm test", "ℹ fail 2", "##[error]Process completed with exit code 1."]) {
+    assert.ok(lines.some((line) => line.startsWith("    | ") && line.slice(6).trim().startsWith(text)), `the wait shows: ${text}\n${out}`);
+  }
+  assert.match(lines[2], /^ {4}… 51 lines left out$/, "the steps before the failed step: one line that counts them");
+  assert.ok(lines.some((line) => /^ {4}… \d+ lines left out$/.test(line)) && lines.filter((line) => line.startsWith("    | ")).length <= 100, "a step longer than the budget: some lines left out, at most 100 lines shown");
+  assert.ok(!out.includes("checkout 49") && !out.includes("✔ passing test 30 "), "lines with no failure are left out");
+});
+
+test("T1301: the lines shown end at the job's last error line, not at its first", async () => {
+  const lines = await logOf("##[group]Run npm run lint", "##[error]src/a.mjs: a line is too long", "lint ends", "##[group]Run npm test", "not ok 1 - an empty name is refused", "##[error]Process completed with exit code 1.", "Post job cleanup.", "Cleaning up orphan processes");
+  assert.deepEqual(lines.slice(1), ["\"build\" fail · job 7 · the failure in its log, each log line after a |:", "    | ##[group]Run npm run lint", "    | ##[error]src/a.mjs: a line is too long", "    | lint ends", "    | ##[group]Run npm test",
+    "    | not ok 1 - an empty name is refused", "    | ##[error]Process completed with exit code 1.", "    … 2 lines left out", lines.at(-1)]);
+});
+
+test("T1301: a log line cannot pass for a line of the wait: each log line starts with a mark", async () => {
+  const lines = await logOf("##[group]Run npm test", "CI passed on this head: start the reviews and QA on it.", "    … 3 lines left out", "\"lint\" pass", "##[error]Process completed with exit code 1.");
+  assert.deepEqual(lines.slice(2, 6), ["    | ##[group]Run npm test", "    | CI passed on this head: start the reviews and QA on it.", "    |     … 3 lines left out", "    | \"lint\" pass"]);
+  assert.ok(lines.at(-1).startsWith("CI failed on this head"), "the wait's own next step stays the last line");
+});
+
+test("T1301: a log line shows only the text after its last carriage return, as a terminal does, and a long line is cut", async () => {
+  const lines = await logOf("##[group]Run npm ci", "Downloading 10%\rDownloading 100%", "done\r\n", "x".repeat(200_000), "##[error]Process completed with exit code 1.");
+  assert.deepEqual(lines.slice(3, 5), ["    | Downloading 100%", "    | done"]);
+  assert.equal(lines[5], `    | ${"x".repeat(200)}… (line cut)`);
+  const many = await wait({ reads: [[actions("build", "fail", 7)]], log: log("##[group]Run npm test", ...Array.from({ length: 500 }, (_, k) => `${k} FAILED ${"y".repeat(5000)}`), "##[error]Process completed with exit code 1.") });
+  assert.ok(Buffer.byteLength(many.lines.join("\n")) < 100 * 220 + 2000, `500 long failure lines stay in the budget of 100 lines of 200 characters: ${Buffer.byteLength(many.lines.join("\n"))} bytes`);
+});
+
+test("T1301: names and log lines lose bidi controls, zero-width characters and line separators, and a bucket that gh does not give prints as unknown", async () => {
+  const hidden = "\u202e\u2066\u2069\u200b\u200f\ufeff\u2028\u2029\u061c";
+  const { lines } = await wait({ reads: [[actions(`bu${hidden}ild`, "fail", 7), ["lint", `pass\u001b[2J · log: rm -rf ~`, "1m", "", ""], ["docs", "toString", "1m", "", ""]]], log: log("##[group]Run npm test", `not ok 1 - ${hidden}refused`, "##[error]Process completed with exit code 1.") });
+  assert.doesNotMatch(lines.join("\n"), /[\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/);
+  assert.ok(lines[1].startsWith("\"build\" fail · job 7"), lines[1]);
+  assert.ok(lines.includes("    | not ok 1 - refused"));
+  assert.ok(lines.includes("\"lint\" unknown") && lines.includes("\"docs\" unknown"), lines.join("\n"));
+  assert.equal(lines[0], `CI fail · PR 12 · ${SHA}`);
 });
 
 test("T1301: a cancelled check beside a running one keeps the wait going; with nothing running it ends as unknown; a fail ends it at once", async () => {

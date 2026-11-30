@@ -4,13 +4,16 @@ import { gitRemote } from "./shared-root.mjs";
 
 const BUCKETS = { pass: "pass", skipping: "pass", fail: "fail", cancel: "unknown", pending: "pending" };
 const RANK = ["fail", "pending", "unknown"];
-const CONTROL = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?)?|[\x00-\x08\x0a-\x1f\x7f-\x9f]/g;
+const ESCAPE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?)?/g;
+const CONTROL = /[\x00-\x08\x0a-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 const JOB = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/actions\/runs\/\d+\/job\/(\d+)(?:[/?#]|$)/;
 const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?/;
-const LOG_LINES = 30;
+const STEP = /^##\[group\]Run /, ERROR = /^##\[error\]/;
+const FAILURE = /^\s*(?:##\[error\]|not ok\b|[✖✗×])|\bFAIL(?:ED|URE)?\b|\b(?:Error|error|ERROR)(?:\[\w+\])?:/;
+const LOG_LINES = 100, TAIL = 30, AFTER = 10, WIDTH = 200;
 const NEXT = {
   pass: "CI passed on this head: start the reviews and QA on it.",
-  fail: "CI failed on this head: start no review. Read the end of each failed job's log under its line, also for a failure that this pull request did not cause. Then repair it: record checks-fail on this head, add a finding with source checks, triage it fix and run round (the CI repair of your lead steps).",
+  fail: "CI failed on this head: start no review. Read the log lines under each failed job's line, also for a failure that this pull request did not cause. Then repair it: record checks-fail on this head, add a finding with source checks, triage it fix and run round (the CI repair of your lead steps).",
   "fail, not reviewing": "CI failed on this head, and a CI repair starts only from reviewing (this task is at another state, such as repairing): end blocked, with the failed checks in EVIDENCE and Left: the checks.",
   none: "The pull request has no checks, so the project has no CI: go on, and say so in your report.",
   unknown: "End blocked, with this output in EVIDENCE and Left: the checks.",
@@ -20,8 +23,9 @@ const ghRead = (cwd, env) => (args) => {
   const r = spawnSync("gh", args, { cwd, env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", maxBuffer: 2 ** 26, stdio: ["ignore", "pipe", "pipe"] });
   return { status: r.error ? -1 : r.status, stdout: r.stdout ?? "", stderr: r.error ? r.error.message : r.stderr ?? "" };
 };
-const firstLine = (r) => (r.stderr || r.stdout).trim().split("\n")[0].replace(CONTROL, "");
-const named = (name) => JSON.stringify(name.replace(CONTROL, ""));
+const plain = (text) => text.replace(ESCAPE, "").replace(CONTROL, "");
+const firstLine = (r) => plain((r.stderr || r.stdout).trim().split("\n")[0]);
+const named = (name) => JSON.stringify(plain(name));
 
 export function readChecks(pr, sha, gh) {
   const view = gh(["pr", "view", pr, "--json", "headRefOid"]);
@@ -32,7 +36,7 @@ export function readChecks(pr, sha, gh) {
   const checks = gh(["pr", "checks", pr]);
   const rows = checks.stdout.split("\n").map((line) => line.split("\t")).filter((cells) => cells.length > 1 && cells[0]).map(([name, bucket, , link]) => [name, bucket, link ?? ""]);
   if (!rows.length) return /no checks reported/i.test(checks.stderr) ? { state: "none", rows } : { state: "unknown", text: `gh pr checks ${pr} failed: ${firstLine(checks)}` };
-  const states = rows.map(([, bucket]) => BUCKETS[bucket] ?? "pending"), state = RANK.find((s) => states.includes(s)) ?? "pass";
+  const states = rows.map(([, bucket]) => (Object.hasOwn(BUCKETS, bucket) ? BUCKETS[bucket] : "pending")), state = RANK.find((s) => states.includes(s)) ?? "pass";
   return { state, rows, text: state === "unknown" ? `a check was cancelled: ${rows.filter(([, bucket]) => bucket === "cancel").map(([name]) => named(name)).join(", ")}` : undefined };
 }
 
@@ -42,7 +46,7 @@ export async function waitForChecks(pr, sha, gh, { origin = null, repairs = true
     const look = readChecks(pr, sha, gh), spent = now() - started;
     const done = ["pass", "fail", "unknown"].includes(look.state) || (look.state === "none" && spent >= grace);
     if (done || spent >= ms) {
-      const state = done ? look.state : "runs", remote = gitRemote(origin);
+      const state = done ? look.state : "runs", remote = origin ? gitRemote(origin) ?? "the wait cannot read a host and a repository in the URL of origin" : "the checkout has no origin";
       const next = done ? NEXT[state === "fail" && !repairs ? "fail, not reviewing" : state] : `${look.text ?? "CI still runs"} after ${Math.round(ms / 60_000)} minutes: run this command again.`;
       return [`CI ${state} · PR ${pr} · ${sha}`, ...(look.rows ?? []).flatMap((row) => checkLines(row, { pr, gh, origin: remote })), ...(look.state === "unknown" ? [look.text] : []), next].join("\n");
     }
@@ -51,20 +55,44 @@ export async function waitForChecks(pr, sha, gh, { origin = null, repairs = true
 }
 
 function checkLines([name, bucket, link], { pr, gh, origin }) {
-  const line = `${named(name)} ${bucket}`, elsewhere = `so the wait reads no log: see its link in gh pr checks ${pr}`;
+  const line = `${named(name)} ${Object.hasOwn(BUCKETS, bucket) ? bucket : "unknown"}`, elsewhere = `so the wait reads no log: see its link in gh pr checks ${pr}`;
   if (bucket !== "fail") return [line];
   const job = JOB.exec(link);
   if (!job) return [`${line} · not a GitHub Actions job, ${elsewhere}`];
-  if (!origin || job.slice(1, 4).join("/").toLowerCase() !== [origin.host, origin.owner, origin.repo].join("/").toLowerCase()) return [`${line} · job ${job[4]} is not in the repository of origin, ${elsewhere}`];
+  if (typeof origin === "string") return [`${line} · job ${job[4]}: ${origin}, ${elsewhere}`];
+  const repository = [origin.host, origin.owner, origin.repo].join("/");
+  if (job.slice(1, 4).join("/").toLowerCase() !== repository.toLowerCase()) return [`${line} · job ${job[4]} is in another repository than origin, ${repository}, ${elsewhere}`];
   const log = gh(["api", "--hostname", origin.host, `repos/${origin.owner}/${origin.repo}/actions/jobs/${job[4]}/logs`, "--allow-escape-sequences"]);
   if (log.status !== 0) return [`${line} · job ${job[4]} · the wait cannot read its log: ${firstLine(log)}`];
-  return [`${line} · job ${job[4]} · the end of its log:`, ...logEnd(log.stdout).map((text) => `    ${text}`)];
+  const lines = logLines(log.stdout);
+  return lines.length ? [`${line} · job ${job[4]} · the failure in its log, each log line after a |:`, ...lines] : [`${line} · job ${job[4]} · its log is empty`];
 }
 
-function logEnd(log) {
-  const lines = log.split("\n").map((text) => text.replace(STAMP, "").replace(CONTROL, "")).filter((text) => text.trim());
-  const error = lines.findLastIndex((text) => text.startsWith("##[error]"));
-  return lines.slice(0, error < 0 ? lines.length : error + 1).slice(-LOG_LINES);
+function logText(raw) {
+  const text = raw.replace(STAMP, "").replace(ESCAPE, "").replace(/\r+$/, "");
+  const shown = [...text.slice(text.lastIndexOf("\r") + 1).replace(CONTROL, "")];
+  return shown.length > WIDTH ? `${shown.slice(0, WIDTH).join("")}… (line cut)` : shown.join("");
+}
+
+function logLines(log) {
+  const lines = log.split("\n").map(logText).filter((text) => text.trim());
+  const errors = lines.flatMap((text, k) => (ERROR.test(text) ? [k] : []));
+  const end = errors.at(-1) ?? lines.length - 1;
+  const start = Math.max(0, lines.findLastIndex((text, k) => k <= (errors[0] ?? end) && STEP.test(text)));
+  const keep = new Set();
+  const add = (from, to) => { for (let k = Math.max(from, start); k <= Math.min(to, end) && keep.size < LOG_LINES; k++) keep.add(k); };
+  add(start, end - start < LOG_LINES ? end : start);
+  add(end - TAIL + 1, end);
+  for (let k = start; k <= end; k++) if (FAILURE.test(lines[k])) add(k, k + AFTER);
+  const out = [], gap = (count) => count > 0 && out.push(`    … ${count} ${count === 1 ? "line" : "lines"} left out`);
+  let last = -1;
+  for (const k of [...keep].sort((a, b) => a - b)) {
+    gap(k - last - 1);
+    out.push(`    | ${lines[k]}`);
+    last = k;
+  }
+  gap(lines.length - 1 - last);
+  return out;
 }
 
 export async function waitForCi(tool, project, task, { env = process.env, ms, gh = ghRead(project, env) } = {}) {

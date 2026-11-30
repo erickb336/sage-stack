@@ -423,7 +423,7 @@ console.log("build\\t" + mode + "\\t1m\\thttps://example.invalid/runs/1");
   const passed = wait("pending pending pass");
   assert.equal(passed.out, `CI pass · PR 5 · ${sha}\n"build" pass\nCI passed on this head: start the reviews and QA on it.\n`, "it waits while CI runs, and ends at the pass");
   assert.deepEqual(passed.log, Array(3).fill(["pr view 5 --json headRefOid", "pr checks 5"]).flat(), "three looks, each with the two reads only");
-  assert.match(wait("fail").out, /^CI fail · PR 5 · [0-9a-f]{40}\n"build" fail · not a GitHub Actions job, so the wait reads no log: see its link in gh pr checks 5\nCI failed on this head: start no review\. Read the end of each failed job's log/);
+  assert.match(wait("fail").out, /^CI fail · PR 5 · [0-9a-f]{40}\n"build" fail · not a GitHub Actions job, so the wait reads no log: see its link in gh pr checks 5\nCI failed on this head: start no review\. Read the log lines under each failed job's line/);
   assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nThe pull request has no checks, so the project has no CI/, "no checks, after the grace for checks that come late");
 });
 

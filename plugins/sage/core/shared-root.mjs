@@ -19,12 +19,12 @@ const SHALLOW = "A shallow clone needs its full history here: run git fetch --un
 const LASTS = "Note: no sage command can change this answer later.";
 
 export const gitRemote = (url) => {
-  const match = /^(?:https:\/\/(?:[^\s/@]+@)?|ssh:\/\/git@|git@)([A-Za-z0-9][A-Za-z0-9.-]*)[:/]([A-Za-z0-9][A-Za-z0-9-]*)\/([\w-][\w.-]*?)(?:\.git)?\/?$/.exec(url ?? "");
-  return match ? { host: match[1], owner: match[2], repo: match[3] } : null;
+  const match = /^(?:(?:https:\/\/(?:[^\s/@]+@)?|ssh:\/\/git@)([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\d+)(?=\/))?|git@([A-Za-z0-9][A-Za-z0-9.-]*))[:/]([A-Za-z0-9][A-Za-z0-9-]*)\/([\w-][\w.-]*?)(?:\.git)?\/?$/.exec(url ?? "");
+  return match ? { host: match[1] ?? match[3], port: match[2], owner: match[4], repo: match[5] } : null;
 };
 export const githubRemote = (url) => {
   const remote = gitRemote(url);
-  return remote?.host === "github.com" ? `${remote.owner}/${remote.repo}` : null;
+  return remote?.host === "github.com" && !remote.port ? `${remote.owner}/${remote.repo}` : null;
 };
 const renamedOnGitHub = (names, env) => {
   const deadline = Date.now() + 3000, found = [];

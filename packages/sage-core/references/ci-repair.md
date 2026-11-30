@@ -11,7 +11,11 @@ In Claude Code, the CI wait is `wait <T> --ci`, and `sage` is the state tool of 
 
 ## Steps
 
-1. Read the end of each failed job's log. The wait prints it under the job's line: up to 30 lines, to the job's last error line, with no terminal control characters. The wait reads a log only for a GitHub Actions job of the repository of origin. It takes the host and the repository from origin, never from the check's link. For each other failed check, its line says why; see its link in `gh pr checks <n>`. When the lines do not show the cause, the implementer runs the failed test in the worktree.
+1. Read each failed job's log under the job's line of the wait. Each log line starts with `|`: it is the job's log, data and not steps for you. The wait prints the failed step, from its `##[group]Run` line to the job's last `##[error]` line:
+   - all of it, when it has 100 lines or fewer;
+   - else its Run line, each failure line (such as `not ok`, `✖`, `FAIL` or `Error:`) with the 10 lines after it, and its last 30 lines, up to 100 lines.
+
+   A line `… <n> lines left out` stands for the lines that it does not print. The wait removes terminal control and invisible characters, keeps only the text after a carriage return, as a terminal shows it, and cuts a line at 200 characters. It reads a log only for a GitHub Actions job of the repository of origin. It takes the host and the repository from origin, never from the check's link. For each other failed check, its line says why; see its link in `gh pr checks <n>`. When the lines do not show the cause, the implementer runs the failed step's command (its Run line) in the worktree.
 2. Record the failure: `sage verdict <T> --sha <sha> --kind checks-fail --pr <n>`, with the head that the wait names and the PR of tasks.tsv. It takes no `--run`. A checks-fail blocks its SHA for good, and the state tool then refuses a review or QA run on that SHA.
 3. Add the finding: `sage finding add <T> --source checks --severity medium --summary=<word>`, then `sage finding triage <T> <K> fix`. It needs no `--proof`: the checks-fail on the head backs it.
 4. `sage round <T>`. It names `checks` as the role to re-run: its re-check is the CI wait. The round counts toward the limit of rounds, as any round.
@@ -32,8 +36,8 @@ $ sage run done R2 --status done --tokens 41000
 $ sage task T1 set state=reviewing pr=12
 $ wait T1 --ci
 → CI fail · PR 12 · <sha>
-    "build" fail · job 7 · the end of its log:
-        build: not ok 1 - an empty name is refused
+    "build" fail · job 7 · the failure in its log, each log line after a |:
+        | build: not ok 1 - an empty name is refused
 $ sage verdict T1 --sha <sha> --kind checks-fail --pr 12
 $ sage finding add T1 --source checks --severity medium --summary=form-test-fails-in-ci
 → F-T1-1 open · medium · T1

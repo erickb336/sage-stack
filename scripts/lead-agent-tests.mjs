@@ -564,7 +564,7 @@ test("T803: the lead's CI wait is one allowed command; it waits while CI runs on
   assert.deepEqual(wait(), [`CI pass · PR 12 · ${p.head()}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it."], "it waits through two pending reads, and ends at the pass");
   assert.equal(readFileSync(join(p.folder, "..", "bin", "checks"), "utf8"), "", "it read the checks three times: it ended when CI ended");
   p.checks("pending", "fail");
-  assert.deepEqual(wait().slice(0, 3), [`CI fail · PR 12 · ${p.head()}`, "\"build\" fail · job 7 · the end of its log:", "    build: not ok 1 - an empty name is refused"], "a failed check ends the wait, with the end of the job's log from origin's repository");
+  assert.deepEqual(wait().slice(0, 3), [`CI fail · PR 12 · ${p.head()}`, "\"build\" fail · job 7 · the failure in its log, each log line after a |:", "    | build: not ok 1 - an empty name is refused"], "a failed check ends the wait, with the job's log from origin's repository");
   p.checks(...Array(200).fill("pending"));
   assert.match(wait().join("\n"), /^CI runs · PR 12 · [0-9a-f]{40}\n"build" pending\nCI still runs after 0 minutes: run this command again\.$/, "CI that runs past the wait: run it again");
   p.checks();

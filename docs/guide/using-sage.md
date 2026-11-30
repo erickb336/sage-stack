@@ -305,7 +305,7 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 
 **When CI fails.** The lead waits for CI on each head before its reviews and QA (`wait.mjs <T> --ci` in Claude Code, `ci-wait.mjs <T>` in Codex). When CI fails while the task is at reviewing, the lead repairs it itself, in a round:
 
-1. It reads the end of each failed job's log, which the wait prints under the job's line, with no terminal control characters. The wait reads a log only for a GitHub Actions job of the repository of origin, with the host and the repository of origin, never of the check's link. For any other failed check, its line says why.
+1. It reads each failed job's log under the job's line of the wait: the failed step, all of it up to 100 lines, else its failure lines and its end, with a line that counts the lines left out. Each log line starts with `|`, with no terminal control or invisible characters. The wait reads a log only for a GitHub Actions job of the repository of origin (its host and repository, never those of the check's link); for any other failed check, its line says why.
 2. It records `checks-fail` on its own head and its own pull request, and adds a finding with source `checks`. That finding needs no proof check: the checks-fail on the head backs it.
 3. It runs the repair round, which counts toward the limit of 3 rounds. After CI passes on the repair's head, it closes the finding and runs the cycle on that head.
 
