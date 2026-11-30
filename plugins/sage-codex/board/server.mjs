@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { lstatSync, readFileSync, watch } from "node:fs";
 import { createServer } from "node:http";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
@@ -18,6 +19,8 @@ const megabytes = bytes => `${Math.round(bytes / 104857.6) / 10} MB`;
 const TOO_BIG = (size, limit, fit) => `The board could not send its newest read: its data is ${megabytes(size)}, and the limit is ${megabytes(limit)}. ${fit ? "The page shows the last read that fit." : "No read fit since this page opened, so the page has nothing to show yet."} Ask the chief to look, or archive a project that has many old tasks.`;
 const MAX_CLIENTS = 16;
 const own = (object, name) => Object.hasOwn(object, name);
+const EVENT_ID = /^([0-9a-f]{16})\.(0|[1-9]\d{0,14})$/;
+const newEpoch = () => randomBytes(8).toString("hex");
 const SETTLE_READS = [250, 1000, 3000, 7000, 15000];
 const SAVE_EVERY = 60_000;
 const LIGHT_EVERY = 2000;
@@ -64,7 +67,7 @@ export function loadBoardApp(dir = APP_DIR) {
   let files;
   try { files = new Map(names.map(name => [name, { type: APP_TYPES[name.split(".").pop()], body: readFileSync(join(dir, name)) }])); } catch { return null; }
   const shell = (writes = "off", pair = null) => `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sage-writes" content="${writes}">${pair ? `<meta name="sage-pair" content="${pair.replace(/[&"<>]/g, c => `&#${c.charCodeAt(0)};`)}">` : ""}<title>Sage board</title><link rel="stylesheet" href="/app/${manifest.style}"><link rel="modulepreload" href="/app/${manifest.vendor}"><script type="module" src="/app/${manifest.script}"></script></head><body><div id="root"></div><noscript><p>This board needs scripts. The board in the chat needs none: send a message that starts with "show board".</p></noscript></body></html>`;
-  return { files, shell };
+  return { files, shell, script: manifest.script };
 }
 
 function appPolicy(origin) {
@@ -127,7 +130,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   let refreshTimer, timeTimer, settleTimer, startPromise, closePromise, closed = false, wantFull = false, fullAt = 0;
   let lightTimer, lightAt = 0, activity = new Map(), archiving = Promise.resolve();
   const dirty = { hooks: new Set(), books: new Set(), folders: false };
-  let modelEvent = null, modelSize = 0, modelSent = null, modelAt = null, stats = null, facts = null, revision = 0, shownSeq = 0, notice = null, noticeTimer;
+  let modelEvent = null, modelSize = 0, modelAt = null, stats = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
+  let epoch = newEpoch(), modelSeq = 0, ring = [], ringBytes = 0, lastPublish = null;
   const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, walks: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
   let planShown = 0, publishes = 0, asks = 0, hooks = {}, lastSeed = null, stops = [];
@@ -174,15 +178,17 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   }
 
   function publish(client) {
-    if (!modelEvent) return;
+    if (!modelEvent || modelSize > maxModel) return;
     if (client.blocked) { client.behind = true; return; }
-    if (client.sent !== modelSent) {
-      client.sent = modelSent;
-      if (modelSize <= maxModel) { client.at = modelAt; client.fit = true; send(client, modelEvent); }
-    } else if (client.at !== modelAt && modelSize <= maxModel) {
-      client.at = modelAt;
-      send(client, `event: read\ndata: ${JSON.stringify({ at: modelAt })}\n\n`);
+    const parts = [];
+    if (client.epoch !== epoch || client.seq !== modelSeq) {
+      const missed = client.epoch === epoch ? ring.findIndex(item => item.from === client.seq) : -1;
+      if (missed === -1) { parts.push(modelEvent); client.at = modelAt; }
+      else { parts.push(...ring.slice(missed).map(item => item.event)); client.at = ring.at(-1).at; }
+      client.epoch = epoch; client.seq = modelSeq; client.fit = true;
     }
+    if (client.at !== modelAt) { client.at = modelAt; parts.push(Buffer.from(`event: read\ndata: ${JSON.stringify({ at: modelAt })}\n\n`)); }
+    if (parts.length) send(client, parts.length === 1 ? parts[0] : Buffer.concat(parts));
   }
 
   function sendActivity(client, changes) {
@@ -306,18 +312,29 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (answering !== null && boards[answering] !== thread) boards[answering].post({ type: "drop" });
       answering = boards.indexOf(thread); answeringGood = good;
     }
-    boards[answering].post({ type: "publish", seq: ++publishes, diagnostics, changing: message.changing, own: boards[answering] === thread, stats: message.digest });
+    lastPublish = { type: "publish", diagnostics, changing: message.changing, own: boards[answering] === thread, stats: message.digest };
+    boards[answering].post({ ...lastPublish, seq: ++publishes });
     if (again) refresh();
   }
 
-  function published(message) {
+  function published(thread, message) {
     if (message.seq < shownSeq) return;
+    if (message.kind !== "full" && message.from !== modelSeq) return boards[answering]?.post({ ...lastPublish, seq: ++publishes });
     shownSeq = message.seq;
     facts = { ...message.facts, books: new Set(message.facts.books), tasks: new Map(Object.entries(message.facts.tasks)) };
     const shown = shownNotice();
-    modelEvent = Buffer.concat([Buffer.from(`id: ${++revision}\nevent: model\ndata: `), Buffer.from(message.event), Buffer.from("\n\n")]);
-    modelSize = message.event.byteLength; modelSent = message.sent; modelAt = message.at;
+    if (message.kind === "full") { epoch = newEpoch(); ring = []; ringBytes = 0; }
+    if (message.kind !== "same") modelSeq = message.seq;
+    const id = `id: ${epoch}.${modelSeq}\n`;
+    modelEvent = Buffer.concat([Buffer.from(`${id}event: model\ndata: `), Buffer.from(message.event), Buffer.from("\n\n")]);
+    modelSize = message.event.byteLength; modelAt = message.at;
+    if (message.kind === "delta" && modelSize <= maxModel) {
+      const event = Buffer.from(`${id}event: delta\ndata: ${message.delta}\n\n`);
+      ring.push({ from: message.from, at: message.at, event }); ringBytes += event.length;
+      while (ringBytes > modelSize) ringBytes -= ring.shift().event.length;
+    } else if (message.kind === "delta") { ring = []; ringBytes = 0; }
     if (stateDir && message.facts.projects.length && Date.now() - savedAt >= SAVE_EVERY) { savedAt = Date.now(); saveRead(stateDir, saveKey, message.event); }
+    if (message.kind !== "same") for (const other of boards) other?.post(other === thread ? { type: "sent", seq: modelSeq } : { type: "sent", seq: modelSeq, ...message.kind === "full" ? { full: message.event } : { delta: message.delta } });
     for (const client of clients) publish(client);
     if (shownNotice() !== shown) for (const client of clients) sendNotice(client);
     clearTimeout(timeTimer);
@@ -348,7 +365,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (message.type === "plan") return message.read ? watchThenRead(thread, message) : reconcileWatchers(message);
     if (message.type === "built") return built(thread, message);
     if (message.type === "checked") return checked(thread);
-    if (message.type === "published") return published(message);
+    if (message.type === "published") return published(thread, message);
     if (message.type === "activity") return lit(message);
     const asked = pending.get(message.id);
     pending.delete(message.id);
@@ -524,8 +541,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
       if (request.method === "HEAD") return response.end();
       response.flushHeaders();
-      const client = { response, blocked: false, behind: false, pending: null, activity: null, deadline: null, sent: null, at: null };
-      clients.add(client); response.once("close", () => removeClient(client)); publish(client);
+      const last = EVENT_ID.exec(oneHeader(request, "last-event-id") ?? "");
+      const client = { response, blocked: false, behind: false, pending: null, activity: null, deadline: null, epoch: last?.[1] ?? null, seq: last ? Number(last[2]) : null, at: null };
+      clients.add(client); response.once("close", () => removeClient(client));
+      send(client, `event: app\ndata: ${JSON.stringify({ script: app.script })}\n\n`); publish(client);
       sendActivity(client, Object.fromEntries(activity));
       if (shownNotice()) sendNotice(client);
       return;
@@ -578,7 +597,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
           boards[0] = spawn(); boards[1] = spawn(); light = spawn();
           refresh();
           const saved = stateDir && savedRead(stateDir, saveKey, maxModel);
-          if (saved) { modelEvent = Buffer.from(`id: ${++revision}\nevent: model\ndata: ${saved}\n\n`); modelSize = Buffer.byteLength(saved); modelSent = "saved"; }
+          if (saved) { modelEvent = Buffer.from(`id: \nevent: model\ndata: ${saved}\n\n`); modelSize = Buffer.byteLength(saved); }
           accept(server.address());
         });
       });

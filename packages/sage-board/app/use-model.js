@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
+import { applyDelta, pageLists } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
@@ -19,21 +20,62 @@ export const answerOf = async response => response.ok ? response.json() : Promis
 let liveRead = false;
 export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
 
+const shownOf = held => ({ ...held, chiefs: (held.chiefs ?? []).map(localName), ...pageLists(held) });
+const keyOf = item => typeof item?.key === "string" ? item.key : null;
+function reuseUnchanged(was, now) {
+  if (was === now || Object(was) !== was || Object(now) !== now || Array.isArray(was) !== Array.isArray(now)) return now;
+  if (Array.isArray(now)) {
+    const byKey = keyOf(now[0]) !== null && new Map(was.map(item => [keyOf(item), item]));
+    let same = was.length === now.length;
+    const next = now.map((item, i) => { const value = reuseUnchanged(byKey ? byKey.get(keyOf(item)) : was[i], item); same &&= value === was[i]; return value; });
+    return same ? was : next;
+  }
+  const next = {};
+  let same = Object.keys(was).length === Object.keys(now).length;
+  for (const name in now) { next[name] = reuseUnchanged(was[name], now[name]); same &&= next[name] === was[name] && name in was; }
+  return same ? was : next;
+}
+const APP = new URL(import.meta.url).pathname.split("/").pop(), RELOADED = "sage-board-reloaded";
+const reloadFor = build => {
+  try {
+    if (sessionStorage.getItem(RELOADED) === build) return false;
+    sessionStorage.setItem(RELOADED, build);
+  } catch { return false; }
+  location.reload();
+  return true;
+};
+
 export function useModel(url) {
   const [state, setState] = useState({ model: null, link: "connecting", lostAt: null, notice: null });
   useEffect(() => {
-    let source, timer, closed = false;
+    let source, timer, closed = false, held = null, id = null, build = null, shown = null;
+    const show = (next, nextId = id) => {
+      const model = shown = reuseUnchanged(shown, shownOf(next));
+      held = next; id = nextId;
+      startTransition(() => setState(previous => ({ ...previous, model, link: "live", lostAt: null })));
+    };
     const open = () => {
+      held = null; id = null;
       source = new EventSource(url);
+      source.addEventListener("open", () => { build = null; });
+      source.addEventListener("app", event => { try { build = JSON.parse(event.data).script; } catch {} });
       source.addEventListener("model", event => {
-        let model;
-        try { model = JSON.parse(event.data); model.chiefs = (model.chiefs ?? []).map(localName); } catch { return; }
-        liveRead = !model.saved;
-        setState(previous => ({ ...previous, model, link: "live", lostAt: null }));
+        if (build !== APP && reloadFor(String(build))) return;
+        let next;
+        try { next = JSON.parse(event.data); show(next, event.lastEventId); } catch { return; }
+        liveRead = !next.saved;
+      });
+      source.addEventListener("delta", event => {
+        try {
+          const delta = JSON.parse(event.data), [epoch] = event.lastEventId.split(".");
+          const next = held && id === `${epoch}.${delta.from}` && applyDelta(held, delta);
+          if (!next) throw new Error("this page cannot apply the delta");
+          show(next, event.lastEventId);
+        } catch { source.close(); open(); }
       });
       source.addEventListener("read", event => {
-        const { at } = JSON.parse(event.data);
-        setState(previous => ({ ...previous, model: { ...previous.model, at } }));
+        if (!held) return;
+        try { show({ ...held, at: JSON.parse(event.data).at }); } catch {}
       });
       source.addEventListener("notice", event => {
         let text = null;

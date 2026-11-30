@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
+import { pageLists } from "../packages/sage-core/board-page.mjs";
 import { boardChiefs } from "../packages/sage-core/chief-live.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 
@@ -11,6 +12,7 @@ const NOW = "2026-11-13T12:00:00.000Z";
 const source = (tables = appTables(NOW), label = "claude") => ({ id: label, label, provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
   projects: [{ key: `${label}/sample-app-abc123`, source: label, name: "sample-app-abc123", checkout: "/sample/app", displayName: "sample app", diagnostics: [], warnings: [], tables, observations: { version: 1, records: [] } }] });
 const overview = (tables, now = NOW, label) => boardOverview(buildBoardModel([source(tables, label)], { now }));
+const paged = model => ({ ...model, ...pageLists(model) });
 const stuck = view => view.agents.reduce((n, book) => n + book.look, 0);
 
 test("T1054: Needs you lists each open question oldest first, with its recommendation, gate, task and the time it was asked", () => {
@@ -213,7 +215,7 @@ test("T1223: each move of the row's state chart, and abandoned goes to done from
 
 const key = id => `claude/sample-app-abc123/${id}`;
 test("T1223: the model keeps levels 0-2: all projects, a project, a milestone and the tasks in no milestone, each by row state", () => {
-  const { levels } = overview();
+  const { levels } = paged(overview());
   const lists = node => ({ needs: node.needs, work: node.work, waits: node.waits, done: node.done, agents: node.agents });
   assert.deepEqual(lists(levels.all), { needs: [key("T10"), key("T30")], work: [key("T3")], waits: [key("T11"), key("T2"), key("T4")], done: [key("T1"), key("T21"), key("T20")], agents: 1 },
     "needs you by the oldest question first; at work and waits by priority; done newest first");
@@ -226,30 +228,26 @@ test("T1223: the model keeps levels 0-2: all projects, a project, a milestone an
     [key("M3")]: { needs: [], work: [], waits: [], done: [key("T21"), key("T20")], agents: 0 },
   });
   assert.deepEqual(lists(levels.loose["sample-app-abc123"]), { needs: [key("T30")], work: [], waits: [], done: [], agents: 0 });
-  assert.deepEqual(overview(undefined, "2026-11-19T12:00:00.000Z").levels.all.done, [key("T1")], "a done row stays 7 days: T21 and T20 ended earlier");
+  assert.deepEqual(paged(overview(undefined, "2026-11-19T12:00:00.000Z")).levels.all.done, [key("T1")], "a done row stays 7 days: T21 and T20 ended earlier");
 });
 
 test("T1223: an archived project keeps its own levels, and all projects leaves its rows out", () => {
   const live = source(), put = source(appTables(NOW), "codex");
   Object.assign(put.projects[0], { key: "codex/old-app-def456", name: "old-app-def456", checkout: "/sample/old-app", displayName: "old app", archived: true });
-  const { levels } = boardOverview(buildBoardModel([live, put], { now: NOW }));
+  const { levels } = paged(boardOverview(buildBoardModel([live, put], { now: NOW })));
   assert.deepEqual(levels.all.projects, ["sample-app-abc123", "old-app-def456"]);
   assert.ok([...levels.all.needs, ...levels.all.waits, ...levels.all.done, ...levels.all.milestones].every(item => item.startsWith("claude/")), "no row of the archived project");
   assert.deepEqual(levels.projects["old-app-def456"].needs, ["codex/old-app-def456/T10", "codex/old-app-def456/T30"]);
 });
 
-test("T1223: the search rows hold open, ended and archived tasks, the approved designs and the projects, open work first", () => {
-  const live = source(), put = source(appTables(NOW), "codex");
-  Object.assign(put.projects[0], { key: "codex/old-app-def456", name: "old-app-def456", checkout: "/sample/old-app", displayName: "old app", archived: true });
-  live.projects[0].designs = [{ task: "T1", gate: "G6", design: "designs/final", answer: "Approve", at: "2026-11-12T10:00:00.000Z", files: 2 }];
-  const { search } = boardOverview(buildBoardModel([live, put], { now: NOW }));
-  const of = (kind, project) => search.filter(row => row.kind === kind && row.project === project);
-  assert.deepEqual(of("task", "sample-app-abc123").map(row => [row.id, row.rank]).sort(), [["T1", 1], ["T10", 0], ["T11", 0], ["T2", 0], ["T20", 1], ["T21", 1], ["T3", 0], ["T30", 0], ["T4", 0]], "open 0, ended 1");
-  assert.ok(of("task", "old-app-def456").length === 9 && of("task", "old-app-def456").every(row => row.rank === 2), "archived: 2");
-  assert.deepEqual(of("design", "sample-app-abc123").map(row => [row.key, row.id, row.label, row.rank]), [[key("T1/G6"), "T1", "Sample pinned bundle", 1]]);
-  assert.deepEqual(search.filter(row => row.kind === "project").map(row => [row.key, row.label, row.rank]), [["sample-app-abc123", "sample app", 0], ["old-app-def456", "old app", 2]]);
-  assert.deepEqual(search.map(row => row.rank), search.map(row => row.rank).sort(), "rank order");
-  assert.equal(search.find(row => row.id === "T3").row, "work");
+test("F-T1310-4: a read whose task rows have no agent count, such as a read saved by an older board, counts 0 agents at each level, not NaN", () => {
+  const view = overview();
+  const { levels } = pageLists({ ...view, tasks: view.tasks.map(({ agents: _agents, ...row }) => row) });
+  assert.deepEqual([levels.all.agents, levels.projects["sample-app-abc123"].agents, levels.milestones[key("M1")].agents], [0, 0, 0]);
+});
+
+test("F-T1310-6, F-T1310-8: the page makes only the lists that a view reads: its levels, and no search rows", () => {
+  assert.deepEqual(Object.keys(pageLists(overview())), ["levels"]);
 });
 
 test("T1223: the approved-design rows: the newest approved design of each task that is not abandoned, newest first, on each level", () => {
@@ -259,7 +257,7 @@ test("T1223: the approved-design rows: the newest approved design of each task t
   const design = (task, gate, at, answer = "Approve") => ({ task, gate, design: "designs/final", answer, at, files: 1 });
   book.projects[0].designs = [design("T1", "G6", "2026-11-10T10:00:00.000Z"), design("T1", "G7", "2026-11-11T10:00:00.000Z", "Approve with your words: bigger buttons"),
     design("T21", "G8", "2026-11-12T10:00:00.000Z"), design("T4", "G9", "2026-11-13T10:00:00.000Z"), design("T99", "G10", "2026-11-13T11:00:00.000Z")];
-  const view = boardOverview(buildBoardModel([book], { now: NOW }));
+  const view = paged(boardOverview(buildBoardModel([book], { now: NOW })));
   assert.deepEqual(view.designs.map(row => [row.key, row.task, row.gate, row.answer, row.milestone]), [
     [key("T21/G8"), key("T21"), "G8", "Approve", key("M3")],
     [key("T1/G7"), key("T1"), "G7", "Approve with your words: bigger buttons", key("M1")],
@@ -301,7 +299,7 @@ test("T1257: a milestone keeps every task, merged ones of any age too, in its wa
   const tables = appTables(NOW);
   tables.tasks.push({ ...tables.tasks[0], id: "T14", name: "Old budget", title: "Sample old budget", state: "merged" });
   tables.decisions.push({ at: "2026-10-20T12:00:00.000Z", task: "T14", decision: "state merged", why: "sample" });
-  const { milestones, levels, tasks } = overview(tables), m1 = milestones.find(m => m.id === "M1");
+  const { milestones, levels, tasks } = paged(overview(tables)), m1 = milestones.find(m => m.id === "M1");
   assert.deepEqual(m1.tasks.map((task, i) => [task.split("/").at(-1), m1.depths[i]]), [["T1", 0], ["T2", 1], ["T3", 1], ["T14", 1], ["T4", 2]], "the pilot first, then each task one line below what it waits for");
   assert.deepEqual(levels.milestones[key("M1")].done, [key("T1"), key("T14")], "the milestone level keeps the merge of 24 days ago");
   assert.ok(!levels.projects["sample-app-abc123"].done.includes(key("T14")), "the project level keeps Done in the last 7 days");

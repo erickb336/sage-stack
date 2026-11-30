@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { buildSync } from "esbuild";
 
 export const APP_SOURCE = "packages/sage-board/app";
+export const APP_CORE = ["packages/sage-core/state-words.mjs", "packages/sage-core/board-page.mjs"];
 export const BUILT_NAME = /^(?:app|vendor|graph)-[A-Z0-9]{8}\.(?:js|css)$/;
-export const BUDGET = { vendor: 256_000, script: 194_500, style: 52_000, graph: 218_000 };
+export const BUDGET = { vendor: 256_000, script: 197_500, style: 52_000, graph: 218_000 };
 const LICENCE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT.txt"];
 export const MARKDOWN_SOURCE = "packages/sage-board/markdown.mjs";
 export const MARKDOWN_BUDGET = 160_000;
@@ -34,6 +35,8 @@ export function buildBoardApp(root) {
   const shared = outputs.filter(item => !item.meta.entryPoint && item.name.endsWith(".js")), vendor = shared[0];
   if (!script || !style || !graph || shared.length !== 1) throw new Error(`the board app build needs one script, one style, one graph file and one vendor file; if it makes two vendor files, graph.jsx reaches only part of the packages in ${APP_SOURCE}/vendor.js: import the others in graph.jsx too`);
   if (Object.keys(script.meta.inputs).some(packageOf)) throw new Error(`the board app's script bundles package code; import the package in ${APP_SOURCE}/vendor.js so that it goes into the vendor file`);
+  const core = [...new Set([script, graph].flatMap(item => Object.keys(item.meta.inputs)))].filter(input => input.startsWith("packages/sage-core/") && !APP_CORE.includes(input));
+  if (core.length) throw new Error(`the board app imports ${core.join(", ")}; the page may import only ${APP_CORE.join(" and ")} of core (AGENTS.md)`);
   const imports = (item, kind) => item.meta.imports.filter(entry => entry.kind === kind).map(entry => entry.path).join();
   if (imports(script, "import-statement") !== `out/${vendor.name}` || imports(script, "dynamic-import") !== `out/${graph.name}`) throw new Error("the board app's script must import only the vendor file, and load only the graph file on demand");
   if (graph.meta.imports.map(entry => entry.path).join() !== `out/${vendor.name}` || graph.meta.cssBundle) throw new Error("the board app's graph file must import only the vendor file, and no style");

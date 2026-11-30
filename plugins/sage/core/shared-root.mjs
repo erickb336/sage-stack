@@ -19,9 +19,13 @@ const COMMITS = /^(?:[0-9a-f]{40,64}(?:,[0-9a-f]{40,64})*)?$/;
 const SHALLOW = "A shallow clone needs its full history here: run git fetch --unshallow in it, then try again.";
 const LASTS = "Note: no sage command can change this answer later.";
 
+export const gitRemote = (url) => {
+  const match = /^(?:(?:https:\/\/(?:[^\s/@]+@)?|ssh:\/\/git@)([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\d+)(?=\/))?|git@([A-Za-z0-9][A-Za-z0-9.-]*))[:/]([A-Za-z0-9][A-Za-z0-9-]*)\/([\w-][\w.-]*?)(?:\.git)?\/?$/.exec(url ?? "");
+  return match ? { host: match[1] ?? match[3], port: match[2], owner: match[4], repo: match[5] } : null;
+};
 export const githubRemote = (url) => {
-  const match = /^(?:https:\/\/(?:[^\s/@]+@)?|ssh:\/\/git@|git@)github\.com[:/]([A-Za-z0-9][A-Za-z0-9-]*)\/([\w-][\w.-]*?)(?:\.git)?\/?$/.exec(url ?? "");
-  return match ? `${match[1]}/${match[2]}` : null;
+  const remote = gitRemote(url);
+  return remote?.host === "github.com" && !remote.port ? `${remote.owner}/${remote.repo}` : null;
 };
 const renamedOnGitHub = (names, env) => {
   const deadline = Date.now() + 3000, found = [];
@@ -63,12 +67,12 @@ export const gone = ({ root }) => {
 export const checkoutGone = ({ root }) => gone({ root: join(root, ".git") });
 const disjoint = (a, b) => !!a && !!b && !a.split(",").some((commit) => b.split(",").includes(commit));
 const shares = (a, b) => !!a && !!b && !disjoint(a, b);
-export const ownerOf = (rows, folder) => {
-  const mine = rows.filter((r) => r.folder === folder && r.commits).sort((a, b) => a.at.localeCompare(b.at)), live = mine.filter((r) => !gone(r));
+export const ownerOf = (rows, folder, isGone = gone) => {
+  const mine = rows.filter((r) => r.folder === folder && r.commits).sort((a, b) => a.at.localeCompare(b.at)), live = mine.filter((r) => !isGone(r));
   return live.find((r) => shares(r.commits, mine[0].commits)) ?? live[0] ?? mine[0];
 };
-export const linkedRows = (rows, folder) => {
-  const owner = ownerOf(rows, folder), mine = rows.filter((r) => r.folder === folder).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 64);
+export const linkedRows = (rows, folder, isGone = gone) => {
+  const owner = ownerOf(rows, folder, isGone), mine = rows.filter((r) => r.folder === folder).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 64);
   return { linked: mine.filter((r) => !owner || !r.commits || shares(r.commits, owner.commits)), foreign: mine.filter((r) => owner && r.commits && !shares(r.commits, owner.commits)) };
 };
 export const plainName = (name) => String(name ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");

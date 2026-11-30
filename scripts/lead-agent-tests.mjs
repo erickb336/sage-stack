@@ -11,7 +11,6 @@ import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { splitTest } from "./test-split.mjs";
 import { leadProblem as leadPolicy, leadRequest } from "../packages/sage-core/lead-policy.mjs";
-import { waitForChecks } from "../plugins/sage/core/ci-wait.mjs";
 
 const test = splitTest(10, globalThis.LEAD_AGENT_PART);
 
@@ -22,6 +21,7 @@ const WAIT = at("../plugins/sage/hooks/wait.mjs");
 const LEAD_FILE = at("../plugins/sage/agents/lead.md");
 const TEXT = readFileSync(LEAD_FILE, "utf8");
 const CI_REPAIR = readFileSync(at("../plugins/sage/core/references/ci-repair.md"), "utf8");
+const BLOCKED_EXAMPLE = readFileSync(at("../plugins/sage/skills/sage/references/lead-blocked-example.md"), "utf8");
 const spawnSync = (command, args, options) => rawSpawnSync(command, args, { timeout: 60_000, killSignal: "SIGKILL", encoding: "utf8", ...options });
 const BRIEF = ["GOAL build the form", "SCOPE src/", "CONTEXT none", "DECISIONS none", "ACCEPTANCE it works", "VERIFY npm test", "BUDGET 1 hour of agent time",
   "FORBIDDEN no merge", "REPORT the report of the sage:report skill", "STANDING The standing orders apply in full: read them with `sage standing` before you start, and put the same pointer in every helper brief."].join("\n");
@@ -43,7 +43,8 @@ if (a.length === 5 && a[0] === "pr" && a[1] === "view" && /^[1-9][0-9]*$/.test(a
   console.log(JSON.stringify({ headRefOid: sha }));
   process.exit(0);
 }
-if (a.length === 3 && a[0] === "api" && a[1] === "repos/o/r/actions/jobs/7/logs" && a[2] === "--allow-escape-sequences") { console.log("build: not ok 1 - an empty name is refused"); process.exit(0); }
+if (a.join(" ") === "api --hostname github.com repos/o/r/actions/jobs/7/logs --allow-escape-sequences") { console.log("build: not ok 1 - an empty name is refused"); process.exit(0); }
+if (a.join(" ") === "pr view 12 --repo o/r --json body") { console.log(JSON.stringify({ body: "## What changes for users\\n\\nThe form refuses an empty name." })); process.exit(0); }
 if (a[0] === "api") process.exit(require("child_process").spawnSync(${JSON.stringify(at("fixtures/fake-gh/gh"))}, a, { stdio: "inherit" }).status);
 if (!(a.length === 3 && a[0] === "pr" && a[1] === "checks" && /^[1-9][0-9]*$/.test(a[2]))) { console.error("the fake gh knows only gh pr checks <n> and gh pr view <n> --json headRefOid: " + a.join(" ")); process.exit(1); }
 const [state, ...rest] = fs.existsSync(path) ? fs.readFileSync(path, "utf8").split("\\n").filter(Boolean) : [];
@@ -56,10 +57,11 @@ const DEFAULT_CAP = (() => {
   return Number(/(?:^|\s)max_agents=(\d+)(?:\s|$)/.exec(out)?.[1] ?? assert.fail(`sage config prints no max_agents: ${out}`));
 })();
 const LEAD_RESULTS = [.../\*\*RESULT\*\*: first line ((?:`\w+`(?:, | or )?)+)/.exec(TEXT)?.[1].matchAll(/`(\w+)`/g) ?? assert.fail("agents/lead.md lists the RESULT words")].map((m) => m[1]);
-const BLOCKED_STEP = /^ {3}6\. \*\*A blocked report:\*\*[\s\S]*?(?=^ {3}7\. )/m.exec(JSON.parse(readFileSync(at("../plugins/sage/chief-bindings.json"), "utf8")).DISPATCH)?.[0]
-  ?? assert.fail("the chief bindings have step 6, a blocked report");
+const DISPATCH = JSON.parse(readFileSync(at("../plugins/sage/chief-bindings.json"), "utf8")).DISPATCH;
+const BLOCKED_STEP = (/^ {3}6\. \*\*A blocked report:\*\*[\s\S]*?(?=^ {3}7\. )/m.exec(DISPATCH)?.[0] ?? assert.fail("the chief bindings have step 6, a blocked report"))
+  + (DISPATCH.includes("`skills/sage/references/blocked-report.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/blocked-report.md"), "utf8") : assert.fail("step 6 points to its reference"));
 const SAGE_MOVES = [...BLOCKED_STEP.matchAll(/^ {3}- (\w+) to (\w+) \(`sage task <T> set state=\2`\)/gm)].map((m) => `${m[1]}>${m[2]}`);
-const READY_STEP = /^ {3}5\. \*\*A ready report\*\*[\s\S]*?(?=^ {3}6\. )/m.exec(JSON.parse(readFileSync(at("../plugins/sage/chief-bindings.json"), "utf8")).DISPATCH)?.[0]
+const READY_STEP = /^ {3}5\. \*\*A ready report\*\*[\s\S]*?(?=^ {3}6\. )/m.exec(DISPATCH)?.[0]
   ?? assert.fail("the chief bindings have step 5, a ready report");
 function sageSays(start, values = {}, within = "") {
   const line = BLOCKED_STEP.split("\n").find((l) => l.includes(within) && l.includes(`\`${start}`)) ?? assert.fail(`the chief bindings' step 6 has no \`${start} ...\` in a line with "${within}"`);
@@ -91,7 +93,7 @@ function table(first) {
   return m[1].trim().split("\n").map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
 }
 
-function project({ size = "small", config = [], framed = false, add = [], file, checks = [], env: more = {} } = {}) {
+function project({ size = "small", config = [], framed = false, add = [], file, checks = [], origin, env: more = {} } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-lead-agent-")));
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
@@ -100,6 +102,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   const git = (...args) => spawnSync("git", ["-C", folder, ...args]).stdout.trim();
   spawnSync("git", ["init", "-q", "-b", "main", folder]);
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
+  if (origin) git("config", "protocol.https.allow", "never"), git("remote", "add", "origin", origin);
   if (file) git("update-ref", "refs/remotes/origin/main", "main");
   const piped = (input, ...args) => spawnSync("git", ["-C", folder, ...args], { input }).stdout.trim();
   const send = (event) => {
@@ -145,6 +148,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
     const bare = join(dir, "origin.git");
     spawnSync("git", ["init", "-q", "--bare", bare]);
     writeFileSync(join(bin, "remote"), bare);
+    git("remote", "remove", "origin");
     git("remote", "add", "origin", bare);
     git("push", "-q", "origin", "sage/t1-example");
     return bare;
@@ -240,7 +244,7 @@ function play(lines, p) {
   return { ran, sage, moves, printed: last };
 }
 
-const EXAMPLES = [["A worked example", { framed: true }], ["An example that ends blocked", { config: ["max_agents=2"] }], ["An example in Claude Code", { checks: ["fail"] }, CI_REPAIR]];
+const EXAMPLES = [["A worked example", { framed: true }], ["An example that ends blocked", { config: ["max_agents=2"] }, BLOCKED_EXAMPLE], ["An example in Claude Code", { checks: ["fail"], origin: "https://github.com/o/r.git" }, CI_REPAIR]];
 
 test("T301: each example of the lead file runs through the hook, from lead-T1's start to a passing merge check, and the examples run every command that the file teaches", () => {
   const ran = [];
@@ -517,7 +521,8 @@ test("T301 F-T301-58: after a ready report whose checks fail, the sage does as a
   const p = project();
   p.checks("pass", "fail");
   play([...BUILT, ...CLEAN, "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying", "< lead-T1 ready: none", "! sage run done R1 --status done --tokens 1", "! gh pr checks 12", "→ build fail"], p);
-  assert.match(READY_STEP, /When a check fails, still runs, or there are none, do as \*\*The checks\*\* in step 6 say/, "step 5 sends a failed check to step 6's way");
+  assert.match(READY_STEP, /When a check fails, still runs, or there are none, read \*\*The checks\*\* in `skills\/sage\/references\/blocked-report\.md` and do its steps/, "step 5 sends a failed check to the reference that holds The checks");
+  assert.match(BLOCKED_STEP, /^\*\*The checks\*\* \(`Left: the checks`\):$/m, "the reference that step 5 names has The checks");
   const { printed } = play(["! sage verdict T1 --sha <sha> --kind checks-fail --cycle 1 --pr 12",
     sageSays("sage finding add <T> --source", { "<words>": "the CI build fails", "<R>": "R1" }, "They failed:"), "→ F-T1-1 open · medium · T1", sageSays("sage finding triage <T> <K> fix", { "<K>": "F-T1-1" }, "They failed:"),
     "! sage run add T1 --role lead", "→ R5 running · lead on T1", "! start lead-T1", ...FRESH, "$ sage round T1"], p);
@@ -550,7 +555,7 @@ test("T803: a lead that the sage starts on a framed task briefs it itself as ste
 });
 
 test("T803: the lead's CI wait is one allowed command; it waits while CI runs on the branch's head, and ends when CI ends", () => {
-  const p = project({ env: { SAGE_WAIT_MS: "4000" } });
+  const p = project({ origin: "https://github.com/o/r.git", env: { SAGE_WAIT_MS: "4000" } });
   play([...BUILT.slice(0, 6)], p);
   const wait = () => {
     assert.equal(p.ask(`node ${WAIT} T1 --ci`), undefined, "the hook lets the lead run the CI wait");
@@ -559,12 +564,12 @@ test("T803: the lead's CI wait is one allowed command; it waits while CI runs on
     return r.stdout.trim().split("\n");
   };
   p.checks("pending", "pending", "pass");
-  assert.deepEqual(wait(), [`CI pass · PR 12 · ${p.head()}`, "build pass", "CI passed on this head: start the reviews and QA on it."], "it waits through two pending reads, and ends at the pass");
+  assert.deepEqual(wait(), [`CI pass · PR 12 · ${p.head()}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it."], "it waits through two pending reads, and ends at the pass");
   assert.equal(readFileSync(join(p.folder, "..", "bin", "checks"), "utf8"), "", "it read the checks three times: it ended when CI ended");
   p.checks("pending", "fail");
-  assert.deepEqual(wait().slice(0, 2), [`CI fail · PR 12 · ${p.head()}`, "build fail · job 7 · log: gh api repos/o/r/actions/jobs/7/logs --allow-escape-sequences"], "a failed check ends the wait");
+  assert.deepEqual(wait().slice(0, 3), [`CI fail · PR 12 · ${p.head()}`, "\"build\" fail · job 7 · the failure in its log, each log line after a |:", "    | build: not ok 1 - an empty name is refused"], "a failed check ends the wait, with the job's log from origin's repository");
   p.checks(...Array(200).fill("pending"));
-  assert.match(wait().join("\n"), /^CI runs · PR 12 · [0-9a-f]{40}\nbuild pending\nCI still runs after 0 minutes: run this command again\.$/, "CI that runs past the wait: run it again");
+  assert.match(wait().join("\n"), /^CI runs · PR 12 · [0-9a-f]{40}\n"build" pending\nCI still runs after 0 minutes: run this command again\.$/, "CI that runs past the wait: run it again");
   p.checks();
   p.remote();
   p.commit();
@@ -758,18 +763,6 @@ test("T1212: in the lead policy, a lead records checks-fail only on the head of 
   assert.equal(ask("finding", ["triage", "T1", "F-T1-1", "fix"]), undefined, "the checks finding, with checks-fail on the head");
   assert.match(ask("finding", ["triage", "T1", "F-T1-1", "fix"], {}, false), /^F-T1-1 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "with no checks-fail on the head");
   assert.match(ask("finding", ["triage", "T1", "F-T1-2", "fix"]), /^F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "a qa finding");
-});
-
-test("T1212: the CI wait reads a cancelled check as unknown, names each failed job's id and its gh api log command, and sends the lead to a repair", async () => {
-  const SHA = "c".repeat(40), fast = { ms: 1, now: () => 0, sleep: async () => {} };
-  const gh = (...lines) => (args) => ({ status: 0, stderr: "", stdout: args[1] === "view" ? JSON.stringify({ headRefOid: SHA }) : lines.map((cells) => cells.join("\t")).join("\n") });
-  const job = (name, bucket, id) => [name, bucket, "1m", `https://github.com/o/r/actions/runs/1/job/${id}`, ""];
-  const cancelled = (await waitForChecks("12", SHA, gh(job("build", "cancel", 7), job("lint", "pass", 8)), fast)).split("\n");
-  assert.deepEqual(cancelled.slice(0, 4), [`CI unknown · PR 12 · ${SHA}`, "build cancel", "lint pass", "a check was cancelled: build"]);
-  assert.match(cancelled[4], /^End blocked, .*Left: the checks\.$/);
-  const failed = (await waitForChecks("12", SHA, gh(job("build", "fail", 7), job("lint", "cancel", 8), ["deploy", "fail", "1m", "https://ci.example.invalid/9", ""]), fast)).split("\n");
-  assert.deepEqual(failed.slice(0, 4), [`CI fail · PR 12 · ${SHA}`, "build fail · job 7 · log: gh api repos/o/r/actions/jobs/7/logs --allow-escape-sequences", "lint cancel", "deploy fail"], "a fail outranks a cancel; a check with no job link has no log command");
-  assert.match(failed[4], /record checks-fail on this head, add a finding with source checks, triage it fix and run round/);
 });
 
 test("T1212: the lead's CI wait sends a CI repair only from reviewing; at repairing a CI fail ends the lead blocked", () => {

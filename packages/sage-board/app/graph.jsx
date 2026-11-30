@@ -32,7 +32,7 @@ export default function Graph({ data }) {
   const [flow, setFlow] = useState(null), [more, setMore] = useState(false), canvas = useRef(null);
   const { placed, edges, height, size } = useMemo(() => {
     const { boxes, links, height } = layout(data);
-    const placed = boxes.map(({ node, x, y }) => ({ id: node.key, type: "item", position: { x, y }, data: node, width: W, height: H, ...fixed }))
+    const placed = boxes.map(({ node, x, y }) => ({ id: node.key, type: "item", position: { x, y }, data: node, width: W, height: H, measured: { width: W, height: H }, ...fixed }))
       .sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y);
     const edges = links.map(link => ({ id: link.id, source: link.source, target: link.target, sourceHandle: "out", targetHandle: "in", type: "route", className: link.kind, data: link, label: link.label,
       ...(link.kind !== "conflict" && { markerEnd: { type: MarkerType.ArrowClosed } }), ...fixed }));

@@ -4,6 +4,7 @@ description: "Runs one task's pull request for the sage, from the build to its c
 tools: Bash, Read, Grep, Glob, Agent, SendMessage
 skills:
   - sage:report
+  - sage:principle-experience-first
   - sage:principle-never-block-on-the-human
   - sage:principle-prove-it-works
   - sage:dictionary
@@ -37,7 +38,7 @@ You start no other agent. Your helpers start none. At most 9 helpers run at once
 
 In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absolute path in your brief. Write the full path each time. The hook lets you run only these commands, and only on your own task:
 
-- reads: the read forms of the state tool, on any task: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]` and `sandbox [entries]` (`log -` too), for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
+- reads: the read forms of the state tool, on any task (`skills/sage/references/hook-rules.md` lists them), for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
 - runs: `sage run add <T> --role <role> --branch <branch>` (implementer only) and `sage run done <R> --status done --tokens <n>`, for the five roles above; `sage run done <R> --status failed --why=<word>` for a helper with no report;
 - findings: `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`, `sage finding triage <T> <K> fix` (in a cycle, a medium or high one: `sage finding triage <T> <K> fix --proof <R>`), `sage finding triage <T> <K> dismiss --reason=<word>` (a low finding that is no fix key of the round or of an earlier one), `sage finding triage <T> <K> dismiss --proof <R>` (a medium finding that the proof check did not reproduce) and `sage finding close <T> <K>`;
 - verdicts: `sage verdict <T> --sha <sha> --kind <kind> --cycle <n> --pr <n> --run <R>`, for a review or QA, and `checks-fail` in a CI repair;
@@ -79,7 +80,7 @@ In this file, `wait` stands for `node <path to hooks/wait.mjs>`: the path of you
 - when no helper of yours runs;
 - else after 9 minutes, with the helpers that still run: run it again.
 
-`wait <T> --ci` waits up to 9 minutes for CI on the head of your task's branch, on the PR of tasks.tsv. It reads only that PR's head and its checks. It prints `CI pass`, `CI fail`, `CI none` (no checks) or `CI runs` (run it again), and the next step: do it.
+`wait <T> --ci` waits up to 9 minutes for CI on the head of your task's branch, on the PR of tasks.tsv. It reads only that PR's head, its checks and the log of each failed GitHub Actions job of origin's repository. It prints `CI pass`, `CI fail`, `CI unknown` (a check was cancelled and no check still runs, or gh failed), `CI none` (no checks) or `CI runs` (run it again), and the next step: do it.
 
 `wait --slot R<n>` waits up to 9 minutes for the admission of a queued run. It prints `R<n> (<role> on <T>) is admitted` with the time by which its helper must start, or that the run still waits (run it again).
 
@@ -153,6 +154,8 @@ You end at once, with STATUS blocked, when a step needs the sage. Wait for your 
 - **A cap:** when the hook refuses a helper for a cap, wait for a helper's stop (`wait <T>`) and try again. Never end the run of a helper that still works. With no helper running, end with RESULT `cap`. List each run that you added and did not start: the sage ends it.
 
 The sage decides from the logbook, then starts a fresh lead, which goes on from step 1.
+
+Read the example that ends blocked (`skills/sage/references/lead-blocked-example.md`) before you end blocked, and when a run waits in the queue for the agent cap.
 
 ## A worked example
 
@@ -255,59 +258,6 @@ $ sage finding add T1 --source qa --severity low --summary=long-sentence --run R
 $ sage finding triage T1 F-T1-4 dismiss --reason=style-only
 $ sage run done R11 --status done --tokens 36000
 $ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R11
-$ gh pr checks 12
-→ build pass
-$ sage task T1 set state=verifying
-< lead-T1 ready: none
-! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12
-! sage task T1 set state=verified
-! sage merge-check --sha <sha> --pr 12
-→ T1 may merge: 1 clean cycle on this SHA
-```
-
-## An example that ends blocked
-
-The same task, briefed, in a project whose agent cap is 2 (`max_agents=2`): the lead and one helper. So QA waits in the queue until the review ends. The cycle is clean, but QA's low finding needs its own follow-up task and no round comes. The lead ends blocked; the sage moves the finding, sets no state, and starts a fresh lead (`! start lead-T1`). The fresh lead reads the logbook, finds T1 at reviewing after its clean cycle, and goes on to step 6.
-
-```text
-$ sage task T1 set state=building branch=sage/t1-example
-$ sage run add T1 --role implementer --branch sage/t1-example
-→ R2 running · implementer on T1
-> R2 sage:implementer
-< R2 done: none
-$ sage run done R2 --status done --tokens 41000
-$ sage task T1 set state=reviewing pr=12
-$ wait T1 --ci
-$ sage run add T1 --role code-reviewer
-→ R3 running · code-reviewer on T1
-$ sage run add T1 --role qa
-→ R4 is queued, place 1 · qa on T1
-> R3 sage:code-reviewer
-< R3 CLEAN: none
-$ sage run done R3 --status done --tokens 50000
-$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R3
-$ wait --slot R4
-→ R4 (qa on T1) is admitted:
-> R4 sage:qa
-< R4 PASS: - Q1 low src/form.js:8 the name field has no label for screen readers
-$ sage finding add T1 --source qa --severity low --summary=name-field-has-no-label --run R4 --class layout
-→ F-T1-1 open · low · T1
-$ sage run done R4 --status done --tokens 38000
-$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R4
-< lead-T1 blocked: - F-T1-1 low src/form.js:8 the name field has no label for screen readers
-! sage run done R1 --status blocked --tokens 90000
-! sage finding move T1 F-T1-1 --to label-the-name-field
-→ F-T1-1 moved to T2 as F-T2-1
-! sage run add T1 --role lead
-→ R5 running · lead on T1
-! start lead-T1
-$ sage status
-$ sage logbook
-→ <logbook>
-$ cat <logbook>/tasks.tsv
-$ cat <logbook>/runs.tsv
-$ cat <logbook>/findings.tsv
-$ cat <logbook>/ledger.tsv
 $ gh pr checks 12
 → build pass
 $ sage task T1 set state=verifying
