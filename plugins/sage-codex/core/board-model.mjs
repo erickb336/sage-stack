@@ -396,7 +396,6 @@ function movedIn(project, task) {
   }
 }
 export const isOpen = task => !ENDED.includes(task.state) && !task.moved;
-export const ROW_STATES = ["needs", "work", "waits", "done"];
 export const rowState = task => task.state === "abandoned" ? "done" : task.reasons.length ? "needs" : !isOpen(task) ? "done" : task.agents.length ? "work" : "waits";
 const gateNumber = gate => Number(gate.slice(1));
 function approvedDesigns(sources, byKey) {
