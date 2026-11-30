@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { applyDelta, pageLists } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
@@ -19,21 +20,35 @@ export const answerOf = async response => response.ok ? response.json() : Promis
 let liveRead = false;
 export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
 
+const shownOf = held => ({ ...held, chiefs: (held.chiefs ?? []).map(localName), ...pageLists(held) });
+
 export function useModel(url) {
   const [state, setState] = useState({ model: null, link: "connecting", lostAt: null, notice: null });
   useEffect(() => {
-    let source, timer, closed = false;
+    let source, timer, closed = false, held = null, id = null;
+    const show = () => setState(previous => ({ ...previous, model: shownOf(held), link: "live", lostAt: null }));
     const open = () => {
+      held = null; id = null;
       source = new EventSource(url);
       source.addEventListener("model", event => {
-        let model;
-        try { model = JSON.parse(event.data); model.chiefs = (model.chiefs ?? []).map(localName); } catch { return; }
-        liveRead = !model.saved;
-        setState(previous => ({ ...previous, model, link: "live", lostAt: null }));
+        try { held = JSON.parse(event.data); } catch { return; }
+        id = event.lastEventId; liveRead = !held.saved;
+        show();
+      });
+      source.addEventListener("delta", event => {
+        let next = null;
+        try {
+          const delta = JSON.parse(event.data), [epoch] = event.lastEventId.split(".");
+          if (held && id === `${epoch}.${delta.from}`) next = applyDelta(held, delta);
+        } catch {}
+        if (!next) { source.close(); return open(); }
+        held = next; id = event.lastEventId;
+        show();
       });
       source.addEventListener("read", event => {
-        const { at } = JSON.parse(event.data);
-        setState(previous => ({ ...previous, model: { ...previous.model, at } }));
+        if (!held) return;
+        held = { ...held, at: JSON.parse(event.data).at };
+        show();
       });
       source.addEventListener("notice", event => {
         let text = null;

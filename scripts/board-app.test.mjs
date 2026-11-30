@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { APP_SOURCE, BUDGET, budgetProblems, licencesOf } from "./board-app.mjs";
 import { writeAppLogbook } from "./fixtures/board-app.mjs";
+import { pageStream } from "./fixtures/board-stream.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -28,19 +29,16 @@ async function models(url, count, change = () => {}, wait = 30_000) {
   const controller = new AbortController(), seen = [];
   const response = await fetch(url, { signal: controller.signal });
   assert.equal(response.headers.get("content-type"), "text/event-stream; charset=utf-8");
-  const reader = response.body.getReader(), decoder = new TextDecoder();
-  let buffer = "";
+  const reader = response.body.getReader(), decoder = new TextDecoder(), page = pageStream();
   const guard = setTimeout(() => controller.abort(), wait);
   try {
     while (seen.length < count) {
       const { value, done } = await reader.read().catch(() => ({ done: true }));
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end; (end = buffer.indexOf("\n\n")) !== -1;) {
-        const frame = buffer.slice(0, end); buffer = buffer.slice(end + 2);
-        if (frame.startsWith("event: activity\n")) continue;
-        assert.match(frame, /^id: \d+\nevent: model\ndata: /);
-        seen.push(JSON.parse(frame.split("\n")[2].slice("data: ".length)));
+      for (const frame of page.push(decoder.decode(value, { stream: true }))) {
+        if (frame.event === "activity") continue;
+        assert.match(frame.text, /^id: [0-9a-f]{16}\.\d+\nevent: (?:model|delta)\ndata: /);
+        seen.push(frame.model);
         if (seen.length < count) await change(seen.length);
       }
     }

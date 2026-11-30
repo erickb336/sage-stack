@@ -227,7 +227,7 @@ test("T1121 R6: /app/gate/<key> carries the material and the run that asked; the
   assert.equal(gate.run, "R8");
   assert.deepEqual(gate.material.items.map(item => item.kind), ["page", "design", "prototype", "report", "brief"]);
   const events = await get(base, "/app/events");
-  assert.match(events.body, /^id: \d+\nevent: model\n/);
+  assert.match(events.body, /^id: [0-9a-f]{16}\.\d+\nevent: model\n/);
   assert.doesNotMatch(events.body, /"material"|designs\/v2\/notes\.md/);
 });
 
