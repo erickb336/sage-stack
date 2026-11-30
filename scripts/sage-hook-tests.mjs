@@ -518,7 +518,7 @@ test("the total cap counts the agents of all projects, and each refusal is logge
 
 const FORCE = /^sage: sage mode never force-pushes\. .*Push only with git \[-C <dir>\] push/;
 const TO_MAIN = /^sage: work reaches main only through a pull request\. .*Push only with git \[-C <dir>\] push/;
-const NOT_FORM = /^sage: .*Push only with git \[-C <dir>\] push \[-u\] \[--follow-tags\] \[-o <option>\] <remote> <branch>/;
+const NOT_FORM = /^sage: .*Push only with git \[-C <dir>\] push \[-u\] \[--no-follow-tags\] \[-o <option>\] <remote> <branch>/;
 const wrongRefusals = (s, cases, expected, cwd) => cases.flatMap((command) => {
   const reason = denied(s.send(bash(command, cwd))) ?? "allowed";
   return expected.test(reason) ? [] : [`${command} -> ${reason}`];
@@ -630,7 +630,7 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
 });
 
-test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --follow-tags, --delete, and a list around it", () => {
+test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
   const s = session();
   s.send(prompt("sage mode"));
   const pass = [
@@ -642,7 +642,7 @@ test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --foll
     "git push origin feature/main-fix",
     "git push origin main-fix",
     "git push --set-upstream origin claude/t4",
-    "git push --follow-tags -o ci.skip origin feat",
+    "git push --no-follow-tags -o ci.skip origin feat",
     "git push -o ci.skip origin feat/x",
     "git push --push-option=main origin feat/x",
     "git push -q --no-verify -u origin feat/x",

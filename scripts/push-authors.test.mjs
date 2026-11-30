@@ -219,30 +219,67 @@ test("T1214 F-T1214-7: when the hook's deadline runs out after the push form's r
   assert.match(pushes.pushProblem(push, worktree, { owner: late((dir, branch) => tool.branchBar(dir, branch, "s1", env)), identity: hookIdentity }) ?? "passed", lateText, "the owner bar");
 });
 
-test("T1214 F-T1214-25: a tag push and a branch push with --follow-tags (or push.followTags) refuse an annotated tag whose tagger email is not the identity; a lightweight tag and a tag by the identity pass", (t) => {
+test("T1214 F-T1214-25: a tag push refuses an annotated tag whose tagger email is not the identity; a lightweight tag and a tag by the identity pass", (t) => {
   const r = repository(t);
   r.git(["tag", "-a", "-m", "release", "v1-machine", "main"]);
   r.git(["tag", "-a", "-m", "release", "v1-good", "main"], IDENTITY.email);
   r.git(["tag", "v1-light", "main"]);
   const PUSH_TAG = (tag) => `git -C ${r.repo} push origin ${tag}`;
   const said = policy.pushProblem(PUSH_TAG("v1-machine"), r.repo, { identity });
-  assert.match(said ?? "passed", new RegExp(`^this push sends 1 tag on v1-machine whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): tag v1-machine \\(tagger ${MACHINE}\\)\\. Nothing was sent\\. .* v1-machine is a tag, so there is no rewrite line\\. Report it: `), "main is on the remote, so the tag sends no new commit, only its tag object");
+  assert.match(said ?? "passed", new RegExp(`^this push sends 1 tag on v1-machine whose email is not the project's no-reply identity 12345\\+someone@users\\.noreply\\.github\\.com \\(the logbook setting commit_email\\): tag v1-machine \\(tagger ${MACHINE}\\)\\. Nothing was sent\\. `), "main is on the remote, so the tag sends no new commit, only its tag object");
   assert.equal(policy.pushProblem(PUSH_TAG("v1-good"), r.repo, { identity }), undefined, "an annotated tag by the identity passes");
   assert.equal(policy.pushProblem(PUSH_TAG("v1-light"), r.repo, { identity }), undefined, "a lightweight tag has no tagger");
+});
 
+test("T1214 F-T1214-30 F-T1214-35: a branch push that follows tags (--follow-tags, or push.followTags on as git reads it) is refused, also for a tag on a commit that the remote holds; the --no-follow-tags line of the refusal passes and git then sends no tag", (t) => {
+  const r = repository(t), bare = join(r.repo, "..", "bare.git");
+  assert.equal(spawnSync("git", ["init", "-q", "--bare", "-b", "main", bare], { env: r.env }).status, 0);
+  r.git(["config", `url.${bare}.insteadOf`, "https://github.com/acme/project.git"]);
+  r.git(["push", "-q", "origin", "main"]);
+  r.git(["tag", "-a", "-m", "release", "v1-machine", "main"]);
   r.commit("a.txt", IDENTITY.email);
-  r.git(["tag", "-a", "-m", "on the branch", "v2-machine"]);
-  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "a branch push without --follow-tags sends no tag");
+  const sentTags = (...flags) => r.git(["push", "--dry-run", "--porcelain", ...flags, "origin", "sage/t9-push"]).split("\n").filter((line) => line.includes("refs/tags/"));
+  assert.equal(sentTags("--follow-tags").length, 1, "git sends the old commit's annotated tag with --follow-tags");
+  const refused = new RegExp(`^a push that follows tags .* so it refuses the push\\. Nothing was sent\\. Push the branch without its tags: (git -C ${r.repo} push --no-follow-tags -u origin sage/t9-push)\\. Push a tag by its name: git -C ${r.repo} push <remote> <tag>\\. Push only with `);
   const follow = `git -C ${r.repo} push -u --follow-tags origin sage/t9-push`;
-  assert.match(policy.pushProblem(follow, r.repo, { identity }) ?? "passed", new RegExp(`^this push sends 1 tag on sage/t9-push whose email is not .*: tag v2-machine \\(tagger ${MACHINE}\\)\\. Nothing was sent\\. .* v2-machine is a tag, so there is no rewrite line\\.`), "--follow-tags sends the annotated tag on the new commit");
-  r.git(["config", "push.followTags", "true"]);
-  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", /^this push sends 1 tag on sage\/t9-push .*tag v2-machine/, "push.followTags=true makes every push follow tags");
-  r.git(["config", "push.followTags", "false"]);
-  assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "push.followTags=false sends no tag");
-  r.git(["tag", "-d", "v2-machine"]);
-  r.git(["tag", "-a", "-m", "on the branch", "v2-good"], IDENTITY.email);
-  r.git(["tag", "v2-light"]);
-  assert.equal(policy.pushProblem(follow, r.repo, { identity }), undefined, "with --follow-tags, a tag by the identity and a lightweight tag pass");
+  const said = policy.pushProblem(follow, r.repo, { identity });
+  assert.match(said ?? "passed", refused, "--follow-tags");
+  const line = refused.exec(said)[1];
+  for (const value of ["true", "yes", "on", "1", "2", "TRUE"]) {
+    r.git(["config", "push.followTags", value]);
+    assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", refused, `push.followTags=${value}`);
+  }
+  r.git(["config", "--unset", "push.followTags"]);
+  writeFileSync(join(r.repo, ".git", "config"), "[push]\n\tfollowTags\n", { flag: "a" });
+  assert.match(policy.pushProblem(PUSH(r.repo), r.repo, { identity }) ?? "passed", refused, "a bare key is on");
+  assert.equal(sentTags().length, 1, "git reads the bare key as on");
+  assert.equal(policy.pushProblem(line, r.repo, { identity }), undefined, "the line of the refusal passes while push.followTags is on");
+  assert.deepEqual(sentTags("--no-follow-tags"), [], "and with it git sends no tag");
+  for (const value of ["false", "no", "off", "0", ""]) {
+    r.git(["config", "--replace-all", "push.followTags", value]);
+    assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, `push.followTags=${JSON.stringify(value)} is off`);
+  }
+  r.git(["push", "-q", "origin", "sage/t9-push"]);
+  r.git(["fetch", "-q", "origin"]);
+  r.git(["tag", "-a", "-m", "release", "v2-machine", "HEAD"]);
+  assert.match(policy.pushProblem(follow, r.repo, { identity }) ?? "passed", refused, "a push with no new commit that follows tags is refused too");
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin v2-machine`, r.repo, { identity }) ?? "passed", /^this push sends 1 tag on v2-machine .*tag v2-machine \(tagger someone@build-host\.local\)/, "a tag pushed by name is checked");
+});
+
+test("T1214 F-T1214-36: a tag refusal does not send the agent to fetch for a tagger email; it gives the line that makes the tag again, which then passes, and says that the branch can go without its tags", (t) => {
+  const r = repository(t);
+  r.git(["tag", "-a", "-m", "release", "v1-machine", "main"]);
+  const push = `git -C ${r.repo} push origin v1-machine`, said = policy.pushProblem(push, r.repo, { identity });
+  assert.doesNotMatch(said ?? "passed", /fetch origin and push again/, "a fetch does not change a tagger email");
+  assert.match(said, new RegExp(`A branch push sends no tags, so the task's branch can go without them: git -C ${r.repo} push origin <branch>\\.`));
+  const remake = /Make the tag again with that identity, then push it again by name: (git .*?) If you did not make the tag, report it/.exec(said)?.[1];
+  assert.ok(remake, said);
+  const [run, ...more] = programsRun(remake.replace(/\.$/, "").replace("<message>", "release"), r.repo);
+  assert.equal(more.length, 0, "the line is one git command");
+  const done = spawnSync("git", run.args, { encoding: "utf8", env: r.env });
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(policy.pushProblem(push, r.repo, { identity }), undefined, "the tag made again with the identity passes");
+  assert.equal(r.git(["rev-parse", "v1-machine^{}"]), r.base, "the tag still points at its commit");
 });
 
 test("T1214 F-T1214-23: the rewrite line completes on a new commit with an empty message", (t) => {

@@ -31,7 +31,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   if (typeof gitReader !== "function") throw new TypeError("readGit must be a function");
   if (typeof ghReader !== "function") throw new TypeError("readGh must be a function");
   if (typeof mainReason !== "string" || !mainReason.trim() || mainReason.length > 2048 || /[\x00-\x1f\x7f]/.test(mainReason)) throw new TypeError("mainReason must be a bounded message without control characters");
-  const PUSH_FORM = 'git [-C <dir>] push [-u] [--follow-tags] [-o <option>] <remote> <branch>, with the name of a remote of the checkout and the literal name of the task\'s branch: not the default branch, main or master, HEAD, @, a pattern, a variable, or a refspec with ":" or "+". To delete a branch: git push --delete <remote> <branch>';
+  const PUSH_FORM = 'git [-C <dir>] push [-u] [--no-follow-tags] [-o <option>] <remote> <branch>, with the name of a remote of the checkout and the literal name of the task\'s branch: not the default branch, main or master, HEAD, @, a pattern, a variable, or a refspec with ":" or "+". To delete a branch: git push --delete <remote> <branch>';
   const pushText = (text) => /\bpush\b/i.test(/\bgit\b([\s\S]*)/i.exec(text)?.[1] ?? "");
   const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
   const refuse = (why) => `${why} Push only with ${PUSH_FORM}.`;
@@ -61,7 +61,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     }
     return undefined;
   }
-  function sentObjects(dir, remote, name, followTags) {
+  function sentObjects(dir, remote, name) {
     const newCommits = (ref) => gitOut(dir, ["log", `--max-count=${MOST_COMMITS + 1}`, "--topo-order", "--no-show-signature", "--format=%H %P%x00%ae%x00%ce", ref, "--not", `--remotes=${remote}`, "--"]);
     let out = newCommits(`refs/heads/${name}`), tag = false;
     if (out === undefined) [out, tag] = [newCommits(`refs/tags/${name}`), true];
@@ -70,15 +70,14 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       const [ids, author = "", committer = ""] = line.split("\0"), [sha, ...parents] = ids.split(" ").filter(Boolean);
       return { label: sha.slice(0, 7), sha, parents, emails: { author, committer } };
     });
-    if (commits.length > MOST_COMMITS || !(tag || followTags)) return { tag, commits, objects: commits };
-    const refs = gitOut(dir, ["for-each-ref", "--format=%(objecttype)%00%(refname:strip=2)%00%(*objectname)%00%(taggeremail)", "refs/tags"]);
-    if (refs === undefined) return `the hook cannot read the tags of ${dir} (git for-each-ref refs/tags), so it cannot check the emails of the tags that the push sends, and it refuses the push.`;
-    const fresh = new Set(commits.map((c) => c.sha));
-    const tags = refs.split("\n").map((line) => line.split("\0")).filter(([type, ref, target]) => type === "tag" && ((tag && ref === name) || (followTags && fresh.has(target))))
-      .map(([, ref, , tagger]) => ({ label: `tag ${ref}`, name: ref, emails: { tagger: tagger.replace(/^<(.*)>$/, "$1") } }));
+    if (commits.length > MOST_COMMITS || !tag) return { tag, commits, objects: commits };
+    const refs = gitOut(dir, ["for-each-ref", "--format=%(objecttype)%00%(refname:strip=2)%00%(taggeremail)", "refs/tags"]);
+    if (refs === undefined) return `the hook cannot read the tags of ${dir} (git for-each-ref refs/tags), so it cannot check the email of the tag that the push sends, and it refuses the push.`;
+    const tags = refs.split("\n").map((line) => line.split("\0")).filter(([type, ref]) => type === "tag" && ref === name)
+      .map(([, ref, tagger]) => ({ label: `tag ${ref}`, name: ref, emails: { tagger: tagger.replace(/^<(.*)>$/, "$1") } }));
     return { tag, commits, objects: [...commits, ...tags] };
   }
-  function authorWhy({ dir, remote, branches, remove, current, followTags }, identity) {
+  function authorWhy({ dir, remote, branches, remove, current }, identity) {
     if (remove || !identity) return undefined;
     let wanted;
     try { wanted = identity(dir); } catch (e) {
@@ -88,7 +87,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     if (typeof wanted?.email !== "string" || !wanted.email) return undefined;
     const same = (email) => email.toLowerCase() === wanted.email.toLowerCase();
     for (const branch of branches) {
-      const sent = sentObjects(dir, remote, branch, followTags);
+      const sent = sentObjects(dir, remote, branch);
       if (typeof sent === "string") return sent;
       const { tag, commits, objects } = sent;
       const fetch = `First, if ${remote} may hold some of them already, run git -C ${sh(dir)} fetch ${remote} and push again. A commit that this checkout has not fetched counts as new.`;
@@ -103,9 +102,13 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       const named = `${bad.slice(0, 5).map((o) => `${o.label} (${who(o)})`).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}`;
       const count = (n, word) => n && `${n} ${word}${n === 1 ? "" : "s"}`, tags = bad.filter((o) => o.name);
       const counted = [count(bad.length - tags.length, "commit"), count(tags.length, "tag")].filter(Boolean).join(" and ");
-      const said = `this push sends ${counted} on ${branch} whose email is not the project's no-reply identity ${wanted.email} (the logbook setting commit_email): ${named}. Nothing was sent. ${fetch} If the push is still refused:`;
-      const tagged = tag ? branch : tags[0]?.name;
-      if (tagged) return `${said} ${tagged} is a tag, so there is no rewrite line. ${capital(REPORT)}.`;
+      const sends = `this push sends ${counted} on ${branch} whose email is not the project's no-reply identity ${wanted.email} (the logbook setting commit_email): ${named}. Nothing was sent.`;
+      const said = `${sends} ${fetch} If the push is still refused:`;
+      if (tag) {
+        const ofCommits = bad.length > tags.length ? ` ${fetch} If the push is still refused: ${branch} is a tag, so there is no rewrite line. ${capital(REPORT)}.` : "";
+        const ofTag = tags.length ? ` A fetch does not change the tagger email. Make the tag again with that identity, then push it again by name: git -C ${sh(dir)} ${identityWords(wanted)} tag -f -a -m <message> ${sh(branch)} ${sh(`${branch}^{}`)}. If you did not make the tag, ${REPORT}.` : "";
+        return `${sends}${ofCommits}${ofTag} A branch push sends no tags, so the task's branch can go without them: git -C ${sh(dir)} push ${remote} <branch>.`;
+      }
       const linear = commits.every((c, i) => c.parents.length === 1 && (i === commits.length - 1 || c.parents[0] === commits[i + 1].sha));
       if (!linear) return `${said} the new commits are not one straight line (they hold a merge commit or a root commit), so there is no rewrite line: a rebase would also rewrite main's commits. ${capital(REPORT)}.`;
       const home = gitOut(dir, ["worktree", "list", "--porcelain"])?.split("\n\n").map((entry) => entry.split("\n")).find((lines) => lines.includes(`branch refs/heads/${branch}`))?.[0]?.replace(/^worktree /, "");
@@ -165,17 +168,19 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   }
   const MAIN_REF = /^(?:refs\/)?(?:heads\/)?(?:main|master)$/i;
   const LITERAL = /^(?!-)(?!(?:.*\/)?HEAD$)[^$`*?[\]:+~^\\{}<>|&;!@'"()]+$/i;
-  const PUSH_OPTIONS = /^(?:-u|--set-upstream|--follow-tags|-q|--quiet|--no-verify|--delete|-d|-n|--dry-run|-o.*|--push-option=.*)$/;
+  const PUSH_OPTIONS = /^(?:-u|--set-upstream|--no-follow-tags|-q|--quiet|--no-verify|--delete|-d|-n|--dry-run|-o.*|--push-option=.*)$/;
   const longOption = (word, names) => {
     const name = word.split("=")[0];
     return name.length > 3 && names.some((n) => n.startsWith(name));
   };
   const FORCE = "sage mode never force-pushes. Push a new commit instead.";
+  const followsTags = (dir, words) => `a push that follows tags (--follow-tags, or the git setting push.followTags) also sends annotated tags that it does not name, and the hook checks the email of a tag only when the push names it, so it refuses the push. Nothing was sent. Push the branch without its tags: git -C ${sh(dir)} push --no-follow-tags ${words.filter((w) => !/^--(?:no-)?follow-tags$/.test(w)).map(sh).join(" ")}. Push a tag by its name: git -C ${sh(dir)} push <remote> <tag>.`;
   function pushForm(words, dir) {
     let force = false;
     let main = false;
     let remove = false;
     let other;
+    let follows = false;
     const names = [];
     let k = 0;
     for (; !/^push$/i.test(words[k]); k++) {
@@ -183,12 +188,14 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       else other ??= `"${words[k]}" is not part of the push form.`;
       if (GIT_VALUE.test(words[k])) k++;
     }
+    const pushed = words.slice(k + 1);
     for (k++; k < words.length; k++) {
       const w = words[k];
       if (w.startsWith("--") ? longOption(w, ["--force", "--force-with-lease", "--force-if-includes"]) : /^-[^-o]*f/.test(w) || w.startsWith("+")) force = true;
       else if (longOption(w, ["--mirror", "--all", "--branches"]) || (!w.startsWith("-") && MAIN_REF.test(w.slice(w.indexOf(":") + 1)))) main = true;
       else if (w === "--delete" || w === "-d") remove = true;
       else if (w === "-o" || w === "--push-option") k++;
+      else if (w === "--follow-tags") follows = true;
       else if (w.startsWith("-") ? !PUSH_OPTIONS.test(w) : names.length && !LITERAL.test(w)) other ??= `"${w}" is not part of the push form.`;
       if (!w.startsWith("-")) names.push(w);
     }
@@ -197,6 +204,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     if (other) return other;
     if (names.length < 2) return "name the remote and the branch: a push with no branch pushes what the checkout's settings say, which can be main.";
     if (dir === undefined) return "the hook cannot tell which checkout this push runs in, after a cd that it cannot follow (cd $X, cd -). Name the checkout with git -C <dir>.";
+    if (follows) return followsTags(dir, pushed);
     const [remote, ...branches] = names;
     const settings = gitOut(dir, ["config", "-z", "--list"]);
     if (settings === undefined) return "the hook cannot read git's settings for this checkout, so it cannot tell where the push goes.";
@@ -205,12 +213,12 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     const target = remoteDefault(remote, values);
     if (target.why) return target.why;
     const head = target.name.toLowerCase();
-    const follow = settings.split("\0").filter((s) => s === "push.followtags" || s.startsWith("push.followtags\n")).at(-1);
-    const followTags = words.includes("--follow-tags") || (follow !== undefined && !/^push\.followtags\n(?:false|no|off|0|)$/i.test(follow));
-    const sent = { dir, remote, remove, followTags, branches: branches.map((name) => name.replace(/^(?:refs\/)?(?:heads\/)?/i, "")) };
+    const sent = { dir, remote, remove, branches: branches.map((name) => name.replace(/^(?:refs\/)?(?:heads\/)?/i, "")) };
     const onDefault = sent.branches.find((to) => to.toLowerCase() === head);
     if (onDefault) return `${onDefault} is the default branch of ${remote}: ${mainReason}`;
     if (remove) return sent;
+    const follow = settings.split("\0").filter((s) => s === "push.followtags" || s.startsWith("push.followtags\n")).at(-1);
+    if (follow !== undefined && !/^push\.followtags\n(?:false|no|off|0|)$/i.test(follow) && !pushed.includes("--no-follow-tags")) return followsTags(dir, pushed);
     const branch = gitOut(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?.trim();
     if (branch !== undefined && (!branch || /[\x00-\x20\x7f]/.test(branch))) throw new TypeError("readGit must return a branch name for rev-parse");
     return branch && (MAIN_REF.test(branch) || branch.toLowerCase() === head) ? `this checkout is on ${branch}. Push from the task's worktree, on the task's branch.` : { ...sent, current: branch };
