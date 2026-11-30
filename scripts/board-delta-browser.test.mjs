@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -32,9 +32,12 @@ async function openPage(t, origin, now) {
   await context.route("**/*", route => /^http:\/\/127\.0\.0\.1:\d+\//.test(route.request().url()) ? route.continue() : route.abort());
   await context.addInitScript(() => {
     const Stream = window.EventSource;
-    window.boardFrames = [];
+    window.boardFrames = []; window.boardStreams = [];
     window.EventSource = class extends Stream {
-      constructor(...args) { super(...args); for (const type of ["model", "delta"]) this.addEventListener(type, () => window.boardFrames.push(type)); }
+      constructor(...args) {
+        super(...args); window.boardStreams.push(this);
+        for (const type of ["model", "delta"]) this.addEventListener(type, event => { window.boardFrames.push(type); window.boardId = event.lastEventId; });
+      }
     };
   });
   const page = await context.newPage(), problems = [];
@@ -59,17 +62,68 @@ async function sameScreen(a, b, view) {
   if (SHOTS) for (const [page, name] of [[a, "deltas"], [b, "whole"]]) await page.screenshot({ path: join(SHOTS, `${name}-${view.replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "") || "all"}.png`), fullPage: true });
 }
 
-test("T1296: a page that applies the board's deltas ends with the same screen as a page that loads the whole model", async t => {
+async function sampleBoard(t, { port = 0, app = APP } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-delta-browser-")), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   mkdirSync(logbooks, { recursive: true });
   writeTasksLogbook(logbooks, join(dir, "worktrees"), now.toISOString(), { agents: true, about: true });
-  const project = join(logbooks, "sample-app-abc123");
-  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP }, { create: createBoardServer });
-  const { port } = await server.start();
+  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: port || await boardCommandPort(), app }, { create: createBoardServer });
+  const address = await server.start();
   await server.ready();
-  t.after(async () => { await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; rmSync(dir, { recursive: true, force: true }); });
-  const origin = `http://127.0.0.1:${port}`, live = await openPage(t, origin, now);
+  let closing;
+  const close = () => closing ??= server.close().then(() => { if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; rmSync(dir, { recursive: true, force: true }); });
+  t.after(close);
+  return { origin: `http://127.0.0.1:${address.port}`, port: address.port, now, project: join(logbooks, "sample-app-abc123"), server, close };
+}
+
+const shownProjects = page => page.locator("main h1", { hasText: "All projects" }).waitFor();
+
+test("F-T1310-7, F-T1310-1: a delta that fails after queued deltas leaves the page on its screen, and the page then gets the whole model; no blank page", async t => {
+  const board = await sampleBoard(t), page = await openPage(t, board.origin, board.now);
+  await page.waitForFunction(() => window.boardId);
+  await page.evaluate(start => {
+    const stream = window.boardStreams.at(-1), [epoch, n] = window.boardId.split("."), at = Number(n);
+    const send = (from, id, minutes) => stream.dispatchEvent(new MessageEvent("delta", { lastEventId: `${epoch}.${id}`,
+      data: JSON.stringify({ from, at: new Date(start + minutes * 60_000).toISOString(), set: {}, upsert: {}, remove: {}, order: {}, counts: {} }) }));
+    send(at, at + 1, 1);
+    send(at + 1, at + 2, 2);
+    send(at + 9, at + 10, 3);
+  }, board.now.getTime());
+  await page.waitForFunction(() => window.boardFrames.filter(type => type === "model").length === 2);
+  await shownProjects(page);
+  assert.equal(await page.evaluate(() => window.boardStreams.length), 2, "the page opened one new stream, which sent the whole model");
+});
+
+test("F-T1310-3: a page that is open across a board update, with an app build that is not the board's, loads the board's page again and shows the board", async t => {
+  const first = await sampleBoard(t), page = await openPage(t, first.origin, first.now);
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-newer-app-")), newer = "app-SAMPLE01.js";
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const built = new URL("../plugins/sage/board/app/", import.meta.url).pathname, manifest = JSON.parse(readFileSync(join(built, "manifest.json"), "utf8"));
+  cpSync(built, dir, { recursive: true });
+  renameSync(join(dir, manifest.script), join(dir, newer));
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify({ ...manifest, script: newer }));
+  await first.close();
+  const second = await sampleBoard(t, { port: first.port, app: loadBoardApp(dir) });
+  assert.equal(second.origin, first.origin, "the updated board has the same address");
+  await page.waitForFunction(name => document.querySelector('script[type="module"]')?.getAttribute("src") === `/app/${name}`, newer, { timeout: 30_000 });
+  await shownProjects(page);
+});
+
+test("F-T1310-3: a stream that names no app build, as an older board's stream, makes the page load the board's page again", async t => {
+  const board = await sampleBoard(t), page = await openPage(t, board.origin, board.now);
+  await page.waitForFunction(() => window.boardId);
+  await page.evaluate(() => {
+    window.beforeReload = true;
+    const stream = window.boardStreams.at(-1);
+    stream.dispatchEvent(new Event("open"));
+    stream.dispatchEvent(new MessageEvent("model", { data: JSON.stringify({ at: new Date().toISOString() }), lastEventId: "" }));
+  });
+  await page.waitForFunction(() => window.beforeReload === undefined && window.boardId);
+  await shownProjects(page);
+});
+
+test("T1296: a page that applies the board's deltas ends with the same screen as a page that loads the whole model", async t => {
+  const { origin, now, project, server } = await sampleBoard(t), live = await openPage(t, origin, now);
   const changes = [
     ["Sample chief records, renamed", "#tasks", () => editTable(project, "tasks", rows => rows.map(row => row.id === "T2" ? { ...row, title: "Sample chief records, renamed" } : row))],
     ["Sample task added later", "#tasks", () => editTable(project, "tasks", rows => [...rows, { ...rows.find(row => row.id === "T30"), id: "T77", title: "Sample task added later", priority: "P0" }])],

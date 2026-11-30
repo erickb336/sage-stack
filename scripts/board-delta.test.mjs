@@ -1,12 +1,14 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { MessageChannel } from "node:worker_threads";
 import { loadBoardApp } from "../plugins/sage/board/server.mjs";
+import { serve } from "../plugins/sage/board/thread.mjs";
 import { applyDelta, applyParts, modelDelta, modelParts, modelText } from "../packages/sage-core/board-page.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
@@ -28,18 +30,23 @@ function writeTables(project, tables) {
   }
 }
 
-async function board(t, options = {}) {
+function logbook() {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-delta-")), root = join(dir, "logbooks"), project = join(root, "sample-app-abc123");
   mkdirSync(join(project, "briefs"), { recursive: true });
   const tables = appTables(new Date().toISOString());
   writeTables(project, tables);
   writeFileSync(join(project, "briefs", "R1.md"), `Run R1 · task T2 (designer)\nGOAL        ${BRIEF_GOAL}\nSCOPE       T2 only.\n`);
   writeFileSync(join(project, "observations.json"), JSON.stringify({ version: 1, records: [{ id: "O1", task: "T2", kind: "artifact", source: "chief", basis: "reported", observedAt: new Date().toISOString(), recordedAt: new Date().toISOString(), data: { type: "artifact", label: "Sample screen", path: ARTIFACT, sha256: "a".repeat(64), run: "R1" } }] }));
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options });
-  t.after(async () => { if (options.holds) { Atomics.store(options.holds, 0, 0); Atomics.notify(options.holds, 0); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
+  return { dir, root, project, tables, sources: [{ id: "sample", path: root, label: "Sample" }] };
+}
+
+async function board(t, options = {}) {
+  const { dir, root, project, tables, sources } = logbook();
+  const server = quietBoard({ sources, port: await boardCommandPort(), app: APP, ...options });
+  t.after(async () => { if (options.holds) for (const slot of [0, 6].filter(slot => slot < options.holds.length)) { Atomics.store(options.holds, slot, 0); Atomics.notify(options.holds, slot); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   await server.ready();
-  const f = { port, server, project, tables };
+  const f = { dir, root, port, server, project, tables };
   const watch = connect(f); t.after(() => watch.close());
   await watch.until(frame => frame.model, "the board's first model");
   f.change = async (edit, seen) => {
@@ -68,7 +75,7 @@ function connect(f, { headers = {}, page = pageStream() } = {}) {
       if (found) return Promise.resolve(found);
       return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error(`no frame: ${what}`)); }, GUARD) }; waiters.add(waiter); });
     },
-    kinds: () => frames.map(frame => frame.event).filter(event => event !== "activity"),
+    kinds: () => frames.map(frame => frame.event).filter(event => !["activity", "app"].includes(event)),
     close() { req.destroy(); response?.destroy(); },
   };
 }
@@ -174,7 +181,7 @@ test("T1296: a slow page gets the deltas it missed from the ring when it reads a
   slow.incoming.on("data", chunk => slow.frames.push(...slow.page.push(chunk)));
   slow.incoming.resume();
   for (let i = 0; i < 300 && !(slow.page.model && has(slow.page.model, "Sample small change 3")); i++) await new Promise(wake => setTimeout(wake, 100));
-  const kinds = slow.frames.map(frame => frame.event).filter(event => !["activity", "read"].includes(event));
+  const kinds = slow.frames.map(frame => frame.event).filter(event => !["activity", "app", "read"].includes(event));
   assert.equal(kinds[0], "model");
   assert.deepEqual(kinds.slice(1), ["delta", "delta", "delta"], `the missed deltas, not a second model: ${kinds}`);
   const whole = await fresh(f);
@@ -248,4 +255,60 @@ test("T1296: a delta carries only fields of the overview, never card content suc
       assert.deepEqual(Object.keys(record).filter(field => !Object.hasOwn(shown, field)), [], `a ${name} record has only the model's fields`);
     }
   }
+});
+
+async function held(holds, count) {
+  for (let seen; (seen = Atomics.load(holds, 1)) < count;) {
+    const { async, value } = Atomics.waitAsync(holds, 1, seen, GUARD);
+    if (async && await value === "timed-out") assert.fail("no board thread reached the hold");
+  }
+}
+
+test("F-T1310-1: a board thread makes its next change from the model that the board sent; a change from a model that the thread does not hold makes it send the whole model", async t => {
+  const book = logbook(), { port1, port2 } = new MessageChannel(), inbox = [], waiters = [];
+  t.after(() => { port1.close(); port2.close(); rmSync(book.dir, { recursive: true, force: true }); });
+  port1.on("message", message => { inbox.push(message); for (const waiter of waiters.splice(0)) waiter(); });
+  serve(port2, { configured: book.sources, walks: new Int32Array(new SharedArrayBuffer(4)) });
+  const reply = async (message, type) => {
+    const from = inbox.length;
+    port1.postMessage(message);
+    for (let found; !(found = inbox.slice(from).find(item => item.type === type));) await new Promise(wake => waiters.push(wake));
+    return inbox.slice(from).find(item => item.type === type);
+  };
+  const build = async () => { await reply({ type: "build" }, "plan"); await reply({ type: "read", now: null }, "built"); };
+  const publish = seq => reply({ type: "publish", seq, diagnostics: [], changing: [], own: true, stats: "" }, "published");
+  await build();
+  assert.equal((await publish(1)).kind, "full", "a thread that holds no sent model sends the whole model");
+  port1.postMessage({ type: "sent", seq: 1 });
+  book.tables.tasks.find(task => task.id === "T2").title = "Sample title of model 2";
+  writeTables(book.project, book.tables);
+  await build();
+  const second = await publish(2);
+  assert.deepEqual([second.kind, second.from], ["delta", 1], "the change from model 1, which the board sent");
+  port1.postMessage({ type: "sent", seq: 3, delta: second.delta });
+  assert.equal((await publish(4)).kind, "same", "the other thread's change from model 1 brings this thread to the model that it built");
+  port1.postMessage({ type: "sent", seq: 5, delta: second.delta });
+  const whole = await publish(6);
+  assert.deepEqual([whole.kind, whole.from], ["full", null], "a change from model 1 while the thread holds model 3: the thread no longer knows the sent model, so it sends the whole model");
+});
+
+test("F-T1310-1: a change that a board thread made from a model that the board replaced meanwhile never reaches a page; the thread makes it again from the new model", async t => {
+  const holds = new Int32Array(new SharedArrayBuffer(32)), f = await board(t, { holds }), page = connect(f); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  const base = Atomics.load(holds, 1);
+  Atomics.store(holds, 6, 1);
+  const [edit, seen] = titled("Sample title while both threads wait");
+  edit(f.tables); writeTables(f.project, f.tables);
+  await held(holds, base + 1);
+  const copy = join(f.dir, "second-app-abc124");
+  cpSync(f.project, copy, { recursive: true });
+  renameSync(copy, join(f.root, "second-app-abc124"));
+  await held(holds, base + 2);
+  Atomics.notify(holds, 6, 1);
+  await page.until(frame => frame.event === "delta" && seen(frame.model), "the first thread's change");
+  Atomics.store(holds, 6, 0);
+  Atomics.notify(holds, 6, 1);
+  await page.until(frame => frame.model?.projects.some(project => project.key.endsWith("second-app-abc124")), "the second thread's change, made again");
+  assert.deepEqual(page.kinds().filter(kind => kind !== "read"), ["model", "delta", "delta"], "the page applied each delta from the model that it held");
+  await same(f, page);
 });

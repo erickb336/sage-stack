@@ -21,34 +21,47 @@ let liveRead = false;
 export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
 
 const shownOf = held => ({ ...held, chiefs: (held.chiefs ?? []).map(localName), ...pageLists(held) });
+const APP = new URL(import.meta.url).pathname.split("/").pop(), RELOADED = "sage-board-reloaded";
+const reloadFor = build => {
+  try {
+    if (sessionStorage.getItem(RELOADED) === build) return false;
+    sessionStorage.setItem(RELOADED, build);
+  } catch { return false; }
+  location.reload();
+  return true;
+};
 
 export function useModel(url) {
   const [state, setState] = useState({ model: null, link: "connecting", lostAt: null, notice: null });
   useEffect(() => {
-    let source, timer, closed = false, held = null, id = null;
-    const show = () => setState(previous => ({ ...previous, model: shownOf(held), link: "live", lostAt: null }));
+    let source, timer, closed = false, held = null, id = null, build = null;
+    const show = (next, nextId = id) => {
+      const model = shownOf(next);
+      held = next; id = nextId;
+      setState(previous => ({ ...previous, model, link: "live", lostAt: null }));
+    };
     const open = () => {
       held = null; id = null;
       source = new EventSource(url);
+      source.addEventListener("open", () => { build = null; });
+      source.addEventListener("app", event => { try { build = JSON.parse(event.data).script; } catch {} });
       source.addEventListener("model", event => {
-        try { held = JSON.parse(event.data); } catch { return; }
-        id = event.lastEventId; liveRead = !held.saved;
-        show();
+        if (build !== APP && reloadFor(String(build))) return;
+        let next;
+        try { next = JSON.parse(event.data); show(next, event.lastEventId); } catch { return; }
+        liveRead = !next.saved;
       });
       source.addEventListener("delta", event => {
-        let next = null;
         try {
           const delta = JSON.parse(event.data), [epoch] = event.lastEventId.split(".");
-          if (held && id === `${epoch}.${delta.from}`) next = applyDelta(held, delta);
-        } catch {}
-        if (!next) { source.close(); return open(); }
-        held = next; id = event.lastEventId;
-        show();
+          const next = held && id === `${epoch}.${delta.from}` && applyDelta(held, delta);
+          if (!next) throw new Error("this page cannot apply the delta");
+          show(next, event.lastEventId);
+        } catch { source.close(); open(); }
       });
       source.addEventListener("read", event => {
         if (!held) return;
-        held = { ...held, at: JSON.parse(event.data).at };
-        show();
+        try { show({ ...held, at: JSON.parse(event.data).at }); } catch {}
       });
       source.addEventListener("notice", event => {
         let text = null;
