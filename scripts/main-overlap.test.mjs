@@ -174,6 +174,17 @@ test("T1214 F-T1214-16: when the deadline runs out before the read of the PR's h
   assert.equal(reason, "the hook's 8 s deadline ran out before gh pr view 41. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.");
 });
 
+test("T1314 F-T1314-1: when the deadline runs out inside the merge check's own logbook reads, the answer gives the same next step as the other deadline refusals", async (t) => {
+  const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
+  t.after(() => core.endDeadline());
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-late-logbook-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  core.startDeadline("claude", Date.now() - 9000);
+  const { ok, reason } = tool.mergeCheck("a".repeat(40), { ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, { project: dir });
+  assert.equal(ok, false);
+  assert.equal(reason, "the hook's 8 s deadline ran out before git rev-parse. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.");
+});
+
 test("T1214 F-T1214-24 F-T1214-27: a GitHub read of the merge check that runs out says that nothing merged and to merge again in a minute, not to check the gh login", async (t) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-slow-merge-gh-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

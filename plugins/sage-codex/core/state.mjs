@@ -2509,6 +2509,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, ses
   } catch (e) {
     if (e instanceof RecordedWriteError) return { ok: false, reason: `the merge check refuses this merge: ${e.message}` };
     if (e instanceof Refusal) return { ok: false, reason: `the merge check refuses every merge, because ${e.message}` };
+    if (e instanceof SlowRead) return { ok: false, reason: lateMerge(e) };
     const [at, why] = [e?.path, e?.code ?? e?.message ?? e];
     if (at === undefined) return { ok: false, reason: `the merge check failed (${why}), so it refuses every merge.` };
     return { ok: false, reason: `the merge check cannot read ${visible(at)} (${why}), so it refuses every merge. ${fixIt(at, why, root)}` };
