@@ -31,7 +31,7 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 
-- Install Claude Code and sign in, with a Claude plan or API credits ([install Claude Code](https://code.claude.com/docs/en/setup)).
+- Install Claude Code v2.1.295 or later and sign in, with a Claude plan or API credits ([install Claude Code](https://code.claude.com/docs/en/setup)). An older version runs sage, but a hook that fails or times out then lets a shell command run ([why](docs/guide/using-sage.md#the-merge-check-and-the-hooks-time-limit)).
 - Install Node.js 20 or later (the minimum; CI runs the tests on Node 24), git and `gh`, and log in to `gh` (`gh auth login`). sage uses `gh` and your project's GitHub remote for pull requests; without a remote, work stops at a verified branch.
 
 1. Install sage, in a terminal:

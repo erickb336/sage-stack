@@ -792,7 +792,7 @@ test("shared merge and push extraction applies push rules and injected branch ev
     const tool = join(f.plugin, "skills/sage/sage.mjs");
     mkdirSync(join(f.dir, "project/nested"), { recursive: true });
     const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => dir === join(f.dir, "project/nested") ? "main" : "topic") });
-    for (const text of ["git push origin topic", "git push -u --follow-tags origin topic", "git push --delete origin topic",
+    for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
       "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
       "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
       "sh -c 'git push origin topic'", "eval git push origin topic", "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
@@ -800,7 +800,7 @@ test("shared merge and push extraction applies push rules and injected branch ev
     }
     for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
       "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
-      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic",
+      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
       "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'",
       "eval git push origin main", "echo $(git push origin HEAD)", "git push 'origin"]) {
       assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
@@ -1426,11 +1426,11 @@ test("shared push policy applies the same branch and force rules in both isolate
     const calls = [];
     let branch = "topic";
     const policy = adapter.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => { calls.push(dir); return branch; }) });
-    for (const text of ["git push origin topic", "git push -u --follow-tags origin topic", "git push --delete origin topic",
+    for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
       "echo 'git push origin main'", "git status", "echo 'git push origin main' | sh"]) assert.equal(policy.pushProblem(text, f.dir), undefined, text);
     for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
       "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
-      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic",
+      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
       "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'", "git push 'origin"]) {
       const before = calls.length;
       assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);

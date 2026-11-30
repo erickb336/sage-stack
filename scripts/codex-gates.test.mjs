@@ -21,7 +21,7 @@ process.on("exit", () => rmSync(SCRATCH_HOME, { recursive: true, force: true }))
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/gate-hook.mjs", import.meta.url));
 const TOOL = fileURLToPath(new URL("../plugins/sage-codex/skills/sage/sage.mjs", import.meta.url));
-const { gate, readMode, codexRuns } = await import(HOOK);
+const { checkMerge, gate, readMode, codexRuns } = await import(HOOK);
 const UNREADABLE = "sage: the hook could not read this tool call, so it refuses it. Codex may have changed its hook input: update the sage plugin, or tell the user";
 const { stateKey } = await import(new URL("../plugins/sage-codex/hooks/hook-state.mjs", import.meta.url));
 const { recordBrief } = await import(new URL("../plugins/sage-codex/hooks/brief-hook.mjs", import.meta.url));
@@ -1929,6 +1929,38 @@ test("in sage mode a push takes core's push form, as in the Claude hook; outside
   }
   w.mode({ sage: false, autopilot: false });
   assert.equal(w.send(pre("Bash", "git push --force origin sage/t1")), undefined, "outside sage mode");
+});
+
+test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh still gets an answer: the push is refused, with the deadline named", (t) => {
+  const w = world(t);
+  spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  w.mode({ sage: true, autopilot: false });
+  w.typed("sage mode");
+  const stalled = join(w.dir, "stalled");
+  mkdirSync(stalled);
+  writeFileSync(join(stalled, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
+  const driver = join(w.dir, "dispatch-driver.mjs");
+  writeFileSync(driver, `import { dispatch } from ${JSON.stringify(new URL("../plugins/sage-codex/hooks/dispatch.mjs", import.meta.url).href)};\nconst out = await dispatch("PreToolUse", JSON.parse(process.argv[2]), { started: Date.now() - Number(process.argv[3]) });\nprocess.stdout.write(JSON.stringify(out ?? null), () => process.exit(0));\n`);
+  const input = { ...pre("Bash", "git push -u origin sage/t1"), transcript_path: w.transcript, cwd: w.project };
+  const r = spawnSync(process.execPath, [driver, JSON.stringify(input), "22000"], { encoding: "utf8", env: { ...w.env, PATH: `${stalled}:${w.env.PATH}` }, timeout: 30_000, killSignal: "SIGKILL" });
+  assert.equal(r.error, undefined, "the dispatch answered before the gh's 60 s stall ended");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(denied(JSON.parse(r.stdout)) ?? "allowed", /^sage: the hook could not check this push in time \(the hook's 24 s deadline ran out (?:during|before) the read of the default branch from GitHub\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.?$/);
+});
+
+test("T1214: Codex's merge check gets only the pull request and its SHA; the shared merge answer reads the head branch, and a failed read refuses", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-head-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sha = "a".repeat(40), env = { ...process.env, SAGE_HOME: join(dir, "sage") };
+  const failed = await checkMerge({ pr: "41", sha }, dir, env);
+  assert.equal(failed.ok, false);
+  assert.match(failed.reason, /^sage: the merge check refuses: it cannot read the head branch of PR 41 from GitHub \(gh pr view 41 failed\), so it refuses the merge\./, "the same refusal as in Claude's hook, from the state tool");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), `#!${process.execPath}\nprocess.stdout.write(process.argv[2] === "pr" ? JSON.stringify({ headRefName: "sage/t1-head", isCrossRepository: false }) : "");\nprocess.exit(process.argv[2] === "pr" ? 0 : 1);\n`, { mode: 0o755 });
+  const read = await checkMerge({ pr: "41", sha }, dir, { ...env, PATH: `${bin}:${env.PATH}` });
+  assert.equal(read.ok, false);
+  assert.match(read.reason, /^sage: the merge check refuses: no verdicts recorded for a{40}\./, "with the head read, the merge check itself judges the SHA");
 });
 
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {
