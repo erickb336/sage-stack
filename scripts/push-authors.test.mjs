@@ -457,6 +457,47 @@ test("T1314 F-T1314-17: a push that recurses into submodules (push.recurseSubmod
   }
 });
 
+test("T1314 F-T1314-27: a push with a flag that recurses into submodules is refused with a line that replaces the flag with --recurse-submodules=no; the line passes and sends the branch", (t) => {
+  const r = repository(t);
+  bareRemote(r);
+  r.commit("a.txt", IDENTITY.email);
+  for (const flag of ["--recurse-submodules=on-demand", "--recurse-submodules=only"]) {
+    const said = policy.pushProblem(`git -C ${r.repo} push ${flag} -u origin sage/t9-push`, r.repo, { identity });
+    assert.match(said ?? "passed", /also pushes new commits of submodules.* so it refuses the push\. Nothing was sent\./, flag);
+    const line = lineAfter(said, "Run the same push without the commits of the submodules");
+    assert.equal(line, `git -C ${r.repo} push --recurse-submodules=no -u origin sage/t9-push`, said);
+    assert.equal(policy.pushProblem(line, r.repo, { identity }), undefined, `the line passes: ${line}`);
+    assert.deepEqual(sentRefs(r, argsOf(r, line)), ["refs/heads/sage/t9-push:refs/heads/sage/t9-push"], line);
+  }
+});
+
+test("T1314 F-T1314-28: a push.default that git cannot read (UpStream) is refused, with no line that sends a branch as a tag", (t) => {
+  const r = repository(t);
+  r.commit("a.txt", IDENTITY.email);
+  r.git(["config", "push.default", "UpStream"]);
+  const said = policy.pushProblem(`git -C ${r.repo} push origin sage/t9-push`, r.repo, { identity });
+  assert.match(said ?? "passed", /^the git setting push\.default=UpStream is not a value that git reads, .* refuses the push\. Nothing was sent\./);
+  assert.doesNotMatch(said, /refs\/tags/, "a branch gets no tag line");
+});
+
+test("T1314 F-T1314-26: when a push setting maps the push, the line names refs/heads for a branch and refs/tags for a tag; a name that is neither is refused with no line", (t) => {
+  const r = repository(t);
+  bareRemote(r);
+  r.commit("a.txt", IDENTITY.email);
+  r.git(["tag", "v1"]);
+  r.git(["config", "push.default", "upstream"]);
+  const said = (name) => policy.pushProblem(`git -C ${r.repo} push origin ${name}`, r.repo, { identity });
+  for (const [name, ref] of [["sage/t9-push", "refs/heads/sage/t9-push"], ["v1", "refs/tags/v1"]]) {
+    const line = lineAfter(said(name), "Run the same push to the branch of the same name on origin");
+    assert.ok(line, said(name));
+    assert.equal(policy.pushProblem(line, r.repo, { identity }), undefined, `the line passes: ${line}`);
+    assert.deepEqual(sentRefs(r, argsOf(r, line)), [`${ref}:${ref}`], `git sends ${name} to the same name: ${line}`);
+  }
+  const missing = said("sage/t9-typo");
+  assert.match(missing ?? "passed", /^the hook cannot find sage\/t9-typo as a branch or a tag of .* it refuses the push\. Nothing was sent\. Check that sage\/t9-typo is a local branch or tag/);
+  assert.doesNotMatch(missing, /refs\/tags/, "a name that is not a tag gets no tag line");
+});
+
 test("T1314 F-T1314-6 F-T1314-7 F-T1314-9: --no-follow-tags as the value of -o or --push-option does not turn off push.followTags; the delete form of the refusal's tail passes while push.followTags is on", (t) => {
   const r = repository(t);
   r.commit("a.txt", IDENTITY.email);
