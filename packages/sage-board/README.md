@@ -177,7 +177,7 @@ So a chief's heartbeat reads one small file again and builds no card. A check bl
 
 **The read time (T1294).** Each read of the logbooks has a time, `at`, which the page shows as "Live · read hh:mm" and in "Not updated since". The server sends a change on `/app/events` only when the content of the model changed since the last model that the page got. When a read gives the same content, the server sends a `read` event of about 50 bytes with the new time alone: `{"at": "<ISO time>"}`. The page puts that time into its model, so each clock shows the time of the last read. A new stream starts with the newest model, which carries the newest read time. A model over the size limit sends no `read` event either, so the page never shows a new time for an old model.
 
-**Only the changes (T1296).** A new stream gets the whole model once, in a `model` event. After that, each read that changes the model sends a `delta` event with only the changes, so an update is some kilobytes, not the whole model (2.4 MB on the owner's logbooks).
+**Only the changes (T1296).** A new stream gets the whole model once, in a `model` event. After that, each read that changes the model sends a `delta` event with only the changes, so an update is some kilobytes, not the whole model: on the owner's logbooks, a median of 1.3 KB in place of 2.47 MB (2026-11-29, 26 updates in 5 minutes).
 
 | Event | Its `id` | Its data |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ So a chief's heartbeat reads one small file again and builds no card. A check bl
 - **The page's check.** The page applies a delta only when its `from` is the number of the model that the page holds, and when the counts after the change fit. Else it opens a new stream, which sends no `Last-Event-ID`, so the server sends the whole model.
 - **The size limit.** The limit applies to the model that the page holds. While the model is over the limit, the server sends no delta and clears the ring; a page gets the whole model when the model fits again.
 - **What a delta holds.** A delta holds only fields of the Overview model, never the content of a task card such as a brief, a checkout path or an artifact. The page asks for a card with `/app/task/<id>`.
-- **The page's lists.** The page sorts the levels and the search rows itself, from the model, with `board-page.mjs` in core. This module imports no Node module, so the page and the server's tests use the same code to apply a delta. The model is about 29% smaller without these two lists.
+- **The page's lists.** The page sorts the levels and the search rows itself, from the model, with `board-page.mjs` in core. This module imports no Node module, so the page and the server's tests use the same code to apply a delta. Without these two lists the model is about 28% smaller (2.47 MB to 1.78 MB on the owner's logbooks, 2026-11-29).
 
 `GET /api/actions/R<n>?logbook=<source>/<logbook>` gives one run's last 20 actions, `{logbook, run, actions, dropped}`, with the same access check as the pages; `dropped` counts the lines that are not readable. It answers only for a run in the runs table of a logbook that the board shows (else 404), reads only that logbook's `actions/R<n>.jsonl`, and refuses a link or a file with a second name (403). With no `actions/` folder or no file yet, `actions` is empty.
 
