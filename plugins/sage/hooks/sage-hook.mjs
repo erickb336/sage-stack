@@ -426,10 +426,10 @@ function firstUpload(command) {
 
 function githubGet(path) {
   if (core.error) throw core.error;
-  const what = `gh api ${path}`, timeout = core.readTime(5000, what);
+  const what = `gh api ${path}`, timeout = core.readTime(core.GH_READ_MS, what);
   const env = { ...process.env, GH_HOST: undefined, GH_REPO: undefined, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
   const r = spawnSync("gh", ["api", "--hostname", "github.com", "--include", path], { encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 256 * 2 ** 20, stdio: ["ignore", "pipe", "ignore"], env });
-  if (r.error) throw r.error.code === "ETIMEDOUT" ? core.timedOut(what, 5000, timeout) : r.error;
+  if (r.error) throw r.error.code === "ETIMEDOUT" ? core.timedOut(what, core.GH_READ_MS, timeout) : r.error;
   const status = /^HTTP\/\S+ (\d{3})/.exec(r.stdout)?.[1];
   if (!status) throw new Error("gh gave no HTTP status");
   const at = r.stdout.search(/\r?\n\r?\n/);

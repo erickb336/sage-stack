@@ -824,14 +824,14 @@ test("the exact form is refused when GitHub does not show a first creation at on
 test("a gh call that does not answer in time is a refusal, not an ask (T24)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { sleep: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 5 seconds\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 3 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "the hook stopped gh before its 30 s of sleep ended");
 });
 
 test("a gh that ignores SIGTERM is killed at the timeout, so the refusal comes inside the hook's 10 seconds (T29 GH-SIGTERM-IGNORED)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { stubborn: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 5 seconds\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 3 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "SIGKILL stopped gh before its 15 s of sleep ended; a SIGTERM would have waited for them");
 });
 
@@ -5172,10 +5172,10 @@ test("F-T273-8: a failed, slow or fork read of the head branch refuses the merge
 
 test("T1214 F-T1214-1: a slow GitHub stops the merge check at the hook's 8 s deadline, before Claude's 10 s limit, and the merge is refused with the deadline named", () => {
   const answers = join(mkdtempSync(join(tmpdir(), "sage-slow-gh-")), "github.json");
-  writeFileSync(answers, JSON.stringify({ sleep: 2500, dates: { [SHA]: "2026-11-21T02:00:00Z" }, merged: [{ number: 50, merged: "2026-11-21T03:00:00Z", files: ["a.txt"] }] }));
+  writeFileSync(answers, JSON.stringify({ sleep: 60_000, sleepOn: "pulls/41/files", dates: { [SHA]: "2026-11-21T02:00:00Z" }, merged: [{ number: 50, merged: "2026-11-21T03:00:00Z", files: ["a.txt"] }] }));
   const s = autopilotSession({ SAGE_TEST_GH: answers });
   const reason = denied(s.send(bash(MERGE)));
-  assert.match(reason ?? "allowed", /^sage: the merge check refuses: the hook's 8 s deadline ran out (?:during|before) gh api .*\. Nothing merged\. Run the merge again in a minute; if it fails again, tell the user\./, "four GitHub reads of 2.5 s each take 10 s, Claude's limit; the 8 s deadline from the hook's start refuses first, with no timing assertion (standing order 26)");
+  assert.match(reason ?? "allowed", /^sage: the merge check refuses: the hook's 8 s deadline ran out (?:during|before) gh .*\. Nothing merged\. Run the merge again in a minute; if it fails again, tell the user\./, "the first reads answer at once; the read of PR 41's files stalls for 60 s, and its own cap is 15 s, so only the 8 s deadline can end it, under any load (standing order 26)");
 });
 
 test("T439: two tasks on one branch and PR merge under autopilot only when each passes; another branch for one task refuses", () => {

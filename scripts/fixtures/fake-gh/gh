@@ -3,7 +3,7 @@ import fs from "node:fs";
 const args = process.argv.slice(2), path = String(args[1] ?? "").replace(/^repos\/\{owner\}\/\{repo\}\//, "");
 const answers = process.env.SAGE_TEST_GH ? JSON.parse(fs.readFileSync(process.env.SAGE_TEST_GH, "utf8")) : {};
 const say = (value) => process.stdout.write(JSON.stringify(value));
-if (answers.sleep) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, answers.sleep);
+if (answers.sleep && path.startsWith(answers.sleepOn ?? "")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, answers.sleep);
 const files = (n) => (answers.merged ?? []).find((pr) => pr.number === n)?.files ?? answers.files ?? ["a.txt"];
 let m;
 if (args[0] !== "api" || path === args[1]) {
