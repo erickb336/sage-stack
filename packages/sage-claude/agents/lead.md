@@ -79,7 +79,7 @@ In this file, `wait` stands for `node <path to hooks/wait.mjs>`: the path of you
 - when no helper of yours runs;
 - else after 9 minutes, with the helpers that still run: run it again.
 
-`wait <T> --ci` waits up to 9 minutes for CI on the head of your task's branch, on the PR of tasks.tsv. It reads only that PR's head and its checks. It prints `CI pass`, `CI fail`, `CI none` (no checks) or `CI runs` (run it again), and the next step: do it.
+`wait <T> --ci` waits up to 9 minutes for CI on the head of your task's branch, on the PR of tasks.tsv. It reads only that PR's head, its checks and the log of each failed GitHub Actions job of origin's repository. It prints `CI pass`, `CI fail`, `CI unknown` (a check was cancelled and no check still runs, or gh failed), `CI none` (no checks) or `CI runs` (run it again), and the next step: do it.
 
 `wait --slot R<n>` waits up to 9 minutes for the admission of a queued run. It prints `R<n> (<role> on <T>) is admitted` with the time by which its helper must start, or that the run still waits (run it again).
 
