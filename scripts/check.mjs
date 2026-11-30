@@ -225,7 +225,13 @@ for (const f of [...new Set([...testFiles, ...imported])].filter((f) => existsSy
   });
 }
 
-for (const f of unrunTestFiles(ROOT)) problems.push(`${f}: no test command runs it; add it to "test" or "test:browser" in package.json`);
+const entry = readFileSync(join(ROOT, "packages/sage-core/index.mjs"), "utf8").trimEnd().split("\n");
+entry.forEach((line, k) => {
+  if (!/^export \{ [\w$]+ \} from "\.\/[\w.-]+\.mjs";$/.test(line)) problems.push(`packages/sage-core/index.mjs:${k + 1}: write one export on each line, as export { name } from "./module.mjs";, so that two pull requests that each add an export edit different lines`);
+  else if (k > 0 && entry[k - 1] >= line) problems.push(`packages/sage-core/index.mjs:${k + 1}: keep the export lines sorted and each once; this line goes before line ${k}`);
+});
+
+for (const f of unrunTestFiles(ROOT)) problems.push(`${f}: no test command runs it; npm test and npm run test:browser run each scripts/*.test.mjs, so move it into scripts/`);
 
 for (const dir of ["plugins/sage", "plugins/sage-codex"]) {
   for (const file of filesUnder(join(ROOT, dir))) {

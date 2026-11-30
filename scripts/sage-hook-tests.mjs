@@ -19,6 +19,7 @@ import { ROLE_PRINCIPLES } from "../packages/sage-core/roles.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
 import { splitTest } from "./test-split.mjs";
+import { testFiles } from "./test-commands.mjs";
 
 const CALL_MS = 60_000;
 const bounded = (options = {}) => ({ timeout: CALL_MS, killSignal: "SIGKILL", ...options });
@@ -6517,9 +6518,9 @@ test("T956, T970: in Claude, core's gap rule holds the lead's next run add of th
 });
 
 test("F-T289-53: npm test runs each part of the hook tests once, so node runs them in parallel", () => {
-  const listed = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts.test.match(/scripts\/sage-hook[^ ]*\.mjs/g);
+  const listed = testFiles(fileURLToPath(new URL("..", import.meta.url))).test.filter((file) => file.startsWith("scripts/sage-hook"));
   const parts = Array.from({ length: PARTS }, (_, k) => k + 1);
-  assert.deepEqual(listed, parts.map((k) => `scripts/sage-hook-${k}.test.mjs`), "the parts, each once, and not this file itself");
+  assert.deepEqual(listed, parts.map((k) => `scripts/sage-hook-${k}.test.mjs`).sort(), "the parts, each once, and not this file itself");
   for (const k of parts) assert.match(readFileSync(new URL(`./sage-hook-${k}.test.mjs`, import.meta.url), "utf8"), new RegExp(`^globalThis\\.SAGE_HOOK_PART = ${k};\\nawait import\\("\\./sage-hook-tests\\.mjs"\\);$`, "m"), `part ${k}`);
 });
 
