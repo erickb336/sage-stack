@@ -5162,12 +5162,14 @@ test("F-T273-8: a task in the PR's history with another branch refuses the merge
 });
 
 test("F-T273-8: a failed, slow or fork read of the head branch refuses the merge (fail closed)", () => {
-  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_HEAD: "slow" }, /gh pr view 41 did not answer in 3 seconds/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
+  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
     const s = autopilotSession(env);
     const reason = denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`)));
     assert.match(reason ?? "", /^sage: the merge check refuses: it cannot read the head branch of PR 41 from GitHub \(/, JSON.stringify(env));
     assert.match(reason ?? "", why, JSON.stringify(env));
   }
+  const slow = denied(autopilotSession({ FAKE_PR_HEAD: "slow" }).send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`)));
+  assert.equal(slow, "sage: the merge check refuses: gh pr view 41 did not answer in 3 seconds. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.", "a slow read gives the deadline text, not the gh login text (F-T1214-24)");
 });
 
 test("T1214 F-T1214-1: a slow GitHub stops the merge check at the hook's 8 s deadline, before Claude's 10 s limit, and the merge is refused with the deadline named", () => {

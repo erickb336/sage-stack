@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { GH_READ_MS, GIT_READ_MS, LateRead, readTime, timedOut } from "./host-limits.mjs";
+import { GH_READ_MS, GIT_READ_MS, readTime, SlowRead, timedOut } from "./host-limits.mjs";
 import { readLocalGit } from "./local-git.mjs";
 
 export const PR = /^[1-9][0-9]*$/;
@@ -88,7 +88,7 @@ class Refused extends Error {}
 function laterFiles(read, base, after) {
   const git = (args, input) => {
     try { return read(args, input); } catch (e) {
-      if (e instanceof LateRead) throw e;
+      if (e instanceof SlowRead) throw e;
       throw new Refused(`the merge check cannot read the files of the later merges into main from git in this checkout (git ${args[0]}: ${String(e?.stderr ?? "").trim().split("\n")[0] || e?.message || e}), so it refuses the merge. Nothing merged. Tell the user.`);
     }
   };
@@ -129,7 +129,7 @@ export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, en
       .map((m) => ({ n: m.n, files: [...new Set(m.files.filter((p) => mine.has(p)))] })).filter((m) => m.files.length).sort((a, b) => a.n - b.n);
   } catch (e) {
     if (e instanceof Refused) return e.message;
-    if (e instanceof LateRead) return lateMerge(e);
+    if (e instanceof SlowRead) return lateMerge(e);
     return `the merge check cannot read from GitHub which merges into the base branch came after the last CI of PR ${pr} (${e?.message ?? e}), so it refuses the merge. Check that gh is logged in, then check again.`;
   }
   if (!hits.length) return "";

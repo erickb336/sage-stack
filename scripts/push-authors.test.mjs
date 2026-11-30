@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -216,4 +216,31 @@ test("T1214 F-T1214-7: when the hook's deadline runs out after the push form's r
   assert.match(pushes.pushProblem(push, worktree, { identity: late(hookIdentity) }) ?? "passed", lateText, "the identity read");
   core.endDeadline();
   assert.match(pushes.pushProblem(push, worktree, { owner: late((dir, branch) => tool.branchBar(dir, branch, "s1", env)), identity: hookIdentity }) ?? "passed", lateText, "the owner bar");
+});
+
+test("T1214 F-T1214-21 F-T1214-26: when the project's own git read runs out with time left on the deadline, the identity read and the owner bar refuse the push; they do not read another folder and pass", async (t) => {
+  const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
+  t.after(() => core.endDeadline());
+  const r = repository(t), worktree = join(r.repo, "..", "worktree"), env = { ...process.env, SAGE_HOME: join(r.repo, "..", "sage-home") };
+  r.git(["branch", "sage/t9-wt"]);
+  r.git(["worktree", "add", "-q", worktree, "sage/t9-wt"]);
+  spawnSync("git", ["-C", worktree, "-c", "user.name=t", "-c", `user.email=${MACHINE}`, "commit", "-q", "--allow-empty", "-m", "machine"], { env: r.env });
+  const logbook = tool.storeDir(r.repo, env);
+  mkdirSync(logbook, { recursive: true });
+  writeFileSync(join(logbook, "config.json"), JSON.stringify({ commit_email: IDENTITY.email }));
+  const hookIdentity = (dir) => core.commitIdentity(tool.storeDir(dir, env));
+  const pushes = core.createPushPolicy({ readGh: fakeGh }), push = `git -C ${worktree} push -u origin sage/t9-wt`;
+  const head = join(r.repo, ".git", "worktrees", "worktree", "HEAD");
+  const stalled = (read) => (...args) => {
+    core.startDeadline("codex");
+    renameSync(head, `${head}.aside`);
+    assert.equal(spawnSync("mkfifo", [head]).status, 0, "git blocks when it opens this HEAD");
+    try { return read(...args); } finally { rmSync(head); renameSync(`${head}.aside`, head); }
+  };
+  const slowText = /^the hook could not check this push in time \(git rev-parse did not answer in 5 seconds\), so it refuses the push\. Nothing was sent\. Push again in a minute\./;
+  assert.match(pushes.pushProblem(push, worktree, { identity: stalled(hookIdentity) }) ?? "passed", slowText, "the identity read: the 24 s deadline has time left, and the read's own 5 s cap ends it");
+  core.endDeadline();
+  assert.match(pushes.pushProblem(push, worktree, { owner: stalled((dir, branch) => tool.branchBar(dir, branch, "s1", env)), identity: hookIdentity }) ?? "passed", slowText, "the owner bar");
+  core.endDeadline();
+  assert.match(pushes.pushProblem(push, worktree, { identity: hookIdentity }) ?? "passed", /^this push sends 1 commit on sage\/t9-wt /, "with git answering, the worktree finds the project's logbook");
 });

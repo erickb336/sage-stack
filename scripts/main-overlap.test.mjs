@@ -173,3 +173,20 @@ test("T1214 F-T1214-16: when the deadline runs out before the read of the PR's h
   assert.equal(ok, false);
   assert.equal(reason, "the hook's 8 s deadline ran out before gh pr view 41. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.");
 });
+
+test("T1214 F-T1214-24 F-T1214-27: a GitHub read of the merge check that runs out says that nothing merged and to merge again in a minute, not to check the gh login", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-slow-merge-gh-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fakes = join(dir, "bin");
+  mkdirSync(fakes);
+  writeFileSync(join(fakes, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
+  const env = { ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage"), PATH: `${fakes}:${process.env.PATH}` };
+  const slow = (what) => new RegExp(`^${what} did not answer in 3 seconds\\. Nothing merged\\. Run the merge again in a minute; if it fails again, tell the user\\.$`);
+  const said = mainOverlap(634, PR_634.head, dir, env);
+  assert.match(said, slow("gh api repos/\\{owner\\}/\\{repo\\}/pulls/634"), "the read of the later merges");
+  assert.doesNotMatch(said, /logged in/);
+  const tool = await import("../plugins/sage/skills/sage/sage.mjs");
+  const { ok, reason } = tool.mergeAnswer("a".repeat(40), env, { pr: "41", project: dir, session: "s1" });
+  assert.equal(ok, false);
+  assert.match(reason, slow("gh pr view 41"), "the read of the PR's head");
+});
