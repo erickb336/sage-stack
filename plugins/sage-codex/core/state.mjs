@@ -2364,7 +2364,7 @@ function mergeCheck(sha, env = process.env, options = {}) {
 
 function boardLandingCheck(sha, env, logbook, pr, checkout) {
   if (!/^[a-z0-9-]+-[0-9a-f]{6}$/.test(logbook)) throw new TypeError("invalid logbook folder");
-  return assessMerge(sha, env, { pr, read: true, checkout }, logbook);
+  return assessMerge(sha, env, { pr, readOnly: true, checkout }, logbook);
 }
 
 function assessMerge(sha, env, options, logbook = null) {
@@ -2375,7 +2375,7 @@ function assessMerge(sha, env, options, logbook = null) {
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
-function judgeMerge(sha, env, { cycles, pr, read: readMode, head, project, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
+function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
     if (notFull(sha)) return { ok: false, reason: notFull(sha) };
@@ -2383,8 +2383,8 @@ function judgeMerge(sha, env, { cycles, pr, read: readMode, head, project, locke
     if (head === "") return { ok: false, reason: "--head is empty: give the pull request's head branch (F-T273-10)." };
     const home = project === undefined ? undefined : storeDir(project, env), mine = home && basename(home);
     if (home) root = dirname(home);
-    const gitOf = (dir) => (basename(dir) === mine ? project : readMode && mine === undefined && checkout?.logbook === basename(dir) ? checkout.root : undefined);
-    if (mine !== undefined && !readMode && hasPendingWrite(home)) {
+    const gitOf = (dir) => (basename(dir) === mine ? project : readOnly && mine === undefined && checkout?.logbook === basename(dir) ? checkout.root : undefined);
+    if (mine !== undefined && !readOnly && hasPendingWrite(home)) {
       if (locked) settle(home);
       else withLock(home, () => settle(home));
     }
@@ -2395,7 +2395,7 @@ function judgeMerge(sha, env, { cycles, pr, read: readMode, head, project, locke
     const cfg = config(env, home);
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
     if (broken) return { ok: false, reason: `the merge check refuses every merge, because ${broken} in ${join(root, "config.json")} is not a number. Set it with sage config ${broken}=<n> (a whole number from ${floor(broken)} to 10), or remove the key.` };
-    const [listed, strangers, absent] = [known(root, undefined, undefined, readMode), [], []];
+    const [listed, strangers, absent] = [known(root, undefined, undefined, readOnly), [], []];
     if (!listed) madeBefore(root);
     if (!listed) return { ok: false, reason: `the known project list is missing, and a read does not make it. A write of the state tool in a logbook of this root, such as ${LIST_WRITE}, makes ${join(root, "projects.tsv")} or says how to get it back.` };
     const each = (logbook === null ? folders(root) : [join(root, logbook)]).flatMap((dir) => {
@@ -2764,7 +2764,7 @@ function sageCommand(argv, env) {
   if (cmd === "merge-check") {
     const cycles = opt.cycles === undefined ? undefined : (typed("cycles.small", opt.cycles) ?? refuse("--cycles is a whole number from 1 to 10"));
     if (opt.pr !== undefined && !PR.test(opt.pr)) refuse("--pr is the pull request's number, with no leading zero, for example --pr 5");
-    const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, read: readMode });
+    const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, readOnly: readMode });
     return r.ok ? r.reason : refuse(r.reason);
   }
   if (cmd === "config" && !pos.some(ownKey)) {
