@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { goNeeds } from "./keys.jsx";
 import { DesignPreview, PairBox, PairNote, UndoButton, chiefLabel, markSeen, post, useAccess, useSeen } from "./actions.jsx";
 import { Start, ago, plural } from "./overview.jsx";
@@ -130,7 +130,7 @@ export const Mark = ({ row, state }) => { const { mark, tone } = rowMark(row ===
 const Dot = () => <span className="new" title="New since you looked"><span className="sr">new: </span></span>;
 const ref = (...parts) => <span className="ref">{parts.filter(Boolean).join(" · ")}</span>;
 
-function TaskRow({ row, project, fresh, indent, inMilestone }) {
+const TaskRow = memo(function TaskRow({ row, project, fresh, indent, inMilestone }) {
   return (
     <a className={`lv-row${indent ? " ind" : ""}`} href={taskLink(row.key)} data-task={row.key} data-row={row.row} data-nav>
       <span className={`mk ${row.tone}`} data-m={row.mark} aria-hidden="true" />
@@ -140,10 +140,10 @@ function TaskRow({ row, project, fresh, indent, inMilestone }) {
       {row.flag && <span className="flag">{MARKS.problem} {controlsShown(row.flag)}</span>}
     </a>
   );
-}
+});
 
 const Flag = ({ flag }) => <span className={`fl ${flag.level}`}>{flag.text}</span>;
-function RunRow({ run, project }) {
+const RunRow = memo(function RunRow({ run, project }) {
   const { flag } = run;
   return (
     <a className="lv-row ind" href={runLink(run.task.key, run.id)} data-run={run.id} data-task={run.task.key} data-nav>
@@ -152,7 +152,7 @@ function RunRow({ run, project }) {
       <span className="meta">{project && `${project} · `}{run.task.id} · {run.role} {run.id}{flag && <> · <Flag flag={flag} /></>}{run.why && ` · ${run.why}`}</span>
     </a>
   );
-}
+});
 
 function Answer({ need, writes, archived }) {
   const [said, setSaid] = useState(null), [busy, setBusy] = useState(false);
@@ -215,10 +215,10 @@ export function Decide({ need, answered, archived = false, now, theme }) {
   );
 }
 
-function NeedRow({ need, all, byProject, fresh, now, here }) {
-  const writes = useAccess(), project = all.projects.find(item => item.key === need.project), archived = !!project?.archived && need.project !== null;
+const NeedRow = memo(function NeedRow({ need, archived, projectName, byProject, fresh, now, here }) {
+  const writes = useAccess();
   const link = need.task ? taskLink(need.task.key) : need.milestone ? milestoneLevelLink(need.milestone) : null;
-  const where = [need.task?.id, byProject && project?.name, asked(need, now)].filter(Boolean).join(" · ");
+  const where = [need.task?.id, byProject && projectName, asked(need, now)].filter(Boolean).join(" · ");
   return (
     <div className="lv-need" data-need={need.key} data-nav tabIndex={-1} data-design={need.design ? "" : undefined}>
       <Mark row="needs" />
@@ -234,30 +234,29 @@ function NeedRow({ need, all, byProject, fresh, now, here }) {
       </div>
     </div>
   );
-}
+});
 
-function AnsweredRow({ item, all, byProject, now, here }) {
-  const project = all.projects.find(row => row.key === item.project);
+const AnsweredRow = memo(function AnsweredRow({ item, projectName, chief, byProject, now, here }) {
   return (
     <div className="lv-need answered" data-answered={item.key} data-nav tabIndex={-1}>
       <Mark row="done" />
       <span className="tt"><a href={taskLink(item.task.key)} data-open><Name item={item.task} /></a>{item.task.milestone && item.task.milestone.key !== here && <> <Tag milestone={item.task.milestone} /></>}</span>
-      <span className="meta">{[item.task.id, byProject && project?.name, `answered ${clock(item.at, now)}`].filter(Boolean).join(" · ")}</span>
-      <div className="body"><p className="lv-ans">You chose <b>{item.answer}</b>. It waits for {chiefLabel(all.chiefs, item.logbook, item.owner)} to pick it up. <UndoButton logbook={item.logbook} gate={item.gateId} /></p></div>
+      <span className="meta">{[item.task.id, byProject && projectName, `answered ${clock(item.at, now)}`].filter(Boolean).join(" · ")}</span>
+      <div className="body"><p className="lv-ans">You chose <b>{item.answer}</b>. It waits for {chief} to pick it up. <UndoButton logbook={item.logbook} gate={item.gateId} /></p></div>
     </div>
   );
-}
+});
 
 function NeedsPart({ all, needs, answered, byProject, since, now, here }) {
   const writes = useAccess();
   if (!needs.length && !answered.length) return <p className="lv-fold" data-part="needs">Nothing needs you{byProject ? " in any project" : " here"}.</p>;
-  const fresh = need => since !== null && time(need.askedAt) > since;
+  const fresh = need => since !== null && time(need.askedAt) > since, projectOf = key => all.projects.find(item => item.key === key);
   return (
     <section className="lv-part" aria-labelledby="lv-needs" data-part="needs">
       <h2 id="lv-needs">Needs you <span className="r">{needs.length} · oldest first</span></h2>
       <div className="lv-list">
-        {needs.map(need => <NeedRow key={need.key} need={need} all={all} byProject={byProject} fresh={fresh(need)} now={now} here={here} />)}
-        {answered.map(item => <AnsweredRow key={item.key} item={item} all={all} byProject={byProject} now={now} here={here} />)}
+        {needs.map(need => <NeedRow key={need.key} need={need} archived={need.project !== null && !!projectOf(need.project)?.archived} projectName={projectOf(need.project)?.name} byProject={byProject} fresh={fresh(need)} now={now} here={here} />)}
+        {answered.map(item => <AnsweredRow key={item.key} item={item} projectName={projectOf(item.project)?.name} chief={chiefLabel(all.chiefs, item.logbook, item.owner)} byProject={byProject} now={now} here={here} />)}
       </div>
       {writes === "unpaired" && needs.some(need => need.gate && need.options?.length && !need.design) && <PairBox id="lv-pair" />}
     </section>
@@ -300,25 +299,26 @@ function WorkPart({ all, keys, rows, byProject, books }) {
   );
 }
 
-const Segs = ({ milestone, rows, inLink }) => <span className="lv-segs" {...inLink ? { "aria-hidden": true } : { role: "img", "aria-label": `${milestone.merged} of ${milestone.total} tasks merged` }}>{milestone.tasks.map(key => <i key={key} className={rows.get(key)?.tone} />)}</span>;
-function MilestoneRow({ milestone, rows, project }) {
+const tonesOf = (milestone, rows) => milestone.tasks.map(key => rows.get(key)?.tone).join(" ");
+const Segs = ({ milestone, tones, inLink }) => <span className="lv-segs" {...inLink ? { "aria-hidden": true } : { role: "img", "aria-label": `${milestone.merged} of ${milestone.total} tasks merged` }}>{milestone.tasks.map((key, i) => <i key={key} className={tones.split(" ")[i]} />)}</span>;
+const MilestoneRow = memo(function MilestoneRow({ milestone, tones, project }) {
   return (
     <a className="lv-row" href={milestoneLevelLink(milestone.key)} data-milestone={milestone.key} data-nav>
       <span className={`mk ${milestone.tone}`} data-m={milestone.mark} aria-hidden="true" />
       <span className="tt"><Name item={milestone} />: {controlsShown(milestone.says)}.</span>
       {ref(milestone.id, project)}
       {milestone.need && <span className="ask">{controlsShown(milestone.need)}</span>}
-      <Segs milestone={milestone} rows={rows} inLink />
+      <Segs milestone={milestone} tones={tones} inLink />
     </a>
   );
-}
+});
 function ProgressPart({ milestones, rows, names, byProject, loose }) {
   if (!milestones.length && !loose) return null;
   return (
     <section className="lv-part" aria-labelledby="lv-progress" data-part="progress">
       <h2 id="lv-progress">Milestones <span className="r">{milestones.length}</span></h2>
       <div className="lv-list">
-        {milestones.map(milestone => <MilestoneRow key={milestone.key} milestone={milestone} rows={rows} project={byProject && names.get(milestone.project)} />)}
+        {milestones.map(milestone => <MilestoneRow key={milestone.key} milestone={milestone} tones={tonesOf(milestone, rows)} project={byProject && names.get(milestone.project)} />)}
         {loose && <a className="lv-row" href={looseLink(loose.project)} data-milestone="none" data-nav><span className="mk" aria-hidden="true" /><span className="tt"><span className="tn">No milestone</span>: {plural(loose.open, "open task")}.</span></a>}
       </div>
     </section>
@@ -419,7 +419,7 @@ export function LevelPage({ all, page, now }) {
     : <><p className="kind">Milestone · {project.name}</p><h1><Name item={place.milestone} /> <span className="id">{place.milestone.id}</span></h1>
       <p className="lede">{cap(place.milestone.says)}. {place.milestone.need ? <span className="ask">{controlsShown(place.milestone.need)}</span> : "Nothing needs you."}</p>
       <p className="sub">Goal: {place.milestone.goal ? controlsShown(place.milestone.goal.replace(/[^.?!]$/, "$&.")) : "the logbook keeps no goal for this milestone."} Done when each task that is not abandoned is merged or concluded.</p>
-      <Segs milestone={place.milestone} rows={rows} /></>;
+      <Segs milestone={place.milestone} tones={tonesOf(place.milestone, rows)} /></>;
   if (top && !all.projects.length) return <div className="lv">{head}<PairNote /><Start started={false} /></div>;
   return (
     <div className="lv" data-level={top ? "all" : place.level}>
