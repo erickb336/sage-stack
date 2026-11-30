@@ -447,20 +447,21 @@ sage config commit_email=12345+name@users.noreply.github.com commit_name="Your N
 
 The commit rule above checks the command. The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
 
-- **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
+- **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). For a tag push, it reads the new commits of the tag in the same way. Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
 - **The rule:** the author email and the committer email of each new commit equal `commit_email`, in any letter case. One commit with another email refuses the whole push, and the refusal names up to 5 of these commits. Nothing is sent.
 - **It passes:** a branch delete, a push with no new commits, and every push when `commit_email` is not set.
+- **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
 - **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
-- **A commit by another person** (for example a contributor's commit that an agent picks into a branch) is refused too. You push it yourself.
-- **The fix:** when the new commits are one straight line, the refusal gives one line that rewrites them with the project's identity. The agent runs it as it is, then pushes again. The commit rule allows the line:
+- **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
+- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit. The commit rule allows it:
 
   ```sh
-  git -C <dir> -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com rebase --exec 'git commit --amend --no-edit --reset-author' <base> <branch>
+  git -C <dir> -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty' <base> <branch>
   ```
 
-  `<base>` is the parent of the oldest new commit, so only the new commits change.
-- **No line:** when the new commits hold a merge commit (for example a merge of main) or a root commit, a rebase would also rewrite main's commits. The refusal names the commits and gives no line. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
-- **Stale remote branches:** a commit that is on GitHub but not in the checkout's remote branches counts as new. Run `git fetch <remote>` first.
+  `<base>` is the parent of the oldest new commit, so only the new commits change. When the push is of a branch that is not checked out, the line checks out that branch, and the refusal gives the command to switch back.
+- **A commit by another person** (for example a contributor's commit that an agent picks into a branch) is refused too. The line is only for the agent's own commits that a wrong local email made, because it would make the agent the author of the other person's commit. The agent reports the refusal to the chief, the chief tells you, and you push the commit yourself.
+- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push gets no line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
 
 ## The merge check and the hook's time limit
 
@@ -471,7 +472,7 @@ Claude Code and Codex stop a hook at its time limit. When a hook stops, the comm
 | Claude Code | 10 s | 8 s |
 | Codex | 30 s | 24 s |
 
-- Every GitHub read, git read and logbook wait of a hook call takes its own limit or the time that is left, whichever is less. A read that runs out refuses the push or the merge, and names the fix: "Run the merge again in a minute; if it fails again, tell the user."
+- Every GitHub read, git read and logbook wait of a hook call takes its own limit or the time that is left, whichever is less. A read that runs out refuses the push or the merge, and names the fix: "Run the merge again in a minute; if it fails again, tell the user." A push gets the same fix in its own words.
 - The merge check reads the files of the later merges into main from this checkout's git, in one read of main's own line. It covers merge, rebase and squash merges. When GitHub's list has no merge before the head, it reads them from GitHub, inside the deadline.
 - A merge into main in the same second as the head commit counts as later.
 - **An old checkout:** when the checkout does not have the newest merge into main, the merge check refuses with "Run git fetch origin, then merge again". A shallow checkout refuses too. The hook never fetches.
@@ -1010,8 +1011,9 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 | The chief says that your message was near a phrase | The hook found a phrase with other words, a question mark or a quote mark. Send the exact phrase alone. |
 | A phrase did nothing while Claude worked | A message sent while Claude works can switch only autopilot off. Send the phrase again when Claude is idle. |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
-| A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. Run the rewrite line of the refusal, then push again ([The author check at a push](#the-author-check-at-a-push)). |
-| A merge is refused because the hook's deadline ran out | GitHub was slow. Run the merge again in a minute. When the refusal says to run `git fetch origin`, the checkout is old: fetch, then merge again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
+| A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again. A refusal with no line (a merge commit, a root commit or a tag) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
+| A push or a merge is refused because the hook's deadline ran out | GitHub or git was slow. Push or merge again in a minute ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
+| A merge is refused because the checkout does not have a merge into main | The checkout is old. Run `git fetch origin`, then merge again. For a shallow checkout, run `git fetch --unshallow origin` ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A push or a merge is refused | The hook refuses it: an agent pushes only `git push <remote> <branch>` on its own branch, never to the default branch, and never merges. The refusal names the form that passes; a push also needs a remote URL on `github.com` (not an ssh host alias) and `gh` logged in, because the hook asks GitHub for the default branch. Ask the chief what it needs. |
 | A second push to a blank repository is refused | The first push made the task's branch the default branch. The chief creates main, then runs `gh repo edit github.com/<owner>/<repo> --default-branch main`. Both commands ask you, and the hook refuses the move past 20 commits on the default branch, 5 branches or 3 open pull requests. |
 | No pull request opens | Check that `gh` is installed and logged in (`gh auth status`), and that the project has a GitHub remote. Without a remote, the work stops at a verified branch. |
