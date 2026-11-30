@@ -158,7 +158,7 @@ test("T1156 F-T1156-1, -19: one rule gives a failed run's reason to the chat boa
 const get = (base, path, headers = {}) => new Promise((accept, reject) => {
   const req = request(`${base}${path}`, { headers }, response => {
     let body = ""; response.setEncoding("utf8");
-    if (path === "/app/events") { response.on("data", part => { body += part; if (/\ndata: .*\n/.test(body)) { req.destroy(); accept({ status: response.statusCode, headers: response.headers, body }); } }); return; }
+    if (path === "/app/events") { response.on("data", part => { body += part; if (/\nevent: model\ndata: .*\n/.test(body)) { req.destroy(); accept({ status: response.statusCode, headers: response.headers, body }); } }); return; }
     response.on("data", part => { body += part; }); response.on("end", () => accept({ status: response.statusCode, headers: response.headers, body }));
   });
   req.on("error", reject); req.end();
@@ -227,7 +227,7 @@ test("T1121 R6: /app/gate/<key> carries the material and the run that asked; the
   assert.equal(gate.run, "R8");
   assert.deepEqual(gate.material.items.map(item => item.kind), ["page", "design", "prototype", "report", "brief"]);
   const events = await get(base, "/app/events");
-  assert.match(events.body, /^id: [0-9a-f]{16}\.\d+\nevent: model\n/);
+  assert.match(events.body, /^id: [0-9a-f]{16}\.\d+\nevent: model\n/m);
   assert.doesNotMatch(events.body, /"material"|designs\/v2\/notes\.md/);
 });
 
@@ -251,7 +251,7 @@ test("T1121 S7: the task panel and the Agents rows show a failed run's reason, a
   const base = await serve(t, w);
   const panel = JSON.parse((await get(base, `/app/task/${b64(task.key)}`)).body);
   assert.deepEqual(panel.runs.find(item => item.id === run.id).failure, { text: "the token budget ran out before the review ended", from: "failure" });
-  const events = JSON.parse(/\ndata: (.*)\n/.exec((await get(base, "/app/events")).body)[1]);
+  const events = JSON.parse(/\nevent: model\ndata: (.*)\n/.exec((await get(base, "/app/events")).body)[1]);
   const row = events.agents.flatMap(book => book.runs).find(item => item.id === run.id);
   assert.ok(row, `the Agents page lists ${run.id}`);
   assert.equal(row.why, "the token budget ran out before the review ended");

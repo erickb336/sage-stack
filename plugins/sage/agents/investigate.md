@@ -4,6 +4,7 @@ description: "Investigates one question for the chief of staff: gathers evidence
 disallowedTools: Agent, SendMessage, mcp__*
 skills:
   - sage:report
+  - sage:principle-experience-first
   - sage:principle-build-the-lever
   - sage:principle-explain-the-number
   - sage:principle-guard-the-context-window

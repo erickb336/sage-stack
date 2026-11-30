@@ -466,6 +466,7 @@ test("T925, T946: role.mjs gives each role, and the mode hook gives the chief, t
   assert.equal(paths(chiefText()).length, 4, "the chief's four principles");
   assert.match(chiefText(), /\n\nThe principles of your role: read `\/[^`]+\/skills\/principle-never-block-on-the-human\/SKILL\.md` and `/);
   for (const path of [...paths(chiefText()), ...paths(role("lead"))]) assert.ok(existsSync(path), path);
+  for (const name of ["pe", "designer", "investigate", "ux-reviewer", "arena-judge"]) assert.match(role(name), /\n## Experience first\n\n"Start with the customer/, name);
 });
 
 test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other role gets them", () => {

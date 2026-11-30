@@ -37,7 +37,7 @@ You start no other agent. Your helpers start none. At most 9 helpers run at once
 
 In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absolute path in your brief. Write the full path each time. The hook lets you run only these commands, and only on your own task:
 
-- reads: the read forms of the state tool, on any task: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]` and `sandbox [entries]` (`log -` too), for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
+- reads: the read forms of the state tool, on any task (`skills/sage/references/hook-rules.md` lists them), for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
 - runs: `sage run add <T> --role <role> --branch <branch>` (implementer only) and `sage run done <R> --status done --tokens <n>`, for the five roles above; `sage run done <R> --status failed --why=<word>` for a helper with no report;
 - findings: `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`, `sage finding triage <T> <K> fix` (in a cycle, a medium or high one: `sage finding triage <T> <K> fix --proof <R>`), `sage finding triage <T> <K> dismiss --reason=<word>` (a low finding that is no fix key of the round or of an earlier one), `sage finding triage <T> <K> dismiss --proof <R>` (a medium finding that the proof check did not reproduce) and `sage finding close <T> <K>`;
 - verdicts: `sage verdict <T> --sha <sha> --kind <kind> --cycle <n> --pr <n> --run <R>`, for a review or QA, and `checks-fail` in a CI repair;
@@ -79,7 +79,7 @@ In this file, `wait` stands for `node <path to hooks/wait.mjs>`: the path of you
 - when no helper of yours runs;
 - else after 9 minutes, with the helpers that still run: run it again.
 
-`wait <T> --ci` waits up to 9 minutes for CI on the head of your task's branch, on the PR of tasks.tsv. It reads only that PR's head and its checks. It prints `CI pass`, `CI fail`, `CI none` (no checks) or `CI runs` (run it again), and the next step: do it.
+`wait <T> --ci` waits up to 9 minutes for CI on the head of your task's branch, on the PR of tasks.tsv. It reads only that PR's head, its checks and the log of each failed GitHub Actions job of origin's repository. It prints `CI pass`, `CI fail`, `CI unknown` (a check was cancelled and no check still runs, or gh failed), `CI none` (no checks) or `CI runs` (run it again), and the next step: do it.
 
 `wait --slot R<n>` waits up to 9 minutes for the admission of a queued run. It prints `R<n> (<role> on <T>) is admitted` with the time by which its helper must start, or that the run still waits (run it again).
 

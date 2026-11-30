@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, cardCache, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, cardCache, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -112,6 +112,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   }
 
   function publish({ seq, diagnostics, changing, own, stats }) {
+    hold(6);
     const key = JSON.stringify([diagnostics, changing, own, stats]);
     if (shown?.built !== built || shown.key !== key) {
       const next = diagnostics.length ? { ...built, stale: true, diagnostics, changing }
@@ -140,7 +141,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     if (change.kind === "delta" && change.text.length >= shown.body.length) change = { kind: "full" };
     if (change.kind !== "same") proposed.set(seq, shown.parts);
     const boundary = model.tasks.reduce((first, task) => {
-      const at = task.completedAt === null ? NaN : task.completedAt + 7 * 86400000 + 1;
+      const at = task.completedAt === null ? NaN : task.completedAt + DONE_MS + 1;
       return Number.isFinite(at) && at > now ? Math.min(first, at) : first;
     }, Math.min(model.agents?.next > now ? model.agents.next : Infinity, shown.next > now ? shown.next : Infinity));
     post({ type: "published", seq, kind: change.kind, from: sent?.seq ?? null, delta: change.text ?? null, event, at: readAt, facts: shown.facts, rows: shown.seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);

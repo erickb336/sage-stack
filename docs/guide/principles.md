@@ -17,7 +17,7 @@ There are 25 principles: 24 come from pstack, by Lauren Tan (MIT), and 1 is sage
 | contextualize-and-write-for-the-reader<br>*sage's own* | writing anything someone else will read later: a design, a handoff, findings, a report, a verification, a brief, a reply |
 | encode-lessons-in-structure<br>*from pstack* | writing the same instruction a second time, or noticing a correction that keeps recurring |
 | exhaust-the-design-space<br>*from pstack* | a new interaction or an architectural choice has no precedent in the code |
-| experience-first<br>*from pstack* | a product, UX or scope trade-off comes up |
+| experience-first<br>*from pstack* | you make a decision or a recommendation of any kind: product, UX, scope, technical, process or cost |
 | explain-the-number<br>*from pstack* | you plan a measurement, or you trust, report or act on a number that you measured: a speedup, a regression, a throughput, a latency or an eval result |
 | fix-root-causes<br>*from pstack* | debugging a failure or repairing a finding |
 | foundational-thinking<br>*from pstack* | before writing logic, when choosing core types and data structures or ordering scaffold against features |
@@ -79,7 +79,7 @@ The status says how sage's text compares with pstack's text:
 | contextualize-and-write-for-the-reader | none | sage only | This kit's own principle. |
 | encode-lessons-in-structure | 0.15.36 (`0bb6f37`) | sage keeps fuller text | pstack cut its text to two lines; its description still names the mechanisms (a lint, a metadata flag, a runtime check or a script), and so does sage's first line. The order of mechanisms moved to pstack's `correct` skill, and sage takes that order (architecture with the old ways deleted, a type, a check whose error names the fix, a test, a written rule last), its proof that each new check fails on a real past mistake, and its one rule table that pairs each standing rule with its mechanism. pstack dropped the feedback loop of 0.15.9 (parts went to its `correct` and `reflect` skills), and sage keeps all of it (capture, route, apply now or add a concrete task, and the three anti-patterns), with sage's own layers: a note, the highest level of that order that works, and the vision or a flow, for pstack's brain note, skill or lint rule, and principle. |
 | exhaust-the-design-space | 0.15.36 (`0bb6f37`) | sage keeps fuller text | pstack cut its text to one line; the rule stays in its description. sage keeps when it applies and when it does not, and adds a Stop rule. |
-| experience-first | 0.15.36 (`0bb6f37`) | adapted from pstack | sage adds a Stop rule: cut a feature that the user's side cannot justify. |
+| experience-first | 0.15.36 (`0bb6f37`) | adapted from pstack | sage widens it from product, UX and scope trade-offs to every decision and recommendation, with customer obsession and working backwards from Amazon's leadership principles: name the customer first, and say what each option changes for them. sage adds a Stop rule: cut an option that has no benefit for the customer. Shorter. |
 | explain-the-number | 0.15.36 (`0bb6f37`) | matches pstack | Shorter. No link to pstack's `benchmark-checklist` skill. |
 | fix-root-causes | 0.15.36 (`0bb6f37`) | adapted from pstack | sage adds a Stop rule: stop when the reproduction no longer fails for the reason you found. |
 | foundational-thinking | 0.15.36 (`0bb6f37`) | matches pstack | Shorter. The scaffold examples name checks in place of CI and linting. |
