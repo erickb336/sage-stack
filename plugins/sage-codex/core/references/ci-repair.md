@@ -7,11 +7,11 @@ In Claude Code, the CI wait is `wait <T> --ci`, and `sage` is the state tool of 
 ## When
 
 - Repair every failure on your head, also one that your pull request did not cause: a flaky test is a bug.
-- End blocked, with `Left: the checks`, when CI fails on a repair's head (the task is at repairing), when the wait prints `CI unknown` (a check was cancelled, or gh failed), or when the task is held. The last line of the wait says so.
+- End blocked, with `Left: the checks`, when CI fails on a repair's head (the task is at repairing), when the wait prints `CI unknown` (a check was cancelled and no check still runs, or gh failed), or when the task is held. The last line of the wait says so.
 
 ## Steps
 
-1. Read the log of each failed job with the command on its line of the wait: `gh api repos/<owner>/<repo>/actions/jobs/<id>/logs --allow-escape-sequences`. It prints the log and writes no file. Do not use the failed-log option of gh run view: it writes the log into gh's cache folder, which the sandbox may refuse.
+1. Read the end of each failed job's log. The wait prints it under the job's line: up to 30 lines, to the job's last error line, with no terminal control characters. The wait reads a log only for a GitHub Actions job of the repository of origin. It takes the host and the repository from origin, never from the check's link. For each other failed check, its line says why; see its link in `gh pr checks <n>`. When the lines do not show the cause, the implementer runs the failed test in the worktree.
 2. Record the failure: `sage verdict <T> --sha <sha> --kind checks-fail --pr <n>`, with the head that the wait names and the PR of tasks.tsv. It takes no `--run`. A checks-fail blocks its SHA for good, and the state tool then refuses a review or QA run on that SHA.
 3. Add the finding: `sage finding add <T> --source checks --severity medium --summary=<word>`, then `sage finding triage <T> <K> fix`. It needs no `--proof`: the checks-fail on the head backs it.
 4. `sage round <T>`. It names `checks` as the role to re-run: its re-check is the CI wait. The round counts toward the limit of rounds, as any round.
@@ -20,7 +20,7 @@ In Claude Code, the CI wait is `wait <T> --ci`, and `sage` is the state tool of 
 
 ## An example in Claude Code
 
-Task T1 (small: build, code review, QA), briefed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The marks are those of the lead's worked example. CI fails on the first head; the job's link names the repository `o/r` and the job 7.
+Task T1 (small: build, code review, QA), briefed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The marks are those of the lead's worked example. The repository of origin is `o/r` on github.com. CI fails on the first head, in the GitHub Actions job 7 of `o/r`.
 
 ```text
 $ sage task T1 set state=building branch=sage/t1-example
@@ -32,9 +32,8 @@ $ sage run done R2 --status done --tokens 41000
 $ sage task T1 set state=reviewing pr=12
 $ wait T1 --ci
 → CI fail · PR 12 · <sha>
-    build fail · job 7 · log: gh api repos/o/r/actions/jobs/7/logs --allow-escape-sequences
-$ gh api repos/o/r/actions/jobs/7/logs --allow-escape-sequences
-→ build: not ok 1 - an empty name is refused
+    "build" fail · job 7 · the end of its log:
+        build: not ok 1 - an empty name is refused
 $ sage verdict T1 --sha <sha> --kind checks-fail --pr 12
 $ sage finding add T1 --source checks --severity medium --summary=form-test-fails-in-ci
 → F-T1-1 open · medium · T1
