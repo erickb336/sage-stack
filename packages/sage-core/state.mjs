@@ -26,7 +26,8 @@ import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
-import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion, writerClass } from "./chiefs.mjs";
+import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
+import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
@@ -1694,37 +1695,19 @@ function parse(cmd, args) {
   return { pos, opt };
 }
 
-function scopedRead(cmd, pos, opt) {
-  if (Object.keys(opt).some(key => !["project", ...(cmd === "board" ? ["view"] : [])].includes(key))) return false;
-  if (cmd === "config") return pos.length === 0;
-  if (pos.length !== 1 || !TASK_ID.test(pos[0])) return false;
-  return cmd === "task" || (cmd === "board" && opt.view === "task");
-}
-
-function readForm(cmd, pos, opt) {
-  if (Object.keys(opt).some((key) => !["project", "chief", "lead", ...(cmd === "standing" ? ["all"] : [])].includes(key))) return false;
-  const [sub] = pos;
-  if (cmd === "status") return true;
-  if (cmd === "logbook") return sub !== "repair";
-  if (cmd === "standing") return !pos.length;
-  if (cmd === "finding") return sub === "show" && pos.length === 3;
-  return ["task", "pages", "log"].includes(cmd) && pos.length === 1 && (TASK_ID.test(sub) || (cmd === "log" && sub === "-"));
-}
 const HELP = ["help", "--help"];
-function readsOnly([cmd, ...args]) {
-  if (HELP.includes(cmd)) return true;
-  if (!COMMANDS.includes(cmd)) return false;
+function stateForm([cmd, ...args]) {
+  if (HELP.includes(cmd)) return formOf(cmd);
+  if (!COMMANDS.includes(cmd)) return undefined;
   try {
     const { pos, opt } = parse(cmd, args);
-    return readForm(cmd, pos, opt) || cmd === "merge-check" || (cmd === "config" && !pos.length);
-  } catch { return false; }
-}
-
-function roleReadProject([cmd, ...args]) {
-  try {
-    const { pos, opt } = parse(cmd, args);
-    return scopedRead(cmd, pos, opt) && typeof opt.project === "string" && isAbsolute(opt.project) ? opt.project : undefined;
+    return { ...formOf(cmd, pos, opt), opt };
   } catch { return undefined; }
+}
+const readsOnly = (argv) => stateForm(argv)?.kind === "read";
+function roleReadProject(argv) {
+  const form = stateForm(argv), project = form?.opt?.project;
+  return form?.scoped && typeof project === "string" && isAbsolute(project) ? project : undefined;
 }
 
 const need = (value, what) => value || refuse(`missing ${what}`);
@@ -2279,6 +2262,8 @@ function enlist(root, rows) {
   swap(join(root, "projects.tsv"), [PROJECTS.join("\t"), ...rows.map((r) => PROJECTS.map((c) => cell(r[c])).join("\t"))].join("\n") + "\n");
 }
 
+const madeBefore = (root) => lstatSync(join(root, "projects.made"), { throwIfNoEntry: false })
+  && refuse(`${join(root, "projects.tsv")}, the known project list, is missing, but sage made it before (${join(root, "projects.made")}). Every merge and every init refuses until it is back, because a list made again without the user could take in a forged logbook. Ask the user to restore it from a copy, or to run ${REBUILD} and check each folder that it prints.`);
 function known(root, add, make, readOnly, fresh) {
   const file = join(root, "projects.tsv");
   const names = () => {
@@ -2301,8 +2286,7 @@ function known(root, add, make, readOnly, fresh) {
   if (add) mkdirSync(root, { recursive: true });
   const change = () => {
     const was = names();
-    if (!was && lstatSync(join(root, "projects.made"), { throwIfNoEntry: false }))
-      refuse(`${file}, the known project list, is missing, but sage made it before (${join(root, "projects.made")}). Every merge and every init refuses until it is back, because a list made again without the user could take in a forged logbook. Ask the user to restore it from a copy, or to run ${REBUILD} and check each folder that it prints.`);
+    if (!was) madeBefore(root);
     const rows = was ?? (fresh ? [] : logbooks(root).filter((name) => name !== add).map((logbook) => ({ at: now(), logbook, how: "migration" })));
     make?.();
     const more = add && !rows.some((r) => r.logbook === add);
@@ -2373,24 +2357,25 @@ function lintNeed(checkout) {
   }
 }
 
+const LIST_WRITE = "sage init";
 function mergeCheck(sha, env = process.env, options = {}) {
   return assessMerge(sha, env, options);
 }
 
 function boardLandingCheck(sha, env, logbook, pr, checkout) {
   if (!/^[a-z0-9-]+-[0-9a-f]{6}$/.test(logbook)) throw new TypeError("invalid logbook folder");
-  return assessMerge(sha, env, { pr, readOnly: true, checkout }, logbook);
+  return assessMerge(sha, env, { pr, read: true, checkout }, logbook);
 }
 
 function assessMerge(sha, env, options, logbook = null) {
   const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
-  const overlap = judged.ok && options.pr && !options.readOnly && options.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), options.project, env);
+  const overlap = judged.ok && options.pr && options.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), options.project, env);
   const refused = overlap ? { ok: false, reason: overlap } : judged;
   const verdict = !refused.ok && seen.docs?.only ? { ok: false, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
-function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
+function judgeMerge(sha, env, { cycles, pr, read: readMode, head, project, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
     if (notFull(sha)) return { ok: false, reason: notFull(sha) };
@@ -2398,8 +2383,8 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, ses
     if (head === "") return { ok: false, reason: "--head is empty: give the pull request's head branch (F-T273-10)." };
     const home = project === undefined ? undefined : storeDir(project, env), mine = home && basename(home);
     if (home) root = dirname(home);
-    const gitOf = (dir) => (basename(dir) === mine ? project : readOnly && mine === undefined && checkout?.logbook === basename(dir) ? checkout.root : undefined);
-    if (mine !== undefined && !readOnly && hasPendingWrite(home)) {
+    const gitOf = (dir) => (basename(dir) === mine ? project : readMode && mine === undefined && checkout?.logbook === basename(dir) ? checkout.root : undefined);
+    if (mine !== undefined && !readMode && hasPendingWrite(home)) {
       if (locked) settle(home);
       else withLock(home, () => settle(home));
     }
@@ -2410,8 +2395,9 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, ses
     const cfg = config(env, home);
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
     if (broken) return { ok: false, reason: `the merge check refuses every merge, because ${broken} in ${join(root, "config.json")} is not a number. Set it with sage config ${broken}=<n> (a whole number from ${floor(broken)} to 10), or remove the key.` };
-    const [listed, strangers, absent] = [known(root, undefined, undefined, readOnly), [], []];
-    if (!listed) return { ok: false, reason: `the known project list is missing. This read-only check does not make it: sage merge-check --sha <sha> makes ${join(root, "projects.tsv")} or says how to get it back.` };
+    const [listed, strangers, absent] = [known(root, undefined, undefined, readMode), [], []];
+    if (!listed) madeBefore(root);
+    if (!listed) return { ok: false, reason: `the known project list is missing, and a read does not make it. A write of the state tool in a logbook of this root, such as ${LIST_WRITE}, makes ${join(root, "projects.tsv")} or says how to get it back.` };
     const each = (logbook === null ? folders(root) : [join(root, logbook)]).flatMap((dir) => {
       if (hasPendingWrite(dir)) {
         if (!readRegular(join(dir, "ledger.tsv"))?.includes(sha) && !pendingNames(dir, sha)) return skipped.push(basename(dir)), [];
@@ -2740,7 +2726,7 @@ function sageCommand(argv, env) {
   if (!COMMANDS.includes(cmd)) refuse(`unknown command "${cmd ?? ""}". Commands: ${COMMANDS.join(", ")}${GONE.includes(cmd) ? `\n${cmd} is gone: give up your own task with unclaim <T>; the work of a stopped session and a task with no owning chief pass on by the pick-up; a task of a live chief moves only through the owner's takeover gate (gate replace <T> --to C<n>).` : ""}`);
   const { pos, opt } = parse(cmd, rest);
   if (cmd === "prior-art") return priorArtCommand(pos, opt, env, refuse);
-  const readOnly = scopedRead(cmd, pos, opt);
+  const readMode = formOf(cmd, pos, opt).kind === "read";
   const root = sageRoot(env), project = resolve(opt.project ?? env.SAGE_PROJECT ?? folderHere());
   if (cmd === "sandbox") {
     if (pos.length === 1 && pos[0] === "entries") {
@@ -2762,12 +2748,12 @@ function sageCommand(argv, env) {
       if (env.SAGE_BOARD_ROOTS && Buffer.byteLength(env.SAGE_BOARD_ROOTS) > 65536) throw new Error("root configuration is too large");
       sources = env.SAGE_BOARD_ROOTS ? JSON.parse(env.SAGE_BOARD_ROOTS) : sessionSources(root, sharedRoot(env), provider);
       const folder = opt.project ?? env.PWD;
-      const located = () => { try { return storeDir(folder, env); } catch (e) { if (readOnly) throw e; return null; } };
+      const located = () => { try { return storeDir(folder, env); } catch (e) { if (readMode) throw e; return null; } };
       const dir = !env.SAGE_BOARD_ROOTS && folder ? located() : null, key = dir && `${isShared(dir, env) ? "shared" : "current"}/${basename(dir)}`;
-      return boardView({ sources, scope, project: folder, logbookKey: readOnly ? key : null, here: key?.startsWith("shared/") ? key : null, providerRoots: sessionRoots(root, legacyRoots(env), provider), taskId: /^T[1-9]\d*$/.test(pos[0] ?? "") ? pos[0] : null, format: opt.view ?? "chat", port: boardPort(env) });
+      return boardView({ sources, scope, project: folder, logbookKey: readMode ? key : null, here: key?.startsWith("shared/") ? key : null, providerRoots: sessionRoots(root, legacyRoots(env), provider), taskId: /^T[1-9]\d*$/.test(pos[0] ?? "") ? pos[0] : null, format: opt.view ?? "chat", port: boardPort(env) });
     } catch (error) { refuse(error.message); }
   }
-  if (!readOnly && statSync(root, { throwIfNoEntry: false })?.isDirectory() && ["projects.tsv", "projects.made"].every((f) => !lstatSync(join(root, f), { throwIfNoEntry: false }))) known(root);
+  if (!readMode && statSync(root, { throwIfNoEntry: false })?.isDirectory() && ["projects.tsv", "projects.made"].every((f) => !lstatSync(join(root, f), { throwIfNoEntry: false }))) known(root);
   if (cmd === "projects" && isShared(storeDir(project, env), env)) guard(storeDir(project, env), cmd, pos, opt, project, env);
   if (cmd === "projects") return pos.join(" ") === "rebuild" && opt["accept-listing"] === "yes" ? rebuild(dirname(storeDir(project, env))) : refuse(`projects takes only: ${REBUILD.slice(5)}. It lists each logbook folder that is in ${root} now as a known project, so that its verdicts count in the merge check. Run it only when the user asks for it, and show the user the folders that it prints.`);
   if (cmd === "link") {
@@ -2778,7 +2764,7 @@ function sageCommand(argv, env) {
   if (cmd === "merge-check") {
     const cycles = opt.cycles === undefined ? undefined : (typed("cycles.small", opt.cycles) ?? refuse("--cycles is a whole number from 1 to 10"));
     if (opt.pr !== undefined && !PR.test(opt.pr)) refuse("--pr is the pull request's number, with no leading zero, for example --pr 5");
-    const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief });
+    const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, read: readMode });
     return r.ok ? r.reason : refuse(r.reason);
   }
   if (cmd === "config" && !pos.some(ownKey)) {
@@ -2822,7 +2808,7 @@ function sageCommand(argv, env) {
     const printed = visible(project);
     refuse(`no logbook for the project ${printed}. ${printed === project ? `Run: sage init --project ${shell(project)}` : "Its path has control characters, so no command is printed to paste. Rename the folder, or run sage init from inside it."}`);
   }
-  if (readOnly || readForm(cmd, pos, opt) || cmd === "stats" || (cmd === "pages" && pos[1] !== "record") || cmd === "message" || cmd === "worktrees" || (cmd === "storage" && pos[0] !== "clean")) return act(cmd, pos, opt, dir, env, [], project);
+  if (namesNoChief(writerClass(cmd, pos, opt).kind)) return act(cmd, pos, opt, dir, env, [], project);
   notePlugin(env);
   if (place.row && !place.row.commits && fillCommits(place.checkout, env)) locate(project, env);
   const run = () => change(cmd, pos, opt, dir, env, skip, project, place.shared);
@@ -2895,7 +2881,7 @@ function change(cmd, pos, opt, dir, env, skip, project, guarded) {
   const changeLoss = opt["accept-change-loss"] !== undefined;
   return withLock(dir, () => {
     if (!changeLoss) ready(dir, env, skip);
-    const picked = guarded && !changeLoss && !skip.length && opt.lead === undefined && writerClass(cmd, pos).kind !== "read" ? pickup(dir, opt.chief, env) : "";
+    const picked = guarded && !changeLoss && !skip.length && opt.lead === undefined && !namesNoChief(writerClass(cmd, pos, opt).kind) ? pickup(dir, opt.chief, env) : "";
     try {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
       if (shutByArchive(dir, cmd, pos)) refuse(ARCHIVED_OWNER);
@@ -3251,8 +3237,8 @@ function leadProblem(view, lead, request, project, env = process.env) {
 const askedMilestone = (id, renamed) => (id === undefined ? undefined : (renamed.get(id) ?? id));
 
 function guard(dir, cmd, pos, opt, project, env) {
-  const need = writerClass(cmd, pos);
-  if (need.kind === "read") return undefined;
+  const need = writerClass(cmd, pos, opt);
+  if (namesNoChief(need.kind)) return undefined;
   const known = (chief) => chiefs(dir).some((r) => r.id === chief) || refuse(`${visible(chief)} is not a chief of this logbook (${join(dir, "chiefs.tsv")}). Nothing changed.`);
   if (need.kind === "owner" && opt.lead === undefined) return opt.chief !== undefined && known(opt.chief) ? opt.chief : undefined;
   const name = [cmd, ...pos.slice(0, 1)].join(" ");
@@ -3290,10 +3276,10 @@ function chiefLink(project, native, chief, from, env = process.env) {
 }
 
 function actorOptions(project, [cmd, ...rest], { native, leadTask }, env = process.env) {
-  const { pos } = parse(cmd, rest);
+  const { pos, opt } = parse(cmd, rest);
   if (cmd === "merge-check") return locate(project, env).shared ? [`--chief=${chiefFor(project, native, env)}`] : [];
-  const kind = writerClass(cmd, pos).kind, answers = cmd === "gate" && pos[0] === "answer" && !leadTask;
-  if (kind === "read" || (kind === "owner" && !answers) || !locate(project, env).shared) return [];
+  const kind = writerClass(cmd, pos, opt).kind, answers = cmd === "gate" && pos[0] === "answer" && !leadTask;
+  if (namesNoChief(kind) || (kind === "owner" && !answers) || !locate(project, env).shared) return [];
   if (answers) return ((me) => (me ? [`--chief=${me}`] : []))(chiefFor(project, native, env, true));
   if (!leadTask) return [`--chief=${chiefFor(project, native, env)}`];
   const run = logbookView(project, env).leadRun(leadTask) ?? refuse(`${leadTask} has no running lead run, so this lead writes nothing. Report to your chief. Nothing changed.`);
@@ -4205,5 +4191,5 @@ const { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pl
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }
