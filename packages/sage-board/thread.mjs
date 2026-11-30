@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, boardOverview, boardStats, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, buildBoardModel, cardCache, boardOverview, boardStats, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -59,7 +59,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   };
   const walkNumber = () => Atomics.add(walks, 0, 1) + 1;
   let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
-  const cache = readCache();
+  const cache = readCache(), cards = cardCache();
   let rows = null, hooks = {}, activity = new Map();
 
   function planWatchers() {
@@ -70,9 +70,9 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     post({ type: "plan", plan: walkNumber(), folders, read: true });
   }
 
-  function readAll(slot) {
-    const found = readBoardSources(configured, { duringRead: duringRead ?? (() => hold(slot)), providerRoots, cache });
-    for (const [index, source] of found.entries()) if (!lstatSync(configured[index].path, { throwIfNoEntry: false })) source.diagnostics = source.diagnostics.filter(message => message !== "ENOENT");
+  function readAll(slot, outside = true) {
+    const found = readBoardSources(configured, { duringRead: duringRead ?? (() => hold(slot)), providerRoots, cache, outside });
+    for (const [index, source] of found.entries()) if (source.diagnostics.includes("ENOENT") && !lstatSync(configured[index].path, { throwIfNoEntry: false })) source.diagnostics = source.diagnostics.filter(message => message !== "ENOENT");
     return found;
   }
 
@@ -81,7 +81,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     readAt = now ?? new Date().toISOString();
     try {
       read = readAll(0);
-      next = buildBoardModel(read, { now: readAt, landing });
+      next = buildBoardModel(read, { now: readAt, landing, cards });
     } catch { failed = true; next = { ...buildBoardModel([], { now: readAt }), diagnostics: UNAVAILABLE }; }
     built = next; checkable = !failed && !next.changing.length; behind = false;
     report("full", failed);
@@ -90,10 +90,10 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   function check({ now }) {
     if (!built || !checkable || behind) return post({ type: "checked" });
     let next;
-    try { next = readAll(5); } catch { behind = true; return post({ type: "checked" }); }
+    try { next = readAll(5, false); } catch { behind = true; return post({ type: "checked" }); }
     const change = readChange(cache, read, next);
     if (change === "cards") { behind = true; return post({ type: "checked" }); }
-    if (change === "live") { read = next; built = buildBoardModel(read, { keep: built, landing }); }
+    if (change === "live") { read = next; built = buildBoardModel(read, { now: built.at, landing, cards }); }
     readAt = now ?? new Date().toISOString();
     report(change, false);
   }
@@ -242,6 +242,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
 
   const handlers = { build: planWatchers, read: readAndBuild, check, publish, ask, seed, light, drop: () => { read = built = model = shown = counted = null; } };
   port.on("message", message => handlers[message.type](message));
+  return { model: () => built, cards };
 }
 
 if (!isMainThread && workerData?.board) serve(parentPort, workerData.board);

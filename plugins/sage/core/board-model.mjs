@@ -25,14 +25,28 @@ const CHIEF_FIXES = ["merge-refused", "checks-fail", "qa-fail"];
 const FAILED = { checks: ["checks-fail"], qa: ["qa-fail"], "code-review": ["findings"], "security-review": ["findings"], "ux-review": ["findings"], "evidence-review": ["findings"] };
 const RUN_ROLE = { "code-review": "code-reviewer", "security-review": "security-reviewer", "ux-review": "ux-reviewer" };
 const time = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
-let build = 0;
-const once = fn => { let cache, at = -1; return list => { if (at !== build) [cache, at] = [new WeakMap(), build]; if (!cache.has(list)) cache.set(list, fn(list)); return cache.get(list); }; };
-const byTask = once(list => { const index = new Map(); for (const row of list) (index.get(row.task) ?? index.set(row.task, []).get(row.task)).push(row); return index; });
+let scope = null;
+const memo = fn => {
+  let kept, at;
+  return (...inputs) => {
+    if (at !== scope) [kept, at] = [new WeakMap(), scope];
+    const hit = kept.get(inputs[0]);
+    if (hit?.inputs.every((input, i) => input === inputs[i])) return hit.value;
+    const value = fn(...inputs);
+    kept.set(inputs[0], { inputs, value });
+    return value;
+  };
+};
+const byTask = memo(list => { const index = new Map(); for (const row of list) (index.get(row.task) ?? index.set(row.task, []).get(row.task)).push(row); return index; });
 const NONE = [];
 const rows = (project, name, task) => byTask(project.tables[name] ?? NONE).get(task.id) ?? NONE;
-const queuePlaces = once(list => new Map(queueOrder(list.filter(run => /^R[1-9]\d*$/.test(run.id))).map((run, i) => [run.id, i + 1])));
-const runRecords = once(records => new Map(records.filter(record => record.kind === "run").map(record => [record.data.run, record])));
-const movesOf = once(decisions => {
+const queueOf = memo(list => queueOrder(list.filter(run => /^R[1-9]\d*$/.test(run.id))));
+const queuePlaces = memo(list => new Map(queueOf(list).map((run, i) => [run.id, i + 1])));
+const runCounts = memo(list => ({ running: list.filter(run => run.status === "running").length, leads: list.filter(run => run.role === "lead" && ["running", "queued"].includes(run.status)).length }));
+const runningIn = memo(list => list.filter(run => run.status === "running"));
+const placesOf = memo(list => { const places = queuePlaces(list), index = new Map(); for (const run of list) if (places.has(run.id)) (index.get(run.task) ?? index.set(run.task, []).get(run.task)).push(run.id, places.get(run.id)); return index; });
+const runRecords = memo(records => new Map(records.filter(record => record.kind === "run").map(record => [record.data.run, record])));
+const movesOf = memo(decisions => {
   const from = new Map(), to = new Map();
   for (const row of decisions) {
     const move = /^(F-\S+) moved to (T[1-9]\d*) as (F-\S+):/.exec(row.decision ?? "");
@@ -74,15 +88,16 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const cap = text => text.charAt(0).toUpperCase() + text.slice(1);
 const and = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const STALE_MS = 86400000;
-export function runClock(started, now, lastActivity) {
+function clockOf(started, now, lastActivity) {
   const start = time(started);
-  if (start === null) return { text: "start time unknown", stale: false };
-  const minutes = Math.max(0, Math.floor((now - start) / 60000));
-  if (minutes < 60) return { text: `${minutes} min`, stale: false };
-  if (minutes < 24 * 60) return { text: `${Math.floor(minutes / 60)} h ${minutes % 60} min`, stale: false };
+  if (start === null) return { clock: { text: "start time unknown", stale: false }, until: Infinity };
+  const minutes = Math.max(0, Math.floor((now - start) / 60000)), next = start + (minutes + 1) * 60000;
+  if (minutes < 60) return { clock: { text: `${minutes} min`, stale: false }, until: next };
+  if (minutes < 24 * 60) return { clock: { text: `${Math.floor(minutes / 60)} h ${minutes % 60} min`, stale: false }, until: next };
   const last = Math.max(start, time(lastActivity) ?? start), stale = now - last >= STALE_MS;
-  return { text: `since ${dayMonth(start)}`, stale, ...(stale && { since: dayMonth(last) }) };
+  return { clock: { text: `since ${dayMonth(start)}`, stale, ...(stale && { since: dayMonth(last) }) }, until: stale ? Infinity : last + STALE_MS };
 }
+export const runClock = (started, now, lastActivity) => clockOf(started, now, lastActivity).clock;
 
 const PHASE = {
   framed: ["plan", "agent", false], designing: ["plan", "agent", true], "awaiting-you": ["plan", "owner", true],
@@ -219,8 +234,17 @@ function stepLine({ task, route, cycles, required, head, judged, reasons, proble
 const NO_ROUTE = "The logbook records no route for this task, so the board shows no steps.";
 
 
-const graphOf = project => shownGraph(waitGraph((project.tables.tasks ?? []).filter(task => /^T[1-9]\d*$/.test(task.id)), project.tables.milestones ?? [], project.tables.gates ?? [], project.tables.decisions ?? []), project.tables.gates ?? []);
+const taskRows = memo(tasks => tasks.filter(task => /^T[1-9]\d*$/.test(task.id)));
+const namesOf = memo(tasks => taskNames(taskRows(tasks)));
+const graphIn = memo((tasks, milestones, gates, decisions) => shownGraph(waitGraph(taskRows(tasks), milestones, gates, decisions), gates));
+const graphOf = ({ tables }) => graphIn(tables.tasks ?? NONE, tables.milestones ?? NONE, tables.gates ?? NONE, tables.decisions ?? NONE);
+const waitsIn = memo(() => new Map());
+const cardWaits = (task, graph) => { const kept = waitsIn(graph); if (!kept.has(task.id)) kept.set(task.id, waitsFor(task, graph)); return kept.get(task.id); };
 const LOST_FIX = id => `ask the chief to repair the logbook, or to propose ${id} again.`;
+const gateGraph = (gate, graph) => {
+  const breakdown = breakdownGate(gate, graph.milestones) ?? null;
+  return { breakdown, name: breakdown && graph.milestones.get(breakdown).name, lost: (graph.byGate.get(gate.id) ?? NONE).filter(milestone => milestone.state === "lost").map(milestone => `${lostWhy(milestone)}: ${LOST_FIX(milestone.id)}`) };
+};
 const waitsFor = (task, graph) => shownWaits(task, graph).map(wait =>
   wait.odd ? { odd: true, met: false, never: true }
   : wait.milestone ? { breakdown: { id: wait.milestone.id, gate: wait.milestone.gate ?? null, pilot: wait.milestone.pilot, state: wait.milestone.state, gateFound: !!wait.milestone.gateFound, ...(wait.milestone.missing && { missing: true }), ...(wait.milestone.named !== undefined && { named: wait.milestone.named }) }, met: false, never: ["dropped", "lost"].includes(wait.milestone.state) }
@@ -232,12 +256,10 @@ const BREAKDOWN_WAIT = {
 };
 const waitName = wait => wait.breakdown ? BREAKDOWN_WAIT[wait.breakdown.state]?.(wait.breakdown.id, wait.breakdown.gate) ?? `the breakdown of ${milestoneName({ id: wait.breakdown.id }, true)}, ${wait.breakdown.missing ? "which is not in the logbook" : !wait.breakdown.gate ? "whose milestone names no breakdown gate" : wait.breakdown.named !== undefined ? `whose gate ${wait.breakdown.gate} ${namedText(wait.breakdown.named, wait.breakdown.id)}` : wait.breakdown.gateFound ? `whose gate ${wait.breakdown.gate} is not a breakdown gate` : `whose gate ${wait.breakdown.gate} is not in the logbook`}`
   : `${wait.id}${wait.pilot || wait.word ? ` (${[wait.pilot && "pilot", wait.word].filter(Boolean).join(", ")})` : ""}`;
-function namedWaits(tasks, byKey) {
-  for (const task of tasks) task.word = taskWord(task).word;
-  for (const task of tasks) {
-    for (const wait of task.waits) if (wait.id) wait.word = `${wait.state === null ? "not in the logbook" : byKey.get(`${task.project}/${wait.id}`)?.word ?? wait.state}${wait.loop ? ", in a loop" : ""}`;
-    if (task.waitLine) task.waitLine = waitLine(task, task.waits, task.column);
-  }
+function namedWaits(task, byKey) {
+  if (!task.waits.length) return { waits: task.waits, waitLine: task.waitLine };
+  const waits = task.waits.map(wait => wait.id ? { ...wait, word: `${wait.state === null ? "not in the logbook" : byKey.get(`${task.project}/${wait.id}`)?.word ?? wait.state}${wait.loop ? ", in a loop" : ""}` } : wait);
+  return { waits, waitLine: task.waitLine && waitLine(task, waits, task.column) };
 }
 function waitLine(task, waits, column) {
   const unmet = ENDED.includes(task.state) ? [] : waits.filter(wait => !wait.met), breakdown = unmet.some(wait => wait.breakdown);
@@ -259,9 +281,10 @@ function carryOver(checkout, task, head, rows) {
   return result;
 }
 
-const loopArgs = new WeakMap();
-function card(source, project, group, task, now, graph, landing) {
-  const records = (byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE).filter(record => time(record.observedAt) !== null && time(record.observedAt) <= now);
+function card(source, project, group, task, now, graph, landing, waits) {
+  let until = Infinity, outside = false;
+  const soon = at => { if (at > now && at < until) until = at; };
+  const records = (byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE).filter(record => { const at = time(record.observedAt); soon(at); return at !== null && at <= now; });
   const pr = latest(records, "pr", data => String(data.number) === task.pr);
   const completion = latest(records, "completion", data => data.state === task.state);
   const mode = latest(records, "mode"), files = latest(records, "files");
@@ -271,15 +294,14 @@ function card(source, project, group, task, now, graph, landing) {
   const shared = !!project.shared, chiefs = project.chiefs ?? NONE, chiefOf = id => chiefs.find(chief => chief.id === id);
   const goneCheckouts = project.goneCheckouts ?? NONE, unchecked = project.uncheckedCheckouts ?? NONE;
   const where = checkout => shared && checkout?.startsWith("/") ? { checkoutName: checkoutLabel(project.checkouts ?? NONE, checkout), checkoutGone: unchecked.includes(checkout) ? null : goneCheckouts.includes(checkout) } : {};
-  const runs = rows(project, "runs", task).map(({ checkout, ...run }) => { const evidence = latest(records, "run", data => data.run === run.id); const chief = shared ? chiefOf(run.chief) : null, provider = evidence?.data.provider ?? (chief ? title(chief.provider) : null), clock = runClock(run.started, now, lastActivity); return { ...run, ...where(checkout), evidence, provider, clock, flag: null, place: queuePlaces(project.tables.runs ?? NONE).get(run.id) ?? null }; });
+  const runs = rows(project, "runs", task).map(({ checkout, ...run }) => { const evidence = latest(records, "run", data => data.run === run.id); const chief = shared ? chiefOf(run.chief) : null, provider = evidence?.data.provider ?? (chief ? title(chief.provider) : null), running = run.status === "running" && clockOf(run.started, now, lastActivity); if (running) soon(running.until); return { ...run, ...where(checkout), evidence, provider, clock: running ? running.clock : null, flag: null, place: queuePlaces(project.tables.runs ?? NONE).get(run.id) ?? null }; });
   const writer = runs.filter(run => WRITERS.includes(run.role) && String(run.branch ?? "").toLowerCase() === String(task.branch ?? "").toLowerCase() && /^R[1-9]\d*$/.test(run.id)).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).at(-1);
   const agents = runs.filter(run => run.status === "running").map(run => ({ id: run.id, role: run.role, provider: run.provider, evidence: run.evidence, recordedStatus: run.status, stale: run.clock.stale }));
   const label = id => chiefOf(id) ? chiefName(id, chiefOf(id).provider) : id;
   const allGates = rows(project, "gates", task), gates = allGates.filter(gate => !gate.answer && !boardAnswer(gate));
   const gateOwner = gate => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
   const reasons = (project.old && ENDED.includes(task.state) ? NONE : gates).map(gate => {
-    const breakdown = breakdownGate(gate, graph.milestones);
-    const lost = (graph.byGate.get(gate.id) ?? []).filter(milestone => milestone.state === "lost").map(milestone => `${lostWhy(milestone)}: ${LOST_FIX(milestone.id)}`);
+    const { breakdown, name, lost } = gateGraph(gate, graph);
     const replace = gate.kind === "replace" && replaceOf(gate), options = optionsOf(gate);
     const more = replace ? replace.tasks.length - 1 : 0, what = more ? `this task and ${more} more` : `${task.id}${task.pr ? ` and PR ${task.pr}` : ""}`;
     const ended = replace ? replace.runs.length : 0, failed = !ended ? "No run ends as failed." : more ? `${ended} ${ended === 1 ? "run ends" : "runs end"} as failed.` : `${and(replace.runs)} ${ended === 1 ? "ends" : "end"} as failed.`;
@@ -288,7 +310,7 @@ function card(source, project, group, task, now, graph, landing) {
     const why = !replace ? "" : handed ? `because ${label(replace.from)} offered ${task.id} to ${label(replace.to)}` : !replace.from ? `because ${task.id} has no owning chief` : replace.runs.length ? `when you know that ${label(replace.from)} stopped` : `because no run of ${more ? "these tasks" : task.id} ends as failed`;
     const recommendation = replace && gate.recommendation === options[0] ? `${options[0]}, ${why}` : gate.recommendation || null;
     return { kind: "gate", ...(replace && { replace: true }), ...(more && { tasks: replace.tasks.map(id => ({ key: `${project.key}/${id}`, id })) }), ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text, recommendation, gateId: gate.id, options, digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
-      breakdown: breakdown ? { key: `${project.key}/${breakdown}`, id: breakdown, name: graph.milestones.get(breakdown).name } : null };
+      breakdown: breakdown ? { key: `${project.key}/${breakdown}`, id: breakdown, name } : null };
   });
   const boardAnswers = allGates.filter(boardAnswer).map(gate => ({ key: `${project.key}/${gate.id}`, gateId: gate.id, logbook: project.key, question: String(gate.question ?? "").split(LINE)[0], answer: boardAnswer(gate).answer, at: boardAnswer(gate).at, owner: shared ? gateOwner(gate) : null, takeover: gate.kind === "replace", ...(gate.kind === DESIGN_GATE && { design: true }) }));
   if (task.state === "awaiting-you" && !gates.length && !allGates.at(-1)?.answer && !boardAnswer(allGates.at(-1))) reasons.push({ kind: "design", text: "The design waits for your answer." });
@@ -306,6 +328,7 @@ function card(source, project, group, task, now, graph, landing) {
   const judged = build ? !!head : true;
   const verified = ["verified", "pr-ready"].includes(task.state) && build;
   const checked = verified && head && landing ? landing(source.id, head, task.pr, project) : null;
+  outside ||= !!checked;
   const projectCheck = checked?.scope === "project" ? checked : null;
   const checkName = projectCheck ? "The project check" : "The merge check";
   const merge = !verified ? null : !head ? { ok: false, text: `The merge check is not checked, because the board does not know ${task.pr ? `the last commit of PR ${task.pr}` : "the task's PR"}.` }
@@ -317,7 +340,8 @@ function card(source, project, group, task, now, graph, landing) {
     const what = task.pr ? `review and merge PR ${task.pr}` : "review and merge it";
     reasons.push({ kind: "merge", mode: !!mode, text: mode ? `Autopilot is off, so ${what}.` : `The board cannot tell if autopilot is on, so ${what}.` });
   }
-  const carry = !repairing && build && head ? carryOver(isAbsolute(project.checkout ?? "") ? project.checkout : undefined, task, head, ledger) : null;
+  const checkout = isAbsolute(project.checkout ?? "") ? project.checkout : undefined, carry = !repairing && build && head ? carryOver(checkout, task, head, ledger) : null;
+  outside ||= !!carry && !!checkout && !ENDED.includes(task.state);
   const current = repairing ? [] : build ? carry?.rows ?? [] : ledger.filter(row => !row.sha);
   const steps = [...(build ? ["checks"] : []), ...route.filter(block => CLEAN[block])];
   const required = Math.max(positive(source.config?.["cycles.small"]) ?? 1, task.size === "large" ? Math.max(2, positive(source.config?.["cycles.large"] ?? source.config?.autopilot_cycles) ?? 2) : 1, task.risk ? Math.max(2, positive(source.config?.["cycles.risk"]) ?? 2) : 1);
@@ -340,7 +364,7 @@ function card(source, project, group, task, now, graph, landing) {
   const problems = reasons.filter(reason => CHIEF_FIXES.includes(reason.kind));
   if (problems.length) reasons.splice(0, reasons.length, ...reasons.filter(reason => !problems.includes(reason)));
   const column = merge && !merge.ok ? "review" : COLUMNS.find(([, , states]) => states.includes(task.state))?.[0] ?? null;
-  const milestone = task.milestone ? graph.milestones.get(task.milestone) : null, waits = waitsFor(task, graph);
+  const milestone = task.milestone ? graph.milestones.get(task.milestone) : null;
   const completionDecision = rows(project, "decisions", task).filter(row => row.decision === `state ${task.state}`).at(-1);
   const completedAt = completion ? time(completion.data.at) : ["merged", "concluded", "abandoned"].includes(task.state) ? time(completionDecision?.at) : null;
   const brief = project.contents?.[latest(records, "artifact", data => data.type === "brief")?.id]?.text ?? null;
@@ -350,23 +374,26 @@ function card(source, project, group, task, now, graph, landing) {
     ...rows(project, "findings", task).map(row => ({ ...row, movedFrom: (moves.to.get(task.id) ?? NONE).find(({ move }) => move[3] === row.key)?.row.task ?? null })),
     ...(moves.from.get(task.id) ?? NONE).map(({ row, move }) => { const [, run = "", severity = ""] = /^the (?:follow-up|open) task \(from (R[1-9]\d*), (\w+)\)/.exec(row.why ?? "") ?? []; return { severity, summary: row.decision.slice(row.decision.indexOf(":") + 1).trim(), ...found(move[2], move[3]), run, task: task.id, key: move[1], status: "moved", reason: "", movedTo: move[2] }; }),
   ];
-  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: waitLine(task, waits, column), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), column, prEvidence: pr, currentHead: head, modeEvidence: mode, completedAt, addedAt: rows(project, "decisions", task).find(row => row.decision === TASK_ADDED)?.at ?? null, boardAnswers, visible: column !== "done" || completedAt !== null && completedAt <= now && completedAt >= now - 7 * 86400000, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, reasons, problems, runs, ledger, gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task) };
-  loopArgs.set(result, { task, route, cycles, required: count, head, judged, reasons, problems, merge, gates: allGates, runs, ledger, rounds: positive(source.config?.max_rounds) ?? 3, autopilot: mode?.data.autopilot === true });
-  return result;
+  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: waitLine(task, waits, column), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), column, prEvidence: pr, currentHead: head, modeEvidence: mode, completedAt, addedAt: rows(project, "decisions", task).find(row => row.decision === TASK_ADDED)?.at ?? null, boardAnswers, visible: column !== "done" || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, reasons, problems, runs, ledger, gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task) };
+  if (column === "done" && completedAt !== null) { soon(completedAt); soon(completedAt + DONE_MS + 1); }
+  result.word = taskWord(result).word;
+  return { base: result, until: outside ? Math.min(until, now + OUTSIDE_MS) : until, loop: { task, route, cycles, required: count, head, judged, reasons, problems, merge, gates: allGates, ledger, rounds: positive(source.config?.max_rounds) ?? 3, autopilot: mode?.data.autopilot === true } };
 }
+const DONE_MS = 7 * 86400000, OUTSIDE_MS = 60_000;
 
 const chiefTag = owner => chiefName(owner.id, owner.provider);
-function markConflicts(tasks) {
-  const open = tasks.filter(task => task.owner && task.changedFiles && !ENDED.includes(task.state));
+function conflictsOf(tasks) {
+  const open = tasks.filter(task => task.owner && task.changedFiles && !ENDED.includes(task.state)), found = new Map();
+  const add = (task, other, paths) => (found.get(task.key) ?? found.set(task.key, []).get(task.key)).push({ key: other.key, id: other.id, chief: chiefTag(other.owner), paths });
   for (const [i, a] of open.entries()) {
     const mine = new Set(a.changedFiles.paths);
     for (const b of open.slice(i + 1)) {
       const paths = a.project === b.project && a.owner.id !== b.owner.id ? b.changedFiles.paths.filter(path => mine.has(path)) : NONE;
       if (!paths.length) continue;
-      a.mayConflict.push({ key: b.key, id: b.id, chief: chiefTag(b.owner), paths });
-      b.mayConflict.push({ key: a.key, id: a.id, chief: chiefTag(a.owner), paths });
+      add(a, b, paths); add(b, a, paths);
     }
   }
+  return found;
 }
 
 function holderOf(project, task, label) {
@@ -400,14 +427,17 @@ export const ROW_STATES = ["needs", "work", "waits", "done"];
 export const rowState = task => task.state === "abandoned" ? "done" : task.reasons.length ? "needs" : !isOpen(task) ? "done" : task.agents.length ? "work" : "waits";
 const gateNumber = gate => Number(gate.slice(1));
 function approvedDesigns(sources, byKey) {
+  const found = new Map();
   for (const project of sources.flatMap(source => source.projects)) for (const design of project.designs ?? NONE) {
-    const task = byKey.get(`${project.key}/${design.task}`), was = task?.design;
-    if (task && (!was || time(design.at) > time(was.at) || time(design.at) === time(was.at) && gateNumber(design.gate) > gateNumber(was.gate))) task.design = { key: `${project.key}/${design.task}/${design.gate}`, ...design };
+    const key = `${project.key}/${design.task}`, was = found.get(key);
+    if (byKey.has(key) && (!was || time(design.at) > time(was.at) || time(design.at) === time(was.at) && gateNumber(design.gate) > gateNumber(was.gate))) found.set(key, { key: `${key}/${design.gate}`, ...design });
   }
+  return found;
 }
 const DAY_MS = 86400000, ACTIVE_DAYS = 14, OLDER_DAYS = 30;
 const PROBLEM_NEEDS = ["logbook", "limit", "milestones", "releases", "missing", "source", "unread"];
-const bookTimes = project => [...(project.tables.decisions ?? NONE).map(row => row.at), ...(project.tables.gates ?? NONE).flatMap(gate => [gate.at, boardAnswer(gate)?.at])].map(time).filter(at => at !== null);
+const bookLast = memo((decisions, gates) => [...decisions.map(row => row.at), ...gates.flatMap(gate => [gate.at, boardAnswer(gate)?.at])].map(time).reduce((last, at) => at === null ? last : Math.max(last, at), 0));
+const pickupsIn = memo(pickupsOf);
 const ARCHIVE_ROWS = ["project archived", "project restored"];
 const logbookLabel = ({ source }) => source.provider ? source.label ?? source.provider : "shared";
 function archiveFacts(books, tasks) {
@@ -503,7 +533,7 @@ function slotOf(slot) {
     bound: hex(mark("bound-")), parent: hex(mark("parent-")), logbook: hex(mark("logbook-")), lead: helper?.[1] ?? null };
 }
 
-function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs = new Set()) {
+function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs, flags) {
   const rows = [], problems = [];
   const bare = name => name.replace(/-[0-9a-f]{6}$/, "");
   const groupNamed = name => groups.find(group => group.books.some(book => bare(book.project.name) === name));
@@ -511,7 +541,7 @@ function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs = new Set()
     const hooks = source.hooks ?? { present: false, slots: [], helpers: [], problem: null };
     return { source, hooks, writer: String(hookProvider(source) ?? standIn(source)).toLowerCase(), slots: hooks.slots.map(slotOf), known: hooks.present && !hooks.problem };
   });
-  const runs = sources.flatMap(source => source.projects.filter(book => !book.old).flatMap(book => (book.tables.runs ?? []).filter(run => run.status === "running" && /^R[1-9]\d*$/.test(run.id)).map(run => ({ source, book, run }))));
+  const runs = sources.flatMap(source => source.projects.filter(book => !book.old).flatMap(book => runningIn(book.tables.runs ?? NONE).filter(run => /^R[1-9]\d*$/.test(run.id)).map(run => ({ source, book, run }))));
   const leadKey = item => sha256(`${item.book.logbook}:${item.run.id}`);
   const providerOf = item => runRecords(item.book.observations?.records ?? NONE).get(item.run.id)?.data.provider ?? (item.book.shared ? (item.book.chiefs ?? NONE).find(chief => chief.id === item.run.chief)?.provider : null) ?? standInOf(item.source, item.book);
   const notesOf = (item, prov) => item.source.shared ? hooked.find(entry => !entry.source.shared && entry.writer === prov) : hooked.find(entry => entry.source === item.source);
@@ -549,7 +579,9 @@ function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs = new Set()
   const usual = new Map();
   const usualOf = (group, role) => {
     const key = `${group}\n${role}`;
-    if (!usual.has(key)) usual.set(key, usualTop((groups.find(item => item.key === group)?.books ?? []).flatMap(book => book.project.tables.runs ?? []).filter(run => run.role === role && run.status === "done" && time(run.started) !== null && time(run.ended) !== null).map(run => time(run.ended) - time(run.started))));
+    if (usual.has(key)) return usual.get(key);
+    const lists = (groups.find(item => item.key === group)?.books ?? []).map(book => durationsOf(book.project.tables.runs ?? NONE).get(role)).filter(Boolean);
+    usual.set(key, lists.length === 1 ? topOf(lists[0]) : usualTop(lists.flat()));
     return usual.get(key);
   };
   let next = Infinity;
@@ -563,11 +595,11 @@ function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs = new Set()
       noteAt: agent.activity, startedAt: started, usual: agent.run ? usualOf(agent.group, agent.run.role) : null, waits: !!agent.slot && helpers.length > 0 };
     agent.state = facts.waits ? "wait" : "work";
     agent.flag = agentFlag(facts);
-    if (run) { run.flag = agent.flag; rowed.add(run); }
+    if (run) { flags.set(run, agent.flag); rowed.add(run); }
     agent.why = agent.flag?.why ?? (facts.waits ? `${helpers.filter(child => at - child.activity < AGENT_QUIET_MS).length} of ${agent.children.length} helper${agent.children.length === 1 ? "" : "s"} working` : "");
     if (!agent.flag) soon(agentFlagAt(facts));
   }
-  for (const card of cards.values()) for (const run of card.runs) if (run.status === "running" && !rowed.has(run)) run.flag = agentFlag({ at, provider: run.provider ?? card.providerStandIn, role: run.role, stale: run.clock.stale, since: run.clock.since });
+  for (const card of cards.values()) for (const run of card.runs) if (run.status === "running" && !rowed.has(run)) flags.set(run, agentFlag({ at, provider: run.provider ?? card.providerStandIn, role: run.role, stale: run.clock.stale, since: run.clock.since }));
   const order = agent => flagRank(agent.flag) * 2 + (agent.state === "wait" ? 0 : 1);
   const sort = list => list.sort((a, b) => order(a) - order(b) || (b.running ?? 0) - (a.running ?? 0));
   for (const agent of rows) sort(agent.children);
@@ -582,13 +614,19 @@ function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs = new Set()
     problems, unmatched: rows.filter(agent => agent.how === "noslot").map(agent => ({ run: agent.runId, project: agent.groupName })), next: Number.isFinite(next) ? next : null };
 }
 
+const topOf = memo(usualTop);
+const durationsOf = memo(runs => {
+  const byRole = new Map();
+  for (const run of runs) if (run.status === "done" && time(run.started) !== null && time(run.ended) !== null) (byRole.get(run.role) ?? byRole.set(run.role, []).get(run.role)).push(time(run.ended) - time(run.started));
+  return byRole;
+});
+
 function limitsOf(sources, groups) {
   const roots = sources.filter(source => !source.shared).map(source => source.config);
   return groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(({ source, project }) => {
-    const runs = project.tables.runs ?? [], running = runs.filter(run => run.status === "running").length;
-    const leads = runs.filter(run => run.role === "lead" && ["running", "queued"].includes(run.status)).length;
+    const runs = project.tables.runs ?? NONE, { running, leads } = runCounts(runs);
     const chiefOf = run => (project.chiefs ?? NONE).find(chief => chief.id === run.chief);
-    const queued = queueOrder(runs.filter(run => /^R[1-9]\d*$/.test(run.id))).map((run, i) => ({ run: run.id, task: run.task, role: run.role, chief: run.chief || null, chiefProvider: chiefOf(run)?.provider ?? null, place: i + 1, since: run.started || null }));
+    const queued = queueOf(runs).map((run, i) => ({ run: run.id, task: run.task, role: run.role, chief: run.chief || null, chiefProvider: chiefOf(run)?.provider ?? null, place: i + 1, since: run.started || null }));
     const limits = project.shared ? projectLimits(project.limits, roots, project.capNames ?? [project.name.replace(/-[0-9a-f]{6}$/, "")]) : projectLimits({}, [source.config], [project.name.replace(/-[0-9a-f]{6}$/, "")]);
     return { key: project.key, group: group.key, shared: !!project.shared, running, limit: limits.max_agents, leads, leadLimit: limits.max_leads, queued, text: `${running} of ${limits.max_agents} agents${queued.length ? ` · ${queued.length} queued` : ""}` };
   }));
@@ -650,7 +688,7 @@ const cannotRead = (project, name) => !project.tables[name] || project.diagnosti
 const RELEASE_TABLES = ["releases", "milestones", "tasks"];
 const releasesHidden = project => !project.old && RELEASE_TABLES.some(name => cannotRead(project, name))
   && (cannotRead(project, "releases") || project.tables.releases.length > 0 || [...project.tables.milestones ?? [], ...project.tables.tasks ?? []].some(row => row.release));
-function releasesOfBook(project, group, graph, byKey) {
+function releasesOfBook(project, group, graph, byKey, release) {
   if (project.old || RELEASE_TABLES.some(name => cannotRead(project, name))) return null;
   const releases = releasesOf(project.tables.releases ?? [], graph, task => byKey.get(`${project.key}/${task.id}`)?.word);
   if (!releases.length) return null;
@@ -662,7 +700,7 @@ function releasesOfBook(project, group, graph, byKey) {
       milestones: release.milestones.map(milestone => key(milestone.id)), singles: release.singles.map(task => key(task.id)) };
   });
   const singles = [...graph.byId.values()].filter(task => !task.milestone);
-  for (const task of singles) { const card = byKey.get(key(task.id)); if (card) card.release = names.get(task.id) ?? null; }
+  for (const task of singles) if (byKey.has(key(task.id))) release.set(key(task.id), names.get(task.id) ?? null);
   return { key: project.key, group: group.key, projectName: group.name, archived: group.archived, releases: out,
     loose: { milestones: [...graph.milestones.keys()].filter(id => !ids.has(id)).map(key), singles: singles.filter(task => !names.has(task.id)).map(task => key(task.id)) } };
 }
@@ -732,60 +770,103 @@ function changingOf(sources, groupOf) {
   return [...seen.values()];
 }
 
-const CARDS = new WeakMap();
-const recent = task => task.lastActivity ? Date.parse(task.lastActivity) : 0;
-export function buildBoardModel(input, { now = new Date().toISOString(), landing = null, keep = null } = {}) {
-  const at = time(keep ? keep.at : now);
+export const cardCache = () => ({ entries: new Map(), contexts: new Map(), built: 0 });
+const recent = memo(task => task.lastActivity ? Date.parse(task.lastActivity) : 0);
+const byShown = (a, b) => (b.reasons.length > 0) - (a.reasons.length > 0) || rank(a) - rank(b) || recent(b) - recent(a);
+export function buildBoardModel(input, { now = new Date().toISOString(), landing = null, cards = null } = {}) {
+  const at = time(now);
   if (at === null) throw new TypeError("board time must be an ISO date");
-  build++;
+  scope = cards ?? {};
   const sources = input.map(source => ({ ...source, projects: source.projects.map(withoutMilestones) }));
-  const cards = keep ? CARDS.get(keep) : cardsOf(sources, at, landing);
-  const { groups, groupOf, notes, tasks, byKey, milestones, releases, milestoneNeeds, liveNeeds, shown, visible } = cards;
+  const { groups, groupOf, notes, entries, tasks: before, byKey, milestones, releases, milestoneNeeds, liveNeeds } = cardsOf(sources, at, landing, cards);
   const newest = (a, b) => (b.reasons.length > 0) - (a.reasons.length > 0) || recent(b) - recent(a);
   const columnOf = (key, list) => { const cards = list.filter(task => task.column === key); return key === "done" ? cards.sort(newest) : cards; };
   const LISTS = ["needs", "active", "quiet", "older", "archived"];
   const fresh = new Map(sources.flatMap(source => source.projects.map(project => [project.key, project])));
+  const shownBefore = before.filter(task => task.visible && task.column);
   const projects = groups.map(group => {
-    const own = tasks.filter(task => task.group === group.key), live = shown.filter(task => task.group === group.key);
-    const last = Math.max(0, ...own.map(recent), ...group.books.flatMap(book => bookTimes(book.project))), extra = milestoneNeeds.filter(need => need.group === group.key), needsOwner = live.filter(task => rowState(task) === "needs").length + extra.length;
+    const own = before.filter(task => task.group === group.key), live = shownBefore.filter(task => task.group === group.key);
+    const last = Math.max(0, ...own.map(recent), ...group.books.map(book => bookLast(book.project.tables.decisions ?? NONE, book.project.tables.gates ?? NONE))), extra = milestoneNeeds.filter(need => need.group === group.key), needsOwner = live.filter(task => rowState(task) === "needs").length + extra.length;
     const shared = group.books.filter(book => book.project.shared && !book.project.old);
-    const pickups = shared.flatMap(({ project }) => pickupsOf(project.tables.decisions ?? NONE).filter(item => at - Date.parse(item.at) <= 7 * 86400000).map(item => ({ ...item, key: `${project.key}/${item.at}/${item.to}`, logbook: project.key })))
+    const pickups = shared.flatMap(({ project }) => pickupsIn(project.tables.decisions ?? NONE).filter(item => at - Date.parse(item.at) <= 7 * 86400000).map(item => ({ ...item, key: `${project.key}/${item.at}/${item.to}`, logbook: project.key })))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    const chiefs = shared.flatMap(({ project }) => boardChiefs({ pickups: pickups.filter(item => item.logbook === project.key), rows: project.chiefs ?? NONE, live: fresh.get(project.key).chiefLive, names: fresh.get(project.key).chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => task.runs), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
+    const chiefs = shared.flatMap(({ project }) => boardChiefs({ pickups: pickups.filter(item => item.logbook === project.key), rows: project.chiefs ?? NONE, live: fresh.get(project.key).chiefLive, names: fresh.get(project.key).chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => runningIn(task.runs)), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
     return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, pickups, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook is ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
       list: listOf(group.archived, needsOwner, last, at), ...archiveFacts(group.books.filter(book => !book.project.old), own) };
   }).sort((a, b) => LISTS.indexOf(a.list) - LISTS.indexOf(b.list) || (a.list === "needs" ? b.needsOwner - a.needsOwner : 0) || (Date.parse(b.lastActivity ?? 0) || 0) - (Date.parse(a.lastActivity ?? 0) || 0) || a.name.localeCompare(b.name));
   const archived = projects.filter(project => project.archived).map(project => ({ key: project.key, name: project.name, tasks: project.tasks, needsOwner: project.needsOwner }));
-  const agents = agentsOf(sources, groups, groupOf, byKey, at, new Set(projects.flatMap(project => project.chiefs.filter(chief => chief.stopped).map(chief => chief.key))));
-  for (const task of tasks) task.loop = stepLine(loopArgs.get(task));
+  const flags = new Map();
+  const agents = agentsOf(sources, groups, groupOf, byKey, at, new Set(projects.flatMap(project => project.chiefs.filter(chief => chief.stopped).map(chief => chief.key))), flags);
+  const tasks = entries.map(entry => finished(entry, flags)), shown = tasks.filter(task => task.visible && task.column).sort(byShown), visible = shown.filter(task => !task.archived);
   const needsOwner = visible.filter(task => rowState(task) === "needs");
   const moved = sources.flatMap(source => source.projects.filter(project => project.movedAt && at - Date.parse(project.movedAt) >= 0 && at - Date.parse(project.movedAt) <= 7 * 86400000 && !groupOf.get(project.key)?.archived)
     .map(project => ({ project: groupOf.get(project.key)?.name ?? project.name, folder: project.name, at: project.movedAt, tasks: tasks.filter(task => task.project === project.key && task.was && task.column !== "done").length, finished: tasks.filter(task => task.project === project.key && task.was && task.column === "done").length })));
-  const model = { at: new Date(at).toISOString(), tasks, milestones, releases, milestoneNeeds: liveNeeds, projects, notes, agents, moved, columns: COLUMNS.map(([key, name]) => ({ key, name, tasks: columnOf(key, visible), archivedTasks: columnOf(key, shown.filter(task => task.archived)) })), needsOwner, archived, counts: { tasks: visible.length, needsOwner: needsOwner.length + liveNeeds.length, recordedAgents: visible.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), inferredWork: visible.filter(task => task.inferredWork).length, inReview: visible.filter(task => task.column === "review").length }, sources: sources.map(source => ({ id: source.id, label: source.label, standIn: standIn(source), diagnostics: source.diagnostics, ...(source.shared && { shared: true }) })), changing: changingOf(sources, groupOf), diagnostics: sources.flatMap(source => [...source.diagnostics.map(message => ({ source: source.id, message: plainProblem(message) })), ...source.projects.flatMap(project => project.diagnostics.map(message => ({ source: source.id, project: project.key, message: plainProblem(message) })))]), warnings: sources.flatMap(source => source.projects.flatMap(project => (project.warnings ?? []).map(message => ({ source: source.id, project: project.key, message: plainProblem(message) })))) };
-  CARDS.set(model, cards);
-  return model;
+  return { at: new Date(at).toISOString(), tasks, milestones, releases, milestoneNeeds: liveNeeds, projects, notes, agents, moved, columns: COLUMNS.map(([key, name]) => ({ key, name, tasks: columnOf(key, visible), archivedTasks: columnOf(key, shown.filter(task => task.archived)) })), needsOwner, archived, counts: { tasks: visible.length, needsOwner: needsOwner.length + liveNeeds.length, recordedAgents: visible.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), inferredWork: visible.filter(task => task.inferredWork).length, inReview: visible.filter(task => task.column === "review").length }, sources: sources.map(source => ({ id: source.id, label: source.label, standIn: standIn(source), diagnostics: source.diagnostics, ...(source.shared && { shared: true }) })), changing: changingOf(sources, groupOf), diagnostics: sources.flatMap(source => [...source.diagnostics.map(message => ({ source: source.id, message: plainProblem(message) })), ...source.projects.flatMap(project => project.diagnostics.map(message => ({ source: source.id, project: project.key, message: plainProblem(message) })))]), warnings: sources.flatMap(source => source.projects.flatMap(project => (project.warnings ?? []).map(message => ({ source: source.id, project: project.key, message: plainProblem(message) })))) };
 }
 
-function cardsOf(sources, at, landing) {
+const plainObject = value => Object.getPrototypeOf(value) === Object.prototype;
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((item, i) => same(item, b[i]));
+  if (!plainObject(a) || !plainObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
+}
+const contextOf = (source, project, group) => JSON.stringify([source.id, source.label, source.provider, source.config, project.key, project.shared, project.old, project.checkout, project.repository, project.chiefs, project.goneCheckouts, project.uncheckedCheckouts, project.checkouts, project.diagnostics, group.key, group.name, group.archived]);
+const TASK_TABLES = ["runs", "ledger", "decisions", "gates", "findings"];
+function inputsOf(project, task, graph, waits, context) {
+  const records = byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE, moves = movesOf(project.tables.decisions ?? NONE), from = moves.from.get(task.id) ?? NONE;
+  const milestone = task.milestone ? graph.milestones.get(task.milestone) : null, open = rows(project, "gates", task).filter(gate => !gate.answer && !boardAnswer(gate));
+  return [context, task, ...TASK_TABLES.map(name => rows(project, name, task)), records,
+    placesOf(project.tables.runs ?? NONE).get(task.id) ?? NONE, moves.to.get(task.id) ?? NONE, from, from.length ? from.map(({ move }) => rows(project, "findings", { id: move[2] }).find(row => row.key === move[3])) : NONE,
+    waits, milestone?.name, milestone?.pilot, open.length ? open.map(gate => gateGraph(gate, graph)) : NONE];
+}
+function withValues(entry, values) {
+  if (!(entry.mid && entry.midOf === entry.base && Object.keys(values).every(key => same(entry.mid[key], values[key])))) [entry.mid, entry.midOf] = [{ ...entry.base, ...values }, entry.base];
+  return entry.mid;
+}
+function finished(entry, flags) {
+  const { mid, final } = entry, flag = run => flags.has(run) ? flags.get(run) : run.flag;
+  if (final && entry.finalOf === mid && mid.runs.every((run, i) => same(flag(run), final.runs[i].flag))) return final;
+  const runs = mid.runs.map(run => same(flag(run), run.flag) ? run : { ...run, flag: flag(run) });
+  entry.finalOf = mid;
+  return entry.final = { ...mid, runs, loop: stepLine({ ...entry.loop, runs }) };
+}
+
+function cardsOf(sources, at, landing, cache) {
   const { groups, notes: joined } = projectGroups(sources);
   const groupOf = new Map(groups.flatMap(group => group.books.map(book => [book.project.key, group])));
   const notes = [...joined, ...sources.flatMap(source => [...(source.notes ?? NONE).map(message => ({ source: source.id, project: title(source.label), message })),
     ...source.projects.flatMap(project => (project.notes ?? NONE).map(message => ({ source: source.id, project: groupOf.get(project.key)?.name ?? project.name, message })))])];
   const graphs = new Map(sources.flatMap(source => source.projects.map(project => [project.key, graphOf(project)])));
-  const tasks = sources.flatMap(source => source.projects.flatMap(project => {
-    const rows = (project.tables.tasks ?? []).filter(task => /^T[1-9]\d*$/.test(task.id)), names = taskNames(rows);
-    return rows.map(task => Object.assign(card(source, project, groupOf.get(project.key), task, at, graphs.get(project.key), landing), { name: names.get(task.id).name, named: names.get(task.id).given }));
-  }));
-  const byKey = new Map(tasks.map(task => [task.key, task])), movedOut = new Set(tasks.filter(task => task.movedFrom).map(task => `${task.group} ${task.movedFrom}`));
-  for (const task of tasks) if (task.old && movedOut.has(`${task.group} ${task.old.provider} ${task.id}`)) task.moved = true;
-  namedWaits(tasks, byKey);
-  markConflicts(tasks);
-  approvedDesigns(sources, byKey);
+  const kept = cache?.entries, entries = [], names = [];
+  let built = 0;
+  for (const source of sources) for (const project of source.projects) {
+    const group = groupOf.get(project.key), graph = graphs.get(project.key), named = namesOf(project.tables.tasks ?? NONE);
+    let context = kept && contextOf(source, project, group);
+    if (kept) context = cache.contexts.get(project.key) === context ? cache.contexts.get(project.key) : (cache.contexts.set(project.key, context), context);
+    for (const task of taskRows(project.tables.tasks ?? NONE)) {
+      const waits = cardWaits(task, graph), inputs = kept && inputsOf(project, task, graph, waits, context), old = kept?.get(`${project.key}/${task.id}`);
+      let entry = old && old.at <= at && at < old.until && same(old.inputs, inputs) ? Object.assign(old, { inputs }) : null;
+      if (!entry) {
+        built++;
+        const made = card(source, project, group, task, at, graph, landing, waits);
+        entry = old && same(old.base, made.base) ? { ...old, inputs, at, until: made.until } : { ...made, inputs, at };
+      }
+      entries.push(entry); names.push(named.get(task.id));
+    }
+  }
+  if (cache) Object.assign(cache, { entries: new Map(entries.map(entry => [entry.base.key, entry])), built });
+  const bases = entries.map(entry => entry.base), baseOf = new Map(bases.map(task => [task.key, task]));
+  const movedOut = new Set(bases.filter(task => task.movedFrom).map(task => `${task.group} ${task.movedFrom}`));
+  const conflicts = conflictsOf(bases), designs = approvedDesigns(sources, baseOf), release = new Map();
+  const releases = sources.flatMap(source => source.projects.map(project => releasesOfBook(project, groupOf.get(project.key), graphs.get(project.key), baseOf, release)).filter(Boolean));
+  const tasks = entries.map((entry, i) => { const task = entry.base; return withValues(entry, { name: names[i].name, named: names[i].given, moved: task.old && movedOut.has(`${task.group} ${task.old.provider} ${task.id}`) || undefined, ...namedWaits(task, baseOf), mayConflict: conflicts.get(task.key) ?? task.mayConflict, design: designs.get(task.key), release: release.get(task.key) }); });
+  const byKey = new Map(tasks.map(task => [task.key, task]));
   const milestones = sources.flatMap(source => source.projects.flatMap(project => milestonesOf(source, project, groupOf.get(project.key), graphs.get(project.key), byKey)));
-  const releases = sources.flatMap(source => source.projects.map(project => releasesOfBook(project, groupOf.get(project.key), graphs.get(project.key), byKey)).filter(Boolean));
   const milestoneNeeds = [...milestones.filter(milestone => milestone.need).map(milestone => milestone.need),
     ...sources.flatMap(source => source.projects.flatMap(project => missingMilestones(source, project, groupOf.get(project.key), graphs.get(project.key)))),
     ...sources.flatMap(source => [...sourceNeeds(source), ...source.projects.flatMap(project => logbookNeeds(source, project, groupOf.get(project.key)))])], liveNeeds = milestoneNeeds.filter(need => !need.archived);
-  const shown = tasks.filter(task => task.visible && task.column).sort((a, b) => (b.reasons.length > 0) - (a.reasons.length > 0) || rank(a) - rank(b) || recent(b) - recent(a));
-  return { groups, groupOf, notes, tasks, byKey, milestones, releases, milestoneNeeds, liveNeeds, shown, visible: shown.filter(task => !task.archived) };
+  return { groups, groupOf, notes, entries, tasks, byKey, milestones, releases, milestoneNeeds, liveNeeds };
 }

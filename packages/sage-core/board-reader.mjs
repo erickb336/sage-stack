@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { validateObservations } from "./observations.mjs";
 import { capNames, logbookSettings } from "./logbook-fields.mjs";
 import { MILESTONE_ID, TASK_ID, checkMilestones, renameRows } from "./milestone-rules.mjs";
-import { BINDING_COLUMNS, LOGBOOK_FOLDER, bindingRow, checkoutGone, checkoutLine, githubRemote, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
+import { BINDING_COLUMNS, LOGBOOK_FOLDER, bindingRow, checkoutLine, githubRemote, gone, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
 import { CHIEF, chiefsWhole } from "./chiefs.mjs";
 import { LIVE_FOLDER, NAMES_FILE, chiefNames, liveRecord } from "./chief-live.mjs";
 import { MOVES } from "./shared-root.mjs";
@@ -27,7 +27,19 @@ const TABLES = {
 };
 
 let round = null;
-export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0 });
+export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0, outside: new Map() });
+function outside(path, read, fallback) {
+  if (!round) return read();
+  if (!round.outside) {
+    if (round.cache.kept.has(path)) round.touched.set(path, round.cache.kept.get(path));
+    return round.cache.outside.has(path) ? round.cache.outside.get(path) : fallback;
+  }
+  const value = read();
+  round.seen.set(path, value);
+  return value;
+}
+const goneAt = path => outside(path, () => gone({ root: path }), false);
+const goneRow = row => goneAt(row.root), checkoutGone = ({ root }) => goneAt(join(root, ".git"));
 function touch(path, entry, old) {
   if (!round) return entry;
   round.touched.set(path, entry);
@@ -117,7 +129,8 @@ export function logbookIdentity(directory, budget = null, into = { diagnostics: 
   if (bound !== undefined) found.checkout = bound ?? undefined;
   else try { found.checkout = parsed(join(directory, "checkout.txt"), budget, checkoutLine); }
   catch (error) { if (error.code !== "ENOENT") into.diagnostics.push(`checkout: ${error.code ?? error.message}`); }
-  const remotes = (() => { try { return isAbsolute(found.checkout ?? "") ? parsed(join(found.checkout, ".git", "config"), budget, githubRemotes) : {}; } catch { return {}; } })();
+  const config = isAbsolute(found.checkout ?? "") ? join(found.checkout, ".git", "config") : null;
+  const remotes = config ? outside(config, () => { try { return parsed(config, null, githubRemotes); } catch { return {}; } }, {}) : {};
   found.repository = remotes.origin ?? null;
   found.upstream = remotes.upstream ?? null;
   try {
@@ -391,7 +404,7 @@ function bindingsOf(root) {
 }
 
 function linkedCheckouts(rows, folder) {
-  const { linked, foreign } = linkedRows(rows, folder);
+  const { linked, foreign } = linkedRows(rows, folder, goneRow);
   return { checkouts: linked.map(row => ({ root: row.root, gone: checkoutGone(row) })), foreignCheckouts: foreign.map(row => plainName(basename(row.root))) };
 }
 
@@ -414,7 +427,7 @@ function oldSources(directory, roots, project) {
   });
 }
 
-export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null, cache = null } = {}) {
+export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null, cache = null, outside: fresh = true } = {}) {
   if (!Array.isArray(sources) || sources.length > 32) throw new TypeError("board sources must be an array of at most 32 roots");
   if (logbookKey !== null && !/^[a-zA-Z0-9_-]{1,80}\/[a-z0-9-]+-[0-9a-f]{6}$/.test(logbookKey)) throw new TypeError("invalid logbook key");
   const ids = new Set(), identities = new Set(), moved = new Set();
@@ -457,7 +470,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
         const base = { key: `${source.id}/${entry.name}`, source: source.id, name: entry.name, logbook: createHash("sha256").update(join(source.path, entry.name)).digest("hex"), ...(shared && { shared: true }) };
         if (!entry.isDirectory() || entry.isSymbolicLink()) { result.projects.push({ ...base, tables: {}, diagnostics: ["project is not a directory"], warnings: [] }); continue; }
         const directory = join(source.path, entry.name);
-        const owner = shared ? ownerOf(bindings.rows, entry.name) : undefined;
+        const owner = shared ? ownerOf(bindings.rows, entry.name, goneRow) : undefined;
         const project = consistentRead(directory, base, { now, bound: shared ? owner?.root ?? null : undefined, duringRead });
         if (bindings?.problem) project.diagnostics.push(bindings.problem);
         if (shared) Object.assign(project, linkedCheckouts(bindings.rows, entry.name), { capNames: capNames(entry.name, bindings.rows) });
@@ -486,7 +499,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     } catch (error) { result.diagnostics.push(error.code ?? error.message); result.projects = []; }
     return result;
   };
-  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map() };
+  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map(), outside: fresh, seen: new Map() };
   try {
     const sharedFirst = sources.map(source => source.id === SHARED ? readSource(source) : null);
     return sources.map((source, i) => sharedFirst[i] ?? readSource(source));
@@ -494,6 +507,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     if (round) {
       for (const [path, entry] of cache.kept) if (!round.touched.has(path)) cache.changed.add(entry.kind);
       cache.kept = round.touched;
+      if (round.outside) cache.outside = round.seen;
     }
     round = null;
   }

@@ -62,12 +62,12 @@ export const gone = ({ root }) => {
 export const checkoutGone = ({ root }) => gone({ root: join(root, ".git") });
 const disjoint = (a, b) => !!a && !!b && !a.split(",").some((commit) => b.split(",").includes(commit));
 const shares = (a, b) => !!a && !!b && !disjoint(a, b);
-export const ownerOf = (rows, folder) => {
-  const mine = rows.filter((r) => r.folder === folder && r.commits).sort((a, b) => a.at.localeCompare(b.at)), live = mine.filter((r) => !gone(r));
+export const ownerOf = (rows, folder, isGone = gone) => {
+  const mine = rows.filter((r) => r.folder === folder && r.commits).sort((a, b) => a.at.localeCompare(b.at)), live = mine.filter((r) => !isGone(r));
   return live.find((r) => shares(r.commits, mine[0].commits)) ?? live[0] ?? mine[0];
 };
-export const linkedRows = (rows, folder) => {
-  const owner = ownerOf(rows, folder), mine = rows.filter((r) => r.folder === folder).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 64);
+export const linkedRows = (rows, folder, isGone = gone) => {
+  const owner = ownerOf(rows, folder, isGone), mine = rows.filter((r) => r.folder === folder).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 64);
   return { linked: mine.filter((r) => !owner || !r.commits || shares(r.commits, owner.commits)), foreign: mine.filter((r) => owner && r.commits && !shares(r.commits, owner.commits)) };
 };
 export const plainName = (name) => String(name ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
