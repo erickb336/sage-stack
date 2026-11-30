@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { boardRead, sharedRoot, BOARD_PORT, WORDS_MAX } from "../sage-core/index.mjs";
-import { COOKIE, boardAccess } from "./access.mjs";
+import { COOKIE, boardAccess, saveRead, savedRead } from "./access.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
 import { GATE, LOGBOOK, serve } from "./thread.mjs";
 import { ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
@@ -19,6 +19,7 @@ const TOO_BIG = (size, limit, fit) => `The board could not send its newest read:
 const MAX_CLIENTS = 16;
 const own = (object, name) => Object.hasOwn(object, name);
 const SETTLE_READS = [250, 1000, 3000, 7000, 15000];
+const SAVE_EVERY = 60_000;
 const LIGHT_EVERY = 2000;
 const TIME_EVERY = 60_000;
 const READING = "Reading the logbooks. The board answers when its first read ends.";
@@ -130,7 +131,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, walks: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
   let planShown = 0, publishes = 0, asks = 0, hooks = {}, lastSeed = null, stops = [];
-  let readyAccept, readyReject;
+  let readyAccept, readyReject, savedAt = 0;
+  const saveKey = [configured, providerRoots, app && [...app.files.keys()]];
   const idlers = [];
   const readyPromise = new Promise((accept, reject) => { readyAccept = accept; readyReject = reject; });
   readyPromise.catch(() => {});
@@ -315,6 +317,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const shown = shownNotice();
     modelEvent = Buffer.concat([Buffer.from(`id: ${++revision}\nevent: model\ndata: `), Buffer.from(message.event), Buffer.from("\n\n")]);
     modelSize = message.event.byteLength; modelSent = message.sent; modelAt = message.at;
+    if (stateDir && message.facts.projects.length && Date.now() - savedAt >= SAVE_EVERY) { savedAt = Date.now(); saveRead(stateDir, saveKey, message.event); }
     for (const client of clients) publish(client);
     if (shownNotice() !== shown) for (const client of clients) sendNotice(client);
     clearTimeout(timeTimer);
@@ -574,6 +577,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
           if (id) boardHeader = `id=${id}; pid=${process.pid}; started=${Date.now()}`;
           boards[0] = spawn(); boards[1] = spawn(); light = spawn();
           refresh();
+          const saved = stateDir && savedRead(stateDir, saveKey, maxModel);
+          if (saved) { modelEvent = Buffer.from(`id: ${++revision}\nevent: model\ndata: ${saved}\n\n`); modelSize = Buffer.byteLength(saved); modelSent = "saved"; }
           accept(server.address());
         });
       });
