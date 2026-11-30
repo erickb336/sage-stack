@@ -521,7 +521,8 @@ test("T301 F-T301-58: after a ready report whose checks fail, the sage does as a
   const p = project();
   p.checks("pass", "fail");
   play([...BUILT, ...CLEAN, "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying", "< lead-T1 ready: none", "! sage run done R1 --status done --tokens 1", "! gh pr checks 12", "→ build fail"], p);
-  assert.match(READY_STEP, /When a check fails, still runs, or there are none, do as \*\*The checks\*\* in step 6 say/, "step 5 sends a failed check to step 6's way");
+  assert.match(READY_STEP, /When a check fails, still runs, or there are none, read \*\*The checks\*\* in `skills\/sage\/references\/blocked-report\.md` and do its steps/, "step 5 sends a failed check to the reference that holds The checks");
+  assert.match(BLOCKED_STEP, /^\*\*The checks\*\* \(`Left: the checks`\):$/m, "the reference that step 5 names has The checks");
   const { printed } = play(["! sage verdict T1 --sha <sha> --kind checks-fail --cycle 1 --pr 12",
     sageSays("sage finding add <T> --source", { "<words>": "the CI build fails", "<R>": "R1" }, "They failed:"), "→ F-T1-1 open · medium · T1", sageSays("sage finding triage <T> <K> fix", { "<K>": "F-T1-1" }, "They failed:"),
     "! sage run add T1 --role lead", "→ R5 running · lead on T1", "! start lead-T1", ...FRESH, "$ sage round T1"], p);
