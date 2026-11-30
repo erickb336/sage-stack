@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { boardRead, sharedRoot, BOARD_PORT, WORDS_MAX } from "../core/index.mjs";
-import { COOKIE, boardAccess } from "./access.mjs";
+import { COOKIE, boardAccess, saveRead, savedRead } from "./access.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
 import { GATE, LOGBOOK, serve } from "./thread.mjs";
 import { ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
@@ -13,12 +13,15 @@ const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMark
 const NO_READER = "The reader's Markdown renderer is not in this copy of the board. Run the board from the sage plugin, or run npm ci and npm run build.";
 
 const MAX_MODEL = 8 * 1024 * 1024;
+const BLOCKED_FOR = 30_000;
 const megabytes = bytes => `${Math.round(bytes / 104857.6) / 10} MB`;
 const TOO_BIG = (size, limit, fit) => `The board could not send its newest read: its data is ${megabytes(size)}, and the limit is ${megabytes(limit)}. ${fit ? "The page shows the last read that fit." : "No read fit since this page opened, so the page has nothing to show yet."} Ask the chief to look, or archive a project that has many old tasks.`;
 const MAX_CLIENTS = 16;
 const own = (object, name) => Object.hasOwn(object, name);
 const SETTLE_READS = [250, 1000, 3000, 7000, 15000];
+const SAVE_EVERY = 60_000;
 const LIGHT_EVERY = 2000;
+const TIME_EVERY = 60_000;
 const READING = "Reading the logbooks. The board answers when its first read ends.";
 const READING_AGAIN = "The board is reading again. Try again in a moment.";
 const RESTARTS = 3, RESTART_WINDOW = 5 * 60_000, RESTART_WAIT = 30_000;
@@ -102,7 +105,7 @@ function jsonBody(request) {
   });
 }
 
-export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL } = {}) {
+export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR } = {}) {
   if (!Number.isSafeInteger(port) || port !== 0 && (port < 1024 || port > 65535)) throw new TypeError("board port must be an integer from 1024 through 65535, or 0 for a free port that the system picks");
   if (clock !== null && typeof clock !== "function") throw new TypeError("the board clock must be a function that gives an ISO time");
   if (!Number.isSafeInteger(maxModel) || maxModel < 1) throw new TypeError("the board's model limit must be a positive number of bytes");
@@ -121,14 +124,15 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   if (stateDir && (typeof pairCommand !== "string" || !pairCommand || /[\x00-\x1f\x7f]/.test(pairCommand))) throw new TypeError("a board that takes writes needs the pairing command that the owner runs in Terminal");
   const access = stateDir ? boardAccess(stateDir) : null;
   const watchers = new Map(), watchErrors = new Map(), clients = new Set(), pending = new Map();
-  let refreshTimer, boundaryTimer, settleTimer, startPromise, closePromise, closed = false;
+  let refreshTimer, timeTimer, settleTimer, startPromise, closePromise, closed = false, wantFull = false, fullAt = 0;
   let lightTimer, lightAt = 0, activity = new Map(), archiving = Promise.resolve();
   const dirty = { hooks: new Set(), books: new Set(), folders: false };
-  let modelEvent = null, modelSize = 0, modelSent = null, stats = null, facts = null, revision = 0, shownSeq = 0, notice = null, noticeTimer;
+  let modelEvent = null, modelSize = 0, modelSent = null, modelAt = null, stats = null, facts = null, revision = 0, shownSeq = 0, notice = null, noticeTimer;
   const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, walks: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
   let planShown = 0, publishes = 0, asks = 0, hooks = {}, lastSeed = null, stops = [];
-  let readyAccept, readyReject;
+  let readyAccept, readyReject, savedAt = 0;
+  const saveKey = [configured, providerRoots, app && [...app.files.keys()]];
   const idlers = [];
   const readyPromise = new Promise((accept, reject) => { readyAccept = accept; readyReject = reject; });
   readyPromise.catch(() => {});
@@ -157,11 +161,12 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (client.blocked) { client.pending = message; return; }
     if (!client.response.write(message)) {
       client.blocked = true;
-      client.deadline = setTimeout(() => client.response.destroy(), 30_000);
+      client.deadline = setTimeout(() => client.response.destroy(), blockedFor);
       client.deadline.unref();
       client.response.once("drain", () => {
         clearTimeout(client.deadline); client.blocked = false;
-        const next = client.pending, keys = client.activity; client.pending = null; client.activity = null;
+        const next = client.pending, keys = client.activity, behind = client.behind; client.pending = null; client.activity = null; client.behind = false;
+        if (behind) publish(client);
         if (next) send(client, next);
         if (keys) sendActivity(client, Object.fromEntries([...keys].filter(key => activity.has(key)).map(key => [key, activity.get(key)])));
       });
@@ -169,9 +174,15 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   }
 
   function publish(client) {
-    if (!modelEvent || client.sent === modelSent) return;
-    client.sent = modelSent;
-    if (modelSize <= maxModel) { send(client, modelEvent); client.fit = true; }
+    if (!modelEvent) return;
+    if (client.blocked) { client.behind = true; return; }
+    if (client.sent !== modelSent) {
+      client.sent = modelSent;
+      if (modelSize <= maxModel) { client.at = modelAt; client.fit = true; send(client, modelEvent); }
+    } else if (client.at !== modelAt && modelSize <= maxModel) {
+      client.at = modelAt;
+      send(client, `event: read\ndata: ${JSON.stringify({ at: modelAt })}\n\n`);
+    }
   }
 
   function sendActivity(client, changes) {
@@ -192,10 +203,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
 
   function changed(path, name) {
     const found = partsOf(path);
-    if (!found) return schedule();
+    if (!found) return schedule(true);
     const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
     if (kind === "light") lightSchedule(parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}`, folder: parts.length === 2 });
-    else if (kind) schedule();
+    else if (kind) schedule(kind !== "read");
   }
 
   const identity = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return stat ? `${stat.dev}:${stat.ino}` : null; };
@@ -217,7 +228,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     dirty.hooks.clear(); dirty.books.clear(); dirty.folders = false;
   }
 
-  function schedule() {
+  function schedule(full = false) {
+    wantFull ||= full;
     if (closed || refreshTimer) return;
     refreshTimer = setTimeout(() => { refreshTimer = undefined; refresh(); }, 20);
     refreshTimer.unref();
@@ -252,7 +264,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
         item.watcher.on("error", () => {
           item.watcher.close(); watchers.delete(key);
           watchErrors.set(key, { source: "board", message: "File watching is unavailable; the displayed board may be stale." });
-          schedule();
+          schedule(true);
         });
         watchers.set(key, item); added ||= boardRead(partsOf(key)?.parts ?? []) !== "light";
       } catch (error) {
@@ -264,11 +276,16 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
 
   function refresh() {
     if (closed) return;
-    clearTimeout(boundaryTimer);
-    const thread = boards[answering === null ? boards.findIndex(Boolean) : 1 - answering];
+    const full = wantFull || answering === null, thread = !full ? boards[answering] : boards[answering === null ? boards.findIndex(Boolean) : 1 - answering];
     if (building || !thread) { again = true; return; }
     again = false; building = thread;
-    thread.post({ type: "build" });
+    if (full) wantFull = false;
+    thread.post(full ? { type: "build" } : { type: "check", now: clock ? clock() : null });
+  }
+
+  function checked(thread) {
+    if (building === thread) building = null;
+    schedule(true);
   }
 
   function watchThenRead(thread, message) {
@@ -278,6 +295,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
 
   function built(thread, message) {
     building = null;
+    if (message.kind === "full") fullAt = Date.now();
     const diagnostics = message.failed ? message.diagnostics : [...message.diagnostics, ...watchErrors.values()];
     stats = message.failed ? null : new Map(message.stats.map(([key, body]) => [key, Buffer.from(body)]));
     hooks = message.hooks;
@@ -298,10 +316,13 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     facts = { ...message.facts, books: new Set(message.facts.books), tasks: new Map(Object.entries(message.facts.tasks)) };
     const shown = shownNotice();
     modelEvent = Buffer.concat([Buffer.from(`id: ${++revision}\nevent: model\ndata: `), Buffer.from(message.event), Buffer.from("\n\n")]);
-    modelSize = message.event.byteLength; modelSent = message.sent;
+    modelSize = message.event.byteLength; modelSent = message.sent; modelAt = message.at;
+    if (stateDir && message.facts.projects.length && Date.now() - savedAt >= SAVE_EVERY) { savedAt = Date.now(); saveRead(stateDir, saveKey, message.event); }
     for (const client of clients) publish(client);
     if (shownNotice() !== shown) for (const client of clients) sendNotice(client);
-    if (message.boundary !== null) { clearTimeout(boundaryTimer); boundaryTimer = setTimeout(schedule, Math.max(0, Math.min(message.boundary - Date.now(), 2_147_483_647))); boundaryTimer.unref(); }
+    clearTimeout(timeTimer);
+    timeTimer = setTimeout(() => schedule(true), Math.min(Math.max(0, Math.min(message.boundary ?? Infinity, fullAt + timeEvery) - Date.now()), 2_147_483_647));
+    timeTimer.unref();
     lastSeed = { type: "seed", rows: message.rows, hooks };
     light?.post(lastSeed);
     readyAccept();
@@ -326,6 +347,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (closed) return;
     if (message.type === "plan") return message.read ? watchThenRead(thread, message) : reconcileWatchers(message);
     if (message.type === "built") return built(thread, message);
+    if (message.type === "checked") return checked(thread);
     if (message.type === "published") return published(message);
     if (message.type === "activity") return lit(message);
     const asked = pending.get(message.id);
@@ -502,7 +524,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
       if (request.method === "HEAD") return response.end();
       response.flushHeaders();
-      const client = { response, blocked: false, pending: null, activity: null, deadline: null, sent: null };
+      const client = { response, blocked: false, behind: false, pending: null, activity: null, deadline: null, sent: null, at: null };
       clients.add(client); response.once("close", () => removeClient(client)); publish(client);
       sendActivity(client, Object.fromEntries(activity));
       if (shownNotice()) sendNotice(client);
@@ -555,6 +577,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
           if (id) boardHeader = `id=${id}; pid=${process.pid}; started=${Date.now()}`;
           boards[0] = spawn(); boards[1] = spawn(); light = spawn();
           refresh();
+          const saved = stateDir && savedRead(stateDir, saveKey, maxModel);
+          if (saved) { modelEvent = Buffer.from(`id: ${++revision}\nevent: model\ndata: ${saved}\n\n`); modelSize = Buffer.byteLength(saved); modelSent = "saved"; }
           accept(server.address());
         });
       });
@@ -568,7 +592,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       closed = true;
       readyReject(new Error("the board server is closed"));
       for (const { watcher } of watchers.values()) watcher.close(); watchers.clear();
-      clearTimeout(refreshTimer); clearTimeout(boundaryTimer); clearTimeout(settleTimer); clearTimeout(lightTimer); clearTimeout(noticeTimer);
+      clearTimeout(refreshTimer); clearTimeout(timeTimer); clearTimeout(settleTimer); clearTimeout(lightTimer); clearTimeout(noticeTimer);
       for (const client of clients) { client.response.destroy(); removeClient(client); }
       for (const asked of pending.values()) asked.done(null);
       pending.clear();

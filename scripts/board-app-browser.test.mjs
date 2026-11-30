@@ -20,11 +20,11 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false, edit, path = "/app/#overview" } = {}) {
+async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false, edit, path = "/app/#overview", boardClock, init } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-app-browser-")), root = join(dir, "logbooks");
   const project = writeAppLogbook(root, new Date().toISOString());
   edit?.(project, root);
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...(boardClock && { clock: boardClock }) });
   const { port } = await server.start();
   await server.ready();
   const base = `http://127.0.0.1:${port}`;
@@ -36,6 +36,7 @@ async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false
   page.on("pageerror", error => problems.push(String(error)));
   page.on("console", message => { if (message.type() === "error" || /Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
   if (clock) await page.clock.install();
+  if (init) await page.addInitScript(init);
   await page.goto(`${base}${path}`);
   await page.locator("main h1").first().waitFor();
   return { page, base, project, server, requests, problems };
@@ -75,6 +76,99 @@ test("T1054: the Overview updates live, keeps its data when the link breaks, and
   assert.match(await page.getByRole("status").textContent(), /^Not updated since .*\d\d:\d\d, just now · trying again$/);
   assert.equal(await page.locator(".needs li").count(), 2, "the last data stays");
   assert.ok(problems.every(text => /Failed to load resource|ERR_CONNECTION_REFUSED|EventSource/.test(text)), problems.join("\n"));
+});
+
+test("T1294: a read with the same content moves the page's read time through the small read event, with no new model", async t => {
+  const start = Date.now();
+  let now = new Date(start).toISOString();
+  const count = () => {
+    window.boardEvents = { model: 0, read: 0 };
+    const Real = window.EventSource;
+    window.EventSource = class extends Real { constructor(...args) { super(...args); for (const kind of ["model", "read"]) this.addEventListener(kind, () => window.boardEvents[kind]++); } };
+  };
+  const { page, project, problems } = await open(t, { boardClock: () => now, init: count });
+  const shown = at => page.evaluate(at => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), at);
+  assert.equal(await page.getByRole("status").textContent(), `Live · read ${await shown(now)}`);
+  const before = await page.evaluate(() => ({ ...window.boardEvents }));
+  now = new Date(start + 60_000).toISOString();
+  writeFileSync(join(project, "tasks.tsv"), readFileSync(join(project, "tasks.tsv")));
+  await page.getByRole("status").filter({ hasText: `Live · read ${await shown(now)}` }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.boardEvents), { model: before.model, read: before.read + 1 }, "the new time came in a read event, and no model came again");
+  assert.deepEqual(problems, []);
+});
+
+const holdsOf = () => new Int32Array(new SharedArrayBuffer(16));
+const free = holds => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
+async function heldRead(holds) {
+  for (let seen; (seen = Atomics.load(holds, 1)) < 1;) {
+    const { async, value } = Atomics.waitAsync(holds, 1, seen, 30_000);
+    if (async && await value === "timed-out") assert.fail("no read reached the hold");
+  }
+}
+const SAVED_READ_AT = "2026-11-14T09:30:00.000Z";
+const watchPage = () => {
+  window.boardSources = []; window.boardHeadings = []; window.boardTaskAnswers = [];
+  const realFetch = window.fetch;
+  window.fetch = (...args) => realFetch(...args).then(response => { if (String(args[0]).startsWith("/app/task/")) window.boardTaskAnswers.push(response.status); return response; });
+  const Real = window.EventSource;
+  window.EventSource = class extends Real { constructor(...args) { super(...args); window.boardSources.push(this); } };
+  new MutationObserver(() => { const text = document.querySelector("main h1")?.textContent; if (text && window.boardHeadings.at(-1) !== text) window.boardHeadings.push(text); }).observe(document, { subtree: true, childList: true, characterData: true });
+};
+
+async function restarted(t, { saved = true, clock = false, path } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-app-saved-")), root = join(dir, "logbooks");
+  writeAppLogbook(root, new Date().toISOString());
+  const options = { sources: [{ id: "sample", path: root, label: "Sample" }], app: APP, stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" };
+  if (saved) {
+    let now = SAVED_READ_AT;
+    const holds = holdsOf(); Atomics.store(holds, 0, 1);
+    const first = quietBoard({ ...options, port: await boardCommandPort(), clock: () => now, holds });
+    try { await first.start(); await heldRead(holds); now = new Date().toISOString(); free(holds); await first.ready(); } finally { free(holds); await first.close(); }
+  }
+  const holds = holdsOf(); Atomics.store(holds, 0, 1);
+  const server = quietBoard({ ...options, port: await boardCommandPort(), holds });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: "dark" });
+  t.after(async () => { await context.close(); free(holds); await server.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { port } = await server.start();
+  await heldRead(holds);
+  const page = await context.newPage(), problems = [];
+  page.on("pageerror", error => problems.push(String(error)));
+  if (clock) await page.clock.install();
+  await page.addInitScript(watchPage);
+  await page.goto(`http://127.0.0.1:${port}${path}`);
+  const shown = at => page.evaluate(at => new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), at);
+  return { page, holds, problems, shown };
+}
+
+test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved read with the time of its read, also when the link drops; a task link shows Reading the task until the first read ends, then fills in", async t => {
+  const { page, holds, problems, shown } = await restarted(t, { path: `/app/#task?key=${encodeURIComponent("sample/sample-app-abc123/T3")}` });
+  const top = page.locator("header .live"), heading = page.locator("main h1");
+  await top.filter({ hasText: "Saved read" }).waitFor();
+  assert.equal(await top.textContent(), `Saved read from ${await shown(SAVED_READ_AT)} · reading the logbooks`, "F-T1299-3, -4: the saved read, named by the time of its own read");
+  await page.waitForFunction(() => window.boardTaskAnswers.includes(503));
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await heading.textContent(), "Reading the task", "F-T1299-5: the first read still runs, so the task page waits, as on a first start");
+  assert.equal(await page.locator(".about-skel").count(), 1, "with its skeleton");
+  await page.evaluate(() => window.boardSources.at(-1).dispatchEvent(new Event("error")));
+  await top.filter({ hasText: "Not updated since" }).waitFor();
+  assert.ok((await top.textContent()).startsWith(`Not updated since ${await shown(SAVED_READ_AT)}, `), `F-T1299-2: a lost link over the saved read names the time of that read, not the time the link dropped: ${await top.textContent()}`);
+  free(holds);
+  await heading.filter({ hasText: "Sample shared limits" }).waitFor();
+  await top.filter({ hasText: /^Live · read / }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.boardHeadings), ["Reading the task", "Sample shared limits T3"], "F-T1299-5: the page fills in by itself, with no error heading on the way");
+  assert.match((await page.evaluate(() => window.boardTaskAnswers)).join(" "), /^(503 )+200( 200)*$/, "the task page asked during the first read, and again when it ended");
+  assert.deepEqual(problems, []);
+});
+
+test("T1299 (F-T1299-3): with no saved read, the app paints nothing for its first second while the first model comes, then says Reading the logbooks", async t => {
+  const { page, holds, problems } = await restarted(t, { saved: false, clock: true, path: "/app/#overview" });
+  for (let i = 0; !(await page.evaluate(() => window.boardSources?.length)); i++) { assert.ok(i < 300, "the app opened its stream"); await new Promise(wake => setTimeout(wake, 100)); }
+  assert.deepEqual(await page.evaluate(() => [document.getElementById("root").childElementCount, document.querySelector("header .live")]), [0, null], "the app has rendered and opened its stream, and shows nothing yet");
+  await page.clock.runFor(1000);
+  await page.locator("header .live", { hasText: "Reading the logbooks" }).waitFor();
+  free(holds);
+  await page.locator("header .live", { hasText: /^Live · read / }).waitFor();
+  assert.deepEqual(problems, []);
 });
 
 test("T1054: a logbook that the board cannot read shows the last data with a warning, not an empty board", async t => {

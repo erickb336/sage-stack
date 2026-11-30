@@ -240,7 +240,7 @@ export function TaskPage({ taskKey, tab: asked, at, from, up, children }) {
     <article className="taskpage">
       <a className="back" href={back ? `#${from}` : up?.href ?? "#"} onClick={event => { if (back && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); history.back(); } }}><span aria-hidden="true">‹ </span>{controlsShown(back ?? up?.name ?? BACK_NAMES[""])}</a>
       <div className="tp-head">
-        {task && <p className="kind">{task.milestone ? `Task in ${MARKS.milestone} ${controlsShown(task.milestone.name)}` : "Task · not in a milestone"}{task.named === false && <> <span className="badge">name from the title</span></>}</p>}
+        <p className="kind">{!task ? "\u00a0" : task.milestone ? `Task in ${MARKS.milestone} ${controlsShown(task.milestone.name)}` : "Task · not in a milestone"}{task?.named === false && <> <span className="badge">name from the title</span></>}</p>
         <h1 ref={heading} tabIndex={-1}>{task ? <Name item={task} /> : problem === "gone" ? "This task is not on the board" : problem ? "The board cannot read this task now" : "Reading the task"}{task && <> <span className="mono faint tid">{task.id}</span></>}</h1>
         {task && <>
           <p>{controlsShown(`${task.says.charAt(0).toUpperCase()}${task.says.slice(1)}.`)} {task.need ? <span className="ask">{task.need}</span> : !task.ended && "Nothing needs you."}</p>
