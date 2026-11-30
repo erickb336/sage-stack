@@ -11,7 +11,8 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { shellCommands } from "../plugins/sage/core/command-reader.mjs";
 import { landingRule } from "../plugins/sage/core/board-view.mjs";
-import { chiefOnly, writerClass } from "../plugins/sage/core/chiefs.mjs";
+import { chiefOnly } from "../plugins/sage/core/chiefs.mjs";
+import { FORM_COMMANDS, writerClass } from "../plugins/sage/core/state-forms.mjs";
 import { RENAME_WHY } from "../plugins/sage/core/milestone-rules.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
@@ -81,23 +82,22 @@ test("F-T604-23: the printed repair line on a legacy project adds no chiefs.tsv 
   assert.equal(existsSync(join(dir, "chiefs.tsv")), false);
 });
 
-test("T995 F4: every command of the state tool is a read or has a writer class, also the old word program, and the release level (T1003); release <T> is no command (F-T1172-16)", () => {
+test("T995 F4, T1282: every command of the state tool has rows in the one table of forms; a form that no row matches is a write that names a chief", () => {
   let listed;
   try { claude.sage(["no-such-command"]); } catch (error) { listed = /Commands: (.*)$/.exec(error.message)[1].split(", "); }
-  const READS = ["status", "stats", "merge-check", "board", "link", "worktrees", "message", "sandbox"];
+  assert.deepEqual(FORM_COMMANDS.filter((c) => c !== "help").sort(), [...listed].sort(), "each command of the state tool has its rows, and each row names a command");
   const WRITES = {
     init: [[]], logbook: [["repair"]], standing: [["add"]], pages: [["T1", "record"]], task: [["add"], ["T1", "set"]], "task-adopt": [["T1"]],
     milestone: [["propose"], ["M1", "set"]], release: [["add"]], round: [["T1"]], run: [["add", "T1"], ["done", "R1"], ["usage", "R1"]], finding: [["add", "T1"], ["triage", "T1"], ["close", "T1"], ["move", "T1"]],
     verdict: [["T1"]], lint: [["T1"]], gate: [["add"], ["add", "T1"], ["answer", "G1"], ["replace", "T1"]], log: [["T1", "a decision"], ["-", "a decision"]], config: [["max_rounds=3"]], projects: [["rebuild"]],
-    observe: [["T1"]], unclaim: [["T1"]], pickup: [[]], move: [[]], chief: [["name", "C1"]], storage: [["clean"]],
+    observe: [["T1"]], unclaim: [["T1"]], pickup: [[]], move: [[]], chief: [["name", "C1"]], storage: [["clean"]], link: [[]], message: [["T1"]], worktrees: [["prune"]], board: [[], ["T1"]], "prior-art": [["reviews", "add"]],
   };
-  const OUTSIDE_LOGBOOKS = ["prior-art"];
-  assert.deepEqual([...READS, ...OUTSIDE_LOGBOOKS, ...Object.keys(WRITES)].sort(), [...listed].sort(), "each listed command is a read, writes outside every logbook, or has its write forms here");
-  assert.equal(writerClass("prior-art", ["reviews", "add"]).kind, "read", "the prior-art index is in no logbook, so an add names no chief");
   for (const [cmd, forms] of Object.entries({ ...WRITES, program: [["propose"], ["M1", "set"]] })) for (const pos of forms) assert.notEqual(writerClass(cmd, pos).kind, "read", `${cmd} ${pos.join(" ")}`);
   assert.deepEqual(writerClass("program", ["propose"]), writerClass("milestone", ["propose"]), "an old word has the class of its new word");
-  assert.equal(writerClass("release", ["T1"]).kind, "read", "release T<n> writes nothing: the release command refuses it");
-  assert.deepEqual([writerClass("log", ["T1"]).kind, writerClass("log", ["-"]).kind, writerClass("finding", ["show", "T1"]).kind], ["read", "read", "read"], "log <T> and finding show only read (T1233), so they name no chief");
+  assert.deepEqual(["release T1", "gate list", "run list", "chief show", "status now", "no-such"].map((words) => writerClass(...((w) => [w[0], w.slice(1)])(words.split(" "))).kind), ["any", "any", "any", "any", "any", "any"], "a form that no row matches is a write that names a chief");
+  assert.deepEqual([writerClass("log", ["T1"]).kind, writerClass("log", ["-"]).kind, writerClass("finding", ["show", "T1", "F-T1-1"]).kind, writerClass("board", ["T1"], { view: "task" }).kind], ["read", "read", "read", "read"]);
+  assert.deepEqual([["message", ["T1"]], ["worktrees", ["prune"]], ["board", []], ["prior-art", ["reviews", "add"]]].map(([cmd, pos]) => writerClass(cmd, pos).kind), ["free", "free", "free", "free"], "a write outside every logbook table names no chief");
+  assert.equal(writerClass("link", []).kind, "owner", "link follows the owner's answer, so it names no chief");
   assert.deepEqual([writerClass("release", ["add"]).kind, writerClass("milestone", ["M1", "set"]).kind], ["any", "any"]);
   assert.deepEqual([chiefOnly("release", ["T1"]), chiefOnly("release", ["add"]), chiefOnly("unclaim", ["T1"])], [false, false, true]);
 });
@@ -1192,7 +1192,9 @@ test("the Claude hook keeps a lead on its lead run in a shared logbook, and a he
 
 test("T928: one lead policy in core: a lead's write to another task, a command off its list and a wrong state move get the same plain reason from the state tool of each provider, the Claude hook and the Codex gate", async (t) => {
   const w = hookWorld(t);
-  const { callerRefusal } = await import(at("../plugins/sage-codex/hooks/gate-hook.mjs"));
+  const { callerRefusal: refusal } = await import(at("../plugins/sage-codex/hooks/gate-hook.mjs"));
+  const { argvFor } = await import(at("../plugins/sage-codex/mcp/state-server.mjs"));
+  const callerRefusal = (caller, name, input, env) => refusal(caller, name, input, env, argvFor(name, input));
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
   w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
@@ -1227,7 +1229,7 @@ test("T928: one lead policy in core: a lead's write to another task, a command o
   assert.match(codex.sage(["task", "T1", "set", "state=building", "--project", w.project, "--lead", "R1"], w.env), /^T1 building/);
 });
 
-test("T927: the Claude chief runs worktrees and its prune with no --chief in a shared logbook; a lead and a helper run neither", (t) => {
+test("T927, T1282: the Claude chief runs worktrees and its prune with no --chief in a shared logbook; a lead and a helper read the list (a read form) and never prune", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
@@ -1240,14 +1242,13 @@ test("T927: the Claude chief runs worktrees and its prune with no --chief in a s
   assert.equal(w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: start, tool_use_id: "start-1" })), undefined);
   w.send({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "start-1", tool_response: { status: "async_launched", agentId: "lead-1" } });
   w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" });
-  for (const line of ["worktrees", "worktrees prune --yes"]) {
-    assert.equal(w.bash(line), undefined, `the chief: ${line}`);
-    assert.match(w.bash(line, "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), new RegExp(`"${line.replace(" --yes", "")}" writes the logbook, or is not a read command of the state tool\\.`), `a helper: ${line}`);
-    assert.match(w.bash(`${line} --lead R1`, "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list/, `a lead: ${line}`);
-  }
+  for (const line of ["worktrees", "worktrees prune --yes"]) assert.equal(w.bash(line), undefined, `the chief: ${line}`);
+  assert.deepEqual([w.bash("worktrees", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), w.bash("worktrees", "s1", { agent_id: "lead-1", agent_type: "sage:lead" })], [undefined, undefined], "worktrees is a read form");
+  assert.match(w.bash("worktrees prune --yes", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /"worktrees prune" writes the logbook, or is not a read command of the state tool\./, "a helper never prunes");
+  assert.match(w.bash("worktrees prune --yes --lead R1", "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list/, "a lead never prunes");
 });
 
-test("F-T1143-1: the Claude hook lets the chief run the documented prior-art add from a file, with no --chief in a shared logbook; a lead and a helper run no prior-art", (t) => {
+test("F-T1143-1, T1282: the Claude hook lets the chief run the documented prior-art add from a file, with no --chief in a shared logbook; a lead and a helper read the index (a read form) and add no rows", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
@@ -1261,11 +1262,10 @@ test("F-T1143-1: the Claude hook lets the chief run the documented prior-art add
   w.send({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "start-1", tool_response: { status: "async_launched", agentId: "lead-1" } });
   w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" });
   const add = `prior-art reviews add --file '${join(w.base, "R9", "prior-art-reviews.md")}'`;
-  for (const line of ["prior-art", "prior-art reviews", add]) {
-    assert.equal(w.bash(line), undefined, `the chief: ${line}`);
-    assert.match(w.bash(line, "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /writes the logbook, or is not a read command of the state tool\./, `a helper: ${line}`);
-    assert.match(w.bash(`${line} --lead R1`, "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list|a lead runs a write of the state tool only as one plain command/, `a lead: ${line}`);
-  }
+  for (const line of ["prior-art", "prior-art reviews", add]) assert.equal(w.bash(line), undefined, `the chief: ${line}`);
+  for (const line of ["prior-art", "prior-art reviews"]) for (const agent of [{ agent_id: "qa-1", agent_type: "sage:qa" }, { agent_id: "lead-1", agent_type: "sage:lead" }]) assert.equal(w.bash(line, "s1", agent), undefined, `${agent.agent_type}: ${line} is a read form`);
+  assert.match(w.bash(add, "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /writes the logbook, or is not a read command of the state tool\./, "a helper adds no rows");
+  assert.match(w.bash(`${add} --lead R1`, "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list|a lead runs a write of the state tool only as one plain command/, "a lead adds no rows");
   const shown = ["plugins/sage/agents/chief-of-staff.md", "plugins/sage/skills/sage/SKILL.md", "plugins/sage/skills/sage/references/commands.md", "plugins/sage/core/references/prior-art.md"]
     .flatMap((path) => [...readFileSync(at(`../${path}`), "utf8").matchAll(/`(?:sage )?(prior-art <topic> add [^`]*)`/g)].map((m) => [path, m[1]]));
   assert.equal(shown.length, 4, "each Claude text shows the add command once");

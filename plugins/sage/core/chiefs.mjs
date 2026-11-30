@@ -3,36 +3,7 @@ import { join } from "node:path";
 const COLUMNS = ["id", "provider", "native", "at"];
 export const CHIEF = /^C[1-9]\d*$/;
 const NATIVE = /^[A-Za-z0-9_.:-]{1,256}$/;
-const TASK = /^T[1-9]\d*$/;
 const TABLE_MAX = 1024 * 1024;
-
-const READ = { kind: "read" }, ANY = { kind: "any" }, NEW = { kind: "new" }, OWNER = { kind: "owner" };
-const onTask = (task) => ({ kind: "task", task });
-export function writerClass(cmd, [sub, id] = []) {
-  switch (cmd) {
-    case "task": return sub === "add" || sub === "names" ? NEW : id === "set" ? onTask(sub) : READ;
-    case "unclaim": return onTask(sub);
-    case "pickup": return ANY;
-    case "release": return sub === "add" ? ANY : READ;
-    case "task-adopt": case "round": case "verdict": case "lint": return onTask(sub);
-    case "finding": return sub === "show" ? READ : onTask(id);
-    case "milestone": case "program": return id === "set" ? ANY : { kind: "milestone" };
-    case "run": return sub === "add" ? onTask(id) : sub === "done" ? { kind: "task", run: id } : sub === "usage" ? ANY : READ;
-    case "gate": return ["answer", "undo", "give"].includes(sub) ? OWNER : sub === "replace" ? ANY : sub === "add" ? (id === undefined ? ANY : onTask(id)) : READ;
-    case "log": return id === undefined ? READ : TASK.test(sub ?? "") ? onTask(sub) : ANY;
-    case "observe": return { ...ANY, task: sub };
-    case "pages": return id === "record" ? { ...ANY, task: sub } : READ;
-    case "standing": return sub === undefined ? READ : ANY;
-    case "logbook": return sub === "repair" ? OWNER : READ;
-    case "projects": return OWNER;
-    case "move": return OWNER;
-    case "config": return sub === undefined ? READ : id === undefined && sub.startsWith("archived=") ? OWNER : ANY;
-    case "init": return ANY;
-    case "chief": return sub === "name" ? OWNER : READ;
-    case "storage": return sub === "clean" ? ANY : READ;
-    default: return READ;
-  }
-}
 
 export const chiefOnly = (cmd, [sub] = []) => ["unclaim", "pickup"].includes(cmd) || (cmd === "gate" && sub === "replace");
 

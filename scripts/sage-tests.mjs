@@ -1506,7 +1506,8 @@ test("config, gates, standing orders and status", () => {
   assert.match(readFileSync(join(s.dir, "decisions.tsv"), "utf8"), /Include deleted trips\? → no\tthe user's answer/);
 });
 
-test("a command without a logbook tells how to make one", () => {
+test("a command without a logbook tells how to make one", async () => {
+  const { mergeCheck } = await import(LIB);
   const home = mkdtempSync(join(tmpdir(), "sage-home-"));
   const r = spawnSync("node", [TOOL, "status", "--project", tmpdir()], { encoding: "utf8", env: testEnv({ SAGE_HOME: home }) });
   said.push(r.stderr);
@@ -1514,7 +1515,8 @@ test("a command without a logbook tells how to make one", () => {
   assert.equal(r.stderr, `sage: no logbook for the project ${tmpdir()}. Run: sage init --project ${tmpdir()}\n`);
   assert.equal(existsSync(join(home, "config.json")), false);
   writeFileSync(join(home, "x"), "");
-  assert.match(spawnSync("node", [TOOL, "merge-check", "--sha", SHA], { encoding: "utf8", env: testEnv({ SAGE_HOME: home }) }).stderr, /no verdicts recorded/);
+  assert.match(spawnSync("node", [TOOL, "merge-check", "--sha", SHA], { encoding: "utf8", env: testEnv({ SAGE_HOME: home }) }).stderr, /the known project list is missing, and a read does not make it\. A write of the state tool in a logbook of this root, such as sage init, makes /, "T1282: the command line's merge check is a read form");
+  assert.match(mergeCheck(SHA, testEnv({ SAGE_HOME: home })).reason, /no verdicts recorded/, "the merge check of a merge makes the list, then judges");
 });
 
 test("fixes from dry run 1: a value may start with --, status.md never lags, and a clean verdict lists open fix findings", () => {
@@ -5122,7 +5124,7 @@ for (const blockRoot of [false, true]) test(`T95: init adds the project's logboo
   assert.ok(readFileSync(join(home, "projects.tsv"), "utf8").startsWith(first), "the original registry line stays unchanged");
 });
 
-test("T95: the first command with no projects.tsv lists today's logbooks once (how: migration), a ledger-only folder too, and a second run changes nothing", async () => {
+test("T95, T1282: the first write (or the merge check of a merge) with no projects.tsv lists today's logbooks once (how: migration), a ledger-only folder too, and a second run changes nothing", async () => {
   const { mergeCheck } = await import(LIB);
   const home = mkdtempSync(join(tmpdir(), "sage-home-"));
   const [a, b] = [store(home), store(home)];
@@ -5147,7 +5149,9 @@ test("T95: the first command with no projects.tsv lists today's logbooks once (h
   rmSync(join(home, "zz-later"), { recursive: true });
   unlisted(home);
   b.ok("status");
-  assert.deepEqual(known(home).sort(), [`${basename(a.dir)} migration`, `${basename(b.dir)} migration`].sort());
+  assert.equal(existsSync(join(home, "projects.tsv")), false, "T1282: a read form makes no list");
+  b.ok("log", "-", "a decision", "--why", "a reason");
+  assert.deepEqual(known(home).sort(), [`${basename(a.dir)} migration`, `${basename(b.dir)} migration`].sort(), "the first write makes it");
   assert.equal(a.ok("merge-check", "--sha", SHA), "T1 may merge: 1 clean cycle on this SHA");
 });
 

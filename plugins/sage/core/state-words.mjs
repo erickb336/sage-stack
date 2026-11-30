@@ -97,6 +97,7 @@ export function releaseWord(words = []) {
   return { word: "in progress", reason: count };
 }
 
+export const PRIORITIES = ["P0", "P1", "P2", "P3"];
 export const WORDS = ["not started", "waiting", "needs you", "in progress", "done", "stopped"];
 export const URGENCY = ["needs you", "in progress", "waiting", "not started", "done", "stopped"];
 export const LOOK_AT_IT = "Look at it", STOPPED_NO_REPORT = "Stopped without a report", ACTIVITY_UNKNOWN = "activity unknown";

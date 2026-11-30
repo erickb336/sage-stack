@@ -56,7 +56,7 @@ test("T174 R650: the read-only merge check takes no lock and writes nothing, als
   const [before, sums] = [files(), contents()];
   const r = mergeCheck(w.heads.T2, w.env, { pr: "7", readOnly: true });
   assert.equal(r.ok, false);
-  assert.equal(r.reason, `the known project list is missing. This read-only check does not make it: sage merge-check --sha <sha> makes ${join(w.home, "projects.tsv")} or says how to get it back.`);
+  assert.equal(r.reason, `the known project list is missing, and a read does not make it. A write of the state tool in a logbook of this root, such as sage init, makes ${join(w.home, "projects.tsv")} or says how to get it back.`);
   assert.equal(files(), before, "no file made or removed: no lock, no list");
   assert.equal(contents(), sums, "no file changed");
   assert.ok(mergeCheck(w.heads.T2, w.env, { pr: "7" }).ok, "without readOnly, the first check makes the list, as before");

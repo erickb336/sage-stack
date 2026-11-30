@@ -708,7 +708,7 @@ test("T984: the message tool gives the chief the same text and page as the CLI's
   assert.match((await s.call("message", { task: "T1", message: { kind: "question", title: "Why?", blocks: [] } })).error, /^sage: the message is not in its kind's shape/);
 });
 
-test("T1143: the Codex chief adds and reads the prior-art index through prior_art, in the folder that Claude's state tool reads; a role agent and a lead are refused", async (t) => {
+test("T1143: the Codex chief adds and reads the prior-art index through prior_art, in the folder that Claude's state tool reads; a role agent and a lead add no rows", async (t) => {
   const w = await leadWorld(t);
   const row = "| pstack | Principles as skills | The principle format | We add a hook | https://github.com/example/pstack | 2026-11-16 |";
   const folder = join(w.env.SAGE_SHARED_HOME, "prior-art"), file = join(folder, "reviews.md");
@@ -725,7 +725,7 @@ test("T1143: the Codex chief adds and reads the prior-art index through prior_ar
   assert.equal(claude.stdout, readFileSync(file, "utf8"), claude.stderr);
   const before = readFileSync(file, "utf8"), other = row.replace("example/pstack", "example/other");
   assert.equal((await w.call("prior_art", { topic: "reviews", rows: other }, { agent: "/root/sage_designer_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report");
-  assert.equal((await w.call("prior_art", { topic: "reviews" }, { agent: "/root/sage_pe_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report", "a role agent gets the rows in its brief");
+  assert.equal(await w.call("prior_art", { topic: "reviews" }, { agent: "/root/sage_pe_t1_r9" }), before.trimEnd(), "T1282: a role agent reads a topic, a read form of the state tool");
   assert.equal((await w.lead("prior_art", { topic: "reviews", rows: other })).denied, OFF_LIST("prior_art"));
   assert.equal(readFileSync(file, "utf8"), before, "nothing changed");
 });

@@ -1,7 +1,7 @@
 export { balancedModels, createStateTool } from "./state.mjs";
 export { checkoutLine, sharedRoot } from "./shared-root.mjs";
 export { DESIGNS_FOLDER } from "./design-copy.mjs";
-export { writerClass } from "./chiefs.mjs";
+export { FORMS, LEAD_COMMANDS, READ_FORMS, READ_LIST, formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 export { chiefBeat, chiefEnd, chiefResume, clearLink, clearNote, readLiveRecord, sessionState, sessionsLine } from "./chief-live.mjs";
 export { readLocalGit } from "./local-git.mjs";
 export { sandboxLine, sandboxState, sandboxStatus } from "./sandbox-state.mjs";
@@ -25,6 +25,7 @@ export { PARTS, boardRead, readActions, readBoardSources, readCache, readChange,
 export { buildBoardModel, cardCache } from "./board-model.mjs";
 export { AGENT_QUIET_MS, agentFlag } from "./agent-flag.mjs";
 export { boardOverview, runFailure, taskPanel } from "./board-overview.mjs";
+export { applyParts, modelDelta, modelParts, modelText } from "./board-page.mjs";
 export { boardStats } from "./board-stats.mjs";
 export { SCRIPT_PAGE_NOTE, WORDS_MAX, answerNames, chiefName, headingId, markKept, prName, runWord, taskWord, milestoneWord, releaseWord } from "./state-words.mjs";
 export { renderBoardText, renderTaskText, renderBoardStatus } from "./board-render.mjs";
