@@ -281,6 +281,36 @@ for (const [name, trigger, missingTurn, reason] of [
   assert.equal(readFileSync(modeFile(s), "utf8"), before);
 });
 
+test("T1309: a refused on names the recorded origin's shape in fixed labels only, never its text", async () => {
+  const MARK = "owner-private-marker-7f3a";
+  const attribution = (fields) => ({ type: "event_msg", payload: { type: "task_started", turn_id: "current", ...(fields === undefined ? {} : { turn_attribution: fields }) } });
+  const full = { turn_id: "current", parent_turn_id: null, initiating_agent_path: null, root_turn_id: "current" };
+  for (const [name, line, reason, shape] of [
+    ["an unknown string", attribution({ ...full, turn_trigger: MARK }), /unsupported or unknown/, "turn_trigger another string of 9 to 32 characters; turn_id string, parent_turn_id null, initiating_agent_path null, root_turn_id string; no other fields"],
+    ["a long unknown string, a private field name and an agent path", attribution({ turn_id: "current", turn_trigger: `${MARK}-${MARK}`, initiating_agent_path: `/root/${MARK}`, [MARK]: MARK }), /unsupported or unknown/, "turn_trigger another string of more than 32 characters; turn_id string, parent_turn_id absent, initiating_agent_path string, root_turn_id absent; other fields"],
+    ["a known value that is not a person's", attribution({ ...full, turn_trigger: "page_composer" }), /unsupported or unknown/, 'turn_trigger "page_composer"; turn_id string, parent_turn_id null, initiating_agent_path null, root_turn_id string; no other fields'],
+    ["the TUI's value in other letter case", attribution({ ...full, turn_trigger: "User" }), /unsupported or unknown/, "turn_trigger another string of 1 to 8 characters;"],
+    ["an empty string", attribution({ ...full, turn_trigger: "" }), /unsupported or unknown/, "turn_trigger empty string;"],
+    ["a number", attribution({ ...full, turn_trigger: 3 }), /unsupported or unknown/, "turn_trigger number;"],
+    ["an object", attribution({ ...full, turn_trigger: { kind: MARK } }), /unsupported or unknown/, "turn_trigger object;"],
+    ["a null value", attribution({ ...full, turn_trigger: null }), /origin is missing/, "turn_trigger null;"],
+    ["no trigger field", attribution(full), /origin is missing/, "turn_trigger absent;"],
+    ["no attribution", attribution(undefined), /origin is missing/, "turn_attribution absent)"],
+    ["a text attribution", attribution(MARK), /origin is missing/, "turn_attribution string)"],
+  ]) {
+    const s = session();
+    await s.prompt("sage mode");
+    record(s, line);
+    const before = readFileSync(modeFile(s), "utf8");
+    const note = contextOf(await s.prompt("autopilot on", { turn_id: "current" }));
+    refused(note, false, reason);
+    assert.ok(note.includes(`(recorded origin: ${shape}`), `${name}: ${note}`);
+    assert.ok(!note.includes(MARK) && !note.includes("/root/"), `${name}: no free text in the note`);
+    assert.equal(readFileSync(modeFile(s), "utf8"), before, `${name}: the mode file is unchanged`);
+    assert.equal(await modes(s), "sage mode on, autopilot off", name);
+  }
+});
+
 test("F-T1279-1: refusal precedence and missing-turn acceptance preserve mode and saved turn", async () => {
   for (const autopilot of [false, true]) for (const [kind, turn, lines, reason] of [
     ["saved before unread record", "saved", null, /matches the saved activation turn/],
