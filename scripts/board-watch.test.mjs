@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs, { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -87,7 +87,7 @@ test("T1293: a change to each file that the board reader reads starts a refresh;
   assert.deepEqual(await missed([root, shared]), [], "a change of a root's own name in its parent folder still starts a refresh");
 });
 
-test("T1322: a hook note or an action line walks no folder; a folder that comes, goes, moves or is replaced is watched, also when the new folder has the old inode number (Linux reuses it at once); the 60 s build heals a missed event", async t => {
+test("T1322: a hook note, an action line or a slot renewal walks no folder; a folder that comes, goes, moves or is replaced is watched, also when the new folder has the old inode number (Linux reuses it at once); the 60 s build heals a missed event, also of a folder that kept its inode number", async t => {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-walk-")), now = new Date().toISOString();
   const root = join(dir, "source"), book = join(root, "project-abcdef"), actions = join(book, "actions"), slots = join(root, ".hooks", "slots");
   logbook(book, { now });
@@ -124,6 +124,17 @@ test("T1322: a hook note or an action line walks no folder; a folder that comes,
   await until("the light read of the hook notes", () => lightReads() > read);
   await server.idle();
   assert.equal(walksSeenAsActionsListings(), walked, "a hook note or an action line starts no walk of the folders");
+
+  const slot = join(slots, "slot-1"), slotWatch = callbacks.get(slot);
+  read = lightReads();
+  for (let renewal = 0; renewal < 3; renewal++) {
+    const at = new Date(); utimesSync(slot, at, at);
+    tell(slots, "rename", "slot-1"); callbacks.get(slot)?.("change", "slot-1");
+  }
+  await until("the light read of the renewed slot", () => lightReads() > read);
+  await server.idle();
+  assert.equal(walksSeenAsActionsListings(), walked, "a slot renewal (the hook's utimes on each tool call, a rename event on macOS) starts no walk of the folders");
+  assert.equal(callbacks.get(slot), slotWatch, "a slot renewal keeps the slot's watcher");
 
   const hooks = join(root, ".hooks"), lock = join(hooks, "slots.lock"), events = join(hooks, "slot-events", "sample-session");
   for (const [folder, name, change] of [[hooks, "slots.lock", () => mkdirSync(lock)], [hooks, "slot-events", () => mkdirSync(events, { recursive: true })], [hooks, "sample-session.json", () => writeFileSync(join(hooks, "sample-session.json"), "{}")]]) {
@@ -165,7 +176,9 @@ test("T1322: a hook note or an action line walks no folder; a folder that comes,
 
   await server.close();
   server = await start({ timeEvery: 200 });
-  const missedEvent = join(slots, "slot-4");
+  const missedEvent = join(slots, "slot-4"), actionsWatch = callbacks.get(actions);
   mkdirSync(missedEvent);
+  replaceAsLinuxDoes(actions)();
   await until("the safety walk of the full build, at timeEvery, of a folder with no event", () => callbacks.has(missedEvent));
+  await until("the safety walk of a folder replaced with its old inode number and no event", () => callbacks.has(actions) && callbacks.get(actions) !== actionsWatch);
 });
