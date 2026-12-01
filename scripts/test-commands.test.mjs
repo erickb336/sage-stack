@@ -37,7 +37,7 @@ function standIns(t) {
     ...names.map((name) => `test(${JSON.stringify(name)}, () => { appendFileSync(process.env.RAN_LOG, ${JSON.stringify(`${file} ${name}`)} + "\\n"); if (process.env.STAND_IN_FAIL === ${JSON.stringify(name)}) throw new Error("a stand-in fails"); });`),
   ].join("\n");
   for (const file of STAND_INS) writeFileSync(join(root, file), body(file, file === "scripts/a.test.mjs" ? ["one", "two"] : ["only"]));
-  writeFileSync(join(root, "scripts/h-browser.test.mjs"), body("scripts/h-browser.test.mjs", ["only"]));
+  for (const file of ["scripts/h-browser.test.mjs", "scripts/i-browser.test.mjs"]) writeFileSync(join(root, file), body(file, ["only"]));
   let runs = 0;
   const { NODE_TEST_CONTEXT, TEST_SHARD, ...envWithoutCiShard } = process.env;
   const run = (command, { env: extra = {} } = {}) => {
@@ -64,11 +64,11 @@ test("the test runner passes --test-* options to node's test runner, and exits 1
   const { runner, run } = standIns(t);
   const all = runner();
   assert.deepEqual([all.status, all.ran.sort()], [0, [...STAND_INS.slice(1).map((file) => `${file} only`), "scripts/a.test.mjs one", "scripts/a.test.mjs two"].sort()], all.stderr);
-  const pattern = runner("--test-name-pattern=two");
+  const pattern = runner("--all", "--test-name-pattern=two");
   assert.deepEqual([pattern.status, pattern.ran], [0, ["scripts/a.test.mjs two"]], pattern.stderr);
-  const failed = run(["scripts/test-commands.mjs", "--test-name-pattern=two"], { env: { STAND_IN_FAIL: "two" } });
+  const failed = run(["scripts/test-commands.mjs", "--all", "--test-name-pattern=two"], { env: { STAND_IN_FAIL: "two" } });
   assert.deepEqual([failed.status, failed.ran], [1, ["scripts/a.test.mjs two"]], failed.stderr);
-  const passed = run(["scripts/test-commands.mjs", "--test-name-pattern=one"], { env: { STAND_IN_FAIL: "two" } });
+  const passed = run(["scripts/test-commands.mjs", "--all", "--test-name-pattern=one"], { env: { STAND_IN_FAIL: "two" } });
   assert.deepEqual([passed.status, passed.ran], [0, ["scripts/a.test.mjs one"]], passed.stderr);
 });
 
@@ -92,4 +92,38 @@ test("the test runner lists or runs only the files that a filter or --shard <n>/
     if (n === 2) assert.deepEqual(files(runner("--shard", "2/3")), files(node), "--shard 2/3");
     if (n === 3) assert.deepEqual(files(run(["scripts/test-commands.mjs"], { env: { TEST_SHARD: "3/3" } })), files(node), "TEST_SHARD=3/3");
   }
+});
+
+test("the test runner runs every file only with no argument or --all: an argument that picks every file, or an empty argument, exits 2 with the usage and runs nothing (T1325)", (t) => {
+  const { runner } = standIns(t);
+  const everything = [...STAND_INS.slice(1).map((file) => `${file} only`), "scripts/a.test.mjs one", "scripts/a.test.mjs two"].sort();
+  for (const args of [["test"], ["s"], ["a.test", "scripts/"], [""], ["b.test", ""], ["--shard", "1/3", ""], ["--test-name-pattern=two"], ["--list", ".mjs"], ["browser", "browser."]]) {
+    const r = runner(...args);
+    assert.deepEqual([r.status, r.ran, r.stdout], [2, [], ""], `${JSON.stringify(args)}: ${r.stderr}`);
+    assert.match(r.stderr, /\nusage: node scripts\/test-commands\.mjs /, JSON.stringify(args));
+  }
+  const all = runner("--all");
+  assert.deepEqual([all.status, all.ran.sort()], [0, everything], all.stderr);
+  const allBrowser = runner("--all", "browser");
+  assert.deepEqual([allBrowser.status, allBrowser.ran.sort()], [0, ["scripts/h-browser.test.mjs only", "scripts/i-browser.test.mjs only"]], allBrowser.stderr);
+  assert.deepEqual(runner("--list", "--shard", "2/3", "test").stdout, runner("--list", "--shard", "2/3").stdout, "a filter that picks a whole CI part");
+});
+
+test("the test runner gives a --test-* option and its value after a space to node, and the value is not a file filter (T1325)", (t) => {
+  const { runner } = standIns(t);
+  const pattern = runner("--test-name-pattern", "two", "a.test");
+  assert.deepEqual([pattern.status, pattern.ran], [0, ["scripts/a.test.mjs two"]], pattern.stderr);
+  const concurrency = runner("--test-concurrency", "1", "b.test");
+  assert.deepEqual([concurrency.status, concurrency.ran], [0, ["scripts/b.test.mjs only"]], concurrency.stderr);
+  const flag = runner("--test-force-exit", "c.test");
+  assert.deepEqual([flag.status, flag.ran], [0, ["scripts/c.test.mjs only"]], flag.stderr);
+  const missing = runner("b.test", "--test-timeout");
+  assert.deepEqual([missing.status, missing.ran, missing.stdout], [2, [], ""], missing.stderr);
+});
+
+test("a module that imports the test runner loads when process.argv[1] is no real file, such as a glob (T1325)", (t) => {
+  const { root, run } = standIns(t);
+  writeFileSync(join(root, "importer.mjs"), `process.argv[1] = ${JSON.stringify(join(root, "scripts/*.test.mjs"))};\nconst { testFiles } = await import("./scripts/test-commands.mjs");\nconsole.log(testFiles(${JSON.stringify(root)}).browser.join(" "));\n`);
+  const r = run([join(root, "importer.mjs")]);
+  assert.deepEqual([r.status, r.stdout, r.ran], [0, "scripts/h-browser.test.mjs scripts/i-browser.test.mjs\n", []], r.stderr);
 });

@@ -87,10 +87,11 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
    | `--list` | Print the files, and run nothing. |
    | `--shard <n>/<m>` | Use only CI part n of m: the same files that `node --test --test-shard` gives that part. `TEST_SHARD=<n>/<m>` does the same for `npm test`. |
    | `<file filter>` | Use only the files whose path contains one of the filters, for example `sage-hook-1.`. A filter that matches no file runs nothing and exits with 1. |
-   | `--test-<option>` | Give the option to `node --test`, for example `--test-name-pattern=board`. Write a value after `=`. For `--test-shard`, use `--shard`. |
+   | `--all` | Use every file. Give it with a `--test-<option>` that runs every file, for example `npm test -- --all --test-name-pattern=board`. |
+   | `--test-<option>` | Give the option to `node --test`, for example `--test-name-pattern=board` or `--test-concurrency 1`. The word after an option that takes a value goes to node, and is not a filter. For `--test-shard`, use `--shard`. |
    | `--help` | Print the usage, and run nothing. |
 
-   Any other option runs nothing: the runner prints the usage and exits with 2.
+   Any other option runs nothing: the runner prints the usage and exits with 2. Every file runs only with no argument (as `npm test` and CI do), with `browser` alone, or with `--all`. A filter that every file path contains (such as `test` or `c`), a `--test-<option>` without a filter, and an empty argument run nothing: the runner prints the usage and exits with 2. So a run with your real `HOME` never starts the full suite by mistake. With `--shard`, a filter may pick the whole part.
 
    To add a test file, add `scripts/<name>.test.mjs`. There is no list of test files to edit: `npm test` runs each `scripts/*.test.mjs` file, and `npm run test:browser` runs each one with `browser` in its name instead. `scripts/test-commands.mjs` holds this rule, and its `BROWSER_JOB` names each other file of `npm run test:browser`, with its reason. `npm run check` fails on a test file in another folder, because no test command runs it.
 
