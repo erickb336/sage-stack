@@ -36,19 +36,6 @@ export function canonical(path) {
 }
 const contains = (root, path) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
-export function partNames(part, name) {
-  if (part === name) return true;
-  if (!/[*?[{]/.test(part)) return false;
-  if (part.replace(/[^*?[{]/g, "").length > 8) return true;
-  if (/\[[^\]]*\[[:=.]/.test(part)) return true;
-  const re = part.replace(/[.+^$()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".").replace(/\[!/g, "[^").replace(/\{([^{}]*)\}/g, (_, alts) => `(?:${alts.split(",").join("|")})`);
-  try {
-    return new RegExp(`^${re}$`).test(name);
-  } catch {
-    return true;
-  }
-}
-
 export function fileWriteOutsideRoots({ paths, cwd, roots }) {
   paths = pathList(paths);
   roots = pathList(roots);
