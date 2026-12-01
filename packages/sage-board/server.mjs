@@ -9,7 +9,7 @@ import { MessageChannel, Worker } from "node:worker_threads";
 import { boardRead, outsidePlace, sharedRoot, BOARD_PORT, WORDS_MAX } from "../sage-core/index.mjs";
 import { COOKIE, boardAccess, saveRead, savedRead } from "./access.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
-import { GATE, LOGBOOK, OUTSIDE_READER, serve } from "./thread.mjs";
+import { GATE, LOGBOOK, OUTSIDE_READER, folderIdentity, serve } from "./thread.mjs";
 import { ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
@@ -215,11 +215,12 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const found = partsOf(path);
     if (!found) return schedule(true);
     const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
-    if (kind === "light") lightSchedule(parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}`, folder: parts.length === 2 });
+    if (kind === "light") lightSchedule({ ...parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}` }, folder: name === null || folderMoved(join(path, name)) });
     else if (kind) schedule(kind !== "read");
   }
 
-  const identity = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return stat ? `${stat.dev}:${stat.ino}` : null; };
+  const identity = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return stat ? folderIdentity(stat) : null; };
+  const folderMoved = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return (stat?.isDirectory() && !stat.isSymbolicLink() ? folderIdentity(stat) : null) !== (watchers.get(path)?.plan.identity ?? null); };
   const replaced = plan => plan.children.some(child => identity(join(plan.path, child)) !== (watchers.get(join(plan.path, child))?.plan.identity ?? null));
 
   function lightSchedule(change) {

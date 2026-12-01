@@ -25,12 +25,14 @@ const hookShape = notes => JSON.stringify([notes.present, notes.problem, notes.s
 const json = (status, value) => ({ status, type: JSON_TYPE, body: JSON.stringify(value) });
 const text = (status, words) => ({ status, type: PLAIN, body: `${words}\n` });
 
+export const folderIdentity = info => `${info.dev}:${info.ino}:${info.birthtimeMs}`;
+
 function watchPlan(configured) {
   const plans = new Map();
   const add = (path, child = null) => {
     const info = lstatSync(path);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("watch directory is unavailable");
-    const plan = plans.get(path) ?? { path, identity: `${info.dev}:${info.ino}`, children: [], all: false };
+    const plan = plans.get(path) ?? { path, identity: folderIdentity(info), children: [], all: false };
     if (child) { if (!plan.children.includes(child)) plan.children.push(child); } else plan.all = true;
     plans.set(path, plan);
   };
@@ -235,7 +237,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       if (JSON.stringify(next) !== JSON.stringify(entry)) { activity.set(key, next); changes[key] = next; }
     };
     try {
-      if (folders || ids.length) {
+      if (folders) {
         const walked = watchPlan(configured), plan = walkNumber();
         hold(4);
         post({ type: "plan", plan, folders: walked });
