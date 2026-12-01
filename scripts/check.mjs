@@ -1,28 +1,38 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { GENERATED, ROOT, outputs, filesUnder, parseSource } from "./build.mjs";
-import { checkWords, flaggedWords, yamlText } from "./dictionary.mjs";
-import { BRIEF_FIELDS as CORE_BRIEF_FIELDS, FINDING_FORM, ROLE_PRINCIPLES } from "../packages/sage-core/index.mjs";
-import { TASK_KINDS } from "../packages/sage-core/logbook-fields.mjs";
-import { BRIEF_FIELDS, REPORT_FIELDS } from "../plugins/sage/hooks/sage-hook.mjs";
-import { handle as codexModeHook } from "../plugins/sage-codex/hooks/sage-codex-hook.mjs";
-import { EVENTS as CODEX_EVENTS } from "../plugins/sage-codex/hooks/entries.mjs";
-import { DEADLINE_SHARE as CODEX_SHARE, TIMEOUTS as CODEX_TIMEOUTS } from "../plugins/sage-codex/hooks/launch.mjs";
-import { hostLimitProblems } from "./host-limits-check.mjs";
-import { withoutPrinciplesTable } from "./principles-table.mjs";
-import { PRINCIPLES_PAGE } from "./dictionary.mjs";
-import { files as graphics } from "./graphics.mjs";
-import { packageBoundaryProblems } from "./package-boundaries.mjs";
-import { docFiles, linkProblems, paragraphProblems, readmeProblems } from "./readme-checks.mjs";
-import { SHOTS, SHOTS_RECORD, sampleHash } from "./board-shots.mjs";
-import { unrunTestFiles } from "./test-commands.mjs";
-import { referenceFiles, startTextProblems } from "./start-text.mjs";
-import { pointerProblems } from "./rule-pointers.mjs";
-import { KINDS as MESSAGE_KINDS } from "../packages/sage-core/message.mjs";
-import { SAGE_RULES, lintProblems, ruleTestProblems } from "./lint-rules.mjs";
-import { npxPinProblems } from "./npx-pin.mjs";
 
 const problems = [];
+const failOnProblems = () => { console.error([...new Set(problems)].map((p) => `✗ ${p}`).join("\n")); process.exit(1); };
+const entry = readFileSync(join(import.meta.dirname, "../packages/sage-core/index.mjs"), "utf8").trimEnd().split("\n");
+entry.forEach((line, k) => {
+  if (!/^export \{ [\w$]+ \} from "\.\/[\w.-]+\.mjs";$/.test(line)) problems.push(`packages/sage-core/index.mjs:${k + 1}: write one export on each line, as export { name } from "./module.mjs";, so that two pull requests that each add an export edit different lines`);
+  else if (entry.indexOf(line) < k) problems.push(`packages/sage-core/index.mjs:${k + 1}: this export line repeats line ${entry.indexOf(line) + 1}; delete it`);
+  else if (k > 0 && entry[k - 1] > line) problems.push(`packages/sage-core/index.mjs:${k + 1}: keep the export lines sorted and each once; this line goes before line ${k}`);
+});
+if (problems.length) failOnProblems();
+
+const { GENERATED, ROOT, outputs, filesUnder, parseSource } = await import("./build.mjs");
+const { checkWords, flaggedWords, yamlText } = await import("./dictionary.mjs");
+const { BRIEF_FIELDS: CORE_BRIEF_FIELDS, FINDING_FORM, ROLE_PRINCIPLES } = await import("../packages/sage-core/index.mjs");
+const { TASK_KINDS } = await import("../packages/sage-core/logbook-fields.mjs");
+const { BRIEF_FIELDS, REPORT_FIELDS } = await import("../plugins/sage/hooks/sage-hook.mjs");
+const { handle: codexModeHook } = await import("../plugins/sage-codex/hooks/sage-codex-hook.mjs");
+const { EVENTS: CODEX_EVENTS } = await import("../plugins/sage-codex/hooks/entries.mjs");
+const { DEADLINE_SHARE: CODEX_SHARE, TIMEOUTS: CODEX_TIMEOUTS } = await import("../plugins/sage-codex/hooks/launch.mjs");
+const { hostLimitProblems } = await import("./host-limits-check.mjs");
+const { withoutPrinciplesTable } = await import("./principles-table.mjs");
+const { PRINCIPLES_PAGE } = await import("./dictionary.mjs");
+const { files: graphics } = await import("./graphics.mjs");
+const { packageBoundaryProblems } = await import("./package-boundaries.mjs");
+const { docFiles, linkProblems, paragraphProblems, readmeProblems } = await import("./readme-checks.mjs");
+const { SHOTS, SHOTS_RECORD, sampleHash } = await import("./board-shots.mjs");
+const { unrunTestFiles } = await import("./test-commands.mjs");
+const { referenceFiles, startTextProblems } = await import("./start-text.mjs");
+const { pointerProblems } = await import("./rule-pointers.mjs");
+const { KINDS: MESSAGE_KINDS } = await import("../packages/sage-core/message.mjs");
+const { SAGE_RULES, lintProblems, ruleTestProblems } = await import("./lint-rules.mjs");
+const { npxPinProblems } = await import("./npx-pin.mjs");
+
 try { problems.push(...packageBoundaryProblems(ROOT)); }
 catch { problems.push("package dependency analysis failed; check that imports resolve and package sources are valid"); }
 const words = (s) => s.split(/\s+/).filter(Boolean).length;
@@ -228,12 +238,6 @@ for (const f of [...new Set([...testFiles, ...imported])].filter((f) => existsSy
   });
 }
 
-const entry = readFileSync(join(ROOT, "packages/sage-core/index.mjs"), "utf8").trimEnd().split("\n");
-entry.forEach((line, k) => {
-  if (!/^export \{ [\w$]+ \} from "\.\/[\w.-]+\.mjs";$/.test(line)) problems.push(`packages/sage-core/index.mjs:${k + 1}: write one export on each line, as export { name } from "./module.mjs";, so that two pull requests that each add an export edit different lines`);
-  else if (k > 0 && entry[k - 1] >= line) problems.push(`packages/sage-core/index.mjs:${k + 1}: keep the export lines sorted and each once; this line goes before line ${k}`);
-});
-
 for (const f of unrunTestFiles(ROOT)) problems.push(`${f}: no test command runs it; npm test and npm run test:browser run each scripts/*.test.mjs, so move it into scripts/`);
 
 for (const dir of ["plugins/sage", "plugins/sage-codex"]) {
@@ -243,5 +247,5 @@ for (const dir of ["plugins/sage", "plugins/sage-codex"]) {
   }
 }
 
-if (problems.length) { console.error([...new Set(problems)].map((p) => `✗ ${p}`).join("\n")); process.exit(1); }
+if (problems.length) failOnProblems();
 console.log(`✓ all checks pass (${timingOk} timing ${timingOk === 1 ? "bound carries" : "bounds carry"} "timing-ok:")`);

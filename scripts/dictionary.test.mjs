@@ -103,6 +103,15 @@ test("npm run check refuses a line of core's index.mjs with two exports, or out 
   assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${lines.length}: keep the export lines sorted and each once; this line goes before line ${lines.length - 1}`));
 });
 
+test("npm run check refuses a repeated export line of core's index.mjs with its own message, not with node's SyntaxError, and names both lines (T1317)", () => {
+  const c = copy(), lines = c.read("packages/sage-core/index.mjs").trimEnd().split("\n");
+  c.write("packages/sage-core/index.mjs", `${[...lines, lines[2]].join("\n")}\n`);
+  const r = c.run("check");
+  assert.equal(r.status, 1, r.stdout);
+  assert.doesNotMatch(r.stderr, /SyntaxError/);
+  assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${lines.length + 1}: this export line repeats line 3; delete it`));
+});
+
 test("npm run check refuses a wall-clock time under a fixed number of ms in a test, and names the file, line and fix (T53)", () => {
   const c = copy();
   const sample = (body) => c.write("scripts/sample.test.mjs", `import assert from "node:assert/strict";\n${body}\n`);
