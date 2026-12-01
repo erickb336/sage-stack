@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, buildBoardModel, cardCache, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -272,6 +272,7 @@ if (!isMainThread && workerData?.board) serve(parentPort, workerData.board);
 export const OUTSIDE_READER = fileURLToPath(import.meta.url);
 if (isMainThread && process.argv[1] === OUTSIDE_READER) {
   const due = JSON.parse(readFileSync(0, "utf8"));
+  gitInOutsideReader();
   writeSync(1, "ready\n");
   for (const [key, kind] of due) writeSync(1, `${JSON.stringify([key, readOutside(kind, key)])}\n`);
 }
