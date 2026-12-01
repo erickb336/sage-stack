@@ -211,16 +211,17 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     return source ? { source, parts: path === source.path ? [] : path.slice(source.path.length + 1).split(sep) } : null;
   }
 
-  function changed(path, name) {
+  function changed(path, name, unwatched = false) {
     const found = partsOf(path);
     if (!found) return schedule(true);
     const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
-    if (kind === "light") lightSchedule({ ...parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}` }, folder: name === null || folderMoved(join(path, name)) });
+    if (kind === "light") lightSchedule({ ...parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}` }, folder: name === null || unwatched || folderMoved(join(path, name)) });
     else if (kind) schedule(kind !== "read");
   }
 
   const identity = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return stat ? `${stat.dev}:${stat.ino}` : null; };
   const folderMoved = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return (stat?.isDirectory() && !stat.isSymbolicLink() ? `${stat.dev}:${stat.ino}` : null) !== (watchers.get(path)?.plan.identity ?? null); };
+  const unwatchRenamed = path => { let found = false; for (const [key, item] of watchers) if (key === path || key.startsWith(path + sep)) { item.watcher.close(); watchers.delete(key); found = true; } return found; };
   const replaced = plan => plan.children.some(child => identity(join(plan.path, child)) !== (watchers.get(join(plan.path, child))?.plan.identity ?? null));
 
   function lightSchedule(change) {
@@ -270,7 +271,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
           onWatch?.(item.plan.path, name);
           if (!item.plan.all && name !== null && !item.plan.children.includes(name) && (event !== "rename" || !replaced(item.plan))) return;
           watchErrors.clear();
-          changed(item.plan.path, name);
+          changed(item.plan.path, name, event === "rename" && name !== null && unwatchRenamed(join(item.plan.path, name)));
         });
         item.watcher.on("error", () => {
           item.watcher.close(); watchers.delete(key);

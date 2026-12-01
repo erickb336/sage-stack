@@ -87,7 +87,7 @@ test("T1293: a change to each file that the board reader reads starts a refresh;
   assert.deepEqual(await missed([root, shared]), [], "a change of a root's own name in its parent folder still starts a refresh");
 });
 
-test("T1322: a hook note or an action line walks no folder; a folder that comes, goes or moves is watched; the 60 s build heals a missed event", async t => {
+test("T1322: a hook note or an action line walks no folder; a folder that comes, goes, moves or is replaced is watched, also when the new folder has the old inode number (Linux reuses it at once); the 60 s build heals a missed event", async t => {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-walk-")), now = new Date().toISOString();
   const root = join(dir, "source"), book = join(root, "project-abcdef"), actions = join(book, "actions"), slots = join(root, ".hooks", "slots");
   logbook(book, { now });
@@ -96,10 +96,11 @@ test("T1322: a hook note or an action line walks no folder; a folder that comes,
   for (const mark of ["project-project", "role-sage_qa", "run-R1", "ok"]) writeFileSync(join(slots, "slot-1", mark), "");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
-  const real = { watch: fs.watch, readdirSync: fs.readdirSync, openSync: fs.openSync }, callbacks = new Map(), listed = new Map(), opened = new Set();
+  const real = { watch: fs.watch, readdirSync: fs.readdirSync, openSync: fs.openSync, lstatSync: fs.lstatSync }, callbacks = new Map(), listed = new Map(), opened = new Set(), oldInodeOnThisThread = new Map();
   fs.watch = (path, callback) => { const key = String(path), watcher = Object.assign(new EventEmitter(), { close() { if (callbacks.get(key) === callback) callbacks.delete(key); } }); callbacks.set(key, callback); return watcher; };
   fs.readdirSync = (path, ...rest) => { listed.set(String(path), (listed.get(String(path)) ?? 0) + 1); return real.readdirSync(path, ...rest); };
   fs.openSync = (path, ...rest) => { opened.add(String(path)); return real.openSync(path, ...rest); };
+  fs.lstatSync = (path, ...rest) => { const stat = real.lstatSync(path, ...rest); return stat && oldInodeOnThisThread.has(String(path)) ? Object.assign(stat, oldInodeOnThisThread.get(String(path))) : stat; };
   syncBuiltinESMExports();
   t.after(() => { Object.assign(fs, real); syncBuiltinESMExports(); });
 
@@ -142,17 +143,18 @@ test("T1322: a hook note or an action line walks no folder; a folder that comes,
     walked = walksSeenAsActionsListings();
     change();
     for (const name of names) tell(folder, "rename", name);
-    await until(what, () => watched.every(path => callbacks.has(path) && callbacks.get(path) !== before.get(path)) && gone.every(path => !callbacks.has(path)));
+    await until(`${what}, with a walk of the folders,`, () => walksSeenAsActionsListings() > walked && watched.every(path => callbacks.has(path) && callbacks.get(path) !== before.get(path)) && gone.every(path => !callbacks.has(path)));
     await server.idle();
-    assert.ok(walksSeenAsActionsListings() > walked, `${what} walked the folders`);
   };
   await folderEvent("a new agent slot", () => mkdirSync(join(slots, "slot-2")), slots, ["slot-2"], [join(slots, "slot-2")]);
   await folderEvent("a removed agent slot", () => rmSync(join(slots, "slot-2"), { recursive: true }), slots, ["slot-2"], [], [join(slots, "slot-2")]);
   await folderEvent("a renamed agent slot", () => renameSync(join(slots, "slot-1"), join(slots, "slot-3")), slots, ["slot-1", "slot-3"], [join(slots, "slot-3")], [join(slots, "slot-1")]);
   const helpers = join(root, ".hooks", "helpers");
   await folderEvent("a new helpers folder", () => mkdirSync(helpers), join(root, ".hooks"), ["helpers"], [helpers]);
-  await folderEvent("a replaced actions folder", () => { rmSync(actions, { recursive: true }); mkdirSync(actions); }, book, ["actions"], [actions]);
-  await folderEvent("a replaced reports folder", () => { rmSync(join(book, "reports"), { recursive: true }); mkdirSync(join(book, "reports")); }, book, ["reports"], [join(book, "reports")]);
+  const replaceAsLinuxDoes = path => () => { const { dev, ino } = real.lstatSync(path); rmSync(path, { recursive: true }); mkdirSync(path); oldInodeOnThisThread.set(path, { dev, ino }); };
+  await folderEvent("a replaced actions folder", replaceAsLinuxDoes(actions), book, ["actions"], [actions]);
+  await folderEvent("a replaced reports folder", replaceAsLinuxDoes(join(book, "reports")), book, ["reports"], [join(book, "reports")]);
+  oldInodeOnThisThread.clear();
 
   const added = join(root, "project-fedcba");
   await folderEvent("a new logbook", () => { logbook(added, { now }); mkdirSync(join(added, "actions")); }, root, ["project-fedcba"], [added, join(added, "actions")]);
