@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs, { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -85,4 +85,72 @@ test("T1293: a change to each file that the board reader reads starts a refresh;
   ];
   assert.deepEqual(await refreshed(noise), [], "a lock, a temporary file, status.md, a brief and a file beside the roots start no refresh");
   assert.deepEqual(await missed([root, shared]), [], "a change of a root's own name in its parent folder still starts a refresh");
+});
+
+test("T1322: a hook note or an action line walks no folder; a folder that comes, goes or moves is watched; the 60 s build heals a missed event", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-walk-")), now = new Date().toISOString();
+  const root = join(dir, "source"), book = join(root, "project-abcdef"), actions = join(book, "actions"), slots = join(root, ".hooks", "slots");
+  logbook(book, { now });
+  mkdirSync(actions); writeFileSync(join(actions, "R1.jsonl"), "");
+  mkdirSync(join(slots, "slot-1"), { recursive: true });
+  for (const mark of ["project-project", "role-sage_qa", "run-R1", "ok"]) writeFileSync(join(slots, "slot-1", mark), "");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const real = { watch: fs.watch, readdirSync: fs.readdirSync, openSync: fs.openSync }, callbacks = new Map(), listed = new Map(), opened = new Set();
+  fs.watch = (path, callback) => { const key = String(path), watcher = Object.assign(new EventEmitter(), { close() { if (callbacks.get(key) === callback) callbacks.delete(key); } }); callbacks.set(key, callback); return watcher; };
+  fs.readdirSync = (path, ...rest) => { listed.set(String(path), (listed.get(String(path)) ?? 0) + 1); return real.readdirSync(path, ...rest); };
+  fs.openSync = (path, ...rest) => { opened.add(String(path)); return real.openSync(path, ...rest); };
+  syncBuiltinESMExports();
+  t.after(() => { Object.assign(fs, real); syncBuiltinESMExports(); });
+
+  const until = async (what, holds) => { for (const end = Date.now() + 10_000; !holds();) { if (Date.now() > end) assert.fail(`${what} did not happen`); await new Promise(wake => setTimeout(wake, 10)); } };
+  const walksSeenAsActionsListings = () => listed.get(actions) ?? 0, lightReads = () => listed.get(slots) ?? 0;
+  const tell = (folder, event, name) => { const callback = callbacks.get(folder); assert.ok(callback, `the board watches ${folder.slice(dir.length + 1)}`); callback(event, name); };
+  const start = async options => {
+    const server = quietBoard({ sources: [{ id: "sample", path: root }], port: await boardCommandPort(), duringRead: () => {}, lightEvery: 20, ...options }, { probe: null });
+    t.after(() => server.close());
+    await server.start(); await server.ready();
+    return server;
+  };
+  let server = await start();
+  for (const folder of [root, book, actions, join(root, ".hooks"), slots, join(slots, "slot-1")]) assert.ok(callbacks.has(folder), `the first walk watches ${folder.slice(dir.length + 1)}`);
+
+  let walked = walksSeenAsActionsListings(), read = lightReads();
+  for (const [folder, name] of [[join(slots, "slot-1"), "ok"], [join(slots, "slot-1"), "run-R1"], [actions, "R1.jsonl"]]) {
+    writeFileSync(join(folder, name), "");
+    for (const event of ["change", "rename"]) tell(folder, event, name);
+  }
+  await until("the light read of the hook notes", () => lightReads() > read);
+  await server.idle();
+  assert.equal(walksSeenAsActionsListings(), walked, "a hook note or an action line starts no walk of the folders");
+
+  const folderEvent = async (what, change, folder, names, watched, gone = []) => {
+    const before = new Map(callbacks);
+    walked = walksSeenAsActionsListings();
+    change();
+    for (const name of names) tell(folder, "rename", name);
+    await until(what, () => watched.every(path => callbacks.has(path) && callbacks.get(path) !== before.get(path)) && gone.every(path => !callbacks.has(path)));
+    await server.idle();
+    assert.ok(walksSeenAsActionsListings() > walked, `${what} walked the folders`);
+  };
+  await folderEvent("a new agent slot", () => mkdirSync(join(slots, "slot-2")), slots, ["slot-2"], [join(slots, "slot-2")]);
+  await folderEvent("a removed agent slot", () => rmSync(join(slots, "slot-2"), { recursive: true }), slots, ["slot-2"], [], [join(slots, "slot-2")]);
+  await folderEvent("a renamed agent slot", () => renameSync(join(slots, "slot-1"), join(slots, "slot-3")), slots, ["slot-1", "slot-3"], [join(slots, "slot-3")], [join(slots, "slot-1")]);
+  const helpers = join(root, ".hooks", "helpers");
+  await folderEvent("a new helpers folder", () => mkdirSync(helpers), join(root, ".hooks"), ["helpers"], [helpers]);
+  await folderEvent("a replaced actions folder", () => { rmSync(actions, { recursive: true }); mkdirSync(actions); }, book, ["actions"], [actions]);
+  await folderEvent("a replaced reports folder", () => { rmSync(join(book, "reports"), { recursive: true }); mkdirSync(join(book, "reports")); }, book, ["reports"], [join(book, "reports")]);
+
+  const added = join(root, "project-fedcba");
+  await folderEvent("a new logbook", () => { logbook(added, { now }); mkdirSync(join(added, "actions")); }, root, ["project-fedcba"], [added, join(added, "actions")]);
+  assert.ok(opened.has(join(added, "tasks.tsv")), "the board read the new logbook's tasks");
+  const moved = join(root, "project-a1b2c3");
+  await folderEvent("a moved logbook", () => renameSync(added, moved), root, ["project-fedcba", "project-a1b2c3"], [moved, join(moved, "actions")], [added, join(added, "actions")]);
+  await folderEvent("a removed logbook", () => rmSync(moved, { recursive: true }), root, ["project-a1b2c3"], [], [moved, join(moved, "actions")]);
+
+  await server.close();
+  server = await start({ timeEvery: 200 });
+  const missedEvent = join(slots, "slot-4");
+  mkdirSync(missedEvent);
+  await until("the safety walk of the full build, at timeEvery, of a folder with no event", () => callbacks.has(missedEvent));
 });

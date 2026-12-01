@@ -215,11 +215,12 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const found = partsOf(path);
     if (!found) return schedule(true);
     const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
-    if (kind === "light") lightSchedule(parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}`, folder: parts.length === 2 });
+    if (kind === "light") lightSchedule({ ...parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}` }, folder: name === null || folderMoved(join(path, name)) });
     else if (kind) schedule(kind !== "read");
   }
 
   const identity = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return stat ? `${stat.dev}:${stat.ino}` : null; };
+  const folderMoved = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return (stat?.isDirectory() && !stat.isSymbolicLink() ? `${stat.dev}:${stat.ino}` : null) !== (watchers.get(path)?.plan.identity ?? null); };
   const replaced = plan => plan.children.some(child => identity(join(plan.path, child)) !== (watchers.get(join(plan.path, child))?.plan.identity ?? null));
 
   function lightSchedule(change) {

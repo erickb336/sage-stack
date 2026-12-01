@@ -375,7 +375,7 @@ test("T1215 (C2): the light thread alone keeps the activity map: light reads go 
   assert.deepEqual(calls, [...calls].sort(), `the actions came in order: ${calls.join(", ")}`);
 });
 
-test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so a task page answers while one waits; its watch plan, older than the next read's, removes no watcher", async t => {
+test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so a task page answers while one waits; the watch plan of a light read that walks (for a new activity folder, T1322), older than the next read's, removes no watcher", async t => {
   const original = fs.watch, closed = [], watched = [];
   fs.watch = (path, ...rest) => {
     const watcher = original(path, ...rest), close = watcher.close.bind(watcher);
@@ -389,6 +389,7 @@ test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so 
   const run = `${LOGBOOK}/R1`, slot = join(f.root, ".hooks", "slots", "slot-1"), reports = join(f.project, "reports");
   await events.model(model => has(model, "Sample first task"));
   Atomics.store(holds, 4, 1);
+  mkdirSync(join(f.root, ".hooks", "helpers"));
   const renewed = new Date(); utimesSync(slot, renewed, renewed);
   await readHeld(holds);
   const during = await get(f, `/app/task/${KEY}`);

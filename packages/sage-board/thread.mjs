@@ -235,7 +235,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       if (JSON.stringify(next) !== JSON.stringify(entry)) { activity.set(key, next); changes[key] = next; }
     };
     try {
-      if (folders || ids.length) {
+      if (folders) {
         const walked = watchPlan(configured), plan = walkNumber();
         hold(4);
         post({ type: "plan", plan, folders: walked });
