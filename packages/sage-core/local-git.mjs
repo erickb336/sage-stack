@@ -22,8 +22,11 @@ function trustedGit() {
   throw Error("no trusted system Git executable is available");
 }
 
+let gitStopsByItsOwnLimit = true;
+export const gitInOutsideReader = () => { gitStopsByItsOwnLimit = false; };
+
 export function readLocalGit(project, args, input, { timeout: cap = 5000, maxBuffer = 32 * 1024 * 1024, objects = null } = {}) {
-  const what = `git ${args.find((word) => !word.startsWith("-")) ?? ""}`.trim(), timeout = readTime(cap, what);
+  const what = `git ${args.find((word) => !word.startsWith("-")) ?? ""}`.trim(), timeout = gitStopsByItsOwnLimit ? readTime(cap, what) : 0;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   Object.assign(env, {
     GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: "/dev/null",

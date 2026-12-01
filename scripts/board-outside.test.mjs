@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { pageStream } from "./fixtures/board-stream.mjs";
 const HOST = fileURLToPath(new URL("./fixtures/slow-checkout-board.mjs", import.meta.url));
 const SEVERAL_TIMES_THE_NORMAL_START_OF_ABOUT_0_6_S_SO_A_BUSY_MAC_PASSES = 5000, START_MS = SEVERAL_TIMES_THE_NORMAL_START_OF_ABOUT_0_6_S_SO_A_BUSY_MAC_PASSES, UNREAD = "GitHub remote not read yet";
 
-function world(names) {
+function world(names, slow = names[0]) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-outside-"))), root = join(base, "claude", "sage"), gate = join(base, "gate.fifo");
   for (const name of names) {
     const book = join(root, `${name}-abc123`), checkout = join(base, name);
@@ -26,7 +26,7 @@ function world(names) {
     writeFileSync(join(checkout, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:sample-owner/${name}.git\n`);
   }
   assert.equal(spawnSync("mkfifo", [gate]).status, 0, "mkfifo makes the gate");
-  const w = { base, root, gate, slow: join(base, names[0] ?? "no-checkout"), released: [] };
+  const w = { base, root, gate, slow: join(base, slow ?? "no-checkout"), released: [] };
   return Object.assign(w, { release: () => releaseEveryOpenOfTheGateWhileTheTestHoldsBothEnds(w) });
 }
 function releaseEveryOpenOfTheGateWhileTheTestHoldsBothEnds(w) {
@@ -37,14 +37,19 @@ function releaseEveryOpenOfTheGateWhileTheTestHoldsBothEnds(w) {
 
 async function startBoard(t, w, env = {}) {
   const port = await boardCommandPort();
-  const host = spawn(process.execPath, [HOST], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...env,
+  w.log = join(w.base, "readers.log"); writeFileSync(w.log, "");
+  mkdirSync(join(w.base, "tmp"));
+  const host = spawn(process.execPath, [HOST], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...env, TMPDIR: join(w.base, "tmp"), SAGE_TEST_READER_LOG: w.log,
     NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(HOST)}`.trim(), SAGE_TEST_SLOW_CHECKOUT: w.slow, SAGE_TEST_SLOW_GATE: w.gate,
     SAGE_TEST_PORT: String(port), SAGE_TEST_SOURCES: JSON.stringify([{ id: "claude", label: "Claude", provider: "claude", path: w.root }]) } });
   const exited = new Promise(done => host.once("exit", done));
   t.after(async () => {
     w.release();
-    host.kill("SIGKILL");
+    host.kill("SIGTERM");
+    const A_CLOSE_THAT_STOPS_ITS_READER = 10_000, late = setTimeout(() => host.kill("SIGKILL"), A_CLOSE_THAT_STOPS_ITS_READER);
     await exited;
+    clearTimeout(late);
+    await pause(A_KILLED_PROCESS_ENDS_WELL_WITHIN);
     for (const fd of w.released) closeSync(fd);
     rmSync(w.base, { recursive: true, force: true });
   });
@@ -63,7 +68,12 @@ async function startBoard(t, w, env = {}) {
     for (const end = Date.now() + ms; Date.now() < end; await new Promise(wake => setTimeout(wake, 50))) { const found = frames.findLast(frame => check(frame.model)); if (found) return found; }
     assert.fail(`no model in ${ms} ms: ${what}; the last model's projects: ${JSON.stringify(frames.at(-1)?.model.projects.map(project => [project.name, project.sub]) ?? "no model at all")}`);
   };
-  return { until };
+  const lines = word => readFileSync(w.log, "utf8").split("\n").filter(line => line.startsWith(`${word} `)).map(line => line.slice(word.length + 1));
+  const ended = async (ms, what) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise(wake => setTimeout(wake, 50))) if (lines("end").length) return;
+    assert.fail(`no outside reader ended in ${ms} ms: ${what}; the log: ${JSON.stringify(readFileSync(w.log, "utf8"))}`);
+  };
+  return { until, ended, lines, last: () => frames.at(-1) };
 }
 const remote = (model, name) => model.projects.find(project => project.books.includes(`claude/${name}-abc123`))?.sub?.split(" · ")[0];
 
@@ -87,8 +97,8 @@ test("T1321: at the time limit, the board stops the read that waits and reads th
   assert.equal(remote(shown.model, "aslow"), UNREAD, "the remote of the checkout whose read waits stays unknown");
 });
 
-function blockedGitWorld(verified) {
-  const w = world([]), book = join(w.root, "blocked-abc123"), checkout = join(w.base, "blocked"), config = join(checkout, ".git", "config"), at = "2026-11-30T10:00:00.000Z";
+function gitBook(w, name, verified, blocked) {
+  const book = join(w.root, `${name}-abc123`), checkout = join(w.base, name), config = join(checkout, ".git", "config"), at = "2026-11-30T10:00:00.000Z";
   assert.equal(spawnSync("git", ["init", "-q", checkout], { env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } }).status, 0, "git init makes the checkout");
   mkdirSync(book, { recursive: true });
   const tasks = Array.from({ length: verified }, (_, i) => `T${i + 1}\tSample verified task ${i + 1}\tsmall\t\tbuild,code-review\tverified\tsage/t${i + 1}\t${i + 5}\t0\t`);
@@ -99,22 +109,33 @@ function blockedGitWorld(verified) {
     gates: ["id\ttask\tquestion\toptions\trecommendation\tdefault\tanswer\tat"], decisions: ["at\ttask\tdecision\twhy"], milestones: ["id\tname\tgoal\tpilot\tgate\tat"],
   })) writeFileSync(join(book, `${table}.tsv`), `${rows.join("\n")}\n`);
   writeFileSync(join(book, "checkout.txt"), `${checkout}\n`);
-  writeFileSync(join(w.root, "projects.tsv"), `logbook\tat\thow\nblocked-abc123\t${at}\tinit\n`);
-  writeFileSync(join(w.base, "config.plain"), `[remote "origin"]\n\turl = git@github.com:sample-owner/blocked.git\n`);
+  appendFileSync(join(w.root, "projects.tsv"), `${name}-abc123\t${at}\tinit\n`);
+  const plain = `[remote "origin"]\n\turl = git@github.com:sample-owner/${name}.git\n`;
+  if (!blocked) return writeFileSync(config, plain);
+  writeFileSync(join(w.base, "config.plain"), plain);
   rmSync(config);
   assert.equal(spawnSync("mkfifo", [config]).status, 0, "mkfifo makes the checkout's .git/config a FIFO with no writer, so each open of it waits, as under a macOS privacy prompt");
+  w.config = config;
   const gate = w.release;
   w.release = () => {
     gate();
     if (w.opened) return;
     w.opened = [openSync(config, constants.O_RDONLY | constants.O_NONBLOCK), openSync(config, constants.O_WRONLY | constants.O_NONBLOCK)];
     renameSync(join(w.base, "config.plain"), config);
-    for (const fd of w.opened.reverse()) closeSync(fd);
+    const A_WAKING_OPEN_SEES_THE_WRITER_SO_ITS_READ_ENDS_AT_THE_CLOSE = 500;
+    setTimeout(() => { for (const fd of w.opened.reverse()) closeSync(fd); }, A_WAKING_OPEN_SEES_THE_WRITER_SO_ITS_READ_ENDS_AT_THE_CLOSE);
   };
+}
+function blockedGitWorld(verified, others = []) {
+  const w = world([]);
+  mkdirSync(w.root, { recursive: true });
+  writeFileSync(join(w.root, "projects.tsv"), "logbook\tat\thow\n");
+  gitBook(w, others.length ? "ablocked" : "blocked", verified, true);
+  for (const [name, count] of others) gitBook(w, name, count, false);
   return w;
 }
 const UNCHECKED = /^The merge check is not checked yet on [0-9a-f]{7}: the board is still reading the project's checkout\.$/;
-const merges = model => model.tasks.filter(task => task.project === "blocked-abc123").map(task => task.why);
+const merges = (model, name = "blocked") => model.tasks.filter(task => task.project === `${name}-abc123`).map(task => task.why);
 
 test("T1321 (F-T1321-2): while a checkout's files wait, a board with two verified tasks there starts in its normal time, says that the merge check is not checked yet, and checks it when the read ends", async t => {
   const w = blockedGitWorld(2);
@@ -138,4 +159,71 @@ test("T1321 (F-T1321-6): a checkout whose read was stopped at the time limit is 
   assert.equal(remote(fast.model, "aslow"), UNREAD, "the board stopped the read that waited, so that remote is unknown");
   w.release();
   await board.until(model => remote(model, "aslow") === "sample-owner/aslow", AGAIN_MS + READER_STARTS_AND_THE_LIMIT_ON_A_BUSY_RUNNER, "the model with the remote of the checkout that was slow, after its wait");
+});
+
+const pause = ms => new Promise(wake => setTimeout(wake, ms));
+const NO_LATER_READ = "600000", A_KILLED_PROCESS_ENDS_WELL_WITHIN = 500;
+async function waiterOf(fifo) {
+  let fd;
+  try { fd = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK); } catch (error) { return error.code; }
+  await pause(A_KILLED_PROCESS_ENDS_WELL_WITHIN);
+  closeSync(fd);
+  return "a process still waits to open it; this probe held a writer, so that process read the end of the file and went on";
+}
+
+test("T1323 (F-T1323-10): when the board stops a reader at its time limit, no git process of that reader still waits in the checkout", async t => {
+  const w = blockedGitWorld(1);
+  const board = await startBoard(t, w, { SAGE_TEST_OUTSIDE_FOR: "1000", SAGE_TEST_OUTSIDE_AGAIN: NO_LATER_READ });
+  await board.ended(1000 + 3 * START_MS, "the reader that the board stops at its limit");
+  await pause(A_KILLED_PROCESS_ENDS_WELL_WITHIN);
+  assert.equal(await waiterOf(w.config), "ENXIO", "no process waits to open the checkout's .git/config: the reader's git child ended with the reader");
+});
+
+test("T1323 (F-T1323-9): after the time limit, the board says that it could not read the checkout yet: the remote is not read yet and each merge check is not checked yet, not a missing remote or a refusal", async t => {
+  const w = blockedGitWorld(2);
+  const MORE_THAN_GITS_OWN_5_S_LIMIT = 6000;
+  const board = await startBoard(t, w, { SAGE_TEST_OUTSIDE_FOR: String(MORE_THAN_GITS_OWN_5_S_LIMIT), SAGE_TEST_OUTSIDE_AGAIN: NO_LATER_READ });
+  await board.ended(MORE_THAN_GITS_OWN_5_S_LIMIT + 3 * START_MS, "the reader that the board stops at its limit");
+  const A_BUILD_AFTER_THE_STOP = 2000;
+  await pause(A_BUILD_AFTER_THE_STOP);
+  const { model } = board.last();
+  assert.deepEqual({ remote: remote(model, "blocked"), merges: merges(model).map(why => UNCHECKED.test(why) ? "not checked yet" : why) },
+    { remote: UNREAD, merges: ["not checked yet", "not checked yet"] });
+});
+
+test("T1323 (F-T1323-1): a reader that is not ready at the start limit is stopped then, and the board goes on", async t => {
+  const w = world(["fast"], null);
+  const board = await startBoard(t, w, { SAGE_TEST_READER_START: NO_LATER_READ, SAGE_TEST_OUTSIDE_START: "1000" });
+  await board.ended(1000 + 3 * START_MS, "the reader that never wrote its ready line");
+  assert.equal(remote(board.last().model, "fast"), UNREAD, "the remote stays unknown, as no reader answered");
+});
+
+test("T1323 (F-T1323-5): the temp folder of a reader that the board stopped is gone, also when the reader made it with mkdtemp and was killed before its own clean-up", async t => {
+  const w = world(["aslow"]);
+  const board = await startBoard(t, w, { SAGE_TEST_READER_TEMP: "1", SAGE_TEST_OUTSIDE_FOR: "1000", SAGE_TEST_OUTSIDE_AGAIN: NO_LATER_READ });
+  await board.ended(1000 + 3 * START_MS, "the reader that the board stops at its limit");
+  const [made] = board.lines("temp");
+  assert.ok(made, "the reader made its temp folder");
+  assert.equal(existsSync(made), false, `the stopped reader's temp folder ${made} is gone`);
+});
+
+test("T1321 (F-T1321-3): a reader line that is not JSON is ignored, and the board still shows the remote", async t => {
+  const w = world(["fast"], null);
+  const board = await startBoard(t, w, { SAGE_TEST_READER_NOISE: "1" });
+  await board.until(model => remote(model, "fast") === "sample-owner/fast", 3 * START_MS, "the model with the remote");
+});
+
+test("T1323 (F-T1323-3): a remote that the reader read shows at once, while a later checkout's read still waits", async t => {
+  const w = world(["zslow", "fast"]);
+  const board = await startBoard(t, w, { SAGE_TEST_OUTSIDE_FOR: NO_LATER_READ });
+  const shown = await board.until(model => remote(model, "fast") === "sample-owner/fast", 3 * START_MS, "the model with the fast checkout's remote while the slow read waits");
+  assert.equal(remote(shown.model, "zslow"), UNREAD, "the slow checkout's remote is still unknown");
+});
+
+test("T1323 (F-T1323-4): a stop at the limit sets aside the whole slow checkout, so the next reader checks another project's merge at once, not after one stop for each of the slow checkout's reads", async t => {
+  const LIMIT_MS = 2000, w = blockedGitWorld(5, [["zfast", 1]]);
+  const board = await startBoard(t, w, { SAGE_TEST_OUTSIDE_FOR: String(LIMIT_MS), SAGE_TEST_OUTSIDE_AGAIN: NO_LATER_READ });
+  const ONE_STOP_AND_TWO_READER_STARTS_ON_A_BUSY_RUNNER_WHERE_ONE_STOP_FOR_EACH_OF_THE_6_SLOW_READS_TAKES_12_S = 2 * LIMIT_MS + START_MS;
+  const checked = await board.until(model => merges(model, "zfast").length === 1 && !UNCHECKED.test(merges(model, "zfast")[0]), ONE_STOP_AND_TWO_READER_STARTS_ON_A_BUSY_RUNNER_WHERE_ONE_STOP_FOR_EACH_OF_THE_6_SLOW_READS_TAKES_12_S, "the model with the other project's merge check");
+  assert.match(merges(checked.model, "zfast")[0], /^The merge check (?:refuses|passes on) [0-9a-f]{7}/);
 });

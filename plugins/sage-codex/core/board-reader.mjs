@@ -31,10 +31,12 @@ let round = null;
 export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0 });
 const OUTSIDE = {
   gone: path => gone({ root: path }),
-  remotes: path => { try { return parsed(path, null, githubRemotes); } catch { return {}; } },
+  remotes: path => { try { return parsed(path, null, githubRemotes); } catch (error) { return ["ENOENT", "ENOTDIR"].includes(error.code) ? {} : null; } },
   ...Object.fromEntries(Object.entries(CHECKOUT_FACTS).map(([kind, read]) => [kind, key => read(...JSON.parse(key))])),
 };
 export const readOutside = (kind, key) => OUTSIDE[kind](key);
+const PLACE = { gone: path => path.replace(/\/\.git$/, ""), remotes: path => dirname(dirname(path)) };
+export const outsidePlace = (kind, key) => PLACE[kind]?.(key) ?? JSON.parse(key)[0];
 let outsideReads = null;
 export function outsideRound(known, work) {
   outsideReads = { known, wanted: new Map(), uses: 0, misses: 0 };
