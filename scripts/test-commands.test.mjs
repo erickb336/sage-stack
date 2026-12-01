@@ -39,9 +39,9 @@ function standIns(t) {
   for (const file of STAND_INS) writeFileSync(join(root, file), body(file, file === "scripts/a.test.mjs" ? ["one", "two"] : ["only"]));
   writeFileSync(join(root, "scripts/h-browser.test.mjs"), body("scripts/h-browser.test.mjs", ["only"]));
   let runs = 0;
+  const { NODE_TEST_CONTEXT, TEST_SHARD, ...envWithoutCiShard } = process.env;
   const run = (command, { env: extra = {} } = {}) => {
-    const log = join(root, `ran-${runs++}.log`), env = { ...process.env, HOME: root, SAGE_HOME: join(root, "sage"), RAN_LOG: log, ...extra };
-    delete env.NODE_TEST_CONTEXT;
+    const log = join(root, `ran-${runs++}.log`), env = { ...envWithoutCiShard, HOME: root, SAGE_HOME: join(root, "sage"), RAN_LOG: log, ...extra };
     const r = spawnSync(process.execPath, command, { cwd: root, encoding: "utf8", env });
     return { ...r, ran: existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : [] };
   };
