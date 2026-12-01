@@ -6,7 +6,7 @@ The questions that people ask about sage, then the work that sage comes from. "I
 
 **What does it cost?** It uses your Claude plan's usage limits, or API credits. Every agent is a separate run.
 
-In [dry run 1](../runs/dry-run-1.md) (4 Oct 2026), a small bug fix with a security risk took 15 agent runs, about $2.60 at API prices, before the fixes that came from that run. I don't have numbers from real projects yet.
+In the first dry run (4 Oct 2026), a small bug fix with a security risk took 15 agent runs, about $2.60 at API prices, before the fixes that came from that run. I don't have numbers from real projects yet.
 
 **Is it safe to let it work alone?** Each agent works in its own git worktree. Nothing reaches main except through a pull request, and the hook refuses force-pushes and merges by agents.
 
@@ -24,8 +24,6 @@ In the Codex CLI and the desktop app, sage mode, autopilot, the logbook tools, t
 A pilot ran a lead and its team with a test model. The PE, the designer and the arena have not run on a real task in Codex yet. See the [known limits](codex.md#known-limits-in-codex).
 
 **How mature is it?** Early. I use it every day to build sage itself.
-
-One dry run is recorded ([the report](../runs/dry-run-1.md)). The first design is in [docs/design/sage-mode.md](../design/sage-mode.md).
 
 **Another program uses the board's port.** The board uses port 43123. When another program on the Mac uses it, `show board` says so and gives one command, for example `node <board folder>/cli.mjs board --port 43124`.
 

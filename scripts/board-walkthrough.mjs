@@ -13,7 +13,7 @@ import { isMain } from "./is-main.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-export const OUT = { dark: "docs/assets/board-walkthrough-dark.gif", light: "docs/assets/board-walkthrough-light.gif" };
+export const OUT = { dark: "docs/assets/board-walkthrough-dark.gif" };
 export const TOUR = "docs/assets/board-tour.mp4";
 export const VIEW = { width: 1320, height: 800 };
 const FPS = 20, MARGIN = 28, BAR = 36;
@@ -279,7 +279,8 @@ export function encode({ ffmpeg, fps = FPS, tour, frames, window, captions, out 
 }
 
 export async function record({ theme = "dark", tour = false, fps = FPS, browserPath = process.env.BOARD_BROWSER_PATH, framesDir = null, out = tour ? TOUR : OUT[theme] } = {}) {
-  if (!OUT[theme]) throw new TypeError(`--theme is dark or light, not ${theme}`);
+  if (!THEMES[theme]) throw new TypeError(`--theme is dark or light, not ${theme}`);
+  if (!out) throw new TypeError(`the README shows only the dark GIF, so the ${theme} GIF has no file in docs/assets`);
   if (tour && theme !== "dark") throw new TypeError(`the tour is dark only, so it records no ${theme} video: leave out --theme with --tour, or record the ${theme} GIF without --tour`);
   const { ffmpeg, version } = ffmpegCommand();
   const { chromium } = createRequire(import.meta.url)("playwright");
