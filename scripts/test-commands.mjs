@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -30,16 +30,53 @@ export function unrunTestFiles(root) {
   return allTestFiles(root).filter((file) => !/^scripts\/[^/]+$/.test(file)).sort();
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const root = join(import.meta.dirname, ".."), args = process.argv.slice(2), set = args.includes("browser") ? "browser" : "test";
-  const files = testFiles(root)[set];
-  if (args.includes("--list")) {
+const USAGE = "usage: node scripts/test-commands.mjs [browser] [--list] [--shard <n>/<m>] [--test-<option>[=<value>]]... [<file filter>]...";
+
+function parseArgs(args, env = {}) {
+  const options = { set: "test", list: false, help: false, shard: undefined, node: [], filters: [] };
+  for (let k = 0; k < args.length; k++) {
+    const arg = args[k];
+    if (arg === "browser") options.set = "browser";
+    else if (arg === "--list") options.list = true;
+    else if (arg === "--help") options.help = true;
+    else if (arg === "--shard") options.shard = args[++k] ?? "";
+    else if (arg.startsWith("--test-") && !arg.startsWith("--test-shard")) options.node.push(arg);
+    else if (arg.startsWith("-")) return { error: `unknown option ${arg}` };
+    else options.filters.push(arg);
+  }
+  options.shard ??= options.set === "test" ? env.TEST_SHARD : undefined;
+  if (options.shard === undefined) return options;
+  const [, n, m] = options.shard.match(/^(\d+)\/(\d+)$/) ?? [];
+  if (!(Number(n) >= 1 && Number(n) <= Number(m))) return { error: `--shard takes <n>/<m> with 1 <= n <= m, not "${options.shard}"` };
+  return { ...options, shard: [Number(n), Number(m)] };
+}
+
+function selectFiles(files, { filters, shard }) {
+  const sharded = shard ? files.filter((_, k) => k % shard[1] === shard[0] - 1) : files;
+  return filters.length ? sharded.filter((file) => filters.some((filter) => file.includes(filter))) : sharded;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const root = join(import.meta.dirname, ".."), options = parseArgs(process.argv.slice(2), process.env);
+  if (options.help) {
+    console.log(USAGE);
+    process.exit(0);
+  }
+  if (options.error) {
+    console.error(`${options.error}\n${USAGE}`);
+    process.exit(2);
+  }
+  const files = selectFiles(testFiles(root)[options.set], options);
+  if (!files.length) {
+    console.error(`no test file matches ${options.filters.join(" ") || "this shard"}; nothing ran\n${USAGE}`);
+    process.exit(1);
+  }
+  if (options.list) {
     console.log(files.join("\n"));
     process.exit(0);
   }
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const shard = set === "test" && env.TEST_SHARD ? [`--test-shard=${env.TEST_SHARD}`] : [];
-  const run = spawnSync(process.execPath, ["--test", ...shard, ...files], { cwd: root, env, stdio: "inherit" });
+  const run = spawnSync(process.execPath, ["--test", ...options.node, ...files], { cwd: root, env, stdio: "inherit" });
   process.exit(run.status ?? 1);
 }

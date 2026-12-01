@@ -79,6 +79,19 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
    node scripts/test-commands.mjs --list     # the files of npm test; add browser for npm run test:browser
    ```
 
+   `scripts/test-commands.mjs` (the runner of `npm test`) takes these arguments. With `npm test`, put them after `--`, for example `npm test -- --shard 2/10 --list`.
+
+   | Argument | What it does |
+   | --- | --- |
+   | `browser` | Use the files of `npm run test:browser`. |
+   | `--list` | Print the files, and run nothing. |
+   | `--shard <n>/<m>` | Use only CI part n of m: the same files that `node --test --test-shard` gives that part. `TEST_SHARD=<n>/<m>` does the same for `npm test`. |
+   | `<file filter>` | Use only the files whose path contains one of the filters, for example `sage-hook-1.`. A filter that matches no file runs nothing and exits with 1. |
+   | `--test-<option>` | Give the option to `node --test`, for example `--test-name-pattern=board`. Write a value after `=`. For `--test-shard`, use `--shard`. |
+   | `--help` | Print the usage, and run nothing. |
+
+   Any other option runs nothing: the runner prints the usage and exits with 2.
+
    To add a test file, add `scripts/<name>.test.mjs`. There is no list of test files to edit: `npm test` runs each `scripts/*.test.mjs` file, and `npm run test:browser` runs each one with `browser` in its name instead. `scripts/test-commands.mjs` holds this rule, and its `BROWSER_JOB` names each other file of `npm run test:browser`, with its reason. `npm run check` fails on a test file in another folder, because no test command runs it.
 
    The three largest test files each run as numbered files: `scripts/sage-tests.mjs` as 10 (`scripts/sage-1.test.mjs` to `scripts/sage-10.test.mjs`), `scripts/lead-agent-tests.mjs` as 10 and `scripts/sage-hook-tests.mjs` as 20. Each numbered file sets its number and imports the large file. The large file takes `test` from `splitTest` in `scripts/test-split.mjs`, so numbered file k of n runs tests k, k + n, k + 2n and on. Because the count of numbered files is a multiple of the 10 CI parts, each CI part runs the same share of each large file. `scripts/test-split.test.mjs` proves that the numbered files run each test exactly once, and that each CI part gets the same count of them.
