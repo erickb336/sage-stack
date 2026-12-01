@@ -157,7 +157,7 @@ node scripts/board-shots.mjs
 
 ## The board walkthrough
 
-The README's board walkthrough, `docs/assets/board-walkthrough-dark.gif` and `board-walkthrough-light.gif`, comes from `scripts/board-walkthrough.mjs`. Make it again after a board change:
+The README's board walkthrough, `docs/assets/board-walkthrough-dark.gif`, comes from `scripts/board-walkthrough.mjs`. Make it again after a board change:
 
 ```sh
 npm run walkthrough
@@ -195,6 +195,5 @@ pstack's own modes (poteto mode, orchestrate, autopilot) stay out, because sage 
 
 ## Design pages
 
-- [The sage mode design](docs/design/sage-mode.md): the first design, with its decisions.
 - [Rules held in code](docs/design/rules-in-code.md): every rule that the hook and the state tool hold.
 - [Separate provider packages](docs/design/provider-packages.md): the Claude Code and Codex plugins, and the shared core.

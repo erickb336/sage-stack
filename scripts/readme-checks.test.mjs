@@ -188,7 +188,7 @@ test("the Codex install line names a GitHub remote, as docs/guide/codex.md does 
 });
 
 test("the board walkthrough's alt text says sample data and names the three scenes of its captions (T467-3, G226)", () => {
-  const alt = realReadme().match(/<img alt="([^"]*)" src="docs\/assets\/board-walkthrough-light\.gif"/)[1];
+  const alt = realReadme().match(/<img alt="([^"]*)" src="docs\/assets\/board-walkthrough-dark\.gif"/)[1];
   assert.match(alt, /SAMPLE DATA: every task, milestone and session is made up/);
   for (const scene of ["The Overview", "Needs you", "opens one task"]) assert.ok(alt.includes(scene), scene);
 });
