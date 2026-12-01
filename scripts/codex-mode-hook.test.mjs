@@ -311,6 +311,33 @@ test("T1309: a refused on names the recorded origin's shape in fixed labels only
   }
 });
 
+test("T1326: an on in a turn that an agent started is refused, also with a person's trigger; the owner's own composer turn counts", async () => {
+  const start = (fields) => ({ type: "event_msg", payload: { type: "task_started", turn_id: "current", turn_attribution: { turn_id: "current", root_turn_id: "root", ...fields } } });
+  for (const [name, fields, counts] of [
+    ["the owner's composer turn, agent path null", { turn_trigger: "composer", parent_turn_id: null, initiating_agent_path: null }, true],
+    ["the owner's composer turn, no agent path field", { turn_trigger: "composer" }, true],
+    ["a composer turn that an agent started", { turn_trigger: "composer", parent_turn_id: "parent", initiating_agent_path: "/root/worker" }, false],
+    ["a terminal turn that an agent started", { turn_trigger: "user", parent_turn_id: "parent", initiating_agent_path: "/root/worker" }, false],
+    ["an exec turn that an agent started", { turn_trigger: "exec", parent_turn_id: "parent", initiating_agent_path: "/root/worker" }, false],
+    ["a composer turn with an agent path of another type", { turn_trigger: "composer", initiating_agent_path: { path: "/root/worker" } }, false],
+  ]) {
+    const s = session();
+    await s.prompt("sage mode");
+    record(s, start(fields));
+    const before = readFileSync(modeFile(s), "utf8");
+    const note = contextOf(await s.prompt("autopilot on", { turn_id: "current" }));
+    if (counts) {
+      assert.match(note, /^sage: autopilot is on\./, name);
+      assert.equal(await modes(s), "sage mode on, autopilot on", name);
+      continue;
+    }
+    refused(note, false, /turn was started by an agent/);
+    assert.ok(note.includes("initiating_agent_path ") && !note.includes("/root/worker"), `${name}: the agent path shows as a label only: ${note}`);
+    assert.equal(readFileSync(modeFile(s), "utf8"), before, `${name}: the mode file is unchanged`);
+    assert.equal(await modes(s), "sage mode on, autopilot off", name);
+  }
+});
+
 test("F-T1279-1: refusal precedence and missing-turn acceptance preserve mode and saved turn", async () => {
   for (const autopilot of [false, true]) for (const [kind, turn, lines, reason] of [
     ["saved before unread record", "saved", null, /matches the saved activation turn/],
