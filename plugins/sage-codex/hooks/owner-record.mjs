@@ -7,11 +7,25 @@ export const RECORD_RANGE = "0.164 and later";
 const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata"]);
 const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
 const PERSON = new Set(["user", "exec", "composer"]);
+const TRIGGERS = new Set([...PERSON, "composer_queue", "composer_queue_run_now", "page_composer", "edit_user_message", "automation_cron_scheduled", "automation_heartbeat_scheduled", "app_tool_send_message", "queue", "goal"]);
+const ATTRIBUTION = ["turn_id", "parent_turn_id", "initiating_agent_path", "root_turn_id"];
 const RETRIES = 3;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const detached = (value) => typeof value === "string" ? Buffer.from(value, "utf16le").toString("utf16le")
   : value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
+const kind = (value) => value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+const span = (length) => length <= 8 ? "1 to 8" : length <= 32 ? "9 to 32" : "more than 32";
+
+function origin(attribution) {
+  if (!isObject(attribution)) return { person: null, shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
+  const trigger = attribution.turn_trigger;
+  const value = !Object.hasOwn(attribution, "turn_trigger") ? "absent" : typeof trigger !== "string" ? kind(trigger)
+    : TRIGGERS.has(trigger) ? `"${trigger}"` : trigger ? `another string of ${span(trigger.length)} characters` : "empty string";
+  const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
+  const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
+  return { person: trigger == null ? null : PERSON.has(trigger), shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
+}
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
 const refusal = (cause, step, detail) => ({ refused: `${cause}. ${step}${detail ? ` (${detail})` : ""}` });
@@ -79,7 +93,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
   const budget = { ...RECORD_BUDGET, ...overrides };
   const deadline = now() + budget.milliseconds;
   for (let attempt = 0; ; attempt++) {
-    const record = { trigger: new Map(), opener: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
+    const record = { trigger: new Map(), origins: new Map(), opener: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
     let values = 0, facts = 0;
     const retain = (...items) => {
       const bytes = items.reduce((sum, item) => sum + (typeof item === "string" ? item.length * 2 : isObject(item) || Array.isArray(item) ? JSON.stringify(item).length * 2 : 8), 64);
@@ -100,12 +114,13 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       }
       if (entry.type === "event_msg" && p.type === "task_started") {
         if (!dispatchId(p.turn_id)) return FORM("invalid task_started turn id");
+        const from = origin(p.turn_attribution);
+        if (!record.origins.has(from.shape)) { const failed = retain(from.shape); if (failed) return failed; record.origins.set(from.shape, from); }
         if (!record.turns.has(p.turn_id)) { const failed = retain(p.turn_id, p.turn_id, p.turn_id); if (failed) return failed; }
         record.turns.set(detached(p.turn_id), record.turns.has(p.turn_id) ? null : i);
         record.latestStart = i;
         record.active.add(detached(p.turn_id));
-        const trigger = p.turn_attribution?.turn_trigger;
-        record.trigger.set(detached(p.turn_id), trigger == null ? null : PERSON.has(trigger));
+        record.trigger.set(detached(p.turn_id), record.origins.get(from.shape));
       }
       if (entry.type === "event_msg" && ["task_complete", "turn_aborted"].includes(p.type)) {
         if (!dispatchId(p.turn_id)) return FORM("invalid terminal turn id");
@@ -191,10 +206,9 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
 export function onRefusal(record, turn) {
   const { trigger, opener } = record;
   if (opener.has(turn)) return "Codex already records an opening message for this turn; that alone does not show whether this message was queued";
-  if (!trigger.has(turn) || trigger.get(turn)) return undefined;
-  return trigger.get(turn) === null
-    ? "the recorded turn origin is missing, so sage cannot establish a fresh owner activation"
-    : "the recorded turn origin is unsupported or unknown, so sage cannot establish a fresh owner activation";
+  const from = trigger.get(turn);
+  if (!from || from.person) return undefined;
+  return `the recorded turn origin is ${from.person === null ? "missing" : "unsupported or unknown"}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})`;
 }
 
 export function autopilotSwitch(record, mark, onTurn) {
@@ -207,7 +221,7 @@ export function autopilotSwitch(record, mark, onTurn) {
   for (const { i, turn, phrase: text, textOnly } of record.switches) {
     if (i < start) continue;
     const change = PHRASES[text];
-    if (change?.autopilot === true && (!textOnly || i < from || !trigger.get(turn) || opener.get(turn) !== i)) continue;
+    if (change?.autopilot === true && (!textOnly || i < from || !trigger.get(turn)?.person || opener.get(turn) !== i)) continue;
     switchModes({ owner: true, text, all: text }, state, { autopilotOn: () => "" });
     counted ||= state.autopilot === true;
     if (change?.autopilot === true && state.autopilot === true) countedTurn = turn;
