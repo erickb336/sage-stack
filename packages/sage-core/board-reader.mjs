@@ -166,6 +166,8 @@ function folder(path) {
   if (!stat.isDirectory()) throw Object.assign(new Error("not a folder"), { code: stat.isSymbolicLink() ? "ELOOP" : "ENOTDIR" });
   return readdirSync(path);
 }
+const SLOT = /^slot-[1-9]\d{0,3}$/, HELPER_NOTE = /^(started|stopped)-([0-9a-f]{64})\.(R[1-9]\d*)$/;
+const hookNote = ([inner, name, mark, ...deeper]) => inner === undefined || inner === "slots" && (name === undefined || SLOT.test(name) && !deeper.length) || inner === "helpers" && (name === undefined || HELPER_NOTE.test(name) && mark === undefined);
 export function readHookNotes(root) {
   const notes = { present: false, slots: [], helpers: [], problem: null };
   try {
@@ -174,7 +176,7 @@ export function readHookNotes(root) {
     const names = folder(join(hooks, "slots"));
     if (names === null) return notes;
     notes.present = true;
-    const slots = names.filter(name => /^slot-[1-9]\d{0,3}$/.test(name));
+    const slots = names.filter(name => SLOT.test(name));
     if (slots.length > MAX_SLOTS) throw Object.assign(new Error("too many slots"), { code: "E2BIG" });
     for (const name of slots) {
       const path = join(hooks, "slots", name), stat = lstatSync(path, { throwIfNoEntry: false });
@@ -187,7 +189,7 @@ export function readHookNotes(root) {
     const helpers = folder(join(hooks, "helpers")) ?? [];
     if (helpers.length > MAX_NOTES) throw Object.assign(new Error("too many notes"), { code: "E2BIG" });
     for (const name of helpers) {
-      const note = /^(started|stopped)-([0-9a-f]{64})\.(R[1-9]\d*)$/.exec(name);
+      const note = HELPER_NOTE.exec(name);
       if (!note) continue;
       const at = note[1] === "stopped" ? lstatSync(join(hooks, "helpers", name), { throwIfNoEntry: false })?.mtimeMs ?? null : null;
       notes.helpers.push({ lead: note[2], run: note[3], stopped: note[1] === "stopped", at });
@@ -255,7 +257,8 @@ const named = ([id, end], name) => name.endsWith(end) && id.test(name.slice(0, -
 export function boardRead(parts) {
   const [top, inner, name, ...deeper] = parts;
   if (top === undefined) return "folder";
-  if (top === ".hooks" || LOGBOOK_FOLDER.test(top) && inner === "actions") return "light";
+  if (top === ".hooks") return hookNote(parts.slice(1)) ? "light" : null;
+  if (LOGBOOK_FOLDER.test(top) && inner === "actions") return "light";
   if (top === MOVES) return inner === undefined ? "folder" : name === undefined && named([LOGBOOK_FOLDER, ".json"], inner) ? "read" : null;
   if (!LOGBOOK_FOLDER.test(top)) return inner === undefined && SOURCE_FILES.has(top) ? "read" : null;
   if (inner === undefined) return "folder";

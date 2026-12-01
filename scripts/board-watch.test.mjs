@@ -124,6 +124,19 @@ test("T1322: a hook note or an action line walks no folder; a folder that comes,
   await server.idle();
   assert.equal(walksSeenAsActionsListings(), walked, "a hook note or an action line starts no walk of the folders");
 
+  const hooks = join(root, ".hooks"), lock = join(hooks, "slots.lock"), events = join(hooks, "slot-events", "sample-session");
+  for (const [folder, name, change] of [[hooks, "slots.lock", () => mkdirSync(lock)], [hooks, "slot-events", () => mkdirSync(events, { recursive: true })], [hooks, "sample-session.json", () => writeFileSync(join(hooks, "sample-session.json"), "{}")]]) {
+    change();
+    for (const event of ["change", "rename"]) tell(folder, event, name);
+  }
+  read = lightReads();
+  writeFileSync(join(slots, "slot-1", "ok"), "");
+  tell(join(slots, "slot-1"), "change", "ok");
+  await until("the next light read, which would carry a walk that these events asked for", () => lightReads() > read);
+  await server.idle();
+  assert.equal(walksSeenAsActionsListings(), walked, "the hook's lock, its slot events and its session files are not hook notes: they start no walk");
+  assert.deepEqual([lock, join(hooks, "slot-events"), events].filter(path => callbacks.has(path)), [], "the board does not watch the hook's folders that it does not read");
+
   const folderEvent = async (what, change, folder, names, watched, gone = []) => {
     const before = new Map(callbacks);
     walked = walksSeenAsActionsListings();
