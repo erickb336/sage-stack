@@ -18,13 +18,16 @@ const kind = (value) => value === null ? "null" : Array.isArray(value) ? "array"
 const span = (length) => length <= 8 ? "1 to 8" : length <= 32 ? "9 to 32" : "more than 32";
 
 function origin(attribution) {
-  if (!isObject(attribution)) return { person: null, shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
+  if (!isObject(attribution)) return { person: null, why: "origin is missing", shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
   const trigger = attribution.turn_trigger;
   const value = !Object.hasOwn(attribution, "turn_trigger") ? "absent" : typeof trigger !== "string" ? kind(trigger)
     : TRIGGERS.has(trigger) ? `"${trigger}"` : trigger ? `another string of ${span(trigger.length)} characters` : "empty string";
   const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
   const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
-  return { person: trigger == null ? null : PERSON.has(trigger), shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
+  const agent = attribution.initiating_agent_path != null;
+  const person = trigger == null ? null : PERSON.has(trigger) && !agent;
+  const why = person === null ? "origin is missing" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
+  return { person, why, shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
 }
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
@@ -208,7 +211,7 @@ export function onRefusal(record, turn) {
   if (opener.has(turn)) return "Codex already records an opening message for this turn; that alone does not show whether this message was queued";
   const from = trigger.get(turn);
   if (!from || from.person) return undefined;
-  return `the recorded turn origin is ${from.person === null ? "missing" : "unsupported or unknown"}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})`;
+  return `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})`;
 }
 
 export function autopilotSwitch(record, mark, onTurn) {
