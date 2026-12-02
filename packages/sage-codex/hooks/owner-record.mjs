@@ -182,10 +182,9 @@ function userMessage(entry) {
 export const callInRecord = (record, callId, from) =>
   record.calls.has(callId) && record.calls.get(callId) >= from;
 
-export function dispatchBinding(record, mark, { session, turn, callId, child = false }) {
+function turnBinding(record, mark, { session, turn, child = false }) {
   if (!dispatchId(session)) return { refused: "invalid-session-id" };
   if (!dispatchId(turn)) return { refused: "invalid-turn-id" };
-  if (!dispatchId(callId)) return { refused: "invalid-call-id" };
   if (child) return { refused: "child-dispatch" };
   if (record.session !== session) return { refused: "record-session-mismatch" };
   if (!record.root) return { refused: "non-root-record" };
@@ -202,16 +201,31 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
     const began = record.turns.get(active);
     if (active !== turn && (!Number.isInteger(began) || !(began < mark.lines && mark.lines <= start))) return { refused: "competing-active-turn" };
   }
-  if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, start))) return { refused: "call-before-turn" };
   return { turnStart: start };
 }
 
-export function onRefusal(record, turn) {
+export function dispatchBinding(record, mark, { session, turn, callId, child = false }) {
+  if (!dispatchId(session)) return { refused: "invalid-session-id" };
+  if (!dispatchId(turn)) return { refused: "invalid-turn-id" };
+  if (!dispatchId(callId)) return { refused: "invalid-call-id" };
+  const binding = turnBinding(record, mark, { session, turn, child });
+  if (binding.refused) return binding;
+  if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, binding.turnStart))) return { refused: "call-before-turn" };
+  return binding;
+}
+
+export function onRefusal(record, turn, mark, { session, pid } = {}) {
   const { trigger, opener } = record;
-  if (opener.has(turn)) return "Codex already records an opening message for this turn; that alone does not show whether this message was queued";
   const from = trigger.get(turn);
-  if (!from || from.person) return undefined;
-  return `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})`;
+  const originReason = from && !from.person ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
+  if (!opener.has(turn)) return originReason;
+  const prefix = "the recorded opening message does not establish a fresh owner activation";
+  if (originReason) return `${prefix}: ${originReason}`;
+  const binding = turnBinding(record, mark, { session, turn });
+  if (binding.refused) return `${prefix} (${binding.refused})`;
+  if (mark.pid !== pid) return `${prefix} (mark-process-mismatch)`;
+  const replay = autopilotSwitch(record, mark, turn);
+  return replay.on ? undefined : `${prefix}: ${replay.refused ?? replay.reason}`;
 }
 
 export function autopilotSwitch(record, mark, onTurn) {
