@@ -6,7 +6,7 @@ export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})
 export const RECORD_RANGE = "0.164 and later";
 const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata"]);
 const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
-const PERSON = new Set(["user", "exec", "composer"]);
+const PERSON = new Set(["user", "exec", "composer", "remote_ios"]);
 const TRIGGERS = new Set([...PERSON, "composer_queue", "composer_queue_run_now", "page_composer", "edit_user_message", "automation_cron_scheduled", "automation_heartbeat_scheduled", "app_tool_send_message", "queue", "goal"]);
 const ATTRIBUTION = ["turn_id", "parent_turn_id", "initiating_agent_path", "root_turn_id"];
 const RETRIES = 3;
@@ -25,8 +25,9 @@ function origin(attribution) {
   const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
   const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
   const agent = attribution.initiating_agent_path != null;
-  const person = trigger == null ? null : PERSON.has(trigger) && !agent;
-  const why = person === null ? "origin is missing" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
+  const phoneChild = trigger === "remote_ios" && attribution.parent_turn_id != null;
+  const person = trigger == null ? null : PERSON.has(trigger) && !agent && !phoneChild;
+  const why = person === null ? "origin is missing" : phoneChild ? "has a parent turn" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
   return { person, why, shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
 }
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
@@ -182,10 +183,9 @@ function userMessage(entry) {
 export const callInRecord = (record, callId, from) =>
   record.calls.has(callId) && record.calls.get(callId) >= from;
 
-export function dispatchBinding(record, mark, { session, turn, callId, child = false }) {
+function turnBinding(record, mark, { session, turn, child = false }) {
   if (!dispatchId(session)) return { refused: "invalid-session-id" };
   if (!dispatchId(turn)) return { refused: "invalid-turn-id" };
-  if (!dispatchId(callId)) return { refused: "invalid-call-id" };
   if (child) return { refused: "child-dispatch" };
   if (record.session !== session) return { refused: "record-session-mismatch" };
   if (!record.root) return { refused: "non-root-record" };
@@ -202,16 +202,31 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
     const began = record.turns.get(active);
     if (active !== turn && (!Number.isInteger(began) || !(began < mark.lines && mark.lines <= start))) return { refused: "competing-active-turn" };
   }
-  if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, start))) return { refused: "call-before-turn" };
   return { turnStart: start };
 }
 
-export function onRefusal(record, turn) {
+export function dispatchBinding(record, mark, { session, turn, callId, child = false }) {
+  if (!dispatchId(session)) return { refused: "invalid-session-id" };
+  if (!dispatchId(turn)) return { refused: "invalid-turn-id" };
+  if (!dispatchId(callId)) return { refused: "invalid-call-id" };
+  const binding = turnBinding(record, mark, { session, turn, child });
+  if (binding.refused) return binding;
+  if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, binding.turnStart))) return { refused: "call-before-turn" };
+  return binding;
+}
+
+export function onRefusal(record, turn, mark, { session, pid } = {}) {
   const { trigger, opener } = record;
-  if (opener.has(turn)) return "Codex already records an opening message for this turn; that alone does not show whether this message was queued";
   const from = trigger.get(turn);
-  if (!from || from.person) return undefined;
-  return `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})`;
+  const originReason = from && !from.person ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
+  if (!opener.has(turn)) return originReason;
+  const prefix = "the recorded opening message does not establish a fresh owner activation";
+  if (originReason) return `${prefix}: ${originReason}`;
+  const binding = turnBinding(record, mark, { session, turn });
+  if (binding.refused) return `${prefix} (${binding.refused})`;
+  if (mark.pid !== pid) return `${prefix} (mark-process-mismatch)`;
+  const replay = autopilotSwitch(record, mark, turn);
+  return replay.on ? undefined : `${prefix}: ${replay.refused ?? replay.reason}`;
 }
 
 export function autopilotSwitch(record, mark, onTurn) {

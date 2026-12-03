@@ -9,6 +9,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fixtures/mode-cases.mjs";
 import { renderChiefInstructions } from "../plugins/sage-codex/core/index.mjs";
+import { autopilotSwitch, readRecord } from "../plugins/sage-codex/hooks/owner-record.mjs";
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/sage-codex-hook.mjs", import.meta.url));
 const CHIEF = renderChiefInstructions(JSON.parse(readFileSync(new URL("../plugins/sage-codex/chief-bindings.json", import.meta.url), "utf8")));
@@ -237,8 +238,8 @@ test("F-T677-29: an off phrase in a fork of a fork, or in a subagent's thread of
 });
 
 const turnStart = (turn, trigger) => ({ type: "event_msg", payload: { type: "task_started", turn_id: turn, turn_attribution: { turn_id: turn, turn_trigger: trigger } } });
-const userLine = (turn, text) => ({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }],
-  internal_chat_message_metadata_passthrough: { turn_id: turn, content_item_kinds: ["user.text"], content_item_metadata: [{ provenance: { type: "user" } }] } } });
+const userLine = (turn, text, provenance = "user") => ({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }],
+  internal_chat_message_metadata_passthrough: { turn_id: turn, content_item_kinds: ["user.text"], content_item_metadata: [{ provenance: { type: provenance } }] } } });
 const record = (s, ...lines) => writeFileSync(s.transcript, `${readFileSync(s.transcript, "utf8")}${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
 function refused(note, still, reason) {
   assert.match(note, /did not count/);
@@ -251,7 +252,7 @@ test("F-T677-18, F-T677-25, F-T677-33: an on that joins a running turn, or a que
   const s = session();
   await s.prompt("sage mode");
   record(s, turnStart("T", "user"), userLine("T", "WAIT"));
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), false, /already records an opening message/);
+  refused(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), false, /recorded opening message/);
   assert.equal(await modes(s), "sage mode on, autopilot off");
   record(s, turnStart("Q", "composer_queue"));
   refused(contextOf(await s.prompt("autopilot on", { turn_id: "Q" })), false, /origin.*unsupported or unknown/);
@@ -260,7 +261,7 @@ test("F-T677-18, F-T677-25, F-T677-33: an on that joins a running turn, or a que
   assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "U" })), /^sage: autopilot is on\./);
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { sage: true, given: true, autopilot: true, onTurn: "U" });
   record(s, userLine("U", "autopilot on"), turnStart("V", "user"), userLine("V", "WAIT"));
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "V" })), true, /already records an opening message/);
+  refused(contextOf(await s.prompt("autopilot on", { turn_id: "V" })), true, /recorded opening message/);
   assert.equal(JSON.parse(readFileSync(modeFile(s), "utf8")).onTurn, "U");
 });
 
@@ -335,6 +336,45 @@ test("T1326: an on in a turn that an agent started is refused, also with a perso
     assert.ok(note.includes("initiating_agent_path ") && !note.includes("/root/worker"), `${name}: the agent path shows as a label only: ${note}`);
     assert.equal(readFileSync(modeFile(s), "utf8"), before, `${name}: the mode file is unchanged`);
     assert.equal(await modes(s), "sage mode on, autopilot off", name);
+  }
+});
+
+test("T1332: a fresh direct iPhone turn activates autopilot and a later off revokes it", async () => {
+  const s = session({}, { source: "vscode" });
+  const turn = "phone";
+  record(s, turnStart("mode", "remote_ios"));
+  await s.prompt("sage mode", { turn_id: "mode" });
+  record(s, userLine("mode", "sage mode"), turnStart(turn, "remote_ios"));
+  await s.prompt("autopilot on", { turn_id: turn });
+  assert.equal(await modes(s), "sage mode on, autopilot on");
+  const savedTurn = JSON.parse(readFileSync(modeFile(s), "utf8")).onTurn;
+  assert.equal(savedTurn, turn);
+  const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1 }, savedTurn).on;
+  record(s, userLine(turn, "autopilot on", "harness"));
+  assert.equal(replay(), false, "generated text cannot authorize a merge");
+  record(s, userLine(turn, "autopilot on"));
+  assert.equal(replay(), true);
+  record(s, turnStart("stop", "remote_ios"));
+  await s.prompt("autopilot off", { turn_id: "stop" });
+  assert.equal(await modes(s), "sage mode on, autopilot off");
+  record(s, userLine("stop", "autopilot off"));
+  assert.equal(replay(), false);
+});
+
+test("T1332: an indirect iPhone turn cannot activate autopilot", async () => {
+  for (const [trigger, fields] of [
+    ["remote_web", {}], ["queue", {}], ["automation_cron_scheduled", {}],
+    ["remote_ios", { parent_turn_id: "parent" }], ["remote_ios", { initiating_agent_path: "/root/agent" }],
+  ]) {
+    const s = session({}, { source: "vscode" });
+    await s.prompt("sage mode");
+    const start = turnStart("current", trigger);
+    Object.assign(start.payload.turn_attribution, fields);
+    record(s, start);
+    await s.prompt("autopilot on", { turn_id: "current" });
+    assert.equal(await modes(s), "sage mode on, autopilot off", JSON.stringify(start));
+    record(s, userLine("current", "autopilot on"));
+    assert.equal(autopilotSwitch(readRecord(s.transcript), { lines: 1, sage: true }, "current").on, false);
   }
 });
 
