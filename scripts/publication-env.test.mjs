@@ -18,10 +18,15 @@ for (const folder of ["packages/sage-codex", "plugins/sage-codex"]) {
     assert.match(roles, /each sufficient for the complete role output/);
     assert.match(roles, /successful exit and the expected role heading/);
     assert.match(roles, /principles and the final report contract through its end/);
-    assert.match(roles, /each required instruction document separately/);
-    assert.match(roles, /same dedicated call structure and sufficient outer and inner output budgets/);
+    assert.match(roles, /each other required document separately, as a whole or with the \[complete section-read procedure\]/);
+    assert.match(roles, /dedicated call structure and explicit outer and inner output budgets/);
     assert.match(roles, /Never batch required reads/);
-    assert.match(roles, /each result for successful exit, expected sections, a complete ending and visible truncation/);
+    assert.match(roles, /successful exit, complete coverage, the ending and visible truncation/);
+    assert.match(roles, /canonical role command remains one complete read, including its principles and report contract/);
+    assert.match(roles, /choose a whole read or consecutive sections before its first content read/);
+    assert.match(roles, /complete only after every planned range arrives, with no gap, truncation or file change/);
+    assert.match(roles, /failed, missing or truncated section, or a changed file, stops the affected run before task work/);
+    assert.match(roles, /refusal stops the denied action; never retry through another command, tool or permission level/);
     assert.match(roles, /relative document link from the folder of the document that contains it/);
     assert.match(roles, /When a canonical role or required instruction read fails or is visibly incomplete, stop only the affected agent/);
     assert.match(roles, /no automatic fallback to copied text, another path or another role/);

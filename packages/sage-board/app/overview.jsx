@@ -21,7 +21,7 @@ const DAY = 86_400_000, WEEK = 7 * DAY;
 const after = (list, since) => list.filter(at => at && Date.parse(at) > since).length;
 function Counts({ model, previous, now, chief }) {
   const tasks = model.tasks.filter(task => ofChief(task, chief));
-  const old = previous && Date.parse(previous) < Date.parse(model.at) - WEEK, since = previous && !old ? Date.parse(previous) : Date.parse(model.at) - (old ? WEEK : DAY);
+  const old = previous && Date.parse(previous) < Date.parse(now) - WEEK, since = previous && !old ? Date.parse(previous) : Date.parse(now) - (old ? WEEK : DAY);
   const known = tasks.some(task => task.addedAt), unknown = tasks.some(task => !task.addedAt);
   const links = { merged: `#tasks?group=state&sort=newest&since=${new Date(since).toISOString()}`, stuck: "#agents" };
   const items = [
@@ -60,7 +60,7 @@ function NeedRow({ need, now, archived }) {
         {need.more.length > 0 && <p className="more">{need.more.join(" ")}</p>}
         {need.recommendation && <p className="pick">Recommended: <b>{need.recommendation}</b></p>}
         <p className="meta">
-          {need.chief && <span>chief {need.chief}</span>}
+          {need.takeover && need.owner ? <span>chief {need.owner}</span> : need.chief && <span>chief {need.chief}</span>}
           {need.gate && <span className="mono">{need.gate}</span>}
           {need.task && <a href={taskLink(need.task.key)}>{need.task.id} · <Name item={need.task} /></a>}
           <span>{asked ? `asked ${asked}` : "time not recorded"}</span>
@@ -92,6 +92,7 @@ function Waits({ answered, chiefs, now }) {
 
 function Stopped({ model, shown }) {
   const [giving, setGiving] = useState(null);
+  const closeGive = key => { setGiving(null); requestAnimationFrame(() => document.querySelector(`[data-give="${CSS.escape(key)}"]`)?.focus()); };
   const stopped = model.chiefs.filter(chief => chief.stopped && shown(chief.logbook, chief.id));
   if (!stopped.length) return null;
   return (
@@ -110,10 +111,10 @@ function Stopped({ model, shown }) {
                 return (
                   <li key={task.key}>
                     <a href={taskLink(task.key)}>{task.id} · <Name item={task} /></a>
-                    {giving === task.key ? <GiveBox task={task} logbook={chief.logbook} from={chief.id} chiefs={model.chiefs} close={() => setGiving(null)} />
+                    {giving === task.key ? <GiveBox task={task} logbook={chief.logbook} from={chief.id} chiefs={model.chiefs} close={() => closeGive(task.key)} />
                       : need ? <a href={questionLink(need.key)} className="btn">{OBJECTS.question.label} {need.gate} open</a>
                       : answered ? <a href={questionLink(answered.key)} className="btn">{OBJECTS.question.label} {answered.gateId} answered</a>
-                      : <button type="button" className="btn" onClick={() => setGiving(task.key)}>Give to another chief</button>}
+                      : <button type="button" className="btn" data-give={task.key} onClick={() => setGiving(task.key)}>Give to another chief</button>}
                   </li>
                 );
               })}</ul> : <p className="hint">It owns no open task.</p>}
@@ -127,7 +128,7 @@ function Stopped({ model, shown }) {
 
 function NeedsYou({ model, shown, now }) {
   const writes = useAccess();
-  const needs = model.needs.filter(need => shown(need.logbook, need.owner));
+  const needs = model.needs.filter(need => !need.owner || shown(need.logbook, need.owner));
   const answered = model.answered.filter(item => shown(item.logbook, item.owner));
   return (
     <section className="card" aria-labelledby="needs-h">

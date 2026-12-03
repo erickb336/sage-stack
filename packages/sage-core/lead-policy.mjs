@@ -1,7 +1,8 @@
 import { TEAM } from "./role-policy.mjs";
+import { LEAD_COMMANDS } from "./state-forms.mjs";
 
-export const LEAD_COMMANDS = ["run add", "run done", "finding add", "finding close", "finding triage", "verdict", "lint", "round", "task set", "pages"];
-const LEAD_KINDS = ["review-clean", "security-clean", "ux-clean", "qa-pass", "qa-fail", "findings"];
+export { LEAD_COMMANDS };
+const LEAD_KINDS = { "review-clean": "run", "security-clean": "run", "ux-clean": "run", "qa-pass": "run", "qa-fail": "run", findings: "run", "checks-fail": "head" };
 const LEAD_FIELDS = ["state", "branch", "pr"];
 const LEAD_MOVES = { framed: ["briefed"], briefed: ["building"], building: ["reviewing"], reviewing: ["verifying"], repairing: ["reviewing"], verifying: ["verified", "reviewing"], verified: ["reviewing"] };
 const LEAD_STOPS = ["held", "replan", "merged", "concluded", "abandoned"];
@@ -28,7 +29,7 @@ export function leadStopped(own, task) {
   return LEAD_STOPS.includes(task.state) ? `${own} is ${task.state}, so its lead records nothing and starts no agent. Report to your chief.` : undefined;
 }
 
-export function leadProblem(request, { lead, view, ofTask, branchOfTask, head }) {
+export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, proof }) {
   const own = lead.task, { command } = request;
   if (!LEAD_COMMANDS.includes(command) || request.odd) return `"${command}" is not on a lead's list${request.odd ? ", or it has other words" : ""}. ${LIST}`;
   const notOwn = (id, what) => (id === undefined || id === "" ? `"${command}" names no ${what}: a lead names ${what === "task" ? `its own task, ${own}` : `a ${what} of ${own}`}.`
@@ -57,18 +58,23 @@ export function leadProblem(request, { lead, view, ofTask, branchOfTask, head })
       return request.key === undefined ? undefined : "only the chief opens a known finding again: leave out the key.";
     case "finding close":
       if (finding.triage !== "fix") return `${finding.key} is not triaged fix, so a lead does not close it.`;
+      if (proof(finding)) return `${finding.key}'s checks failed on the head of ${own}'s branch: close it after the repair's commit, when wait ${own} --ci prints CI pass on the new head.`;
       return task.state === "repairing" && !roundKeys.includes(finding.key) ? `${finding.key} is not a fix of ${own}'s round: it waits for the next round.` : undefined;
     case "finding triage":
       if (finding.triage === "ask") return `${finding.key} is triaged ask: only the chief changes it, with the owner's answer.`;
       if (request.decision === "ask") return "a lead asks the owner nothing: report the question.";
-      if (request.decision === "fix") return finding.severity !== "low" && ["reviewing", "verifying"].includes(task.state) && request.proof === undefined ? `${finding.key} is ${finding.severity}: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says ${finding.key} reproduced or could not run. Run the proof check first (the proof-check reference).` : undefined;
+      if (request.decision === "fix") return finding.severity !== "low" && ["reviewing", "verifying"].includes(task.state) && request.proof === undefined && !proof(finding) ? `${finding.key} is ${finding.severity}: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says ${finding.key} reproduced or could not run (a finding with source checks needs none when the ledger has checks-fail on the head). Run the proof check first (the proof-check reference).` : undefined;
       if (request.decision !== "dismiss") return undefined;
       if (finding.severity === "high") return `${finding.key} is high: a lead never dismisses it, also when the proof check did not reproduce it. Report it, or triage it fix: the chief decides.`;
       if (finding.severity === "medium" && request.proof === undefined) return `${finding.key} is medium: a lead dismisses it only with --proof R<n>, the done proof check whose report says ${finding.key} not reproduced. Else report it, or triage it fix.`;
       return finding.triage === "fix" && (roundKeys.includes(finding.key) || Number(finding.round) < Number(task.round)) ? `${finding.key} is a fix key of a round: only the chief dismisses it.` : undefined;
     case "verdict":
-      if (!LEAD_KINDS.includes(request.kind)) return `the ${request.kind ?? "unnamed"} verdict is the chief's: give what it needs in your report.`;
+      if (!Object.hasOwn(LEAD_KINDS, request.kind ?? "")) return `the ${request.kind ?? "unnamed"} verdict is the chief's: give what it needs in your report.`;
       if (!task.pr || String(request.pr) !== task.pr) return `a lead's verdict names its task's PR (${task.pr ? `pr ${task.pr}` : `${own} has none yet: set it with task set pr=`}).`;
+      if (LEAD_KINDS[request.kind] === "head") {
+        const tip = head();
+        return tip && String(request.sha ?? "").toLowerCase() === tip ? undefined : `a lead records checks-fail only on the head of ${own}'s branch, ${tip || "which cannot be read"}, where wait ${own} --ci printed CI fail.`;
+      }
       return run && String(run.round) === String(task.round) ? undefined : `a lead's verdict names a run of ${own} in its current round ${task.round}, whose kept report backs it; ${JSON.stringify(request.run ?? "no run")} is not one.`;
     case "task set":
       for (const [key, value] of Object.entries(request.fields ?? {})) {

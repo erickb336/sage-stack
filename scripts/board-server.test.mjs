@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
+import { pageStream } from "./fixtures/board-stream.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -68,24 +69,23 @@ async function keepWriting(write, seen) {
 
 function events(f, path = "/app/events") {
   const queue = [], waiters = new Set();
-  let response, buffer = "", ended = false;
+  let response, ended = false;
+  const page = pageStream();
   const stop = error => { ended = true; for (const waiter of waiters) { clearTimeout(waiter.timer); waiter.reject(error); } waiters.clear(); };
   const req = request({ host: "127.0.0.1", port: f.port, path, agent: false, headers: { Host: `127.0.0.1:${f.port}` } }, incoming => {
     response = incoming;
     if (incoming.statusCode !== 200) { stop(new Error(`event status ${incoming.statusCode}`)); incoming.resume(); return; }
     incoming.setEncoding("utf8");
     incoming.on("data", chunk => {
-      buffer += chunk;
-      for (let end; (end = buffer.indexOf("\n\n")) !== -1;) {
-        const frame = buffer.slice(0, end); buffer = buffer.slice(end + 2);
-        if (!frame.includes("event: model\n")) continue;
-        try {
-          const lines = frame.split("\n"), payload = { ...JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)), revision: lines.find(line => line.startsWith("id: "))?.slice(4) };
+      try {
+        for (const frame of page.push(chunk)) {
+          if (!frame.model) continue;
+          const payload = { ...frame.model, revision: frame.id.split(".")[1] };
           let consumed = false;
           for (const waiter of waiters) if (waiter.predicate(payload)) { consumed = true; clearTimeout(waiter.timer); waiters.delete(waiter); waiter.accept(payload); }
           if (!consumed) queue.push(payload);
-        } catch (error) { stop(error); }
-      }
+        }
+      } catch (error) { stop(error); }
     });
     incoming.on("error", stop); incoming.on("end", () => stop(new Error("event stream ended")));
   });
@@ -461,15 +461,11 @@ function appFrames(f) {
   const check = () => { for (const waiter of waiters) if (waiter.predicate()) { waiters.delete(waiter); clearTimeout(waiter.timer); waiter.accept(); } };
   (async () => {
     const response = await fetch(`http://127.0.0.1:${f.port}/app/events`, { signal: controller.signal });
-    const reader = response.body.getReader(), decoder = new TextDecoder();
-    let buffer = "";
+    const reader = response.body.getReader(), decoder = new TextDecoder(), page = pageStream();
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end; (end = buffer.indexOf("\n\n")) !== -1;) {
-        const lines = buffer.slice(0, end).split("\n"); buffer = buffer.slice(end + 2);
-        const frame = { event: lines.find(line => line.startsWith("event: "))?.slice(7), data: JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)) };
+      for (const frame of page.push(decoder.decode(value, { stream: true }))) {
         frames.push(frame);
         if (frame.event === "activity") for (const [key, entry] of Object.entries(frame.data)) activity[key] = entry;
       }
@@ -490,7 +486,7 @@ test("T1100: 100 action appends and 100 slot renewals cause at most 1 full read 
   const every = 400, f = await lightBoard(t, { lightEvery: every }), stream = appFrames(f); t.after(() => stream.close());
   await stream.until(() => stream.frames.some(frame => frame.event === "model"));
   await wait(500);
-  const reads = f.reads(), models = () => stream.frames.filter(frame => frame.event === "model").length, shown = models();
+  const reads = f.reads(), models = () => stream.frames.filter(frame => frame.model).length, shown = models();
   const start = performance.now();
   for (let i = 1; i <= 100; i++) { appendFileSync(f.file, action(i)); const now = new Date(); utimesSync(f.slot, now, now); await wait(20); }
   await wait(every + 500);
@@ -505,12 +501,12 @@ test("T1100: 100 action appends and 100 slot renewals cause at most 1 full read 
   assert.equal(models(), shown, "the light path sends no model");
   const later = appFrames(f); t.after(() => later.close());
   await later.until(() => later.activity[R1]?.now?.call === call(100));
-  assert.deepEqual(later.frames.map(frame => frame.event), ["model", "activity"], "a new stream gets the model, then the activity of each running agent");
+  assert.deepEqual(later.frames.map(frame => frame.event), ["app", "model", "activity"], "a new stream gets the app build, the model, then the activity of each running agent");
 });
 
 test("T1100: a quiet agent that wakes, also one whose slot names no run, and a slot that comes, still get a full read, so the Agents data shows the new state", async t => {
   const f = await lightBoard(t, { lightEvery: 200, quiet: true, slotOnly: true }), stream = appFrames(f); t.after(() => stream.close());
-  const runs = () => stream.frames.filter(frame => frame.event === "model").at(-1)?.data.agents.flatMap(book => book.runs) ?? [];
+  const runs = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs) ?? [];
   const r1 = () => runs().find(run => run.id === "R1");
   await stream.until(() => r1()?.flag?.text === "Look at it" && /^no note for 40 min, and past 10 min/.test(r1().why));
   const reads = f.reads(), renew = path => { const now = new Date(); utimesSync(path, now, now); };
@@ -526,7 +522,7 @@ test("T1100: a quiet agent that wakes, also one whose slot names no run, and a s
 
 test("T1099 (F-T1088-2): a board that starts before the hook's folder exists sees the slots made after it", async t => {
   const f = await lightBoard(t, { lightEvery: 50, hooks: false }), stream = appFrames(f); t.after(() => stream.close());
-  const r1 = () => stream.frames.filter(frame => frame.event === "model").at(-1)?.data.agents.flatMap(book => book.runs).find(run => run.id === "R1");
+  const r1 = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs).find(run => run.id === "R1");
   await stream.until(() => r1() !== undefined);
   assert.doesNotMatch(r1().why ?? "", /no note for 40 min/, "no hook folder yet: the run has no slot");
   mkdirSync(join(f.root, ".hooks"));
@@ -610,7 +606,7 @@ test("F-T1215-16, F-T1215-19: every script that starts a board with no settle re
   assert.deepEqual(files.filter(name => theOptionNotNamedInThisFile.test(readFileSync(join(scripts, name), "utf8"))), [], "pass no settle reads to createBoardServer: use quietBoard from scripts/fixtures/quiet-board.mjs, whose ready() waits until the watchers report its probe files and the reads end");
 });
 
-test("F-T1215-16: a quiet board's ready() waits for the read that its probe file started (held 500 ms, as on a loaded Mac), so a new stream's next model is the test's own write", async t => {
+test("F-T1215-16, T1293: a quiet board's probe files start no read, so ready() returns with no read held and a new stream's next model is the test's own write", async t => {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-quiet-")), root = join(dir, "source"), project = populate(root);
   const holds = new Int32Array(new SharedArrayBuffer(16)), release = () => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
   const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, holds });
@@ -618,14 +614,11 @@ test("F-T1215-16: a quiet board's ready() waits for the read that its probe file
   const f = { port: (await server.start()).port }, first = events(f);
   await first.next(); first.close();
   Atomics.store(holds, 0, 1);
-  const ready = server.ready();
-  while (Atomics.load(holds, 1) < 1) await new Promise(wake => setTimeout(wake, 10));
-  let released = Infinity;
-  setTimeout(() => { released = Date.now(); release(); }, 500);
-  await ready;
+  await server.ready();
+  assert.equal(Atomics.load(holds, 1), 0, "no read started for the probe files while ready() waited");
+  release();
   const stream = events(f); t.after(() => stream.close());
-  const current = await stream.next();
-  assert.ok(Date.parse(current.at) >= released, "ready() returned after the held read ended, and a new stream starts with that read");
+  await stream.next();
   writeFileSync(join(project, "tasks.tsv"), tasks(row("Sample title after ready")));
   assert.ok(has(await stream.next(), "Sample title after ready"), "the model after the current one is the test's write, not a read of a probe file");
 });
@@ -658,13 +651,19 @@ test("T1223: a model over the size limit sends a red notice, not an ended stream
   const measure = await fixture(t), first = frames(measure); t.after(() => first.close());
   const size = Buffer.byteLength((await first.next(frame => frame.type === "model")).data);
   const wide = "Sample long title ".repeat(300);
-  const f = await fixture(t, { maxModel: size + 2000, before: project => writeFileSync(join(project, "tasks.tsv"), tasks(row(wide))) }), stream = frames(f); t.after(() => stream.close());
+  let reads = 0, readStarts;
+  const clock = () => { readStarts?.(); return new Date(Date.UTC(2026, 10, 29, 10, 0, ++reads)).toISOString(); };
+  const f = await fixture(t, { clock, maxModel: size + 2000, before: project => writeFileSync(join(project, "tasks.tsv"), tasks(row(wide))) }), stream = frames(f); t.after(() => stream.close());
   const notice = JSON.parse((await stream.next(frame => frame.type === "notice")).data).text;
   assert.match(notice, /^The board could not send its newest read: its data is \d+(\.\d)? MB, and the limit is \d+(\.\d)? MB\./);
   assert.match(notice, / No read fit since this page opened, so the page has nothing to show yet\. /, "F-T1216-34: a page with no earlier read is not told that it shows one");
   assert.deepEqual([stream.seen.some(frame => frame.type === "model"), stream.ended()], [false, false], "no model over the limit, and the stream stays open");
+  const started = new Promise(accept => { readStarts = accept; });
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  await started; await f.server.idle();
   writeFileSync(join(f.project, "tasks.pending"), tasks(row("Sample short title"))); renameSync(join(f.project, "tasks.pending"), join(f.project, "tasks.tsv"));
   const model = JSON.parse((await stream.next(frame => frame.type === "model")).data);
+  assert.deepEqual(stream.seen.filter(frame => frame.type === "read"), [], "T1294: a read with a new time and the same model over the limit sends no read event, so no page shows a new time for an older model");
   assert.ok(has(model, "Sample short title"));
   assert.equal(JSON.parse((await stream.next(frame => frame.type === "notice" && frame !== stream.seen.find(item => item.type === "notice"))).data).text, null, "the notice clears");
   assert.equal(stream.ended(), false);

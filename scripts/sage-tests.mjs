@@ -1506,7 +1506,8 @@ test("config, gates, standing orders and status", () => {
   assert.match(readFileSync(join(s.dir, "decisions.tsv"), "utf8"), /Include deleted trips\? → no\tthe user's answer/);
 });
 
-test("a command without a logbook tells how to make one", () => {
+test("a command without a logbook tells how to make one", async () => {
+  const { mergeCheck } = await import(LIB);
   const home = mkdtempSync(join(tmpdir(), "sage-home-"));
   const r = spawnSync("node", [TOOL, "status", "--project", tmpdir()], { encoding: "utf8", env: testEnv({ SAGE_HOME: home }) });
   said.push(r.stderr);
@@ -1514,7 +1515,8 @@ test("a command without a logbook tells how to make one", () => {
   assert.equal(r.stderr, `sage: no logbook for the project ${tmpdir()}. Run: sage init --project ${tmpdir()}\n`);
   assert.equal(existsSync(join(home, "config.json")), false);
   writeFileSync(join(home, "x"), "");
-  assert.match(spawnSync("node", [TOOL, "merge-check", "--sha", SHA], { encoding: "utf8", env: testEnv({ SAGE_HOME: home }) }).stderr, /no verdicts recorded/);
+  assert.match(spawnSync("node", [TOOL, "merge-check", "--sha", SHA], { encoding: "utf8", env: testEnv({ SAGE_HOME: home }) }).stderr, /the known project list is missing, and a read does not make it\. A write of the state tool in a logbook of this root, such as sage init, makes /, "T1282: the command line's merge check is a read form");
+  assert.match(mergeCheck(SHA, testEnv({ SAGE_HOME: home })).reason, /no verdicts recorded/, "the merge check of a merge makes the list, then judges");
 });
 
 test("fixes from dry run 1: a value may start with --, status.md never lags, and a clean verdict lists open fix findings", () => {
@@ -5122,7 +5124,7 @@ for (const blockRoot of [false, true]) test(`T95: init adds the project's logboo
   assert.ok(readFileSync(join(home, "projects.tsv"), "utf8").startsWith(first), "the original registry line stays unchanged");
 });
 
-test("T95: the first command with no projects.tsv lists today's logbooks once (how: migration), a ledger-only folder too, and a second run changes nothing", async () => {
+test("T95, T1282: the first write (or the merge check of a merge) with no projects.tsv lists today's logbooks once (how: migration), a ledger-only folder too, and a second run changes nothing", async () => {
   const { mergeCheck } = await import(LIB);
   const home = mkdtempSync(join(tmpdir(), "sage-home-"));
   const [a, b] = [store(home), store(home)];
@@ -5147,7 +5149,9 @@ test("T95: the first command with no projects.tsv lists today's logbooks once (h
   rmSync(join(home, "zz-later"), { recursive: true });
   unlisted(home);
   b.ok("status");
-  assert.deepEqual(known(home).sort(), [`${basename(a.dir)} migration`, `${basename(b.dir)} migration`].sort());
+  assert.equal(existsSync(join(home, "projects.tsv")), false, "T1282: a read form makes no list");
+  b.ok("log", "-", "a decision", "--why", "a reason");
+  assert.deepEqual(known(home).sort(), [`${basename(a.dir)} migration`, `${basename(b.dir)} migration`].sort(), "the first write makes it");
   assert.equal(a.ok("merge-check", "--sha", SHA), "T1 may merge: 1 clean cycle on this SHA");
 });
 
@@ -6003,4 +6007,29 @@ test("T1269: the chief moves a low fix key of the round with --why and no gate; 
   assert.match(s.no("merge-check", "--sha", SHA, "--cycles", "1"), /T1 has open findings: F-T1-1\./, "the medium key stays on T1, so the merge check still sees it");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "high", "--summary", "a crash");
   assert.match(s.no("finding", "move", "T1", "F-T1-3", "--to", "Crash", "--why", "later"), /F-T1-3 is high, so it blocks T1 until it is fixed/);
+});
+
+test("T980, T1212: a review or QA run add is refused on a head with checks-fail in the ledger; an implementer run add is not, and the repair's new head takes reviews again", () => {
+  const bare = store();
+  const git = (...args) => execFileSync("git", ["-C", bare.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("branch", "sage/t1-a");
+  const s = { ...bare, dir: bare.ok("init").replace(/^\S+ /, "") };
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
+  s.ok("task", "T1", "set", "branch=sage/t1-a", "pr=5");
+  toReviewing(s, "T1");
+  const head = git("rev-parse", "sage/t1-a");
+  s.ok("verdict", "T1", "--sha", "a".repeat(40), "--kind", "checks-fail");
+  assert.match(s.ok("run", "add", "T1", "--role", "code-reviewer"), /^R1 running · code-reviewer on T1/, "a checks-fail on another SHA does not stop a review of the head");
+  s.ok("verdict", "T1", "--sha", head, "--kind", "checks-fail");
+  for (const role of ["code-reviewer", "security-reviewer", "ux-reviewer", "qa"]) {
+    assert.equal(s.no("run", "add", "T1", "--role", role), `sage: T1's head ${head.slice(0, 7)} has checks-fail in the ledger, which blocks that SHA for good, so a ${role} run on it is refused: repair it first (a CI repair round), then review the new head. Nothing changed.`, role);
+  }
+  assert.deepEqual(rows(s.dir, "runs").map((r) => r.id), ["R1"], "a refused run is not written");
+  assert.match(s.ok("run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-a"), /^R2 running · implementer on T1/, "the repair's implementer");
+  s.ok("run", "done", "R2", "--status", "done", "--tokens", "1");
+  git("commit", "-q", "--allow-empty", "-m", "fix");
+  git("branch", "-f", "sage/t1-a", "main");
+  assert.match(s.ok("run", "add", "T1", "--role", "qa"), /^R3 running · qa on T1/, "the new head takes QA");
 });

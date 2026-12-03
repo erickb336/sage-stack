@@ -8,7 +8,6 @@ This is the index of sage's documentation, by reader. Start with the [README](..
 - [Learn sage in 5 minutes](guide/learn-sage.md): one small task from your first message to a merged pull request.
 - [How sage works](guide/how-it-works.md): the loops, the team, the routes and a task's life.
 - [FAQ and credits](guide/faq.md): cost, safety, which projects fit, and the work that sage comes from.
-- [Dry run 1](runs/dry-run-1.md): the first recorded run of sage mode, with its cost (4 Oct 2026, before the fixes that came from it).
 
 ## If you use sage
 
@@ -24,6 +23,5 @@ This is the index of sage's documentation, by reader. Start with the [README](..
 
 - [Contributing](../CONTRIBUTING.md): sources and build output, the checks, and the credit to pstack.
 - [Security](../SECURITY.md): how to report a vulnerability.
-- [The sage mode design](design/sage-mode.md): the first design of sage mode, with its decisions.
 - [Rules held in code](design/rules-in-code.md): every rule that the hook and the state tool hold, and why.
 - [Separate provider packages](design/provider-packages.md): the Claude Code and Codex plugins, and their shared core.

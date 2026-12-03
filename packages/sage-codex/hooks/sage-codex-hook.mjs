@@ -4,10 +4,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, exactPhrase, MODE_DAMAGED, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "sage-core";
 import { takeNote } from "./message-check.mjs";
-import { NEW_ON, onCanCount, readRecord } from "./owner-record.mjs";
+import { NEW_ON, onRefusal, readRecord } from "./owner-record.mjs";
 import { modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
-import { saveStartMark } from "./start-mark.mjs";
+import { markFile, saveStartMark } from "./start-mark.mjs";
 import { mergeCommand } from "../skills/sage/merge.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 
@@ -37,15 +37,18 @@ const DAMAGED_NOTE = 'sage: the sage mode file of this session was damaged, so s
 const FORK_NOTE = 'sage: this thread is a fork, so sage mode and autopilot are off in it, also if the history shows the chief role: this is a normal session, and you may change files yourself. If the history shows the chief role, tell the user in one line of your reply that sage mode is off in this fork, and that the message "sage mode" alone turns it on.';
 const OFF_IN_CODEX = "sage: in Codex, a merge that sage admitted before this off can still complete. Say so in the line that confirms the switch.";
 const onOff = (value) => (value ? "on" : "off");
-const joinedOn = (still, why) => `sage: this "autopilot on" did not count, because ${why}. ${still
+const refusedOn = (still, why) => `sage: this "autopilot on" did not count, because ${why}. ${still
   ? "Autopilot is still on, from the user's earlier on phrase."
-  : `Autopilot is still off. Tell the user in one line of your reply that the on did not count, and to send "autopilot on" alone, ${NEW_ON}.`}`;
-const JOINED = "it did not start a new turn: it came while Codex worked, or from a queue";
-function joins(input, state) {
-  if (state.onTurn === input.turn_id) return JOINED;
+  : "Autopilot is still off."} Tell the user this reason in one line of your reply. This check does not establish queued delivery or that an identical retry will help.`;
+function activationRefusal(input, state, env) {
+  if (state.onTurn === input.turn_id) return input.turn_id == null
+    ? "the hook turn identity and saved activation turn identity are both missing"
+    : "this turn matches the saved activation turn";
   const record = readRecord(input.transcript_path);
   if (record.refused) return record;
-  return onCanCount(record, input.turn_id) ? undefined : JOINED;
+  let mark;
+  try { mark = readState(markFile(modeDirectory(env), input.session_id)); } catch { mark = undefined; }
+  return onRefusal(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid });
 }
 
 export function chiefText() {
@@ -89,9 +92,9 @@ export function handle(input, state, env = process.env) {
     return input.source === "compact" && state.sage ? context(event, chiefText()) : undefined;
   }
   const on = PHRASES[exactPhrase(input.prompt)]?.autopilot === true;
-  const why = on && state.sage ? joins(input, state) : undefined;
+  const why = on && state.sage ? activationRefusal(input, state, env) : undefined;
   if (why?.refused) return context(event, `sage: this request switched no mode. ${why.refused}`);
-  if (why) return context(event, joinedOn(state.autopilot, why));
+  if (why) return context(event, refusedOn(state.autopilot, why));
   const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
   const notes = switchModes({ owner: true, text: input.prompt, all: input.prompt }, state, { autopilotOn: () => AUTOPILOT_ON + protectionNote(state, input.cwd, env), host: CODEX_HOST });
   const asked = parseBoardIntent(input.prompt);

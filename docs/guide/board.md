@@ -196,9 +196,13 @@ A part with nothing in it is not a card: the parts fold into one line, for examp
 
 **The states of a level.** Each level shows what it can:
 
-- **Loading:** "The board is reading the logbooks" while the board does its first read; a task or a run says "Reading the task" or "Reading the run".
+- **Loading:** "The board is reading the logbooks" while the board does its first read; a task or a run says "Reading the task" or "Reading the run". A page shows nothing for up to 1 s while its data comes, so that it fills in at once and nothing on it moves.
+- **A slow checkout:** the board does not wait for a checkout's files. When a checkout is slow to read, for example while macOS asks for access to your Documents folder, the board starts as usual. Until the read ends, also after the board's 10 s limit for it, the project's line says "GitHub remote not read yet", and a task that is ready to merge says that the merge check is not checked yet.
+- **A read again:** after the 10 s limit, the board tries a slow checkout again every 30 s, and shows the result when a read ends. A slow checkout holds the reads of the other projects at most once, for up to 10 s.
+- **Saved read:** after a restart, the board shows its last saved read at once, and the top bar says "Saved read from <day and time> · reading the logbooks" (on a phone, "Saved read · reading"), with the day and time of that read. This data is old: until the first read ends and replaces it, the board takes no answer or other change, and a task page says "Reading the task" and fills in when the read ends. When the link drops, the top bar says "Not updated since" with the time of the saved read.
 - **Empty:** All projects with no project shows the first steps. A level with nothing open shows its one fold line.
 - **Failure:** a red note names the project and the table that the board cannot read, and the rest of the page stays current. A task or a run that the board cannot read says so, and a run whose log cannot be read still shows what happened. When the board cannot read a project's runs table, a run link says that, not that the run is missing.
+- **Over the read limit:** the board reads at most 16 MiB of each logbook, and it reads each logbook once (a moved provider logbook only as an old logbook of its shared project). A logbook that is larger shows the part that fits. A red note and a Needs you item name the project, the tables that do not show and what to do; the other projects stay current.
 - **Too big:** when the board's data is over its limit, a red note gives the size and the limit, and the page keeps the last data that fit. A page that opened while no read fit says that it has nothing to show yet, and the top bar says "No read to show".
 
 **More.** The pages of the board before the levels stay under "More" in the side bar, until their parts move into the levels: the Overview (the chief chips, the sessions, the stopped chiefs and archive), Tasks, Agents, Pull requests and Stats. A project's level links to each of them for that project.
@@ -289,7 +293,7 @@ The Overview is under More (`/app/#overview`). It shows one project. From the to
 
 - **The top bar:** the [picker and the signal](#one-project-at-a-time), then the counts of agents and leads against this project's limits, for example "Agents 8 of 10 · C1 4 · C2 4 · 3 waiting" and "Leads 4 of 5". A count turns amber at its limit, and a click opens the Agents page.
 - **All projects:** with more than one project, "12 in progress in all projects" counts the running agents of every project. The board does not read Claude's total cap of agents for all projects, so it shows no limit for that count.
-- **The time and the theme:** "Live · read 10:56" gives the time of the last read. The board is dark until you choose the light theme with the switch, and it keeps your choice in this browser.
+- **The time and the theme:** "Live · read 10:56" gives the time of the last read. On each change the board reads only the files that changed, and it builds the whole board again at least once a minute, so a time on the page, such as "no note for 40 min", is at most about 1 minute old. The board is dark until you choose the light theme with the switch, and it keeps your choice in this browser.
 - **The chief chips:** one chip for each chief, Claude and Codex alike, with a green dot for a live chief, a yellow dot for a quiet chief or a chief that waits for your answer, a ring for a stopped chief, and "autopilot on" or "autopilot off". A click on a chip shows only that chief's work, on each page; "All chiefs" shows all again. In a window narrower than 760 px, the chips fold into one chip with each chief's id and dot; a tap shows them all.
 - **Sessions:** one row for each sage session (chief) of the project, Claude and Codex alike, with its dot and its state word:
   - **live**, with its start time, its tasks and its agents, for example "Claude · C3 · since 21:07" and "14 tasks · 3 agents". "program not confirmed" says that sage did not yet see the session's program in two actions 1 min apart: the session then passes on only when it exits, or after 8 h with no action.
@@ -330,7 +334,7 @@ Each task has one page, at `/app/#task?key=<task key>`. The Overview, Tasks, Age
 
 About shows, in this order:
 
-- for a merged task, "What changed for you": the "What changes for users" part of its PR's description, which the logbook keeps when the task merges; else the RESULT of its newest lead's report, labelled; else "The board has no text for this change";
+- for a merged task, "What changed for you": the "What changes for users" part of its PR's description, which the logbook keeps when the task merges (the move to verified refuses a PR without that part; see [How it works](how-it-works.md)); else the RESULT of its newest lead's report, labelled; else "The board has no text for this change";
 - for each failed run with no later run of the same role, while the task is open: "Failed run", the reason and where it comes from (the run's failure line, else the RESULT of its kept report, else the chief's "R12 failed:" decision, else "No reason recorded"), and a link to its report when the logbook keeps one;
 - Milestone, Before and after ("Comes after" and "Needed by"), Goal, Why, Criteria, Status and Cost, then the links to the brief, the reports, the pull request and the milestone. A task that stopped shows no step as "now".
 
@@ -417,6 +421,8 @@ The board reads Stats from the newest read of the logbooks, also while the other
 <img alt="The question view of G4, with SAMPLE DATA: the question, its chief and task, then each answer as a card with its next step and its cost, the chief's pick first." src="../assets/board-question.png" width="100%">
 
 A click on a question in Needs you opens the question view (`/app/#question?key=<gate key>`): the full question as the chief kept it, the question's default (for example "If you do not answer: C1 takes A"), then each answer as a card, with the chief's pick first. With a paired browser, you pick an answer and Send it here ([Act from the board](#act-from-the-board)). "Read the full question" opens it in the reader.
+
+The reader link shows only when the logbook keeps the full message. The reader's "Back to the question" comes back here, and the reader shows an answer that you sent from the board until the chief picks it up.
 
 **Material** is beside the answers: what you may need to read before you answer, at most 8 items, in this order:
 

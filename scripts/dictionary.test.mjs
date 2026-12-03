@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT, parseSource } from "./build.mjs";
@@ -56,12 +56,7 @@ function copy() {
   };
   const file = join(dir, "plugins/sage/agents/qa.md");
   const original = readFileSync(file, "utf8");
-  const listSample = () => {
-    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    pkg.scripts.test += " scripts/sample.test.mjs";
-    writeFileSync(join(dir, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
-  };
-  return { dir, run, write, listSample, read: (rel) => readFileSync(join(dir, rel), "utf8"), agent: (line) => write("plugins/sage/agents/qa.md", `${original}\n${line}\n`) };
+  return { dir, run, write, read: (rel) => readFileSync(join(dir, rel), "utf8"), agent: (line) => write("plugins/sage/agents/qa.md", `${original}\n${line}\n`) };
 }
 
 test("npm run check fails on a flagged word in an agent file, a skill or the README, and names the file and line", () => {
@@ -77,21 +72,48 @@ test("npm run check fails on a flagged word in an agent file, a skill or the REA
   }
 });
 
-test("R1534-3: npm run check refuses a test file in scripts/ that no test command names, and passes when test:browser names it", () => {
-  const c = copy();
-  c.write("scripts/sample-browser.test.mjs", "import assert from \"node:assert/strict\";\nassert.ok(true);\n");
+test("R1534-3: npm run check refuses a test file outside scripts/, which no test command runs, and a new test file in scripts/ runs with no edit to package.json (T1308)", () => {
+  const c = copy(), sample = "import assert from \"node:assert/strict\";\nassert.ok(true);\n", pkg = c.read("package.json");
+  c.write("scripts/fixtures/sample-browser.test.mjs", sample);
   const r = c.run("check");
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stderr, /✗ scripts\/sample-browser\.test\.mjs: no test command runs it; add it to "test" or "test:browser" in package\.json/);
-  const pkg = JSON.parse(c.read("package.json"));
-  pkg.scripts["test:browser"] += " scripts/sample-browser.test.mjs";
-  c.write("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
+  assert.match(r.stderr, /✗ scripts\/fixtures\/sample-browser\.test\.mjs: no test command runs it; npm test and npm run test:browser run each scripts\/\*\.test\.mjs, so move it into scripts\//);
+  rmSync(join(c.dir, "scripts/fixtures/sample-browser.test.mjs"));
+  c.write("scripts/sample.test.mjs", sample);
+  c.write("scripts/sample-browser.test.mjs", sample);
   assert.equal(c.run("check").status, 0);
+  const listed = (...set) => spawnSync("node", [join(c.dir, "scripts/test-commands.mjs"), ...set, "--list"], { encoding: "utf8" }).stdout.split("\n");
+  assert.deepEqual([listed().includes("scripts/sample.test.mjs"), listed().includes("scripts/sample-browser.test.mjs")], [true, false], "npm test");
+  assert.deepEqual([listed("browser").includes("scripts/sample.test.mjs"), listed("browser").includes("scripts/sample-browser.test.mjs")], [false, true], "npm run test:browser");
+  assert.equal(c.read("package.json"), pkg);
+});
+
+test("npm run check refuses a line of core's index.mjs with two exports, or out of sorted order, and names the line (T1308)", () => {
+  const c = copy(), lines = c.read("packages/sage-core/index.mjs").trimEnd().split("\n");
+  const from = (line) => line.slice(line.indexOf(" from "));
+  const later = lines.findIndex((line, k) => lines.findIndex((other) => from(other) === from(line)) < k), first = lines.findIndex((line) => from(line) === from(lines[later]));
+  lines[first] = lines[first].replace(" }", `, ${lines[later].match(/\{ (\w+) \}/)[1]} }`);
+  lines.splice(later, 1);
+  assert.ok(first < lines.length - 2, "the two-export line is not one of the two swapped lines");
+  lines.push(...lines.splice(-2).reverse());
+  c.write("packages/sage-core/index.mjs", `${lines.join("\n")}\n`);
+  const r = c.run("check");
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${first + 1}: write one export on each line`));
+  assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${lines.length}: keep the export lines sorted and each once; this line goes before line ${lines.length - 1}`));
+});
+
+test("npm run check refuses a repeated export line of core's index.mjs with its own message, not with node's SyntaxError, and names both lines (T1317)", () => {
+  const c = copy(), lines = c.read("packages/sage-core/index.mjs").trimEnd().split("\n");
+  c.write("packages/sage-core/index.mjs", `${[...lines, lines[2]].join("\n")}\n`);
+  const r = c.run("check");
+  assert.equal(r.status, 1, r.stdout);
+  assert.doesNotMatch(r.stderr, /SyntaxError/);
+  assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${lines.length + 1}: this export line repeats line 3; delete it`));
 });
 
 test("npm run check refuses a wall-clock time under a fixed number of ms in a test, and names the file, line and fix (T53)", () => {
   const c = copy();
-  c.listSample();
   const sample = (body) => c.write("scripts/sample.test.mjs", `import assert from "node:assert/strict";\n${body}\n`);
   const refused = (line) => new RegExp(`✗ scripts/sample\\.test\\.mjs:${line}: a test holds a wall-clock or CPU time under a fixed number, so a busy machine can break it\\. Instead, assert CPU time \\(process\\.cpuUsage\\)`);
   const forms = [
@@ -141,7 +163,6 @@ test("F-T289-61: the timing check reads each file that a test file imports, such
 
 test("T188: check rejects fixed CPU-time bounds and permits ratios or a reason", () => {
   const c = copy();
-  c.listSample();
   const forms = [
     "assert.ok(process.cpuUsage().user < 200_000);",
     "const elapsed = Date.now();\nassert.ok(elapsed < 50 && count === 1);",
@@ -270,16 +291,15 @@ test("a flagged word in a graphic says that its fix goes in scripts/graphics.mjs
   assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:58: "Store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs/);
 });
 
-test("a title on the design page and a Mermaid label there fail the check; the same word in a code block passes", () => {
+test("a title on a docs page and a Mermaid label there fail the check; the same word in a code block passes", () => {
   const c = copy();
-  const page = c.read("docs/design/sage-mode.md");
-  c.write("docs/design/sage-mode.md", page.replace('S[("Logbook', 'S[("Store').replace("## 1. Where it fits", '<p title="the store">x</p>\n\n## 1. Where it fits').replace("```text\nGOAL", "```text\nstore\nGOAL"));
+  const page = ["# Fixture", "", "```mermaid", "flowchart LR", '  C["Chief"] --> S[("Store")]', "```", "", '<p title="the store">x</p>', "", "```text", "store", "```", ""].join("\n");
+  c.write("docs/design/dictionary-fixture.md", page);
   const r = c.run("check");
-  const after = c.read("docs/design/sage-mode.md");
-  const lineOf = (text) => after.slice(0, after.indexOf(text)).split("\n").length;
-  assert.match(r.stderr, new RegExp(`✗ docs/design/sage-mode\\.md:${lineOf('S[("Store')}: "Store" is a flagged word`));
-  assert.match(r.stderr, new RegExp(`✗ docs/design/sage-mode\\.md:${lineOf('<p title="the store">')}: "store" is a flagged word`));
-  assert.doesNotMatch(r.stderr, new RegExp(`sage-mode\\.md:${lineOf("store\nGOAL")}:`), "a word in a text code block passes");
+  const lineOf = (text) => page.slice(0, page.indexOf(text)).split("\n").length;
+  assert.match(r.stderr, new RegExp(`✗ docs/design/dictionary-fixture\\.md:${lineOf('S[("Store')}: "Store" is a flagged word`));
+  assert.match(r.stderr, new RegExp(`✗ docs/design/dictionary-fixture\\.md:${lineOf('<p title="the store">')}: "store" is a flagged word`));
+  assert.doesNotMatch(r.stderr, new RegExp(`dictionary-fixture\\.md:${lineOf("store\n```")}:`), "a word in a text code block passes");
 });
 
 test("a concepts page without its end marker gives one line from build and from check, not a stack trace", () => {

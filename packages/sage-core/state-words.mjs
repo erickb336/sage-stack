@@ -97,6 +97,7 @@ export function releaseWord(words = []) {
   return { word: "in progress", reason: count };
 }
 
+export const PRIORITIES = ["P0", "P1", "P2", "P3"];
 export const WORDS = ["not started", "waiting", "needs you", "in progress", "done", "stopped"];
 export const URGENCY = ["needs you", "in progress", "waiting", "not started", "done", "stopped"];
 export const LOOK_AT_IT = "Look at it", STOPPED_NO_REPORT = "Stopped without a report", ACTIVITY_UNKNOWN = "activity unknown";
@@ -113,7 +114,7 @@ const joined = (c, before, after) => JOINS.test(before.slice(-1)) && JOINS.test(
   || c === "\u200d" && PICTURE.test(before) && /^\p{Extended_Pictographic}/u.test(after);
 export const markKept = (c, before, after) => /[\u200c\u200d]/.test(c) ? joined(c, before, after)
   : /[\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}]/u.test(c) && (/[\p{Extended_Pictographic}\p{Ideographic}]$/u.test(before) || /[#*0-9]$/.test(before) && after[0] === "\u20e3");
-export const headingId = text => `h-${String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "part"}`;
+export const headingId = text => `h-${String(text).toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "part"}`;
 export const SCRIPT_PAGE_NOTE = "This page runs its own scripts in a sandbox. They cannot read the board, your files or other pages, but they can send the text of this page to another site.";
 export const OBJECTS = {
   project: { label: "Project", states: {} },
@@ -179,4 +180,10 @@ function sessionWords(chief, now, clock) {
 export const DESIGN_OPTIONS = ["Approve", "Approve with your words", "New version"];
 export const WORDS_MAX = 1000;
 export const withWords = (words) => `${DESIGN_OPTIONS[1]}: ${words}`;
-export const answerOption = (options, answer) => options.findIndex((option) => option === answer || (option === DESIGN_OPTIONS[1] && String(answer ?? "").startsWith(withWords(""))));
+const ownWords = (option, answer) => option === DESIGN_OPTIONS[1] && String(answer ?? "").startsWith(withWords(""));
+export const answerOption = (options, answer) => options.findIndex((option) => option === answer || ownWords(option, answer));
+const ANSWER_CODE = /^([a-z0-9]{1,3})\s*[·:.)-]\s*/i, answerCode = (text) => ANSWER_CODE.exec(String(text).trim())?.[1].toLowerCase() ?? null;
+export const answerNames = (label, answer, batch = false) => {
+  const a = String(label).trim().toLowerCase(), b = String(answer ?? "").trim().toLowerCase(), own = answerCode(label);
+  return ownWords(label, answer) || a === b || a.replace(ANSWER_CODE, "") === b || own !== null && (own === b || own === answerCode(answer) || batch && /\d/.test(own) && b.split(/[\s,;]+/).includes(own));
+};

@@ -6,12 +6,30 @@ export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})
 export const RECORD_RANGE = "0.164 and later";
 const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata"]);
 const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
-const PERSON = new Set(["user", "exec", "composer"]);
+const PERSON = new Set(["user", "exec", "composer", "remote_ios"]);
+const TRIGGERS = new Set([...PERSON, "composer_queue", "composer_queue_run_now", "page_composer", "edit_user_message", "automation_cron_scheduled", "automation_heartbeat_scheduled", "app_tool_send_message", "queue", "goal"]);
+const ATTRIBUTION = ["turn_id", "parent_turn_id", "initiating_agent_path", "root_turn_id"];
 const RETRIES = 3;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const detached = (value) => typeof value === "string" ? Buffer.from(value, "utf16le").toString("utf16le")
   : value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
+const kind = (value) => value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+const span = (length) => length <= 8 ? "1 to 8" : length <= 32 ? "9 to 32" : "more than 32";
+
+function origin(attribution) {
+  if (!isObject(attribution)) return { person: null, why: "origin is missing", shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
+  const trigger = attribution.turn_trigger;
+  const value = !Object.hasOwn(attribution, "turn_trigger") ? "absent" : typeof trigger !== "string" ? kind(trigger)
+    : TRIGGERS.has(trigger) ? `"${trigger}"` : trigger ? `another string of ${span(trigger.length)} characters` : "empty string";
+  const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
+  const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
+  const agent = attribution.initiating_agent_path != null;
+  const phoneChild = trigger === "remote_ios" && attribution.parent_turn_id != null;
+  const person = trigger == null ? null : PERSON.has(trigger) && !agent && !phoneChild;
+  const why = person === null ? "origin is missing" : phoneChild ? "has a parent turn" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
+  return { person, why, shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
+}
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
 const refusal = (cause, step, detail) => ({ refused: `${cause}. ${step}${detail ? ` (${detail})` : ""}` });
@@ -79,7 +97,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
   const budget = { ...RECORD_BUDGET, ...overrides };
   const deadline = now() + budget.milliseconds;
   for (let attempt = 0; ; attempt++) {
-    const record = { trigger: new Map(), opener: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
+    const record = { trigger: new Map(), origins: new Map(), opener: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
     let values = 0, facts = 0;
     const retain = (...items) => {
       const bytes = items.reduce((sum, item) => sum + (typeof item === "string" ? item.length * 2 : isObject(item) || Array.isArray(item) ? JSON.stringify(item).length * 2 : 8), 64);
@@ -100,11 +118,13 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       }
       if (entry.type === "event_msg" && p.type === "task_started") {
         if (!dispatchId(p.turn_id)) return FORM("invalid task_started turn id");
+        const from = origin(p.turn_attribution);
+        if (!record.origins.has(from.shape)) { const failed = retain(from.shape); if (failed) return failed; record.origins.set(from.shape, from); }
         if (!record.turns.has(p.turn_id)) { const failed = retain(p.turn_id, p.turn_id, p.turn_id); if (failed) return failed; }
         record.turns.set(detached(p.turn_id), record.turns.has(p.turn_id) ? null : i);
         record.latestStart = i;
         record.active.add(detached(p.turn_id));
-        record.trigger.set(detached(p.turn_id), PERSON.has(p.turn_attribution?.turn_trigger));
+        record.trigger.set(detached(p.turn_id), record.origins.get(from.shape));
       }
       if (entry.type === "event_msg" && ["task_complete", "turn_aborted"].includes(p.type)) {
         if (!dispatchId(p.turn_id)) return FORM("invalid terminal turn id");
@@ -163,10 +183,9 @@ function userMessage(entry) {
 export const callInRecord = (record, callId, from) =>
   record.calls.has(callId) && record.calls.get(callId) >= from;
 
-export function dispatchBinding(record, mark, { session, turn, callId, child = false }) {
+function turnBinding(record, mark, { session, turn, child = false }) {
   if (!dispatchId(session)) return { refused: "invalid-session-id" };
   if (!dispatchId(turn)) return { refused: "invalid-turn-id" };
-  if (!dispatchId(callId)) return { refused: "invalid-call-id" };
   if (child) return { refused: "child-dispatch" };
   if (record.session !== session) return { refused: "record-session-mismatch" };
   if (!record.root) return { refused: "non-root-record" };
@@ -183,13 +202,31 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
     const began = record.turns.get(active);
     if (active !== turn && (!Number.isInteger(began) || !(began < mark.lines && mark.lines <= start))) return { refused: "competing-active-turn" };
   }
-  if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, start))) return { refused: "call-before-turn" };
   return { turnStart: start };
 }
 
-export function onCanCount(record, turn) {
+export function dispatchBinding(record, mark, { session, turn, callId, child = false }) {
+  if (!dispatchId(session)) return { refused: "invalid-session-id" };
+  if (!dispatchId(turn)) return { refused: "invalid-turn-id" };
+  if (!dispatchId(callId)) return { refused: "invalid-call-id" };
+  const binding = turnBinding(record, mark, { session, turn, child });
+  if (binding.refused) return binding;
+  if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, binding.turnStart))) return { refused: "call-before-turn" };
+  return binding;
+}
+
+export function onRefusal(record, turn, mark, { session, pid } = {}) {
   const { trigger, opener } = record;
-  return !opener.has(turn) && (!trigger.has(turn) || trigger.get(turn));
+  const from = trigger.get(turn);
+  const originReason = from && !from.person ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
+  if (!opener.has(turn)) return originReason;
+  const prefix = "the recorded opening message does not establish a fresh owner activation";
+  if (originReason) return `${prefix}: ${originReason}`;
+  const binding = turnBinding(record, mark, { session, turn });
+  if (binding.refused) return `${prefix} (${binding.refused})`;
+  if (mark.pid !== pid) return `${prefix} (mark-process-mismatch)`;
+  const replay = autopilotSwitch(record, mark, turn);
+  return replay.on ? undefined : `${prefix}: ${replay.refused ?? replay.reason}`;
 }
 
 export function autopilotSwitch(record, mark, onTurn) {
@@ -202,7 +239,7 @@ export function autopilotSwitch(record, mark, onTurn) {
   for (const { i, turn, phrase: text, textOnly } of record.switches) {
     if (i < start) continue;
     const change = PHRASES[text];
-    if (change?.autopilot === true && (!textOnly || i < from || !trigger.get(turn) || opener.get(turn) !== i)) continue;
+    if (change?.autopilot === true && (!textOnly || i < from || !trigger.get(turn)?.person || opener.get(turn) !== i)) continue;
     switchModes({ owner: true, text, all: text }, state, { autopilotOn: () => "" });
     counted ||= state.autopilot === true;
     if (change?.autopilot === true && state.autopilot === true) countedTurn = turn;

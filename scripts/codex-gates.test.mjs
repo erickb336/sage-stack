@@ -21,7 +21,7 @@ process.on("exit", () => rmSync(SCRATCH_HOME, { recursive: true, force: true }))
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/gate-hook.mjs", import.meta.url));
 const TOOL = fileURLToPath(new URL("../plugins/sage-codex/skills/sage/sage.mjs", import.meta.url));
-const { gate, readMode, codexRuns } = await import(HOOK);
+const { checkMerge, gate, readMode, codexRuns } = await import(HOOK);
 const UNREADABLE = "sage: the hook could not read this tool call, so it refuses it. Codex may have changed its hook input: update the sage plugin, or tell the user";
 const { stateKey } = await import(new URL("../plugins/sage-codex/hooks/hook-state.mjs", import.meta.url));
 const { recordBrief } = await import(new URL("../plugins/sage-codex/hooks/brief-hook.mjs", import.meta.url));
@@ -63,6 +63,65 @@ function fixed({ sage = true, autopilot = false, ok = true } = {}) {
   const deps = { mode: () => ({ sage, autopilot: sage && autopilot }), check: async (merge) => (checks.push(merge), ok ? { ok: true } : { ok: false, reason: "sage: the merge check refuses: no verdicts recorded" }) };
   return { run: (input) => gate(input, deps), checks };
 }
+
+test("T1330: the documented complete-read recipe delivers every byte and preserves read-only restrictions", async t => {
+  const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
+  const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
+  assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-long-read-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "document.md");
+  const sections = Array.from({ length: 58 }, (_, i) => {
+    const id = String(i + 1).padStart(3, "0");
+    return [`## SECTION-${id}`, ...Array.from({ length: 9 }, (_, row) =>
+      `Section ${id} row ${row + 1}: ${"Ordinary sample text for complete document reading. ".repeat(2).trim()}`)].join("\n");
+  });
+  const body = ["# Harmless long instruction fixture", ...sections, "FINAL-MARKER-T1330-COMPLETE"].join("\n");
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  const protocolComplete = (receipts, before, after) => {
+    if (before !== after || receipts.length !== commands.length) return false;
+    let next = 1;
+    for (const receipt of receipts) {
+      if (receipt.start !== next || receipt.status !== 0 || receipt.truncated) return false;
+      const lines = receipt.text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+      if (receipt.end !== "$" && lines.length !== Number(receipt.end) - receipt.start + 1) return false;
+      next += lines.length;
+    }
+    return digest(receipts.map(r => r.text).join("")) === before;
+  };
+  for (const ending of ["\n", ""]) {
+    const text = body + ending;
+    assert.ok(Buffer.byteLength(text) > 65000 && Buffer.byteLength(text) < 66000);
+    writeFileSync(file, text);
+    const before = digest(readFileSync(file));
+    const receipts = commands.map(([, start, end]) => {
+      const result = spawnSync("sed", ["-n", `${start},${end}p`, file], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      return { start: Number(start), end, status: result.status, truncated: false, text: result.stdout };
+    });
+    const received = receipts.map(r => r.text).join("");
+    assert.equal(received, text, "all bytes, including an unterminated final line, arrive");
+    assert.deepEqual([...received.matchAll(/^## SECTION-(\d+)$/gm)].map(m => Number(m[1])), Array.from({ length: 58 }, (_, i) => i + 1));
+    assert.ok(receipts.at(-1).text.endsWith("FINAL-MARKER-T1330-COMPLETE" + ending));
+    assert.equal(protocolComplete(receipts, before, digest(readFileSync(file))), true);
+    assert.equal(protocolComplete(receipts.filter((_, i) => i !== 2), before, before), false, "a missing middle range fails even with the final marker");
+    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, text: r.text.slice(30), truncated: true } : r), before, before), false);
+    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, text: r.text.slice(30) } : r), before, before), false, "an unmarked omission fails byte coverage");
+    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, status: 1 } : r), before, before), false);
+    writeFileSync(file, text.replace("SECTION-001", "SECTION-999"));
+    assert.equal(protocolComplete(receipts, before, digest(readFileSync(file))), false, "a same-size file change fails the stable-file check");
+  }
+  for (const role of ["lead", "qa", "code_reviewer"]) {
+    const transcript_path = record(t, { id: "child", agent_path: `/root/sage_${role}_t1330_r1`, source: { subagent: { thread_spawn: { depth: 1 } } } });
+    const extra = { ...CHILD, transcript_path, cwd: dir };
+    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
+      assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
+    }
+    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
+      assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
+    }
+  }
+});
 
 test("T91: retained report comparison admits only the chief's assigned project", async t => {
   const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-compare-gate-")));
@@ -1678,7 +1737,7 @@ test("a child runs only the read commands of the state tool from the shell, and 
   const writes = [`node ${TOOL} verdict T1 --sha ${SHA} --kind review-clean --cycle 1`, `node ${TOOL} gate G1 answer 1`, `node ${plugin}mcp/state-server.mjs`,
     `cd ${plugin}skills/sage && node ./sage.mjs task T1 set state=verified`, `node ${copy} verdict T1`, `node ${TOOL} pages T1 record /p.html`,
     `bash -c "node ${TOOL} log T1 --decision x --why y"`];
-  const reads = [`node ${TOOL} status`, `node ${TOOL} status --project ${w.project}`, `node ${TOOL} standing`, `node ${TOOL} merge-check ${SHA}`, `node ${TOOL} pages T1`, "node scripts/build.mjs", "npm test"];
+  const reads = [`node ${TOOL} status`, `node ${TOOL} status --project ${w.project}`, `node ${TOOL} standing`, `node ${TOOL} merge-check --sha ${SHA}`, `node ${TOOL} pages T1`, "node scripts/build.mjs", "npm test"];
   for (const mode of [{ sage: false, autopilot: false }, { sage: true, autopilot: false }]) {
     w.mode(mode);
     for (const path of ["/root/sage_implementer_t1", "/root/sage_code_reviewer_t1", "/root/worker_1"]) {
@@ -1690,9 +1749,8 @@ test("a child runs only the read commands of the state tool from the shell, and 
 });
 
 test("T658: the gate treats move as a write: only the chief calls the move tool or runs move from the shell, also its read-only preview", async (t) => {
-  const { TOOLS } = await import(new URL("../plugins/sage-codex/mcp/state-server.mjs", import.meta.url));
-  const { CHILD_READS } = await import(HOOK);
-  assert.deepEqual([Object.hasOwn(TOOLS, "move"), CHILD_READS.has("move")], [true, false]);
+  const { TOOLS, argvFor } = await import(new URL("../plugins/sage-codex/mcp/state-server.mjs", import.meta.url));
+  assert.deepEqual([Object.hasOwn(TOOLS, "move"), codexTool.readsOnly(argvFor("move", { project: CWD, preview: true }))], [true, false]);
   const w = world(t);
   const shell = [`node ${TOOL} move --preview`, `node ${TOOL} move --preview --project ${w.project}`, `node ${TOOL} move --plan 7c41e09a`, `node ${TOOL} move --gate G1`];
   const calls = [["move", { preview: true }], ["move", { plan: "7c41e09a" }], ["move", { gate: "G1" }]];
@@ -1708,11 +1766,10 @@ test("T658: the gate treats move as a write: only the chief calls the move tool 
   }
 });
 
-test("T927: only the chief calls the worktrees tool or runs worktrees from the shell, also its listing; a lead and a role agent never prune", async (t) => {
+test("T927, T1282: only the chief prunes worktrees, with the tool or from the shell; the listing is a read form that every agent runs", async (t) => {
   const { TOOLS, argvFor } = await import(new URL("../plugins/sage-codex/mcp/state-server.mjs", import.meta.url));
-  const { CHILD_READS } = await import(HOOK);
-  assert.deepEqual([argvFor("worktrees", { project: CWD }), argvFor("worktrees", { project: CWD, prune: true }), CHILD_READS.has("worktrees")],
-    [["worktrees", `--project=${CWD}`], ["worktrees", "prune", "--yes", `--project=${CWD}`], false]);
+  assert.deepEqual([argvFor("worktrees", { project: CWD }), argvFor("worktrees", { project: CWD, prune: true })].map((argv) => [argv, codexTool.readsOnly(argv)]),
+    [[["worktrees", `--project=${CWD}`], true], [["worktrees", "prune", "--yes", `--project=${CWD}`], false]]);
   assert.ok(Object.hasOwn(TOOLS, "worktrees"));
   const w = world(t);
   const shell = [`node ${TOOL} worktrees`, `node ${TOOL} worktrees prune --yes --project ${w.project}`];
@@ -1721,8 +1778,8 @@ test("T927: only the chief calls the worktrees tool or runs worktrees from the s
   for (const mode of [{ sage: false, autopilot: false }, { sage: true, autopilot: false }]) {
     w.mode(mode);
     for (const path of ["/root/sage_implementer_t1_r1", "/root/sage_qa_t1_r1", "/root/sage_lead_t1_r1"]) {
-      assert.deepEqual(shell.map((c) => denied(w.send(pre("Bash", c, w.child(path))))?.replace(/ \(.*\)/, "")), shell.map(() => (path.includes("lead") ? "sage: a lead records with the sage MCP tools, not from the shell. Use one of these, or put what the logbook needs in your report" : LOGBOOK)), path);
-      assert.deepEqual(calls.map(([name, args]) => denied(w.send(mcp(name, args, w.child(path))))), calls.map(() => (path.includes("lead") ? LEAD : LOGBOOK)), path);
+      assert.deepEqual(shell.map((c) => denied(w.send(pre("Bash", c, w.child(path))))?.replace(/ \(.*\)/, "")), [undefined, path.includes("lead") ? "sage: a lead records with the sage MCP tools, not from the shell. Use one of these, or put what the logbook needs in your report" : LOGBOOK], path);
+      assert.deepEqual(calls.map(([name, args]) => denied(w.send(mcp(name, args, w.child(path))))), [undefined, path.includes("lead") ? LEAD : LOGBOOK], path);
     }
     assert.deepEqual(calls.map(([name, args]) => denied(w.send(mcp(name, args)))), calls.map(() => undefined), "the chief calls the worktrees tool");
     assert.deepEqual(shell.map((c) => denied(w.send(pre("Bash", c)))), shell.map(() => undefined), "the chief runs worktrees from the shell");
@@ -1931,6 +1988,38 @@ test("in sage mode a push takes core's push form, as in the Claude hook; outside
   }
   w.mode({ sage: false, autopilot: false });
   assert.equal(w.send(pre("Bash", "git push --force origin sage/t1")), undefined, "outside sage mode");
+});
+
+test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh still gets an answer: the push is refused, with the deadline named", (t) => {
+  const w = world(t);
+  spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  w.mode({ sage: true, autopilot: false });
+  w.typed("sage mode");
+  const stalled = join(w.dir, "stalled");
+  mkdirSync(stalled);
+  writeFileSync(join(stalled, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
+  const driver = join(w.dir, "dispatch-driver.mjs");
+  writeFileSync(driver, `import { dispatch } from ${JSON.stringify(new URL("../plugins/sage-codex/hooks/dispatch.mjs", import.meta.url).href)};\nconst out = await dispatch("PreToolUse", JSON.parse(process.argv[2]), { started: Date.now() - Number(process.argv[3]) });\nprocess.stdout.write(JSON.stringify(out ?? null), () => process.exit(0));\n`);
+  const input = { ...pre("Bash", "git push -u origin sage/t1"), transcript_path: w.transcript, cwd: w.project };
+  const r = spawnSync(process.execPath, [driver, JSON.stringify(input), "22000"], { encoding: "utf8", env: { ...w.env, PATH: `${stalled}:${w.env.PATH}` }, timeout: 30_000, killSignal: "SIGKILL" });
+  assert.equal(r.error, undefined, "the dispatch answered before the gh's 60 s stall ended");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(denied(JSON.parse(r.stdout)) ?? "allowed", /^sage: the hook could not check this push in time \(the hook's 24 s deadline ran out (?:during|before) the read of the default branch from GitHub\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.?$/);
+});
+
+test("T1214: Codex's merge check gets only the pull request and its SHA; the shared merge answer reads the head branch, and a failed read refuses", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-head-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sha = "a".repeat(40), env = { ...process.env, SAGE_HOME: join(dir, "sage") };
+  const failed = await checkMerge({ pr: "41", sha }, dir, env);
+  assert.equal(failed.ok, false);
+  assert.match(failed.reason, /^sage: the merge check refuses: it cannot read the head branch of PR 41 from GitHub \(gh pr view 41 failed\), so it refuses the merge\./, "the same refusal as in Claude's hook, from the state tool");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), `#!${process.execPath}\nprocess.stdout.write(process.argv[2] === "pr" ? JSON.stringify({ headRefName: "sage/t1-head", isCrossRepository: false }) : "");\nprocess.exit(process.argv[2] === "pr" ? 0 : 1);\n`, { mode: 0o755 });
+  const read = await checkMerge({ pr: "41", sha }, dir, { ...env, PATH: `${bin}:${env.PATH}` });
+  assert.equal(read.ok, false);
+  assert.match(read.reason, /^sage: the merge check refuses: no verdicts recorded for a{40}\./, "with the head read, the merge check itself judges the SHA");
 });
 
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {

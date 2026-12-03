@@ -82,8 +82,9 @@ const processText = (looks) => new RegExp(`(?:^|[\\s;&|(\`'"/<>])(?:${UNIX_PROCE
 const COMMIT_WORDS = "commit|commit-tree|merge|pull|cherry-pick|revert|am|rebase";
 const COMMITS = new RegExp(`^(?:${COMMIT_WORDS})$`);
 const STOPS = /^--(?:abort|quit)$/;
-const sh = (text) => /^[\w.@+-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
-const IDENTITY_FORM = ({ email, name }, sub = "commit") => `git ${name ? `-c user.name=${sh(name)} ` : ""}-c user.email=${sh(email)} ${sub} <its arguments>`;
+export const sh = (text) => /^[\w./@+-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
+export const identityWords = ({ email, name }) => `${name ? `-c user.name=${sh(name)} ` : ""}-c user.email=${sh(email)}`;
+const IDENTITY_FORM = (identity, sub = "commit") => `git ${identityWords(identity)} ${sub} <its arguments>`;
 const NO_IDENTITY = (identity, sub, used) => `an agent commits only with the project's no-reply identity (the logbook setting commit_email), so this git ${sub} is refused: ${used}. With HOME in a scratch folder, git cannot read the global config and falls back to a machine-name email. Pass the identity on the command, before the subcommand: ${IDENTITY_FORM(identity, sub)}.`;
 function commitEmails(args, vars) {
   const config = {}, env = {};

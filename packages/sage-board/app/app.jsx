@@ -27,6 +27,7 @@ const QUESTION = { hash: "question", name: OBJECTS.question.label, hidden: true 
 const TASK = { hash: "task", name: OBJECTS.task.label, hidden: true };
 const LEVEL_PAGES = [{ hash: "", name: "All projects" }, { hash: "project", name: "Project" }, { hash: "milestone", name: "Milestone" }, { hash: "run", name: "Run" }];
 const FILTER_KEY = "board-chief", PROJECT_KEY = "board-project";
+const BLANK_UNTIL_MODEL_MS = 1000;
 const LISTED = PAGES.map(page => page.hash);
 
 const clock = at => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -105,7 +106,7 @@ function useTheme() {
   return [theme, flip];
 }
 
-const dataAt = (model, link, lostAt) => link === "lost" && !model.stale ? lostAt : model.at;
+const dataAt = (model, link, lostAt) => link === "lost" && !model.stale && !model.saved ? lostAt : model.at;
 const age = (at, now) => `${when(at)}, ${ago(at, now)}`;
 
 function Status({ model, link, lostAt, now, notice }) {
@@ -113,6 +114,7 @@ function Status({ model, link, lostAt, now, notice }) {
   if (link === "connecting" && !model) return <span className="live" role="status"><span className="dot" />Reading the logbooks</span>;
   if (!model) return <span className="live bad" role="status"><span className="dot" />Cannot reach the board</span>;
   if (link === "lost") return <span className="live bad" role="status"><span className="dot" />Not updated since {age(dataAt(model, link, lostAt), now)} · trying again</span>;
+  if (model.saved) return <span className="live" role="status"><span className="dot" /><span>Saved read<span className="at"> from {when(model.at)}</span> · reading<span className="at"> the logbooks</span></span></span>;
   if (model.stale) return <span className="live bad" role="status"><span className="dot" />Not updated since {age(model.at, now)}</span>;
   return <span className="live ok" role="status"><span className="dot" /><span>Live<span className="at"> · read {clock(model.at)}</span></span></span>;
 }
@@ -125,7 +127,7 @@ function Banner({ model, link, lostAt, now, own }) {
   );
   if (model?.stale && !own) return (
     <div className="banner fail" role="alert"><AlertIcon />
-      <div><b>The board cannot read the logbook.</b> The data below is from {age(model.at, now)}. It reads again when the logbook changes.
+      <div><b>The board cannot read the logbook.</b>{model.tasks.length > 0 && ` The data below is from ${age(model.at, now)}.`} It reads again when the logbook changes.
         {model.problems.length > 0 && <ul>{model.problems.slice(0, 3).map(problem => <li key={problem}>{problem}</li>)}</ul>}
       </div>
     </div>
@@ -140,6 +142,12 @@ function NoData({ link }) {
       <div><b>The board cannot reach its server on this Mac.</b> It tries again every few seconds. If this lasts, check that the board service runs.</div>
     </div>
   );
+}
+
+function useHeld(waiting) {
+  const [held, setHeld] = useState(true);
+  useEffect(() => { const timer = setTimeout(() => setHeld(false), BLANK_UNTIL_MODEL_MS); return () => clearTimeout(timer); }, []);
+  return held && waiting;
 }
 
 function useChiefFilter() {
@@ -172,7 +180,7 @@ export function App() {
   const [current, unknown] = useProject(all, page);
   const model = all && projectView(all, current?.key ?? null);
   const [theme, flip] = useTheme();
-  const [chosen, setFilter] = useChiefFilter(), stopped = useStopped();
+  const [chosen, setFilter] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
   const filter = model?.chiefs.some(chief => chief.key === chosen) ? chosen : null;
   const picked = model?.chiefs.find(chief => chief.key === filter);
   const shown = (logbook, id) => !filter || `${logbook}/${id}` === filter;
@@ -197,6 +205,7 @@ export function App() {
     : page.hash === "run" ? <RunPage key={`${key} ${page.params.get("run")}`} taskKey={key} runId={page.params.get("run") ?? ""} all={all} />
     : <LevelPage all={all} page={page} now={now} />;
   if (stopped) return <Stopped at={stopped} />;
+  if (held) return null;
   return (
     <div className={level ? "app levels" : "app"}>
       <aside className="side">

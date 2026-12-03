@@ -2,13 +2,14 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
+import { pageStream } from "./fixtures/board-stream.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -71,27 +72,22 @@ function get(f, path, { method = "GET" } = {}) {
   });
 }
 
-function stream(f) {
+function stream(f, headers = {}) {
   const frames = [], waiters = new Set(), controller = new AbortController();
   const check = () => { for (const waiter of waiters) { const found = frames.find(waiter.predicate); if (found) { waiters.delete(waiter); clearTimeout(waiter.timer); waiter.accept(found); } } };
   (async () => {
-    const response = await fetch(`http://127.0.0.1:${f.port}/app/events`, { signal: controller.signal });
-    const reader = response.body.getReader(), decoder = new TextDecoder();
-    let buffer = "";
+    const response = await fetch(`http://127.0.0.1:${f.port}/app/events`, { signal: controller.signal, headers });
+    const reader = response.body.getReader(), decoder = new TextDecoder(), page = pageStream();
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end; (end = buffer.indexOf("\n\n")) !== -1;) {
-        const lines = buffer.slice(0, end).split("\n"); buffer = buffer.slice(end + 2);
-        frames.push({ event: lines.find(line => line.startsWith("event: "))?.slice(7), data: JSON.parse(lines.find(line => line.startsWith("data: ")).slice(6)) });
-      }
+      frames.push(...page.push(decoder.decode(value, { stream: true })));
       check();
     }
   })().catch(() => {});
   return {
     frames,
-    models: () => frames.filter(frame => frame.event === "model").map(frame => frame.data),
+    models: () => frames.filter(frame => frame.model).map(frame => frame.model),
     next(predicate = () => true) {
       const seen = frames.length;
       return this.find((frame, i) => i >= seen && predicate(frame));
@@ -101,7 +97,7 @@ function stream(f) {
       if (found) return Promise.resolve(found);
       return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error("no matching board stream frame")); }, GUARD) }; waiters.add(waiter); });
     },
-    model(predicate = () => true) { return this.find(frame => frame.event === "model" && predicate(frame.data)).then(frame => frame.data); },
+    model(predicate = () => true) { return this.find(frame => frame.model && predicate(frame.model)).then(frame => frame.model); },
     close() { controller.abort(); },
   };
 }
@@ -155,6 +151,93 @@ test("T1215 (C5): before its first read ends the board listens, its shell answer
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample first task");
 });
 
+const PAIR = "node /sample/board/cli.mjs board --pair", READ_AT = "2026-11-14T12:00:00.000Z", RESTART_AT = "2026-11-14T15:00:00.000Z";
+function savingBoards(t) {
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-saved-")), root = join(dir, "source"), stateDir = join(dir, "state");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const saving = { root, stateDir, pairCommand: PAIR, clock: () => READ_AT };
+  return {
+    root, stateDir,
+    async ran(label = "Sample") { const f = await board(t, { ...saving, sources: [{ id: "sample", path: root, label }] }); await f.server.close(); },
+    async held({ label = "Sample", title = "Sample title after the restart", at = READ_AT } = {}) {
+      const holds = newHolds();
+      Atomics.store(holds, 0, 1);
+      const f = await board(t, { ...saving, clock: () => at, holds, ready: false, logbook: { title }, sources: [{ id: "sample", path: root, label }] }), events = stream(f);
+      t.after(() => { events.close(); release(holds); });
+      await readHeld(holds);
+      return { f, events, holds };
+    },
+  };
+}
+
+test("T1299: after a restart the stream shows the last saved read at once, marked as saved with its time, while the first read runs; model pages and stats still say Reading the logbooks; the read's end replaces it", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  const { f, events, holds } = await boards.held();
+  const shown = await events.model();
+  assert.deepEqual([shown.saved, shown.at], [true, READ_AT], "the saved read says that it is old, and keeps the time of its own read");
+  assert.ok(has(shown, "Sample first task") && !has(shown, "Sample title after the restart"), "it is the read from before the restart");
+  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats"]) {
+    const reply = await get(f, path);
+    assert.deepEqual([reply.status, reply.body], [503, READING], path);
+  }
+  release(holds);
+  const live = await events.model(model => has(model, "Sample title after the restart"));
+  assert.equal(live.saved, undefined, "the first read replaces the saved read");
+  assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample title after the restart");
+});
+
+test("T1299 (F-T1299-1): when the first read after a restart has the same content as the saved read, the page still gets a full live model with no saved mark, not only a read event", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  const { events, holds } = await boards.held({ title: "Sample first task", at: RESTART_AT });
+  assert.equal((await events.model()).saved, true);
+  release(holds);
+  const live = await events.model(model => model.saved === undefined);
+  assert.deepEqual([has(live, "Sample first task"), live.at], [true, RESTART_AT], "the live model, with the time of the new read");
+  assert.deepEqual(events.frames.map(frame => frame.event).filter(event => !["activity", "app"].includes(event)), ["model", "model"], "a read event alone would leave the saved mark over the old data");
+});
+
+test("F-T1310-5: a page that reconnects while the board shows its saved read gets the saved read again, not nothing", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  const { f, events } = await boards.held();
+  const saved = await events.find(frame => frame.event === "model");
+  events.close();
+  const again = stream(f, saved.id ? { "Last-Event-ID": saved.id } : {}); t.after(() => again.close());
+  const shown = await again.model();
+  assert.equal(shown.saved, true, "the browser sends the id of the last event that it read, and the page gets the saved read");
+});
+
+async function startsAsBeforeThenSaves(boards, label) {
+  const { f, events, holds } = await boards.held({ label });
+  await wait(300);
+  assert.equal(events.models().length, 0, "no saved read: no model until the first read ends");
+  release(holds);
+  assert.equal((await events.model()).saved, undefined);
+  await f.server.close();
+  const next = await boards.held({ label, title: "Sample title of the next start" });
+  assert.ok(has(await next.events.model(), "Sample title after the restart"), "the board saved its own read in place of the one that it did not show");
+}
+
+test("T1299: a saved read of another board config is not shown: the board starts as before, and saves its own read", async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  await startsAsBeforeThenSaves(boards, "Sample with another label");
+});
+
+for (const [what, spoil] of [
+  ["broken", file => writeFileSync(file, '{"config":"cut off in the mid')],
+  ["unreadable", file => chmodSync(file, 0)],
+  ["a link", file => { renameSync(file, `${file}.kept`); symlinkSync(`${file}.kept`, file); }],
+  ["not dated (F-T1299-6: its read time is not a date)", file => { if (!file.endsWith("last-read.json")) return; const kept = JSON.parse(readFileSync(file, "utf8")); if ("saved" in kept) kept.saved = "not a date"; kept.model.at = "not a date"; writeFileSync(file, JSON.stringify(kept)); }],
+]) test(`T1299: a saved read that is ${what} is not shown: the board starts as before, and saves its own read`, { skip: what === "unreadable" && process.getuid?.() === 0 && "root reads any file" }, async t => {
+  const boards = savingBoards(t);
+  await boards.ran();
+  for (const name of existsSync(boards.stateDir) ? readdirSync(boards.stateDir) : []) spoil(join(boards.stateDir, name));
+  await startsAsBeforeThenSaves(boards);
+});
+
 test("T1215: a failed read keeps the newest good read, not an older one, marked as not updated; the next good read clears the mark", async t => {
   const f = await board(t), events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
@@ -168,6 +251,51 @@ test("T1215: a failed read keeps the newest good read, not an older one, marked 
   writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample repaired title"));
   const repaired = await events.model(model => !model.stale && has(model, "Sample repaired title"));
   assert.deepEqual(repaired.problems, []);
+});
+
+test("T1294: a read with the same content and a new time sends no second model, only a small read event; a new page gets the model with the current time at once", async t => {
+  const T0 = "2026-11-29T10:00:00.000Z", T1 = "2026-11-29T10:07:00.000Z", T2 = "2026-11-29T10:09:00.000Z";
+  let now = T0;
+  const f = await board(t, { clock: () => now }), events = stream(f); t.after(() => events.close());
+  assert.equal((await events.model(model => has(model, "Sample first task"))).at, T0);
+  now = T1;
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  const read = await events.find(frame => frame.event === "read");
+  assert.deepEqual(read.data, { at: T1 }, "the read event carries the time of the new read");
+  assert.ok(read.bytes < 80, `the read event is small: ${read.bytes} bytes`);
+  assert.equal(events.models().length, 1, "the read with the same content sent no second model");
+  const fresh = stream(f); t.after(() => fresh.close());
+  const first = await fresh.find(frame => frame.event !== "app");
+  assert.deepEqual([first.event, first.data.at], ["model", T1], "a new page gets the model with the time of the last read, in one event");
+  now = T2;
+  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample changed title"));
+  const changed = await events.model(model => has(model, "Sample changed title"));
+  assert.equal(changed.at, T2, "a new model carries its own read time");
+  assert.deepEqual(events.frames.filter(frame => frame.event === "read").map(frame => frame.data.at), [T1], "no read event repeats the time that a model event carried");
+});
+
+test("T1294: a page that reads its stream slowly gets the newest model and read time when it catches up, not a read time for an older model", async t => {
+  let now = "2026-11-29T10:00:00.000Z";
+  const keptBlocked = "the server keeps the blocked page for 1 hour here, not 30 s: it stays paused while 9 reads end, which took 17 s to 76 s on a busy Mac (F-T1294-2, F-T1294-4), and the test's own 30 s guards end the test first";
+  const f = await board(t, { clock: () => now, blockedFor: 3_600_000 }), events = stream(f); t.after(() => events.close());
+  await events.model(model => has(model, "Sample first task"));
+  const slow = { page: pageStream() };
+  const req = request({ host: "127.0.0.1", port: f.port, path: "/app/events", agent: false, headers: { Host: `127.0.0.1:${f.port}` } }, incoming => { slow.incoming = incoming; incoming.pause(); });
+  req.on("error", () => {}); req.end(); t.after(() => req.destroy());
+  await until(() => slow.incoming, "the slow page is connected");
+  const wide = i => `Sample wide title ${i} ${"x".repeat(600_000)}`;
+  for (let i = 1; i <= 8; i++) {
+    now = `2026-11-29T10:0${i}:00.000Z`;
+    writeFileSync(join(f.project, "tasks.tsv"), tasks(wide(i)));
+    await events.model(model => has(model, `Sample wide title ${i} `));
+  }
+  now = "2026-11-29T10:30:00.000Z";
+  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  await events.find(frame => frame.event === "read" && frame.data.at === now);
+  slow.incoming.setEncoding("utf8");
+  slow.incoming.on("data", chunk => { slow.page.push(chunk); slow.model = slow.page.model; });
+  slow.incoming.resume();
+  await until(() => slow.model && has(slow.model, "Sample wide title 8 ") && slow.model.at === now, `the slow page holds the newest model with the newest read time (${keptBlocked})`);
 });
 
 test("T1215 (C7): when the answering thread stops, the request that it held gets 'reading again'; the pages answer after the next read, and a new thread reads the next change", async t => {
@@ -247,7 +375,7 @@ test("T1215 (C2): the light thread alone keeps the activity map: light reads go 
   assert.deepEqual(calls, [...calls].sort(), `the actions came in order: ${calls.join(", ")}`);
 });
 
-test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so a task page answers while one waits; its watch plan, older than the next read's, removes no watcher", async t => {
+test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so a task page answers while one waits; the watch plan of a light read that walks (for a new activity folder, T1322), older than the next read's, removes no watcher", async t => {
   const original = fs.watch, closed = [], watched = [];
   fs.watch = (path, ...rest) => {
     const watcher = original(path, ...rest), close = watcher.close.bind(watcher);
@@ -261,6 +389,7 @@ test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so 
   const run = `${LOGBOOK}/R1`, slot = join(f.root, ".hooks", "slots", "slot-1"), reports = join(f.project, "reports");
   await events.model(model => has(model, "Sample first task"));
   Atomics.store(holds, 4, 1);
+  mkdirSync(join(f.root, ".hooks", "helpers"));
   const renewed = new Date(); utimesSync(slot, renewed, renewed);
   await readHeld(holds);
   const during = await get(f, `/app/task/${KEY}`);

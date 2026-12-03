@@ -31,7 +31,7 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 
-- Install Claude Code and sign in, with a Claude plan or API credits ([install Claude Code](https://code.claude.com/docs/en/setup)).
+- Install Claude Code v2.1.295 or later and sign in, with a Claude plan or API credits ([install Claude Code](https://code.claude.com/docs/en/setup)). An older version runs sage, but a hook that fails or times out then lets a shell command run ([why](docs/guide/using-sage.md#the-merge-check-and-the-hooks-time-limit)).
 - Install Node.js 20 or later (the minimum; CI runs the tests on Node 24), git and `gh`, and log in to `gh` (`gh auth login`). sage uses `gh` and your project's GitHub remote for pull requests; without a remote, work stops at a verified branch.
 
 1. Install sage, in a terminal:
@@ -76,10 +76,7 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
 
 Send `show board` to see the board in the chat: a short digest of what needs you, what moves now, what was done since yesterday, and the milestones. On a Mac, it also starts the board in the browser and gives you a link ([The board](docs/guide/board.md)).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-walkthrough-dark.gif">
-  <img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the live sessions and the milestones. The view zooms in on Needs you, the questions that wait for your answer, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-light.gif" width="100%">
-</picture>
+<img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the live sessions and the milestones. The view zooms in on Needs you, the questions that wait for your answer, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-dark.gif" width="100%">
 
 *The board on a laptop screen, with sample data. Watch the full tour below, or read the [board guide](docs/guide/board.md).*\
 *Below: a full tour of the board in 9 parts, with sample data (53 seconds). If no player shows, open the [MP4 file](docs/assets/board-tour.mp4).*

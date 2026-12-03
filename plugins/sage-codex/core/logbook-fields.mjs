@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
 
-export const PRIORITIES = ["P0", "P1", "P2", "P3"];
+export { PRIORITIES } from "./state-words.mjs";
 export const PRIORITY_SCALE = "A task needs a priority: P0 the owner's current focus and what blocks it; P1 next: function or safety bugs, work in flight, pre-pilot items; P2 later: polish, hardening lows, follow-ups; P3 parked but kept.";
 export const TASK_KINDS = ["design", "ui", "orchestration", "optimization", "bug-fix", "logbook", "docs", "security", "providers", "checks"];
 export const FINDING_CLASSES = ["state-edge", "speed", "copy", "layout", "security", "fragile-pattern", "other"];
@@ -104,16 +104,17 @@ export function logbookSettings(config) {
   return { name: config.name === undefined || why ? null : config.name, archived: config.archived === true, sageModeStart: config.start === START_SAGE_MODE, limits: Object.fromEntries(["max_agents", "max_leads"].filter(key => Object.hasOwn(config, key)).map(key => [key, config[key]])), warnings };
 }
 
-function logbookConfigFile(logbook) {
+function logbookConfigFile(logbook, { strict = false } = {}) {
   let fd;
   try {
     fd = openSync(join(logbook, "config.json"), constants.O_RDONLY | constants.O_NONBLOCK);
     const info = fstatSync(fd);
-    if (!info.isFile() || info.size > 64 * 1024) return undefined;
+    if (!info.isFile() || info.size > 64 * 1024) throw new Error(`${join(logbook, "config.json")} is not a regular file of 64 KiB or less`);
     const bytes = Buffer.alloc(info.size);
     const read = readSync(fd, bytes, 0, info.size, 0);
     return JSON.parse(bytes.toString("utf8", 0, read));
-  } catch {
+  } catch (e) {
+    if (strict && e?.code !== "ENOENT") throw e;
     return undefined;
   } finally {
     if (fd !== undefined) closeSync(fd);
@@ -128,7 +129,7 @@ export function startsInSageMode(logbook) {
 export const COMMIT_EMAIL = /^[^\s<>"'`$\\@]+@[^\s<>"'`$\\@]+$/;
 export const COMMIT_NAME = /^[^\p{Cc}\p{Cf}'<>]{1,100}$/u;
 export function commitIdentity(logbook) {
-  const config = logbookConfigFile(logbook);
+  const config = logbookConfigFile(logbook, { strict: true });
   const email = config?.commit_email, name = config?.commit_name;
   if (typeof email !== "string" || !COMMIT_EMAIL.test(email)) return undefined;
   return { email, name: typeof name === "string" && COMMIT_NAME.test(name.trim()) ? name.trim() : undefined };

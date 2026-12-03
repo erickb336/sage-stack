@@ -6,11 +6,10 @@ md.validateLink = url => !/^\s*(?:[a-z][a-z0-9+.-]*:|\/\/|\\)/i.test(url) || /^(
 
 const plain = tokens => tokens.map(token => token.children ? plain(token.children) : ["text", "code_inline"].includes(token.type) ? token.content : "").join("");
 const off = (token, text) => Object.assign(token, { type: "html_inline", tag: "", nesting: 0, content: text });
-const slug = words => words.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 const ALIGN = /^text-align:(left|right|center)$/;
 
 export function renderMarkdown(text, { href, picture }) {
-  const headings = [], ids = new Set(), next = new Map(), env = {}, anchors = new Map();
+  const headings = [], ids = new Set(), next = new Map(), env = {};
   const tokens = md.parse(String(text), env);
   const title = tokens[0]?.type === "heading_open" && tokens[0].tag === "h1" ? plain([tokens[1]]) : null;
   if (title !== null) tokens.splice(0, 3);
@@ -23,7 +22,6 @@ export function renderMarkdown(text, { href, picture }) {
       let id = base, n = next.get(base) ?? 2;
       while (ids.has(id)) id = `${base}-${n++}`;
       next.set(base, n); ids.add(id); token.attrSet("id", id);
-      for (const name of [id, slug(words)]) if (!anchors.has(name)) anchors.set(name, id);
       if (["h2", "h3", "h4"].includes(token.tag)) headings.push({ level: Number(token.tag[1]), id, text: words });
     }
     if (["th_open", "td_open"].includes(token.type)) {
@@ -34,7 +32,7 @@ export function renderMarkdown(text, { href, picture }) {
   const inPage = raw => {
     let fragment;
     try { fragment = decodeURIComponent(raw.slice(1)); } catch { return null; }
-    return /[\x00-\x1f]/.test(fragment) ? null : `#${anchors.get(fragment) ?? anchors.get(fragment.toLowerCase()) ?? headingId(fragment)}`;
+    return /[\x00-\x1f]/.test(fragment) ? null : `#${[fragment, fragment.toLowerCase()].find(name => ids.has(name)) ?? headingId(fragment)}`;
   };
   for (const token of tokens) {
     const opened = [];

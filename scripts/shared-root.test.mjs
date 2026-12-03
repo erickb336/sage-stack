@@ -453,6 +453,7 @@ test("F-T633-4: a remote with a user or a token in its URL reads as its reposito
   assert.equal(githubRemote("https://x-access-token:SECRET123@github.com/sample-owner/lantern.git"), "sample-owner/lantern");
   assert.equal(githubRemote("https://someone@github.com/sample-owner/lantern"), "sample-owner/lantern");
   assert.equal(githubRemote("https://evil.example/@github.com/sample-owner/lantern"), null, "a path is no user");
+  assert.equal(githubRemote("ssh://git@github.com:22/sample-owner/lantern"), null, "a URL with a port is not a github.com remote");
   const { clone, prompts } = lanternWorld(t);
   git(clone, "remote", "set-url", "origin", "https://x-access-token:SECRET123@github.com/sample-owner/lantern.git");
   const [text] = prompts();
@@ -2725,6 +2726,31 @@ test("a GitHub remote that Git cannot read refuses the move preview, never takes
   git(clone, "remote", "remove", "origin");
   writeFileSync(join(clone, ".git", "config"), `[remote "origin"]\n\turl = https://github.com/someone/${"s".repeat(32 * 1024 * 1024)}\n`, { flag: "a" });
   assert.equal(refusalOf(() => w.claude("move", "--preview")), `sage: refused: sage cannot read the GitHub remote of ${clone} (ENOBUFS), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
+});
+
+test("T1214 F-T1214-34: a read of a GitHub remote that git does not answer in time refuses the move preview with the slow read, not an exit code (a helper serves each config's pipe until the clone's first commits and then a read of the project, so the clone's remote read waits out git's 5 s)", (t) => {
+  const w = moveWorld(t), clone = join(w.base, "clone");
+  git(w.base, "clone", "-q", w.project, clone);
+  origin(w.project, "https://github.com/owner/sage.git");
+  w.claude("init", "--project", clone);
+  const [own, other] = [w.project, clone].map((checkout) => {
+    const pipe = join(checkout, ".git", "slow-include");
+    execFileSync("mkfifo", [pipe]);
+    writeFileSync(join(checkout, ".git", "config"), `[include]\n\tpath = ${pipe}\n`, { flag: "a" });
+    return pipe;
+  });
+  const helper = join(w.base, "serve-until-remote-read.cjs");
+  writeFileSync(helper, `const fs = require("node:fs"), [own, other] = process.argv.slice(2), end = Date.now() + 20000;
+const serve = (pipe) => { try { fs.closeSync(fs.openSync(pipe, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)); return true; } catch { return false; } };
+let cloneRead = false;
+while (Date.now() < end) {
+  if (serve(other)) cloneRead = true;
+  if (serve(own) && cloneRead) break;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+}
+`);
+  spawn(process.execPath, [helper, own, other], { stdio: "ignore" }).unref();
+  assert.match(refusalOf(() => w.claude("move", "--preview")), new RegExp(`^sage: refused: sage cannot read the GitHub remote of ${clone} \\(git config did not answer in 5 seconds\\), so it cannot tell a clone of this repository from a fork\\. Nothing changed\\.`));
 });
 
 test("rule 3: a fork's logbook, the only logbook of the repository, makes init start a legacy logbook, as before (T646, F-T645-3)", (t) => {

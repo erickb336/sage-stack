@@ -91,6 +91,26 @@ const permits = () => (permitFolder && existsSync(permitFolder) ? readdirSync(pe
 const clearPermits = () => permitFolder && rmSync(permitFolder, { recursive: true, force: true });
 const ALLOW = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
 const READY = "Report the pull request as ready: the owner merges it in GitHub";
+test("T1329: recorded owner opener activates through the prompt handler and merges once", async () => {
+  clearPermits();
+  const w = world({ mode: { sage: true, autopilot: false, given: true }, mark: { lines: 0, pid: process.ppid } });
+  rmSync(GH_LOG, { force: true });
+  const note = answer({ hook_event_name: "UserPromptSubmit", session_id: SESSION, turn_id: TURN, transcript_path: w.transcript, cwd: w.project, prompt: "autopilot on" }, w.env);
+  const state = JSON.parse(readFileSync(w.modeFile, "utf8"));
+  assert.equal(state.autopilot, true, JSON.stringify(note));
+  assert.equal(state.onTurn, TURN);
+  assert.equal(await w.run(w.input(), { ppid: process.ppid }), undefined);
+  rmSync(GH_LOG, { force: true });
+  const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
+    env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: CALL } });
+  const first = execute();
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(ghCalls().length, 1);
+  assert.equal(execute().status, 1);
+  assert.equal(ghCalls().length, 1);
+  assert.deepEqual(permits(), []);
+  rmSync(GH_LOG);
+});
 const OFF = 'sage: autopilot is off, so the owner merges. Report the pull request as ready. To turn autopilot on while sage mode is on, the owner sends "autopilot on" alone, as a new message while Codex is idle (press Esc first if Codex is busy)';
 
 test("T1261: admission reports static binding reasons after owner authorization", async () => {
@@ -652,7 +672,7 @@ test("F-T677-33, F-T677-18: after an off from a fork, an on that joins the main 
     assert.equal(JSON.parse(readFileSync(w.modeFile, "utf8")).autopilot, false, "the off from the fork reaches the main thread's mode file");
   };
   const append = (w, lines) => writeFileSync(w.transcript, `${readFileSync(w.transcript, "utf8")}${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
-  const JOINED = 'sage: this "autopilot on" did not count, because it did not start a new turn: it came while Codex worked, or from a queue. Autopilot is still off. Tell the user in one line of your reply that the on did not count, and to send "autopilot on" alone, as a new message while Codex is idle (press Esc first if Codex is busy).';
+  const JOINED = /did not count.*recorded opening message.*Autopilot is still off/;
   const DID = `sage: the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts, so the owner merges. ${READY}. To turn autopilot on, the owner sends "autopilot on" alone, as a new message while Codex is idle (press Esc first if Codex is busy)`;
   for (const [name, early, said, refusal] of [
     ["the hook sees the turn that WAIT started", false, JOINED, OFF],
@@ -670,7 +690,11 @@ test("F-T677-33, F-T677-18: after an off from a fork, an on that joins the main 
     append(w, [message("X", "autopilot on"), callOf("call-x")]);
     assert.equal(denied(await w.run(w.input(COMMAND, { tool_use_id: "call-x", turn_id: "X" }))), refusal, `${name}: the gate refuses the merge`);
     assert.deepEqual([w.checks.length, permits()], [1, []], `${name}: no merge check after the off, and no permit`);
-    assert.equal(out?.hookSpecificOutput?.additionalContext.startsWith('sage: this "autopilot on" did not count') ? out.hookSpecificOutput.additionalContext : undefined, said, `${name}: the chief's note`);
+    const note = out?.hookSpecificOutput?.additionalContext.startsWith('sage: this "autopilot on" did not count') ? out.hookSpecificOutput.additionalContext : undefined;
+    if (said) {
+      assert.match(note, said, `${name}: the chief's note`);
+      assert.doesNotMatch(note, /it came while Codex worked|from a queue|send "autopilot on"/);
+    } else assert.equal(note, undefined, `${name}: no refusal note`);
     append(w, [{ type: "event_msg", payload: { type: "task_complete", turn_id: TURN } }, { type: "event_msg", payload: { type: "task_complete", turn_id: "X" } }, startOf("Y")]);
     const again = prompt(w, SESSION, "Y", "autopilot on", w.transcript)?.hookSpecificOutput?.additionalContext;
     if (!early) assert.match(again ?? "", /^sage: autopilot is on\./, `${name}: the new on switches`);

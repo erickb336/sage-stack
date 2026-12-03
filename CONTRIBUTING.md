@@ -28,6 +28,8 @@ Edit only the sources. The build makes everything else, and `npm run check` fail
 
 To add a principle, add `principles/<name>.md`. A principle adapted from pstack has `source: pstack principle-<name>`, with the credit and the pstack version and commit that it was checked against (see [Credit](#credit)).
 
+To export a name from core, add one line to `packages/sage-core/index.mjs`, at its place in sorted order: `export { name } from "./module.mjs";`. `npm run check` fails on a line with two names and on a line out of order. So two pull requests that each add an export change different lines, and they merge with no conflict.
+
 ## Change it
 
 1. Install the pinned build dependencies. Installed plugins do not need this step.
@@ -74,7 +76,24 @@ To add a principle, add `principles/<name>.md`. A principle adapted from pstack 
    npm test
    TEST_SHARD=2/10 npm test                  # one CI part
    node --test scripts/lead-agent-2.test.mjs # one numbered file of a large test file
+   node scripts/test-commands.mjs --list     # the files of npm test; add browser for npm run test:browser
    ```
+
+   `scripts/test-commands.mjs` (the runner of `npm test`) takes these arguments. With `npm test`, put them after `--`, for example `npm test -- --shard 2/10 --list`.
+
+   | Argument | What it does |
+   | --- | --- |
+   | `browser` | Use the files of `npm run test:browser`. |
+   | `--list` | Print the files, and run nothing. |
+   | `--shard <n>/<m>` | Use only CI part n of m: the same files that `node --test --test-shard` gives that part. `TEST_SHARD=<n>/<m>` does the same for `npm test`. |
+   | `<file filter>` | Use only the files whose path contains one of the filters, for example `sage-hook-1.`. A filter that matches no file runs nothing and exits with 1. |
+   | `--all` | Use every file. Give it with a `--test-<option>` that runs every file, for example `npm test -- --all --test-name-pattern=board`. |
+   | `--test-<option>` | Give the option to `node --test`, for example `--test-name-pattern=board` or `--test-concurrency 1`. The word after an option that takes a value goes to node, and is not a filter. For `--test-shard`, use `--shard`. |
+   | `--help` | Print the usage, and run nothing. |
+
+   Any other option runs nothing: the runner prints the usage and exits with 2. Every file runs only with no argument (as `npm test` and CI do), with `browser` alone, or with `--all`. A filter that every file path contains (such as `test` or `c`), a `--test-<option>` without a filter, and an empty argument run nothing: the runner prints the usage and exits with 2. So a run with your real `HOME` never starts the full suite by mistake. With `--shard`, a filter may pick the whole part.
+
+   To add a test file, add `scripts/<name>.test.mjs`. There is no list of test files to edit: `npm test` runs each `scripts/*.test.mjs` file, and `npm run test:browser` runs each one with `browser` in its name instead. `scripts/test-commands.mjs` holds this rule, and its `BROWSER_JOB` names each other file of `npm run test:browser`, with its reason. `npm run check` fails on a test file in another folder, because no test command runs it.
 
    The three largest test files each run as numbered files: `scripts/sage-tests.mjs` as 10 (`scripts/sage-1.test.mjs` to `scripts/sage-10.test.mjs`), `scripts/lead-agent-tests.mjs` as 10 and `scripts/sage-hook-tests.mjs` as 20. Each numbered file sets its number and imports the large file. The large file takes `test` from `splitTest` in `scripts/test-split.mjs`, so numbered file k of n runs tests k, k + n, k + 2n and on. Because the count of numbered files is a multiple of the 10 CI parts, each CI part runs the same share of each large file. `scripts/test-split.test.mjs` proves that the numbered files run each test exactly once, and that each CI part gets the same count of them.
 
@@ -83,8 +102,7 @@ To add a principle, add `principles/<name>.md`. A principle adapted from pstack 
    1. Rename it to `scripts/<name>-tests.mjs`.
    2. In it, replace the import of `test` from `node:test` with `const test = splitTest(10, globalThis.<NAME>_PART);`, with `splitTest` from `./test-split.mjs`. Use a multiple of 10.
    3. Add `scripts/<name>-1.test.mjs` to `scripts/<name>-10.test.mjs`. File k has two lines: `globalThis.<NAME>_PART = k;` and `await import("./<name>-tests.mjs");`.
-   4. In the `test` script of `package.json`, replace the old file with the numbered files.
-   5. Run `node --test scripts/test-split.test.mjs`. Its message names the cause and the fix of a wrong count or number.
+   4. Run `node --test scripts/test-split.test.mjs`. Its message names the cause and the fix of a wrong count or number.
 
 7. Run the browser tests of the board. They are not in `npm test`, so that it stays fast. They use the Chromium headless shell of the pinned `playwright` devDependency. `npm ci` downloads no browser, so install it once:
 
@@ -139,7 +157,7 @@ node scripts/board-shots.mjs
 
 ## The board walkthrough
 
-The README's board walkthrough, `docs/assets/board-walkthrough-dark.gif` and `board-walkthrough-light.gif`, comes from `scripts/board-walkthrough.mjs`. Make it again after a board change:
+The README's board walkthrough, `docs/assets/board-walkthrough-dark.gif`, comes from `scripts/board-walkthrough.mjs`. Make it again after a board change:
 
 ```sh
 npm run walkthrough
@@ -177,6 +195,5 @@ pstack's own modes (poteto mode, orchestrate, autopilot) stay out, because sage 
 
 ## Design pages
 
-- [The sage mode design](docs/design/sage-mode.md): the first design, with its decisions.
 - [Rules held in code](docs/design/rules-in-code.md): every rule that the hook and the state tool hold.
 - [Separate provider packages](docs/design/provider-packages.md): the Claude Code and Codex plugins, and the shared core.

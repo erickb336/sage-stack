@@ -4,14 +4,15 @@ import { gitPaths, readLocalGit } from "./local-git.mjs";
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
-import { logbookIdentity } from "./board-reader.mjs";
-import { PR, USERS_FOLDER, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
+import { PR, USERS_FOLDER, USERS_TITLE, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
@@ -26,7 +27,8 @@ import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
-import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion, writerClass } from "./chiefs.mjs";
+import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
+import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
@@ -38,7 +40,7 @@ import { boardAnswers, boardDownLine } from "./board-probe.mjs";
 import { DESIGN_OPTIONS, WORDS_MAX, answerOption, taskWord, withWords } from "./state-words.mjs";
 import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lintChange } from "./lint.mjs";
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
-import { DOCS_RULE, docsNote, docsOnly, docsPathsProblem, globsOf } from "./docs-only.mjs";
+import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
@@ -206,7 +208,8 @@ function projectRoot(path) {
     const main = realGit === realCommon && dirname(realCommon) === realTop;
     const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
     return main || linked ? dirname(common) : resolve(path);
-  } catch {
+  } catch (e) {
+    if (e instanceof SlowRead) throw e;
     return resolve(path);
   }
 }
@@ -544,6 +547,8 @@ function savedWriteColumns(tables, deny) {
 function runFrame(dir, project, task, role, branch, candidate, env) {
   if (!RUN_ROLES.includes(role)) refuse(`${JSON.stringify(role)} is not a role of a run. Roles: ${RUN_ROLES.join(", ")}.`);
   if (WAIT_ROLES.includes(role)) waitsMet(task, graphOf(dir), `${role} run`);
+  const tip = Object.hasOwn(BACKS, role) && builds(task) && task.branch ? branchTip(project, task.branch, env) : "";
+  if (tip && read(dir, "ledger").some((r) => r.task === task.id && r.kind === "checks-fail" && r.sha === tip)) refuse(`${task.id}'s head ${tip.slice(0, 7)} has checks-fail in the ledger, which blocks that SHA for good, so a ${role} run on it is refused: repair it first (a CI repair round), then review the new head. Nothing changed.`);
   if (role === "lead") {
     if (["merged", "abandoned", "concluded"].includes(task.state)) refuse(`${task.id} is ${task.state}, so it takes no lead run: the task has ended.`);
     if (!builds(task)) refuse(`${task.id} is an investigation: it has no build and no pull request, so it takes no lead run. The chief runs its steps.`);
@@ -906,7 +911,13 @@ function reportHead(kept, run) {
   return { sha: kept.sha || head };
 }
 
-function proofOf(dir, f, decision, id) {
+const LEDGER_PROOF = { checks: "checks-fail" };
+
+function proofOf(dir, f, decision, id, head) {
+  if (id === undefined) {
+    const kind = LEDGER_PROOF[f.source], sha = kind && decision === "fix" ? head() : "";
+    return sha && read(dir, "ledger").some((r) => r.task === f.task && r.kind === kind && r.sha === sha) ? { outcome: kind, sha } : undefined;
+  }
   const run = read(dir, "runs").find((r) => r.id === id), how = "A proof check is the done qa run that reran the finding's proof on its head (the proof-check reference).";
   const no = (why) => refuse(`${why}. ${how} Nothing changed.`);
   if (decision === "ask") no("--proof goes with fix or dismiss, not with ask");
@@ -1686,37 +1697,19 @@ function parse(cmd, args) {
   return { pos, opt };
 }
 
-function scopedRead(cmd, pos, opt) {
-  if (Object.keys(opt).some(key => !["project", ...(cmd === "board" ? ["view"] : [])].includes(key))) return false;
-  if (cmd === "config") return pos.length === 0;
-  if (pos.length !== 1 || !TASK_ID.test(pos[0])) return false;
-  return cmd === "task" || (cmd === "board" && opt.view === "task");
-}
-
-function readForm(cmd, pos, opt) {
-  if (Object.keys(opt).some((key) => !["project", "chief", "lead", ...(cmd === "standing" ? ["all"] : [])].includes(key))) return false;
-  const [sub] = pos;
-  if (cmd === "status") return true;
-  if (cmd === "logbook") return sub !== "repair";
-  if (cmd === "standing") return !pos.length;
-  if (cmd === "finding") return sub === "show" && pos.length === 3;
-  return ["task", "pages", "log"].includes(cmd) && pos.length === 1 && (TASK_ID.test(sub) || (cmd === "log" && sub === "-"));
-}
 const HELP = ["help", "--help"];
-function readsOnly([cmd, ...args]) {
-  if (HELP.includes(cmd)) return true;
-  if (!COMMANDS.includes(cmd)) return false;
+function stateForm([cmd, ...args]) {
+  if (HELP.includes(cmd)) return formOf(cmd);
+  if (!COMMANDS.includes(cmd)) return undefined;
   try {
     const { pos, opt } = parse(cmd, args);
-    return readForm(cmd, pos, opt) || cmd === "merge-check" || (cmd === "config" && !pos.length);
-  } catch { return false; }
-}
-
-function roleReadProject([cmd, ...args]) {
-  try {
-    const { pos, opt } = parse(cmd, args);
-    return scopedRead(cmd, pos, opt) && typeof opt.project === "string" && isAbsolute(opt.project) ? opt.project : undefined;
+    return { ...formOf(cmd, pos, opt), opt };
   } catch { return undefined; }
+}
+const readsOnly = (argv) => stateForm(argv)?.kind === "read";
+function roleReadProject(argv) {
+  const form = stateForm(argv), project = form?.opt?.project;
+  return form?.scoped && typeof project === "string" && isAbsolute(project) ? project : undefined;
 }
 
 const need = (value, what) => value || refuse(`missing ${what}`);
@@ -2069,7 +2062,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (bar) throw walkRefusal(new Refusal(bar), task, walked, i);
   }
   if (facts.reason && !reasoned) refuse(whyBar(task.id));
-  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same };
+  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same, walked };
 }
 
 function walkOf(task, to, { gates, reason }) {
@@ -2183,7 +2176,7 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
 const cleanKinds = (task) => list(task.route).map((b) => VERDICT[b]).filter((k) => k && k !== "checks-pass");
 const kindsOf = (task, docs) => (docs?.only ? [] : cleanKinds(task));
 const cleanCycles = (task, rows, docs) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
-const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : docsOnly(checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths));
+const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths], null));
 
 function carryOver(checkout, task, head, all) {
   const own = all.filter((r) => String(r.sha).toLowerCase() === String(head).toLowerCase());
@@ -2193,57 +2186,8 @@ function carryOver(checkout, task, head, all) {
   const [best] = [...earlier].reverse().map(([sha, rows]) => ({ sha, rows, n: cleanCycles(task, rows) })).filter((c) => c.n).sort((a, b) => b.n - a.n);
   if (!best) return { rows: own };
   if (own.some((r) => REVIEWED.includes(r.kind))) return { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: it has review or QA verdicts of its own, so only its own cycles count.` };
-  let why;
-  try {
-    why = cleanMergesOfMain(checkout, best.sha, head, new Set([...earlier.keys()].filter((sha) => sha !== best.sha)));
-  } catch (e) {
-    why = `git could not read it (${e?.code ?? (typeof e?.status === "number" ? `exit ${e.status}` : e?.signal ?? e?.message)})${e?.status === 128 ? ": the folder is not a git clone, or it lacks origin/main or a head (fetch origin)" : ""}`;
-  }
+  const why = checkoutFact("carry", [checkout, best.sha, head, [...earlier.keys()].filter((sha) => sha !== best.sha)], "the board has not read the checkout yet");
   return why ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${why}.` } : { rows: [...own, ...best.rows], from: best.sha };
-}
-
-function cleanMergesOfMain(project, from, head, reviewed) {
-  const out = (args, input) => readLocalGit(project, args, input).toString();
-  const yes = (args) => {
-    try {
-      return out(args), true;
-    } catch (e) {
-      if (e?.status === 1) return false;
-      throw e;
-    }
-  };
-  const main = out(["rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/main^{commit}"]).trim();
-  const line = out(["rev-list", "--first-parent", "--parents", `${from}..${head}`]).trim().split("\n").filter(Boolean).map((l) => l.split(" "));
-  if (!line.length) return `${head} is not a later commit than ${from}`;
-  if (line.some(([, first], i) => first !== (line[i + 1]?.[0] ?? from))) return `${from} is not on the first-parent line of ${head} (a rebase or an amended commit)`;
-  const skipped = out(["rev-list", `${from}..${head}`]).split("\n").find((commit) => reviewed.has(commit));
-  if (skipped) return `${skipped}, between them, has a review or QA verdict of the task, which the carry would skip`;
-  for (const [commit, first, other, ...more] of line) {
-    if (!other || more.length) return `${commit} is not a merge of two parents`;
-    if (!yes(["merge-base", "--is-ancestor", other, main])) return `${commit} merges ${other}, which is not on origin/main (fetch origin if main moved)`;
-    const tree = (() => {
-      const write = mkdtempSync(join(tmpdir(), "sage-merge-tree-"));
-      try {
-        const objects = { write, read: out(["rev-parse", "--path-format=absolute", "--git-path", "objects"]).trim() };
-        return readLocalGit(project, [`--attr-source=${other}`, "-c", "core.attributesFile=/dev/null", "merge-tree", "--write-tree", "--no-messages", first, other], undefined, { objects }).toString().split("\n")[0];
-      } catch (e) {
-        if (e?.status === 1) return "conflict";
-        if (e?.status === 129) return "old git";
-        throw e;
-      } finally { rmSync(write, { recursive: true, force: true }); }
-    })();
-    if (tree === "conflict") return `${commit} merges ${other} with a conflict`;
-    if (tree === "old git") return "this Git has no --attr-source option, so it cannot read the merge with the attributes of main (update Git)";
-    if (tree !== out(["rev-parse", "--verify", `${commit}^{tree}`]).trim()) return `${commit} is not the clean merge of its parents (it resolves a conflict or adds an edit)`;
-  }
-  const patchId = (sha) => {
-    const base = out(["merge-base", main, sha]).trim();
-    const diff = readLocalGit(project, ["diff-tree", "-r", "-p", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, sha]);
-    return out(["patch-id", "--stable"], diff).split(" ")[0];
-  };
-  const [before, after] = [patchId(from), patchId(head)];
-  if (!before) return `${from} has no diff of its own from origin/main`;
-  return before === after ? "" : "the pull request's own diff changed (its patch-id is not the same)";
 }
 
 function takenAt(decisions, id) {
@@ -2271,6 +2215,8 @@ function enlist(root, rows) {
   swap(join(root, "projects.tsv"), [PROJECTS.join("\t"), ...rows.map((r) => PROJECTS.map((c) => cell(r[c])).join("\t"))].join("\n") + "\n");
 }
 
+const madeBefore = (root) => lstatSync(join(root, "projects.made"), { throwIfNoEntry: false })
+  && refuse(`${join(root, "projects.tsv")}, the known project list, is missing, but sage made it before (${join(root, "projects.made")}). Every merge and every init refuses until it is back, because a list made again without the user could take in a forged logbook. Ask the user to restore it from a copy, or to run ${REBUILD} and check each folder that it prints.`);
 function known(root, add, make, readOnly, fresh) {
   const file = join(root, "projects.tsv");
   const names = () => {
@@ -2293,8 +2239,7 @@ function known(root, add, make, readOnly, fresh) {
   if (add) mkdirSync(root, { recursive: true });
   const change = () => {
     const was = names();
-    if (!was && lstatSync(join(root, "projects.made"), { throwIfNoEntry: false }))
-      refuse(`${file}, the known project list, is missing, but sage made it before (${join(root, "projects.made")}). Every merge and every init refuses until it is back, because a list made again without the user could take in a forged logbook. Ask the user to restore it from a copy, or to run ${REBUILD} and check each folder that it prints.`);
+    if (!was) madeBefore(root);
     const rows = was ?? (fresh ? [] : logbooks(root).filter((name) => name !== add).map((logbook) => ({ at: now(), logbook, how: "migration" })));
     make?.();
     const more = add && !rows.some((r) => r.logbook === add);
@@ -2355,18 +2300,19 @@ function adoptTask(dir, g, opt, project, env) {
   return `\n${framed(task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
 }
 
-function lintNeed(checkout) {
-  if (checkout === undefined) return null;
-  try {
-    const at = lintBase(checkout);
-    return at.config || (!at.main && at.local) ? at : null;
-  } catch (e) {
-    return { error: e?.code ?? (typeof e?.status === "number" ? `git exit ${e.status}` : e?.message ?? String(e)) };
-  }
-}
+const lintNeed = (checkout) => (checkout === undefined ? null : checkoutFact("lint", [checkout], null));
 
+const LIST_WRITE = "sage init";
 function mergeCheck(sha, env = process.env, options = {}) {
   return assessMerge(sha, env, options);
+}
+
+function mergeAnswer(sha, env, { pr, project, session }) {
+  let head;
+  try { head = pullRequestHead(pr, project, env); } catch (e) {
+    return { ok: false, reason: e instanceof SlowRead ? lateMerge(e) : `it cannot read the head branch of PR ${pr} from GitHub (${e?.message ?? e}), so it refuses the merge. Nothing merged. Try again, or tell the user.` };
+  }
+  return assessMerge(sha, env, { pr, head, project, session });
 }
 
 function boardLandingCheck(sha, env, logbook, pr, checkout) {
@@ -2376,7 +2322,7 @@ function boardLandingCheck(sha, env, logbook, pr, checkout) {
 
 function assessMerge(sha, env, options, logbook = null) {
   const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
-  const overlap = judged.ok && options.pr && !options.readOnly && options.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), options.project, env);
+  const overlap = judged.ok && options.pr && options.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), options.project, env);
   const refused = overlap ? { ok: false, reason: overlap } : judged;
   const verdict = !refused.ok && seen.docs?.only ? { ok: false, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
@@ -2403,7 +2349,8 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, ses
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
     if (broken) return { ok: false, reason: `the merge check refuses every merge, because ${broken} in ${join(root, "config.json")} is not a number. Set it with sage config ${broken}=<n> (a whole number from ${floor(broken)} to 10), or remove the key.` };
     const [listed, strangers, absent] = [known(root, undefined, undefined, readOnly), [], []];
-    if (!listed) return { ok: false, reason: `the known project list is missing. This read-only check does not make it: sage merge-check --sha <sha> makes ${join(root, "projects.tsv")} or says how to get it back.` };
+    if (!listed) madeBefore(root);
+    if (!listed) return { ok: false, reason: `the known project list is missing, and a read does not make it. A write of the state tool in a logbook of this root, such as ${LIST_WRITE}, makes ${join(root, "projects.tsv")} or says how to get it back.` };
     const each = (logbook === null ? folders(root) : [join(root, logbook)]).flatMap((dir) => {
       if (hasPendingWrite(dir)) {
         if (!readRegular(join(dir, "ledger.tsv"))?.includes(sha) && !pendingNames(dir, sha)) return skipped.push(basename(dir)), [];
@@ -2505,6 +2452,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, ses
   } catch (e) {
     if (e instanceof RecordedWriteError) return { ok: false, reason: `the merge check refuses this merge: ${e.message}` };
     if (e instanceof Refusal) return { ok: false, reason: `the merge check refuses every merge, because ${e.message}` };
+    if (e instanceof SlowRead) return { ok: false, reason: lateMerge(e) };
     const [at, why] = [e?.path, e?.code ?? e?.message ?? e];
     if (at === undefined) return { ok: false, reason: `the merge check failed (${why}), so it refuses every merge.` };
     return { ok: false, reason: `the merge check cannot read ${visible(at)} (${why}), so it refuses every merge. ${fixIt(at, why, root)}` };
@@ -2732,7 +2680,7 @@ function sageCommand(argv, env) {
   if (!COMMANDS.includes(cmd)) refuse(`unknown command "${cmd ?? ""}". Commands: ${COMMANDS.join(", ")}${GONE.includes(cmd) ? `\n${cmd} is gone: give up your own task with unclaim <T>; the work of a stopped session and a task with no owning chief pass on by the pick-up; a task of a live chief moves only through the owner's takeover gate (gate replace <T> --to C<n>).` : ""}`);
   const { pos, opt } = parse(cmd, rest);
   if (cmd === "prior-art") return priorArtCommand(pos, opt, env, refuse);
-  const readOnly = scopedRead(cmd, pos, opt);
+  const readMode = formOf(cmd, pos, opt).kind === "read";
   const root = sageRoot(env), project = resolve(opt.project ?? env.SAGE_PROJECT ?? folderHere());
   if (cmd === "sandbox") {
     if (pos.length === 1 && pos[0] === "entries") {
@@ -2754,12 +2702,12 @@ function sageCommand(argv, env) {
       if (env.SAGE_BOARD_ROOTS && Buffer.byteLength(env.SAGE_BOARD_ROOTS) > 65536) throw new Error("root configuration is too large");
       sources = env.SAGE_BOARD_ROOTS ? JSON.parse(env.SAGE_BOARD_ROOTS) : sessionSources(root, sharedRoot(env), provider);
       const folder = opt.project ?? env.PWD;
-      const located = () => { try { return storeDir(folder, env); } catch (e) { if (readOnly) throw e; return null; } };
+      const located = () => { try { return storeDir(folder, env); } catch (e) { if (readMode) throw e; return null; } };
       const dir = !env.SAGE_BOARD_ROOTS && folder ? located() : null, key = dir && `${isShared(dir, env) ? "shared" : "current"}/${basename(dir)}`;
-      return boardView({ sources, scope, project: folder, logbookKey: readOnly ? key : null, here: key?.startsWith("shared/") ? key : null, providerRoots: sessionRoots(root, legacyRoots(env), provider), taskId: /^T[1-9]\d*$/.test(pos[0] ?? "") ? pos[0] : null, format: opt.view ?? "chat", port: boardPort(env) });
+      return boardView({ sources, scope, project: folder, logbookKey: readMode ? key : null, here: key?.startsWith("shared/") ? key : null, providerRoots: sessionRoots(root, legacyRoots(env), provider), taskId: /^T[1-9]\d*$/.test(pos[0] ?? "") ? pos[0] : null, format: opt.view ?? "chat", port: boardPort(env) });
     } catch (error) { refuse(error.message); }
   }
-  if (!readOnly && statSync(root, { throwIfNoEntry: false })?.isDirectory() && ["projects.tsv", "projects.made"].every((f) => !lstatSync(join(root, f), { throwIfNoEntry: false }))) known(root);
+  if (!readMode && statSync(root, { throwIfNoEntry: false })?.isDirectory() && ["projects.tsv", "projects.made"].every((f) => !lstatSync(join(root, f), { throwIfNoEntry: false }))) known(root);
   if (cmd === "projects" && isShared(storeDir(project, env), env)) guard(storeDir(project, env), cmd, pos, opt, project, env);
   if (cmd === "projects") return pos.join(" ") === "rebuild" && opt["accept-listing"] === "yes" ? rebuild(dirname(storeDir(project, env))) : refuse(`projects takes only: ${REBUILD.slice(5)}. It lists each logbook folder that is in ${root} now as a known project, so that its verdicts count in the merge check. Run it only when the user asks for it, and show the user the folders that it prints.`);
   if (cmd === "link") {
@@ -2770,7 +2718,7 @@ function sageCommand(argv, env) {
   if (cmd === "merge-check") {
     const cycles = opt.cycles === undefined ? undefined : (typed("cycles.small", opt.cycles) ?? refuse("--cycles is a whole number from 1 to 10"));
     if (opt.pr !== undefined && !PR.test(opt.pr)) refuse("--pr is the pull request's number, with no leading zero, for example --pr 5");
-    const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief });
+    const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, readOnly: readMode });
     return r.ok ? r.reason : refuse(r.reason);
   }
   if (cmd === "config" && !pos.some(ownKey)) {
@@ -2814,7 +2762,7 @@ function sageCommand(argv, env) {
     const printed = visible(project);
     refuse(`no logbook for the project ${printed}. ${printed === project ? `Run: sage init --project ${shell(project)}` : "Its path has control characters, so no command is printed to paste. Rename the folder, or run sage init from inside it."}`);
   }
-  if (readOnly || readForm(cmd, pos, opt) || cmd === "stats" || (cmd === "pages" && pos[1] !== "record") || cmd === "message" || cmd === "worktrees" || (cmd === "storage" && pos[0] !== "clean")) return act(cmd, pos, opt, dir, env, [], project);
+  if (namesNoChief(writerClass(cmd, pos, opt).kind)) return act(cmd, pos, opt, dir, env, [], project);
   notePlugin(env);
   if (place.row && !place.row.commits && fillCommits(place.checkout, env)) locate(project, env);
   const run = () => change(cmd, pos, opt, dir, env, skip, project, place.shared);
@@ -2887,7 +2835,7 @@ function change(cmd, pos, opt, dir, env, skip, project, guarded) {
   const changeLoss = opt["accept-change-loss"] !== undefined;
   return withLock(dir, () => {
     if (!changeLoss) ready(dir, env, skip);
-    const picked = guarded && !changeLoss && !skip.length && opt.lead === undefined && writerClass(cmd, pos).kind !== "read" ? pickup(dir, opt.chief, env) : "";
+    const picked = guarded && !changeLoss && !skip.length && opt.lead === undefined && !namesNoChief(writerClass(cmd, pos, opt).kind) ? pickup(dir, opt.chief, env) : "";
     try {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
       if (shutByArchive(dir, cmd, pos)) refuse(ARCHIVED_OWNER);
@@ -3070,15 +3018,26 @@ function keepRunText(project, { kind, run, task, text }, env = process.env) {
   renameSync(temp, file);
   return file;
 }
+function prRepository(project) {
+  try { return githubRemote(readLocalGit(projectRoot(resolve(project)), ["config", "--get", "remote.origin.url"]).toString().trim()); } catch { return undefined; }
+}
+function usersPartBar(project, task, env) {
+  const repository = prRepository(project);
+  if (!repository || !task.pr) return;
+  const again = `then move ${task.id} to verified again. Nothing changed.`;
+  let text;
+  try { text = usersPart(pullRequestBody(task.pr, repository, project, env)); }
+  catch (error) { refuse(`${task.id} reaches verified only when the description of PR ${task.pr} has its "${USERS_TITLE}" part, and sage cannot read the description: ${error.message}. Check gh (gh auth status), ${again}`); }
+  if (!text) refuse(`PR ${task.pr} of ${task.id} has no "${USERS_TITLE}" part (at most 64 KiB) in its description, so the board would have no text for this change. Add the heading "## ${USERS_TITLE}" with what the user can now see or do (or one line that says that nothing changes for users): gh pr edit ${task.pr} --body-file <file>, ${again}`);
+}
 function keepUsersText(dir, project, task, env) {
-  let repository;
-  try { repository = githubRemote(readLocalGit(projectRoot(resolve(project)), ["config", "--get", "remote.origin.url"]).toString().trim()); } catch {}
+  const repository = prRepository(project);
   if (!repository || !task.pr) return "";
-  const what = `PR ${task.pr}'s "What changes for users"`;
+  const what = `PR ${task.pr}'s "${USERS_TITLE}"`;
   let text;
   try { text = usersPart(pullRequestBody(task.pr, repository, project, env)); }
   catch (error) { return ` · ${what} is not kept: ${error.message}`; }
-  if (!text) return ` · PR ${task.pr} has no "What changes for users" part (at most 64 KiB), so the board has no text for this change`;
+  if (!text) return ` · PR ${task.pr} has no "${USERS_TITLE}" part (at most 64 KiB), so the board has no text for this change`;
   const folder = join(dir, USERS_FOLDER), temp = join(folder, `.${task.id}-${randomUUID()}.tmp`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(temp, `${text}\n`, { mode: 0o600, flag: "wx" });
@@ -3226,14 +3185,14 @@ function abandonsUnclaimed(task, [, set, ...changes], opt, lead) {
 
 function leadProblem(view, lead, request, project, env = process.env) {
   const head = () => { const branch = view.task(lead.task)?.branch; return branch ? branchTip(project, branch, env) : ""; };
-  return leadPolicy(request, { lead, view, ofTask, branchOfTask, head });
+  return leadPolicy(request, { lead, view, ofTask, branchOfTask, head, proof: (finding) => proofOf(view.dir, finding, "fix", undefined, head) });
 }
 
 const askedMilestone = (id, renamed) => (id === undefined ? undefined : (renamed.get(id) ?? id));
 
 function guard(dir, cmd, pos, opt, project, env) {
-  const need = writerClass(cmd, pos);
-  if (need.kind === "read") return undefined;
+  const need = writerClass(cmd, pos, opt);
+  if (namesNoChief(need.kind)) return undefined;
   const known = (chief) => chiefs(dir).some((r) => r.id === chief) || refuse(`${visible(chief)} is not a chief of this logbook (${join(dir, "chiefs.tsv")}). Nothing changed.`);
   if (need.kind === "owner" && opt.lead === undefined) return opt.chief !== undefined && known(opt.chief) ? opt.chief : undefined;
   const name = [cmd, ...pos.slice(0, 1)].join(" ");
@@ -3271,10 +3230,10 @@ function chiefLink(project, native, chief, from, env = process.env) {
 }
 
 function actorOptions(project, [cmd, ...rest], { native, leadTask }, env = process.env) {
-  const { pos } = parse(cmd, rest);
+  const { pos, opt } = parse(cmd, rest);
   if (cmd === "merge-check") return locate(project, env).shared ? [`--chief=${chiefFor(project, native, env)}`] : [];
-  const kind = writerClass(cmd, pos).kind, answers = cmd === "gate" && pos[0] === "answer" && !leadTask;
-  if (kind === "read" || (kind === "owner" && !answers) || !locate(project, env).shared) return [];
+  const kind = writerClass(cmd, pos, opt).kind, answers = cmd === "gate" && pos[0] === "answer" && !leadTask;
+  if (namesNoChief(kind) || (kind === "owner" && !answers) || !locate(project, env).shared) return [];
   if (answers) return ((me) => (me ? [`--chief=${me}`] : []))(chiefFor(project, native, env, true));
   if (!leadTask) return [`--chief=${chiefFor(project, native, env)}`];
   const run = logbookView(project, env).leadRun(leadTask) ?? refuse(`${leadTask} has no running lead run, so this lead writes nothing. Report to your chief. Nothing changed.`);
@@ -3510,6 +3469,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const planned = planTaskChanges(before, task.id, more, now(), { ...Object.fromEntries(["findings", "ledger", "gates", "milestones", "releases"].map((t) => [t, read(dir, t)])), maxRounds: config(env, dir).max_rounds, why, reason: cell(opt.why ?? ""), project, env });
         if (planned.same && ["tasks", "runs", "decisions"].every((t) => JSON.stringify(planned[t]) === JSON.stringify(before[t]))) return `${task.id} is ${task.state} already. Nothing changed.`;
         const merging = task.state !== "merged" && planned.task.state === "merged";
+        if (planned.walked.slice(1).includes("verified") || (planned.task.state === "verified" && planned.task.pr !== task.pr)) usersPartBar(project, planned.task, env);
         if (JSON.stringify(planned.decisions) !== JSON.stringify(before.decisions)) write(dir, "decisions", planned.decisions);
         if (JSON.stringify(planned.runs) !== JSON.stringify(before.runs)) write(dir, "runs", planned.runs);
         write(dir, "tasks", planned.tasks);
@@ -3749,10 +3709,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const big = t === "dismiss" && f.status === "open" && f.severity === "low" && roundKeys(taskOf(dir, id).task).includes(f.key)
           ? findings.filter((g) => g.task === id && g.status === "open" && g.severity !== "low").map((g) => g.key) : [];
         if (big.length) refuse(`${f.key} is a low fix of ${id}'s current round, and ${big.join(", ")} is open: ${f.key} joins the next round with it, so it is not dismissed now.`);
-        const proof = opt.proof === undefined ? undefined : proofOf(dir, f, t, opt.proof);
+        const proof = proofOf(dir, f, t, opt.proof, () => { const branch = taskOf(dir, id).task.branch; return branch ? branchTip(project, branch, env) : ""; });
         const reason = proof && proof.outcome === "not reproduced" ? `not reproduced in ${opt.proof}${opt.reason ? `: ${opt.reason}` : ""}` : opt.reason;
         if (t === "dismiss") Object.assign(f, { reason: need(reason, "--reason for a dismissal"), status: "dismissed" });
-        if (proof) write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t} --proof ${opt.proof}`, why: `${opt.proof} ${proof.outcome} on ${proof.sha}` }]);
+        if (proof) write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` }]);
         f.triage = t;
       } else if (sub === "close") {
         if (f.triage !== "fix" && f.triage !== "ask") refuse(`${f.key} is not triaged as fix or ask`);
@@ -3900,7 +3860,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const { task } = taskOf(dir, id), to = chiefNamed(dir, opt.to);
         if (task.chief === to) refuse(`${task.id} already belongs to ${to}. Nothing changed.`);
         const other = openTakeovers(gates, task).find(({ p }) => p.to !== to)?.g;
-        if (other) refuse(`${other.id} is open already: it asks to hand ${task.id} to ${chiefLabel(dir, replaceOf(other).to)}. A task has one open takeover question at a time: ${sub === "give" ? `answer ${other.id} first (or undo your board answer to it), then give ${task.id} again` : `ask the owner to answer ${other.id} first, then ask for ${task.id} again`}. Nothing changed.`);
+        if (other) refuse(`${other.id} is open already: it asks to hand ${task.id} to ${chiefLabel(dir, replaceOf(other).to)}. A task has one open takeover question at a time: ${sub === "give" ? `answer ${other.id} first, then give ${task.id} again (an answer on the board counts once the chief picks it up)` : `ask the owner to answer ${other.id} first, then ask for ${task.id} again`}. Nothing changed.`);
         return takeoverGate(dir, task, to);
       }
       if (sub === "answer" || sub === "undo") {
@@ -4126,7 +4086,7 @@ function withLock(dir, fn) {
   const tmp = `${lock}.${token}`;
   mkdirSync(tmp);
   writeFileSync(join(tmp, `${token}.json`), JSON.stringify({ pid: process.pid, host: hostname(), machineId, ...(boot === null ? {} : { boot }), start: START, at: Date.now() }));
-  const t0 = Date.now();
+  const t0 = Date.now(), most = timeLeft(LOCK_WAIT_MS);
   for (let checked = ""; ; ) {
     try {
       renameSync(tmp, lock);
@@ -4142,7 +4102,7 @@ function withLock(dir, fn) {
     const checkStart = h && waited > 500 && checked !== h.file;
     if (checkStart) checked = h.file;
     if (h && gone(h, boot, checkStart, probe, machineId) && clear(lock, h.file)) continue;
-    if (waited >= LOCK_WAIT_MS) {
+    if (waited >= most) {
       rmSync(tmp, { recursive: true, force: true });
       const who = h ? `pid ${cell(h.pid)} on ${cell(h.host)} has held ${lock}${Number.isFinite(h.at) ? ` for ${((Date.now() - h.at) / 1000).toFixed(1)} s` : ""}` : `${lock} has no valid owner file`;
       refuse(`the logbook is busy: ${who}. Nothing changed. Run the command again; if no sage command runs${h ? ` on ${cell(h.host)}` : ""}, remove ${lock} first.`);
@@ -4185,5 +4145,5 @@ const { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pl
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

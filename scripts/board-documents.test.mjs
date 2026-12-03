@@ -204,7 +204,7 @@ test("T1064, T1093: the full question view shows the kept message in one column,
   assert.deepEqual([...page.html.matchAll(/<section class="answer[^"]*"><h3>([^<]+)/g)].map(match => match[1].trim()), ["A: yes, as a new private list", "B: no"], "the pick (row 1) comes first");
   assert.match(page.html, /A: yes, as a new private list <span class="pill grafted">C1's pick<\/span><\/h3><dl><dt>Next<\/dt><dd>C1 adds &#34;Copy to my lists&#34; and builds after T3 merges\.<\/dd><dt>Cost<\/dt><dd>About 1 to 2 h more agent time/);
   assert.match(page.html, /href="\/read\/[\w-]+\/page\/designs\/v2\/notes\.md\?back=q-G4">Design notes of v2<\/a>/);
-  assert.match(page.html, /<a class="back" href="\/app\/#">&#8592; Back to Needs you<\/a>/);
+  assert.match(page.html, /<a class="back" href="\/app\/#question\?key=shared%2Fsample-app-abc123%2FG4">&#8592; Back to the question<\/a>/, "F-T1077-1: the reader's Back returns to the board's view of the question");
   assert.match(read(w, "T10", "page", "designs/v2/notes.md", { back: "q-G4" }).html, /<a class="back" href="\/read\/[\w-]+\/question\/G4">&#8592; Back to G4<\/a>/, "a page opened from the question returns to it");
   const old = read(w, "T30", "question", "G5");
   assert.match(old.text, /Not kept\. The logbook has only the question and the options of G5, not its full message\./);
@@ -496,7 +496,8 @@ test("T1075: Markdown keeps its heading steps under the title, its table alignme
   assert.deepEqual([...levels.matchAll(/<(h[1-6])\b/g)].map(match => match[1]), ["h1", "h2", "h2"], "the title is h1 and the page's ## headings are h2");
   writeFileSync(join(w.pages, "T3", "more.md"), "# More\n\n- [new](#whats-new) [rule](retry-design.md#the-rule)\n\n## What's new?\n\n| a | b |\n| :- | -: |\n| 1 | 2 |\n\nA family: \u{1F468}‍\u{1F469}. Bidi: ‮evil.\n");
   const page = read(w, "T3", "page", "more.md");
-  assert.match(page.html, /<a href="#h-what-s-new">new<\/a>/);
+  assert.match(page.html, /<a href="#h-whats-new">new<\/a>/);
+  assert.match(page.html, /<h2 id="h-whats-new">/, "the heading's id is the one that a link in GitHub's form names");
   assert.match(page.html, /<a href="\/read\/[\w-]+\/page\/retry-design\.md#h-the-rule">rule<\/a>/);
   assert.match(page.html, /<th class="al-left">a<\/th>\s*<th class="al-right">b<\/th>/);
   assert.doesNotMatch(page.html, / style="/, "no style attribute, which the reader's policy blocks");
@@ -541,4 +542,31 @@ test("T1075: a design keeps its newest 30 versions and says how many folders it 
   addFixtureRows(w, "decisions", [{ at: NOW, task: "T3", decision: `page ${w.pages}/T3/notes.md sha256 ${"ef".repeat(32)}`, why: "again" }]);
   const task = w.model().tasks.find(item => item.key === KEY("T3"));
   assert.deepEqual(recordedPages(task, join(w.pages, "T3")).map(item => [item.file, item.sha.slice(0, 2)]), [["gone-plan.md", "ab"], ["notes.md", "ef"]]);
+});
+
+test("T1077: the reader links another page's heading in GitHub's form, takes a page part's path only inside its task's pages folder, shows an answer that waits on the board, and titles a takeover question by its ask", t => {
+  const w = world(t), file = join(w.logbook, "gates", "G4.json"), kept = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(join(w.pages, "T3", "news.md"), "# News\n\n## What's new?\n\nText.\n");
+  writeFileSync(join(w.pages, "T3", "links.md"), "# Links\n\n[the news](news.md#whats-new)\n");
+  assert.match(read(w, "T3", "page", "links.md").html, /<a href="\/read\/[\w-]+\/page\/news\.md#h-whats-new">the news<\/a>/, "F-T1077-34: the link names the id");
+  assert.match(read(w, "T3", "page", "news.md").html, /<h2 id="h-whats-new">/, "F-T1077-34: that the other page's heading has");
+
+  mkdirSync(join(w.dir, "elsewhere", "T10"), { recursive: true });
+  writeFileSync(join(w.dir, "elsewhere", "T10", "notes.md"), "# Not a page of T10\n");
+  const gates = join(w.logbook, "gates.tsv"), [head, ...lines] = readFileSync(gates, "utf8").trimEnd().split("\n");
+  writeFileSync(gates, [`${head}\tanswered\tkind\tchief`, ...lines.map(line => `${line}\t\t\t`)].join("\n") + "\n");
+  addFixtureRows(w, "gates", [
+    { id: "G21", task: "T10", question: "Which?", options: "A: yes|B: no", recommendation: "A: yes", at: NOW, answered: JSON.stringify({ via: "board", at: NOW, answer: "B: no" }) },
+    { id: "G22", task: "T10", question: "Hand T10 from C1 (claude) to C2 (codex)? Runs that end as failed: none. Approve: C2 owns T10. Decline: nothing changes, and C1 stays the owning chief. Title of T10: x", options: "approve|decline", at: NOW, answer: "approve", kind: "replace", chief: "C2" }]);
+  writeFileSync(join(w.logbook, "gates", "G21.json"), JSON.stringify({ ...kept, gate: "G21", message: { kind: "question", title: "Which?", blocks: [
+    { t: "table", head: ["Answer"], rows: [["A: yes"], ["B: no"]] },
+    { t: "page", title: "Outside by path", path: join(w.dir, "elsewhere", "T10", "notes.md") },
+    { t: "page", title: "Inside by path", path: join(w.pages, "T10", "designs", "v2", "notes.md") }] } }));
+  const pending = read(w, "T10", "question", "G21");
+  assert.doesNotMatch(pending.html, /Outside by path/, "F-T1077-35: a path outside the task's pages folder names no page");
+  assert.match(pending.html, />Inside by path<\/a>/);
+  assert.match(pending.text, /You answered B: no on the board at \d\d:\d\d\. It waits for .+ to pick it up\. Until then, Undo on the board takes it back\./, "F-T1077-19");
+  assert.doesNotMatch(pending.text, /Answer on the board or in the chat/, "F-T1077-19: no offer to answer again");
+  assert.deepEqual([...pending.html.matchAll(/<h3>([^<]+?) ?(?:<span class="pill grafted">[^<]*<\/span> ?)?<span class="pill done">Your answer/g)].map(match => match[1]), ["B: no"]);
+  assert.match(read(w, "T10", "question", "G22").html, /<h1>Hand T10 from C1 \(claude\) to C2 \(codex\)\?<\/h1>/, "F-T1077-11: the ask, not what each answer does");
 });

@@ -792,7 +792,7 @@ test("shared merge and push extraction applies push rules and injected branch ev
     const tool = join(f.plugin, "skills/sage/sage.mjs");
     mkdirSync(join(f.dir, "project/nested"), { recursive: true });
     const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => dir === join(f.dir, "project/nested") ? "main" : "topic") });
-    for (const text of ["git push origin topic", "git push -u --follow-tags origin topic", "git push --delete origin topic",
+    for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
       "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
       "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
       "sh -c 'git push origin topic'", "eval git push origin topic", "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
@@ -800,7 +800,7 @@ test("shared merge and push extraction applies push rules and injected branch ev
     }
     for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
       "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
-      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic",
+      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
       "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'",
       "eval git push origin main", "echo $(git push origin HEAD)", "git push 'origin"]) {
       assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
@@ -1458,11 +1458,11 @@ test("shared push policy applies the same branch and force rules in both isolate
     const calls = [];
     let branch = "topic";
     const policy = adapter.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => { calls.push(dir); return branch; }) });
-    for (const text of ["git push origin topic", "git push -u --follow-tags origin topic", "git push --delete origin topic",
+    for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
       "echo 'git push origin main'", "git status", "echo 'git push origin main' | sh"]) assert.equal(policy.pushProblem(text, f.dir), undefined, text);
     for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
       "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
-      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic",
+      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
       "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'", "git push 'origin"]) {
       const before = calls.length;
       assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
@@ -1980,32 +1980,6 @@ test("shared write classification preserves numeric and device-like redirection 
 });
 
 
-const reportApi = await import("../plugins/sage-codex/core/index.mjs");
-const report = ["STATUS done", "RESULT PASS", "EVIDENCE node check.mjs: 3 passed", "FINDINGS none", "QUESTIONS none", "NOT VERIFIED real model", "BRANCH none"].join("\n");
-
-test("report structure retains evidence without converting a child claim into a verdict", () => {
-  assert.equal(typeof reportApi.parseReport, "function");
-  assert.equal(reportApi.parseReport(report).EVIDENCE, "node check.mjs: 3 passed");
-  for (const status of ["done", "blocked", "question"]) {
-    assert.equal(reportApi.parseReport(report.replace("STATUS done", `**STATUS**: ${status}`)).STATUS, status);
-  }
-  assert.deepEqual(Object.keys(reportApi.parseReport(report)), reportApi.REPORT_FIELDS);
-  assert.deepEqual(reportApi.parseReport("```text\n" + report + "\n```"), reportApi.parseReport(report));
-});
-
-test("report structure rejects missing empty repeated malformed and oversized fields", () => {
-  assert.equal(typeof reportApi.parseReport, "function");
-  for (const field of reportApi.REPORT_FIELDS) {
-    const rows = report.split("\n");
-    assert.throws(() => reportApi.parseReport(rows.filter(line => !line.startsWith(field)).join("\n")));
-    assert.throws(() => reportApi.parseReport(rows.map(line => line.startsWith(field) ? field : line).join("\n")));
-    assert.throws(() => reportApi.parseReport(report + `\n${field} other`));
-  }
-  for (const value of [null, {}, report.replace("STATUS done", "STATUS success"), report + "\0", report + "\ud800", report + "x".repeat(32 * 1024)]) {
-    assert.throws(() => reportApi.parseReport(value));
-  }
-});
-
 test('role edit policy matches the shared writer and independent review roles in both bundles', async t => {
   for (const provider of ['claude', 'codex']) {
     const f = { api: await import(pathToFileURL(join(isolated(t, provider).plugin, "core/index.mjs"))) };
@@ -2018,68 +1992,6 @@ test('role edit policy matches the shared writer and independent review roles in
       { sage: 'on', role: 'lead' }, { sage: true }, {}]) assert.throws(() => f.api.roleEditDenied(context));
   }
 });
-
-const reviewTarget = () => ({ branch: 'codex/t1-review', sha: 'a'.repeat(40), round: 0, cycle: 1 });
-
-function claimedReview(role, changes = {}) {
-  const target = reviewTarget();
-  return { STATUS:'done', RESULT:role === 'qa' ? 'PASS' : 'CLEAN',
-    EVIDENCE:JSON.stringify({commit:target.sha,round:target.round,cycle:target.cycle,summary:'Reviewed the saved change.'}),
-    FINDINGS:'[]', QUESTIONS:'none', 'NOT VERIFIED':'Real model behavior.', BRANCH:target.branch, ...changes };
-}
-
-test('review claims map every clean and blocking result without accepting a verdict', async t => {
-  for (const provider of ['claude','codex']) {
-    const f = { api: await import(pathToFileURL(join(isolated(t, provider).plugin, "core/index.mjs"))) };
-    for (const [role,kind] of [['code-reviewer','review-clean'],['security-reviewer','security-clean'],['ux-reviewer','ux-clean'],['qa','qa-pass']]) {
-      const report = claimedReview(role), original = structuredClone(report), target = reviewTarget();
-      const clean = f.api.parseReviewReport(report, role, target);
-      assert.deepEqual(clean, {kind,evidence:{commit:target.sha,round:0,cycle:1,summary:'Reviewed the saved change.'},findings:[]});
-      for (const severity of ['low','medium','high']) {
-        const findings = [{severity,summary:'A concrete finding.'}];
-        const result = severity === 'low' ? report.RESULT : role === 'qa' ? 'FAIL' : 'FINDINGS';
-        const parsed = f.api.parseReviewReport({...report,RESULT:result,FINDINGS:JSON.stringify(findings)},role,target);
-        assert.equal(parsed.kind, severity === 'low' ? kind : role === 'qa' ? 'qa-fail' : 'findings');
-        assert.deepEqual(parsed.findings,findings);
-      }
-      assert.deepEqual(report, original); assert.deepEqual(target, reviewTarget());
-      clean.evidence.commit = 'b'.repeat(40);
-      assert.equal(f.api.parseReviewReport(report,role,target).evidence.commit,'a'.repeat(40));
-    }
-  }
-});
-
-test('review claims refuse changed targets unanswered questions and contradictory findings', async t => {
-  const f = { api: await import(pathToFileURL(join(isolated(t, "codex").plugin, "core/index.mjs"))) };
-  assert.equal(f.api.parseReviewReport(claimedReview('qa'),'qa',reviewTarget()).kind,'qa-pass');
-  for (const role of ['code-reviewer','security-reviewer','ux-reviewer','qa']) {
-    const good = claimedReview(role), evidence = JSON.parse(good.EVIDENCE);
-    const changes = [{BRANCH:'codex/t2'}, {STATUS:'blocked'}, {STATUS:'question'}, {QUESTIONS:'Please approve this.'},
-      {RESULT:'done'}, {RESULT:role === 'qa' ? 'CLEAN' : 'PASS'},
-      ...[{commit:'b'.repeat(40)},{round:1},{cycle:2}].map(change=>({EVIDENCE:JSON.stringify({...evidence,...change})})),
-      {FINDINGS:JSON.stringify([{severity:'medium',summary:'A blocking finding.'}])},
-      {RESULT:role === 'qa' ? 'FAIL' : 'FINDINGS'},
-      {RESULT:role === 'qa' ? 'FAIL' : 'FINDINGS',FINDINGS:JSON.stringify([{severity:'low',summary:'A small finding.'}])}];
-    for (const change of changes) assert.throws(()=>f.api.parseReviewReport({...good,...change},role,reviewTarget()), /does not match/);
-  }
-  for (const role of ['lead','implementer','chief-of-staff','unknown',null])
-    assert.throws(()=>f.api.parseReviewReport(claimedReview('qa'),role,reviewTarget()),/does not match/);
-});
-
-test('review claims refuse malformed input with fixed errors and no caller mutation', async t => {
-  const f = { api: await import(pathToFileURL(join(isolated(t, "codex").plugin, "core/index.mjs"))) }, good = claimedReview('qa'), evidence = JSON.parse(good.EVIDENCE);
-  assert.equal(f.api.parseReviewReport(good,'qa',reviewTarget()).kind,'qa-pass');
-  const inputs = [null,[],{}, {...good,EXTRA:'private'}, {...good,QUESTIONS:null}, {...good,EVIDENCE:'{private invalid json'},
-    ...[null,[],{...evidence,extra:true},{...evidence,summary:''},{...evidence,summary:'private\u0001'}].map(value=>({...good,EVIDENCE:JSON.stringify(value)})),
-    ...[null,{},[null],[{severity:'critical',summary:'private'}],[{severity:'low',summary:''}],[{severity:'low',summary:'private',extra:true}]].map(value=>({...good,FINDINGS:JSON.stringify(value)})),
-    {...good,EVIDENCE:'x'.repeat(32769)}];
-  for (const input of inputs) {
-    const before = structuredClone(input);
-    assert.throws(()=>f.api.parseReviewReport(input,'qa',reviewTarget()), error => error.message === 'The review report does not match its target or findings');
-    assert.deepEqual(input,before);
-  }
-});
-
 
 test('T47: packaged SDK keeps Zod tool validation and refuses unused JSON Schema elicitation', async t => {
   const { dir, plugin } = isolated(t, 'codex');

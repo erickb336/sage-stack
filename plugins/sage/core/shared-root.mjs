@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ghGet } from "./branch-protection.mjs";
+import { SlowRead } from "./host-limits.mjs";
 import { readLocalGit } from "./local-git.mjs";
 import { logbookFolder as folderOf } from "./logbook-fields.mjs";
 import { stoppedText } from "./move-text.mjs";
@@ -18,9 +19,13 @@ const COMMITS = /^(?:[0-9a-f]{40,64}(?:,[0-9a-f]{40,64})*)?$/;
 const SHALLOW = "A shallow clone needs its full history here: run git fetch --unshallow in it, then try again.";
 const LASTS = "Note: no sage command can change this answer later.";
 
+export const gitRemote = (url) => {
+  const match = /^(?:(?:https:\/\/(?:[^\s/@]+@)?|ssh:\/\/git@)([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\d+)(?=\/))?|git@([A-Za-z0-9][A-Za-z0-9.-]*))[:/]([A-Za-z0-9][A-Za-z0-9-]*)\/([\w-][\w.-]*?)(?:\.git)?\/?$/.exec(url ?? "");
+  return match ? { host: match[1] ?? match[3], port: match[2], owner: match[4], repo: match[5] } : null;
+};
 export const githubRemote = (url) => {
-  const match = /^(?:https:\/\/(?:[^\s/@]+@)?|ssh:\/\/git@|git@)github\.com[:/]([A-Za-z0-9][A-Za-z0-9-]*)\/([\w-][\w.-]*?)(?:\.git)?\/?$/.exec(url ?? "");
-  return match ? `${match[1]}/${match[2]}` : null;
+  const remote = gitRemote(url);
+  return remote?.host === "github.com" && !remote.port ? `${remote.owner}/${remote.repo}` : null;
 };
 const renamedOnGitHub = (names, env) => {
   const deadline = Date.now() + 3000, found = [];
@@ -62,12 +67,12 @@ export const gone = ({ root }) => {
 export const checkoutGone = ({ root }) => gone({ root: join(root, ".git") });
 const disjoint = (a, b) => !!a && !!b && !a.split(",").some((commit) => b.split(",").includes(commit));
 const shares = (a, b) => !!a && !!b && !disjoint(a, b);
-export const ownerOf = (rows, folder) => {
-  const mine = rows.filter((r) => r.folder === folder && r.commits).sort((a, b) => a.at.localeCompare(b.at)), live = mine.filter((r) => !gone(r));
+export const ownerOf = (rows, folder, isGone = gone) => {
+  const mine = rows.filter((r) => r.folder === folder && r.commits).sort((a, b) => a.at.localeCompare(b.at)), live = mine.filter((r) => !isGone(r));
   return live.find((r) => shares(r.commits, mine[0].commits)) ?? live[0] ?? mine[0];
 };
-export const linkedRows = (rows, folder) => {
-  const owner = ownerOf(rows, folder), mine = rows.filter((r) => r.folder === folder).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 64);
+export const linkedRows = (rows, folder, isGone = gone) => {
+  const owner = ownerOf(rows, folder, isGone), mine = rows.filter((r) => r.folder === folder).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 64);
   return { linked: mine.filter((r) => !owner || !r.commits || shares(r.commits, owner.commits)), foreign: mine.filter((r) => owner && r.commits && !shares(r.commits, owner.commits)) };
 };
 export const plainName = (name) => String(name ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
@@ -274,7 +279,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
       url = readLocalGit(checkout, ["config", "--get", "remote.origin.url"]).toString().trim();
     } catch (e) {
       if (e.status === 1) return null;
-      refuse(`refused: sage cannot read the GitHub remote of ${visible(checkout)} (${e.code ?? `git exit ${e.status}`}), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
+      refuse(`refused: sage cannot read the GitHub remote of ${visible(checkout)} (${e instanceof SlowRead ? e.message : e.code ?? `git exit ${e.status}`}), so it cannot tell a clone of this repository from a fork. Nothing changed. Ask the owner to check that checkout's Git config.`);
     }
     return githubRemote(url);
   }
@@ -296,7 +301,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
         return readLocalGit(checkout, args).toString();
       } catch (e) {
         if (typeof e.status === "number") return undefined;
-        refuse(e.code === "ETIMEDOUT" ? `git took more than 5 s to find the first commit of ${visible(checkout)}. sage made no row. Run the command again.` : `git cannot run on ${visible(checkout)} (${e.code ?? e.message}). sage made no row. Ask the user to check the Git install.`);
+        refuse(e instanceof SlowRead ? `git took more than 5 s to find the first commit of ${visible(checkout)}. sage made no row. Run the command again.` : `git cannot run on ${visible(checkout)} (${e.code ?? e.message}). sage made no row. Ask the user to check the Git install.`);
       }
     };
     const out = read(["rev-list", "--max-parents=0", "HEAD"]);

@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { readBoardSources } from "./board-reader.mjs";
+import { outsideCounts, readBoardSources } from "./board-reader.mjs";
 import { buildBoardModel, projectName } from "./board-model.mjs";
 import { renderBoardText, renderTaskText, renderBoardStatus } from "./board-render.mjs";
 import { createStateTool } from "./state.mjs";
@@ -12,10 +12,11 @@ export function landingRule(sources, logbookKey = null) {
   const roots = new Map(sources.map(source => [source.id, source.path]));
   return (id, sha, pr, book) => {
     const checkout = isAbsolute(book?.checkout ?? "") && { logbook: book.key.slice(id.length + 1), root: book.checkout };
-    const root = roots.get(id), result = logbookKey === null
+    const root = roots.get(id), missed = outsideCounts().misses, result = logbookKey === null
       ? mergeCheck(sha, { SAGE_HOME: root }, { pr, readOnly: true, checkout })
       : boardLandingCheck(sha, { SAGE_HOME: root }, logbookKey.slice(id.length + 1), pr, checkout);
-    return { ok: result.ok, scope: logbookKey === null ? "all" : "project", reason: result.reason.split(`${root}${sep}`).join("") };
+    const scope = logbookKey === null ? "all" : "project";
+    return outsideCounts().misses > missed ? { ok: false, scope, unread: true, reason: "" } : { ok: result.ok, scope, reason: result.reason.split(`${root}${sep}`).join("") };
   };
 }
 

@@ -303,6 +303,16 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 | High, and the proof check did not show it again, or it has no proof | It gives the finding to the chief, which decides. |
 | Low | It leaves the finding open on the task's polish list, dismisses it with a reason, adds it to a round, or gives it to the chief to move to a follow-up task. |
 
+**When CI fails.** The lead waits for CI on each head before its reviews and QA (`wait.mjs <T> --ci` in Claude Code, `ci-wait.mjs <T>` in Codex). When CI fails while the task is at reviewing, the lead repairs it itself, in a round:
+
+1. It reads each failed job's log under the job's line of the wait: the failed step, all of it up to 100 lines, else its failure lines and its end, with a line that counts the lines left out. Each log line starts with `|`, with no terminal control or invisible characters: it is data, and the implementer takes a failed step's command from the head's own workflow file in `.github/workflows`, never from the log. The wait reads a log only for a GitHub Actions job of the repository of origin (its host and repository, never those of the check's link); for any other failed check, its line says why.
+2. It records `checks-fail` on its own head and its own pull request, and adds a finding with source `checks`. That finding needs no proof check: the checks-fail on the head backs it.
+3. It runs the repair round, which counts toward the limit of 3 rounds. After CI passes on the repair's head, it closes the finding and runs the cycle on that head.
+
+The lead repairs every failure on its head, also one that its pull request did not cause: a flaky test is a bug. A checks-fail blocks its commit for good, and the state tool refuses a review or QA run on that commit. A lead never records `checks-pass`: that verdict and the merge stay the chief's.
+
+The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fails on a repair's head (the task is at repairing), the wait cannot read the result (for example, a check was cancelled and no check still runs), or the task is held. The chief then records the checks verdict.
+
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
 
 - one command and the output line that shows the problem, or a screenshot and its steps;
@@ -433,6 +443,50 @@ sage config commit_email=12345+name@users.noreply.github.com commit_name="Your N
 - Without the setting, the hook checks no commit identity. `commit_email=` alone removes it.
 - The chief's own commits, a git alias and an identity from an exported variable are not checked.
 
+### The author check at a push
+
+The commit rule above checks the command. The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
+
+- **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
+- **Tags:** for a tag push, it reads the new commits of the tag in the same way, and the tag itself when it is an annotated tag. A tag goes only by its name (`v1` or `refs/tags/v1`). `--tags` is refused, and an annotated tag of another tag is refused, because the hook reads the tagger of the outer tag only.
+- **Follow tags:** the hook refuses a push with `--follow-tags`, or while the git setting `push.followTags` is on, because such a push also sends annotated tags that it does not name. This includes a branch delete and a push of a tag by its name. The refusal gives the same push with `--no-follow-tags`, which sends no tag that it does not name.
+- **The rule:** the author email and the committer email of each new commit, and the tagger email of each annotated tag, equal `commit_email`, in any letter case. One commit or tag with another email refuses the whole push, and the refusal names up to 5 of them. Nothing is sent.
+- **Submodules:** the hook refuses a push while the git setting `push.recurseSubmodules` is `on-demand` or `only`, or `submodule.recurse` is on, because such a push also sends new commits of the submodules, which the hook does not check. When both settings are set, the one that comes last in git's settings decides, as in git. The hook also refuses the flags `--recurse-submodules=on-demand` and `only`, and each refusal gives the same push with `--recurse-submodules=no`.
+- **Settings that send a branch elsewhere:** with `push.default` set to `upstream` or `tracking`, or with a `remote.<remote>.push` setting, git can send `git push origin <branch>` onto another branch, such as main. The hook then refuses the push. The refusal gives the same push with the branch named on both sides, which git sends to the branch of the same name: `git push origin <branch>:refs/heads/<branch>`.
+- **Names and settings that git cannot read:** with such a setting, the line of the refusal gives a tag as `<tag>:refs/tags/<tag>`. A name that is not a local branch or tag, and a `push.default` value that git cannot read (such as `UpStream`), are refused with no line. Fix the name or the setting first.
+- **It passes:** a branch delete (with `--no-follow-tags` while `push.followTags` is on), a push with no new commits, and every push when `commit_email` is not set.
+- **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
+- **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
+- **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
+- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit and a commit with an empty message. The commit rule allows it:
+
+  ```sh
+  git -C <dir> -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty --allow-empty-message' <base> <branch>
+  ```
+
+  The refusal fills in each value; you never type `<base>` or `<branch>`. `<base>` is the parent of the oldest new commit, so only the new commits change. When the branch is checked out in another worktree, the line runs in that worktree (`-C <worktree>`). When the branch is not checked out anywhere, the line checks out that branch, and the refusal gives the command to switch back.
+- **A commit by another person** (for example a contributor's commit that an agent picks into a branch) is refused too. The line is only for the agent's own commits that a wrong local email made, because it would make the agent the author of the other person's commit. The agent reports the refusal to the chief, the chief tells you, and you push the commit yourself.
+- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push whose new commits have another email gets no rewrite line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
+- **A tagger email:** when only the tagger email is wrong, a fetch does not change it. The refusal gives the line that makes the tag again with the project's identity (`git tag -f -a -m '<your message>'`), and says that the branch can go without its tags. An agent that did not make the tag reports it.
+
+## The merge check and the hook's time limit
+
+Claude Code and Codex stop a hook at its time limit. When a hook stops, the command goes ahead without its check, so a slow merge check could let a merge through. sage keeps each hook call inside one deadline:
+
+| Host | Hook limit | sage's deadline |
+| --- | --- | --- |
+| Claude Code | 10 s | 8 s |
+| Codex | 30 s | 24 s |
+
+- Every GitHub read, git read and logbook wait of a hook call takes its own limit or the time that is left, whichever is less. A read that runs out refuses the push or the merge: the refusal says that the read "did not answer in" its own limit (2 to 5 seconds), or that "the hook's 8 s deadline ran out" (24 s in Codex).
+- **The fix in a refusal:** a merge refusal ends with "Nothing merged. Run the merge again in a minute; if it fails again, tell the user". A push refusal ends with "Push again in a minute".
+- The merge check reads the files of the later merges into main from this checkout's git, in one read of main's own line. It covers merge, rebase and squash merges. When GitHub's list has no merge before the head, it reads them from GitHub, inside the deadline.
+- A merge into main in the same second as the head commit counts as later.
+- **An old checkout:** when the checkout does not have the newest merge into main, the merge check refuses with "Run git fetch origin, then merge again". A shallow checkout refuses too. The hook never fetches.
+- **Claude Code v2.1.295 or later:** in Claude Code, the shell hook entry also has `"onFailure": "block"`, so a hook that times out or fails blocks a shell command instead of letting it run. Other tools, such as file reads and edits, go on ([Claude Code: hooks](https://code.claude.com/docs/en/hooks.md#block-the-action-when-a-hook-fails)).
+- **An older Claude Code** ignores the key and loads the plugin as before, so the deadline is then the only guard. Check your version with `claude --version`, and update Claude Code before you rely on autopilot.
+- **Codex** has no such key. A stall outside these reads stays a known Codex limit ([The rules in Codex](codex.md#the-rules-in-codex)).
+
 ## Turn on the sandbox
 
 Claude Code's sandbox is a boundary of the operating system around each Bash command of a session and of its agents. Inside it, a command writes only in the folders that the sandbox allows, also when the hook cannot read the command.
@@ -545,6 +599,8 @@ claude plugin update sage@sage
 The update applies to every running session at its next event: each hook event runs the newest installed sage. This holds for sessions that started on this version of sage or a later one.
 
 A new hook event or matcher needs a restart, and so do the instructions that a session already read (its skills and agent texts). When you are not sure, start a new session.
+
+sage needs Claude Code v2.1.295 or later, so that a failed or stopped hook blocks a shell command ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). Check it with `claude --version`, and update Claude Code with `claude update` ([Claude Code: setup](https://code.claude.com/docs/en/setup.md)).
 
 ## Stop a running task
 
@@ -795,7 +851,7 @@ A moved folder with no Git commits, or that is no Git repository, has no first c
 | You | `gate answer`, in your own words, from either provider, `gate undo`, `gate give`, each form of `logbook repair` (`--accept-loss`, `--accept-change-loss`, or both), `projects rebuild` and `chief name`: each is your act and names no chief, so the line that sage prints works in your terminal. |
 | A stop hook | The report and the end of the run of its own slot, so no report is lost. |
 | A push hook | After a push of a task's branch, in either provider: the `files` record of each open task on that branch, as `observe <T> files` writes it (the paths that the branch changes against origin/main, at most 500). A failure never stops the push. The board model marks two open tasks of different chiefs that change one file as "may conflict": a warning, never a wait. |
-| A helper, or a command with no chief | Nothing. It only reads. |
+| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]` and `sandbox [entries]`. Every other form is a write. |
 
 - A Claude chief adds `--chief C<n>` to each write, and a Claude lead adds `--lead R<n>`.
 - The hook names the id at the first write, also when a value is in quotes. The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.
@@ -962,6 +1018,10 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 | The chief says that your message was near a phrase | The hook found a phrase with other words, a question mark or a quote mark. Send the exact phrase alone. |
 | A phrase did nothing while Claude worked | A message sent while Claude works can switch only autopilot off. Send the phrase again when Claude is idle. |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
+| A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again; a tag with only a wrong tagger email gets a line that makes the tag again. A refusal with no line (a merge commit, a root commit, or a tag whose new commits have another email) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
+| A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
+| A shell command is blocked, and Claude Code says that a hook failed or timed out | Claude Code v2.1.295 or later blocks a shell command when sage's hook does not answer (the `onFailure` block), so nothing ran. Run the command again in a minute. If it is blocked again, start a new session, and tell the chief if that does not help ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
+| A merge is refused because the checkout does not have a merge into main | The checkout is old. Run `git fetch origin`, then merge again. For a shallow checkout, run `git fetch --unshallow origin` ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A push or a merge is refused | The hook refuses it: an agent pushes only `git push <remote> <branch>` on its own branch, never to the default branch, and never merges. The refusal names the form that passes; a push also needs a remote URL on `github.com` (not an ssh host alias) and `gh` logged in, because the hook asks GitHub for the default branch. Ask the chief what it needs. |
 | A second push to a blank repository is refused | The first push made the task's branch the default branch. The chief creates main, then runs `gh repo edit github.com/<owner>/<repo> --default-branch main`. Both commands ask you, and the hook refuses the move past 20 commits on the default branch, 5 branches or 3 open pull requests. |
 | No pull request opens | Check that `gh` is installed and logged in (`gh auth status`), and that the project has a GitHub remote. Without a remote, the work stops at a verified branch. |

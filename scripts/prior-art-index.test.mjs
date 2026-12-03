@@ -132,7 +132,7 @@ test("F-T1143-2: the rule, the Claude command row and the Codex tool name the co
   const s = scratchHomeWithSharedRootFromSageHome(t);
   const rule = readFileSync(join(ROOT, "plugins/sage/core/references/prior-art.md"), "utf8").split("\n").filter((line) => line.startsWith("| Name |"));
   const listed = (path) => /\b(Name, [^)]*, Read on)\)/.exec(readFileSync(join(ROOT, path), "utf8"))[1].split(", ");
-  const headers = [...rule, ...["plugins/sage/skills/sage/references/commands.md", "plugins/sage-codex/mcp/state-server.mjs"].map((path) => `| ${listed(path).join(" | ")} |`)];
+  const headers = [...rule, ...["plugins/sage/skills/sage/references/commands.md", "plugins/sage-codex/mcp/tools.mjs"].map((path) => `| ${listed(path).join(" | ")} |`)];
   assert.equal(headers.length, 3);
   headers.forEach((header, at) => {
     const link = `https://example.com/source-${at}`;

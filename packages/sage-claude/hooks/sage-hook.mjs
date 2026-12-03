@@ -424,12 +424,12 @@ function firstUpload(command) {
   return { owner, repo, branch, sha: f.sha };
 }
 
-function githubGet(path, deadline) {
-  const timeout = Math.min(5000, deadline - Date.now());
-  if (timeout <= 0) throw new Error("no time was left");
+function githubGet(path) {
+  if (core.error) throw core.error;
+  const what = `gh api ${path}`, timeout = core.readTime(core.GH_READ_MS, what);
   const env = { ...process.env, GH_HOST: undefined, GH_REPO: undefined, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
   const r = spawnSync("gh", ["api", "--hostname", "github.com", "--include", path], { encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 256 * 2 ** 20, stdio: ["ignore", "pipe", "ignore"], env });
-  if (r.error) throw new Error(r.error.code === "ETIMEDOUT" ? "gh did not answer in time" : r.error.message);
+  if (r.error) throw r.error.code === "ETIMEDOUT" ? core.timedOut(what, core.GH_READ_MS, timeout) : r.error;
   const status = /^HTTP\/\S+ (\d{3})/.exec(r.stdout)?.[1];
   if (!status) throw new Error("gh gave no HTTP status");
   const at = r.stdout.search(/\r?\n\r?\n/);
@@ -457,17 +457,16 @@ function firstCreation({ owner, repo, branch, sha }) {
   const where = `github.com/${owner}/${repo}`;
   const no = (why) => ({ decision: "deny", reason: `this command creates ${branch} on ${where}, and the hook asks the user only when GitHub shows that it is the first creation of ${branch} at one root commit: ${why}. ${TO_MAIN}` });
   try {
-    const deadline = Date.now() + 7000;
     const api = `repos/${owner}/${repo}/git`;
-    const ref = githubGet(`${api}/ref/heads/${branch}`, deadline);
+    const ref = githubGet(`${api}/ref/heads/${branch}`);
     if (ref.status !== 404) return no(`GitHub answered ${ref.status} for ${branch}, not 404 (no such branch)`);
-    const commit = githubGet(`${api}/commits/${sha}`, deadline);
+    const commit = githubGet(`${api}/commits/${sha}`);
     const c = json(commit);
     if (c.sha !== sha || !/^[0-9a-f]{40}$/.test(c.tree?.sha ?? "")) return no(`GitHub has no commit ${sha} in ${owner}/${repo} (answer ${commit.status}). Push it on a task branch first`);
     if (!String(c.url).toLowerCase().startsWith(`https://api.github.com/repos/${owner}/${repo}/`.toLowerCase())) return no(`GitHub answered for another repository than ${owner}/${repo}, as for a renamed or moved repository. Use its current name`);
     if (!Array.isArray(c.parents)) return no(`GitHub's answer for commit ${sha} has no list of parents`);
     if (c.parents.length) return no(`commit ${sha} has a parent, so it is not one root commit`);
-    const tree = c.tree.sha === EMPTY_TREE ? { status: 200, body: '{"tree":[]}' } : githubGet(`${api}/trees/${c.tree.sha}?recursive=1`, deadline);
+    const tree = c.tree.sha === EMPTY_TREE ? { status: 200, body: '{"tree":[]}' } : githubGet(`${api}/trees/${c.tree.sha}?recursive=1`);
     const t = json(tree);
     if (!Array.isArray(t.tree)) return no(`GitHub did not give the files of commit ${sha} (answer ${tree.status})`);
     const files = t.tree.filter((e) => e.type === "blob").length;
@@ -490,14 +489,13 @@ function moveCheck({ owner, repo, branch }) {
   const where = `github.com/${owner}/${repo}`;
   const no = (why) => ({ decision: "deny", reason: `this command moves the default branch of ${where} to ${branch}, and the hook asks the user only when GitHub shows that ${branch} is one root commit, that another branch is the default branch, and that the repository is nearly empty: ${why}.` });
   try {
-    const deadline = Date.now() + 7000;
-    const about = json(githubGet(`repos/${owner}/${repo}`, deadline));
+    const about = json(githubGet(`repos/${owner}/${repo}`));
     if (typeof about.default_branch !== "string" || !about.default_branch) return no("GitHub gave no default branch");
     if (String(about.full_name).toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return no(`GitHub answered for another repository than ${owner}/${repo}, as for a renamed or moved repository. Use its current name`);
     if (/^(?:main|master)$/i.test(about.default_branch)) return no(`the default branch is already ${quoted(about.default_branch)}`);
-    const sha = json(githubGet(`repos/${owner}/${repo}/git/ref/heads/${branch}`, deadline)).object?.sha;
+    const sha = json(githubGet(`repos/${owner}/${repo}/git/ref/heads/${branch}`)).object?.sha;
     if (!/^[0-9a-f]{40}$/.test(sha ?? "")) return no(`GitHub has no ${branch}. Create it first: ${FIRST_FORM}`);
-    const { parents } = json(githubGet(`repos/${owner}/${repo}/git/commits/${sha}`, deadline));
+    const { parents } = json(githubGet(`repos/${owner}/${repo}/git/commits/${sha}`));
     if (!Array.isArray(parents)) return no(`GitHub's answer for commit ${sha} has no list of parents`);
     if (parents.length) return no(`commit ${sha} has a parent, so ${branch} has history`);
     const count = {};
@@ -506,7 +504,7 @@ function moveCheck({ owner, repo, branch }) {
       ["branches", "branches?", MOVE_MOST.branches],
       ["open pull requests", "pulls?state=open&", MOVE_MOST.pulls],
     ]) {
-      const list = json(githubGet(`repos/${owner}/${repo}/${path}per_page=${most + 1}`, deadline));
+      const list = json(githubGet(`repos/${owner}/${repo}/${path}per_page=${most + 1}`));
       if (!Array.isArray(list)) return no(`GitHub gave no list of ${name}`);
       if (list.length > most) return no(`the repository has more than ${most} ${name}, so it has history`);
       count[name] = list.length;
@@ -518,7 +516,7 @@ function moveCheck({ owner, repo, branch }) {
   }
 }
 
-const READ_FORM = "node <path to skills/sage/sage.mjs> <status, merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key> or help> [--project <path>] (config without a key=value, and no other option)";
+const READ_FORM = `node <path to skills/sage/sage.mjs> <${core.READ_LIST}> [--project <path>]`;
 const PLAIN = /^[\w./=:@,+-]+(?:[ \t]+[\w./=:@,+-]+)*$/;
 const fields = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(fields) : []);
 const fold = (text) => text.normalize("NFKC").toLowerCase();
@@ -674,7 +672,7 @@ function leadProblem(input, cmd, pos, opt, slots) {
   if (view.shared && (opt.lead !== lead.run || opt.chief !== undefined)) return `this project's logbook is shared, so a lead's write names its lead run: add --lead ${lead.run}, with no --chief.`;
   return leadEndProblem(request, view, { lead, slots });
 }
-const READ_WAY = "To run a read command of the state tool, run node <path to skills/sage/sage.mjs> status (or merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key>, help), with the path of the copy that this hook loads; to read the file, use cat <path> or git show <sha>:<path>.";
+const READ_WAY = `To run a read command of the state tool, run node <path to skills/sage/sage.mjs> with a read form (${core.READ_LIST}), with the path of the copy that this hook loads; to read the file, use cat <path> or git show <sha>:<path>.`;
 function optionsOf(args) {
   const pos = [], opt = Object.create(null);
   let twice;
@@ -709,8 +707,8 @@ function chiefIdProblem(input) {
   if (input.tool_name !== "Bash") return undefined;
   const { words, env } = chiefWriteWords(input) ?? {};
   if (!words?.length) return undefined;
-  const [cmd, ...args] = words, { pos, opt } = optionsOf(args), kind = core.writerClass(cmd, pos).kind, answers = cmd === "gate" && pos[0] === "answer";
-  if (kind === "read" || (kind === "owner" && !answers)) return undefined;
+  const [cmd, ...args] = words, { pos, opt } = optionsOf(args), kind = core.writerClass(cmd, pos, opt).kind, answers = cmd === "gate" && pos[0] === "answer";
+  if (core.namesNoChief(kind) || (kind === "owner" && !answers)) return undefined;
   let id;
   try {
     id = stateTool.chiefFor(realpathSync.native(resolve(input.cwd ?? process.cwd(), opt.project ?? env.SAGE_PROJECT ?? ".")), input.session_id, env, answers);
@@ -940,7 +938,8 @@ function gitGate(event, command, state, cwd, main, session) {
     return decide(event, decision, reason);
   }
   const owner = session === undefined ? undefined : (dir, branch) => stateTool.branchBar(realpathSync.native(dir), branch, session);
-  const push = pushProblem(command, cwd, { owner });
+  const identity = (dir) => core.commitIdentity(stateTool.storeDir(dir));
+  const push = pushProblem(command, cwd, { owner, identity });
   if (push) return deny(event, push);
   const merge = mergeRun(command, cwd);
   if (!merge) return undefined;
@@ -948,17 +947,10 @@ function gitGate(event, command, state, cwd, main, session) {
   if (!main) return deny(event, "an agent never merges. Report the pull request as ready.");
   if (!state.autopilot) return deny(event, 'autopilot is off, so the user merges. Report the pull request as ready. The user turns it on with the message "autopilot on", alone.');
   if (stateTool.error) return deny(event, `the merge check refuses: it could not run (${stateTool.error?.message ?? stateTool.error}), so it refuses every merge. Tell the user.`);
-  let head;
-  try {
-    if (core.error) throw core.error;
-    head = core.pullRequestHead(merge.pr, cwd);
-  } catch (e) {
-    return deny(event, `the hook could not read the head branch of PR ${merge.pr} from GitHub (${e?.message ?? e}), so it refuses the merge. Try again, or tell the user.`);
-  }
   let verdict;
   try {
     if (stateTool.error) throw stateTool.error;
-    verdict = stateTool.mergeCheck(merge.sha, process.env, { pr: merge.pr, head, project: realpathSync.native(cwd), session });
+    verdict = stateTool.mergeAnswer(merge.sha, process.env, { pr: merge.pr, project: realpathSync.native(cwd), session });
   } catch (e) {
     verdict = { reason: `it could not run (${e?.message ?? e}), so it refuses every merge. Tell the user.` };
   }
@@ -1584,6 +1576,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   let input;
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
+    if (input?.hook_event_name === "PreToolUse") core.startDeadline?.("claude", Date.now() - process.uptime() * 1000);
     if (EDGES.includes(input?.hook_event_name)) {
       sessionEdge(input);
       process.exit(0);

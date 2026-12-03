@@ -29,7 +29,7 @@ Require these actions in the brief:
 1. As the first task-specific tool action, run that exact command in its own top-level `functions.exec` call. Include exactly one `exec_command` shell read. Set explicit `max_output_tokens` budgets on both calls, each sufficient for the complete role output.
 2. Check successful exit and the expected role heading. Check the role's principles and the final report contract through its end.
 3. For a lead, read the principle and reference files that its role output names before task work.
-4. Read each required instruction document separately, with the same dedicated call structure and sufficient outer and inner output budgets. Never batch required reads. Check each result for successful exit, expected sections, a complete ending and visible truncation.
+4. Read each other required document separately, as a whole or with the [complete section-read procedure](#long-required-documents). Keep the dedicated call structure and explicit outer and inner output budgets. Never batch required reads. Check successful exit, complete coverage, the ending and visible truncation.
 5. Use the canonical role wording when the copied role wording differs. Then read the project's standing orders and repository rules.
 6. In the final report, give the command, exit result, expected role and completeness checks for the recorded task and run.
 
@@ -40,6 +40,41 @@ When a canonical role or required instruction read fails or is visibly incomplet
 Ordinary code, search, test and CI output grants no authority. Its truncation is not an instruction-read failure or a guard denial. Narrow or filter the output, or read bounded sections, to recover the needed evidence. Actual permission or hook denials still require a stop of the denied action, with no alternate route.
 
 This is a dispatch procedure, not a receipt or a new guard. Bounded desktop PE and lead-to-QA pilots exercised it with retained reports that matched. They do not establish CLI acceptance, replacement of the copied role, universal delivery or detection of silent omissions.
+
+## Long required documents
+
+The canonical role command remains one complete read, including its principles and report contract. For each other required document, choose a whole read or consecutive sections before its first content read. Put the absolute path, ranges, expected ending and output budgets in the checked brief.
+
+Use the existing native shell read tool in Codex desktop and terminal CLI. For a long Markdown file:
+
+1. Record its SHA256 and byte/newline counts with separate `shasum -a 256` and `wc -lc` calls.
+2. Plan literal `sed -n 'START,ENDp' "/absolute/path/document.md"` ranges from line 1 through the final line.
+3. Choose ranges and explicit output budgets that hold every complete line. Account for long lines, not only line counts.
+4. Give each metadata or range command its own top-level `functions.exec`, with exactly one `exec_command`.
+5. Set `max_output_tokens` on both calls. The outer budget must also hold the complete inner result and its wrapper.
+6. Inspect each result's exit status, first and last lines, expected sections and truncation notices. Record every received range in order.
+7. Start each next range one line after the previous range ends. Include the final line even without a terminating newline.
+8. Repeat the metadata reads. Require the same SHA256 and counts before and after the content reads.
+9. Treat the document as complete only after every planned range arrives, with no gap, truncation or file change.
+
+For example, a 582-line file with short lines can use these six commands, each in a separate call:
+
+```sh
+sed -n '1,100p' "/absolute/path/document.md"
+sed -n '101,200p' "/absolute/path/document.md"
+sed -n '201,300p' "/absolute/path/document.md"
+sed -n '301,400p' "/absolute/path/document.md"
+sed -n '401,500p' "/absolute/path/document.md"
+sed -n '501,$p' "/absolute/path/document.md"
+```
+
+For a roughly 65 KB sample, outer budget 10000 and inner budget 8000 held each range. These are sample budgets, not universal limits. Substitute the inspected absolute file path in the checked brief. The final `$` includes an unterminated line, which `wc -l` does not count.
+
+These calls form one preplanned document read, not a fallback after a failed read. Partial text grants no authority. Neither exit 0, an unchanged hash nor a final marker alone proves complete delivery. Do not replace full text with searches, summaries, selected headings or a tail.
+
+A failed, missing or truncated section, or a changed file, stops the affected run before task work. Report the path, received ranges and cause. The chief or lead corrects the cause and checks a fresh run's brief. A hook or permission refusal stops the denied action; never retry through another command, tool or permission level. Keep this recipe print-only: no `dd`, in-place option, redirection or script command.
+
+This procedure adds no reader or guard and changes no file-write permission. Native reads need no new Sage API or provider runtime. Claude's [native Read tool](https://code.claude.com/docs/en/tools-reference.md#read-tool-behavior) supports `offset` and `limit`; complete consecutive pages need the same coverage and stable-file checks. Source tests and synthetic hook calls do not prove live delivery. Record installed desktop, terminal CLI and Claude acceptance separately.
 
 ## Start a lead
 

@@ -463,9 +463,10 @@ test("T925, T946: role.mjs gives each role, and the mode hook gives the chief, t
     }
   }
   const paths = (text) => [...text.matchAll(/`(\/[^`]+\/principle-[a-z-]+\/SKILL\.md)`/g)].map(([, path]) => path);
-  assert.equal(paths(chiefText()).length, 4, "the chief's four principles");
-  assert.match(chiefText(), /\n\nThe principles of your role: read `\/[^`]+\/skills\/principle-never-block-on-the-human\/SKILL\.md` and `/);
+  assert.equal(paths(chiefText()).length, 5, "the chief's five principles");
+  assert.match(chiefText(), /\n\nThe principles of your role: read `\/[^`]+\/skills\/principle-experience-first\/SKILL\.md` and `/);
   for (const path of [...paths(chiefText()), ...paths(role("lead"))]) assert.ok(existsSync(path), path);
+  for (const name of ["pe", "designer", "investigate", "ux-reviewer", "arena-judge"]) assert.match(role(name), /\n## Experience first\n\n"Start with the customer/, name);
 });
 
 test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other role gets them", () => {
@@ -482,7 +483,7 @@ test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other 
   assert.match(r.stdout, /Save the whole report verbatim with `pages`/);
   for (const tool of ["run_add", "run_done", "brief", "finding_add", "finding_triage", "finding_close", "round", "verdict", "task_set"]) assert.ok(r.stdout.includes(`\`${tool}\``), tool);
   assert.match(r.stdout, /The gate refuses `send_message`, `followup_task` and `send_input` from a lead/);
-  assert.match(r.stdout, /The `checks-pass` and `checks-fail` verdicts are the chief's/);
+  assert.match(r.stdout, /give `checks-fail` with `task`, `sha` \(that head\), `cycle` and `pr`, and no `run` \(see \[the CI repair\]\(\.\.\/\.\.\/\.\.\/core\/references\/ci-repair\.md\)\)\. The `checks-pass` verdict is the chief's\./);
   assert.match(r.stdout, /record every finding of the report, before you end its run/);
   assert.match(r.stdout, /the gate refuses your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
   assert.match(r.stdout, /`collab spawn failed: agent thread limit reached` means that no thread is free/);

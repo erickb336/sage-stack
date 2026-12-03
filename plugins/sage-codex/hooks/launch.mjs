@@ -5,7 +5,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const LAUNCHER_VERSION = 2;
 export const TIMEOUTS = { SessionStart: 10, UserPromptSubmit: 10, PreToolUse: 30, PermissionRequest: 30, PostToolUse: 10, SubagentStart: 10, SubagentStop: 10, Stop: 10 };
-const deadline = (event) => (TIMEOUTS[event] ?? 10) * 800;
+export const DEADLINE_SHARE = 0.8;
+const deadline = (event) => (TIMEOUTS[event] ?? 10) * 1000 * DEADLINE_SHARE;
 export const launcherFolder = (codexHome) => join(codexHome, "sage-hooks");
 export const launchCommand = (codexHome, event) => `node "${join(launcherFolder(codexHome), "launch.mjs")}" ${event}`;
 
@@ -206,13 +207,14 @@ function fallback(event, data, error) {
 }
 
 export async function launch(event, raw, codexHome, ms = deadline(event)) {
+  const started = Date.now();
   let data, timer;
   try { data = JSON.parse(raw); } catch {}
   const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ late: true }), ms); });
   try {
     const file = dispatchFile(codexHome);
     if (!file) return { output: undefined };
-    const answer = import(pathToFileURL(file).href).then(({ dispatch }) => dispatch(event, data, { codexHome, launcherVersion: LAUNCHER_VERSION }));
+    const answer = import(pathToFileURL(file).href).then(({ dispatch }) => dispatch(event, data, { codexHome, launcherVersion: LAUNCHER_VERSION, started }));
     const first = await Promise.race([answer.then((output) => ({ output })), late]);
     return first.late ? { output: fallback(event, data, new Error(`no answer in ${ms / 1000} s`)), late: true } : first;
   } catch (error) { return { output: fallback(event, data, error) }; } finally { clearTimeout(timer); }

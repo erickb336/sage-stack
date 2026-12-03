@@ -14,9 +14,12 @@ import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { REPORT_FIELDS } from "../packages/sage-core/report.mjs";
 import { readReport } from "../packages/sage-core/report-reader.mjs";
+import { READ_LIST } from "../packages/sage-core/state-forms.mjs";
+import { ROLE_PRINCIPLES } from "../packages/sage-core/roles.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
 import { splitTest } from "./test-split.mjs";
+import { testFiles } from "./test-commands.mjs";
 
 const CALL_MS = 60_000;
 const bounded = (options = {}) => ({ timeout: CALL_MS, killSignal: "SIGKILL", ...options });
@@ -142,7 +145,8 @@ test("sage mode makes the session the chief of staff, and only subagents may cha
   assert.match(on, /sage mode is on/);
   assert.match(on, /# Chief of staff \(sage mode\)/);
   assert.match(on, /The state tool: node \S+\/skills\/sage\/sage\.mjs <command> --project <path>\. Each shell call starts fresh, so write this full command every time/);
-  assert.match(on, /Load these skills now: sage:sage, sage:principle-never-block-on-the-human/);
+  const chiefSkills = ["sage:sage", ...ROLE_PRINCIPLES["chief-of-staff"].map((p) => `sage:principle-${p}`), "sage:dictionary"];
+  assert.ok(on.includes(`Load these skills now: ${chiefSkills.join(", ")}.`), "the chief loads the sage skill, its principles in role-map order, then the dictionary");
   assert.doesNotMatch(on, /^(?:name: chief-of-staff|skills:)$/m, "the agent's frontmatter is left out");
   assert.match(denied(s.send(edit())), /Brief an implementer to make this change/);
   assert.equal(s.send(edit({ agent_id: "a1", agent_type: "sage:implementer" })), undefined, "an implementer may edit");
@@ -518,7 +522,7 @@ test("the total cap counts the agents of all projects, and each refusal is logge
 
 const FORCE = /^sage: sage mode never force-pushes\. .*Push only with git \[-C <dir>\] push/;
 const TO_MAIN = /^sage: work reaches main only through a pull request\. .*Push only with git \[-C <dir>\] push/;
-const NOT_FORM = /^sage: .*Push only with git \[-C <dir>\] push \[-u\] \[--follow-tags\] \[-o <option>\] <remote> <branch>/;
+const NOT_FORM = /^sage: .*Push only with git \[-C <dir>\] push \[-u\] \[--no-follow-tags\] \[-o <option>\] <remote> <branch>/;
 const wrongRefusals = (s, cases, expected, cwd) => cases.flatMap((command) => {
   const reason = denied(s.send(bash(command, cwd))) ?? "allowed";
   return expected.test(reason) ? [] : [`${command} -> ${reason}`];
@@ -630,7 +634,7 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
 });
 
-test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --follow-tags, --delete, and a list around it", () => {
+test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
   const s = session();
   s.send(prompt("sage mode"));
   const pass = [
@@ -642,7 +646,7 @@ test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --foll
     "git push origin feature/main-fix",
     "git push origin main-fix",
     "git push --set-upstream origin claude/t4",
-    "git push --follow-tags -o ci.skip origin feat",
+    "git push --no-follow-tags -o ci.skip origin feat",
     "git push -o ci.skip origin feat/x",
     "git push --push-option=main origin feat/x",
     "git push -q --no-verify -u origin feat/x",
@@ -824,14 +828,14 @@ test("the exact form is refused when GitHub does not show a first creation at on
 test("a gh call that does not answer in time is a refusal, not an ask (T24)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { sleep: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh did not answer in time\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 3 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "the hook stopped gh before its 30 s of sleep ended");
 });
 
 test("a gh that ignores SIGTERM is killed at the timeout, so the refusal comes inside the hook's 10 seconds (T29 GH-SIGTERM-IGNORED)", () => {
   const s = firstSession();
   s.github({ "repos/o/r/git/ref/heads/main": { stubborn: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh did not answer in time\\)"));
+  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 3 seconds\\)"));
   assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "SIGKILL stopped gh before its 15 s of sleep ended; a SIGTERM would have waited for them");
 });
 
@@ -1711,7 +1715,7 @@ test("the rule holds for every tool that runs a command: Monitor, PowerShell and
     assert.equal(denied(s.send({ ...tool(name, { command: read, description: "d" }), ...AGENT })), undefined, `${name}: a read`);
   }
   assert.match(denied(s.send({ ...tool("mcp__terminal__run_in_terminal", { script: forged }), ...AGENT })) ?? "", ONLY_CHIEF, "the command in another field");
-  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse[0].matcher;
+  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse.map((group) => group.matcher).join("|");
   for (const name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run_in_terminal", "Write"]) assert.match(name, new RegExp(`^(?:${matcher})$`), `Claude Code sends ${name} to the hook`);
 });
 
@@ -2202,7 +2206,7 @@ test("T947: in a cycle, a lead triages a medium or high finding fix, or drops a 
   for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
   s.sage("finding", "add", "T1", "--source", "qa", "--severity", "high", "--summary", "c", "--run", "R1", "--class", "other");
   const refused = (args, why) => assert.match(denied(stateRun(s, args)) ?? "", why, args);
-  refused("finding triage T1 F-T1-2 fix", /^sage: F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-2 reproduced or could not run\./);
+  refused("finding triage T1 F-T1-2 fix", /^sage: F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>, the done proof check whose report says F-T1-2 reproduced or could not run \(a finding with source checks needs none when the ledger has checks-fail on the head\)\./);
   refused("finding triage T1 F-T1-3 fix", /^sage: F-T1-3 is high: in a cycle, a lead triages it fix only with --proof R<n>/);
   refused("finding triage T1 F-T1-2 dismiss --reason=x", /^sage: F-T1-2 is medium: a lead dismisses it only with --proof R<n>, the done proof check whose report says F-T1-2 not reproduced\./);
   refused("finding triage T1 F-T1-3 dismiss --proof R4", /^sage: F-T1-3 is high: a lead never dismisses it, also when the proof check did not reproduce it\. Report it, or triage it fix: the chief decides\./);
@@ -3128,7 +3132,7 @@ test("T229, T1059: the board config rule refuses the ordinary shapes, the board'
     rmSync(dir, { recursive: true, force: true });
   }
   assert.deepEqual(wrong, []);
-  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse[0].matcher;
+  const matcher = JSON.parse(readFileSync(fileURLToPath(new URL("../plugins/sage/hooks/claude.json", import.meta.url)), "utf8")).hooks.PreToolUse.map((group) => group.matcher).join("|");
   for (const name of ["Read", "Grep", "Glob", "Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"]) assert.match(name, new RegExp(`^(?:${matcher})$`), `Claude Code sends ${name} to the hook`);
 });
 
@@ -3570,7 +3574,7 @@ test("F-T815-14: a long word keeps its start and its end, so the root part shows
     assert.ok(shown.includes(root.slice(0, 40)), "the start of the root shows");
   }
   const agent = denied(s.send(bash(`echo x > ${root}/p/a.tsv`, FEATURE, AGENT))) ?? "";
-  assert.match(agent, /\[--project <path>\] \(config without a key=value, and no other option\)\./);
+  assert.ok(agent.includes(`<${READ_LIST}> [--project <path>]. Report what`), agent);
   assert.doesNotMatch(agent, /with config with no/);
 });
 
@@ -3724,7 +3728,7 @@ test("Q3-N1WORD, T815: every run of the state tool's write is refused wherever t
   for (const command of cases) {
     const answer = denied(s.send(bash(command, FEATURE, AGENT))) ?? "";
     assert.match(answer, ONLY_CHIEF, command);
-    assert.match(answer, /node <path to skills\/sage\/sage\.mjs> (?:<status, merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key> or help>|status \(or merge-check, logbook, standing, config, task <T>, pages <T>, log <T>, finding show <T> <key>, help\))/, command);
+    assert.ok(answer.includes(`node <path to skills/sage/sage.mjs> <${READ_LIST}>`) || answer.includes(`node <path to skills/sage/sage.mjs> with a read form (${READ_LIST})`), `${command}: ${answer}`);
   }
   assert.equal(denied(s.send(bash(`python3 -c "import json; print(len(open('${path}').read()))"`, FEATURE, AGENT))), undefined, "a read of the tool's source");
 });
@@ -5162,12 +5166,22 @@ test("F-T273-8: a task in the PR's history with another branch refuses the merge
 });
 
 test("F-T273-8: a failed, slow or fork read of the head branch refuses the merge (fail closed)", () => {
-  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_HEAD: "slow" }, /gh did not answer in 5 seconds/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
+  for (const [env, why] of [[{ FAKE_PR_HEAD: "fail" }, /gh pr view 41 failed/], [{ FAKE_PR_FORK: "1" }, /PR 41 is not a branch of this repository/]]) {
     const s = autopilotSession(env);
     const reason = denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`)));
-    assert.match(reason ?? "", /^sage: the hook could not read the head branch of PR 41 from GitHub \(/, JSON.stringify(env));
+    assert.match(reason ?? "", /^sage: the merge check refuses: it cannot read the head branch of PR 41 from GitHub \(/, JSON.stringify(env));
     assert.match(reason ?? "", why, JSON.stringify(env));
   }
+  const slow = denied(autopilotSession({ FAKE_PR_HEAD: "slow" }).send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`)));
+  assert.equal(slow, "sage: the merge check refuses: gh pr view 41 did not answer in 3 seconds. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.", "a slow read gives the deadline text, not the gh login text (F-T1214-24)");
+});
+
+test("T1214 F-T1214-1: a slow GitHub stops the merge check at the hook's 8 s deadline, before Claude's 10 s limit, and the merge is refused with the deadline named", () => {
+  const answers = join(mkdtempSync(join(tmpdir(), "sage-slow-gh-")), "github.json");
+  writeFileSync(answers, JSON.stringify({ sleep: 60_000, sleepOn: "pulls/41/files", dates: { [SHA]: "2026-11-21T02:00:00Z" }, merged: [{ number: 50, merged: "2026-11-21T03:00:00Z", files: ["a.txt"] }] }));
+  const s = autopilotSession({ SAGE_TEST_GH: answers });
+  const reason = denied(s.send(bash(MERGE)));
+  assert.match(reason ?? "allowed", /^sage: the merge check refuses: the hook's 8 s deadline ran out (?:during|before) gh .*\. Nothing merged\. Run the merge again in a minute; if it fails again, tell the user\./, "the first reads answer at once; the read of PR 41's files stalls for 60 s, and its own cap is 15 s, so only the 8 s deadline can end it, under any load (standing order 26)");
 });
 
 test("T439: two tasks on one branch and PR merge under autopilot only when each passes; another branch for one task refuses", () => {
@@ -5400,14 +5414,14 @@ test("F-T284-5: a lead repairs only through round: no finding close and no verdi
   assert.match(denied(stateRun(s, `verdict T1 --kind checks-pass --sha ${NEW} --pr 5`)) ?? "", /the checks-(?:pass|fail) verdict is the chief's/, "no fix is due: only a low one, so only the checks rule refuses it (T482)");
 });
 
-test("F-T284-6: a lead's verdict names a finished run of its task whose role gives that kind; a checks verdict is the sage's", () => {
+test("F-T284-6: a lead's verdict names a finished run of its task whose role gives that kind; a checks-pass verdict is the sage's", () => {
   const s = leadSession();
   leadAdd(s, "code-reviewer");
   helpRun(s, "R5", "code-reviewer");
   s.sage("run", "done", "R5", "--status", "done", "--tokens", "1");
   const v = (kind, run) => denied(stateRun(s, `verdict T1 --kind ${kind} --sha ${s.head()} --pr 5${run ? ` --run ${run}` : ""}`));
   for (const [kind, run] of [["qa-pass", "R4"], ["review-clean", "R5"]]) assert.equal(v(kind, run), undefined, `${kind} ${run}`);
-  for (const [kind, run] of [["checks-pass"], ["checks-fail"], ["checks-pass", "R4"]]) assert.match(v(kind, run) ?? "", /the checks-(?:pass|fail) verdict is the chief's/, `${kind} ${run ?? ""} (T482)`);
+  for (const [kind, run] of [["checks-pass"], ["checks-pass", "R4"]]) assert.match(v(kind, run) ?? "", /the checks-pass verdict is the chief's/, `${kind} ${run ?? ""} (T482, T1212)`);
   const tool = (kind, run) => leadWrite(s, `verdict T1 --kind ${kind} --sha ${s.head()} --pr 5 --run ${run}`);
   assert.match(tool("qa-pass", "R2") ?? "", /^sage: R2 still runs: end it after its helper's report \(sage run done R2 --status done --tokens <n>\), then record its verdict\./, "a running run (F-T289-36)");
   for (const [kind, run] of [["qa-pass"], ["evidence-clean", "R5"]]) assert.match(v(kind, run) ?? "", LEAD_RULE, `${kind} ${run ?? "(no run)"}`);
@@ -6514,9 +6528,9 @@ test("T956, T970: in Claude, core's gap rule holds the lead's next run add of th
 });
 
 test("F-T289-53: npm test runs each part of the hook tests once, so node runs them in parallel", () => {
-  const listed = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts.test.match(/scripts\/sage-hook[^ ]*\.mjs/g);
+  const listed = testFiles(fileURLToPath(new URL("..", import.meta.url))).test.filter((file) => file.startsWith("scripts/sage-hook"));
   const parts = Array.from({ length: PARTS }, (_, k) => k + 1);
-  assert.deepEqual(listed, parts.map((k) => `scripts/sage-hook-${k}.test.mjs`), "the parts, each once, and not this file itself");
+  assert.deepEqual(listed, parts.map((k) => `scripts/sage-hook-${k}.test.mjs`).sort(), "the parts, each once, and not this file itself");
   for (const k of parts) assert.match(readFileSync(new URL(`./sage-hook-${k}.test.mjs`, import.meta.url), "utf8"), new RegExp(`^globalThis\\.SAGE_HOOK_PART = ${k};\\nawait import\\("\\./sage-hook-tests\\.mjs"\\);$`, "m"), `part ${k}`);
 });
 
@@ -6699,10 +6713,10 @@ test("T482 cap: a lead runs up to 9 helpers at once; the tenth waits", () => {
   assert.match(denied(s.send(nested("sage:qa", "nine-10"))) ?? "", /^sage: this lead already has 9 children\. Wait for one of your helpers to stop: run node \S+\/hooks\/wait\.mjs T\d+ in the project's folder/);
 });
 
-test("T482 F2: a lead records no checks verdict, with a run or without", () => {
+test("T482 F2, T1212: a lead records no checks-pass verdict, with a run or without", () => {
   const s = leadSession();
-  assert.match(denied(stateRun(s, `verdict T1 --kind checks-pass --sha ${s.head()} --cycle 1 --pr 5`)) ?? "", /the checks-(?:pass|fail) verdict is the chief's/, "with no run");
-  assert.match(leadVerdict(s, "checks-fail", "R4") ?? "", /the checks-(?:pass|fail) verdict is the chief's/, "with a run");
+  assert.match(denied(stateRun(s, `verdict T1 --kind checks-pass --sha ${s.head()} --cycle 1 --pr 5`)) ?? "", /the checks-pass verdict is the chief's/, "with no run");
+  assert.match(leadVerdict(s, "checks-pass", "R4") ?? "", /the checks-pass verdict is the chief's/, "with a run");
 });
 
 test("T482 F2, T483, T815, T956: the state tool refuses a review or QA verdict that no kept report backs; the hook holds no rule of the sage's verdict", () => {
@@ -7575,4 +7589,27 @@ test("T1175 F-T1175-8: the brief's run line binds a helper only to the slot of t
   for (const { child } of kids) s.send({ hook_event_name: "SubagentStart", ...child });
   for (const { transcript } of kids) assert.equal(transcript.stop(report("PASS")), undefined);
   for (const { run } of kids) assert.match(keptQa(s, run), /has no kept report/, `${run}: a run line of another task binds no slot`);
+});
+
+test("T1212: a lead records checks-fail on its own head and PR, never checks-pass; its checks finding takes fix with no --proof and closes only on a new head", () => {
+  const s = leadSession();
+  setState(s, "T1", "reviewing");
+  const HEAD = s.head(), ledger = () => readFileSync(join(s.sage("logbook"), "ledger.tsv"), "utf8");
+  for (const args of [`verdict T1 --kind checks-pass --sha ${HEAD} --pr 5`, `verdict T1 --kind checks-pass --sha ${HEAD} --pr 5 --run R4`]) assert.match(leadWrite(s, args) ?? "", /^sage: the checks-pass verdict is the chief's/, args);
+  assert.match(leadWrite(s, `verdict T1 --kind checks-fail --sha ${"b".repeat(40)} --pr 5`) ?? "", /^sage: a lead records checks-fail only on the head of T1's branch, [0-9a-f]{40}, where wait T1 --ci printed CI fail\./, "a SHA that is not the branch's head");
+  assert.match(leadWrite(s, `verdict T1 --kind checks-fail --sha ${HEAD} --pr 6`) ?? "", /^sage: a lead's verdict names its task's PR \(pr 5\)/, "another task's PR");
+  const helper = { agent_id: "child-R4", agent_type: "sage:qa" };
+  assert.match(denied(stateRun(s, `verdict T1 --kind checks-fail --sha ${HEAD} --pr 5`, helper)) ?? "", /Only the chief writes the logbook/, "a helper of the lead records no verdict");
+  assert.doesNotMatch(ledger(), /checks-/, "nothing recorded yet");
+  assert.equal(leadWrite(s, "finding add T1 --source checks --severity medium --summary=ci-build-fails"), undefined, "the checks finding");
+  assert.match(leadWrite(s, "finding triage T1 F-T1-3 fix") ?? "", /^sage: F-T1-3 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "no checks-fail on the head yet");
+  assert.equal(leadWrite(s, `verdict T1 --kind checks-fail --sha ${HEAD} --pr 5`), undefined, "checks-fail on its own head and PR, with no run");
+  assert.match(ledger(), new RegExp(`^T1\t5\t${HEAD}\tchecks-fail\t`, "m"));
+  assert.match(leadWrite(s, "finding triage T1 F-T1-2 fix") ?? "", /^sage: F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "a qa finding still needs its proof check");
+  assert.equal(leadWrite(s, "finding triage T1 F-T1-3 fix"), undefined, "the checks-fail on the head backs the checks finding");
+  assert.match(readFileSync(join(s.sage("logbook"), "decisions.tsv"), "utf8"), new RegExp(`\tF-T1-3 fix\tchecks-fail on ${HEAD}`), "the decision trail names what backs it");
+  assert.equal(leadWrite(s, "round T1"), undefined, "the repair round");
+  assert.match(leadWrite(s, "finding close T1 F-T1-3") ?? "", /^sage: F-T1-3's checks failed on the head of T1's branch: close it after the repair's commit, when wait T1 --ci prints CI pass on the new head\./, "the same head");
+  assert.notEqual(s.commit(), HEAD, "the repair's commit");
+  assert.equal(leadWrite(s, "finding close T1 F-T1-3"), undefined, "a new head");
 });

@@ -16,7 +16,6 @@ const SOURCES = ["scripts/fixtures/board-app.mjs", "scripts/fixtures/board-walkt
 const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
 const b64 = text => Buffer.from(text).toString("base64url");
 const PAGES = {
-  light: ["/app/", "light"],
   dark: ["/app/", "dark"],
   tasks: ["/app/#tasks", "dark"],
   task: [`/app/#task?key=${KEY("T3")}`, "dark"],

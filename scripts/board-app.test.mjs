@@ -1,13 +1,14 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { APP_SOURCE, BUDGET, budgetProblems, licencesOf } from "./board-app.mjs";
+import { APP_SOURCE, BUDGET, budgetProblems, buildBoardApp, licencesOf } from "./board-app.mjs";
 import { writeAppLogbook } from "./fixtures/board-app.mjs";
+import { pageStream } from "./fixtures/board-stream.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -28,19 +29,16 @@ async function models(url, count, change = () => {}, wait = 30_000) {
   const controller = new AbortController(), seen = [];
   const response = await fetch(url, { signal: controller.signal });
   assert.equal(response.headers.get("content-type"), "text/event-stream; charset=utf-8");
-  const reader = response.body.getReader(), decoder = new TextDecoder();
-  let buffer = "";
+  const reader = response.body.getReader(), decoder = new TextDecoder(), page = pageStream();
   const guard = setTimeout(() => controller.abort(), wait);
   try {
     while (seen.length < count) {
       const { value, done } = await reader.read().catch(() => ({ done: true }));
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end; (end = buffer.indexOf("\n\n")) !== -1;) {
-        const frame = buffer.slice(0, end); buffer = buffer.slice(end + 2);
-        if (frame.startsWith("event: activity\n")) continue;
-        assert.match(frame, /^id: \d+\nevent: model\ndata: /);
-        seen.push(JSON.parse(frame.split("\n")[2].slice("data: ".length)));
+      for (const frame of page.push(decoder.decode(value, { stream: true }))) {
+        if (["activity", "app"].includes(frame.event)) continue;
+        assert.match(frame.text, /^id: [0-9a-f]{16}\.\d+\nevent: (?:model|delta)\ndata: /);
+        seen.push(frame.model);
         if (seen.length < count) await change(seen.length);
       }
     }
@@ -188,4 +186,15 @@ test("F-T1065-15, -16: a package that npm puts inside another package's folder g
   assert.throws(() => licencesOf(root, inputs, "the board app"), { message: "scheduler 1.5.0 is in the board app, so package.json must pin it at exactly that version" });
   add("node_modules/react-dom/node_modules/scheduler", "2.0.0", "nested scheduler licence");
   assert.deepEqual([...licencesOf(root, inputs, "the board app")], [["react-dom.txt", "react-dom 1.0.0\n\nreact-dom licence"], ["scheduler.txt", "scheduler 2.0.0\n\nnested scheduler licence"]]);
+});
+
+test("F-T1310-2: the build refuses a core file that is not the page's, also when only the graph file, which loads on demand, imports it", t => {
+  const root = mkdtempSync(join(tmpdir(), "sage-board-graph-core-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of [APP_SOURCE, "packages/sage-core"]) cpSync(join(ROOT, dir), join(root, dir), { recursive: true });
+  copyFileSync(join(ROOT, "package.json"), join(root, "package.json"));
+  symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"));
+  assert.doesNotThrow(() => buildBoardApp(root), "the copy builds as it is");
+  appendFileSync(join(root, APP_SOURCE, "graph.jsx"), 'import { BRANCH } from "../../sage-core/branch.mjs";\nexport const sampleBranch = BRANCH.source;\n');
+  assert.throws(() => buildBoardApp(root), { message: /^the board app imports packages\/sage-core\/branch\.mjs; the page may import only / });
 });

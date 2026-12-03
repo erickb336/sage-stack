@@ -1,25 +1,33 @@
-import { readFileSync, watch } from "node:fs";
+import { spawn as spawnProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { lstatSync, mkdtempSync, readFileSync, rmSync, watch } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
-import { sharedRoot, BOARD_PORT, WORDS_MAX } from "../core/index.mjs";
-import { COOKIE, boardAccess } from "./access.mjs";
+import { boardRead, outsidePlace, sharedRoot, BOARD_PORT, WORDS_MAX } from "../core/index.mjs";
+import { COOKIE, boardAccess, saveRead, savedRead } from "./access.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
-import { GATE, LOGBOOK, serve } from "./thread.mjs";
+import { GATE, LOGBOOK, OUTSIDE_READER, folderIdentity, serve } from "./thread.mjs";
 import { ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 const NO_READER = "The reader's Markdown renderer is not in this copy of the board. Run the board from the sage plugin, or run npm ci and npm run build.";
 
 const MAX_MODEL = 8 * 1024 * 1024;
+const BLOCKED_FOR = 30_000;
 const megabytes = bytes => `${Math.round(bytes / 104857.6) / 10} MB`;
 const TOO_BIG = (size, limit, fit) => `The board could not send its newest read: its data is ${megabytes(size)}, and the limit is ${megabytes(limit)}. ${fit ? "The page shows the last read that fit." : "No read fit since this page opened, so the page has nothing to show yet."} Ask the chief to look, or archive a project that has many old tasks.`;
 const MAX_CLIENTS = 16;
 const own = (object, name) => Object.hasOwn(object, name);
+const EVENT_ID = /^([0-9a-f]{16})\.(0|[1-9]\d{0,14})$/;
+const newEpoch = () => randomBytes(8).toString("hex");
 const SETTLE_READS = [250, 1000, 3000, 7000, 15000];
+const SAVE_EVERY = 60_000;
 const LIGHT_EVERY = 2000;
-const BOOK = /^[a-z0-9-]+-[0-9a-f]{6}$/;
+const TIME_EVERY = 60_000;
+const OUTSIDE_FOR = 10_000, OUTSIDE_START = 30_000, OUTSIDE_AGAIN = 30_000;
 const READING = "Reading the logbooks. The board answers when its first read ends.";
 const READING_AGAIN = "The board is reading again. Try again in a moment.";
 const RESTARTS = 3, RESTART_WINDOW = 5 * 60_000, RESTART_WAIT = 30_000;
@@ -62,7 +70,7 @@ export function loadBoardApp(dir = APP_DIR) {
   let files;
   try { files = new Map(names.map(name => [name, { type: APP_TYPES[name.split(".").pop()], body: readFileSync(join(dir, name)) }])); } catch { return null; }
   const shell = (writes = "off", pair = null) => `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sage-writes" content="${writes}">${pair ? `<meta name="sage-pair" content="${pair.replace(/[&"<>]/g, c => `&#${c.charCodeAt(0)};`)}">` : ""}<title>Sage board</title><link rel="stylesheet" href="/app/${manifest.style}"><link rel="modulepreload" href="/app/${manifest.vendor}"><script type="module" src="/app/${manifest.script}"></script></head><body><div id="root"></div><noscript><p>This board needs scripts. The board in the chat needs none: send a message that starts with "show board".</p></noscript></body></html>`;
-  return { files, shell };
+  return { files, shell, script: manifest.script };
 }
 
 function appPolicy(origin) {
@@ -103,7 +111,7 @@ function jsonBody(request) {
   });
 }
 
-export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL } = {}) {
+export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR, outsideFor = OUTSIDE_FOR, outsideStart = OUTSIDE_START, outsideAgain = OUTSIDE_AGAIN } = {}) {
   if (!Number.isSafeInteger(port) || port !== 0 && (port < 1024 || port > 65535)) throw new TypeError("board port must be an integer from 1024 through 65535, or 0 for a free port that the system picks");
   if (clock !== null && typeof clock !== "function") throw new TypeError("the board clock must be a function that gives an ISO time");
   if (!Number.isSafeInteger(maxModel) || maxModel < 1) throw new TypeError("the board's model limit must be a positive number of bytes");
@@ -122,15 +130,18 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   if (stateDir && (typeof pairCommand !== "string" || !pairCommand || /[\x00-\x1f\x7f]/.test(pairCommand))) throw new TypeError("a board that takes writes needs the pairing command that the owner runs in Terminal");
   const access = stateDir ? boardAccess(stateDir) : null;
   const watchers = new Map(), watchErrors = new Map(), clients = new Set(), pending = new Map();
-  let refreshTimer, boundaryTimer, settleTimer, startPromise, closePromise, closed = false;
+  let refreshTimer, timeTimer, settleTimer, startPromise, closePromise, closed = false, wantFull = false, fullAt = 0;
   let lightTimer, lightAt = 0, activity = new Map(), archiving = Promise.resolve();
   const dirty = { hooks: new Set(), books: new Set(), folders: false };
-  let modelEvent = null, modelSize = 0, modelSent = null, stats = null, facts = null, revision = 0, shownSeq = 0, notice = null, noticeTimer;
+  let modelEvent = null, modelSize = 0, modelAt = null, stats = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
+  let epoch = newEpoch(), modelSeq = 0, ring = [], ringBytes = 0, lastPublish = null;
   const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, walks: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
   let planShown = 0, publishes = 0, asks = 0, hooks = {}, lastSeed = null, stops = [];
-  let readyAccept, readyReject;
+  let readyAccept, readyReject, savedAt = 0;
+  const saveKey = [configured, providerRoots, app && [...app.files.keys()]];
   const idlers = [];
+  const outside = { known: new Map(), wanted: new Map(), slow: new Set(), child: null, stop: null, timer: null };
   const readyPromise = new Promise((accept, reject) => { readyAccept = accept; readyReject = reject; });
   readyPromise.catch(() => {});
 
@@ -158,11 +169,12 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (client.blocked) { client.pending = message; return; }
     if (!client.response.write(message)) {
       client.blocked = true;
-      client.deadline = setTimeout(() => client.response.destroy(), 30_000);
+      client.deadline = setTimeout(() => client.response.destroy(), blockedFor);
       client.deadline.unref();
       client.response.once("drain", () => {
         clearTimeout(client.deadline); client.blocked = false;
-        const next = client.pending, keys = client.activity; client.pending = null; client.activity = null;
+        const next = client.pending, keys = client.activity, behind = client.behind; client.pending = null; client.activity = null; client.behind = false;
+        if (behind) publish(client);
         if (next) send(client, next);
         if (keys) sendActivity(client, Object.fromEntries([...keys].filter(key => activity.has(key)).map(key => [key, activity.get(key)])));
       });
@@ -170,9 +182,17 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   }
 
   function publish(client) {
-    if (!modelEvent || client.sent === modelSent) return;
-    client.sent = modelSent;
-    if (modelSize <= maxModel) { send(client, modelEvent); client.fit = true; }
+    if (!modelEvent || modelSize > maxModel) return;
+    if (client.blocked) { client.behind = true; return; }
+    const parts = [];
+    if (client.epoch !== epoch || client.seq !== modelSeq) {
+      const missed = client.epoch === epoch ? ring.findIndex(item => item.from === client.seq) : -1;
+      if (missed === -1) { parts.push(modelEvent); client.at = modelAt; }
+      else { parts.push(...ring.slice(missed).map(item => item.event)); client.at = ring.at(-1).at; }
+      client.epoch = epoch; client.seq = modelSeq; client.fit = true;
+    }
+    if (client.at !== modelAt) { client.at = modelAt; parts.push(Buffer.from(`event: read\ndata: ${JSON.stringify({ at: modelAt })}\n\n`)); }
+    if (parts.length) send(client, parts.length === 1 ? parts[0] : Buffer.concat(parts));
   }
 
   function sendActivity(client, changes) {
@@ -186,16 +206,22 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     send(client, `event: notice\ndata: ${JSON.stringify({ text: shownNotice(client) })}\n\n`);
   }
 
-  function lightOf(path, filename) {
-    const name = filename == null ? null : String(filename);
-    for (const source of configured) {
-      if (path !== source.path && !path.startsWith(source.path + sep)) continue;
-      const parts = path === source.path ? [] : path.slice(source.path.length + 1).split(sep);
-      if (parts[0] === ".hooks" || !parts.length && name === ".hooks") return { hooks: source.id };
-      if (BOOK.test(parts[0] ?? "") && (parts[1] === "actions" || parts.length === 1 && name === "actions")) return { book: `${source.id}/${parts[0]}`, folder: parts.length === 1 };
-    }
-    return null;
+  function partsOf(path) {
+    const source = configured.find(item => path === item.path || path.startsWith(item.path + sep));
+    return source ? { source, parts: path === source.path ? [] : path.slice(source.path.length + 1).split(sep) } : null;
   }
+
+  function changed(path, name) {
+    const found = partsOf(path);
+    if (!found) return schedule(true);
+    const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
+    if (kind === "light") lightSchedule({ ...parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}` }, folder: name === null || folderMoved(join(path, name)) });
+    else if (kind) schedule(kind !== "read");
+  }
+
+  const identity = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return stat ? folderIdentity(stat) : null; };
+  const folderMoved = path => { const stat = lstatSync(path, { throwIfNoEntry: false }); return (stat?.isDirectory() && !stat.isSymbolicLink() ? folderIdentity(stat) : null) !== (watchers.get(path)?.plan.identity ?? null); };
+  const replaced = plan => plan.children.some(child => identity(join(plan.path, child)) !== (watchers.get(join(plan.path, child))?.plan.identity ?? null));
 
   function lightSchedule(change) {
     if (change.hooks) dirty.hooks.add(change.hooks);
@@ -213,7 +239,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     dirty.hooks.clear(); dirty.books.clear(); dirty.folders = false;
   }
 
-  function schedule() {
+  function schedule(full = false) {
+    wantFull ||= full;
     if (closed || refreshTimer) return;
     refreshTimer = setTimeout(() => { refreshTimer = undefined; refresh(); }, 20);
     refreshTimer.unref();
@@ -226,7 +253,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     settleTimer.unref();
   }
 
-  function reconcileWatchers({ plan: number, folders, light: lightPlan = false }) {
+  function reconcileWatchers({ plan: number, folders }) {
     if (closed || number < planShown) return;
     planShown = number;
     const plans = new Map(folders.map(plan => [plan.path, plan]));
@@ -239,32 +266,37 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       try {
         const item = { plan, watcher: null };
         item.watcher = watch(plan.path, (event, filename) => {
-          if (event !== "rename" && !item.plan.all && filename && !item.plan.children.includes(String(filename))) return;
+          const name = filename == null ? null : String(filename);
+          onWatch?.(item.plan.path, name);
+          if (!item.plan.all && name !== null && !item.plan.children.includes(name) && (event !== "rename" || !replaced(item.plan))) return;
           watchErrors.clear();
-          onWatch?.(item.plan.path, filename == null ? null : String(filename));
-          const change = lightOf(item.plan.path, filename);
-          if (change) lightSchedule(change); else schedule();
+          changed(item.plan.path, name);
         });
         item.watcher.on("error", () => {
           item.watcher.close(); watchers.delete(key);
           watchErrors.set(key, { source: "board", message: "File watching is unavailable; the displayed board may be stale." });
-          schedule();
+          schedule(true);
         });
-        watchers.set(key, item); added = true;
+        watchers.set(key, item); added ||= boardRead(partsOf(key)?.parts ?? []) !== "light";
       } catch (error) {
         if (error.code !== "ENOENT") watchErrors.set(key, { source: "board", message: "File watching is unavailable; the displayed board may be stale." });
       }
     }
-    if (added && !lightPlan) settle();
+    if (added) settle();
   }
 
   function refresh() {
     if (closed) return;
-    clearTimeout(boundaryTimer);
-    const thread = boards[answering === null ? boards.findIndex(Boolean) : 1 - answering];
+    const full = wantFull || answering === null, thread = !full ? boards[answering] : boards[answering === null ? boards.findIndex(Boolean) : 1 - answering];
     if (building || !thread) { again = true; return; }
     again = false; building = thread;
-    thread.post({ type: "build" });
+    if (full) wantFull = false;
+    thread.post(full ? { type: "build" } : { type: "check", now: clock ? clock() : null });
+  }
+
+  function checked(thread) {
+    if (building === thread) building = null;
+    schedule(true);
   }
 
   function watchThenRead(thread, message) {
@@ -274,9 +306,11 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
 
   function built(thread, message) {
     building = null;
+    if (message.kind === "full") fullAt = Date.now();
     const diagnostics = message.failed ? message.diagnostics : [...message.diagnostics, ...watchErrors.values()];
     stats = message.failed ? null : new Map(message.stats.map(([key, body]) => [key, Buffer.from(body)]));
     hooks = message.hooks;
+    if (!message.failed) lookOutside(message.outside);
     if (message.changing.length && !changingShown) settle();
     changingShown = message.changing.length > 0;
     const good = !diagnostics.length && !message.changing.length;
@@ -284,28 +318,107 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (answering !== null && boards[answering] !== thread) boards[answering].post({ type: "drop" });
       answering = boards.indexOf(thread); answeringGood = good;
     }
-    boards[answering].post({ type: "publish", seq: ++publishes, diagnostics, changing: message.changing, own: boards[answering] === thread, stats: message.digest });
+    lastPublish = { type: "publish", diagnostics, changing: message.changing, own: boards[answering] === thread, stats: message.digest };
+    boards[answering].post({ ...lastPublish, seq: ++publishes });
     if (again) refresh();
   }
 
-  function published(message) {
+  function published(thread, message) {
     if (message.seq < shownSeq) return;
+    if (message.kind !== "full" && message.from !== modelSeq) return boards[answering]?.post({ ...lastPublish, seq: ++publishes });
     shownSeq = message.seq;
     facts = { ...message.facts, books: new Set(message.facts.books), tasks: new Map(Object.entries(message.facts.tasks)) };
     const shown = shownNotice();
-    modelEvent = Buffer.concat([Buffer.from(`id: ${++revision}\nevent: model\ndata: `), Buffer.from(message.event), Buffer.from("\n\n")]);
-    modelSize = message.event.byteLength; modelSent = message.sent;
+    if (message.kind === "full") { epoch = newEpoch(); ring = []; ringBytes = 0; }
+    if (message.kind !== "same") modelSeq = message.seq;
+    const id = `id: ${epoch}.${modelSeq}\n`;
+    modelEvent = Buffer.concat([Buffer.from(`${id}event: model\ndata: `), Buffer.from(message.event), Buffer.from("\n\n")]);
+    modelSize = message.event.byteLength; modelAt = message.at;
+    if (message.kind === "delta" && modelSize <= maxModel) {
+      const event = Buffer.from(`${id}event: delta\ndata: ${message.delta}\n\n`);
+      ring.push({ from: message.from, at: message.at, event }); ringBytes += event.length;
+      while (ringBytes > modelSize) ringBytes -= ring.shift().event.length;
+    } else if (message.kind === "delta") { ring = []; ringBytes = 0; }
+    if (stateDir && message.facts.projects.length && Date.now() - savedAt >= SAVE_EVERY) { savedAt = Date.now(); saveRead(stateDir, saveKey, message.event); }
+    if (message.kind !== "same") for (const other of boards) other?.post(other === thread ? { type: "sent", seq: modelSeq } : { type: "sent", seq: modelSeq, ...message.kind === "full" ? { full: message.event } : { delta: message.delta } });
     for (const client of clients) publish(client);
     if (shownNotice() !== shown) for (const client of clients) sendNotice(client);
-    if (message.boundary !== null) { clearTimeout(boundaryTimer); boundaryTimer = setTimeout(schedule, Math.max(0, Math.min(message.boundary - Date.now(), 2_147_483_647))); boundaryTimer.unref(); }
+    clearTimeout(timeTimer);
+    timeTimer = setTimeout(() => schedule(true), Math.min(Math.max(0, Math.min(message.boundary ?? Infinity, fullAt + timeEvery) - Date.now()), 2_147_483_647));
+    timeTimer.unref();
     lastSeed = { type: "seed", rows: message.rows, hooks };
     light?.post(lastSeed);
     readyAccept();
     wakeIdlers();
   }
 
+  const outsideValues = () => [...outside.known].filter(([, entry]) => "value" in entry).map(([path, { value }]) => [path, value]);
+  function lookOutside(wanted = null) {
+    if (wanted) outside.wanted = new Map(wanted);
+    if (closed || outside.child) return;
+    for (const path of outside.known.keys()) if (!outside.wanted.has(path)) outside.known.delete(path);
+    const now = Date.now(), dueAt = path => (outside.known.get(path)?.at ?? -Infinity) + outsideAgain;
+    const slow = ([path, kind]) => outside.slow.has(outsidePlace(kind, path));
+    const due = [...outside.wanted].filter(([path]) => dueAt(path) <= now).sort((a, b) => slow(a) - slow(b));
+    clearTimeout(outside.timer);
+    if (!due.length) {
+      const next = Math.min(...[...outside.wanted.keys()].map(dueAt));
+      if (next < Infinity) { outside.timer = setTimeout(lookOutside, next - now); outside.timer.unref(); }
+      return;
+    }
+    const answered = new Set();
+    let rest = "", ready = false, temp, child, limit;
+    const stop = () => {
+      if (child?.pid && child.exitCode === null && child.signalCode === null) try { process.kill(-child.pid, "SIGKILL"); } catch {}
+      if (temp) rmSync(temp, { recursive: true, force: true });
+    };
+    try {
+      temp = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
+      child = outside.child = spawnProcess(process.execPath, [OUTSIDE_READER], { stdio: ["pipe", "pipe", "ignore"], detached: true, env: { ...process.env, TMPDIR: temp } });
+    } catch { outside.child = null; return stop(); }
+    outside.stop = stop;
+    const stopIn = ms => { clearTimeout(limit); limit = setTimeout(stop, ms); limit.unref(); };
+    stopIn(outsideStart);
+    const post = () => {
+      const values = outsideValues();
+      for (const thread of boards) thread?.post({ type: "outside", values });
+      schedule(true);
+    };
+    const ended = () => {
+      if (outside.child !== child) return;
+      clearTimeout(limit);
+      stop();
+      outside.child = outside.stop = null;
+      const [stuck] = due.filter(([path]) => !answered.has(path)), place = ready && stuck && outsidePlace(stuck[1], stuck[0]);
+      const waited = ready ? due.filter(([path, kind]) => !answered.has(path) && outsidePlace(kind, path) === place) : due;
+      if (place) outside.slow.add(place);
+      for (const [path] of waited) outside.known.set(path, { ...outside.known.get(path), at: Date.now() });
+      if (closed) return;
+      lookOutside();
+      wakeIdlers();
+    };
+    child.once("error", ended).once("close", ended);
+    child.stdin.on("error", () => {}).end(JSON.stringify(due));
+    child.stdout.setEncoding("utf8").on("data", text => {
+      const lines = (rest + text).split("\n");
+      let changed = false;
+      rest = lines.pop();
+      for (const line of lines) {
+        if (line === "ready") { ready = true; stopIn(outsideFor); continue; }
+        let path, value;
+        try { [path, value] = JSON.parse(line); } catch { continue; }
+        const old = outside.known.get(path);
+        if (!outside.wanted.has(path)) continue;
+        changed ||= !old || !("value" in old) || JSON.stringify(old.value) !== JSON.stringify(value);
+        outside.known.set(path, { value, at: Date.now() }); answered.add(path);
+        outside.slow.delete(outsidePlace(outside.wanted.get(path), path));
+      }
+      if (changed && !closed) post();
+    });
+  }
+
   function wakeIdlers() {
-    if (facts && !refreshTimer && !building && !again && shownSeq === publishes) for (const accept of idlers.splice(0)) accept();
+    if (facts && !refreshTimer && !building && !again && !outside.child && shownSeq === publishes) for (const accept of idlers.splice(0)) accept();
   }
 
   function lit(message) {
@@ -322,7 +435,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (closed) return;
     if (message.type === "plan") return message.read ? watchThenRead(thread, message) : reconcileWatchers(message);
     if (message.type === "built") return built(thread, message);
-    if (message.type === "published") return published(message);
+    if (message.type === "checked") return checked(thread);
+    if (message.type === "published") return published(thread, message);
     if (message.type === "activity") return lit(message);
     const asked = pending.get(message.id);
     pending.delete(message.id);
@@ -345,6 +459,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       thread.post = (message, transfer) => worker.postMessage(message, transfer);
       thread.stop = () => worker.terminate();
     }
+    if (outside.known.size) thread.post({ type: "outside", values: outsideValues() });
     return thread;
   }
 
@@ -467,7 +582,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const refused = { problem: "The board cannot send this write: it names no question, task or chief of a shared logbook." };
     if (!argv || !source) return reply(400, refused);
     if (!facts) return reply(503, { problem: READING });
-    if (!facts.shared.includes(source.id)) return reply(400, refused);
+    if (!facts.shared.includes(source.id)) return reply(400, { problem: "The board writes only a shared logbook, and this one belongs to one Claude or Codex install. Do it in the chief's chat. Nothing changed." });
     const shelved = facts.projects.find(project => project.archived && project.logbooks.includes(body.logbook));
     if (shelved) return reply(409, { ok: false, text: `${shelved.name} is archived, so the board records no answer or other write for it. Restore it first, then try again. Nothing changed.` });
     const done = await write({ shared: source.path, folder: book[2], argv });
@@ -498,8 +613,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
       if (request.method === "HEAD") return response.end();
       response.flushHeaders();
-      const client = { response, blocked: false, pending: null, activity: null, deadline: null, sent: null };
-      clients.add(client); response.once("close", () => removeClient(client)); publish(client);
+      const last = EVENT_ID.exec(oneHeader(request, "last-event-id") ?? "");
+      const client = { response, blocked: false, behind: false, pending: null, activity: null, deadline: null, epoch: last?.[1] ?? null, seq: last ? Number(last[2]) : null, at: null };
+      clients.add(client); response.once("close", () => removeClient(client));
+      send(client, `event: app\ndata: ${JSON.stringify({ script: app.script })}\n\n`); publish(client);
       sendActivity(client, Object.fromEntries(activity));
       if (shownNotice()) sendNotice(client);
       return;
@@ -551,6 +668,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
           if (id) boardHeader = `id=${id}; pid=${process.pid}; started=${Date.now()}`;
           boards[0] = spawn(); boards[1] = spawn(); light = spawn();
           refresh();
+          const saved = stateDir && savedRead(stateDir, saveKey, maxModel);
+          if (saved) { modelEvent = Buffer.from(`id: \nevent: model\ndata: ${saved}\n\n`); modelSize = Buffer.byteLength(saved); }
           accept(server.address());
         });
       });
@@ -564,10 +683,12 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       closed = true;
       readyReject(new Error("the board server is closed"));
       for (const { watcher } of watchers.values()) watcher.close(); watchers.clear();
-      clearTimeout(refreshTimer); clearTimeout(boundaryTimer); clearTimeout(settleTimer); clearTimeout(lightTimer); clearTimeout(noticeTimer);
+      clearTimeout(refreshTimer); clearTimeout(timeTimer); clearTimeout(settleTimer); clearTimeout(lightTimer); clearTimeout(noticeTimer);
       for (const client of clients) { client.response.destroy(); removeClient(client); }
       for (const asked of pending.values()) asked.done(null);
       pending.clear();
+      outside.stop?.();
+      clearTimeout(outside.timer);
       const threads = [...boards, light].filter(Boolean).map(thread => thread.stop());
       closePromise = (async () => {
         if (startPromise) await startPromise.catch(() => {});
