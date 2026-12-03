@@ -1130,7 +1130,9 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
       assert.deepEqual(links, [
         `${join(f.plugin, "skills/sage/references/roles.md")}#canonical-first-read`,
         join(f.plugin, "skills/sage/references/commands.md"),
+        join(f.plugin, "core/references/ci-repair.md"),
         join(f.plugin, "core/references/proof-check.md"),
+        join(f.plugin, "core/references/ci-repair.md"),
       ]);
       for (const target of links) assert.ok(readFileSync(target.split("#")[0], "utf8").length > 0, target);
       assert.match(readFileSync(links[0].split("#")[0], "utf8"), /^## Canonical first read$/m);
