@@ -64,6 +64,65 @@ function fixed({ sage = true, autopilot = false, ok = true } = {}) {
   return { run: (input) => gate(input, deps), checks };
 }
 
+test("T1330: the documented complete-read recipe delivers every byte and preserves read-only restrictions", async t => {
+  const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
+  const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
+  assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-long-read-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "document.md");
+  const sections = Array.from({ length: 58 }, (_, i) => {
+    const id = String(i + 1).padStart(3, "0");
+    return [`## SECTION-${id}`, ...Array.from({ length: 9 }, (_, row) =>
+      `Section ${id} row ${row + 1}: ${"Ordinary sample text for complete document reading. ".repeat(2).trim()}`)].join("\n");
+  });
+  const body = ["# Harmless long instruction fixture", ...sections, "FINAL-MARKER-T1330-COMPLETE"].join("\n");
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  const protocolComplete = (receipts, before, after) => {
+    if (before !== after || receipts.length !== commands.length) return false;
+    let next = 1;
+    for (const receipt of receipts) {
+      if (receipt.start !== next || receipt.status !== 0 || receipt.truncated) return false;
+      const lines = receipt.text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+      if (receipt.end !== "$" && lines.length !== Number(receipt.end) - receipt.start + 1) return false;
+      next += lines.length;
+    }
+    return digest(receipts.map(r => r.text).join("")) === before;
+  };
+  for (const ending of ["\n", ""]) {
+    const text = body + ending;
+    assert.ok(Buffer.byteLength(text) > 65000 && Buffer.byteLength(text) < 66000);
+    writeFileSync(file, text);
+    const before = digest(readFileSync(file));
+    const receipts = commands.map(([, start, end]) => {
+      const result = spawnSync("sed", ["-n", `${start},${end}p`, file], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      return { start: Number(start), end, status: result.status, truncated: false, text: result.stdout };
+    });
+    const received = receipts.map(r => r.text).join("");
+    assert.equal(received, text, "all bytes, including an unterminated final line, arrive");
+    assert.deepEqual([...received.matchAll(/^## SECTION-(\d+)$/gm)].map(m => Number(m[1])), Array.from({ length: 58 }, (_, i) => i + 1));
+    assert.ok(receipts.at(-1).text.endsWith("FINAL-MARKER-T1330-COMPLETE" + ending));
+    assert.equal(protocolComplete(receipts, before, digest(readFileSync(file))), true);
+    assert.equal(protocolComplete(receipts.filter((_, i) => i !== 2), before, before), false, "a missing middle range fails even with the final marker");
+    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, text: r.text.slice(30), truncated: true } : r), before, before), false);
+    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, text: r.text.slice(30) } : r), before, before), false, "an unmarked omission fails byte coverage");
+    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, status: 1 } : r), before, before), false);
+    writeFileSync(file, text.replace("SECTION-001", "SECTION-999"));
+    assert.equal(protocolComplete(receipts, before, digest(readFileSync(file))), false, "a same-size file change fails the stable-file check");
+  }
+  for (const role of ["lead", "qa", "code_reviewer"]) {
+    const transcript_path = record(t, { id: "child", agent_path: `/root/sage_${role}_t1330_r1`, source: { subagent: { thread_spawn: { depth: 1 } } } });
+    const extra = { ...CHILD, transcript_path, cwd: dir };
+    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
+      assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
+    }
+    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
+      assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
+    }
+  }
+});
+
 test("T91: retained report comparison admits only the chief's assigned project", async t => {
   const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-compare-gate-")));
   t.after(() => rmSync(project, { recursive: true, force: true }));
