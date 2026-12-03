@@ -6,7 +6,7 @@ export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})
 export const RECORD_RANGE = "0.164 and later";
 const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata"]);
 const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
-const PERSON = new Set(["user", "exec", "composer"]);
+const PERSON = new Set(["user", "exec", "composer", "remote_ios"]);
 const TRIGGERS = new Set([...PERSON, "composer_queue", "composer_queue_run_now", "page_composer", "edit_user_message", "automation_cron_scheduled", "automation_heartbeat_scheduled", "app_tool_send_message", "queue", "goal"]);
 const ATTRIBUTION = ["turn_id", "parent_turn_id", "initiating_agent_path", "root_turn_id"];
 const RETRIES = 3;
@@ -25,8 +25,9 @@ function origin(attribution) {
   const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
   const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
   const agent = attribution.initiating_agent_path != null;
-  const person = trigger == null ? null : PERSON.has(trigger) && !agent;
-  const why = person === null ? "origin is missing" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
+  const phoneChild = trigger === "remote_ios" && attribution.parent_turn_id != null;
+  const person = trigger == null ? null : PERSON.has(trigger) && !agent && !phoneChild;
+  const why = person === null ? "origin is missing" : phoneChild ? "has a parent turn" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
   return { person, why, shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
 }
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
