@@ -346,9 +346,11 @@ test("the boundary is the later of the last session_meta line and the start mark
   assert.deepEqual(sw(record,{ session: "s", source: "resume", lines: 3, pid: 7 }), ON, "the mark as start-mark.mjs saves it");
 });
 
-test("switches: exact phrases only; off from any owner message, on only in a turn of trigger user, exec or composer", () => {
+test("switches: an exact on counts in a direct owner turn, and an off can come from any owner message", () => {
   const mode = turn("user", "sage mode");
-  assert.deepEqual(decide([META, ...mode, ...turn("exec", "autopilot on")]), ON);
+  for (const trigger of ["user", "exec", "composer", "remote_ios"]) {
+    assert.deepEqual(decide([META, ...mode, ...turn(trigger, "autopilot on")]), ON, trigger);
+  }
   assert.deepEqual(decide([META, ...mode, ...turn("exec", "  Autopilot ON. ")]), ON, "core's exact phrase: letter case, spaces at the ends, one full stop");
   for (const trigger of ["queue", "goal", "review", undefined]) assert.deepEqual(decide([META, ...mode, ...turn(trigger, "autopilot on")]), NONE, String(trigger));
   assert.deepEqual(decide([META, ...mode, owner("no-start-line", "autopilot on")]), NONE, "a turn without a task_started line");
