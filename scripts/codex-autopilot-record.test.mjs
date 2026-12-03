@@ -58,6 +58,35 @@ const owner = (turn, text, provenance = ["user"]) => ({ ...ownerLine, payload: {
   internal_chat_message_metadata_passthrough: { ...ownerLine.payload.internal_chat_message_metadata_passthrough, turn_id: turn, content_item_metadata: provenance.map((type) => ({ provenance: { type } })) } } });
 const meta = (cli_version) => ({ ...META, payload: { ...META.payload, cli_version } });
 
+test("T1329: recorded opener activation requires current owner authority and a matching start", () => {
+  const lines = [META, started(TURN, "composer"), owner(TURN, "autopilot on")];
+  const mark = { session: META.payload.id, source: "startup", pid: 4242, lines: 1, sage: true };
+  const expected = { session: META.payload.id, pid: 4242 };
+  assert.equal(onRefusal(read(lines), TURN, mark, expected), undefined);
+  assert.equal(onRefusal(read(lines), TURN, { ...mark, source: "resume", lines: 2 }, expected), undefined, "sole pre-mark active turn with a fresh opener");
+  for (const [name, change] of [
+    ["ordinary opener", rows => { rows.splice(2, 0, owner(TURN, "WAIT")); }],
+    ["off then another on in the same turn", rows => rows.push(owner(TURN, "autopilot off"), owner(TURN, "autopilot on"))],
+    ["completed", rows => rows.push({ type: "event_msg", payload: { type: "task_complete", turn_id: TURN } })],
+    ["cancelled", rows => rows.push({ type: "event_msg", payload: { type: "turn_aborted", turn_id: TURN } })],
+    ["agent origin", rows => { rows[1].payload.turn_attribution.initiating_agent_path = "/root/agent"; }],
+    ["missing origin", rows => { delete rows[1].payload.turn_attribution; }],
+    ["unsupported origin", rows => { rows[1].payload.turn_attribution.turn_trigger = "goal"; }],
+    ["non-root record", rows => { rows[0].payload.source = { subagent: {} }; }],
+    ["mixed provenance", rows => { rows[2] = owner(TURN, "autopilot on", ["user", "harness"]); }],
+    ["missing provenance", rows => { delete rows[2].payload.internal_chat_message_metadata_passthrough.content_item_metadata; }],
+    ["image content", rows => { rows[2].payload.content.push({ type: "input_image", image_url: "fixture" }); rows[2].payload.internal_chat_message_metadata_passthrough.content_item_metadata.push({ provenance: { type: "user" } }); }],
+  ]) {
+    const rows = structuredClone(lines);
+    change(rows);
+    assert.equal(typeof onRefusal(read(rows), TURN, mark, expected), "string", name);
+  }
+  for (const changed of [undefined, { ...mark, session: "other" }, { ...mark, pid: 4243 }, { ...mark, source: "compact" }, { ...mark, lines: 3 }, { ...mark, lines: -1 }, { ...mark, lines: 4 }]) {
+    assert.equal(typeof onRefusal(read(lines), TURN, changed, expected), "string");
+  }
+  assert.equal(typeof onRefusal(read(lines), TURN, mark, { ...expected, session: "other" }), "string");
+});
+
 test("T1261: binding refusal codes disclose only the failed predicate", () => {
   const session = "synthetic-session", turn = "synthetic-turn", callId = "synthetic-call";
   const cases = [

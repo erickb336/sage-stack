@@ -252,7 +252,7 @@ test("F-T677-18, F-T677-25, F-T677-33: an on that joins a running turn, or a que
   const s = session();
   await s.prompt("sage mode");
   record(s, turnStart("T", "user"), userLine("T", "WAIT"));
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), false, /already records an opening message/);
+  refused(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), false, /recorded opening message/);
   assert.equal(await modes(s), "sage mode on, autopilot off");
   record(s, turnStart("Q", "composer_queue"));
   refused(contextOf(await s.prompt("autopilot on", { turn_id: "Q" })), false, /origin.*unsupported or unknown/);
@@ -261,7 +261,7 @@ test("F-T677-18, F-T677-25, F-T677-33: an on that joins a running turn, or a que
   assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "U" })), /^sage: autopilot is on\./);
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { sage: true, given: true, autopilot: true, onTurn: "U" });
   record(s, userLine("U", "autopilot on"), turnStart("V", "user"), userLine("V", "WAIT"));
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "V" })), true, /already records an opening message/);
+  refused(contextOf(await s.prompt("autopilot on", { turn_id: "V" })), true, /recorded opening message/);
   assert.equal(JSON.parse(readFileSync(modeFile(s), "utf8")).onTurn, "U");
 });
 

@@ -7,7 +7,7 @@ import { takeNote } from "./message-check.mjs";
 import { NEW_ON, onRefusal, readRecord } from "./owner-record.mjs";
 import { modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
-import { saveStartMark } from "./start-mark.mjs";
+import { markFile, saveStartMark } from "./start-mark.mjs";
 import { mergeCommand } from "../skills/sage/merge.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 
@@ -40,13 +40,15 @@ const onOff = (value) => (value ? "on" : "off");
 const refusedOn = (still, why) => `sage: this "autopilot on" did not count, because ${why}. ${still
   ? "Autopilot is still on, from the user's earlier on phrase."
   : "Autopilot is still off."} Tell the user this reason in one line of your reply. This check does not establish queued delivery or that an identical retry will help.`;
-function activationRefusal(input, state) {
+function activationRefusal(input, state, env) {
   if (state.onTurn === input.turn_id) return input.turn_id == null
     ? "the hook turn identity and saved activation turn identity are both missing"
     : "this turn matches the saved activation turn";
   const record = readRecord(input.transcript_path);
   if (record.refused) return record;
-  return onRefusal(record, input.turn_id);
+  let mark;
+  try { mark = readState(markFile(modeDirectory(env), input.session_id)); } catch { mark = undefined; }
+  return onRefusal(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid });
 }
 
 export function chiefText() {
@@ -90,7 +92,7 @@ export function handle(input, state, env = process.env) {
     return input.source === "compact" && state.sage ? context(event, chiefText()) : undefined;
   }
   const on = PHRASES[exactPhrase(input.prompt)]?.autopilot === true;
-  const why = on && state.sage ? activationRefusal(input, state) : undefined;
+  const why = on && state.sage ? activationRefusal(input, state, env) : undefined;
   if (why?.refused) return context(event, `sage: this request switched no mode. ${why.refused}`);
   if (why) return context(event, refusedOn(state.autopilot, why));
   const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
