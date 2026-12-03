@@ -544,6 +544,12 @@ Each checked brief gives the recorded role, task and run, plus the exact install
 
 A lead also reads the principle and reference files that its role names. Follow the shared [canonical first-read procedure](../../packages/sage-codex/skills/sage/references/roles.md#canonical-first-read) for every chief, helper and arena dispatch.
 
+The canonical role command stays one complete read. Other required documents may use [preplanned consecutive sections](../../packages/sage-codex/skills/sage/references/roles.md#long-required-documents). The brief gives exact native `sed` print ranges and output budgets.
+
+Each range has its own call; complete coverage, the final line and matching before/after fingerprints are required. A missing or truncated section, a changed file or a refusal stops the affected run.
+
+This adds no reader and changes no write restriction. The procedure uses native shell reads in both Codex front ends; source checks do not prove installed desktop or terminal CLI delivery.
+
 The spawn still includes the whole unchanged role output. Canonical wording corrects copied role drift only; it grants no authority and changes no scope, standing orders, permissions or higher-priority instructions.
 
 A failed or visibly incomplete read stops only that agent. Correct the cause, then start a fresh run with a checked brief; do not fall back automatically.
