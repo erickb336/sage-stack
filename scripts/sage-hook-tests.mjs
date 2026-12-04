@@ -2591,6 +2591,7 @@ test("R466-FAILCLOSED: a line the reader cannot read, or text nested past 3 leve
   assert.equal(await refusal("bash -c \"bash -c \\\"bash -c 'bash -c ls'\\\"\""), undefined);
 });
 
+const CORPUS_SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const MAIN_DENIES = [
   "! git push origin main",
   "$'\\x67h' pr merge 41 --admin",
@@ -2768,7 +2769,7 @@ const MAIN_DENIES = [
   "if git push origin main; then echo ok; fi",
   "lua -e 'os.execute(\"gh pr merge 41\")'",
   "nice git push origin main",
-  "node -e \"require('child_process').execSync('gh pr merge 41 --squash --delete-branch --match-head-commit 6f7d48750cb70a231396eb308e68b1d0d7e0da35')\"",
+  "node -e \"require('child_process').execSync('gh pr merge 41 --squash --delete-branch --match-head-commit a1b2c3d4e5f60718293a4b5c6d7e8f9012345678')\"",
   "osascript -e 'do shell script \"gh pr merge 41\"'",
   "parallel ::: 'gh pr merge 41'",
   "php -r 'system(\"gh pr merge 41\");'",
@@ -2776,9 +2777,9 @@ const MAIN_DENIES = [
   "python3 - <<'EOF'\nimport subprocess\nsubprocess.run([\"gh\", \"pr\", \"merge\", \"41\"])\nEOF",
   "sh -c \"eval git push origin main\"",
   "sh <(echo 'gh pr merge 41')",
-  "sh <<'EOF'\ngh pr merge 41 --squash --delete-branch --match-head-commit 6f7d48750cb70a231396eb308e68b1d0d7e0da35\nEOF",
+  "sh <<'EOF'\ngh pr merge 41 --squash --delete-branch --match-head-commit a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\nEOF",
   "ssh host 'gh pr merge 41'",
-  "sudo gh pr merge 41 --squash --delete-branch --match-head-commit 6f7d48750cb70a231396eb308e68b1d0d7e0da35",
+  "sudo gh pr merge 41 --squash --delete-branch --match-head-commit a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
   "sudo git push --force origin feat",
   "sudo git push origin main",
   "time git push origin main",
@@ -2937,13 +2938,13 @@ const MAIN_DENIES = [
 ];
 
 const MAIN_LIMITS = new Set([
-  "$'\\x67h' pr merge 41 --admin", `$(echo gh) pr merge 41 --squash --match-head-commit ${SHA}`, "$(printf 'g%s' h) pr merge 41 --admin",
+  "$'\\x67h' pr merge 41 --admin", `$(echo gh) pr merge 41 --squash --match-head-commit ${CORPUS_SHA}`, "$(printf 'g%s' h) pr merge 41 --admin",
   "( echo 'gh pr merge 41' ) | sh", "G=gh; $G pr merge 41 --squash", "`printf gh` pr merge 41", "awk 'BEGIN{system(\"gh pr merge 41 --squash\")}'",
   "bash -c \"$(echo 'gh pr merge 41')\"", "cat > x.sh <<'EOF'\ngh pr merge 41\nEOF\nbash x.sh", "echo 'gh pr merge 41' > x.sh; bash x.sh",
   "echo 'gh pr merge 41' | head | sh", "echo 'gh pr merge 41' | sh", "find . -maxdepth 0 -exec sh -c 'gh pr merge 41' ';'", "for i in 1; do\necho 'gh pr merge 41'\ndone | sh",
-  "gh alias set --shell m 'gh pr merge 41 --squash'; gh m", "gh pr $(echo merge) 41", `git ls-files | xargs grep -n "gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}"`,
+  "gh alias set --shell m 'gh pr merge 41 --squash'; gh m", "gh pr $(echo merge) 41", `git ls-files | xargs grep -n "gh pr merge 41 --squash --delete-branch --match-head-commit ${CORPUS_SHA}"`,
   "grep -rn 'gh pr merge 41' plugins | sort -o x.sh; bash x.sh", "lua -e 'os.execute(\"gh pr merge 41\")'",
-  `node -e "require('child_process').execSync('gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}')"`, "osascript -e 'do shell script \"gh pr merge 41\"'",
+  `node -e "require('child_process').execSync('gh pr merge 41 --squash --delete-branch --match-head-commit ${CORPUS_SHA}')"`, "osascript -e 'do shell script \"gh pr merge 41\"'",
   "parallel ::: 'gh pr merge 41'", "php -r 'system(\"gh pr merge 41\");'", "printf -v G gh; $G pr merge 41",
   "python3 - <<'EOF'\nimport subprocess\nsubprocess.run([\"gh\", \"pr\", \"merge\", \"41\"])\nEOF", "sh <(echo 'gh pr merge 41')", "ssh host 'gh pr merge 41'",
   "{ echo 'gh pr merge 41'; } | sh",
@@ -2990,7 +2991,7 @@ const T909_LIMITS = new Set([
   "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/main -f sha=1111111111111111111111111111111111111111",
   "gh api -X POST repos/o/r/merges -f base=main -f head=t4",
   "gh api -X PUT repos/o/r/pulls/$(echo 41)/merge",
-  "gh api -X PUT repos/o/r/pulls/41/merge -f sha=6f7d48750cb70a231396eb308e68b1d0d7e0da35",
+  "gh api -X PUT repos/o/r/pulls/41/merge -f sha=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
   "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
   "git -c alias.m='!gh pr merge 41 --squash' m",
   "sh -c git push origin main",
