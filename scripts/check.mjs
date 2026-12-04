@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { isMap, parseDocument } from "yaml";
 
 const problems = [];
 const failOnProblems = () => { console.error([...new Set(problems)].map((p) => `✗ ${p}`).join("\n")); process.exit(1); };
@@ -12,7 +13,7 @@ entry.forEach((line, k) => {
 if (problems.length) failOnProblems();
 
 const { GENERATED, ROOT, outputs, filesUnder, parseSource } = await import("./build.mjs");
-const { checkWords, flaggedWords, yamlText } = await import("./dictionary.mjs");
+const { checkWords, flaggedWords } = await import("./dictionary.mjs");
 const { BRIEF_FIELDS: CORE_BRIEF_FIELDS, FINDING_FORM, ROLE_PRINCIPLES } = await import("../packages/sage-core/index.mjs");
 const { TASK_KINDS } = await import("../packages/sage-core/logbook-fields.mjs");
 const { BRIEF_FIELDS, REPORT_FIELDS } = await import("../plugins/sage/hooks/sage-hook.mjs");
@@ -47,22 +48,29 @@ for (const f of readdirSync(join(ROOT, "principles")).filter((f) => f.endsWith("
   } catch (e) { problems.push(String(e.message)); }
 }
 
-const skillsDir = join(ROOT, "plugins/sage/skills");
-for (const d of readdirSync(skillsDir)) {
-  const f = join(skillsDir, d, "SKILL.md");
-  if (!existsSync(f)) { problems.push(`skills/${d}: no SKILL.md`); continue; }
-  const m = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(f, "utf8"));
-  if (!m) { problems.push(`skills/${d}/SKILL.md: no frontmatter`); continue; }
-  const name = /^name:\s*(.+)$/m.exec(m[1])?.[1]?.trim();
-  const desc = /^description:\s*(.+)$/m.exec(m[1])?.[1]?.trim();
-  if (name !== d) problems.push(`skills/${d}/SKILL.md: name "${name}" must equal the folder name`);
-  if (!name || name.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) problems.push(`skills/${d}/SKILL.md: name must be lowercase words joined by hyphens, at most 64 characters`);
-  if (!desc) problems.push(`skills/${d}/SKILL.md: missing description`);
-  else if (yamlText(desc).length > 1024) problems.push(`skills/${d}/SKILL.md: description over 1024 characters`);
-  for (const key of m[1].split("\n").filter((l) => /^[A-Za-z-]+:/.test(l)).map((l) => l.split(":")[0])) {
-    if (!["name", "description", "license", "allowed-tools", "metadata"].includes(key)) problems.push(`skills/${d}/SKILL.md: key "${key}" is not in the shared skill format`);
+const pluginDirs = ["plugins/sage", "plugins/sage-codex"];
+for (const plugin of pluginDirs) {
+  const skills = join(plugin, "skills");
+  for (const d of readdirSync(join(ROOT, skills))) {
+    const file = join(skills, d, "SKILL.md");
+    if (!existsSync(join(ROOT, file))) { problems.push(`${file}: missing SKILL.md`); continue; }
+    const m = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(join(ROOT, file), "utf8"));
+    if (!m) { problems.push(`${file}: no frontmatter`); continue; }
+    const doc = parseDocument(m[1]);
+    if (doc.errors.length || !isMap(doc.contents)) { problems.push(`${file}: frontmatter must be a YAML mapping with unique keys`); continue; }
+    const name = doc.get("name");
+    const desc = doc.get("description");
+    if (name !== d) problems.push(`${file}: name "${name}" must equal the folder name`);
+    if (typeof name !== "string" || name.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) problems.push(`${file}: name must be lowercase words joined by hyphens, at most 64 characters`);
+    if (typeof desc !== "string" || !desc.trim()) problems.push(`${file}: missing description`);
+    else if (desc.length > 1024) problems.push(`${file}: description over 1024 characters`);
+    for (const { key } of doc.contents.items) {
+      if (!["name", "description", "license", "allowed-tools", "metadata"].includes(key?.value)) problems.push(`${file}: key "${key}" is not in the shared skill format`);
+    }
   }
 }
+
+const skillsDir = join(ROOT, "plugins/sage/skills");
 
 const PLUGIN = join(ROOT, "plugins/sage");
 const frontmatter = (file) => /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(readFileSync(file, "utf8"));
@@ -167,7 +175,7 @@ try {
 
 const NO_HISTORY = "the repository keeps no history file (T1014); delete it, and say what changed for users in the pull request description. Each release gets its notes on the releases page, https://github.com/erickb336/sage-stack/releases (CONTRIBUTING.md)";
 for (const f of readdirSync(ROOT).filter((f) => f.toLowerCase() === "changelog.md")) problems.push(`${f}: ${NO_HISTORY}`);
-if (existsSync(join(ROOT, "changes"))) for (const f of readdirSync(join(ROOT, "changes")).filter((f) => !f.startsWith("."))) problems.push(`changes/${f}: ${NO_HISTORY}`);
+if (existsSync(join(ROOT, "changes"))) for (const f of readdirSync(join(ROOT, "changes")).filter((f) => !f.startsWith(".") || f.endsWith(".md"))) problems.push(`changes/${f}: ${NO_HISTORY}`);
 
 const core = readFileSync(join(ROOT, "instructions/core.md"), "utf8");
 if (Buffer.byteLength(core) > 8 * 1024) problems.push(`instructions/core.md: ${Buffer.byteLength(core)} bytes; keep it under 8 KiB (it loads into every session, so each byte costs context there)`);
@@ -240,7 +248,7 @@ for (const f of [...new Set([...testFiles, ...imported])].filter((f) => existsSy
 
 for (const f of unrunTestFiles(ROOT)) problems.push(`${f}: no test command runs it; npm test and npm run test:browser run each scripts/*.test.mjs, so move it into scripts/`);
 
-for (const dir of ["plugins/sage", "plugins/sage-codex"]) {
+for (const dir of pluginDirs) {
   for (const file of filesUnder(join(ROOT, dir))) {
     const rel = file.slice(ROOT.length + 1);
     if (expected && !expected.has(rel)) problems.push(`${rel}: not in the package; run npm run build`);
