@@ -9,8 +9,9 @@ import { test } from 'node:test';
 import { createStateTool } from '../packages/sage-core/state.mjs';
 import { reportFor } from './verdict-backing.mjs';
 import { QUESTION } from "./fixtures/question-message.mjs";
+import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
 
-const SHA = '1'.repeat(40), BRANCH = 'sage/t536-adopt', OVERLAP = 'codex/t95-x';
+const BRANCH = 'sage/t536-adopt', OVERLAP = 'codex/t95-x';
 const tool = createStateTool({ defaultRoot: env => env.SAGE_HOME });
 
 const snapshot = dir => Object.fromEntries(readdirSync(dir, { withFileTypes: true }).map(entry => [entry.name,
@@ -19,6 +20,7 @@ function fixture(t, sourceTask = 'T536', branch = BRANCH) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sage-adoption-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const project = join(root, 'project'); mkdirSync(project);
+  installMergeHead(project);
   const bin = join(root, 'bin'); mkdirSync(bin);
   const fake = join(bin, 'gh');
   writeFileSync(fake, `#!${process.execPath}\nif (process.argv[2] === '--fake-proof') { console.log('FAKE_adoption_gh'); } else if (process.argv.slice(2).join(' ') === 'pr view 362 --json headRefName,isCrossRepository') { console.log(JSON.stringify({headRefName:'${branch}',isCrossRepository:false})); } else { process.exit(require('child_process').spawnSync(${JSON.stringify(join(import.meta.dirname, 'fixtures', 'fake-gh', 'gh'))}, process.argv.slice(2), { stdio: 'inherit' }).status); }\n`);

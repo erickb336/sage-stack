@@ -19,10 +19,10 @@ import { boardChiefs } from "../plugins/sage/core/chief-live.mjs";
 import { pickupLine, sessionRow } from "../plugins/sage/core/state-words.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
+import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
 
-const SHA = "b".repeat(40), ADD = ["--size", "small", "--priority", "P2"], HOUR = 3_600_000, STARTED = Date.parse("2026-11-17T08:00:00.000Z");
+const ADD = ["--size", "small", "--priority", "P2"], HOUR = 3_600_000, STARTED = Date.parse("2026-11-17T08:00:00.000Z");
 const LAUNCHER = [fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url)), "sage-hook.mjs"];
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 
 function world(t, pids = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-pickup-")));
@@ -32,8 +32,8 @@ function world(t, pids = {}) {
   delete env.SAGE_HOME;
   const project = join(base, "project");
   mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const head = installMergeHead(project);
+  execFileSync("git", ["-C", project, "update-ref", "refs/heads/main", head]);
   claude.sage(["link", "--separate", "--project", project], env);
   const dir = claude.storeDir(project, env);
   const chief = (tool, native) => tool.chiefFor(project, native, env);

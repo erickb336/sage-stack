@@ -142,7 +142,7 @@ test("board --pair refuses input that is not a terminal, prints a one-time code 
 
 test("F-T1119-1, F-T1119-2: the pairing command on the page quotes a path with !, quotes, $, a backtick, a backslash and a space for an interactive shell, and names a config that is not the default with --config", async t => {
   const w = await board(t), odd = "it's $HOME `x` \"q\" !! copy";
-  for (const part of ["board", "core"]) cpSync(new URL(`../plugins/sage/${part}/`, import.meta.url), join(w.base, odd, part), { recursive: true });
+  cpSync(new URL("../plugins/sage/", import.meta.url), join(w.base, odd), { recursive: true });
   const config = join(w.base, "config \\ folder", "board.json"), port = await boardCommandPort();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])], { output: () => {}, env: w.env });
   const server = await (await import(pathToFileURL(join(w.base, odd, "board", "cli.mjs")).href)).runBoardCli(["board", "--serve", "--config", config], { output: () => {}, env: w.env });

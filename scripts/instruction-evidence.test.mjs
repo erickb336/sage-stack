@@ -327,6 +327,10 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.throws(() => attempt(judge,audit(judge,false)),/judge's inputs/);
   attempt(judge,checked);
   assert.equal((await reasons()).ok,true);
+  h.git("update-ref", "-d", "refs/remotes/origin/main");
+  const missingBase = await reasons();
+  assert.equal(missingBase.ok, false, "a previously cleared PR waits when its current base is unavailable");
+  assert.match(missingBase.reason, /cannot compare the instruction inputs with origin\/main/);
   h.git("checkout","-q","main");
   const newer = h.commit({"README.md":"Harbor release notes"});
   h.git("update-ref","refs/remotes/origin/main",newer);
