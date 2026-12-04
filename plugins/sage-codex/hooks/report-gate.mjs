@@ -64,7 +64,29 @@ function branchHead(cwd, run, env) {
   const sha = String(r.stdout ?? "").trim();
   return r.status === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : "";
 }
-function keep(meta, text, cwd, env) {
+function caseOutputs(path, thread) {
+  const fd = openSync(path, "r");
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return [];
+    const size = Math.min(TAIL_BYTES,stat.size), start = stat.size - size;
+    const bytes = Buffer.alloc(size);
+    const lines = bytes.subarray(0,readSync(fd,bytes,0,size,start)).toString("utf8").split("\n");
+    if (start) lines.shift();
+    return lines.flatMap(line => {
+      try {
+        const record = JSON.parse(line), payload = record.payload, item = payload?.item;
+        if (record.type !== "event_msg" || payload.type !== "item_completed" || payload.thread_id !== thread ||
+          item?.type !== "CommandExecution" || item.status !== "completed" || item.exit_code !== 0) return [];
+        const argv = item.command;
+        if (!Array.isArray(argv) || argv.length !== 3 || !["-lc", "-c"].includes(argv[1])) return [];
+        return [{ command: argv[2], cwd: item.cwd?.startsWith("file://") ? fileURLToPath(item.cwd) : item.cwd, stdout: item.aggregated_output }];
+      } catch { return []; }
+    });
+  } finally { closeSync(fd); }
+}
+
+function keep(meta, text, cwd, env, transcript) {
   const child = reviewChild(meta);
   if (!child || typeof text !== "string" || typeof cwd !== "string") return undefined;
   try {
@@ -72,6 +94,8 @@ function keep(meta, text, cwd, env) {
     if (bound?.thread !== child.thread) return `sage: ${child.run}'s report is not kept: this agent is not the child that started for ${child.run}.`;
     const head = branchHead(cwd, child.run, env);
     const sha = WRITERS.includes(child.role) || bound.tip === head ? head : "";
+    const outputs = child.role === "qa" && text.includes("Instruction {") ? caseOutputs(transcript, child.thread) : [];
+    tool.keepRunActor(cwd, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);
     tool.keepReport(cwd, { role: child.role, task: child.task, run: child.run, sha, text }, env);
   } catch (error) {
     return error?.code === "ENOENT" ? `sage: ${child.run}'s report is not kept: no child started for ${child.run} while it ran.` : `sage: ${child.run}'s report is not kept: ${error?.message ?? error}`;
@@ -122,7 +146,7 @@ export function reportGate(input, env = process.env) {
   const missing = sageName(task) ? missingFields(REPORT_FIELDS, message ?? "") : [];
   const reason = !missing.length && !input.stop_hook_active && REVIEW_NAME.test(task) ? stopReason(message, typeof input.cwd === "string" ? input.cwd : process.cwd(), { who: "the report check" }) : undefined;
   if (reason) return { decision: "block", reason };
-  const unkept = !missing.length || input.stop_hook_active ? keep(meta, message, input.cwd, env) : undefined;
+  const unkept = !missing.length || input.stop_hook_active ? keep(meta, message, input.cwd, env, input.agent_transcript_path) : undefined;
   if (sageName(task) && (!missing.length || input.stop_hook_active)) keepRunText(input.cwd, "reports", task, message, env);
   if (!missing.length || input.stop_hook_active) keepTokens(meta, input.agent_transcript_path, input.cwd, env);
   if (!missing.length) return unkept ? { systemMessage: unkept } : {};

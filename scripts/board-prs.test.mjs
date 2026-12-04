@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,6 +10,7 @@ import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { landingRule } from "../packages/sage-core/board-view.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
+import { installMergeHead } from "./fixtures/merge-head.mjs";
 
 const NOW = "2026-11-13T12:00:00.000Z";
 const KEY = id => `shared/sample-app-abc123/${id}`;
@@ -20,6 +21,14 @@ function rows(t, change = null) {
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   t.after(() => { if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; rmSync(dir, { recursive: true, force: true }); });
   const logbook = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), NOW, { prs: true });
+  const checkout = join(dir,"sample-app");
+  mkdirSync(checkout);
+  const reviewed = installMergeHead(checkout);
+  writeFileSync(join(dir,"logbooks","bindings.tsv"),`root\tfolder\tcommits\tat\n${checkout}\tsample-app-abc123\t${reviewed}\t${NOW}\n`);
+  editTable(logbook,"ledger",rows => rows.map(row => row.task === "T5" ? {...row,sha:reviewed} : row));
+  const file = join(logbook,"observations.json"), observed = JSON.parse(readFileSync(file,"utf8"));
+  observed.records.find(r => r.task === "T5" && r.kind === "pr").data.head = reviewed;
+  writeFileSync(file,JSON.stringify(observed));
   change?.(logbook, join(dir, "logbooks"));
   const sources = [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }];
   const { tasks } = boardOverview(buildBoardModel(readBoardSources(sources, { now: Date.parse(NOW) }), { now: NOW, landing: landingRule(sources) }));

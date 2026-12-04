@@ -1,0 +1,35 @@
+{
+  "provider": "codex",
+  "pluginRoot": "plugins/sage-codex",
+  "rootByteLimit": 32768,
+  "config": ".codex/config.toml",
+  "limitKey": "project_doc_max_bytes",
+  "fallbackKey": "project_doc_fallback_filenames",
+  "roots": [
+    "AGENTS.override.md",
+    "AGENTS.md"
+  ],
+  "skills": [
+    ".agents/skills",
+    ".codex/skills",
+    "plugins/sage-codex/skills"
+  ],
+  "roleMap": "plugins/sage-codex/core/roles.mjs",
+  "roleLoader": "plugins/sage-codex/skills/sage/role.mjs",
+  "loaderDigest": "6fc028523aa4708dae31677f6612134f74754caf25dd38c9ff3ad664c7a211a0",
+  "rendererDigests": [
+    "7d234452997d0dd783a193e76511a357631d55235b3b6fd87e93d0bf7a92b7b0",
+    "6deb3afed5cea8f99b45df6e382f7ca968c59ce4018f45f625a9b383adf3fb04"
+  ],
+  "roleBindings": "plugins/sage-codex/role-bindings.json",
+  "chiefBindings": "plugins/sage-codex/chief-bindings.json",
+  "roles": "plugins/sage-codex/core/roles",
+  "principles": "plugins/sage-codex/skills/principle-",
+  "references": "plugins/sage-codex/skills/sage/references",
+  "approvals": [
+    "implementer",
+    "designer",
+    "arena-judge",
+    "lead"
+  ]
+}

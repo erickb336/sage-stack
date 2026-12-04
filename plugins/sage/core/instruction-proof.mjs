@@ -1,0 +1,181 @@
+import { createHash } from "node:crypto";
+import { fieldsOf } from "./report-reader.mjs";
+import { REPORT_FIELDS } from "./report.mjs";
+
+export const reportDigest = text => createHash("sha256").update(text).digest("hex");
+
+export function passedCases(output, suite) {
+  if (typeof output !== "string" || !/^TAP version (?:13|14)\r?$/m.test(output) || /^(?:Bail out!|not ok\b)/m.test(output)) return [];
+  const lines = output.split(/\r?\n/), plan = lines.filter(line => /^1\.\.\d+$/.test(line));
+  const cases = lines.filter(line => /^ok \d+ - /.test(line));
+  if (plan.length !== 1 || Number(plan[0].slice(3)) !== cases.length) return [];
+  return cases.filter(line => !line.includes("#")).map(line => reportDigest(JSON.stringify([suite, line])));
+}
+const id = value => typeof value === "string" && /^R[1-9]\d*$/.test(value);
+const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const named = value => typeof value === "string" && value.trim().length > 0 && value.length <= 4096;
+const reviewers = new Set(["code-reviewer", "security-reviewer", "ux-reviewer", "evidence-review", "qa"]);
+const writers = new Set(["implementer", "designer", "arena-judge"]);
+const need = (ok, message) => { if (!ok) throw Error(message); };
+
+function evidenceLines(report) {
+  const evidence = fieldsOf(report.text, REPORT_FIELDS).filter(field => field.name === "EVIDENCE")
+    .flatMap(field => [field.rest, ...field.lines]).map(line => line.trim()).filter(line => line.startsWith("Instruction "));
+  return evidence.map(line => JSON.parse(line.slice(12)));
+}
+
+function entry(report, binding, type) {
+  const rows = evidenceLines(report).filter(item => item && item.duty === binding.duty && item.type === type);
+  need(rows.length === 1, "the retained report must give one " + type + " entry for this duty");
+  const [row] = rows;
+  for (const key of ["project", "task", "pr", "base", "main", "head", "duty"]) need(row[key] === binding[key], "the report names a different " + key);
+  return row;
+}
+
+function studyPlan(plan) {
+  need(named(plan.claim) && named(plan.measure) && named(plan.controlInstruction) && named(plan.treatmentInstruction) &&
+    plan.controlInstruction !== plan.treatmentInstruction && Number.isFinite(plan.minimumGain) && plan.minimumGain > 0 &&
+    Array.isArray(plan.pairs) && plan.pairs.length >= 2 && plan.pairs.length <= 50, "register the claim, measure, positive minimum paired gain and at least two pairs");
+  const labels = new Set();
+  for (const [i, pair] of plan.pairs.entries()) {
+    need(named(pair.task) && Array.isArray(pair.labels) && pair.labels.length === 2 && pair.treatment === i % 2,
+      "give each pair two anonymous labels and alternate the treatment position");
+    for (const label of pair.labels) {
+      need(/^[a-f0-9]{16}$/.test(label) && !labels.has(label), "use distinct anonymous labels");
+      labels.add(label);
+    }
+  }
+}
+
+function studyResult(row, prior, binding, get, checkIndependent, briefOf) {
+  need(prior, "record the study plan before the first assigned run starts");
+  const registration = get(prior.run, prior.digest), plan = entry(registration, binding, "plan");
+  studyPlan(plan);
+  need(row.claim === plan.claim && row.measure === plan.measure && named(row.uncertainty) &&
+    Array.isArray(row.work) && row.work.length === plan.pairs.length * 2, "provide the planned claim, measure, assignments and uncertainty");
+  const judge = get(row.judge?.run, row.judge?.digest);
+  const scores = blindEntry(judge, "scores");
+  need(reviewers.has(judge.role) && judge.actor !== registration.actor && Array.isArray(scores.scores) &&
+    scores.scores.length === row.work.length && scores.measure === plan.measure && scores.blinded === true,
+    "use a separate judge with anonymous scores for the planned measure");
+  const audit = get(row.audit?.run, row.audit?.digest);
+  need(audit.role === "qa" && audit.actor !== judge.actor && audit.actor !== registration.actor && Date.parse(audit.ended) >= Date.parse(judge.ended),
+    "an independent QA run must review exposure after grading");
+  const exposure = entry(audit, binding, "exposure");
+  const judgeBrief = briefOf(judge.run) ?? "";
+  need(exposure.judge === judge.run && exposure.blinded === true && exposure.isolated === true && named(exposure.observation) &&
+    judge.brief === reportDigest(judgeBrief) && exposure.judgeBrief === judge.brief && judgeBrief.length > 0 &&
+    ![binding.text, plan.controlInstruction, plan.treatmentInstruction].some(text => judgeBrief.includes(text)) &&
+    !plan.pairs.some(pair => pair.labels.some(label => judgeBrief.includes(label))),
+    "check the judge's inputs and the separation of treatment metadata");
+  const people = new Set([judge.actor, registration.actor, audit.actor]);
+  const outputs = new Set();
+  for (const pair of plan.pairs) {
+    const values = [];
+    for (const label of pair.labels) {
+      const assignment = row.work.find(work => work.label === label);
+      const worker = get(assignment?.run, assignment?.digest);
+      const registered = !prior.started.includes(worker.run) && Date.parse(worker.started) >= Math.floor(Date.parse(prior.at) / 1000) * 1000;
+      need(worker.role === "implementer" && !people.has(worker.actor) && registered
+        && Date.parse(judge.started) >= Date.parse(worker.ended), "register before each independent assignment, then grade its output");
+      people.add(worker.actor);
+      const output = blindEntry(worker, "output");
+      need(output.label === label && output.taskCase === pair.task && named(output.artifact), "match the assigned task and anonymous artifact");
+      const hash = reportDigest(output.artifact);
+      need(!outputs.has(hash), "each scored artifact must identify one assignment");
+      outputs.add(hash);
+      const score = scores.scores.find(score => score.artifact === hash);
+      need(Number.isFinite(score?.value) && Object.keys(score).sort().join() === "artifact,value", "each blind score must name only the artifact digest and score");
+      const checked = exposure.assignments?.find(item => item.run === worker.run), brief = briefOf(worker.run) ?? "";
+      const treatment = label === pair.labels[pair.treatment];
+      need(checked?.artifact === hash && checked.treatment === treatment && checked.clean === true &&
+        brief.includes(treatment ? plan.treatmentInstruction : plan.controlInstruction) &&
+        !plan.pairs.some(pair => pair.labels.some(other => other !== label && brief.includes(other))) &&
+        worker.brief === reportDigest(brief) && checked.brief === worker.brief && brief.includes(pair.task) && brief.includes(label) &&
+        judgeBrief.includes(hash) && judgeBrief.includes(output.artifact),
+        "audit what each assigned agent actually received");
+      values.push(score.value);
+    }
+    need(values[pair.treatment] - values[1 - pair.treatment] >= plan.minimumGain, "the scores miss the registered minimum paired gain");
+  }
+  checkIndependent(judge);
+}
+
+function blindEntry(report, type) {
+  const rows = evidenceLines(report).filter(r => r?.type === type);
+  const keys = type === "output" ? ["type", "label", "taskCase", "artifact"] : ["type", "measure", "blinded", "scores"];
+  need(rows.length === 1 && Object.keys(rows[0]).every(key => keys.includes(key)), "the anonymous report contains treatment metadata or lacks its artifact");
+  return rows[0];
+}
+
+export function validateInstructionRecord(binding, reference, context, previous) {
+  const { runs, retained, actorOf, verdicts, briefOf } = context;
+  const get = (run, hash) => {
+    need(id(run) && digest(hash), "give a run and its retained report SHA-256");
+    const record = runs.find(r => r.id === run), kept = record && retained(run), receipt = record && actorOf(run);
+    need(record?.task === binding.task && record.status === "done" && kept?.run === run && kept.role === record.role &&
+      kept.task === binding.task && kept.sha === binding.head && receipt?.sha === binding.head && digest(receipt.actor) && reportDigest(kept.text) === hash,
+      "the completed assignment, actor, tested head or retained report digest does not match");
+    return { ...kept, started: record.started, ended: record.ended, actor: receipt.actor, brief: receipt.brief };
+  };
+  const doc = get(reference.run, reference.digest);
+  const independent = review => {
+    need(reviewers.has(review.role), "a completed independent review must classify this duty");
+    const authors = runs.filter(r => r.task === binding.task && writers.has(r.role) &&
+      r.status === "done" && actorOf(r.id)?.sha === binding.head);
+    need(authors.some(r => r.id === reference.author && r.status === "done") &&
+      authors.every(r => digest(actorOf(r.id)?.actor) && actorOf(r.id).actor !== review.actor), "identify a distinct assigned contributor and reviewer");
+  };
+  independent(doc);
+  const kind = reference.type;
+  const row = entry(doc, binding, kind);
+  need(row.claim === binding.text, "the evidence must assess the delivered text");
+  if (kind === "plan") return studyPlan(row);
+  need(verdicts.some(v => v.run === doc.run && v.task === binding.task && v.sha === binding.head &&
+    v.pr === binding.pr && ["review-clean", "security-clean", "ux-clean", "qa-pass", "evidence-clean"].includes(v.kind)),
+    "record the completed independent review verdict for this pull request and head");
+  if (kind === "judgment" || kind === "editorial") {
+    need([row.decision, row.consequence, row.reason].every(named),
+      "explain the concrete decision, its effect on the user and why a mechanical check cannot decide it");
+    return;
+  }
+  if (kind === "efficacy") return studyResult(row, previous, binding, get, independent, briefOf);
+  need(kind === "executable", "classify the evidence as executable, judgment, editorial, plan or efficacy");
+  const qa = get(row.result?.run, row.result?.digest);
+  need(qa.role === "qa" && qa.actor !== doc.actor, "use the independently retained QA result for the reviewed test");
+  independent(qa);
+  const result = entry(qa, binding, "case");
+  need(named(result.test) && named(result.input) && named(result.expected) && named(row.relevance) &&
+    named(result.suite) && row.suite === result.suite && row.test === result.test && row.input === result.input &&
+    row.expected === result.expected && result.observed === result.expected,
+    "match the executed case, triggering input and observed result to the reviewed duty");
+  need(typeof result.tap === "string" && !/^(?:Bail out!|not ok\b)/m.test(result.tap) &&
+    result.tap.split(/\r?\n/).some(line => {
+      const match = /^ok \d+ - ([^#]+)$/.exec(line);
+      return match?.[1].trim() === result.test && actorOf(qa.run)?.cases?.includes(reportDigest(JSON.stringify([result.suite, line])));
+    }), "the named case must have executed and passed; skipped, TODO or unrelated cases supply no proof");
+}
+
+export const instructionBinding = (project, task, pr, exposure, duty) =>
+  ({ project, task, pr, base: exposure.base, main: exposure.main, head: exposure.head, duty: duty.id, text: duty.text });
+
+export function missingInstruction(exposure, records, project, pr, tasks, context) {
+  if (exposure.error) return exposure.error;
+  if (exposure.unresolved?.length) return exposure.unresolved.join("; ");
+  for (const duty of exposure.duties) {
+    const matches = records.filter(r => r.duty === duty.id && r.project === project && tasks.has(r.task) && r.pr === pr &&
+      r.base === exposure.base && r.main === exposure.main && r.head === exposure.head);
+    const plan = matches.find(r => r.type === "plan");
+    let why = plan ? "complete the registered comparison with blind scores and the exposure audit" :
+      "use sage evidence to record the applicable passing test, independent judgment or registered comparison";
+    if (!matches.some(r => {
+      if (r.type === "plan" || (plan && r.type !== "efficacy")) return false;
+      try { validateInstructionRecord(instructionBinding(project, r.task, pr, exposure, duty), r, context, matches.find(p => p.task === r.task && p.type === "plan")); return true; }
+      catch (error) { why = error.message; return false; }
+    })) return duty.path + ":" + duty.from + (duty.to > duty.from ? "-" + duty.to : "") +
+      " (" + [duty.provider, duty.role, duty.scope, duty.selector, duty.bindingSource].filter(Boolean).join(", ") + ") " +
+      JSON.stringify(duty.text.length > 480 ? duty.text.slice(0,480) + "…" : duty.text) + " needs instruction evidence: " + why + ". Duty " + duty.id + "; base " +
+      exposure.base + "; main " + exposure.main + "; head " + exposure.head + "; project " + project + ".";
+  }
+  return "";
+}

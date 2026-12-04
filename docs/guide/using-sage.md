@@ -578,7 +578,7 @@ The line also gives the folders that a command may write, the network, the count
 
 ## Docs-only pull requests
 
-A pull request that changes only documentation merges after CI, with no review and no QA. Every other pull request keeps its clean cycles.
+Sage checks new duties in agent instructions before it gives a documentation change its shorter route. A change to human documentation alone can merge after CI.
 
 - **Documentation:** a `.md`, `.rst` or `.adoc` page or a picture (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`) under a folder named `docs`, at any depth, and a file named README, CHANGELOG, LICENSE or CONTRIBUTING in any letter case, with no extension or a `.md`, `.txt`, `.rst` or `.adoc` extension.
 - **Never documentation:** a file in a dot folder (such as `.github` or `.husky`), an executable file, a symlink, a submodule, and code or config under `docs`, such as `docs/conf.py`, `docs/requirements.txt`, `app/docs/page.tsx` or an `.mdx` page. When in doubt, a file is not documentation: that costs one review cycle, not a merge of code with no review. Other Markdown, such as a skill, an agent file or a principle, is not documentation: it steers agents.
@@ -587,6 +587,61 @@ A pull request that changes only documentation merges after CI, with no review a
 - **The lead** runs the merge check at the start of a cycle, and for a docs-only head it runs no review and no QA: it reports ready after CI.
 - **More paths:** ask the chief to add globs for one project, for example `sage config docs_paths=guides/**,**/*.adoc`. `*` matches within a folder and `**` across folders.
 - **Limits of the globs:** they only add to the list, and they never add a file of the "never documentation" list, such as `.github/workflows/ci.yml` for `.github/**`. The config refuses globs that together match every file, such as `**`, `*,*/**` or `**/*.*`. `docs_paths=` alone removes them.
+
+### Evidence for changed agent instructions
+
+The merge check names the affected file, line, role, duty ID and revisions. The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
+
+A new head or a new tip of main needs a fresh check.
+
+By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
+
+An optional `heading` selects the content under one Markdown heading. An optional `source` identifies an identical copy. Both paths start at the repository root.
+
+```json
+{"version":1,"inputs":[{"provider":"codex","role":"lead","scope":"app","path":"docs/release.md","heading":"For agents"}]}
+```
+
+Keep custom loaders and their declarations together. The optional `loaders` object maps a loader path to the SHA-256 of its UTF-8 text with LF line endings. Update its digest and inputs when the loader changes.
+
+A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
+
+Give the independent reviewer the duty from the merge check. In EVIDENCE the reviewer's retained report includes one line starting with `Instruction ` and a JSON object.
+
+A review gives the project logbook name, task, PR number as text, merge base, tip of main, reviewed head, duty ID and type. Use the JSON keys `project`, `task`, `pr`, `base`, `main`, `head`, `duty` and `type`.
+
+Give the exact delivered text in `claim`. Anonymous agent output and judge scores carry only the fields below.
+
+| Type | Evidence in the retained report |
+| --- | --- |
+| `judgment` or `editorial` | Give the agent's concrete `decision`, its `consequence` for the user and the `reason` that a test cannot decide the case or the meaning stayed the same. |
+| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and report `digest`. Its `case` entry gives the same suite, case, input and expected result, plus `observed` and `tap`. |
+| `plan` | Register the claim, measure, `controlInstruction`, `treatmentInstruction`, positive `minimumGain` and `pairs` before the agents start. Each pair gives its task, two anonymous labels of 16 hex digits and the treatment position (0 or 1, alternating). |
+| `efficacy` | Give the claim, measure, uncertainty, named run and digest for the `judge` and the QA `audit`, and one `work` reference per label. Each reference gives the run and report digest. |
+
+QA runs the test from the root of the reviewed checkout. Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
+
+For another test runner, add a `tests` row to `.sage/instruction-inputs.json` with its exact `command` and repository-relative `suite`. The registration must match on main and the reviewed head. The runner must print a complete TAP result with named cases.
+
+Each assigned implementer receives its task case, label and instruction. It returns an `output` entry with `label`, `taskCase` and `artifact`. The judge receives anonymous artifacts and their SHA-256 digests in a separate brief.
+
+The judge returns `scores` with `measure`, `blinded: true` and one `{artifact,value}` per artifact digest. Keep assignment labels and conditions out of the judge's brief and output.
+
+QA checks the retained briefs. Its `exposure` entry gives `judge`, the brief digest (`judgeBrief`), `observation`, `blinded`, `isolated` and each assignment (`run`, `brief`, `artifact`, `treatment`, `clean`). Each pair must meet the registered gain.
+
+For example, a reviewer can assess whether “refund” or “account credit” describes the customer's transaction. The report names the choice, its effect on the customer's expectation, and the missing context that a word list cannot check.
+
+Save the exact report with `pages` and use the SHA-256 it prints. Record the review verdict on the reviewed head. Codex uses the `evidence` tool with the same named fields.
+
+The command keeps a single record when retried.
+
+```text
+sage evidence T7 --pr 41 --sha <head> --duty <id> --type judgment --run R9 --digest <report-sha256> --author R6
+```
+
+Here `R6` is the assigned contributor. The provider must have recorded a different agent for the independent review.
+
+A historical report without that identity needs a fresh assignment. Evidence applies only to the named project, pull request, revisions and duty.
 
 ## To update sage
 

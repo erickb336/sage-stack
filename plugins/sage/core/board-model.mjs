@@ -816,7 +816,7 @@ function same(a, b) {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
 }
-const contextOf = (source, project, group) => JSON.stringify([source.id, source.label, source.provider, source.config, project.key, project.shared, project.old, project.checkout, project.repository, project.chiefs, project.goneCheckouts, project.uncheckedCheckouts, project.checkouts, project.diagnostics, group.key, group.name, group.archived]);
+const contextOf = (source, project, group) => JSON.stringify([source.id, source.label, source.provider, source.config, project.key, project.shared, project.old, project.checkout, project.repository, project.chiefs, project.goneCheckouts, project.uncheckedCheckouts, project.checkouts, project.diagnostics, project.instructionEvidenceVersion, group.key, group.name, group.archived]);
 const TASK_TABLES = ["runs", "ledger", "decisions", "gates", "findings"];
 function inputsOf(project, task, graph, waits, context) {
   const records = byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE, moves = movesOf(project.tables.decisions ?? NONE), from = moves.from.get(task.id) ?? NONE;
@@ -847,6 +847,12 @@ function cardsOf(sources, at, landing, cache) {
   let built = 0;
   for (const source of sources) for (const project of source.projects) {
     const group = groupOf.get(project.key), graph = graphs.get(project.key), named = namesOf(project.tables.tasks ?? NONE);
+    const checks = new Map();
+    const forPr = landing && ((sourceId, head, pr, project) => {
+      const key = `${pr}/${head}`;
+      if (!checks.has(key)) checks.set(key, landing(sourceId, head, pr, project));
+      return checks.get(key);
+    });
     let context = kept && contextOf(source, project, group);
     if (kept) contexts.set(project.key, context = cache.contexts.get(project.key) === context ? cache.contexts.get(project.key) : context);
     for (const task of taskRows(project.tables.tasks ?? NONE)) {
@@ -854,7 +860,7 @@ function cardsOf(sources, at, landing, cache) {
       let entry = old && old.at <= at && at < old.until && same(old.inputs, inputs) ? Object.assign(old, { inputs }) : null;
       if (!entry) {
         built++;
-        const made = card(source, project, group, task, at, graph, landing, waits);
+        const made = card(source, project, group, task, at, graph, forPr, waits);
         entry = old && same(old.base, made.base) ? { ...old, inputs, at, until: made.until } : { ...made, inputs, at };
       }
       entries.push(entry); names.push(named.get(task.id));

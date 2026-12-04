@@ -239,7 +239,7 @@ export function readActions(logbook, run, limit = 20) {
 const SOURCE_FILES = new Set(["config.json", "bindings.tsv"]);
 export const PARTS = [
   ...[...Object.keys(TABLES), "programs", "chiefs", "sources"].map(name => ({ name: `${name}.tsv`, kind: "cards" })),
-  ...["observations.json", "checkout.txt", "config.json", "moved.json", DESIGNS_FOLDER].map(name => ({ name, kind: "cards" })),
+  ...["observations.json", "instruction-evidence.json", "checkout.txt", "config.json", "moved.json", DESIGNS_FOLDER].map(name => ({ name, kind: "cards" })),
   { name: NAMES_FILE, kind: "live" },
   { name: LIVE_FOLDER, files: [CHIEF, ".json"], kind: "live" },
   { name: "kept", files: [/^R[1-9]\d*$/, ".json"], kind: "publish" },
@@ -290,6 +290,10 @@ export const changedPart = message => message === "project changed during the re
 
 function readLogbook(directory, project, budget, { now, bound, chiefs = true, duringRead, attempt }) {
   const before = lstatSync(directory);
+  const evidenceFile = join(directory, "instruction-evidence.json");
+  const evidence = lstatSync(evidenceFile, { throwIfNoEntry: false });
+  project.instructionEvidenceVersion = evidence ? `${evidence.ino}:${evidence.size}:${evidence.mtimeMs}` : null;
+  note(evidenceFile, "cards", project.instructionEvidenceVersion);
   let none = false;
   for (const name of Object.keys(TABLES)) {
     try { project.tables[name] = table(join(directory, `${name}.tsv`), name, budget); }

@@ -1,0 +1,15 @@
+{
+  "provider": "claude",
+  "roots": [
+    "CLAUDE.md",
+    "CLAUDE.local.md"
+  ],
+  "fallback": "AGENTS.md",
+  "skills": [
+    ".claude/skills",
+    "plugins/sage/skills"
+  ],
+  "rules": ".claude/rules",
+  "agents": "plugins/sage/agents",
+  "pluginSkills": "plugins/sage/skills"
+}

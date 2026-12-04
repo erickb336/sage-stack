@@ -10,6 +10,7 @@ import { createStateTool } from "../packages/sage-core/index.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { boardProjectKey, landingRule } from "../packages/sage-core/board-view.mjs";
+import { installMergeHead } from "./fixtures/merge-head.mjs";
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -115,9 +116,10 @@ function scopedFixture(t) {
   const columns = header.split("\t"), task = line.split("\t");
   task[columns.indexOf("state")] = "verified"; task[columns.indexOf("pr")] = "41";
   writeFileSync(taskFile, header + "\n" + task.join("\t") + "\n");
-  const sha = "a".repeat(40), ledger = join(f.root, book, "ledger.tsv");
+  const sha = installMergeHead(f.dir), ledger = join(f.root, book, "ledger.tsv");
   writeFileSync(ledger, readFileSync(ledger, "utf8") + `T1\t41\t${sha}\tchecks-pass\t\t\t2026-10-26T00:00:00Z\n`);
   const other = join(f.dir, "unrelated"); mkdirSync(other);
+  installMergeHead(other);
   const env = { ...process.env, SAGE_HOME: f.root };
   tool.sage(["init", "--project", other], env);
   const otherBook = readdirSync(f.root).find(name => name.startsWith("unrelated-"));

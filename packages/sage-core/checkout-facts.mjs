@@ -2,10 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { docsOnly } from "./docs-only.mjs";
+import { instructionExposure } from "./instruction-inputs.mjs";
 import { lintBase } from "./lint.mjs";
 import { readLocalGit } from "./local-git.mjs";
 
 export const CHECKOUT_FACTS = {
+  instructions: instructionExposure,
   lint(checkout) {
     try {
       const at = lintBase(checkout);
