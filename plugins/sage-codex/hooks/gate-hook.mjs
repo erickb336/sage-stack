@@ -425,9 +425,9 @@ async function admit(f, merge, { env, check, ppid, temporary }) {
   const startFile = markFile(modeDirectory(env), f.session);
   try { mark = readState(startFile); } catch { mark = undefined; }
   if (record(mark) && mark.pid !== ppid) return `sage: sage's note of this session start is from another Codex process, so autopilot merges nothing in this session for now. ${READY}, or resume the session and send "autopilot on" again`;
-  const owner = autopilotSwitch(codexRecord, mark, state.onTurn);
+  const owner = autopilotSwitch(codexRecord, mark, state.key);
   if (owner.refused) return `sage: ${owner.refused}`;
-  if (!owner.on) return `sage: ${owner.reason}, so the owner merges. ${READY}. To turn autopilot on, the owner sends "autopilot on" alone, ${NEW_ON}`;
+  if (!owner.on) return `sage: ${owner.reason}. ${READY}. To turn autopilot on, the owner sends "autopilot on" alone, ${NEW_ON}`;
   const binding = dispatchBinding(codexRecord, mark, { session: f.session, turn: f.turn, callId: f.toolUseId, child: f.child });
   if (binding.refused) return `sage: this merge dispatch has no matching active root turn (${binding.refused}). Investigate this reason before another merge attempt.`;
   if (inside(real(process.execPath) ?? process.execPath, roots)) return `sage: node runs from a folder that Codex's sandbox can write (${process.execPath}), so autopilot merges nothing. ${READY}`;
@@ -441,7 +441,7 @@ async function admit(f, merge, { env, check, ppid, temporary }) {
   const file = permitFile(f.toolUseId);
   if (!file) return `sage: this copy of sage is not installed as a Codex plugin, so it has no merge permits. ${READY}`;
   try {
-    savePermit(file, { session: f.session, callId: f.toolUseId, ...binding, ownerTurn: state.onTurn, repo, pr: merge.pr, sha: merge.sha, command: f.command, cwd: f.cwd, turn: f.turn, transcript: f.transcript, mark, startFile, mode, gh, path, time: Date.now() });
+    savePermit(file, { session: f.session, callId: f.toolUseId, ...binding, key: state.key, repo, pr: merge.pr, sha: merge.sha, command: f.command, cwd: f.cwd, turn: f.turn, transcript: f.transcript, mark, startFile, mode, gh, path, time: Date.now() });
   } catch (error) {
     return `sage: the gate could not save the merge permit of this call (${error?.code ?? error?.message ?? error}), so it refuses the merge. Check the folder ${dirname(file)}`;
   }

@@ -76,17 +76,19 @@ function session(recordName = "exec-on", { mode = true } = {}) {
     CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: `call_${homes}`, GH_HOST: "other.example", GH_REPO: "other/repository",
     GH_ENTERPRISE_TOKEN: "fake-enterprise-1", GITHUB_ENTERPRISE_TOKEN: "fake-enterprise-2", GH_CONFIG_DIR: join(home, "gh-config") };
   const turn = "merge-turn";
-  const onTurn = lines.findLast((line) => line.payload.role === "user" && line.payload.content?.at(-1)?.text === "autopilot on")?.payload.internal_chat_message_metadata_passthrough.turn_id;
+  const at = lines.findLastIndex((line) => line.payload.role === "user" && line.payload.content?.at(-1)?.text === "autopilot on");
+  const key = at < 0 ? { turn: "no-on-yet", from: lines.length } : { turn: lines[at].payload.internal_chat_message_metadata_passthrough.turn_id, from: at };
+  const onTurn = key.turn;
   const modeFile = join(home, "mode.json");
-  writeFileSync(modeFile, JSON.stringify({ sage: true, autopilot: true, given: true, onTurn }), { mode: 0o600 });
+  writeFileSync(modeFile, JSON.stringify({ sage: true, autopilot: true, given: true, key }), { mode: 0o600 });
   const startFile = join(home, "start.json");
   writeFileSync(startFile, JSON.stringify({ session: SESSION, source: "startup", lines: 0, pid: 4242 }));
-  return { env, project, transcript, turn, lines, mode: modeFile, startFile, onTurn };
+  return { env, project, transcript, turn, lines, mode: modeFile, startFile, onTurn, key };
 }
 function permit(s, fields = {}) {
   const file = permitFile(s.env.CODEX_TOOL_CALL_ID);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const saved = { session: SESSION, callId: s.env.CODEX_TOOL_CALL_ID, turnStart: s.lines.length - 1, ownerTurn: s.onTurn ?? "no-owner-turn", startFile: s.startFile, repo: REPO, pr: "41", sha: SHA, command: mergeCommand("41", SHA), cwd: s.project, turn: s.turn, transcript: s.transcript,
+  const saved = { session: SESSION, callId: s.env.CODEX_TOOL_CALL_ID, turnStart: s.lines.length - 1, key: s.key, startFile: s.startFile, repo: REPO, pr: "41", sha: SHA, command: mergeCommand("41", SHA), cwd: s.project, turn: s.turn, transcript: s.transcript,
     mark: { session: SESSION, source: "startup", lines: 0, pid: 4242 }, mode: s.mode, gh: GH, path: TRUSTED_PATH, time: Date.now(), ...fields };
   writeFileSync(file, typeof fields === "string" ? fields : JSON.stringify(saved), { mode: 0o600 });
   return file;
@@ -98,6 +100,8 @@ function merge(s, args = ["41", SHA], env = {}) {
 const refused = (reason) => ({ status: 1, stdout: "", stderr: `sage: the merge command refuses: ${reason}.\n` });
 const AGAIN = "Ask for the merge again";
 const SWITCH_ON = 'To merge on autopilot, the owner sends "autopilot on" alone while sage mode is on, then asks for the merge again. Or the owner merges the pull request in GitHub';
+const WAIT = `Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started. ${SWITCH_ON}`;
+const UNDELIVERED = `Codex's record shows the owner's latest "autopilot on" without the record of its delivery (a completed message of this chat, with the same text and a client message id). ${SWITCH_ON}`;
 function assertRefused(result, reason, label) {
   assert.deepEqual(result, refused(reason), label);
   assert.deepEqual(ghCalls(), [], `${label}: no gh call`);
@@ -140,6 +144,8 @@ test("T1275: final binding accepts a sole pre-mark turn and refuses pre-mark com
     s.turn = s.onTurn;
     s.lines = [s.lines[0], ...(competing ? [{ type: "event_msg", payload: { type: "task_started", turn_id: "other-before-mark" } }] : []), start, owner];
     writeFileSync(s.transcript, s.lines.map(JSON.stringify).join("\n") + "\n");
+    s.key = { turn: s.onTurn, from: s.lines.length - 1 };
+    writeFileSync(s.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key: s.key }));
     const mark = { session: SESSION, source: "resume", lines: s.lines.length - 1, pid: 4242, sage: true };
     writeFileSync(s.startFile, JSON.stringify(mark));
     const file = permit(s, { mark, turnStart: s.lines.length - 2 });
@@ -283,7 +289,7 @@ test("right before gh it reads the record again: the owner's switch must be on, 
   for (const name of ["hook-text-on", "goal-on", "fork"]) {
     const s = session(name);
     permit(s);
-    assertRefused(merge(s), NONE, name);
+    assertRefused(merge(s), WAIT, name);
   }
   const modeOff = session("exec-on", { mode: false });
   permit(modeOff);
@@ -296,7 +302,7 @@ test("right before gh it reads the record again: the owner's switch must be on, 
   rmSync(GH_LOG);
   const marked = session();
   permit(marked, { mark: { lines: marked.lines.length } });
-  assertRefused(merge(marked), NONE, "a mark after the on");
+  assertRefused(merge(marked), WAIT, "a mark after the on");
   const outside = session();
   permit(outside, { mark: { lines: outside.lines.length + 1 } });
   assertRefused(merge(outside), "sage's note of this session start does not match Codex's record of this session. Resume the session, then the owner turns autopilot on again. Or the owner merges the pull request in GitHub", "a mark past the record");
@@ -331,16 +337,33 @@ test("right before gh it reads the record again: the owner's switch must be on, 
   rmSync(GH_LOG);
 });
 
-test("F-T677-13, F-T677-15: right before gh, an on that joins a running turn counts for nothing; one that starts its turn counts", () => {
+test("F-T677-13, T764 (h): right before gh, an on that joins a running turn counts once the record shows it with its delivery record; without one, it counts for nothing", () => {
+  const insertBefore = (s, line) => {
+    const at = s.lines.findIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on");
+    const first = { ...s.lines[at], payload: { ...s.lines[at].payload, content: [{ type: "input_text", text: "merge pull request 41" }] } };
+    return [...s.lines.slice(0, at), first, ...s.lines.slice(at)];
+  };
+  const write = (s, rows) => writeFileSync(s.transcript, rows.map((line) => JSON.stringify(line)).join("\n") + "\n");
   const joined = session();
-  const at = joined.lines.findIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on");
-  const first = { ...joined.lines[at], payload: { ...joined.lines[at].payload, content: [{ type: "input_text", text: "merge pull request 41" }] } };
-  writeFileSync(joined.transcript, [...joined.lines.slice(0, at), first, ...joined.lines.slice(at)].map((line) => JSON.stringify(line)).join("\n") + "\n");
-  permit(joined);
-  assertRefused(merge(joined), `the owner has not turned autopilot on, with sage mode on, since this session started. ${SWITCH_ON}`, "an on that joins a running turn");
+  write(joined, insertBefore(joined));
+  permit(joined, { key: { ...joined.key, from: joined.key.from + 1 } });
+  writeFileSync(joined.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key: { ...joined.key, from: joined.key.from + 1 } }));
+  assertRefused(merge(joined), UNDELIVERED, "codex exec records no client message id: an on that joins a running turn counts for nothing");
+  const typed = session("tui-on-then-esc");
+  const rows = insertBefore(typed);
+  const key = { ...typed.key, from: typed.key.from + 1 };
+  writeFileSync(typed.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key }));
+  const at = rows.findIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on");
+  write(typed, [...rows.slice(0, at), ...rows.slice(at + 2)]);
+  permit(typed, { key, turnStart: rows.length - 3 });
+  assertRefused(merge(typed), WAIT, "the hook saved the key, and Codex has not written the typed on yet");
+  write(typed, rows);
+  permit(typed, { key, turnStart: rows.length - 1 });
+  assert.deepEqual(merge(typed), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, "the terminal UI's typed on, with its client message id, counts once Codex writes it");
+  rmSync(GH_LOG);
   const started = session();
   permit(started);
-  assert.deepEqual(merge(started), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, "the same on, starting its turn");
+  assert.deepEqual(merge(started), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, "an on that starts its turn counts");
   rmSync(GH_LOG);
 });
 
@@ -351,15 +374,15 @@ test("G415: right before gh, an on from this chat's queue counts only with Codex
   rmSync(GH_LOG);
   const NONE = `the owner has not turned autopilot on, with sage mode on, since this session started. ${SWITCH_ON}`;
   const isDelivery = (o) => o.payload.item?.type === "UserMessage" && o.payload.item.content[0].text === "autopilot on";
-  for (const [name, change] of [
-    ["extra words", (o) => { if (o.payload.role === "user" && o.payload.content[0].text === "autopilot on") o.payload.content[0].text = "autopilot on now"; if (isDelivery(o)) o.payload.item.content[0].text = "autopilot on now"; }],
-    ["a message to another chat", (o) => { if (isDelivery(o)) o.payload.thread_id = "019a0000-0000-7000-8000-00000000dead"; }],
-    ["no completed UserMessage", (o) => (isDelivery(o) ? null : o)],
-    ["a completed UserMessage of another turn", (o) => { if (isDelivery(o)) o.payload.turn_id = "019a0000-0000-7000-8000-00000000a0a1"; }],
-    ["no client message id", (o) => { if (isDelivery(o)) delete o.payload.item.client_id; }],
+  for (const [name, change, expected] of [
+    ["extra words", (o) => { if (o.payload.role === "user" && o.payload.content[0].text === "autopilot on") o.payload.content[0].text = "autopilot on now"; if (isDelivery(o)) o.payload.item.content[0].text = "autopilot on now"; }, WAIT],
+    ["a message to another chat", (o) => { if (isDelivery(o)) o.payload.thread_id = "019a0000-0000-7000-8000-00000000dead"; }, UNDELIVERED],
+    ["no completed UserMessage", (o) => (isDelivery(o) ? null : o), UNDELIVERED],
+    ["a completed UserMessage of another turn", (o) => { if (isDelivery(o)) o.payload.turn_id = "019a0000-0000-7000-8000-00000000a0a1"; }, UNDELIVERED],
+    ["no client message id", (o) => { if (isDelivery(o)) delete o.payload.item.client_id; }, UNDELIVERED],
     ...["automation_cron_scheduled", "automation_heartbeat_scheduled", "goal", "app_tool_send_message"].map((trigger) =>
-      [`a delivered turn with the origin ${trigger}`, (o) => { if (o.payload.turn_attribution?.turn_trigger === "queue") o.payload.turn_attribution.turn_trigger = trigger; }]),
-    ["a delivered queue turn that an agent started", (o) => { if (o.payload.turn_attribution?.turn_trigger === "queue") o.payload.turn_attribution.initiating_agent_path = "/root/agent"; }],
+      [`a delivered turn with the origin ${trigger}`, (o) => { if (o.payload.turn_attribution?.turn_trigger === "queue") o.payload.turn_attribution.turn_trigger = trigger; }, NONE]),
+    ["a delivered queue turn that an agent started", (o) => { if (o.payload.turn_attribution?.turn_trigger === "queue") o.payload.turn_attribution.initiating_agent_path = "/root/agent"; }, NONE],
   ]) {
     const s = session("queue-on");
     const rows = s.lines.map((o) => { const row = structuredClone(o); return change(row) === null ? null : row; }).filter(Boolean);
@@ -367,18 +390,18 @@ test("G415: right before gh, an on from this chat's queue counts only with Codex
     assert.notDeepEqual(rows, s.lines, `${name}: the change applies`);
     writeFileSync(s.transcript, rows.map((line) => JSON.stringify(line)).join("\n") + "\n");
     permit(s);
-    assertRefused(merge(s), NONE, name);
+    assertRefused(merge(s), expected, name);
   }
 });
 
-test("G415, T763 note 2: right before gh, a second queued on counts only with its own delivery record, for the saved turn", () => {
-  const LATER = `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts. ${SWITCH_ON}`;
+test("G415, T763 note 2, F5: right before gh, a second queued on counts only with its own delivery record, after the key that the hook moved to it", () => {
   const isDelivery = (o) => o.payload.item?.type === "UserMessage" && o.payload.item.content[0].text === "autopilot on";
   const second = "019a0000-0000-7000-8000-0000000000b2";
-  for (const [name, own, onTurn, expected] of [
-    ["the second turn's own delivery, saved as the on turn", true, second, null],
-    ["the second turn with only the first turn's delivery record", false, second, LATER],
-    ["the second turn's own delivery, while the mode file saved the first turn", true, "first", LATER],
+  const CHANGED = `the admitted root turn or owner authorization changed. ${AGAIN}`;
+  for (const [name, own, keyed, permitted, expected] of [
+    ["the second turn's own delivery, after its key", true, "second", "second", null],
+    ["the second turn with only the first turn's delivery record", false, "second", "second", UNDELIVERED],
+    ["the mode file's key moved after the admission", true, "second", "first", CHANGED],
   ]) {
     const s = session("queue-on");
     const start = s.lines.findIndex((o) => o.payload.turn_attribution?.turn_trigger === "queue");
@@ -389,9 +412,9 @@ test("G415, T763 note 2: right before gh, a second queued on counts only with it
     if (!own) block[at] = structuredClone(s.lines.find(isDelivery));
     const rows = [...s.lines.slice(0, -1), ...block, s.lines.at(-1)];
     writeFileSync(s.transcript, rows.map((line) => JSON.stringify(line)).join("\n") + "\n");
-    const saved = onTurn === "first" ? first : onTurn;
-    writeFileSync(s.mode, JSON.stringify({ sage: true, autopilot: true, given: true, onTurn: saved }));
-    permit(s, { turnStart: rows.length - 1, ownerTurn: saved });
+    const keys = { first: s.key, second: { turn: second, from: s.lines.length - 1 } };
+    writeFileSync(s.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key: keys[keyed] }));
+    permit(s, { turnStart: rows.length - 1, key: keys[permitted] });
     if (expected) assertRefused(merge(s), expected, name);
     else {
       assert.deepEqual(merge(s), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, name);
@@ -400,16 +423,24 @@ test("G415, T763 note 2: right before gh, a second queued on counts only with it
   }
 });
 
-test("F-T677-33: right before gh, the record's latest on must be the on whose turn the mode file saved", () => {
+test("F-T677-33, T764 (i): right before gh, only an on in the turn of the mode file's key counts; an old mode file with no key counts nothing", () => {
   const s = session();
-  writeFileSync(s.mode, JSON.stringify({ sage: true, autopilot: true, given: true, onTurn: "019a0000-0000-7000-8000-00000000a0a1" }));
-  permit(s);
-  assertRefused(merge(s), `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts. ${SWITCH_ON}`, "the mode file's on is another turn's");
+  const elsewhere = { turn: "019a0000-0000-7000-8000-00000000a0a1", from: 0 };
+  writeFileSync(s.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key: elsewhere }));
+  permit(s, { key: elsewhere });
+  assertRefused(merge(s), WAIT, "the mode file's key is another turn's");
+  const later = session();
+  const past = { ...later.key, from: later.key.from + 1 };
+  writeFileSync(later.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key: past }));
+  permit(later, { key: past });
+  assertRefused(merge(later), WAIT, "the key's place is after the on: an earlier on of the same turn counts for nothing");
   const old = session();
-  writeFileSync(old.mode, JSON.stringify({ sage: true, autopilot: true, given: true }));
+  writeFileSync(old.mode, JSON.stringify({ sage: true, autopilot: true, given: true, onTurn: old.key.turn }));
   permit(old);
-  assert.equal(merge(old).status, 1, "a mode file with no on turn (saved before this rule)");
-  assert.deepEqual(ghCalls(), []);
+  assertRefused(merge(old), `sage's mode file of this session has no saved place for the owner's "autopilot on", because it is from before a sage update. ${SWITCH_ON}`, "a mode file saved before the key");
+  const oldPermit = session();
+  permit(oldPermit, { key: undefined, ownerTurn: oldPermit.key.turn });
+  assertRefused(merge(oldPermit), `the merge permit is damaged. ${AGAIN}`, "a permit saved before the key");
 });
 
 test("a failed gh gives its cause and a next step, and the permit is still used up", () => {
