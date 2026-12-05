@@ -244,11 +244,19 @@ const turnStart = (turn, trigger) => ({ type: "event_msg", payload: { type: "tas
 const userLine = (turn, text, provenance = "user") => ({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }],
   internal_chat_message_metadata_passthrough: { turn_id: turn, content_item_kinds: ["user.text"], content_item_metadata: [{ provenance: { type: provenance } }] } } });
 const record = (s, ...lines) => writeFileSync(s.transcript, `${readFileSync(s.transcript, "utf8")}${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
-function refused(note, still, reason) {
-  assert.match(note, /did not count/);
-  assert.match(note, reason);
-  assert.match(note, still ? /Autopilot is still on/ : /Autopilot is still off/);
-  assert.doesNotMatch(note, /it came while Codex worked|from a queue|send "autopilot on"/);
+const RESUME_OR_NEW = "resume the session or start a new one";
+const READ_CAUSE = (cause, step = RESUME_OR_NEW, on = false) => `sage: this request switched no mode, because ${cause}. ${on
+  ? `Autopilot is still on, from the user's earlier on phrase. For a new on phrase to count, ${step}`
+  : `Autopilot is still off. To turn autopilot on, ${step}`}, then send "autopilot on" again.`;
+const NOT_OWNER = "Codex's record does not show that the owner started this turn, for example because an automation started it";
+const AGENT_STARTED = "an agent started this turn, not the owner";
+const NOT_SENT = "Codex's record does not show this on phrase as a message that the owner sent to this chat";
+const NO_TURN_ID = "Codex gave the hook no valid turn id";
+const TURN_END = "wait until this turn ends";
+const RAW = /turn_trigger|turn_attribution|initiating_agent_path|parent_turn_id|root_turn_id|recorded origin|fresh owner activation|identical retry|queued delivery/;
+function refused(note, still, cause, step = TURN_END) {
+  assert.equal(note, READ_CAUSE(cause, step, still));
+  assert.doesNotMatch(note, RAW);
 }
 
 const NO_MARK = /^sage: this request switched no mode, because sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start\. Autopilot is still off\. To turn autopilot on, resume the session or start a new one, then send "autopilot on" again\.$/;
@@ -275,7 +283,7 @@ test("F-T677-18, F-T677-25, T764: an on typed into a running turn turns autopilo
   record(s, userLine("T", "autopilot on"), completed(s, "T", "autopilot on"));
   assert.equal(replay().on, true, "(h) Codex wrote the on with its delivery: it counts");
   record(s, turnStart("Q", "composer_queue"));
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "Q" })), true, /origin.*unsupported or unknown/);
+  refused(contextOf(await s.prompt("autopilot on", { turn_id: "Q" })), true, NOT_OWNER);
   assert.deepEqual(savedKey(s), { turn: "T", from: 3 }, "a refused on keeps the key");
   record(s, turnStart("U", "user"));
   assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "U" })), undefined, "F5: a second on while on needs no new switch line");
@@ -316,50 +324,45 @@ test("T764 (h): an on that Codex never records turns autopilot on in the mode fi
   assert.deepEqual(result, { on: false, reason: `Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started` });
 });
 
-const RESUME_OR_NEW = "resume the session or start a new one";
-const READ_CAUSE = (cause, step = RESUME_OR_NEW, on = false) => `sage: this request switched no mode, because ${cause}. ${on
-  ? `Autopilot is still on, from the user's earlier on phrase. For a new on phrase to count, ${step}`
-  : `Autopilot is still off. To turn autopilot on, ${step}`}, then send "autopilot on" again.`;
-
-for (const [name, trigger, missingTurn, reason] of [
-  ["missing attribution", undefined, false, /origin.*missing/i],
-  ["unknown attribution", "unrecognised-origin-private", false, /origin.*unsupported or unknown/i],
-  ["no turn id from Codex", "user", true, /Codex gave the hook no valid turn id/],
-]) test(`F-T1279-1: ${name} refuses without claiming queue delivery`, async () => {
+for (const [name, trigger, missingTurn, cause, step] of [
+  ["missing attribution", undefined, false, NOT_OWNER],
+  ["unknown attribution", "unrecognised-origin-private", false, NOT_OWNER],
+  ["no turn id from Codex", "user", true, NO_TURN_ID, "wait a moment"],
+]) test(`F-T1279-1, F-T1365-1, F-T1365-4: ${name} refuses with a plain cause and one step, and shows nothing of the record`, async () => {
   const s = session();
   await s.prompt("sage mode");
   record(s, turnStart("private-turn", trigger));
   const before = readFileSync(modeFile(s), "utf8");
   const note = contextOf(await s.prompt("autopilot on", { turn_id: missingTurn ? undefined : "private-turn" }));
-  assert.match(note, reason);
-  assert.doesNotMatch(note, /it came while Codex worked|from a queue|send "autopilot on"|private-turn|unrecognised-origin-private/);
+  refused(note, false, cause, step);
+  assert.doesNotMatch(note, /private-turn|unrecognised-origin-private/);
   assert.equal(readFileSync(modeFile(s), "utf8"), before);
 });
 
-test("T1309: a refused on names the recorded origin's shape in fixed labels only, never its text", async () => {
+test("F-T1365-4 (was T1309): a refused origin gives a plain cause and one step, and never the origin's shape or text", async () => {
   const MARK = "owner-private-marker-7f3a";
   const attribution = (fields) => ({ type: "event_msg", payload: { type: "task_started", turn_id: "current", ...(fields === undefined ? {} : { turn_attribution: fields }) } });
   const full = { turn_id: "current", parent_turn_id: null, initiating_agent_path: null, root_turn_id: "current" };
-  for (const [name, line, reason, shape] of [
-    ["an unknown string", attribution({ ...full, turn_trigger: MARK }), /unsupported or unknown/, "turn_trigger another string of 9 to 32 characters; turn_id string, parent_turn_id null, initiating_agent_path null, root_turn_id string; no other fields"],
-    ["a long unknown string, a private field name and an agent path", attribution({ turn_id: "current", turn_trigger: `${MARK}-${MARK}`, initiating_agent_path: `/root/${MARK}`, [MARK]: MARK }), /unsupported or unknown/, "turn_trigger another string of more than 32 characters; turn_id string, parent_turn_id absent, initiating_agent_path string, root_turn_id absent; other fields"],
-    ["a known value that is not a person's", attribution({ ...full, turn_trigger: "page_composer" }), /unsupported or unknown/, 'turn_trigger "page_composer"; turn_id string, parent_turn_id null, initiating_agent_path null, root_turn_id string; no other fields'],
-    ["the TUI's value in other letter case", attribution({ ...full, turn_trigger: "User" }), /unsupported or unknown/, "turn_trigger another string of 1 to 8 characters;"],
-    ["an empty string", attribution({ ...full, turn_trigger: "" }), /unsupported or unknown/, "turn_trigger empty string;"],
-    ["a number", attribution({ ...full, turn_trigger: 3 }), /unsupported or unknown/, "turn_trigger number;"],
-    ["an object", attribution({ ...full, turn_trigger: { kind: MARK } }), /unsupported or unknown/, "turn_trigger object;"],
-    ["a null value", attribution({ ...full, turn_trigger: null }), /origin is missing/, "turn_trigger null;"],
-    ["no trigger field", attribution(full), /origin is missing/, "turn_trigger absent;"],
-    ["no attribution", attribution(undefined), /origin is missing/, "turn_attribution absent)"],
-    ["a text attribution", attribution(MARK), /origin is missing/, "turn_attribution string)"],
+  for (const [name, line] of [
+    ["an unknown string", attribution({ ...full, turn_trigger: MARK })],
+    ["a long unknown string, a private field name and an agent path", attribution({ turn_id: "current", turn_trigger: `${MARK}-${MARK}`, initiating_agent_path: `/root/${MARK}`, [MARK]: MARK })],
+    ["a known value that is not a person's", attribution({ ...full, turn_trigger: "page_composer" })],
+    ["an automation", attribution({ ...full, turn_trigger: "automation_cron_scheduled" })],
+    ["the TUI's value in other letter case", attribution({ ...full, turn_trigger: "User" })],
+    ["an empty string", attribution({ ...full, turn_trigger: "" })],
+    ["a number", attribution({ ...full, turn_trigger: 3 })],
+    ["an object", attribution({ ...full, turn_trigger: { kind: MARK } })],
+    ["a null value", attribution({ ...full, turn_trigger: null })],
+    ["no trigger field", attribution(full)],
+    ["no attribution", attribution(undefined)],
+    ["a text attribution", attribution(MARK)],
   ]) {
     const s = session();
     await s.prompt("sage mode");
     record(s, line);
     const before = readFileSync(modeFile(s), "utf8");
     const note = contextOf(await s.prompt("autopilot on", { turn_id: "current" }));
-    refused(note, false, reason);
-    assert.ok(note.includes(`(recorded origin: ${shape}`), `${name}: ${note}`);
+    refused(note, false, NOT_OWNER);
     assert.ok(!note.includes(MARK) && !note.includes("/root/"), `${name}: no free text in the note`);
     assert.equal(readFileSync(modeFile(s), "utf8"), before, `${name}: the mode file is unchanged`);
     assert.equal(await modes(s), "sage mode on, autopilot off", name);
@@ -386,8 +389,8 @@ test("T1326: an on in a turn that an agent started is refused, also with a perso
       assert.equal(await modes(s), "sage mode on, autopilot on", name);
       continue;
     }
-    refused(note, false, /turn was started by an agent/);
-    assert.ok(note.includes("initiating_agent_path ") && !note.includes("/root/worker"), `${name}: the agent path shows as a label only: ${note}`);
+    refused(note, false, AGENT_STARTED);
+    assert.ok(!note.includes("/root/worker"), `${name}: no agent path in the note: ${note}`);
     assert.equal(readFileSync(modeFile(s), "utf8"), before, `${name}: the mode file is unchanged`);
     assert.equal(await modes(s), "sage mode on, autopilot off", name);
   }
@@ -487,16 +490,16 @@ test("G415: a queued text that is not the exact phrase, a message to another cha
     record(s, queueStart("Q"), ...lines(s));
     const note = contextOf(await s.prompt("autopilot on", { turn_id: "Q" }));
     if (counts) assert.match(note, /^sage: autopilot is on\./, name);
-    else refused(note, false, /the recorded on phrase does not establish a fresh owner activation: Codex's record shows the owner's latest "autopilot on" without the record of its delivery/);
+    else refused(note, false, NOT_SENT);
     assert.equal(await modes(s), `sage mode on, autopilot ${counts ? "on" : "off"}`, name);
   }
 });
 
 test("G415, T763 note 1: a delivered on from an automation, a goal, an app tool, an agent path or a parent turn never turns autopilot on, at the hook and at the merge recheck", async () => {
   for (const [name, fields, reason] of [
-    ...["automation_cron_scheduled", "automation_heartbeat_scheduled", "goal", "app_tool_send_message"].map((trigger) => [trigger, { turn_trigger: trigger }, /origin.*unsupported or unknown/]),
-    ["a queue turn that an agent started", { initiating_agent_path: "/root/agent" }, /started by an agent/],
-    ["a queue turn with a parent turn", { parent_turn_id: "parent" }, /has a parent turn/],
+    ...["automation_cron_scheduled", "automation_heartbeat_scheduled", "goal", "app_tool_send_message"].map((trigger) => [trigger, { turn_trigger: trigger }, NOT_OWNER]),
+    ["a queue turn that an agent started", { initiating_agent_path: "/root/agent" }, AGENT_STARTED],
+    ["a queue turn with a parent turn", { parent_turn_id: "parent" }, AGENT_STARTED],
   ]) {
     const s = session();
     await s.prompt("sage mode");
@@ -541,11 +544,11 @@ test("G415, T763 note 2, T764: each queued delivery counts only after its own ke
 test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and saved key", async () => {
   for (const autopilot of [false, true]) for (const [kind, turn, lines, reason] of [
     ["unread record", "saved", null, /^sage: this request switched no mode, because Codex's record of this session is missing\. Autopilot is still/],
-    ["current opener before missing origin", "current", [turnStart("current"), userLine("current", "autopilot on")], /the recorded on phrase does not establish a fresh owner activation: the recorded turn origin is missing/],
-    ["opener before unknown origin", "current", [turnStart("current", "unknown-origin"), userLine("current", "WAIT")], /this turn does not establish a fresh owner activation: the recorded turn origin is unsupported or unknown/],
-    ["missing origin", "current", [turnStart("current")], /origin.*missing/],
-    ["unknown origin", "current", [turnStart("current", "unknown-origin")], /origin.*unsupported or unknown/],
-    ["missing hook turn id", undefined, [], /Codex gave the hook no valid turn id/],
+    ["current opener before missing origin", "current", [turnStart("current"), userLine("current", "autopilot on")], NOT_OWNER],
+    ["opener before unknown origin", "current", [turnStart("current", "unknown-origin"), userLine("current", "WAIT")], NOT_OWNER],
+    ["missing origin", "current", [turnStart("current")], NOT_OWNER],
+    ["unknown origin", "current", [turnStart("current", "unknown-origin")], NOT_OWNER],
+    ["missing hook turn id", undefined, [], NO_TURN_ID],
     ["no recorded start", "current", [], null],
   ]) {
     const s = session();
@@ -556,7 +559,7 @@ test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and 
     else if (lines.length) record(s, ...lines);
     const note = contextOf(await s.prompt("autopilot on", { turn_id: turn }));
     if (kind === "unread record") assert.equal(note, READ_CAUSE("Codex's record of this session is missing", "start a new session", autopilot), kind);
-    else if (reason) refused(note, autopilot, reason);
+    else if (reason) refused(note, autopilot, reason, reason === NO_TURN_ID ? "wait a moment" : TURN_END);
     else if (!autopilot) assert.match(note, /sage: autopilot is on/);
     else assert.equal(note, undefined, "an already active switch needs no repeated note");
     assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), reason ? before : { sage: true, given: true, autopilot: true, key: { turn, from: 1 }, transcript: s.transcript }, kind);
