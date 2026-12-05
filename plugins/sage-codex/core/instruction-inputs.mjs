@@ -81,12 +81,23 @@ function sectionRange(lines, open, heading, skipFront) {
   return [from, next < 0 ? lines.length : next];
 }
 
-function required(path, files) {
+const mapPath = adapter => `${adapter.pluginRoot}/instruction-inputs/${adapter.provider}.json`;
+function requiresOfTree(files, get, problem) {
+  return [codex, claude].map(adapter => {
+    const file = mapPath(adapter);
+    let requires = adapter.requires;
+    if (files.has(file)) try { requires = JSON.parse(get(file)).requires ?? {}; }
+    catch (e) { problem(file, file + ": correct the provider map: " + e.message, [file]); }
+    return { root: adapter.pluginRoot, requires };
+  });
+}
+
+function required(path, files, maps) {
   const targets = [], under = folder => [...files.keys()].filter(file => file.startsWith(folder) && file !== path && file.endsWith(".md"));
   if (posix.basename(path) === "SKILL.md") targets.push(...under(directory(path) + "/"));
-  for (const adapter of [codex, claude]) if (path.startsWith(adapter.pluginRoot + "/"))
-    for (const target of adapter.requires[path.slice(adapter.pluginRoot.length + 1)] ?? [])
-      targets.push(...(target.endsWith("/") ? under(adapter.pluginRoot + "/" + target) : [adapter.pluginRoot + "/" + target]));
+  for (const { root, requires } of maps) if (path.startsWith(root + "/"))
+    for (const target of requires[path.slice(root.length + 1)] ?? [])
+      targets.push(...(target.endsWith("/") ? under(root + "/" + target) : [root + "/" + target]));
   return targets;
 }
 
@@ -171,7 +182,7 @@ function bindings(files, get, roots, rootByteLimit) {
 function snapshot(git, rev, cache) {
   const files = tree(git, rev), valueOf = path => cache.get(files.get(path)?.id);
   const get = path => typeof valueOf(path) === "string" ? valueOf(path) : undefined;
-  readBlobs(git, files, [MANIFEST, ROLE_MAP, ROLE_LOADER, BINDINGS, codex.chiefBindings, codex.config], cache);
+  readBlobs(git, files, [MANIFEST, ROLE_MAP, ROLE_LOADER, BINDINGS, codex.chiefBindings, codex.config, mapPath(codex), mapPath(claude)], cache);
   const settings = get(codex.config) ?? "";
   let roots = codex.roots, rootByteLimit = codex.rootByteLimit, configIssue;
   if ([codex.fallbackKey, codex.limitKey].some(key => settings.includes(key))) {
@@ -184,7 +195,7 @@ function snapshot(git, rev, cache) {
     } catch (error) { configIssue = codex.config + ": " + error.message; }
   }
   readBlobs(git, files, [...files.keys()].filter(path => roots.includes(posix.basename(path))), cache);
-  const { rows, unknown, problem, loaders } = bindings(files, get, roots, rootByteLimit);
+  const { rows, unknown, problem, loaders } = bindings(files, get, roots, rootByteLimit), maps = requiresOfTree(files, get, problem);
   if (configIssue) problem(codex.config, configIssue, [...files.keys()].filter(path => roots.includes(posix.basename(path)) || (settings.includes(codex.fallbackKey) && path.endsWith(".md"))));
   readBlobs(git, files, [...loaders.keys()], cache);
   for (const [path, digest] of loaders) {
@@ -205,7 +216,7 @@ function snapshot(git, rev, cache) {
       let raw = get(path);
       const unknownAt = (why, dependencies = []) => problem(key, path + ": " + why, [path, row.via, ...dependencies].filter(Boolean));
       if (raw === undefined) { unknownAt(valueOf(path)?.message ?? "resolve the missing or non-regular instruction input"); continue; }
-      if (!row.heading) for (const target of required(path, files))
+      if (!row.heading) for (const target of required(path, files, maps))
         rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", via: path });
       const sourceText = raw;
       if (row.limit !== undefined && Buffer.byteLength(raw) > row.limit) raw = Buffer.from(raw).subarray(0,row.limit).toString("utf8");

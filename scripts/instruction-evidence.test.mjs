@@ -193,6 +193,35 @@ test("a duty added only to a reference that a provider map requires is held, als
   assert.ok(!held.some(d => d.includes("unused.md")), "a Markdown file that no input requires stays out of the check");
 });
 
+const providerMap = name => JSON.parse(readFileSync(new URL(`../plugins/sage/instruction-inputs/${name}.json`,import.meta.url),"utf8"));
+const withRequires = (map, key, targets) => JSON.stringify({ ...map, requires:{ ...map.requires, [key]:targets } });
+
+test("a required reference that the head moves or deletes, with its requires entry, resolves against the head's provider map", t => {
+  const mapPath = "plugins/sage/instruction-inputs/claude.json", map = providerMap("claude");
+  const agent = "plugins/sage/agents/code-reviewer.md", old = "plugins/sage/core/references/fragile-patterns.md";
+  for (const [moved, targets] of [["plugins/sage/core/references/patterns/fragile.md",["core/references/patterns/fragile.md"]], [null,[]]]) {
+    const h = harbor(t);
+    h.base({ [mapPath]:JSON.stringify(map), [agent]:"---\nname: code-reviewer\n---\nCheck each fragile pattern.\n", [old]:"Name each special case.\n" });
+    const head = h.commit({ [old]:null, ...(moved ? { [moved]:"Name each special case.\n" } : {}), [mapPath]:withRequires(map,"agents/code-reviewer.md",targets) });
+    const exposure = instructionExposure(h.project,head);
+    assert.deepEqual(exposure.unresolved,[],(moved ? "a moved" : "a deleted") + " reference is not held by the installed map");
+  }
+});
+
+test("a reference that the head adds together with its requires entry is required, so its duties are held", t => {
+  const mapPath = "plugins/sage-codex/instruction-inputs/codex.json", map = providerMap("codex");
+  const skill = "plugins/sage-codex/skills/release/SKILL.md", rules = "plugins/sage-codex/core/references/release-rules.md";
+  const h = harbor(t);
+  h.base({ [mapPath]:JSON.stringify(map), [skill]:"---\nname: release\n---\nPublish the notes.\n" });
+  const head = h.commit({ [rules]:"Never publish an empty release.\n", [mapPath]:withRequires(map,"skills/release/SKILL.md",["core/references/release-rules.md"]) });
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  assert.deepEqual(exposure.duties.map(d => [d.provider,d.role,d.path,d.text]),
+    [["codex","skill/release",rules,"Never publish an empty release."]]);
+  const broken = h.commit({ [mapPath]:"{" });
+  assert.match(instructionExposure(h.project,broken).unresolved.join(),/^plugins\/sage-codex\/instruction-inputs\/codex\.json: correct the provider map/);
+});
+
 test("every shipped Markdown file of both plugins is required by a delivered instruction or listed as undelivered in its provider map", t => {
   const repository = new URL("..",import.meta.url).pathname;
   const maps = ["claude","codex"].map(name => JSON.parse(readFileSync(new URL(`../plugins/sage/instruction-inputs/${name}.json`,import.meta.url),"utf8")));
