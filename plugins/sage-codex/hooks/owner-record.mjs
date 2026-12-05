@@ -19,7 +19,7 @@ const kind = (value) => value === null ? "null" : Array.isArray(value) ? "array"
 const span = (length) => length <= 8 ? "1 to 8" : length <= 32 ? "9 to 32" : "more than 32";
 
 function origin(attribution) {
-  if (!isObject(attribution)) return { counts: null, why: "origin is missing", shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
+  if (!isObject(attribution)) return { counts: null, code: "turn-not-owner", shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
   const trigger = attribution.turn_trigger;
   const known = typeof trigger === "string" && Object.hasOwn(ORIGINS, trigger);
   const value = !Object.hasOwn(attribution, "turn_trigger") ? "absent" : typeof trigger !== "string" ? kind(trigger)
@@ -27,10 +27,10 @@ function origin(attribution) {
   const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
   const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
   const shape = `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}`;
-  if (trigger == null) return { counts: null, why: "origin is missing", shape };
+  if (trigger == null) return { counts: null, code: "turn-not-owner", shape };
   const base = known ? ORIGINS[trigger] : false;
-  const why = !base ? "origin is unsupported or unknown" : attribution.initiating_agent_path != null ? "was started by an agent" : attribution.parent_turn_id != null ? "has a parent turn" : undefined;
-  return { counts: why ? false : base, why, shape };
+  const code = !base ? "turn-not-owner" : attribution.initiating_agent_path != null || attribution.parent_turn_id != null ? "turn-agent-started" : undefined;
+  return { counts: code ? false : base, code, shape };
 }
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
@@ -42,13 +42,18 @@ export const RESUME_OR_NEW = "resume the session or start a new one";
 const NEW_SESSION = "start a new session";
 const WAIT = "wait a moment";
 const MAIN_THREAD = "go to the main thread of the session";
-const FILE_ERRORS = { ENOENT: "missing", EACCES: "no permission", EPERM: "no permission", EISDIR: "a folder" };
-export const fileError = (error) => FILE_ERRORS[error?.code] ?? (error?.code ? `file error ${error.code}` : String(error?.message ?? error));
+const TURN_END = "wait until this turn ends";
 const UNREAD = unreadable("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", RESUME_OR_NEW);
 const MISSING = unreadable("Codex's record of this session is missing", IN_GITHUB, NEW_SESSION);
 const NO_ACCESS = unreadable("sage has no permission to read Codex's record of this session", IN_GITHUB, NEW_SESSION);
 const A_FOLDER = unreadable("Codex named a folder, not a file, as its record of this session", IN_GITHUB, NEW_SESSION);
-const FILE_REFUSALS = { ENOENT: MISSING, EACCES: NO_ACCESS, EPERM: NO_ACCESS, EISDIR: A_FOLDER };
+const FILE_ERRORS = new Map([
+  ["ENOENT", { words: "missing", refusal: MISSING }],
+  ["EACCES", { words: "no permission", refusal: NO_ACCESS }],
+  ["EPERM", { words: "no permission", refusal: NO_ACCESS }],
+  ["EISDIR", { words: "a folder", refusal: A_FOLDER }],
+]);
+export const fileError = (error) => FILE_ERRORS.get(error?.code)?.words ?? (error?.code ? `file error ${error.code}` : String(error?.message ?? error));
 const FORM = unreadable("sage does not know the form of Codex's record of this session", IN_GITHUB, NEW_SESSION);
 const RESUME = 'Resume the session or start a new one, then the owner sends "autopilot on" again. Or the owner merges the pull request in GitHub';
 const NO_MARK = unreadable("sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start", RESUME, RESUME_OR_NEW);
@@ -71,6 +76,9 @@ const BINDING = {
   "turn-inactive": unreadable("Codex's record shows that this turn ended already", RESUME, WAIT),
   "turn-aborted": unreadable("Codex stopped this turn, for example because the owner pressed Esc", RESUME, WAIT),
   "competing-active-turn": unreadable("an earlier turn of this session never ended, so sage cannot tell which turn is the current one", RESUME, RESUME_OR_NEW),
+  "turn-not-owner": unreadable("Codex's record does not show that the owner started this turn, for example because an automation started it", RESUME, TURN_END),
+  "turn-agent-started": unreadable("an agent started this turn, not the owner", RESUME, TURN_END),
+  "phrase-not-owner": unreadable("Codex's record does not show this on phrase as a message that the owner sent to this chat", RESUME, TURN_END),
 };
 const OTHER_BINDING = unreadable("sage cannot tell that this on phrase is in the current turn of this session", RESUME, RESUME_OR_NEW);
 export const bindingRefusal = (code) => (BINDING[code] ?? OTHER_BINDING)();
@@ -122,7 +130,7 @@ function scan(path, project, { read, now, deadline, budget }) {
     }
     return { lines };
   } catch (error) {
-    return FILE_REFUSALS[error?.code]?.() ?? UNREAD(fileError(error));
+    return FILE_ERRORS.get(error?.code)?.refusal() ?? UNREAD(fileError(error));
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -265,23 +273,20 @@ export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number
 const NONE = "the owner has not turned autopilot on, with sage mode on, since this session started";
 
 export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
-  if (!dispatchId(turn)) return { why: "Codex gave the hook no valid turn id" };
-  const from = record.trigger.get(turn);
-  const originReason = record.agentOpened.has(turn) ? "the recorded turn was opened by an agent's message, so sage cannot establish a fresh owner activation"
-    : from && !from.counts ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
+  if (!dispatchId(turn)) return { why: bindingRefusal("invalid-turn-id") };
+  const notOwner = record.agentOpened.has(turn) ? "turn-agent-started" : record.trigger.get(turn)?.code;
+  if (notOwner) return { why: bindingRefusal(notOwner) };
   const unmarked = markRefusal(record, mark);
-  if (!record.opener.has(turn)) return originReason ? { why: originReason } : unmarked ? { why: unmarked } : { key: { turn, from: record.lines } };
+  if (unmarked) return { why: unmarked };
+  if (!record.opener.has(turn)) return { key: { turn, from: record.lines } };
   const last = record.lastUser.get(turn);
   const recordedOpener = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
-  const prefix = recordedOpener ? "the recorded on phrase does not establish a fresh owner activation" : "this turn does not establish a fresh owner activation";
-  if (originReason) return { why: `${prefix}: ${originReason}` };
-  if (unmarked) return { why: unmarked };
   const code = turnBinding(record, mark, { session, turn }).refused ?? (mark.pid !== pid ? "mark-process-mismatch" : undefined);
   if (code) return { why: bindingRefusal(code) };
   if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };
   const key = { turn, from: last.i };
   const replay = autopilotSwitch(record, mark, key);
-  return replay.on ? { key } : { why: `${prefix}: ${replay.refused ?? replay.reason}` };
+  return replay.on ? { key } : { why: bindingRefusal("phrase-not-owner") };
 }
 
 const delivered = (record, { text, delivery }) => dispatchId(record.session) && delivery?.thread === record.session && delivery.text === text && dispatchId(delivery.client);
