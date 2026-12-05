@@ -1,3 +1,4 @@
+export const article = word => /^[aeio]/i.test(word) ? `an ${word}` : `a ${word}`;
 export const TEAM = new Set(["implementer", "code-reviewer", "security-reviewer", "ux-reviewer", "qa"]);
 const ROLES = new Set(["chief-of-staff", "lead", "pe", "designer", "arena-judge", ...TEAM]);
 

@@ -15,10 +15,10 @@ import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNam
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { PR, USERS_FOLDER, USERS_TITLE, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
-import { REPORT_FIELDS } from "./report.mjs";
+import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
-import { TEAM } from "./role-policy.mjs";
+import { TEAM, article } from "./role-policy.mjs";
 import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, boardAnswer, breakdownLine, countOf, gateDigest, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
@@ -551,7 +551,7 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
   if (!RUN_ROLES.includes(role)) refuse(`${JSON.stringify(role)} is not a role of a run. Roles: ${RUN_ROLES.join(", ")}.`);
   if (WAIT_ROLES.includes(role)) waitsMet(task, graphOf(dir), `${role} run`);
   const tip = Object.hasOwn(BACKS, role) && builds(task) && task.branch ? branchTip(project, task.branch, env) : "";
-  if (tip && read(dir, "ledger").some((r) => r.task === task.id && r.kind === "checks-fail" && r.sha === tip)) refuse(`${task.id}'s head ${tip.slice(0, 7)} has checks-fail in the ledger, which blocks that SHA for good, so a ${role} run on it is refused: repair it first (a CI repair round), then review the new head. Nothing changed.`);
+  if (tip && read(dir, "ledger").some((r) => r.task === task.id && r.kind === "checks-fail" && r.sha === tip)) refuse(`${task.id}'s head ${tip.slice(0, 7)} has checks-fail in the ledger, which blocks that SHA for good, so ${article(role)} run on it is refused: repair it first (a CI repair round), then review the new head. Nothing changed.`);
   if (role === "lead") {
     if (["merged", "abandoned", "concluded"].includes(task.state)) refuse(`${task.id} is ${task.state}, so it takes no lead run: the task has ended.`);
     if (!builds(task)) refuse(`${task.id} is an investigation: it has no build and no pull request, so it takes no lead run. The chief runs its steps.`);
@@ -713,7 +713,6 @@ function enrichUsage(dir, id, opt) {
   return `${id} usage measured`;
 }
 
-const BACKS = { "code-reviewer": ["review-clean", "findings"], "security-reviewer": ["security-clean", "findings"], "ux-reviewer": ["ux-clean", "findings"], qa: ["qa-pass", "qa-fail"] };
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 
 function testedTree(checkout, sha, started) {
@@ -817,7 +816,7 @@ function keepReport(project, { task, run, role, sha = "", text } = {}, env = pro
     refuse("a kept report needs its run id, its text (at most 1 MiB) and the full SHA of its commit or none. No report is kept.");
   }
   const row = read(dir, "runs").find((r) => r.id === run);
-  if (row?.task !== task || row.role !== role) refuse(`${run} is not a ${role} run of ${task}, so no report is kept.`);
+  if (row?.task !== task || row.role !== role) refuse(`${run} is not ${article(role)} run of ${task}, so no report is kept.`);
   if (!["running", "blocked", "failed"].includes(row.status)) refuse(`${run} ended as ${row.status} before this stop, so no report is kept.`);
   const folder = join(dir, "kept"), file = keptFile(dir, run), temporary = join(folder, `.kept-${randomUUID()}`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -1027,7 +1026,7 @@ function proofOf(dir, f, decision, id, head) {
   if (decision === "ask") no("--proof goes with fix or dismiss, not with ask");
   if (!run) no(`${visible(id)} is not a run in this logbook`);
   if (run.task !== f.task) no(`${run.id} is a run of ${run.task}, not of ${f.task}`);
-  if (run.role !== "qa") no(`${run.id} is a ${run.role} run, not a qa run`);
+  if (run.role !== "qa") no(`${run.id} is ${article(run.role)} run, not a qa run`);
   if (run.status !== "done") no(`${run.id} ${run.status === "running" ? "still runs" : `ended as ${run.status}`}, and only a done proof check backs a triage`);
   const kept = keptOf(dir, run.id), outcome = kept && !kept.damaged ? proofResults(kept.text).get(f.key) : undefined;
   if (!outcome) no(`${run.id}'s kept report does not list ${f.key}: its EVIDENCE gives a line "- ${f.key} reproduced", "- ${f.key} not reproduced" or "- ${f.key} could not run"`);
@@ -1048,7 +1047,7 @@ function backingProblem(dir, task, kind, opt) {
   const run = read(dir, "runs").find((r) => r.id === opt.run);
   if (!run) return `${opt.run} is not a run in this logbook: name the ${who} run of ${task.id} whose report backs this verdict.`;
   if (run.task !== task.id) return `${run.id} is a run of ${run.task}, not of ${task.id}: name the ${who} run of ${task.id} whose report backs this verdict.`;
-  if (!roles.includes(run.role)) return `${run.id} is a ${run.role} run, so it backs no ${kind} verdict: only a ${who} run does.`;
+  if (!roles.includes(run.role)) return `${run.id} is ${article(run.role)} run, so it backs no ${kind} verdict: only ${article(who)} run does.`;
   if (run.status === "running") return `${run.id} still runs: end it after its helper's report (sage run done ${run.id} --status done --tokens <n>), then record its verdict.`;
   if (run.status !== "done") return `${run.id} ended as ${run.status}, so it backs no verdict. ${again}`;
   const kept = keptOf(dir, run.id);
@@ -3783,7 +3782,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (st === "failed" && opt.why === undefined) refuse(`run done --status failed needs --why "<the reason>": one line of at most ${FAILURE_MAX} characters that says why ${run.id} failed, for example --why "its agent stopped with no report". The board shows it to the owner. Nothing changed.`);
         const kept = opt.tokens === undefined ? keptUsage(dir, run) : undefined;
         const counted = opt.tokens !== undefined || unavailable || kept;
-        if (st === "done" && CHECKERS.includes(run.role) && !counted) refuse(`${run.id} is a ${run.role} run, so run done --status done needs --tokens with its tokens as a whole number, for example --tokens 52000. Nothing changed.`);
+        if (st === "done" && CHECKERS.includes(run.role) && !counted) refuse(`${run.id} is ${article(run.role)} run, so run done --status done needs --tokens with its tokens as a whole number, for example --tokens 52000. Nothing changed.`);
         if (run.role === "lead" && st !== "failed" && !run.usage_interface && !counted) refuse(`${run.id} is a lead run, so run done --status ${st} needs --tokens with the lead's own tokens from its usage, as a whole number, for example --tokens 120000. When its usage gave no count, add --usage unavailable with --usage-source, --usage-evidence (the reason) and --report. Only --status failed, for a lead that gave no report, leaves them out. Nothing changed.`);
         if (kept) Object.assign(run, kept);
         else if (unavailable) Object.assign(run, { usage_status: "unavailable", usage_source: opt["usage-source"], usage_evidence: opt["usage-evidence"] });

@@ -3296,7 +3296,7 @@ test("T346: a done review, QA or evidence-review run needs --tokens as a whole n
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   for (const role of ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review", "implementer --branch claude/t1", "pe"]) s.ok("run", "add", "T1", "--role", ...role.split(" "));
   for (const id of ["R1", "R2", "R3", "R4", "R5"]) {
-    assert.match(s.no("run", "done", id, "--status", "done"), new RegExp(`^sage: ${id} is a \\S+ run, so run done --status done needs --tokens with its tokens as a whole number, for example --tokens 52000\\. Nothing changed\\.$`), id);
+    assert.match(s.no("run", "done", id, "--status", "done"), new RegExp(`^sage: ${id} is an? \\S+ run, so run done --status done needs --tokens with its tokens as a whole number, for example --tokens 52000\\. Nothing changed\\.$`), id);
     for (const bad of ["abc", "0", "1.5", "-3"]) s.no("run", "done", id, "--status", "done", `--tokens=${bad}`);
   }
   assert.ok(rows(s.dir, "runs").slice(0, 5).every((r) => r.status === "running"), "no refused run ended");
