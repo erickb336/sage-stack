@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fixtures/mode-cases.mjs";
 import { renderChiefInstructions } from "../plugins/sage-codex/core/index.mjs";
 import { autopilotSwitch, readRecord } from "../plugins/sage-codex/hooks/owner-record.mjs";
-import { markFile } from "../plugins/sage-codex/hooks/start-mark.mjs";
+import { markFile } from "../plugins/sage-codex/hooks/hook-state.mjs";
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/sage-codex-hook.mjs", import.meta.url));
 const CHIEF = renderChiefInstructions(JSON.parse(readFileSync(new URL("../plugins/sage-codex/chief-bindings.json", import.meta.url), "utf8")));
@@ -39,6 +39,8 @@ function session(env, meta = {}) {
     mkdirSync(join(scratch, "records"), { recursive: true });
     transcript = join(scratch, "records", `rollout-2026-11-07T00-00-00-${id}.jsonl`);
     writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload: { id, session_id: id, cli_version: "0.164.0", source: "cli", ...meta } }) + "\n");
+    mkdirSync(join(MODE_DIR, "marks"), { recursive: true, mode: 0o700 });
+    writeFileSync(markFile(MODE_DIR, id), JSON.stringify({ session: id, source: "startup", pid: process.pid, lines: 1 }), { mode: 0o600 });
   }
   const base = { session_id: id, transcript_path: transcript, cwd: scratch, model: "fixture", permission_mode: "default" };
   const send = (fields) => run(JSON.stringify({ ...base, ...fields }), env);
@@ -249,6 +251,8 @@ function refused(note, still, reason) {
   assert.doesNotMatch(note, /it came while Codex worked|from a queue|send "autopilot on"/);
 }
 
+const NO_MARK = /^sage: this request switched no mode\. sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start\. Resume the session or start a new one, then the owner sends "autopilot on" again\. Or the owner merges the pull request in GitHub$/;
+const unmarked = (s) => rmSync(markFile(MODE_DIR, s.id), { force: true });
 const markAt = (s, lines = 1) => { mkdirSync(join(MODE_DIR, "marks"), { recursive: true }); writeFileSync(markFile(MODE_DIR, s.id), JSON.stringify({ session: s.id, source: "startup", pid: process.pid, lines, sage: true })); };
 const linesOf = (s) => readFileSync(s.transcript, "utf8").trim().split("\n").length;
 const savedKey = (s) => JSON.parse(readFileSync(modeFile(s), "utf8")).key;
@@ -258,7 +262,9 @@ test("F-T677-18, F-T677-25, T764: an on typed into a running turn turns autopilo
   const s = session();
   await s.prompt("sage mode");
   record(s, turnStart("T", "user"), userLine("T", "WAIT"));
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), false, /this turn does not establish a fresh owner activation \(mark-session-mismatch\)/);
+  unmarked(s);
+  assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), NO_MARK, "F-T1354-9: with no start mark, the chief gets the step for the owner");
+  assert.equal(JSON.parse(readFileSync(modeFile(s), "utf8")).autopilot, undefined, "and autopilot stays off");
   markAt(s);
   const note = contextOf(await s.prompt("autopilot on", { turn_id: "T" }));
   assert.match(note, /^sage: autopilot is on\./);
@@ -283,7 +289,8 @@ test("F-T1352-1: an earlier on in the running turn with no delivery proof does n
   const s = session();
   await s.prompt("sage mode");
   record(s, turnStart("T", "composer"), userLine("T", "WAIT"));
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), false, /mark-session-mismatch/);
+  unmarked(s);
+  assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), NO_MARK);
   const unproven = completed(s, "T", "autopilot on");
   delete unproven.payload.item.client_id;
   record(s, userLine("T", "autopilot on"), unproven);

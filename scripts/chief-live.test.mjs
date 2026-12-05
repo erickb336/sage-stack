@@ -64,7 +64,10 @@ const claudeTool = (w) => claudeEvent(w, { hook_event_name: "PostToolUse", tool_
 let turns = 0;
 function codexEvent(w, event) {
   const transcript = join(w.base, "rollout.jsonl");
-  if (!existsSync(transcript)) writeFileSync(transcript, `${JSON.stringify({ type: "session_meta", payload: { id: "codex-1", session_id: "codex-1", cli_version: "0.164.0", source: "cli" } })}\n`);
+  if (!existsSync(transcript)) {
+    writeFileSync(transcript, `${JSON.stringify({ type: "session_meta", payload: { id: "codex-1", session_id: "codex-1", cli_version: "0.164.0", source: "cli" } })}\n`);
+    if (!event.transcript_path && event.hook_event_name !== "SessionStart") codexEvent(w, { hook_event_name: "SessionStart", source: "startup" });
+  }
   const runner = `import { dispatch } from ${JSON.stringify(DISPATCH)}; import { readFileSync } from "node:fs"; const input = JSON.parse(readFileSync(0, "utf8")); const out = await dispatch(input.hook_event_name, input, {}); process.stdout.write(JSON.stringify(out ?? null));`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", runner], { input: JSON.stringify({ session_id: "codex-1", transcript_path: transcript, cwd: w.project, model: "fixture", permission_mode: "default", ...event }), env: w.env, encoding: "utf8", timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr);

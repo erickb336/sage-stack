@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const CLAUDE_HOOK = fileURLToPath(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
 const CODEX_HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/sage-codex-hook.mjs", import.meta.url));
+const CODEX_START = `import { dispatch } from ${JSON.stringify(new URL("../plugins/sage-codex/hooks/dispatch.mjs", import.meta.url).href)}; import { readFileSync } from "node:fs"; await dispatch("SessionStart", JSON.parse(readFileSync(0, "utf8")), {});`;
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sage-protection-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -58,6 +59,10 @@ function session(host, mode) {
   };
   const prompt = (text) => send({ hook_event_name: "UserPromptSubmit", prompt: text })?.hookSpecificOutput?.additionalContext ?? "";
   const calls = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+  if (host === "codex") {
+    const start = spawnSync(process.execPath, ["--input-type=module", "-e", CODEX_START], { input: JSON.stringify({ ...base, hook_event_name: "SessionStart", source: "startup" }), encoding: "utf8", env, timeout: 30_000, killSignal: "SIGKILL" });
+    assert.equal(start.status, 0, start.stderr);
+  }
   return { prompt, calls, send };
 }
 

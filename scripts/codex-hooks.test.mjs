@@ -11,8 +11,7 @@ import { ROOT } from "./build.mjs";
 import { entries, EVENTS } from "../plugins/sage-codex/hooks/entries.mjs";
 import { dispatch, ROUTES } from "../plugins/sage-codex/hooks/dispatch.mjs";
 import { planHooks } from "../plugins/sage-codex/hooks/launch.mjs";
-import { markFile } from "../plugins/sage-codex/hooks/start-mark.mjs";
-import { modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
+import { markFile, modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 import { readTime } from "../plugins/sage-codex/core/index.mjs";
 
 const PLUGIN = join(ROOT, "plugins/sage-codex");
@@ -53,7 +52,7 @@ test("T1069: the scratch launcher starts and activates with a 190 MB history; a 
   const mark = markFile(modeDirectory(s.env), session);
   const partial = s.launch("SessionStart", { ...input, hook_event_name: "SessionStart", source: "startup" });
   assert.equal(partial.status, 0, partial.stderr);
-  assert.match(JSON.parse(partial.stdout).systemMessage, /could not read Codex's record of this session/);
+  assert.match(JSON.parse(partial.stdout).systemMessage, /at this session start, Codex is still writing its record of this session \(the last line is incomplete\), so autopilot merges nothing/);
   assert.equal(existsSync(mark), false, "the reader waits for the last line, then the hook saves no mark");
   appendFileSync(transcript, '{} }\n');
   const began = performance.now();
