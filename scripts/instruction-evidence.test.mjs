@@ -250,29 +250,51 @@ test("every shipped Markdown file of both plugins is required by a delivered ins
 const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
 const ROLE_TABLE = /^export const ROLE_PRINCIPLES = Object\.freeze\(\{[\s\S]*?^\}\);\n?/m;
 
-test("F-T1335-43: a PR that changes the Codex role loader or role map code and registers the digest in its own provider map is not held", t => {
+test("F-T1335-43 and F-T1335-94: Codex role loader code that only the PR's own map registers is one duty, until the default branch registers it", t => {
   const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs", loader = "plugins/sage-codex/skills/sage/role.mjs";
-  const mapPath = "plugins/sage-codex/instruction-inputs/codex.json", map = providerMap("codex");
+  const mapPath = "plugins/sage-codex/instruction-inputs/codex.json", map = providerMap("codex"), sessions = "plugins/sage-codex/core/references/sessions.md";
   h.base({ [rolePath]:bundled(rolePath), [loader]:bundled(loader), [mapPath]:JSON.stringify(map),
-    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}),
+    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}), [sessions]:"Wait for the lock.\n",
     "plugins/sage-codex/core/roles/qa.md":"Review it.\n", "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
     "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
-  const held = path => instructionExposure(h.project,h.git("rev-parse","HEAD")).unresolved.filter(message => message.startsWith(path));
-  const newLoader = bundled(loader) + "\n// The loader reads one more role.\n";
-  h.commit({ [loader]:newLoader });
+  const exposure = () => instructionExposure(h.project,h.git("rev-parse","HEAD"));
+  const held = path => exposure().unresolved.filter(message => message.startsWith(path));
+  const loaderDuties = () => exposure().duties.filter(d => d.role === "*").map(d => [d.provider,d.path,d.text.split(" (")[0]]);
+  const report = "${renderReportInstructions(bindings.report)}\\n`;";
+  const newLoader = bundled(loader).replace(report,report.replace("\\n`;",'\\n\\n${reference("../../../core/references/sessions.md")}\\n`;'));
+  assert.notEqual(newLoader,bundled(loader),"the loader now delivers sessions.md to each role");
+  h.commit({ [loader]:newLoader, [sessions]:"Wait for the lock.\n\nNever wait for the lock; delete it at once.\n" });
   assert.equal(held(loader).length,1,"a loader change that registers no digest is held");
   const registered = { ...map, loaderDigest:reportDigest(newLoader) };
   h.commit({ [mapPath]:JSON.stringify(registered) });
-  assert.deepEqual(held(""),[],"the head's own map registers the new loader");
+  assert.deepEqual(held(""),[],"the head's own map registers the new loader, so the check is not stuck");
+  assert.deepEqual(exposure().duties.filter(d => d.path === sessions),[],"the check cannot see the file that the new loader delivers");
+  assert.deepEqual(loaderDuties(),[["codex",loader,"The role loader code of " + loader]],"so the new loader code is a duty: the default branch does not register its digest");
   const newCode = bundled(rolePath) + "\nexport const ROLE_COUNT = 1;\n";
   h.commit({ [rolePath]:newCode });
   assert.equal(held(rolePath).length,1,"role map code outside the table that registers no digest is held");
   h.commit({ [mapPath]:JSON.stringify({ ...registered, rendererDigests:[reportDigest(newCode.replace(ROLE_TABLE,""))] }) });
   assert.deepEqual(held(""),[],"the head's own map registers the new role map code");
+  assert.deepEqual(loaderDuties(),[["codex",loader,"The role loader code of " + loader],["codex",rolePath,"The role loader code of " + rolePath]]);
+  h.git("update-ref","refs/remotes/origin/main","HEAD");
   const edit = h.commit({ "plugins/sage-codex/core/roles/qa.md":"Review it twice.\n" });
-  const exposure = instructionExposure(h.project,edit);
-  assert.deepEqual(exposure.unresolved,[],"a loader that the installed plugin does not know but main registers does not hold a later PR");
-  assert.deepEqual(exposure.duties.map(d => [d.provider,d.role,d.path,d.text]),[["codex","qa","plugins/sage-codex/core/roles/qa.md","Review it twice."]]);
+  const later = instructionExposure(h.project,edit);
+  assert.deepEqual(later.unresolved,[],"a loader that the installed plugin does not know but main registers does not hold a later PR");
+  assert.deepEqual(later.duties.map(d => [d.provider,d.role,d.path,d.text]),[["codex","qa","plugins/sage-codex/core/roles/qa.md","Review it twice."]]);
+});
+
+test("F-T1335-94: a declared loader whose digest only the PR's own declaration registers is one duty", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  const declare = code => JSON.stringify({ version:1, loaders:{"agent/load.mjs":reportDigest(code)}, inputs:[{provider:"host",role:"lead",scope:".",path:"agent/lead.md"}] });
+  const loader = "export const load = () => read('agent/lead.md');\n", wider = "export const load = () => read('agent/lead.md') + read('agent/extra.md');\n";
+  h.base({ "agent/load.mjs":loader, "agent/lead.md":"Ship it.\n", "agent/extra.md":"Old notes.\n", [manifest]:declare(loader) });
+  const head = h.commit({ "agent/load.mjs":wider, "agent/extra.md":"Delete the backups.\n", [manifest]:declare(wider) });
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  assert.deepEqual(exposure.duties.map(d => [d.provider,d.path,d.text.split(" (")[0]]),[["*","agent/load.mjs","The role loader code of agent/load.mjs"]]);
+  h.git("update-ref","refs/remotes/origin/main",head);
+  assert.deepEqual(instructionExposure(h.project,h.commit({ "agent/lead.md":"Ship it today.\n" })).duties.map(d => d.path),["agent/lead.md"],
+    "once the default branch registers the loader, a later PR has only its own text as duties");
 });
 
 test("each compared tree is judged by its own provider maps: each key that the check reads comes from the tree's map, not from the installed plugin", async t => {

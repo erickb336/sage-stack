@@ -100,7 +100,7 @@ function required(path, files, adapters) {
   return targets;
 }
 
-function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem) {
+function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, loaderCode) {
   const rows = [], loaders = new Map();
   const { roleMap: ROLE_MAP, roleLoader: ROLE_LOADER, roleBindings: BINDINGS } = codex;
   const add = (provider, role, scope, path, extra = {}) => rows.push({ provider, role, scope, path, ...extra });
@@ -152,8 +152,9 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem) 
   }
   if (files.has(ROLE_MAP) && files.has(ROLE_LOADER)) {
     const code = (get(ROLE_MAP) ?? "").replaceAll("\r\n","\n"), table = PRINCIPLE_TABLE.exec(code)?.[1];
-    const unfamiliar = [[ROLE_LOADER, get(ROLE_LOADER) ?? "", [codex.loaderDigest]], [ROLE_MAP, code.replace(PRINCIPLE_TABLE,""), codex.rendererDigests]]
-      .filter(([,content,known]) => !known.includes(sha(content)));
+    const checked = [[ROLE_LOADER, (get(ROLE_LOADER) ?? "").replaceAll("\r\n","\n"), [codex.loaderDigest]], [ROLE_MAP, code.replace(PRINCIPLE_TABLE,""), codex.rendererDigests]];
+    for (const [path, content, known] of checked) loaderCode.set(JSON.stringify([codex.provider, path]), { provider: codex.provider, path, digest: sha(content), known });
+    const unfamiliar = checked.filter(([,content,known]) => !known.includes(sha(content)));
     if (unfamiliar.length) {
       const related = [ROLE_LOADER, ROLE_MAP, BINDINGS, ...[...files.keys()].filter(path => path.startsWith(codex.pluginRoot + "/") && path.endsWith(".md"))];
       for (const [path] of unfamiliar) if (!loaders.has(path))
@@ -197,12 +198,13 @@ function snapshot(git, rev, cache) {
     } catch (error) { configIssue = codex.config + ": " + error.message; }
   }
   readBlobs(git, files, [...files.keys()].filter(path => roots.includes(posix.basename(path))), cache);
-  const { rows, loaders } = bindings(files, get, roots, rootByteLimit, adapters, problem);
+  const loaderCode = new Map(), { rows, loaders } = bindings(files, get, roots, rootByteLimit, adapters, problem, loaderCode);
   if (configIssue) problem(codex.config, configIssue, [...files.keys()].filter(path => roots.includes(posix.basename(path)) || (settings.includes(codex.fallbackKey) && path.endsWith(".md"))));
   readBlobs(git, files, [...loaders.keys()], cache);
   for (const [path, digest] of loaders) {
-    const value = get(path);
-    if (value === undefined || sha(value.replaceAll("\r\n","\n")) !== digest) problem(path, path + ": update the loader digest and its declared inputs", [MANIFEST]);
+    const value = get(path), code = value === undefined ? undefined : sha(value.replaceAll("\r\n","\n"));
+    if (code !== digest) problem(path, path + ": update the loader digest and its declared inputs", [MANIFEST]);
+    else loaderCode.set(JSON.stringify([MANIFEST, path]), { provider: "*", path, digest, known: [digest] });
   }
   const delivered = new Map(), seen = new Set();
   for (let start = 0; start < rows.length;) {
@@ -285,7 +287,7 @@ function snapshot(git, rev, cache) {
       delivered.set(groupKey, { path: canonical, provider, role, scope, heading, activation, bindingSource, sourceDigest: sha(canonicalText), parts });
     }
   }
-  return { delivered, unknown };
+  return { delivered, unknown, loaderCode };
 }
 
 export function instructionTestCommands(project, head) {
@@ -339,6 +341,11 @@ function compare(git, main, merged, found) {
       duties.push({ id, path: section.path, from: part.from, to: part.to, provider: section.provider,
         role: section.role, scope: section.scope, selector: section.heading || section.activation || "", bindingSource: section.bindingSource, digest: section.sourceDigest, text: part.value });
     }
+  }
+  for (const [key, { provider, path, digest, known }] of after.loaderCode) {
+    if (!known.includes(digest) || before.loaderCode.get(key)?.known.includes(digest)) continue;
+    duties.push({ id: sha(JSON.stringify([key, digest])), path, from: 1, to: 1, provider, role: "*", scope: ".", selector: "", digest,
+      text: `The role loader code of ${path} (SHA-256 ${digest.slice(0, 12)}) is registered only by this change, not by the default branch, so the check cannot list what it delivers: judge what this code gives each role.` });
   }
   return { ...found, duties, unresolved };
 }
