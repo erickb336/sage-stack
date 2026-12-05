@@ -91,7 +91,7 @@ https://github.com/user-attachments/assets/4982effe-e8e0-4c0d-9717-0b1ee652aa97
 | Your request, in your own words | The chief frames a task, asks its product questions in one batch, then brings evidence and a pull request. |
 | `show board` | The board in the chat, and on a Mac in the browser too. |
 | `show status` | The task states, the agents, what needs you, and the tasks with no priority. |
-| `autopilot on` / `autopilot off` | Verified pull requests merge by themselves after their clean cycles, or wait for you. Autopilot starts off. Send the on phrase when the chief is idle: sent while it works, it does nothing. |
+| `autopilot on` / `autopilot off` | Verified pull requests merge by themselves after their clean cycles, or wait for you. Autopilot starts off. In Claude Code, a phrase that you send while the chief works counts too; in Codex, send the on phrase when the chief is idle ([Every phrase](docs/guide/using-sage.md#every-phrase)). |
 | `arena` in your request | Three designs from different agents, and a judge that combines the best parts ([The arena](docs/guide/how-it-works.md#the-arena)). |
 | "Take T12 from the other chief" | For a task of another live session, Claude or Codex: the chief asks you a takeover question. Your answer moves the task; its branch, pull request and verdicts stay. |
 | Nothing, when a session stops | Its work passes to the first live session that writes (pick-up). A session is stopped when it ended, when its program is surely gone (seen twice, then not running), or after 8 h with no action, no agent at work and no open question. That chief then tells you in one chat line what passed to it. |

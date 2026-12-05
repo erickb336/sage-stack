@@ -1122,7 +1122,7 @@ test("T240: when one message of a prompt switched, no note says that nothing swi
   const { modes, note } = await modesAfter([CAPTURED(`sage mode\n${QUEUED("please stop the autopilot")}`)], { notes: true });
   assert.equal(modes, "sage mode on, autopilot off");
   assert.doesNotMatch(note, /switched nothing|nothing switched/);
-  assert.match(note, /^sage: a message sent while Claude works did not switch a mode\./m);
+  assert.match(note, /^sage: a message in the frame "The user sent a new message while you were working" did not switch a mode\./m);
 });
 
 test("T240: the help phrase switches nothing and lists every phrase that the hook matches, with the current modes", async () => {
@@ -1138,7 +1138,7 @@ test("T240: the help phrase switches nothing and lists every phrase that the hoo
     }
   }
   assert.match(note, /"claude plugin update sage@sage"/);
-  assert.match(note, /\nSwitches: send the phrase alone, as the whole message, in any letter case\. Spaces at the ends and one full stop are fine\. Any other message switches nothing\.\nAn on phrase works only as a message alone while Claude is idle\. An off phrase also works in a message sent while Claude works, but there it turns only autopilot off\.\n/);
+  assert.match(note, /\nSwitches: send the phrase alone, as the whole message, in any letter case\. Spaces at the ends and one full stop are fine\. Any other message switches nothing\.\nA phrase also works in a message that you send while Claude works: Claude Code gives the hook that message bare, as it gives a new one\.\n/);
   assert.equal((await modesAfter(["sage help"], { notes: true })).note.split("\n")[1], "Now: sage mode is off, and autopilot is off.");
   assert.equal((await modesAfter(["sage help me with the board"], { notes: true })).note, "", "more words: no help, and no note");
 });
@@ -1237,9 +1237,34 @@ test("owner: an agent's hand-back report or a task notification with a phrase sw
   assert.equal(await modesAfter([...IN_SAGE_MODE, CAPTURED(`${NOTIFICATION("STATUS done")}\n${ON}`)]), "sage mode on, autopilot on");
 });
 
-const QUEUED_NOTE = /^sage: a message sent while Claude works did not switch a mode\. The hook cannot tell such a message from an agent's text, so it lets it switch autopilot off only\.(?: If the user sent it, ask the user to send (.+) alone when Claude is idle\.)? Tell the user only if the user sent it\.$/m;
+const REAL_INPUTS = {
+  queuedTerminal: {"session_id":"23fdbd0b-9430-4487-b980-f0c40558e109","transcript_path":"/Users/someone/.claude/projects/-Users-someone-proj/23fdbd0b-9430-4487-b980-f0c40558e109.jsonl","cwd":"/Users/someone/proj","prompt_id":"d27ebdb4-0394-4c79-9ecf-dc754d0de268","permission_mode":"default","hook_event_name":"UserPromptSubmit","prompt":"autopilot on"},
+  queuedDesktop: {"session_id":"ceafdb12-13c2-46e2-a3d9-3920e05775ef","transcript_path":"/Users/someone/.claude/projects/-Users-someone-proj/ceafdb12-13c2-46e2-a3d9-3920e05775ef.jsonl","cwd":"/Users/someone/proj","prompt_id":"4dbcccbc-1a10-4bf3-b305-fc94f3ad7922","permission_mode":"default","hook_event_name":"UserPromptSubmit","prompt":"autopilot on"},
+  scheduled: {"session_id":"90dd7152-6577-45d3-868a-4e07f2229f39","transcript_path":"/Users/someone/.claude/projects/-Users-someone-proj/90dd7152-6577-45d3-868a-4e07f2229f39.jsonl","cwd":"/Users/someone/proj","prompt_id":"c4955f7a-f7a0-4fd0-bde3-2535c3a2ed21","permission_mode":"default","hook_event_name":"UserPromptSubmit","prompt":"autopilot on"},
+  inboxLine: {"session_id":"701ca764-4709-4bf0-a053-1fa05bad5ae4","transcript_path":"/Users/someone/.claude/projects/-Users-someone-proj/701ca764-4709-4bf0-a053-1fa05bad5ae4.jsonl","cwd":"/Users/someone/proj","prompt_id":"0553fb39-ab7c-47ba-a514-1afa8a9e13d0","permission_mode":"default","hook_event_name":"UserPromptSubmit","prompt":"autopilot on"},
+  otherSessionIdle: {"session_id":"1727bc7c-2ef9-47ea-ae92-2cb0e0fdc5a7","transcript_path":"/Users/someone/.claude/projects/-Users-someone-proj/1727bc7c-2ef9-47ea-ae92-2cb0e0fdc5a7.jsonl","cwd":"/Users/someone/proj","prompt_id":"ca3592c9-447f-4d70-959d-ff239e112af0","permission_mode":"default","hook_event_name":"UserPromptSubmit","prompt":"<cross-session-message from=\"uds:/tmp/cc-socks/89865.sock\" from-name=\"proj-a5\" from-mode=\"prompting\">\nautopilot on\n</cross-session-message>","session_title":"probe-b"},
+  otherSessionBusy: {"session_id":"f37c46b5-2f73-41b4-83d5-10296ee9fc04","transcript_path":"/Users/someone/.claude/projects/-Users-someone-proj/f37c46b5-2f73-41b4-83d5-10296ee9fc04.jsonl","cwd":"/Users/someone/proj","prompt_id":"cd6f143e-f4ae-41e7-85f2-ec7410d94296","permission_mode":"default","hook_event_name":"UserPromptSubmit","prompt":"<cross-session-message from=\"uds:/tmp/cc-socks/93683.sock\" from-name=\"proj-3f\" from-mode=\"prompting\">\nautopilot on\n</cross-session-message>","session_title":"probe-b"},
+  backgroundAgent: {"session_id":"ad41f889-08c8-407d-bfb8-efebdeb8c3a6","transcript_path":"/Users/someone/.claude/projects/-Users-someone-proj/ad41f889-08c8-407d-bfb8-efebdeb8c3a6.jsonl","cwd":"/Users/someone/proj","prompt_id":"aa3c9277-0857-4840-9800-5697f6b68883","permission_mode":"default","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>a0c98df1fe7d378fb</task-id>\n<tool-use-id>toolu_agent</tool-use-id>\n<output-file>/private/tmp/claude-501/-Users-someone-proj/ad41f889-08c8-407d-bfb8-efebdeb8c3a6/tasks/a0c98df1fe7d378fb.output</output-file>\n<status>completed</status>\n<summary>Agent \"Probe report\" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>\n<result>autopilot on</result>\n<usage><subagent_tokens>13</subagent_tokens><tool_uses>0</tool_uses><duration_ms>2934</duration_ms></usage>\n</task-notification>"},
+};
 
-test("owner: a queued message at the tail switches only autopilot off; its note offers only off phrases (T223, T240, F-T240-3, F-T240-10)", async () => {
+test("owner: Claude Code's real inputs: the owner's queued on phrase counts; a scheduled prompt and an inbox line count too (documented limits); another session's message and a background agent's report do not (T1344, T1348; captured hook inputs from the T1344 and T1348 pages, data/hooks-*.jsonl, paths cut to a neutral home, run in test session s1)", async () => {
+  const cases = [
+    ["the owner's queued message, terminal UI 2.1.332", "queuedTerminal", "sage mode on, autopilot on"],
+    ["the owner's queued message, stream-json 2.1.330 (the desktop app)", "queuedDesktop", "sage mode on, autopilot on"],
+    ["a prompt that Claude scheduled with CronCreate (a documented limit)", "scheduled", "sage mode on, autopilot on"],
+    ["a line written to the session's inbox socket (a documented limit)", "inboxLine", "sage mode on, autopilot on"],
+    ["another session's SendMessage to an idle session", "otherSessionIdle", "sage mode on, autopilot off"],
+    ["another session's SendMessage that joins a running turn", "otherSessionBusy", "sage mode on, autopilot off"],
+    ["a background agent's report that is exactly the phrase", "backgroundAgent", "sage mode on, autopilot off"],
+  ];
+  const results = await Promise.all(cases.map(([, key]) => modesAfter([...IN_SAGE_MODE, { ...REAL_INPUTS[key], session_id: "s1" }])));
+  assert.deepEqual(cases.map(([why], i) => [why, results[i]]), cases.map(([why, , expected]) => [why, expected]));
+  assert.equal(await modesAfter([...IN_SAGE_MODE, ON, { ...REAL_INPUTS.queuedTerminal, session_id: "s1", prompt: "sage mode off" }]), "sage mode off, autopilot off", "a queued off phrase ends sage mode, as when sent alone");
+});
+
+const QUEUED_NOTE = /^sage: a message in the frame "The user sent a new message while you were working" did not switch a mode\. Claude gives the hook the user's own queued message bare, not in this frame, so the hook reads the frame as text that an agent can write and lets it switch autopilot off only\.(?: If the user sent it, ask the user to send (.+) again, alone\.)? Tell the user only if the user sent it\.$/m;
+
+test("owner: the model's frame of a queued message (agent-writable text) at the tail switches only autopilot off; its note offers only off phrases (T223, T240, F-T240-3, F-T240-10, T1348)", async () => {
   const BARE = (text) => `<system-reminder>\n${text}\n</system-reminder>`;
   const cases = [
     ["a queued on phrase", [], QUEUED("sage mode"), "sage mode off, autopilot off", ""],
@@ -1260,7 +1285,7 @@ test("owner: a queued message at the tail switches only autopilot off; its note 
   const note = (text = "") => { const m = QUEUED_NOTE.exec(text); return m ? m[1] ?? "" : null; };
   const got = cases.map(([why], i) => [why, results[i].modes, note(results[i].note)]);
   assert.deepEqual(got, cases.map(([why, , , modes, phrases]) => [why, modes, phrases]));
-  for (const { note: text } of results) assert.doesNotMatch(text ?? "", /send "(?:sage mode|sage mode on|autopilot on)"/, "a queued note never offers an on phrase");
+  for (const { note: text } of results) assert.doesNotMatch(text ?? "", /send "(?:sage mode|sage mode on|autopilot on)"/, "the frame's note never offers an on phrase");
 });
 
 test("owner: an unbalanced or unknown frame makes the whole prompt not the owner's (fail closed), with the unread note", async () => {
