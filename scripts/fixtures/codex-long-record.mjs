@@ -38,7 +38,7 @@ test("T1069: chunks preserve UTF-8, ordering, last metadata, and call positions"
   for (const chunk of [1, 2, 7, 65536]) {
     const record = readRecord(file, { budget: { chunk } });
     assert.equal(record.refused, undefined);
-    assert.match(hookOn(record, "turn", { lines: 0 }).why, /does not establish a fresh owner activation/);
+    assert.equal(hookOn(record, "turn", { lines: 0 }).why.cause, "Codex gave the hook no valid session id");
     assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, { turn: "turn", from: 0 }).on, false, "first opener remains before last metadata");
     assert.equal(callInRecord(record, "é🐸", 7), true);
     assert.equal(callInRecord(record, "é🐸", 8), false);
@@ -95,7 +95,8 @@ test("T1069: activation preserves the reader cause and does not change saved mod
   const file = fileOf(meta, { type: "new_record_type", payload: {} });
   const state = { sage: true, autopilot: false, key: { turn: "earlier", from: 3 } };
   const output = handle({ hook_event_name: "UserPromptSubmit", session_id: "synthetic", prompt: "autopilot on", turn_id: "new", transcript_path: file }, state);
-  assert.match(output.hookSpecificOutput.additionalContext, /line 2 has an unknown type/);
+  assert.match(output.hookSpecificOutput.additionalContext, /because sage does not know the form of Codex's record of this session\. Autopilot is still off\. To turn autopilot on, start a new session/);
+  assert.doesNotMatch(output.hookSpecificOutput.additionalContext, /line 2|unknown type/, "F-T1358-5: the owner's text has no reader detail");
   assert.doesNotMatch(output.hookSpecificOutput.additionalContext, /did not start a new turn|send .*alone/);
   assert.deepEqual(state, { sage: true, autopilot: false, key: { turn: "earlier", from: 3 } });
 });

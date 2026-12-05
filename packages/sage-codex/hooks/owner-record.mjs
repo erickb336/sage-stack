@@ -35,21 +35,45 @@ function origin(attribution) {
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
 const refusal = (cause, step, detail) => ({ refused: `${cause}. ${step}${detail ? ` (${detail})` : ""}` });
-const unreadable = (cause, step, onStep) => (detail) => ({ ...refusal(cause, step, detail), cause: detail ? `${cause} (${detail})` : cause, onStep });
-export const onAgain = ({ onStep }) => `${onStep}, then send "autopilot on" again`;
+const unreadable = (cause, step, onStep, startStep = onStep) => (detail) => ({ ...refusal(cause, step, detail), cause, onStep, startStep });
+export const onAgain = (step) => `${step}, then send "autopilot on" again`;
 const IN_GITHUB = "The owner merges the pull request in GitHub";
 export const RESUME_OR_NEW = "resume the session or start a new one";
 const NEW_SESSION = "start a new session";
+const WAIT = "wait a moment";
+const MAIN_THREAD = "go to the main thread of the session";
 const FILE_ERRORS = { ENOENT: "missing", EACCES: "no permission", EPERM: "no permission", EISDIR: "a folder" };
 export const fileError = (error) => FILE_ERRORS[error?.code] ?? (error?.code ? `file error ${error.code}` : String(error?.message ?? error));
 const UNREAD = unreadable("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", RESUME_OR_NEW);
 const MISSING = unreadable("Codex's record of this session is missing", IN_GITHUB, NEW_SESSION);
+const NO_ACCESS = unreadable("sage has no permission to read Codex's record of this session", IN_GITHUB, NEW_SESSION);
+const A_FOLDER = unreadable("Codex named a folder, not a file, as its record of this session", IN_GITHUB, NEW_SESSION);
+const FILE_REFUSALS = { ENOENT: MISSING, EACCES: NO_ACCESS, EPERM: NO_ACCESS, EISDIR: A_FOLDER };
 const FORM = unreadable("sage does not know the form of Codex's record of this session", IN_GITHUB, NEW_SESSION);
 const RESUME = 'Resume the session or start a new one, then the owner sends "autopilot on" again. Or the owner merges the pull request in GitHub';
 const NO_MARK = unreadable("sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start", RESUME, RESUME_OR_NEW);
 const BAD_MARK = unreadable("sage's note of this session start does not match Codex's record of this session", RESUME, RESUME_OR_NEW);
-const OTHER_TURN = unreadable("an earlier turn of this session never ended, so sage cannot tell which turn is the current one", RESUME, RESUME_OR_NEW);
 export const NEW_ON = "also while Codex works: it counts once Codex's record shows it";
+
+const BINDING = {
+  "invalid-session-id": unreadable("Codex gave the hook no valid session id", RESUME, NEW_SESSION),
+  "invalid-turn-id": unreadable("Codex gave the hook no valid turn id", RESUME, WAIT),
+  "child-dispatch": unreadable("the phrase came from a subagent's thread", RESUME, MAIN_THREAD),
+  "record-session-mismatch": unreadable("Codex's record names another session", RESUME, NEW_SESSION),
+  "non-root-record": unreadable("Codex's record is the record of a subagent's thread, not of the session's main thread", RESUME, MAIN_THREAD),
+  "mark-session-mismatch": BAD_MARK,
+  "invalid-mark-source": BAD_MARK,
+  "invalid-mark-pid": BAD_MARK,
+  "invalid-mark-boundary": BAD_MARK,
+  "mark-process-mismatch": unreadable("sage's note of this session start is from another Codex process", RESUME, RESUME_OR_NEW),
+  "turn-start-indeterminate": unreadable("Codex's record shows the start of this turn more than once, so sage cannot tell where the turn started", RESUME, RESUME_OR_NEW),
+  "turn-not-latest": unreadable("Codex's record shows a later turn after this one, so sage cannot tell which turn is the current one", RESUME, RESUME_OR_NEW),
+  "turn-inactive": unreadable("Codex's record shows that this turn ended already", RESUME, WAIT),
+  "turn-aborted": unreadable("Codex stopped this turn, for example because the owner pressed Esc", RESUME, WAIT),
+  "competing-active-turn": unreadable("an earlier turn of this session never ended, so sage cannot tell which turn is the current one", RESUME, RESUME_OR_NEW),
+};
+const OTHER_BINDING = unreadable("sage cannot tell that this on phrase is in the current turn of this session", RESUME, RESUME_OR_NEW);
+export const bindingRefusal = (code) => (BINDING[code] ?? OTHER_BINDING)();
 
 const RESOURCE = unreadable("Codex's record exceeds sage's safe reading budget", "Start a new session, or the owner merges the pull request in GitHub", NEW_SESSION);
 
@@ -98,7 +122,7 @@ function scan(path, project, { read, now, deadline, budget }) {
     }
     return { lines };
   } catch (error) {
-    return error?.code === "ENOENT" ? MISSING() : UNREAD(fileError(error));
+    return FILE_REFUSALS[error?.code]?.() ?? UNREAD(fileError(error));
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -180,7 +204,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       if (!record.start) return FORM("no session_meta line");
       return { ...record, lines: result.lines };
     }
-    if (attempt === RETRIES) return unreadable("Codex is still writing its record of this session", "Ask for the merge again in a moment", RESUME_OR_NEW)("the last line is incomplete");
+    if (attempt === RETRIES) return unreadable("Codex is still writing its record of this session", "Ask for the merge again in a moment", WAIT, RESUME_OR_NEW)("the last line is incomplete");
     pause(50);
   }
 }
@@ -252,10 +276,8 @@ export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
   const prefix = recordedOpener ? "the recorded on phrase does not establish a fresh owner activation" : "this turn does not establish a fresh owner activation";
   if (originReason) return { why: `${prefix}: ${originReason}` };
   if (unmarked) return { why: unmarked };
-  const binding = turnBinding(record, mark, { session, turn });
-  if (binding.refused === "competing-active-turn") return { why: OTHER_TURN() };
-  if (binding.refused) return { why: `${prefix} (${binding.refused})` };
-  if (mark.pid !== pid) return { why: `${prefix} (mark-process-mismatch)` };
+  const code = turnBinding(record, mark, { session, turn }).refused ?? (mark.pid !== pid ? "mark-process-mismatch" : undefined);
+  if (code) return { why: bindingRefusal(code) };
   if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };
   const key = { turn, from: last.i };
   const replay = autopilotSwitch(record, mark, key);

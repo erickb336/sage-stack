@@ -37,9 +37,9 @@ const DAMAGED_NOTE = 'sage: the sage mode file of this session was damaged, so s
 const FORK_NOTE = 'sage: this thread is a fork, so sage mode and autopilot are off in it, also if the history shows the chief role: this is a normal session, and you may change files yourself. If the history shows the chief role, tell the user in one line of your reply that sage mode is off in this fork, and that the message "sage mode" alone turns it on.';
 const OFF_IN_CODEX = "sage: in Codex, a merge that sage admitted before this off can still complete. Say so in the line that confirms the switch.";
 const onOff = (value) => (value ? "on" : "off");
-const refusedOn = (still, why) => `sage: this "autopilot on" did not count, because ${why}. ${still
-  ? "Autopilot is still on, from the user's earlier on phrase."
-  : "Autopilot is still off."} Tell the user this reason in one line of your reply. This check does not establish queued delivery or that an identical retry will help.`;
+const still = (on) => (on ? "Autopilot is still on, from the user's earlier on phrase." : "Autopilot is still off.");
+const refusedOn = (on, why) => `sage: this "autopilot on" did not count, because ${why}. ${still(on)} Tell the user this reason in one line of your reply. This check does not establish queued delivery or that an identical retry will help.`;
+const switchedNone = (on, why) => `sage: this request switched no mode, because ${why.cause}. ${still(on)} ${on ? "For a new on phrase to count" : "To turn autopilot on"}, ${onAgain(why.onStep)}.`;
 const STEER = "sage: this on phrase joined the running turn. It counts once Codex's record shows it in this turn; until then, sage's merges wait. Say so in one line of your reply.";
 function activation(input, state, env) {
   const record = readRecord(input.transcript_path);
@@ -91,7 +91,7 @@ export function handle(input, state, env = process.env) {
   }
   const on = PHRASES[exactPhrase(input.prompt)]?.autopilot === true;
   const { why, key, steer } = on && state.sage ? activation(input, state, env) : {};
-  if (why?.refused) return context(event, `sage: this request switched no mode, because ${why.cause}. To turn autopilot on, ${onAgain(why)}.`);
+  if (why?.refused) return context(event, switchedNone(state.autopilot, why));
   if (why) return context(event, refusedOn(state.autopilot, why));
   const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
   const notes = switchModes({ owner: true, text: input.prompt, all: input.prompt }, state, { autopilotOn: () => AUTOPILOT_ON + protectionNote(state, input.cwd, env), host: CODEX_HOST });
