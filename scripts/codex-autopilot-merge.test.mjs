@@ -107,9 +107,10 @@ function assertRefused(result, reason, label) {
   assert.deepEqual(ghCalls(), [], `${label}: no gh call`);
 }
 
-test("with a valid merge permit and the owner's on switch, it runs gh pr merge once, for the permit's repository and the reviewed head only", () => {
+test("with a valid merge permit and the owner's on switch, it runs gh pr merge once, for the permit's repository and the reviewed head only (F-T1354-6: a 65 MiB history, past the old 64 MiB cap, so the merge's reads stay far from the 6 s scan deadline on a loaded Mac)", () => {
   const s = session();
-  appendSyntheticHistory(s.transcript);
+  appendSyntheticHistory(s.transcript, 65);
+  assert.ok(statSync(s.transcript).size > 64 * 1024 * 1024, "the history is past the 64 MiB cap that the reader had before T1069");
   const file = permit(s);
   assert.deepEqual(merge(s), { status: 0, stdout: `${MARKER}\n`, stderr: "" });
   const folder = ghFolder();
