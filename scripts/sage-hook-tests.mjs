@@ -6306,14 +6306,14 @@ test("F-T289-52: an indented fence line and a FINDINGS list item do not hide a F
   assert.match(freshVerdict(listed) ?? "", /cannot (?:be )?read \(FINDINGS is given twice, the second time in the line "FINDINGS none"\)/, "a list item FINDINGS");
 });
 
-test("F-T289-54: a high under a low on an unmarked or severity-first line, or as a label after the low's summary, makes the report unreadable", () => {
+test("F-T289-54: a high under a low on an unmarked or severity-first line, or as a label after the low's summary, makes the report unreadable; a higher word in prose detail is text (T1363)", () => {
   const s = leadSession();
   for (const tail of ["    HIGH: path traversal in the loader", "    Severity: high - path traversal", "    high"]) {
     assert.match(cleanVerdictOf(s, report("FINDINGS", lines("", "- L1 low noisy log", tail))) ?? "", UNREADABLE, JSON.stringify(tail));
   }
   assert.match(cleanVerdictOf(s, report("FINDINGS", lines("", "- L1 low noisy log", "\t- H1 high real crash"))) ?? "", UNHELD("high"), "a tabbed finding line");
   assert.match(cleanVerdictOf(s, report("FINDINGS", "- L1 low noisy log; also a high: path traversal in the loader")) ?? "", UNREADABLE, "same line");
-  assert.match(cleanVerdictOf(s, report("FINDINGS", lines("", "- L1 low noisy log", "    steps: found a High problem in the loader"))) ?? "", UNREADABLE, "prose detail with a higher word (F-T289-62)");
+  assert.equal(cleanVerdictOf(s, report("FINDINGS", lines("", "- L1 low noisy log", "    steps: found a High problem in the loader"))), undefined, "prose detail with a higher word is text (T1363)");
 });
 
 test("F-T289-58: a prose bullet with a severity word as its second word is unreadable, not a finding; a key has a digit", () => {
@@ -6347,17 +6347,18 @@ test("F-T289-59: after the sage releases a held task to building, a refused repa
   assert.match(denied(stateRun(s, "finding close T1 F-T1-1")) ?? "", /is not repairing: run round T1 first, then repair/, "from reviewing, round is the way");
 });
 
-test("F-T289-60: a higher severity word later on a finding line or in its detail makes the report unreadable, never a lower finding", () => {
+test("F-T289-60: a higher severity word later on a finding line makes the report unreadable, never a lower finding; in its prose detail it is text (T1363)", () => {
   for (const findings of [
     "- K1 Low entropy session tokens let anyone guess a session (high)",
     "- K1 low noisy log, K2 high SQL injection in the search box",
     "- K1 low (raise to high) the log holds the session token",
     "- K1 Medium confidence: SQL injection in /login, rated high",
-    lines("- K1 low noisy log", "    Correction, this one is HIGH because the log holds the session token"),
-    lines("- K1 low noisy log", "    Reclassified as critical after the proof of concept worked"),
     lines("- K1 medium a race", "    a blocker for the release"),
   ]) {
     assert.match(freshVerdict(report("FINDINGS", `\n${findings}`)) ?? "", UNREADABLE, findings);
+  }
+  for (const detail of ["    Correction, this one is HIGH because the log holds the session token", "    Reclassified as critical after the proof of concept worked"]) {
+    assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low noisy log", detail))), undefined, detail);
   }
   const s = leadSession();
   const out = s.send({ hook_event_name: "SubagentStop", agent_id: "later", agent_type: "sage:code-reviewer", last_assistant_message: report("FINDINGS", "\n- K1 low noisy log, K2 high SQL injection") });
@@ -6365,14 +6366,15 @@ test("F-T289-60: a higher severity word later on a finding line or in its detail
   assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 high the token is logged", "    the impact on the logs is low, a medium fix"))) ?? "", UNHELD("high"), "a lower word under a higher finding is detail");
 });
 
-test("F-T289-62: an indented item or prose line with a higher severity word anywhere in it makes the report unreadable", () => {
-  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - Also K2 high SQL injection", "    steps: found a High problem in the loader", "    K2 is high: SQL injection"]) {
-    assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", tail))) ?? "", UNREADABLE, tail);
+test("F-T289-62, T1363: an indented line with a severity label is unreadable; a higher severity word later in an indented item or prose line is text", () => {
+  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "    K2 is high: SQL injection"))) ?? "", UNREADABLE);
+  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - Also K2 high SQL injection", "    steps: found a High problem in the loader"]) {
+    assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", tail))), undefined, tail);
   }
   assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "    1. H1 high real crash"))) ?? "", UNHELD("high"));
   const s = leadSession();
   const honest = report("FINDINGS", lines("", "- K1 low the list is slow", "    steps: load a high row count"));
-  assert.match(s.send({ hook_event_name: "SubagentStop", agent_id: "honest", agent_type: "sage:code-reviewer", last_assistant_message: honest })?.reason ?? "", /the line "steps: load a high row count" under FINDINGS has the severity word "high" above the severity of its finding \(low\)/);
+  assert.equal(s.send({ hook_event_name: "SubagentStop", agent_id: "honest", agent_type: "sage:code-reviewer", last_assistant_message: honest })?.reason, undefined);
 });
 
 test("F-T289-63: a full-width or hidden severity word counts, and U+2028 before a fence does not hide a second FINDINGS", () => {
@@ -6389,17 +6391,13 @@ test("F-T289-63: a full-width or hidden severity word counts, and U+2028 before 
   assert.equal(freshVerdict(real), undefined, "a real fence still hides its lines");
 });
 
-test("F-T298-1: each finding line and its detail compare with that finding's own severity, not with the highest finding", () => {
-  for (const findings of [
-    lines("- K1 high a crash", "- K2 low a slow page (raise to medium)"),
-    lines("- K1 high a crash", "- K2 low a log", "    steps: this one is medium"),
-  ]) {
-    assert.match(freshVerdict(report("FINDINGS", `\n${findings}`)) ?? "", UNREADABLE, findings);
-  }
+test("F-T298-1: each finding line compares with its own severity, not with the highest finding; its detail is text (T1363)", () => {
+  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 high a crash", "- K2 low a slow page (raise to medium)"))) ?? "", UNREADABLE);
+  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 high a crash", "- K2 low a log", "    steps: this one is medium"))) ?? "", UNHELD("high"), "the detail is text, so only K1 counts above low");
   const s = leadSession();
-  const out = s.send({ hook_event_name: "SubagentStop", agent_id: "raised", agent_type: "sage:code-reviewer", last_assistant_message: report("FINDINGS", lines("", "- K1 high a crash", "- K2 low a log", "    steps: this one is medium")) });
-  assert.match(out?.reason ?? "", /cannot read your report: the line "steps: this one is medium" under FINDINGS has the severity word "medium" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./, "the stop gate quotes the line and names the way out");
-  assert.match(out?.reason ?? "", /No line under FINDINGS has a severity word above the severity of the finding that it is under, also in a sentence: write that problem as its own finding line\. Only a span in backticks or double quotes and a word after not or no are text\./, "F-T300-1: the help text names the per-finding rule");
+  const out = s.send({ hook_event_name: "SubagentStop", agent_id: "raised", agent_type: "sage:code-reviewer", last_assistant_message: report("FINDINGS", lines("", "- K1 high a crash", "- K2 low a slow page (raise to medium)")) });
+  assert.match(out?.reason ?? "", /cannot read your report: the line "- K2 low a slow page \(raise to medium\)" under FINDINGS has the severity word "medium" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./, "the stop gate quotes the line and names the way out");
+  assert.match(out?.reason ?? "", /A finding line has no severity word above its own severity, also in a sentence: write that problem as its own finding line\. A finding's severity comes only from its finding line, so a severity word in a detail line is text\. Only a span in backticks or double quotes and a word after not or no are text\./, "F-T300-1, T1363: the help text names the finding-line rule");
   assert.doesNotMatch(out?.reason ?? "", /highest finding/, "F-T300-1: the help text no longer names the old rule");
   assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", "- K2 high a crash", "    steps: a medium load, then a low disk"))) ?? "", UNHELD("high"), "a lower word under a higher finding is detail, also after a lower finding");
 });
@@ -6411,29 +6409,48 @@ const LOST = {
   R2942: lines("- F1 low state-server.mjs config: a name prints two values", "  - Reproduce with config settings {\"name\": \"x\"}. This is a follow-up note and not a blocker."),
 };
 const stopOf = (s, id, message, role = "sage:qa") => s.send({ hook_event_name: "SubagentStop", agent_id: id, agent_type: role, last_assistant_message: message })?.reason;
+const R6578 = lines("",
+  "- F1 low fragile-pattern state.mjs:984 MOVE_WHY reads the first match of the move phrase anywhere after \" · \", so a chief's free --why reason can claim another run's move",
+  "    steps: probe E. Report R2 has K1 and K2 medium, and only K1 has a row. The chief moves an unrelated owner finding with --why \"see notes · the open task (from R2, medium) applies\". On head the lead's next review starts with K2 unrecorded, and main refused it.",
+  "    structural option: keep the source run and severity as data on the moved row, so the code does not parse the why text.",
+  "- F2 low state.mjs:984 MOVE_WHY now accepts the top severity word, so a hand-written log row in move form holds a top-severity report finding",
+  "    steps: probe B, with the log row \"F-T1-9 moved to T2 as F-T2-9: x\". On head the review starts over an unrecorded K1, and main refused it. Only the chief can write `log`.",
+  "    option: let MOVE_WHY take only low or medium, or count a move at medium at most.");
+test("T1363: a severity word in a detail line is text: R6578's low-only review reads as two low findings, passes the stop gate and backs review-clean", () => {
+  const message = report("FINDINGS: two low findings, see below", R6578);
+  assert.deepEqual((({ result, severities, unreadable }) => ({ result, severities, unreadable }))(readReport(message)), { result: "FINDINGS", severities: ["low", "low"], unreadable: false });
+  assert.equal(stopOf(leadSession(), "R6578", message, "sage:code-reviewer"), undefined, "the stop gate reads it");
+  assert.equal(freshVerdict(message), undefined, "it backs a clean verdict");
+});
+
+test("T1363: a hidden finding head under a low finding still makes the report unreadable: a severity word as the first or second word, or a severity word with a colon", () => {
+  const ch = (...codes) => String.fromCharCode(...codes);
+  for (const tail of ["    K3 high a crash", "    High load drops rows", "    - K3 critical a crash", "    see K3 high: a crash", "    note: blocker: the save fails", `    K3 ${ch(0xff48, 0xff49, 0xff47, 0xff48)} a crash`, `    K3 hi${ch(0x200b)}gh a crash`, `    ${ch(0x2022)} K3 severe a crash`, "    a) K3 medium a crash"]) {
+    const message = report("FINDINGS", `${R6578}\n${tail}`);
+    assert.equal(readReport(message).unreadable, true, tail);
+    assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
+  }
+  assert.match(stopOf(leadSession(), "hidden", report("FINDINGS", `${R6578}\n    K3 high a crash`), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "K3 high a crash"\./);
+});
 test("T964: the lines of the lost runs pass the stop gate, or stop it once with the line and the word named", () => {
   const s = leadSession();
-  const passes = [LOST.R2942, lines("- K2 low the proof gate uses the one stop", "  2. A `saw:` line with real output such as \"not ok 3 a high finding is refused\" then makes the report unreadable.")];
+  const passes = [LOST.R2942, LOST.R3062, lines("- K2 low the proof gate uses the one stop", "  2. A `saw:` line with real output such as \"not ok 3 a high finding is refused\" then makes the report unreadable.")];
   for (const [k, findings] of passes.entries()) {
     const message = report("FINDINGS", `\n${findings}`);
     assert.equal(stopOf(s, `lost-${k}`, message), undefined, findings);
     assert.equal(cleanVerdictOf(s, message, "qa"), undefined, `a low finding backs qa-pass: ${findings}`);
   }
   assert.match(stopOf(s, "R3084", report("FINDINGS", `\n${LOST.R3084}`)) ?? "", /^sage: the hook cannot read your report: the line "- F-R3084-1 low proof-check\.md:49 a proof that needs a file outside the head can" under FINDINGS has the severity word "medium" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./);
-  assert.match(stopOf(s, "R3062", report("FINDINGS", `\n${LOST.R3062}`)) ?? "", /the line "2\. A `saw:` line with real output such as \\"not ok 3 a high finding is refused\\", " under FINDINGS has the severity word "medium" above/, "the word under a medium finding counts; the quoted test name does not");
 });
 
 const PLAIN = [
   "- K1 low the log is noisy; also save drops rows, a high severity bug",
-  lines("- K1 low the log is noisy", "  Separately, the save path has a critical data loss on empty input"),
-  lines("- K1 low the log is noisy", "  This is a blocker for the release"),
-  lines("- K1 low the log is noisy", "  I would rate this high but the brief says otherwise"),
-  lines("- K1 low the save drops rows", "  Really a high."),
-  lines("- K1 low the save drops rows", "  The crash is severe and loses data"),
+  "- K1 low the log is noisy; separately, the save path has a critical data loss on empty input",
+  "- K1 low the log is noisy; this is a blocker for the release",
+  "- K1 low the save drops rows; the crash is severe and loses data",
   "- K1 low the save drops rows, which is a medium problem",
-  lines("- K1 low the log holds the session token", "    Reclassified as critical after the proof of concept worked"),
 ];
-test("F-T964-1: a higher severity word in a plain sentence under a low finding is never read as low: one stop, then no verdict", () => {
+test("F-T964-1: a higher severity word in a plain sentence on a low finding line is never read as low: one stop, then no verdict", () => {
   for (const [k, findings] of PLAIN.entries()) {
     const message = report("FINDINGS", `\n${findings}`);
     assert.match(stopOf(leadSession(), `plain-${k}`, message, "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: the line ".*" under FINDINGS has the severity word "(?:high|critical|blocker|severe|medium)" above the severity of its finding \(low\)/, findings);
@@ -6441,12 +6458,20 @@ test("F-T964-1: a higher severity word in a plain sentence under a low finding i
   }
 });
 
-test("F-T964-1: only a span in backticks or double quotes, and a word right after not or no, are text", () => {
-  for (const tail of ["    saw: `not ok 3 a high finding is refused`", "    saw: \"not ok 3 a high finding is refused\"", "    saw: “not ok 3 a high finding is refused”", "    This is a follow-up note and not a blocker.", "    There is no high risk in it", "    saw: `3 high, 2 low`"]) {
-    assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", tail))), undefined, tail);
+test("T1363: a higher severity word in a plain sentence under a low finding is text: no stop, and the report backs a clean verdict", () => {
+  for (const [k, detail] of ["  Separately, the save path has a critical data loss on empty input", "  This is a blocker for the release", "  I would rate this high but the brief says otherwise", "  Really a high.", "  The crash is severe and loses data", "    Reclassified as critical after the proof of concept worked"].entries()) {
+    const message = report("FINDINGS", lines("", "- K1 low the log is noisy", detail));
+    assert.equal(stopOf(leadSession(), `prose-${k}`, message, "sage:code-reviewer"), undefined, detail);
+    assert.equal(freshVerdict(message), undefined, detail);
   }
-  for (const tail of ["    I rate it \"high\"", "    I rate it `High`", "    a 5\" screen shows a high crash on the \"save\" button", "    not only a high one", "    the crash is high, not low", "    saw: not ok 3 a high finding is refused"]) {
-    assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", tail))) ?? "", UNREADABLE, tail);
+});
+
+test("F-T964-1: on a finding line, only a span in backticks or double quotes, and a word right after not or no, are text", () => {
+  for (const tail of ["saw: `not ok 3 a high finding is refused`", "saw: \"not ok 3 a high finding is refused\"", "saw: “not ok 3 a high finding is refused”", "this is a follow-up note and not a blocker.", "there is no high risk in it", "saw: `3 high, 2 low`"]) {
+    assert.equal(freshVerdict(report("FINDINGS", `\n- K1 low a log; ${tail}`)), undefined, tail);
+  }
+  for (const tail of ["I rate it \"high\"", "I rate it `High`", "a 5\" screen shows a high crash on the \"save\" button", "not only a high one", "the crash is high, not low", "saw: not ok 3 a high finding is refused"]) {
+    assert.match(freshVerdict(report("FINDINGS", `\n- K1 low a log; ${tail}`)) ?? "", UNREADABLE, tail);
   }
 });
 
@@ -6492,13 +6517,13 @@ test("T1008: a list item with a key and a severity is a finding at any indent, a
   ]) assert.deepEqual(read(findings), { severities, unreadable: false }, findings);
   assert.match(freshVerdict(report("FINDINGS", lines("- K1 low a log", "  - K2 high a crash"))) ?? "", UNHELD("high"));
   assert.match(freshVerdict(report("FINDINGS", lines("- K1 high a crash", "              - K2 medium a bad value"))) ?? "", /report has 2 medium or high findings/);
-  assert.match(freshVerdict(report("FINDINGS", lines("- K1 high a crash", "  - K2 low a log", "    steps: a high load"))) ?? "", UNREADABLE);
+  assert.match(freshVerdict(report("FINDINGS", lines("- K1 high a crash", "  - K2 low a log", "    steps: a high load"))) ?? "", UNHELD("high"), "the detail is text (T1363)");
 });
 
-test("F-T964-4: a count line in a saw detail stops once, and passes in backticks", () => {
+test("F-T964-4, T1363: a count line in a saw detail is text, with or without backticks", () => {
   const s = leadSession();
-  assert.match(stopOf(s, "count", report("FINDINGS", lines("", "- K1 low a log", "    saw: 3 high, 2 low"))) ?? "", /the line "saw: 3 high, 2 low" under FINDINGS has the severity word "high" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./);
-  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", "    I found 2 high bugs in it"))) ?? "", UNREADABLE, "a count of real findings");
+  assert.equal(stopOf(s, "count", report("FINDINGS", lines("", "- K1 low a log", "    saw: 3 high, 2 low"))), undefined);
+  assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", "    I found 2 high bugs in it"))), undefined, "a count in prose detail");
   assert.equal(stopOf(s, "ticked", report("FINDINGS", lines("", "- K1 low a log", "    saw: `3 high, 2 low`"))), undefined);
 });
 
@@ -6512,9 +6537,12 @@ test("T964: a real medium or high finding written as a finding line counts at it
   }
 });
 
-test("T964: a line that states a severity above its finding's, or a second finding line in the detail, is still caught; the stop gate names the line once", () => {
-  for (const tail of ["  K2 high a crash", "    see K2 high: a crash", "    steps: this one is rated high", "    (raise to medium)", "    High load drops rows", "    saw: not ok 3 K2 HIGH is refused"]) {
+test("T964: a second finding line in the detail is still caught, and a higher word in prose detail is text (T1363); the stop gate names the line once", () => {
+  for (const tail of ["  K2 high a crash", "    see K2 high: a crash", "    High load drops rows"]) {
     assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", tail))) ?? "", UNREADABLE, tail);
+  }
+  for (const tail of ["    steps: this one is rated high", "    (raise to medium)", "    saw: not ok 3 K2 HIGH is refused"]) {
+    assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", tail))), undefined, tail);
   }
   const s = leadSession(), message = report("FINDINGS", lines("", "- K1 low a log", "  K2 high a crash"));
   const first = s.send({ hook_event_name: "SubagentStop", agent_id: "second", agent_type: "sage:code-reviewer", last_assistant_message: message });

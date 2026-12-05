@@ -376,6 +376,25 @@ test("T964: the gate reads a quoted name and a word after not as text, stops a h
   assert.equal(stopOf(report("- K1 medium a.js:1 a bad value\n- K2 low a log, K3 high a crash"), true).decision, undefined, "the second stop goes through");
 });
 
+test("T1363: a severity word in a detail line is text, so R6578's low-only review passes; a hidden finding head under a low finding still stops once", () => {
+  const stopOf = (message) => gate(stop({ agent_transcript_path: transcript("/root/sage_code_reviewer_t12"), last_assistant_message: message }));
+  const R6578 = [
+    "- F1 low fragile-pattern state.mjs:984 MOVE_WHY reads the first match of the move phrase anywhere after \" · \", so a chief's free --why reason can claim another run's move",
+    "    steps: probe E. Report R2 has K1 and K2 medium, and only K1 has a row. The chief moves an unrelated owner finding with --why \"see notes · the open task (from R2, medium) applies\". On head the lead's next review starts with K2 unrecorded, and main refused it.",
+    "    structural option: keep the source run and severity as data on the moved row, so the code does not parse the why text.",
+    "- F2 low state.mjs:984 MOVE_WHY now accepts the top severity word, so a hand-written log row in move form holds a top-severity report finding",
+    "    steps: probe B, with the log row \"F-T1-9 moved to T2 as F-T2-9: x\". On head the review starts over an unrecorded K1, and main refused it. Only the chief can write `log`.",
+    "    option: let MOVE_WHY take only low or medium, or count a move at medium at most.",
+  ].join("\n");
+  const report = (findings) => FULL.replace("RESULT PASS", "RESULT FINDINGS: two low findings").replace("FINDINGS none", `FINDINGS\n${findings}`);
+  assert.deepEqual(stopOf(report(R6578)), {}, "the gate reads it");
+  for (const tail of ["    K3 high a crash", "    see K3 high: a crash", "    - K3 critical a crash"]) {
+    const out = stopOf(report(`${R6578}\n${tail}`));
+    assert.equal(out.decision, "block", tail);
+    assert.match(out.reason, /^sage: the report check cannot read your report: /, tail);
+  }
+});
+
 test("T461: a report that the Claude stop gate refuses cannot pass in Codex: the name of a review child does not matter, and a field obeys the one field rule", () => {
   const stopOf = (path, message, again = false) => gate(stop({ agent_transcript_path: transcript(path), last_assistant_message: message, stop_hook_active: again }));
   const hidden = "STATUS done\nRESULT PASS\nEVIDENCE x\nFINDINGS\nK1 high a.js:1 data loss\nQUESTIONS none\nNOT VERIFIED none\nBRANCH none";
