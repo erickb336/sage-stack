@@ -803,6 +803,35 @@ test("T1343, T1274 shape: Codex runs the start hook inside the turn that it star
   }
 });
 
+test("F-T1354-1, -3, -4, -7: a start hook that runs before Codex writes the new turn's task_started does not take an earlier turn that never ended as the mark; the new turn merges, and that turn's on does not count", () => {
+  const rows = RECORDS["exec-on-then-resume"];
+  const context = (turn) => [{ ...rows[2], payload: { ...rows[2].payload, internal_chat_message_metadata_passthrough: { turn_id: turn } } }, rows[6], { ...rows[7], payload: { ...rows[7].payload, turn_id: turn } }, rows[8]];
+  const RUN = "t1354-new-turn", session = SESSION;
+  const before = [{ ...META, payload: { ...META.payload, id: session } }, started("mode-turn", "composer"), owner("mode-turn", "sage mode"), { type: "event_msg", payload: { type: "task_complete", turn_id: "mode-turn" } },
+    started("never-ended", "composer"), owner("never-ended", "autopilot on")];
+  const oldOn = { turn: "never-ended", from: before.length - 1 };
+  const h = hookHome();
+  writeFileSync(h.transcript, before.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  assert.deepEqual(limits(start(h, "resume")), []);
+  const mark = markOf(h);
+  assert.equal(mark.lines, before.length, "the earlier turn has the owner's message, so it is not the turn that this start runs in: the mark is the record's end");
+  appendFileSync(h.transcript, [started(RUN, "composer"), ...context(RUN)].map((line) => `${JSON.stringify(line)}\n`).join(""));
+  const atPrompt = readRecord(h.transcript);
+  const accepted = hookOn(atPrompt, RUN, mark, { session, pid: process.pid });
+  assert.deepEqual(accepted, { key: { turn: RUN, from: atPrompt.lines } });
+  appendFileSync(h.transcript, `${JSON.stringify(owner(RUN, "autopilot on"))}\n`);
+  const record = readRecord(h.transcript);
+  assert.deepEqual(autopilotSwitch(record, mark, accepted.key), ON);
+  assert.deepEqual(dispatchBinding(record, mark, { session, turn: RUN, callId: "t1354-merge-call" }), { turnStart: before.length }, "the turn that never ended is history");
+  assert.deepEqual(autopilotSwitch(record, mark, oldOn), WAIT, "the on from before this start never counts, also when the resume could not turn autopilot off in the mode file");
+  const silent = hookHome();
+  writeFileSync(silent.transcript, before.slice(0, -1).map((line) => JSON.stringify(line)).join("\n") + "\n");
+  start(silent, "resume");
+  appendFileSync(silent.transcript, [started(RUN, "composer"), ...context(RUN), owner(RUN, "autopilot on")].map((line) => `${JSON.stringify(line)}\n`).join(""));
+  assert.deepEqual(dispatchBinding(readRecord(silent.transcript), markOf(silent), { session, turn: RUN, callId: "t1354-merge-call" }), { refused: "competing-active-turn" },
+    "a documented limit: an earlier turn with no message yet looks like the turn that this start runs in, so merges fail closed until the next start or resume");
+});
+
 test("T1343: a record that gives no safe start fails closed: no mark, a limit line, and merges wait", () => {
   for (const source of ["startup", "resume", "clear", "fork"]) {
     const h = hookHome();

@@ -4,13 +4,14 @@ import { threadOf } from "./gate-hook.mjs";
 import { markFile, privateDirectory, readState, saveState } from "./hook-state.mjs";
 import { readRecord } from "./owner-record.mjs";
 
-function runningTurnStartOrRecordEnd(path) {
+function thisTurnStartOrRecordEnd(path) {
   const fd = openSync(path, "r");
   try { if (fstatSync(fd).size === 0) return 0; } finally { closeSync(fd); }
   const record = readRecord(path);
   if (record.refused) throw new Error(record.refused);
-  const running = [...record.active].some((turn) => record.turns.get(turn) === record.latestStart);
-  return running ? record.latestStart : record.lines;
+  const latest = [...record.active].find((turn) => record.turns.get(turn) === record.latestStart);
+  const silentRunningTurnIsThisStart = latest !== undefined && !record.opener.has(latest);
+  return silentRunningTurnIsThisStart ? record.latestStart : record.lines;
 }
 
 const limit = (cause, step) => `sage: the sage hook could not ${cause}, so autopilot merges nothing in this session for now. ${step}, then send "autopilot on" again.`;
@@ -33,7 +34,7 @@ export function saveStartMark(dir, input, sage = false) {
   }
   let lines;
   try {
-    lines = runningTurnStartOrRecordEnd(path);
+    lines = thisTurnStartOrRecordEnd(path);
     if (thread.unread && !own) return unread();
   } catch (error) {
     if (error.code !== "ENOENT" || input.source === "resume") return unread(error.code);
