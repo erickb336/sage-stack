@@ -15,7 +15,7 @@ import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNam
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { PR, USERS_FOLDER, USERS_TITLE, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
-import { REPORT_FIELDS } from "./report.mjs";
+import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
@@ -713,7 +713,6 @@ function enrichUsage(dir, id, opt) {
   return `${id} usage measured`;
 }
 
-const BACKS = { "code-reviewer": ["review-clean", "findings"], "security-reviewer": ["security-clean", "findings"], "ux-reviewer": ["ux-clean", "findings"], qa: ["qa-pass", "qa-fail"], "evidence-review": ["evidence-clean", "findings"] };
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 
 function testedTree(checkout, sha, started) {
