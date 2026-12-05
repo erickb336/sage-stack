@@ -43,7 +43,7 @@ function testEnv(vars = {}) {
 }
 
 function store(home = mkdtempSync(join(tmpdir(), "sage-home-")), name = "sage-project-", extra = {}) {
-  const project = mkdtempSync(join(tmpdir(), name));
+  const project = realpathSync(mkdtempSync(join(tmpdir(), name)));
   const pids = {};
   let prepared = false;
   const env = () => testEnv({ SAGE_HOME: home, SAGE_TEST_PIDS: JSON.stringify(pids), ...extra });
