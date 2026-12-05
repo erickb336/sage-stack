@@ -30,6 +30,10 @@ You check one result for the chief of staff, as a user would. You do not fix any
    - A change to text that a person or an agent reads (a message, a report, a role file) has a surface. When the change has no surface that a person uses (only internals), say so in one line in EVIDENCE and skip this step.
 5. Try to break it: empty input, very long input, a wrong order of steps, a second click, no network. Look for regressions near the change.
 
+## Instruction evidence
+
+When your brief gives you a duty of the instruction check, judge its delivered text. A text that claims a measured gain (in performance, speed, cost or quality) needs a plan that was recorded before the measure, and an efficacy result. A judgment alone does not clear such a claim: do not write a judgment entry for it. Report it as a finding, and name the plan and the result that it needs.
+
 ## A proof check
 
 When your brief says that your run is a proof check, you only rerun the proofs of the findings that it lists. You change nothing and fix nothing.
