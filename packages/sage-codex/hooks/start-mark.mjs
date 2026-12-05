@@ -1,27 +1,18 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync, unlinkSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { threadOf } from "./gate-hook.mjs";
 import { privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
-import { RECORD_BUDGET } from "./owner-record.mjs";
+import { readRecord } from "./owner-record.mjs";
 
 export const markFile = (dir, sessionId) => join(dir, "marks", `${stateKey({ session_id: sessionId })}.json`);
 
-function recordLines(path) {
+function runningTurnStartOrRecordEnd(path) {
   const fd = openSync(path, "r");
-  try {
-    const size = fstatSync(fd).size, bytes = Buffer.alloc(RECORD_BUDGET.chunk);
-    const deadline = performance.now() + RECORD_BUDGET.milliseconds;
-    let lines = 0, offset = 0, last;
-    while (offset < size) {
-      if (performance.now() >= deadline) throw Object.assign(new Error("scan deadline"), { code: "scan deadline" });
-      const n = readSync(fd, bytes, 0, Math.min(bytes.length, size - offset), offset);
-      if (n <= 0) throw Object.assign(new Error("short read"), { code: "short read" });
-      for (let i = bytes.indexOf(10); i >= 0 && i < n; i = bytes.indexOf(10, i + 1)) lines++;
-      last = bytes[n - 1];
-      offset += n;
-    }
-    return lines + (size && last !== 10 ? 1 : 0);
-  } finally { closeSync(fd); }
+  try { if (fstatSync(fd).size === 0) return 0; } finally { closeSync(fd); }
+  const record = readRecord(path);
+  if (record.refused) throw new Error(record.refused);
+  const running = [...record.active].some((turn) => record.turns.get(turn) === record.latestStart);
+  return running ? record.latestStart : record.lines;
 }
 
 const limit = (cause, step) => `sage: the sage hook could not ${cause}, so autopilot merges nothing in this session for now. ${step}, then send "autopilot on" again.`;
@@ -44,7 +35,7 @@ export function saveStartMark(dir, input, sage = false) {
   }
   let lines;
   try {
-    lines = recordLines(path);
+    lines = runningTurnStartOrRecordEnd(path);
     if (thread.unread && !own) return unread();
   } catch (error) {
     if (error.code !== "ENOENT" || input.source === "resume") return unread(error.code);

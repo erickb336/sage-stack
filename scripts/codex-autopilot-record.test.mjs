@@ -769,6 +769,48 @@ test("a later start replaces the mark; compact saves none and keeps the earlier 
   assert.equal(markOf(child), undefined);
 });
 
+test("T1343, T1274 shape: Codex runs the start hook inside the turn that it starts, 4 context rows after its task_started and before the owner's message; the mark is that turn's start, so a long chat with a turn that never ended merges", () => {
+  const rows = RECORDS["exec-on-then-resume"];
+  const context = (turn) => [{ ...rows[2], payload: { ...rows[2].payload, internal_chat_message_metadata_passthrough: { turn_id: turn } } }, rows[6], { ...rows[7], payload: { ...rows[7].payload, turn_id: turn } }, rows[8]];
+  const ended = (turn, type = "task_complete") => ({ type: "event_msg", payload: { type, turn_id: turn } });
+  const RUN = "t1343-resumed-turn", session = SESSION;
+  const history = [{ ...META, payload: { ...META.payload, id: session } }, started("mode-turn", "composer"), owner("mode-turn", "sage mode"), ended("mode-turn"),
+    started("earlier-on", "composer"), owner("earlier-on", "autopilot on"), ended("earlier-on"),
+    started("never-ended", "composer"), owner("never-ended", "check the build")];
+  const runStart = history.length;
+  const write = (h, lines) => writeFileSync(h.transcript, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  const h = hookHome();
+  write(h, [...history, started(RUN, "composer"), ...context(RUN)]);
+  assert.deepEqual(limits(start(h, "resume")), []);
+  const mark = markOf(h);
+  const atPrompt = readRecord(h.transcript);
+  const accepted = hookOn(atPrompt, RUN, mark, { session, pid: process.pid });
+  assert.deepEqual(accepted, { key: { turn: RUN, from: atPrompt.lines } }, "the hook accepts the owner's on in the resumed turn");
+  appendFileSync(h.transcript, `${JSON.stringify(owner(RUN, "autopilot on"))}\n`);
+  const record = readRecord(h.transcript);
+  assert.deepEqual(autopilotSwitch(record, mark, accepted.key), ON);
+  assert.deepEqual(dispatchBinding(record, mark, { session, turn: RUN, callId: "t1343-merge-call" }), { turnStart: runStart }, "the merge binds to the resumed turn; the turn that never ended is history");
+  assert.deepEqual(autopilotSwitch(record, mark, { turn: "earlier-on", from: 5 }), WAIT, "the on from before the resume still does not count");
+  assert.equal(mark.lines, runStart, "the mark is the row of the running turn's task_started, not the record's end");
+  for (const type of ["task_complete", "turn_aborted"]) {
+    const done = hookHome();
+    write(done, [...history, started(RUN, "composer"), ...context(RUN), ended(RUN, type)]);
+    start(done, "resume");
+    assert.equal(markOf(done).lines, runStart + 6, `${type}: with no running turn, the mark is the record's end`);
+  }
+});
+
+test("T1343: a record that gives no safe start fails closed: no mark, a limit line, and merges wait", () => {
+  for (const source of ["startup", "resume", "clear", "fork"]) {
+    const h = hookHome();
+    start(h, source);
+    assert.ok(markOf(h), source);
+    appendFileSync(h.transcript, "not json\n");
+    assert.deepEqual(limits(start(h, source)), [RECORD_LINE()], source);
+    assert.equal(markOf(h), undefined, `${source}: no mark, so the merge check refuses`);
+  }
+});
+
 test("a start whose record is another thread's saves no mark and keeps the root thread's mark (F-T663-10)", () => {
   const other = "019a0000-0000-7000-8000-0000000c41d0";
   const threads = {
@@ -794,15 +836,18 @@ test("a start whose record is another thread's saves no mark and keeps the root 
   }
 });
 
-test("a start of the root thread's new record before Codex writes it marks line 0; a partial last line counts", () => {
+test("a start of the root thread's new record before Codex writes it marks line 0; a last line that stays partial saves no mark (T1343)", () => {
   for (const source of ["startup", "clear", "fork"]) {
     const h = hookHome();
     rmSync(h.transcript);
     assert.deepEqual(limits(start(h, source)), [], source);
     assert.equal(markOf(h).lines, 0, source);
-    writeFileSync(h.transcript, `${JSON.stringify(ROOT_RECORD[0])}\n{"type":"event_m`);
+    writeFileSync(h.transcript, "");
     start(h, source);
-    assert.equal(markOf(h).lines, 2, `${source}: a partial last line counts as a line`);
+    assert.equal(markOf(h).lines, 0, `${source}: an empty record marks line 0`);
+    writeFileSync(h.transcript, `${JSON.stringify(ROOT_RECORD[0])}\n{"type":"event_m`);
+    assert.deepEqual(limits(start(h, source)), [RECORD_LINE()], source);
+    assert.equal(markOf(h), undefined, `${source}: the reader waits for the last line, then the hook saves no mark`);
   }
 });
 
