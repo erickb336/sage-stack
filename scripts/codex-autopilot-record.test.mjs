@@ -183,10 +183,59 @@ test("real records of the proof: on counts only from the owner, in a turn that a
   assert.deepEqual(decide(RECORDS["exec-on"]), NONE, "the same record without the mode phrase: sage mode is off, so the on is no switch");
   assert.deepEqual(decide(withMode(RECORDS["tui-on-then-off"])), OFF, "TUI: on, then off typed with Enter in the same turn");
   assert.deepEqual(decide(withMode(RECORDS["tui-on-then-esc"])), ON, "TUI: on, then Esc");
-  assert.deepEqual(decide(withMode(RECORDS["queue-on"])), NONE, "the on phrase sent with codex queue: provenance user, turn trigger queue");
+  assert.deepEqual(decide(withMode(RECORDS["queue-on"])), ON, "the on phrase sent with codex queue to this chat, and its delivery recorded (owner G415)");
   assert.deepEqual(decide(withMode(RECORDS["hook-text-on"])), NONE, "the on phrase as hook context and as a Stop continuation (harness)");
   assert.deepEqual(decide(withMode(RECORDS["goal-on"])), NONE, "a /goal whose text is the on phrase: turn trigger goal");
   assert.deepEqual(decide(withMode(RECORDS.fork)), NONE, "a fork record starts fresh: the parent's on is not in it");
+});
+
+test("G415: an on from this chat's queue counts only with Codex's record of its delivery to this turn; the hook's replay and the merge recheck agree", () => {
+  const lines = withMode(RECORDS["queue-on"]);
+  const session = lines[0].payload.id;
+  const at = (test) => lines.findIndex(test);
+  const start = at((o) => o.payload.type === "task_started" && o.payload.turn_attribution.turn_trigger === "queue");
+  const opener = at((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on");
+  const delivery = at((o) => o.payload.item?.type === "UserMessage" && o.payload.item.content[0].text === "autopilot on");
+  const queueTurn = lines[start].payload.turn_id;
+  assert.deepEqual([lines[start].payload.turn_attribution.parent_turn_id, lines[start].payload.turn_attribution.initiating_agent_path, opener, delivery, lines[delivery].payload.thread_id, lines[delivery].payload.turn_id],
+    [null, null, start + 3, start + 4, session, queueTurn], "the real fixture: a root queue turn, its user message, then its completed UserMessage in this chat");
+  assert.equal(typeof lines[delivery].payload.item.client_id, "string");
+  const markAfterOpenModeTurn = { session, source: "resume", pid: 4242, lines: 2, sage: true };
+  const caller = { session, pid: 4242 };
+  const mergeRecheckOfWholeRecord = (rows) => decide(rows, 0, queueTurn);
+  const hookReplayOfRunningTurn = (rows) => onRefusal(read(rows.slice(0, delivery + 1)), queueTurn, markAfterOpenModeTurn, caller);
+  const text = (row, value) => { row.payload.content[0].text = value; };
+  const delivered = (row, value) => { row.payload.item.content[0].text = value; };
+  assert.deepEqual(mergeRecheckOfWholeRecord(lines), ON, "the merge recheck accepts the delivered queued on");
+  assert.equal(hookReplayOfRunningTurn(lines), undefined, "the hook's replay accepts it");
+  for (const [name, change] of [
+    ["extra words", (rows) => { text(rows[opener], "autopilot on please"); delivered(rows[delivery], "autopilot on please"); }],
+    ["a near phrase", (rows) => { text(rows[opener], "autopilot onn"); delivered(rows[delivery], "autopilot onn"); }],
+    ["a message to another chat", (rows) => { rows[delivery].payload.thread_id = "01a1b708-0000-7000-8000-000000000000"; }],
+    ["no completed UserMessage", (rows) => { rows.splice(delivery, 1); }],
+    ["a completed UserMessage with other text", (rows) => { delivered(rows[delivery], "fixture HELLO"); }],
+    ["a completed UserMessage of another turn", (rows) => { rows[delivery].payload.turn_id = "01a1b708-0b43-7e12-bce7-ffbb5407bff9"; }],
+    ["no client message id", (rows) => { delete rows[delivery].payload.item.client_id; }],
+    ["an invalid client message id", (rows) => { rows[delivery].payload.item.client_id = "bad/id"; }],
+    ["an empty client message id", (rows) => { rows[delivery].payload.item.client_id = ""; }],
+    ["another message completed first", (rows) => { rows.splice(delivery, 0, structuredClone(rows[delivery])); delivered(rows[delivery], "fixture HELLO"); }],
+    ["the completed message before the opening message", (rows) => { rows.splice(opener, 0, rows.splice(delivery, 1)[0]); }],
+    ["a queue turn with a parent", (rows) => { rows[start].payload.turn_attribution.parent_turn_id = "parent"; }],
+    ["a queue turn that an agent started", (rows) => { rows[start].payload.turn_attribution.initiating_agent_path = "/root/agent"; }],
+    ["an opening message of mixed provenance", (rows) => { rows[opener].payload.internal_chat_message_metadata_passthrough.content_item_metadata = [{ provenance: { type: "user" } }, { provenance: { type: "harness" } }]; }],
+  ]) {
+    const rows = structuredClone(lines);
+    change(rows);
+    assert.deepEqual(mergeRecheckOfWholeRecord(rows), NONE, `merge recheck: ${name}`);
+    assert.equal(typeof hookReplayOfRunningTurn(rows), "string", `hook: ${name}`);
+  }
+  for (const [field, reason] of [["parent_turn_id", /has a parent turn/], ["initiating_agent_path", /started by an agent/]]) {
+    const rows = structuredClone(lines.slice(0, start + 1));
+    rows[start].payload.turn_attribution[field] = "/root/agent";
+    assert.match(onRefusal(read(rows), queueTurn, markAfterOpenModeTurn, caller), reason, `${field}: the hook refuses before Codex records the message`);
+  }
+  assert.equal(onRefusal(read(lines.slice(0, start + 1)), queueTurn, markAfterOpenModeTurn, caller), undefined, "a root queue turn before Codex records the message: the merge recheck decides");
+  assert.deepEqual(decide([...lines, ...turn("queue", "autopilot off")]), OFF, "the off phrase from the queue still counts");
 });
 
 test("F-T677-12: a real record of the desktop app's Codex: the owner's on, typed in the app's composer, counts", () => {
@@ -290,9 +339,9 @@ test("onRefusal: the mode hook's view of a turn before Codex records the owner's
   assert.match(onRefusal(record, starts[1]), /opening message/, "a turn that WAIT started");
   assert.equal(onRefusal(read(lines.slice(0, lines.indexOf(lines.find((o) => o.payload.type === "task_started" && o.payload.turn_id === starts[3])) + 2)), starts[3]), undefined, "a composer turn with no message yet");
   assert.equal(onRefusal(record, "a-turn-not-written-yet"), undefined, "Codex has not written the turn yet: the gate decides");
-  for (const trigger of ["composer_queue", "goal", "queue", "unknown-origin"]) assert.match(onRefusal(read([...lines, started("q", trigger)]), "q"), /origin.*unsupported or unknown/, trigger);
+  for (const trigger of ["composer_queue", "goal", "unknown-origin"]) assert.match(onRefusal(read([...lines, started("q", trigger)]), "q"), /origin.*unsupported or unknown/, trigger);
   for (const trigger of [undefined, null]) assert.match(onRefusal(read([...lines, started("q", trigger)]), "q"), /origin.*missing/);
-  for (const trigger of ["user", "exec", "composer"]) assert.equal(onRefusal(read([...lines, started("q", trigger)]), "q"), undefined, trigger);
+  for (const trigger of ["user", "exec", "composer", "queue"]) assert.equal(onRefusal(read([...lines, started("q", trigger)]), "q"), undefined, trigger);
 });
 
 test("the switches agree with core's mode rules: an on counts only while sage mode is on (F-T663-2)", () => {

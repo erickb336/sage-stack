@@ -67,7 +67,9 @@ function session(recordName = "exec-on", { mode = true } = {}) {
   mkdirSync(project, { recursive: true });
   const transcript = join(home, "record.jsonl");
   const lines = structuredClone(mode ? withMode(RECORDS[recordName]) : RECORDS[recordName]);
+  const thread = lines[0].payload.id;
   lines[0].payload.id = SESSION;
+  for (const line of lines) if (line.payload.thread_id === thread) line.payload.thread_id = SESSION;
   lines.push({ type: "event_msg", payload: { type: "task_started", turn_id: "merge-turn" } });
   writeFileSync(transcript, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
   const env = { PATH: FAKES, HOME: home, CODEX_HOME: join(home, "codex"), SAGE_HOME: join(home, "sage"), SAGE_SHARED_HOME: process.env.SAGE_SHARED_HOME,
@@ -278,7 +280,7 @@ test("right before gh it reads the record again: the owner's switch must be on, 
   const real = session("image-off", { mode: false });
   permit(real);
   assertRefused(merge(real), `the owner's latest autopilot switch is off. ${SWITCH_ON}`, "a real record: the off with a local image");
-  for (const name of ["queue-on", "hook-text-on", "goal-on", "fork"]) {
+  for (const name of ["hook-text-on", "goal-on", "fork"]) {
     const s = session(name);
     permit(s);
     assertRefused(merge(s), NONE, name);
@@ -340,6 +342,29 @@ test("F-T677-13, F-T677-15: right before gh, an on that joins a running turn cou
   permit(started);
   assert.deepEqual(merge(started), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, "the same on, starting its turn");
   rmSync(GH_LOG);
+});
+
+test("G415: right before gh, an on from this chat's queue counts only with Codex's record of its delivery to the saved turn", () => {
+  const delivered = session("queue-on");
+  permit(delivered);
+  assert.deepEqual(merge(delivered), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, "the owner's on, delivered from this chat's queue");
+  rmSync(GH_LOG);
+  const NONE = `the owner has not turned autopilot on, with sage mode on, since this session started. ${SWITCH_ON}`;
+  const isDelivery = (o) => o.payload.item?.type === "UserMessage" && o.payload.item.content[0].text === "autopilot on";
+  for (const [name, change] of [
+    ["extra words", (o) => { if (o.payload.role === "user" && o.payload.content[0].text === "autopilot on") o.payload.content[0].text = "autopilot on now"; if (isDelivery(o)) o.payload.item.content[0].text = "autopilot on now"; }],
+    ["a message to another chat", (o) => { if (isDelivery(o)) o.payload.thread_id = "019a0000-0000-7000-8000-00000000dead"; }],
+    ["no completed UserMessage", (o) => (isDelivery(o) ? null : o)],
+    ["a completed UserMessage of another turn", (o) => { if (isDelivery(o)) o.payload.turn_id = "019a0000-0000-7000-8000-00000000a0a1"; }],
+    ["no client message id", (o) => { if (isDelivery(o)) delete o.payload.item.client_id; }],
+  ]) {
+    const s = session("queue-on");
+    const rows = s.lines.map((o) => { const row = structuredClone(o); return change(row) === null ? null : row; }).filter(Boolean);
+    assert.equal(rows.length, s.lines.length - (name === "no completed UserMessage" ? 1 : 0), name);
+    writeFileSync(s.transcript, rows.map((line) => JSON.stringify(line)).join("\n") + "\n");
+    permit(s);
+    assertRefused(merge(s), NONE, name);
+  }
 });
 
 test("F-T677-33: right before gh, the record's latest on must be the on whose turn the mode file saved", () => {

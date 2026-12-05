@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fixtures/mode-cases.mjs";
 import { renderChiefInstructions } from "../plugins/sage-codex/core/index.mjs";
 import { autopilotSwitch, readRecord } from "../plugins/sage-codex/hooks/owner-record.mjs";
+import { markFile } from "../plugins/sage-codex/hooks/start-mark.mjs";
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/sage-codex-hook.mjs", import.meta.url));
 const CHIEF = renderChiefInstructions(JSON.parse(readFileSync(new URL("../plugins/sage-codex/chief-bindings.json", import.meta.url), "utf8")));
@@ -363,7 +364,7 @@ test("T1332: a fresh direct iPhone turn activates autopilot and a later off revo
 
 test("T1332: an indirect iPhone turn cannot activate autopilot", async () => {
   for (const [trigger, fields] of [
-    ["remote_web", {}], ["queue", {}], ["automation_cron_scheduled", {}],
+    ["remote_web", {}], ["automation_cron_scheduled", {}],
     ["remote_ios", { parent_turn_id: "parent" }], ["remote_ios", { initiating_agent_path: "/root/agent" }],
   ]) {
     const s = session({}, { source: "vscode" });
@@ -375,6 +376,66 @@ test("T1332: an indirect iPhone turn cannot activate autopilot", async () => {
     assert.equal(await modes(s), "sage mode on, autopilot off", JSON.stringify(start));
     record(s, userLine("current", "autopilot on"));
     assert.equal(autopilotSwitch(readRecord(s.transcript), { lines: 1, sage: true }, "current").on, false);
+  }
+});
+
+const CLIENT = "01a1b708-0bfe-7270-b881-95d98e6880ae";
+const completed = (s, turn, text, fields = {}) => ({ type: "event_msg", payload: { type: "item_completed", thread_id: s.id, turn_id: turn,
+  item: { type: "UserMessage", id: "item-on", client_id: CLIENT, content: [{ type: "text", text, text_elements: [] }] }, ...fields } });
+const queueStart = (turn, fields = {}) => ({ type: "event_msg", payload: { type: "task_started", turn_id: turn,
+  turn_attribution: { turn_id: turn, turn_trigger: "queue", parent_turn_id: null, initiating_agent_path: null, root_turn_id: turn, ...fields } } });
+
+test("G415: the activation phrase delivered from this chat's queue turns autopilot on, and the merge's replay of the record accepts the same turn", async () => {
+  const s = session();
+  await s.prompt("sage mode");
+  record(s, queueStart("Q"));
+  assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "Q" })), /^sage: autopilot is on\./, "Codex runs the hook before it records the queued message");
+  assert.equal(await modes(s), "sage mode on, autopilot on");
+  const saved = JSON.parse(readFileSync(modeFile(s), "utf8")).onTurn;
+  assert.equal(saved, "Q");
+  const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1, sage: true }, saved).on;
+  record(s, userLine("Q", "autopilot on"), completed(s, "Q", "autopilot on"));
+  assert.equal(replay(), true, "Codex's record of the delivery to this turn");
+  record(s, queueStart("R"));
+  await s.prompt("autopilot off", { turn_id: "R" });
+  assert.equal(await modes(s), "sage mode on, autopilot off", "the off phrase from the queue");
+  record(s, userLine("R", "autopilot off"), completed(s, "R", "autopilot off"));
+  assert.equal(replay(), false);
+});
+
+test("G415: a queued text that is not the exact phrase, a message to another chat, and a queued message with no record of its delivery never turn autopilot on", async () => {
+  for (const text of ["autopilot on please", "autopilot onn", "please turn autopilot on"]) {
+    const s = session();
+    await s.prompt("sage mode");
+    record(s, queueStart("Q"));
+    await s.prompt(text, { turn_id: "Q" });
+    assert.equal(await modes(s), "sage mode on, autopilot off", text);
+  }
+  const mine = session(), other = session();
+  for (const s of [mine, other]) await s.prompt("sage mode");
+  record(other, queueStart("Q"));
+  await other.prompt("autopilot on", { turn_id: "Q" });
+  assert.deepEqual([await modes(mine), await modes(other)], ["sage mode on, autopilot off", "sage mode on, autopilot on"], "the phrase queued to another chat switches only that chat");
+  record(mine, queueStart("Q"), userLine("Q", "autopilot on"), completed(mine, "Q", "autopilot on", { thread_id: other.id }));
+  assert.equal(autopilotSwitch(readRecord(mine.transcript), { lines: 1, sage: true }, "Q").on, false, "a delivery recorded for another chat counts for nothing here");
+
+  for (const [name, lines, counts] of [
+    ["the delivery to this turn", (s) => [userLine("Q", "autopilot on"), completed(s, "Q", "autopilot on")], true],
+    ["no completed UserMessage", () => [userLine("Q", "autopilot on")], false],
+    ["a completed UserMessage with other text", (s) => [userLine("Q", "autopilot on"), completed(s, "Q", "fixture HELLO")], false],
+    ["a completed UserMessage of another turn", (s) => [userLine("Q", "autopilot on"), completed(s, "P", "autopilot on")], false],
+    ["a completed UserMessage of another chat", (s) => [userLine("Q", "autopilot on"), completed(s, "Q", "autopilot on", { thread_id: "019a9999-0000-7000-8000-000000000000" })], false],
+    ["no client message id", (s) => { const line = completed(s, "Q", "autopilot on"); delete line.payload.item.client_id; return [userLine("Q", "autopilot on"), line]; }],
+  ]) {
+    const s = session();
+    await s.prompt("sage mode");
+    mkdirSync(join(MODE_DIR, "marks"), { recursive: true });
+    writeFileSync(markFile(MODE_DIR, s.id), JSON.stringify({ session: s.id, source: "startup", pid: process.pid, lines: 1, sage: true }));
+    record(s, queueStart("Q"), ...lines(s));
+    const note = contextOf(await s.prompt("autopilot on", { turn_id: "Q" }));
+    if (counts) assert.match(note, /^sage: autopilot is on\./, name);
+    else refused(note, false, /recorded opening message does not establish a fresh owner activation: the owner has not turned autopilot on/);
+    assert.equal(await modes(s), `sage mode on, autopilot ${counts ? "on" : "off"}`, name);
   }
 });
 
