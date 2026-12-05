@@ -263,7 +263,7 @@ test("F-T677-18, F-T677-25, T764: an on typed into a running turn turns autopilo
   const note = contextOf(await s.prompt("autopilot on", { turn_id: "T" }));
   assert.match(note, /^sage: autopilot is on\./);
   assert.ok(note.includes(STEER_NOTE), "the chief says that the on counts once Codex records it");
-  assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { sage: true, given: true, autopilot: true, key: { turn: "T", from: 3 } }, "the key: this turn, from the record's end");
+  assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { sage: true, given: true, autopilot: true, key: { turn: "T", from: 3 }, transcript: s.transcript }, "the key: this turn, from the record's end, and the record that a later check reads");
   const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1, sage: true }, savedKey(s));
   assert.equal(replay().on, false, "(h) the hook ran, and Codex has not written the on yet: merges wait");
   record(s, userLine("T", "autopilot on"), completed(s, "T", "autopilot on"));
@@ -549,7 +549,7 @@ test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and 
     else if (reason) refused(note, autopilot, reason);
     else if (!autopilot) assert.match(note, /sage: autopilot is on/);
     else assert.equal(note, undefined, "an already active switch needs no repeated note");
-    assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), reason ? before : { sage: true, given: true, autopilot: true, key: { turn, from: 1 } }, kind);
+    assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), reason ? before : { sage: true, given: true, autopilot: true, key: { turn, from: 1 }, transcript: s.transcript }, kind);
   }
 });
 
@@ -564,7 +564,7 @@ test("F-T896-1: when the hook cannot read Codex's record, an on switches nothing
   assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "A" })), /^sage: autopilot is on\./);
   record(s, userLine("A", "autopilot on"));
   await session(undefined, { forked_from_id: s.id }).prompt("autopilot off");
-  const off = { sage: true, given: true, autopilot: false, key: { turn: "A", from: 2 } };
+  const off = { sage: true, given: true, autopilot: false, key: { turn: "A", from: 2 }, transcript: s.transcript };
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), off);
   writeFileSync(s.transcript, `${readFileSync(s.transcript, "utf8")}${JSON.stringify(turnStart("B", "user"))}\n{"type":"response_item","payl`);
   assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "B" })), READ_CAUSE("Codex is still writing its record of this session. Ask for the merge again in a moment (the last line is incomplete)"), "a partial last line");
@@ -582,7 +582,7 @@ test("F-T896-1, T764 (b): after an off from a fork, a second on in the same turn
   record(s, turnStart("W", "user"));
   assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "W" })), /^sage: autopilot is on\./);
   await session(undefined, { forked_from_id: s.id }).prompt("autopilot off");
-  const off = { sage: true, given: true, autopilot: false, key: { turn: "W", from: 2 } };
+  const off = { sage: true, given: true, autopilot: false, key: { turn: "W", from: 2 }, transcript: s.transcript };
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), off);
   assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "W" })), /^sage: autopilot is on\./, "the owner's second on");
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { ...off, autopilot: true });

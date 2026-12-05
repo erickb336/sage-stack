@@ -8,12 +8,23 @@ import { modeDirectory, readState, stateKey } from "../../hooks/hook-state.mjs";
 import { legacyRoots, replaceStep } from "../../runtime/logbook-env.mjs";
 import { verifyInstall } from "./verify-install.mjs";
 import { hooksCommand } from "../../hooks/entries.mjs";
+import { autopilotSwitch, readRecord } from "../../hooks/owner-record.mjs";
 
 export const modeFile = (session, env) => join(modeDirectory(env), `${stateKey({ session_id: session })}.json`);
 export function readMode({ session }, env = process.env) {
   const { state } = readModeFile(readState, modeFile(session, env));
   const sage = state.sage === true;
   return { sage, autopilot: sage && state.autopilot === true };
+}
+
+const startMarkFile = (session, env) => join(modeDirectory(env), "marks", `${stateKey({ session_id: session })}.json`);
+export function provenAutopilot(session, env = process.env) {
+  const { state } = readModeFile(readState, modeFile(session, env));
+  if (state.sage !== true || state.autopilot !== true || typeof state.transcript !== "string") return false;
+  const record = readRecord(state.transcript);
+  let mark;
+  try { mark = readState(startMarkFile(session, env)); } catch { mark = undefined; }
+  return !record.refused && autopilotSwitch(record, mark, state.key).on === true;
 }
 
 export const EFFORTS = { opus: "high", sonnet: "medium", haiku: "low" };
@@ -25,7 +36,7 @@ export const sandboxPlaces = (env) => {
   };
 };
 export const tool = createStateTool({ provider: "codex", replaceStep, legacyRoots, sandboxPlaces,
-  queueWait: () => "Codex has no wait for a place: after a run ends, call spawn_agent again with the same task name. The gate names the run's place again, or lets it start.", autopilot: (session, env) => readMode({ session }, env).autopilot,
+  queueWait: () => "Codex has no wait for a place: after a run ends, call spawn_agent again with the same task name. The gate names the run's place again, or lets it start.", autopilot: provenAutopilot,
   models: ["opus", "sonnet", "haiku", "fable", "inherit"], modelDefaults: balancedModels("opus", "sonnet"),
   spawnFields: (model) => (Object.hasOwn(EFFORTS, model) ? { reasoning_effort: EFFORTS[model] } : {}), usageInterfaces: [
   { provider: "codex", interface: "collaboration-tools", capability: "unavailable", reason: "The collaboration tools expose no authoritative per-run token count; the report gate reads the agent's own count from its session record at its stop, when the record has one.", source: "Codex collaboration tool schema; chief-declared execution interface, not host attestation" },

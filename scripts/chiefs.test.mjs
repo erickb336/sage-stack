@@ -17,6 +17,7 @@ import { RENAME_WHY } from "../plugins/sage/core/milestone-rules.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { modeDirectory, stateKey } from "../plugins/sage-codex/hooks/hook-state.mjs";
+import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
 import { backed, reportFor } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 
@@ -1595,6 +1596,7 @@ for (const [name, tool] of [["Claude", claude], ["Codex", codex]]) {
 }
 
 function autopilot(w, name, on) {
+  if (name === "Codex" && on) return codexAutopilot(modeDirectory(w.env), stateKey, "session-a");
   const [dir, file] = name === "Claude" ? [join(w.env.CLAUDE_CONFIG_DIR, "sage", ".hooks"), "session-a.json"] : [modeDirectory(w.env), `${stateKey({ session_id: "session-a" })}.json`];
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(join(dir, file), JSON.stringify({ sage: true, autopilot: on }), { mode: 0o600 });
@@ -1653,9 +1655,11 @@ for (const [name, own, other] of pairs) {
 
   test(`T804 ${name}: autopilot on in another chief's session gives this chief no extra round, and a lead never gives one`, (t) => {
     const w = world(t, own, other);
-    const [dir, file] = name === "Claude" ? [modeDirectory(w.env), `${stateKey({ session_id: "session-b" })}.json`] : [join(w.env.CLAUDE_CONFIG_DIR, "sage", ".hooks"), "session-b.json"];
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(join(dir, file), JSON.stringify({ sage: true, autopilot: true }), { mode: 0o600 });
+    if (name === "Claude") codexAutopilot(modeDirectory(w.env), stateKey, "session-b");
+    else {
+      mkdirSync(join(w.env.CLAUDE_CONFIG_DIR, "sage", ".hooks"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(w.env.CLAUDE_CONFIG_DIR, "sage", ".hooks", "session-b.json"), JSON.stringify({ sage: true, autopilot: true }), { mode: 0o600 });
+    }
     spent(w, 3);
     autopilot(w, name, false);
     w.owner("run", "add", "T1", "--role", "lead");
