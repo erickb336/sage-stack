@@ -302,14 +302,12 @@ test("T1087, T1275: final reread refuses changed startup, terminal turn, session
   }
 });
 
-test("T1069: long-history admission keeps the final reread for a later off or cancellation", async () => {
+test("T1069, F-T1352-3: long-history admission keeps the final reread for a later off or cancellation (65 MiB, past the old 64 MiB cap, so two reads stay far from the 6 s scan deadline on a loaded Mac)", async () => {
   for (const stopped of ["off", "cancel"]) {
     clearPermits();
     const w = world();
-    // 65 MiB: just past the 64 MiB cap that the reader had before T1069, so it still proves a long history.
-    // Each run reads it twice against the reader's fixed 6 s deadline; 181 MiB came near it on a loaded Mac.
     appendSyntheticHistory(w.transcript, 65);
-    assert.ok(statSync(w.transcript).size > 64 * 1024 * 1024, "the history is past the old cap");
+    assert.ok(statSync(w.transcript).size > 64 * 1024 * 1024, "the history is past the 64 MiB cap that the reader had before T1069");
     assert.equal(await w.run(w.input()), undefined);
     assert.equal(w.checks.length, 1);
     rmSync(GH_LOG, { force: true });
