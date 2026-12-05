@@ -67,7 +67,9 @@ function session(recordName = "exec-on", { mode = true } = {}) {
   mkdirSync(project, { recursive: true });
   const transcript = join(home, "record.jsonl");
   const lines = structuredClone(mode ? withMode(RECORDS[recordName]) : RECORDS[recordName]);
+  const thread = lines[0].payload.id;
   lines[0].payload.id = SESSION;
+  for (const line of lines) if (line.payload.thread_id === thread) line.payload.thread_id = SESSION;
   lines.push({ type: "event_msg", payload: { type: "task_started", turn_id: "merge-turn" } });
   writeFileSync(transcript, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
   const env = { PATH: FAKES, HOME: home, CODEX_HOME: join(home, "codex"), SAGE_HOME: join(home, "sage"), SAGE_SHARED_HOME: process.env.SAGE_SHARED_HOME,
@@ -278,7 +280,7 @@ test("right before gh it reads the record again: the owner's switch must be on, 
   const real = session("image-off", { mode: false });
   permit(real);
   assertRefused(merge(real), `the owner's latest autopilot switch is off. ${SWITCH_ON}`, "a real record: the off with a local image");
-  for (const name of ["queue-on", "hook-text-on", "goal-on", "fork"]) {
+  for (const name of ["hook-text-on", "goal-on", "fork"]) {
     const s = session(name);
     permit(s);
     assertRefused(merge(s), NONE, name);
@@ -340,6 +342,62 @@ test("F-T677-13, F-T677-15: right before gh, an on that joins a running turn cou
   permit(started);
   assert.deepEqual(merge(started), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, "the same on, starting its turn");
   rmSync(GH_LOG);
+});
+
+test("G415: right before gh, an on from this chat's queue counts only with Codex's record of its delivery to the saved turn", () => {
+  const delivered = session("queue-on");
+  permit(delivered);
+  assert.deepEqual(merge(delivered), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, "the owner's on, delivered from this chat's queue");
+  rmSync(GH_LOG);
+  const NONE = `the owner has not turned autopilot on, with sage mode on, since this session started. ${SWITCH_ON}`;
+  const isDelivery = (o) => o.payload.item?.type === "UserMessage" && o.payload.item.content[0].text === "autopilot on";
+  for (const [name, change] of [
+    ["extra words", (o) => { if (o.payload.role === "user" && o.payload.content[0].text === "autopilot on") o.payload.content[0].text = "autopilot on now"; if (isDelivery(o)) o.payload.item.content[0].text = "autopilot on now"; }],
+    ["a message to another chat", (o) => { if (isDelivery(o)) o.payload.thread_id = "019a0000-0000-7000-8000-00000000dead"; }],
+    ["no completed UserMessage", (o) => (isDelivery(o) ? null : o)],
+    ["a completed UserMessage of another turn", (o) => { if (isDelivery(o)) o.payload.turn_id = "019a0000-0000-7000-8000-00000000a0a1"; }],
+    ["no client message id", (o) => { if (isDelivery(o)) delete o.payload.item.client_id; }],
+    ...["automation_cron_scheduled", "automation_heartbeat_scheduled", "goal", "app_tool_send_message"].map((trigger) =>
+      [`a delivered turn with the origin ${trigger}`, (o) => { if (o.payload.turn_attribution?.turn_trigger === "queue") o.payload.turn_attribution.turn_trigger = trigger; }]),
+    ["a delivered queue turn that an agent started", (o) => { if (o.payload.turn_attribution?.turn_trigger === "queue") o.payload.turn_attribution.initiating_agent_path = "/root/agent"; }],
+  ]) {
+    const s = session("queue-on");
+    const rows = s.lines.map((o) => { const row = structuredClone(o); return change(row) === null ? null : row; }).filter(Boolean);
+    assert.equal(rows.length, s.lines.length - (name === "no completed UserMessage" ? 1 : 0), name);
+    assert.notDeepEqual(rows, s.lines, `${name}: the change applies`);
+    writeFileSync(s.transcript, rows.map((line) => JSON.stringify(line)).join("\n") + "\n");
+    permit(s);
+    assertRefused(merge(s), NONE, name);
+  }
+});
+
+test("G415, T763 note 2: right before gh, a second queued on counts only with its own delivery record, for the saved turn", () => {
+  const LATER = `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts. ${SWITCH_ON}`;
+  const isDelivery = (o) => o.payload.item?.type === "UserMessage" && o.payload.item.content[0].text === "autopilot on";
+  const second = "019a0000-0000-7000-8000-0000000000b2";
+  for (const [name, own, onTurn, expected] of [
+    ["the second turn's own delivery, saved as the on turn", true, second, null],
+    ["the second turn with only the first turn's delivery record", false, second, LATER],
+    ["the second turn's own delivery, while the mode file saved the first turn", true, "first", LATER],
+  ]) {
+    const s = session("queue-on");
+    const start = s.lines.findIndex((o) => o.payload.turn_attribution?.turn_trigger === "queue");
+    const first = s.lines[start].payload.turn_id;
+    const end = s.lines.findIndex((o) => o.payload.type === "task_complete" && o.payload.turn_id === first);
+    const block = JSON.parse(JSON.stringify(s.lines.slice(start, end + 1)).replaceAll(first, second));
+    const at = block.findIndex(isDelivery);
+    if (!own) block[at] = structuredClone(s.lines.find(isDelivery));
+    const rows = [...s.lines.slice(0, -1), ...block, s.lines.at(-1)];
+    writeFileSync(s.transcript, rows.map((line) => JSON.stringify(line)).join("\n") + "\n");
+    const saved = onTurn === "first" ? first : onTurn;
+    writeFileSync(s.mode, JSON.stringify({ sage: true, autopilot: true, given: true, onTurn: saved }));
+    permit(s, { turnStart: rows.length - 1, ownerTurn: saved });
+    if (expected) assertRefused(merge(s), expected, name);
+    else {
+      assert.deepEqual(merge(s), { status: 0, stdout: `${MARKER}\n`, stderr: "" }, name);
+      rmSync(GH_LOG);
+    }
+  }
 });
 
 test("F-T677-33: right before gh, the record's latest on must be the on whose turn the mode file saved", () => {

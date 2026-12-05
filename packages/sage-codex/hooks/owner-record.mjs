@@ -25,10 +25,11 @@ function origin(attribution) {
   const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
   const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
   const agent = attribution.initiating_agent_path != null;
-  const phoneChild = trigger === "remote_ios" && attribution.parent_turn_id != null;
-  const person = trigger == null ? null : PERSON.has(trigger) && !agent && !phoneChild;
-  const why = person === null ? "origin is missing" : phoneChild ? "has a parent turn" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
-  return { person, why, shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
+  const child = ["remote_ios", "queue"].includes(trigger) && attribution.parent_turn_id != null;
+  const person = trigger == null ? null : PERSON.has(trigger) && !agent && !child;
+  const queue = trigger === "queue" && !agent && !child;
+  const why = person === null ? "origin is missing" : child ? "has a parent turn" : PERSON.has(trigger) || trigger === "queue" ? "was started by an agent" : "origin is unsupported or unknown";
+  return { person, queue, why, shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
 }
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
@@ -146,10 +147,17 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         record.opener.set(detached(turn), i);
       }
       const message = userMessage(entry);
+      if (message?.delivery) {
+        const opened = record.switches.findLast((s) => s.turn === p.turn_id && s.i === record.opener.get(p.turn_id));
+        if (opened && !opened.delivery) {
+          const failed = retain(message.text, p.thread_id, p.item.client_id); if (failed) return failed;
+          opened.delivery = detached({ text: message.text, thread: p.thread_id, client: p.item.client_id });
+        }
+      }
       const phrase = message && exactPhrase(message.text);
       if (phrase && (message.owner || PHRASES[phrase]?.autopilot === false)) {
-        const failed = retain(phrase, turn); if (failed) return failed;
-        record.switches.push({ i, turn: detached(turn), phrase, textOnly: message.textOnly });
+        const failed = retain(phrase, turn, message.text); if (failed) return failed;
+        record.switches.push({ i, turn: detached(turn), phrase, text: detached(message.text), textOnly: message.textOnly });
       }
     };
     const result = scan(path, project, { read, now, deadline, budget });
@@ -168,7 +176,7 @@ const IMAGE_TAG = /^(?:<image name=\[Image #\d+\](?: path=".*")?>|<\/image>)$/s;
 function userMessage(entry) {
   const p = entry.payload;
   if (entry.type === "event_msg" && p.type === "item_completed" && p.item?.type === "UserMessage" && Array.isArray(p.item.content)) {
-    return { text: p.item.content.filter((item) => item?.type === "text" && typeof item.text === "string").map((item) => item.text).join(""), owner: false };
+    return { text: p.item.content.filter((item) => item?.type === "text" && typeof item.text === "string").map((item) => item.text).join(""), owner: false, delivery: true };
   }
   if (entry.type !== "response_item" || p.type !== "message" || p.role !== "user" || !Array.isArray(p.content)) return null;
   const { content_item_metadata: meta, content_item_kinds: kinds } = p.internal_chat_message_metadata_passthrough ?? {};
@@ -218,7 +226,7 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
 export function onRefusal(record, turn, mark, { session, pid } = {}) {
   const { trigger, opener } = record;
   const from = trigger.get(turn);
-  const originReason = from && !from.person ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
+  const originReason = from && !from.person && !from.queue ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
   if (!opener.has(turn)) return originReason;
   const prefix = "the recorded opening message does not establish a fresh owner activation";
   if (originReason) return `${prefix}: ${originReason}`;
@@ -229,20 +237,25 @@ export function onRefusal(record, turn, mark, { session, pid } = {}) {
   return replay.on ? undefined : `${prefix}: ${replay.refused ?? replay.reason}`;
 }
 
+function ownerOn(record, from, { i, turn, text, textOnly, delivery }) {
+  const origin = record.trigger.get(turn);
+  if (!textOnly || i < from || record.opener.get(turn) !== i) return false;
+  return origin?.person === true || (origin?.queue === true && delivery?.thread === record.session && delivery.text === text && dispatchId(delivery.client));
+}
+
 export function autopilotSwitch(record, mark, onTurn) {
   if (!isObject(mark)) return refusal("sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start", RESUME);
   const from = mark.lines;
   if (!Number.isInteger(from) || from < 0 || from > record.lines) return refusal("sage's note of this session start does not match Codex's record of this session", RESUME);
-  const { trigger, opener, start } = record;
   const state = mark.sage === true ? { sage: true } : {};
   let counted = false, countedTurn;
-  for (const { i, turn, phrase: text, textOnly } of record.switches) {
-    if (i < start) continue;
-    const change = PHRASES[text];
-    if (change?.autopilot === true && (!textOnly || i < from || !trigger.get(turn)?.person || opener.get(turn) !== i)) continue;
-    switchModes({ owner: true, text, all: text }, state, { autopilotOn: () => "" });
+  for (const s of record.switches) {
+    if (s.i < record.start) continue;
+    const change = PHRASES[s.phrase];
+    if (change?.autopilot === true && !ownerOn(record, from, s)) continue;
+    switchModes({ owner: true, text: s.phrase, all: s.phrase }, state, { autopilotOn: () => "" });
     counted ||= state.autopilot === true;
-    if (change?.autopilot === true && state.autopilot === true) countedTurn = turn;
+    if (change?.autopilot === true && state.autopilot === true) countedTurn = s.turn;
   }
   if (state.autopilot === true && countedTurn === onTurn) return { on: true };
   if (state.autopilot === true) return { on: false, reason: `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts` };
