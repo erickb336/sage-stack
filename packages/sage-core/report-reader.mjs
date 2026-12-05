@@ -41,21 +41,28 @@ function trimEnd(text) {
 }
 export const FINDING_FORM = "- <key> <severity> <summary>";
 const RESULT_WORDS = ["CLEAN", "PASS", "FINDINGS", "FAIL"];
-const SEVERE = /^(?:high|medium|low)(?![a-z])/i;
-const LABEL = /\b(?:high|medium|low)[*_)\]]*:/i;
+const SEVERE = /^(?:high|medium|low|critical|severe|blocker)(?![a-z])/i;
+const LABEL = /\b(?:high|medium|low|critical|severe|blocker)[*_)\]]*:/i;
+const MARK = /^(?:[^\p{L}\p{N}\s]+|\p{L}[.)]|\p{N}+[.)])[ \t]+/u;
 function unmarked(word = "") {
   let start = 0, end = word.length;
   while (start < end && "([*_`".includes(word[start])) start++;
   while (end > start && ")]*_`:,.-".includes(word[end - 1])) end--;
   return word.slice(start, end);
 }
-function lineOf(text) {
-  const item = /^(?:[-*+]|\d+[.)])[ \t]+/.exec(text);
+function wordsOf(text, item) {
   const [key, ...rest] = (item ? text.slice(item[0].length) : text).split(/[ \t]+/);
-  const at = rest.findIndex((w) => !/^[-–—:|]+$/.test(w)), word = unmarked(rest[at]);
-  const summary = rest.slice(at + 1).join(" ");
-  if (item && /\d/.test(unmarked(key)) && !SEVERE.test(unmarked(key)) && /^(?:high|medium|low)$/i.test(word) && !LABEL.test(summary)) return { severity: word.toLowerCase(), key: unmarked(key), summary: summary.replace(/^[-–—:|]+[ \t]*/, "") };
-  return { severe: SEVERE.test(unmarked(key)) || SEVERE.test(word) || LABEL.test(text) };
+  const at = rest.findIndex((w) => !/^[-–—:|]+$/.test(w));
+  return { key: unmarked(key), word: unmarked(rest[at]), summary: rest.slice(at + 1).join(" ") };
+}
+function hiddenHead(text) {
+  const plain = text.normalize("NFKC").replace(/\p{Cf}/gu, ""), { key, word } = wordsOf(plain, MARK.exec(plain));
+  return SEVERE.test(key) || SEVERE.test(word) || LABEL.test(plain);
+}
+function lineOf(text) {
+  const item = /^(?:[-*+]|\d+[.)])[ \t]+/.exec(text), { key, word, summary } = wordsOf(text, item);
+  if (item && /\d/.test(key) && !SEVERE.test(key) && /^(?:high|medium|low)$/i.test(word) && !LABEL.test(summary)) return { severity: word.toLowerCase(), key, summary: summary.replace(/^[-–—:|]+[ \t]*/, "") };
+  return { severe: hiddenHead(text) };
 }
 const LEVELS = ["none", "low", "medium", "high"];
 const LEVEL = { low: 1, medium: 2, high: 3, critical: 3, severe: 3, blocker: 3 };
@@ -79,20 +86,19 @@ export function readReport(text, { requireComplete = false } = {}) {
   const twice = REPORT_FIELDS.find((name) => of(name).length > 1) ?? (another === undefined ? undefined : "FINDINGS");
   const said = r && [r.rest, ...r.lines].map((line) => line.trimStart().slice(0, LINE_MAX).trim()).find(Boolean);
   const result = (/^[^A-Za-z]*([A-Za-z]+)/.exec(said ?? "")?.[1] ?? "").toUpperCase();
-  const severities = [], findings = [], owned = [];
+  const severities = [], findings = [], heads = [];
   let none = false, long = false, odd;
   for (const line of f ? [f.rest, ...f.lines] : []) {
     if (line.length > LINE_MAX) { long = true; continue; }
     const text = line.trim(), indented = /^\s/.test(line), { severity, severe, key, summary } = lineOf(text);
     if (!text) continue;
     if (!severity && findings.length && !NONE_LINE.test(text)) findings.at(-1).details.push(text);
-    if (severity) severities.push(severity), findings.push({ key, severity, summary, details: [] });
+    if (severity) severities.push(severity), findings.push({ key, severity, summary, details: [] }), heads.push([text, LEVEL[severity]]);
     else if (NONE_LINE.test(text)) none = true;
     else if (!(indented && severities.length && !severe)) odd ??= text;
     else proofLine(findings.at(-1), text);
-    if (severities.length) owned.push([text, LEVEL[severities.at(-1)]]);
   }
-  const seen = owned.map(([text, own]) => [text, own, stated(text)]).find(([, own, word]) => LEVEL[word] > own);
+  const seen = heads.map(([text, own]) => [text, own, stated(text)]).find(([, own, word]) => LEVEL[word] > own);
   const problem = twice ? `${twice} is given twice, the second time in the line ${JSON.stringify((of(twice)[1]?.line ?? another).trim().slice(0, 80))}` : incomplete ? `${incomplete} is missing or empty` : !r ? "it has no RESULT" : !f ? "it has no FINDINGS" :
     !RESULT_WORDS.includes(result) ? `RESULT starts with ${JSON.stringify((said ?? "").slice(0, 80))}, not with one of ${RESULT_WORDS.join(", ")}` :
     long ? `a line under FINDINGS is longer than ${LINE_MAX} characters` : odd !== undefined ? `a line under FINDINGS is not none alone and not a finding in the form ${FINDING_FORM}: ${JSON.stringify(odd.slice(0, 80))}` :
@@ -131,8 +137,8 @@ function proofProblem(text, cwd, scratch = TEMP) {
   }
   return undefined;
 }
-const PROOF_RULE = "Under each medium or high finding, give its proof on indented lines: proof: <one command, run from the repository root of the head> and saw: <the one output line that shows the problem>, or proof: screenshot <path> and steps: <the url and the actions>. The command only reads, or writes only into your scratch folder in the temp folder; it runs no process program, no inline code and git only to read (status, log, show, diff, rev-parse, ls-files, grep, cat-file or blame). It runs from a fresh copy of the head after the project's dependency install (such as npm ci --ignore-scripts). Put long output in a scratch file, and name its path. A low finding needs no proof. A proof, saw or steps line has no severity word above its finding's outside backticks: put output such as a test name in backticks. This stop gate stops you once.";
-const READ_RULE = `Give each field once, at the start of a line that is not in a list or a code block. Start RESULT with ${RESULT_WORDS.join(", ")}. Under FINDINGS write none alone, or one line for each finding in the form ${FINDING_FORM}, where the key has a digit (K1) and the severity is high, medium or low, with any detail on indented lines under it that do not start with a severity word. No line under FINDINGS has a severity word above the severity of the finding that it is under, also in a sentence: write that problem as its own finding line. Only a span in backticks or double quotes and a word after not or no are text. RESULT FINDINGS or FAIL needs a finding.`;
+const PROOF_RULE = "Under each medium or high finding, give its proof on indented lines: proof: <one command, run from the repository root of the head> and saw: <the one output line that shows the problem>, or proof: screenshot <path> and steps: <the url and the actions>. The command only reads, or writes only into your scratch folder in the temp folder; it runs no process program, no inline code and git only to read (status, log, show, diff, rev-parse, ls-files, grep, cat-file or blame). It runs from a fresh copy of the head after the project's dependency install (such as npm ci --ignore-scripts). Put long output in a scratch file, and name its path. A low finding needs no proof. Put output such as a test name in backticks. This stop gate stops you once.";
+const READ_RULE = `Give each field once, at the start of a line that is not in a list or a code block. Start RESULT with ${RESULT_WORDS.join(", ")}. Under FINDINGS write none alone, or one line for each finding in the form ${FINDING_FORM}, where the key has a digit (K1) and the severity is high, medium or low, with any detail on indented lines under it that do not start with a severity word. A finding line has no severity word above its own severity, also in a sentence: write that problem as its own finding line. A finding's severity comes only from its finding line, so a severity word in a detail line is text. Only a span in backticks or double quotes and a word after not or no are text. RESULT FINDINGS or FAIL needs a finding.`;
 export function stopReason(text, cwd, { who, proof = true }) {
   const { problem } = readReport(text), unproved = proof ? proofProblem(text, cwd) : undefined;
   return [problem && `sage: ${who} cannot read your report: ${problem}. ${READ_RULE}`, unproved && `sage: ${unproved}. ${PROOF_RULE}`].filter(Boolean).join(" ") || undefined;
