@@ -251,7 +251,7 @@ function refused(note, still, reason) {
   assert.doesNotMatch(note, /it came while Codex worked|from a queue|send "autopilot on"/);
 }
 
-const NO_MARK = /^sage: this request switched no mode\. sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start\. Resume the session or start a new one, then the owner sends "autopilot on" again\. Or the owner merges the pull request in GitHub$/;
+const NO_MARK = /^sage: this request switched no mode, because sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start\. To turn autopilot on, resume the session or start a new one, then send "autopilot on" again\.$/;
 const unmarked = (s) => rmSync(markFile(MODE_DIR, s.id), { force: true });
 const markAt = (s, lines = 1) => { mkdirSync(join(MODE_DIR, "marks"), { recursive: true }); writeFileSync(markFile(MODE_DIR, s.id), JSON.stringify({ session: s.id, source: "startup", pid: process.pid, lines, sage: true })); };
 const linesOf = (s) => readFileSync(s.transcript, "utf8").trim().split("\n").length;
@@ -316,7 +316,8 @@ test("T764 (h): an on that Codex never records turns autopilot on in the mode fi
   assert.deepEqual(result, { on: false, reason: `Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started` });
 });
 
-const READ_CAUSE = (detail) => `sage: this request switched no mode. ${detail}`;
+const RESUME_OR_NEW = "resume the session or start a new one";
+const READ_CAUSE = (cause, step = RESUME_OR_NEW) => `sage: this request switched no mode, because ${cause}. To turn autopilot on, ${step}, then send "autopilot on" again.`;
 
 for (const [name, trigger, missingTurn, reason] of [
   ["missing attribution", undefined, false, /origin.*missing/i],
@@ -537,7 +538,7 @@ test("G415, T763 note 2, T764: each queued delivery counts only after its own ke
 
 test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and saved key", async () => {
   for (const autopilot of [false, true]) for (const [kind, turn, lines, reason] of [
-    ["unread record", "saved", null, /^sage: this request switched no mode\. sage cannot read Codex's record/],
+    ["unread record", "saved", null, /^sage: this request switched no mode, because Codex's record of this session is missing\. To turn autopilot on, start a new session/],
     ["current opener before missing origin", "current", [turnStart("current"), userLine("current", "autopilot on")], /the recorded on phrase does not establish a fresh owner activation: the recorded turn origin is missing/],
     ["opener before unknown origin", "current", [turnStart("current", "unknown-origin"), userLine("current", "WAIT")], /this turn does not establish a fresh owner activation: the recorded turn origin is unsupported or unknown/],
     ["missing origin", "current", [turnStart("current")], /origin.*missing/],
@@ -563,7 +564,7 @@ test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and 
 test("F-T896-1: when the hook cannot read Codex's record, an on switches nothing and saves no turn, after an off from another thread too", async () => {
   const side = session(undefined, null);
   await side.prompt("sage mode");
-  assert.equal(contextOf(await side.prompt("autopilot on")), READ_CAUSE("Codex keeps no record of this session, so sage cannot read the owner's autopilot switch. The owner merges the pull request in GitHub"));
+  assert.equal(contextOf(await side.prompt("autopilot on")), READ_CAUSE("Codex keeps no record of this session, so sage cannot read the owner's autopilot switch"));
   assert.deepEqual(JSON.parse(readFileSync(modeFile(side), "utf8")), { sage: true, given: true });
   const s = session();
   await s.prompt("sage mode");
@@ -574,12 +575,12 @@ test("F-T896-1: when the hook cannot read Codex's record, an on switches nothing
   const off = { sage: true, given: true, autopilot: false, key: { turn: "A", from: 2 }, transcript: s.transcript };
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), off);
   writeFileSync(s.transcript, `${readFileSync(s.transcript, "utf8")}${JSON.stringify(turnStart("B", "user"))}\n{"type":"response_item","payl`);
-  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "B" })), READ_CAUSE("Codex is still writing its record of this session. Ask for the merge again in a moment (the last line is incomplete)"), "a partial last line");
+  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "B" })), READ_CAUSE("Codex is still writing its record of this session (the last line is incomplete)"), "a partial last line");
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), off, "autopilot stays off, and the saved key stays in A");
   rmSync(s.transcript);
   const on = { ...off, autopilot: true };
   writeFileSync(modeFile(s), JSON.stringify(on));
-  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "C" })), READ_CAUSE("sage cannot read Codex's record of this session. Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub (ENOENT)"), "no record file");
+  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "C" })), READ_CAUSE("Codex's record of this session is missing", "start a new session"), "F-T1356-3, -5: no record file: plain words, and the step of the start warning, not a merge step");
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), on);
 });
 

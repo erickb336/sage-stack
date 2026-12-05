@@ -35,16 +35,23 @@ function origin(attribution) {
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
 const refusal = (cause, step, detail) => ({ refused: `${cause}. ${step}${detail ? ` (${detail})` : ""}` });
-const unreadable = (cause, step, atStart) => (detail) => ({ ...refusal(cause, step, detail), cause: detail ? `${cause} (${detail})` : cause, atStart });
+const unreadable = (cause, step, onStep) => (detail) => ({ ...refusal(cause, step, detail), cause: detail ? `${cause} (${detail})` : cause, onStep });
+export const onAgain = ({ onStep }) => `${onStep}, then send "autopilot on" again`;
 const IN_GITHUB = "The owner merges the pull request in GitHub";
-export const AGAIN_AT_START = "resume the session or start a new one";
-const NEW_AT_START = "start a new session";
-const UNREAD = unreadable("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", AGAIN_AT_START);
-const FORM = unreadable("sage does not know the form of Codex's record of this session", IN_GITHUB, NEW_AT_START);
+export const RESUME_OR_NEW = "resume the session or start a new one";
+const NEW_SESSION = "start a new session";
+const FILE_ERRORS = { ENOENT: "missing", EACCES: "no permission", EPERM: "no permission", EISDIR: "a folder" };
+export const fileError = (error) => FILE_ERRORS[error?.code] ?? (error?.code ? `file error ${error.code}` : String(error?.message ?? error));
+const UNREAD = unreadable("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", RESUME_OR_NEW);
+const MISSING = unreadable("Codex's record of this session is missing", IN_GITHUB, NEW_SESSION);
+const FORM = unreadable("sage does not know the form of Codex's record of this session", IN_GITHUB, NEW_SESSION);
 const RESUME = 'Resume the session or start a new one, then the owner sends "autopilot on" again. Or the owner merges the pull request in GitHub';
+const NO_MARK = unreadable("sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start", RESUME, RESUME_OR_NEW);
+const BAD_MARK = unreadable("sage's note of this session start does not match Codex's record of this session", RESUME, RESUME_OR_NEW);
+const OTHER_TURN = unreadable("an earlier turn of this session never ended, so sage cannot tell which turn is the current one", RESUME, RESUME_OR_NEW);
 export const NEW_ON = "also while Codex works: it counts once Codex's record shows it";
 
-const RESOURCE = unreadable("Codex's record exceeds sage's safe reading budget", "Start a new session, or the owner merges the pull request in GitHub", NEW_AT_START);
+const RESOURCE = unreadable("Codex's record exceeds sage's safe reading budget", "Start a new session, or the owner merges the pull request in GitHub", NEW_SESSION);
 
 function scan(path, project, { read, now, deadline, budget }) {
   let fd;
@@ -53,14 +60,14 @@ function scan(path, project, { read, now, deadline, budget }) {
     const size = fstatSync(fd).size;
     const bytes = Buffer.alloc(budget.chunk);
     if (size) {
-      if (read(fd, bytes, 0, 1, size - 1) !== 1) return UNREAD("short read before the captured endpoint");
+      if (read(fd, bytes, 0, 1, size - 1) !== 1) return UNREAD("the record got shorter while sage read it");
       if (bytes[0] !== 10) return { incomplete: true };
     }
     let offset = 0, length = 0, parts = [], lines = 0;
     while (offset < size) {
       if (now() >= deadline) return RESOURCE("scan deadline");
       const n = read(fd, bytes, 0, Math.min(bytes.length, size - offset), offset);
-      if (n <= 0) return UNREAD("short read before the captured endpoint");
+      if (n <= 0) return UNREAD("the record got shorter while sage read it");
       offset += n;
       let from = 0;
       for (let end; from < n; from = end + 1) {
@@ -91,14 +98,14 @@ function scan(path, project, { read, now, deadline, budget }) {
     }
     return { lines };
   } catch (error) {
-    return UNREAD(error.code ?? error.message);
+    return error?.code === "ENOENT" ? MISSING() : UNREAD(fileError(error));
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
 }
 
 export function readRecord(path, { pause = sleep, read = readSync, now = () => performance.now(), budget: overrides = {} } = {}) {
-  if (typeof path !== "string" || !path) return unreadable("Codex keeps no record of this session, so sage cannot read the owner's autopilot switch", IN_GITHUB, AGAIN_AT_START)();
+  if (typeof path !== "string" || !path) return unreadable("Codex keeps no record of this session, so sage cannot read the owner's autopilot switch", IN_GITHUB, RESUME_OR_NEW)();
   const budget = { ...RECORD_BUDGET, ...overrides };
   const deadline = now() + budget.milliseconds;
   for (let attempt = 0; ; attempt++) {
@@ -173,7 +180,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       if (!record.start) return FORM("no session_meta line");
       return { ...record, lines: result.lines };
     }
-    if (attempt === RETRIES) return unreadable("Codex is still writing its record of this session", "Ask for the merge again in a moment", AGAIN_AT_START)("the last line is incomplete");
+    if (attempt === RETRIES) return unreadable("Codex is still writing its record of this session", "Ask for the merge again in a moment", RESUME_OR_NEW)("the last line is incomplete");
     pause(50);
   }
 }
@@ -246,6 +253,7 @@ export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
   if (originReason) return { why: `${prefix}: ${originReason}` };
   if (unmarked) return { why: unmarked };
   const binding = turnBinding(record, mark, { session, turn });
+  if (binding.refused === "competing-active-turn") return { why: OTHER_TURN() };
   if (binding.refused) return { why: `${prefix} (${binding.refused})` };
   if (mark.pid !== pid) return { why: `${prefix} (mark-process-mismatch)` };
   if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };
@@ -265,8 +273,8 @@ function ownerOn(record, from, key, s) {
 }
 
 function markRefusal(record, mark) {
-  if (!isObject(mark)) return refusal("sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start", RESUME);
-  if (!Number.isInteger(mark.lines) || mark.lines < 0 || mark.lines > record.lines) return refusal("sage's note of this session start does not match Codex's record of this session", RESUME);
+  if (!isObject(mark)) return NO_MARK();
+  if (!Number.isInteger(mark.lines) || mark.lines < 0 || mark.lines > record.lines) return BAD_MARK();
   return undefined;
 }
 
