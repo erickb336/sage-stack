@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import child_process, { execFileSync } from "node:child_process";
 import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -150,35 +150,106 @@ test("a declared generated root counts once with its source for the affected rol
     [["docs/source.md","app","Review empty releases."]]);
 });
 
-test("a duty added only to a reference that a skill, an agent or a role requires is held", t => {
+test("a duty added only to a reference that a provider map requires is held, also a playbook named by its bare file name", t => {
   const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs", loader = "plugins/sage-codex/skills/sage/role.mjs";
   const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
+  const playbookLine = "- **New rule or guard** (new-rule.md): when a mistake comes back twice.\n";
   const files = {
-    [rolePath]:bundled(rolePath).replace(/^  qa: \[.*?\],/m, "  qa: [],"), [loader]:bundled(loader),
-    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}),
-    "plugins/sage-codex/core/roles/qa.md":"Check each fragile pattern (`core/references/fragile-patterns.md`).\n",
+    [rolePath]:bundled(rolePath), [loader]:bundled(loader),
+    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},"code-reviewer":{}}),
+    "plugins/sage-codex/chief-bindings.json":"{}",
+    "plugins/sage-codex/core/roles/code-reviewer.md":"Check each fragile pattern.\n",
+    "plugins/sage-codex/core/roles/chief-of-staff.md":playbookLine,
     "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
     "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n",
     "plugins/sage-codex/core/references/fragile-patterns.md":"Name each special case.\n",
-    "plugins/sage-codex/skills/sage/SKILL.md":"---\nname: sage\n---\nRead [commands](references/commands.md) before a phrase.\n",
+    "plugins/sage-codex/core/references/playbooks/new-rule.md":"Seal the lesson.\n",
+    "plugins/sage-codex/skills/sage/SKILL.md":"---\nname: sage\n---\nRead the commands before a phrase.\n",
     "plugins/sage-codex/skills/sage/references/commands.md":"Run each command.\n",
-    "plugins/sage/agents/qa.md":"---\nname: qa\n---\nRead the proof rule (`core/references/proof-check.md`).\n",
+    "plugins/sage-codex/core/references/proof-check.md":"Rerun each proof.\n",
+    "plugins/sage/agents/lead.md":"---\nname: lead\n---\nRerun each proof.\n",
+    "plugins/sage/agents/chief-of-staff.md":"---\nname: chief-of-staff\n---\n" + playbookLine,
     "plugins/sage/core/references/proof-check.md":"Rerun each proof.\n",
+    "plugins/sage/core/references/playbooks/new-rule.md":"Seal the lesson.\n",
     "plugins/sage/core/references/unused.md":"Nobody loads this.\n",
   };
   h.base(files);
   const add = (path, line) => ({ [path]:files[path] + "\n" + line + "\n" });
   const head = h.commit({ ...add("plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."),
+    ...add("plugins/sage-codex/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."),
     ...add("plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."),
     ...add("plugins/sage/core/references/proof-check.md","Always rerun on a fresh copy."),
+    ...add("plugins/sage/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."),
     ...add("plugins/sage/core/references/unused.md","Still unused.") });
   const exposure = instructionExposure(h.project,head);
   assert.deepEqual(exposure.unresolved,[]);
-  const held = exposure.duties.map(d => [d.provider,d.role,d.path,d.text]);
-  assert.ok(held.some(d => d.join() === ["codex","qa","plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."].join()), JSON.stringify(held));
-  assert.ok(held.some(d => d.join() === ["codex","skill/sage","plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."].join()), JSON.stringify(held));
-  assert.ok(held.some(d => d.join() === ["claude","qa","plugins/sage/core/references/proof-check.md","Always rerun on a fresh copy."].join()), JSON.stringify(held));
-  assert.ok(!held.some(d => d[2].endsWith("unused.md")), "a Markdown file that no input requires stays out of the check");
+  const held = exposure.duties.map(d => [d.provider,d.role,d.path,d.text].join());
+  for (const duty of [["codex","code-reviewer","plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."],
+    ["codex","chief-of-staff","plugins/sage-codex/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."],
+    ["codex","skill/sage","plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."],
+    ["claude","lead","plugins/sage/core/references/proof-check.md","Always rerun on a fresh copy."],
+    ["claude","chief-of-staff","plugins/sage/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."]])
+    assert.ok(held.includes(duty.join()), duty.join() + " in " + JSON.stringify(held));
+  assert.ok(!held.some(d => d.includes("unused.md")), "a Markdown file that no input requires stays out of the check");
+});
+
+test("every shipped Markdown file of both plugins is required by a delivered instruction or listed as undelivered in its provider map", t => {
+  const repository = new URL("..",import.meta.url).pathname;
+  const maps = ["claude","codex"].map(name => JSON.parse(readFileSync(new URL(`../plugins/sage/instruction-inputs/${name}.json`,import.meta.url),"utf8")));
+  const shipped = execFileSync("git",["-C",repository,"ls-files","plugins/sage","plugins/sage-codex"],{encoding:"utf8"}).trim().split("\n")
+    .filter(path => /\.(?:md|json)$|(?:^|\/)roles?\.mjs$/.test(path));
+  const listed = path => maps.some(map => {
+    const rel = path.slice(map.pluginRoot.length + 1);
+    return path.startsWith(map.pluginRoot + "/") && map.undelivered.some(entry => entry.endsWith("/") ? rel.startsWith(entry) : rel === entry);
+  });
+  const unmapped = extra => {
+    const h = harbor(t);
+    h.base({"README.md":"Harbor\n"});
+    const head = h.commit({ ...Object.fromEntries(shipped.map(path => [path,readFileSync(join(repository,path))])), ...extra });
+    const exposure = instructionExposure(h.project,head);
+    assert.deepEqual(exposure.unresolved,[],"each required reference exists");
+    const delivered = new Set(exposure.duties.map(d => d.path));
+    const markdown = [...shipped, ...Object.keys(extra)].filter(path => path.endsWith(".md"));
+    assert.deepEqual(markdown.filter(path => delivered.has(path) && listed(path)),[],"a delivered file is not listed as undelivered");
+    return markdown.filter(path => !delivered.has(path) && !listed(path));
+  };
+  assert.deepEqual(unmapped({}),[],"add each new reference to the requires of its provider map");
+  assert.deepEqual(unmapped({"plugins/sage/core/references/release-rules.md":"Never publish an empty release.\n"}),
+    ["plugins/sage/core/references/release-rules.md"]);
+});
+
+function oldGit(t) {
+  const real = child_process.execFileSync, refused = [];
+  const fake = t.mock.method(child_process,"execFileSync",(file, args, options) => {
+    if (Array.isArray(args) && args.some(arg => String(arg).startsWith("--attr-source="))) {
+      refused.push(args);
+      throw Object.assign(Error("unknown option: --attr-source"),{status:129});
+    }
+    return real(file,args,options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { fake.mock.restore(); syncBuiltinESMExports(); });
+  return refused;
+}
+
+test("with a Git that has no --attr-source, a head behind main is held with take in main, and a head that includes main is compared directly", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  h.base({"README.md":"Harbor\n","docs/release.md":"Publish the notes.\n"});
+  const head = h.commit({"docs/release.md":"Publish the notes.\n\nNever publish an empty release.\n"});
+  h.git("checkout","-q","main");
+  const main = h.commit({[manifest]:JSON.stringify({version:1,inputs:[{provider:"codex",role:"lead",scope:".",path:"docs/release.md"}]})});
+  h.git("update-ref","refs/remotes/origin/main",main);
+  h.git("checkout","-q","sage/t1");
+  const refused = oldGit(t);
+  const behind = instructionExposure(h.project,head);
+  assert.equal(refused.length,1,"the fake old Git answered the merge");
+  assert.match(behind.error,/take in main/);
+  assert.doesNotMatch(behind.error,/update Git/);
+  h.git("merge","-q","--no-edit","main");
+  const merged = h.git("rev-parse","HEAD"), exposure = instructionExposure(h.project,merged);
+  assert.equal(exposure.base,main);
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]],
+    "the mapping that main added applies to the change that the branch made");
 });
 
 test("a mapping that main adds applies to the pull request's change of that file", t => {
@@ -308,7 +379,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.equal(h.git("rev-parse","HEAD"),head);
   assert.equal(h.git("status","--porcelain"),"");
   const movedQa = assignment("T1","qa","QA",[{...qaCase,tap:moved.tap}],moved);
-  assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),/executed and passed/,
+  assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),/checkout changed after the test started/,
     "a test whose checkout moved before the report proves nothing about the reviewed head");
   const nestedCase = {...qaCase,suite:"nested.test.mjs"}, nestedReview = {...review,suite:"nested.test.mjs"};
   const nested = runSuite("nested.test.mjs");

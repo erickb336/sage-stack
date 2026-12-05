@@ -12,5 +12,29 @@
   ],
   "rules": ".claude/rules",
   "agents": "plugins/sage/agents",
-  "pluginSkills": "plugins/sage/skills"
+  "pluginSkills": "plugins/sage/skills",
+  "requires": {
+    "agents/arena-judge.md": ["core/references/design-format.md", "core/references/prior-art.md"],
+    "agents/chief-of-staff.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/playbooks/", "core/references/prior-art.md", "core/references/proof-check.md", "skills/sage/references/arena.md", "skills/sage/references/blocked-report.md", "skills/sage/references/branch-lock.md", "skills/sage/references/commands.md", "skills/sage/references/lead-note.md"],
+    "agents/code-reviewer.md": ["core/references/fragile-patterns.md"],
+    "agents/designer.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/prior-art.md"],
+    "agents/implementer.md": ["core/lint/README.md"],
+    "agents/investigate.md": ["core/references/prior-art.md"],
+    "agents/lead.md": ["core/references/ci-repair.md", "core/references/helper-gaps.md", "core/references/proof-check.md", "skills/sage/references/hook-rules.md", "skills/sage/references/lead-blocked-example.md"],
+    "agents/pe.md": ["core/references/fragile-patterns.md", "core/references/prior-art.md"],
+    "agents/security-reviewer.md": ["core/references/fragile-patterns.md"],
+    "core/lint/README.md": ["core/references/fragile-patterns.md"],
+    "core/references/design-format.md": ["core/references/prior-art.md"],
+    "core/references/playbooks/architecture.md": ["core/references/fragile-patterns.md", "core/references/prior-art.md"],
+    "core/references/playbooks/broken.md": ["core/references/playbooks/new-rule.md", "core/references/playbooks/undecided-case.md"],
+    "core/references/playbooks/design.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/playbooks/undecided-case.md", "core/references/prior-art.md"],
+    "core/references/playbooks/feature.md": ["core/references/playbooks/architecture.md", "core/references/playbooks/broken.md", "core/references/playbooks/design.md", "core/references/playbooks/investigation.md", "core/references/playbooks/milestone.md", "core/references/playbooks/undecided-case.md"],
+    "core/references/playbooks/new-rule.md": ["core/references/fragile-patterns.md"],
+    "core/references/prior-art.md": ["core/references/design-format.md"],
+    "skills/presentation/SKILL.md": ["core/references/playbooks/"],
+    "skills/sage/SKILL.md": ["core/references/cycles-and-merges.md", "core/references/hidden-characters.md", "core/references/logbook-recovery.md", "core/references/prior-art.md", "core/references/round-hold.md", "core/references/sessions.md"],
+    "skills/sage/references/blocked-report.md": ["skills/sage/references/merge-check-and-config.md"],
+    "skills/sage/references/commands.md": ["core/references/prior-art.md", "skills/sage/references/milestones.md"]
+  },
+  "undelivered": ["core/command-reader.md", "core/command-runs.md", "core/protected-paths.md", "core/roles.md", "core/roles/", "core/shell-write-policy.md"]
 }

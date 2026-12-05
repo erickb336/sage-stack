@@ -1,10 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { docsOnly } from "./docs-only.mjs";
 import { instructionExposure } from "./instruction-inputs.mjs";
 import { lintBase } from "./lint.mjs";
-import { readLocalGit } from "./local-git.mjs";
+import { mergedTree, readLocalGit } from "./local-git.mjs";
 
 export const CHECKOUT_FACTS = {
   instructions: instructionExposure,
@@ -45,17 +42,7 @@ function cleanMergesOfMain(project, from, head, reviewed) {
   for (const [commit, first, other, ...more] of line) {
     if (!other || more.length) return `${commit} is not a merge of two parents`;
     if (!yes(["merge-base", "--is-ancestor", other, main])) return `${commit} merges ${other}, which is not on origin/main (fetch origin if main moved)`;
-    const tree = (() => {
-      const write = mkdtempSync(join(tmpdir(), "sage-merge-tree-"));
-      try {
-        const objects = { write, read: out(["rev-parse", "--path-format=absolute", "--git-path", "objects"]).trim() };
-        return readLocalGit(project, [`--attr-source=${other}`, "-c", "core.attributesFile=/dev/null", "merge-tree", "--write-tree", "--no-messages", first, other], undefined, { objects }).toString().split("\n")[0];
-      } catch (e) {
-        if (e?.status === 1) return "conflict";
-        if (e?.status === 129) return "old git";
-        throw e;
-      } finally { rmSync(write, { recursive: true, force: true }); }
-    })();
+    const tree = mergedTree(project, first, other, (merge) => merge.conflict ? "conflict" : merge.oldGit ? "old git" : merge.tree, other);
     if (tree === "conflict") return `${commit} merges ${other} with a conflict`;
     if (tree === "old git") return "this Git has no --attr-source option, so it cannot read the merge with the attributes of main (update Git)";
     if (tree !== out(["rev-parse", "--verify", `${commit}^{tree}`]).trim()) return `${commit} is not the clean merge of its parents (it resolves a conflict or adds an edit)`;

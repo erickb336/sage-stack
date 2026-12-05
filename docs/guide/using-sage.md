@@ -606,7 +606,7 @@ Keep custom loaders and their declarations together. The optional `loaders` obje
 
 A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
 
-Give the independent reviewer the duty from the merge check. In EVIDENCE the reviewer's retained report includes one line starting with `Instruction ` and a JSON object.
+Give the independent reviewer the duty from the merge check. In EVIDENCE the reviewer's retained report includes one line that starts with `Instruction {`: the word, one space and a JSON object on the same line, for example `Instruction {"type":"judgment",…}`.
 
 A review gives the project logbook name, task, PR number as text, merge base, tip of main, reviewed head, duty ID and type. Use the JSON keys `project`, `task`, `pr`, `base`, `main`, `head`, `duty` and `type`.
 
@@ -615,7 +615,7 @@ Give the exact delivered text in `claim`. Anonymous agent output and judge score
 | Type | Evidence in the retained report |
 | --- | --- |
 | `judgment` or `editorial` | Give the agent's concrete `decision`, its `consequence` for the user and the `reason` that a test cannot decide the case or the meaning stayed the same. |
-| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and the digest of the QA report (`digest`). The QA report, not the `result` object, holds the `case` entry: a separate `Instruction ` line in its EVIDENCE with the same suite, case, input and expected result, plus `observed` and `tap`. |
+| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and the digest of the QA report (`digest`). The QA report, not the `result` object, holds the `case` entry: a separate `Instruction {…}` line in its EVIDENCE with the same suite, case, input and expected result, plus `observed` and `tap`. |
 | `plan` | Register the claim, measure, `controlInstruction`, `treatmentInstruction`, positive `minimumGain` and `pairs` before the agents start. Each pair gives its task, two anonymous labels of 16 hex digits and the treatment position (0 or 1, alternating). |
 | `efficacy` | Give the claim, measure, uncertainty, named run and digest for the `judge` and the QA `audit`, and one `work` reference per label. Each reference gives the run and report digest. |
 
@@ -623,7 +623,9 @@ QA runs the test from the root of the reviewed checkout, as a command of its own
 
 A case in a suite has the names of its suites and its own name, joined with ` > `, for example `release > empty release`.
 
-The hook keeps the result only when the checkout still has the files of the reviewed head, and no file of that commit changed after the test started. Another checkout, reset or edit of that folder before the QA report, also one that was undone, makes QA run the test again.
+The hook keeps the result only when the checkout still has the files of the reviewed head, and no file of that commit changed after the test started.
+
+Any change to the checkout after the test starts voids the result: a checkout of another commit, a reset or an edit of the folder before the QA report, also when the change was undone. Then QA runs the test again.
 
 For another test runner, add a `tests` row to `.sage/instruction-inputs.json` with its exact `command` and repository-relative `suite`. The registration must match on main and the reviewed head. The runner must print a complete TAP result with named cases.
 

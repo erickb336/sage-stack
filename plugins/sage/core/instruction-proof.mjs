@@ -169,9 +169,11 @@ export function validateInstructionRecord(binding, reference, context, previous)
     named(result.suite) && row.suite === result.suite && row.test === result.test && row.input === result.input &&
     row.expected === result.expected && result.observed === result.expected,
     "match the executed case, triggering input and observed result to the reviewed duty");
-  need(passedNames(result.tap).includes(result.test) &&
-    actorOf(qa.run)?.cases?.includes(reportDigest(JSON.stringify([result.suite, result.test]))),
+  need(passedNames(result.tap).includes(result.test),
     "the named case must have executed and passed; skipped, TODO or unrelated cases supply no proof");
+  need(actorOf(qa.run)?.cases?.includes(reportDigest(JSON.stringify([result.suite, result.test]))),
+    "the QA run kept no passing result of this case for the reviewed head: the checkout changed after the test started, " +
+    "or the test did not run as its own command at the root of a checkout of that head. Run the test again, then write the QA report");
 }
 
 export const instructionBinding = (project, task, pr, exposure, duty) =>

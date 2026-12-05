@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { join, posix } from "node:path";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { readLocalGit } from "./local-git.mjs";
+import { posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { mergedTree, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
 
@@ -82,10 +81,13 @@ function sectionRange(lines, open, heading, skipFront) {
   return [from, next < 0 ? lines.length : next];
 }
 
-function references(line, path, root, files) {
-  const named = [...line.matchAll(/\]\(<?([^)\s>#]+\.md)(?:#[^)>]*)?>?\)/g)].map(m => posix.join(directory(path), m[1]))
-    .concat([...line.matchAll(/`([\w.-]+(?:\/[\w.-]+)*\.md)`/g)].flatMap(m => [posix.join(root, m[1]), posix.join(directory(path), m[1])]));
-  return [...new Set(named)].filter(target => safePath(target) && (root === "." || target.startsWith(root + "/")) && files.get(target)?.mode.startsWith("100"));
+function required(path, files) {
+  const targets = [], under = folder => [...files.keys()].filter(file => file.startsWith(folder) && file !== path && file.endsWith(".md"));
+  if (posix.basename(path) === "SKILL.md") targets.push(...under(directory(path) + "/"));
+  for (const adapter of [codex, claude]) if (path.startsWith(adapter.pluginRoot + "/"))
+    for (const target of adapter.requires[path.slice(adapter.pluginRoot.length + 1)] ?? [])
+      targets.push(...(target.endsWith("/") ? under(adapter.pluginRoot + "/" + target) : [adapter.pluginRoot + "/" + target]));
+  return targets;
 }
 
 function bindings(files, get, roots, rootByteLimit) {
@@ -113,11 +115,10 @@ function bindings(files, get, roots, rootByteLimit) {
     if (name === "SKILL.md") for (const adapter of [codex, claude]) {
       const parent = directory(scope);
       const root = adapter.skills.find(root => parent === root || parent.endsWith("/" + root));
-      if (root) add(adapter.provider, "skill/" + posix.basename(scope), parent.slice(0, -(root.length + 1)) || ".", path,
-        { front: true, refs: path.startsWith(adapter.pluginRoot + "/") ? adapter.pluginRoot : scope });
+      if (root) add(adapter.provider, "skill/" + posix.basename(scope), parent.slice(0, -(root.length + 1)) || ".", path, { front: true });
     }
     if (scope === claude.agents && name.endsWith(".md"))
-      add(claude.provider, name.slice(0,-3), ".", path, { front: true, skills: true, refs: claude.pluginRoot });
+      add(claude.provider, name.slice(0,-3), ".", path, { front: true, skills: true });
   }
   if (files.has(MANIFEST)) {
     try {
@@ -155,12 +156,11 @@ function bindings(files, get, roots, rootByteLimit) {
     }
     else for (const line of table.trim().split("\n")) {
       const [, quoted, key, list] = pattern.exec(line), role = quoted || key;
-      const refs = codex.pluginRoot;
-      for (const name of JSON.parse(list)) add(codex.provider, role, ".", codex.principles + name + "/SKILL.md", { front: true, refs });
-      add(codex.provider, role, ".", posix.join(codex.roles, role + ".md"), { binding: role, refs });
+      for (const name of JSON.parse(list)) add(codex.provider, role, ".", codex.principles + name + "/SKILL.md", { front: true });
+      add(codex.provider, role, ".", posix.join(codex.roles, role + ".md"), { binding: role });
       if (role === "chief-of-staff") continue;
-      add(codex.provider, role, ".", posix.join(codex.roles, "report.md"), { binding: "report", refs });
-      const reference = name => add(codex.provider, role, ".", posix.join(codex.references, name), { refs });
+      add(codex.provider, role, ".", posix.join(codex.roles, "report.md"), { binding: "report" });
+      const reference = name => add(codex.provider, role, ".", posix.join(codex.references, name));
       reference(codex.approvals.includes(role) ? "approvals.md" : "sandbox-refusal.md");
       if (role === "lead") reference("lead-steps.md");
     }
@@ -205,6 +205,8 @@ function snapshot(git, rev, cache) {
       let raw = get(path);
       const unknownAt = (why, dependencies = []) => problem(key, path + ": " + why, [path, row.via, ...dependencies].filter(Boolean));
       if (raw === undefined) { unknownAt(valueOf(path)?.message ?? "resolve the missing or non-regular instruction input"); continue; }
+      if (!row.heading) for (const target of required(path, files))
+        rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", via: path });
       const sourceText = raw;
       if (row.limit !== undefined && Buffer.byteLength(raw) > row.limit) raw = Buffer.from(raw).subarray(0,row.limit).toString("utf8");
       raw = raw.replaceAll("\r\n","\n");
@@ -227,7 +229,7 @@ function snapshot(git, rev, cache) {
       const activation = row.activation ? lines.slice(0, front).join("\n") : "";
       if (row.skills) {
         for (const match of lines.slice(0, front).join("\n").matchAll(/^\s*-\s+sage:([\w-]+)\s*$/gm)) {
-          rows.push({ provider, role, scope, path: posix.join(claude.pluginSkills, match[1], "SKILL.md"), front: true, refs: claude.pluginRoot, via: path });
+          rows.push({ provider, role, scope, path: posix.join(claude.pluginSkills, match[1], "SKILL.md"), front: true, via: path });
         }
       }
       let canonical = path, offset = 0, canonicalText = sourceText;
@@ -259,10 +261,7 @@ function snapshot(git, rev, cache) {
           if (!block.length) lineNo = endNo;
           block.push(line);
         }
-        if (!open[i]) continue;
-        if (row.refs) for (const target of references(line, path, row.refs, files))
-          rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", refs: row.refs, via: path });
-        if (!row.imports) continue;
+        if (!open[i] || !row.imports) continue;
         for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
           const target = posix.join(directory(path), ref[1]);
           if (ref[1].startsWith("/") || !safePath(target)) unknownAt("resolve imported path " + ref[1]);
@@ -296,54 +295,53 @@ export function instructionTestCommands(project, head) {
   } catch { return new Map(); }
 }
 
+function compare(git, main, merged, found) {
+  const diff = git(["diff", "--no-ext-diff", "--no-textconv", "--find-renames", "-l1024", "--name-status", "-z", main, merged, "--"]).toString().split("\0");
+  const changed = new Set(), previousPath = new Map();
+  for (let i = 0; i < diff.length - 1;) {
+    const status = diff[i++], path = diff[i++];
+    changed.add(path);
+    if (status.startsWith("R")) {
+      const renamed = diff[i++];
+      previousPath.set(renamed,path);
+      changed.add(renamed);
+    }
+  }
+  if (!changed.size) return { ...found, duties: [] };
+  const cache = new Map(), before = snapshot(git, main, cache), after = snapshot(git, merged, cache);
+  const unresolved = [];
+  for (const [key, issue] of after.unknown) {
+    if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => changed.has(p))) unresolved.push(issue.message);
+  }
+
+  const duties = [];
+  for (const [key, section] of after.delivered) {
+    const where = JSON.parse(key);
+    where[3] = previousPath.get(section.path) ?? section.path;
+    const earlier = before.delivered.get(key) ?? before.delivered.get(JSON.stringify(where));
+    const old = new Set(earlier?.parts.map(p => JSON.stringify([p.title, p.value])) ?? []);
+    for (const part of section.parts) {
+      if (old.has(JSON.stringify([part.title, part.value]))) continue;
+      const id = sha(JSON.stringify([key, part.from, part.to, part.title, part.value]));
+      duties.push({ id, path: section.path, from: part.from, to: part.to, provider: section.provider,
+        role: section.role, scope: section.scope, selector: section.heading || section.activation || "", bindingSource: section.bindingSource, digest: section.sourceDigest, text: part.value });
+    }
+  }
+  return { ...found, duties, unresolved };
+}
+
 export function instructionExposure(project, head) {
-  const write = mkdtempSync(join(tmpdir(), "sage-instructions-"));
   try {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
-    const read = args => readLocalGit(project, args).toString().trim();
+    const git = (args, input) => readLocalGit(project, args, input);
+    const read = args => git(args).toString().trim();
     const main = read(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]);
-    const base = read(["merge-base", main, head]);
-    const objects = { write, read: read(["rev-parse", "--path-format=absolute", "--git-path", "objects"]) };
-    const git = (args, input) => readLocalGit(project, args, input, { objects });
-    let merged;
-    try { merged = git([`--attr-source=${main}`, "-c", "core.attributesFile=/dev/null", "merge-tree", "--write-tree", "--no-messages", main, head]).toString().split("\n")[0]; }
-    catch (e) {
-      if (e?.status === 1) throw Error("the branch conflicts with origin/main: take in main, then check again");
-      if (e?.status === 129) throw Error("this Git cannot merge with the attributes of main (update Git)");
-      throw e;
-    }
-    const diff = git(["diff", "--no-ext-diff", "--no-textconv", "--find-renames", "-l1024", "--name-status", "-z", main, merged, "--"]).toString().split("\0");
-    const changed = new Set(), previousPath = new Map();
-    for (let i = 0; i < diff.length - 1;) {
-      const status = diff[i++], path = diff[i++];
-      changed.add(path);
-      if (status.startsWith("R")) {
-        const renamed = diff[i++];
-        previousPath.set(renamed,path);
-        changed.add(renamed);
-      }
-    }
-    if (!changed.size) return { base, main, head, duties: [] };
-    const cache = new Map(), before = snapshot(git, main, cache), after = snapshot(git, merged, cache);
-    const unresolved = [];
-    for (const [key, issue] of after.unknown) {
-      if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => changed.has(p))) unresolved.push(issue.message);
-    }
-
-    const duties = [];
-    for (const [key, section] of after.delivered) {
-      const where = JSON.parse(key);
-      where[3] = previousPath.get(section.path) ?? section.path;
-      const earlier = before.delivered.get(key) ?? before.delivered.get(JSON.stringify(where));
-      const old = new Set(earlier?.parts.map(p => JSON.stringify([p.title, p.value])) ?? []);
-      for (const part of section.parts) {
-        if (old.has(JSON.stringify([part.title, part.value]))) continue;
-        const id = sha(JSON.stringify([key, part.from, part.to, part.title, part.value]));
-        duties.push({ id, path: section.path, from: part.from, to: part.to, provider: section.provider,
-          role: section.role, scope: section.scope, selector: section.heading || section.activation || "", bindingSource: section.bindingSource, digest: section.sourceDigest, text: part.value });
-      }
-    }
-    return { main, base, head, duties, unresolved };
+    const base = read(["merge-base", main, head]), found = { main, base, head };
+    if (base === main) return compare(git, main, head, found);
+    return mergedTree(project, main, head, merge => {
+      if (merge.conflict) throw Error("the branch conflicts with origin/main: take in main, then check again");
+      if (merge.oldGit) throw Error("the branch lacks the tip of origin/main, and this Git cannot merge them with the attributes of main: take in main (merge origin/main into the branch), then check again");
+      return compare(merge.git, main, merge.tree, found);
+    });
   } catch (e) { return { error: "cannot compare the instruction inputs with origin/main: " + (e.status ? "Git exit " + e.status : e.message) }; }
-  finally { rmSync(write, { recursive: true, force: true }); }
 }

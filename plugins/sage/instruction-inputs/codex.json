@@ -31,5 +31,31 @@
     "designer",
     "arena-judge",
     "lead"
-  ]
+  ],
+  "requires": {
+    "core/lint/README.md": ["core/references/fragile-patterns.md"],
+    "core/references/design-format.md": ["core/references/prior-art.md"],
+    "core/references/playbooks/architecture.md": ["core/references/fragile-patterns.md", "core/references/prior-art.md"],
+    "core/references/playbooks/broken.md": ["core/references/playbooks/new-rule.md", "core/references/playbooks/undecided-case.md"],
+    "core/references/playbooks/design.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/playbooks/undecided-case.md", "core/references/prior-art.md"],
+    "core/references/playbooks/feature.md": ["core/references/playbooks/architecture.md", "core/references/playbooks/broken.md", "core/references/playbooks/design.md", "core/references/playbooks/investigation.md", "core/references/playbooks/milestone.md", "core/references/playbooks/undecided-case.md"],
+    "core/references/playbooks/new-rule.md": ["core/references/fragile-patterns.md"],
+    "core/references/prior-art.md": ["core/references/design-format.md"],
+    "core/roles/arena-judge.md": ["core/references/design-format.md", "core/references/prior-art.md"],
+    "core/roles/chief-of-staff.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/playbooks/", "core/references/prior-art.md", "core/references/proof-check.md", "skills/sage/references/commands.md"],
+    "core/roles/code-reviewer.md": ["core/references/fragile-patterns.md"],
+    "core/roles/designer.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/prior-art.md"],
+    "core/roles/implementer.md": ["core/lint/README.md"],
+    "core/roles/investigate.md": ["core/references/prior-art.md"],
+    "core/roles/pe.md": ["core/references/fragile-patterns.md", "core/references/prior-art.md"],
+    "core/roles/security-reviewer.md": ["core/references/fragile-patterns.md"],
+    "skills/presentation/SKILL.md": ["core/references/playbooks/"],
+    "skills/sage/references/arena.md": ["skills/sage/references/roles.md"],
+    "skills/sage/references/briefs.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/prior-art.md", "skills/sage/references/roles.md"],
+    "skills/sage/references/commands.md": ["core/references/proof-check.md"],
+    "skills/sage/references/lead-steps.md": ["core/references/ci-repair.md", "core/references/proof-check.md", "skills/sage/references/commands.md", "skills/sage/references/roles.md"],
+    "skills/sage/references/roles.md": ["core/references/design-format.md", "skills/sage/references/arena.md", "skills/sage/references/briefs.md", "skills/sage/references/workflow.md"],
+    "skills/sage/references/workflow.md": ["skills/sage/references/arena.md", "skills/sage/references/roles.md", "skills/sage/references/sandbox-refusal.md"]
+  },
+  "undelivered": ["core/command-reader.md", "core/command-runs.md", "core/protected-paths.md", "core/references/cycles-and-merges.md", "core/references/helper-gaps.md", "core/references/hidden-characters.md", "core/references/logbook-recovery.md", "core/references/round-hold.md", "core/references/sessions.md", "core/roles.md", "core/shell-write-policy.md", "runtime/"]
 }
