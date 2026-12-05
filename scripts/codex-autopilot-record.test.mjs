@@ -37,6 +37,7 @@ const decide = (lines, from = 0, onTurn) => {
 const ON = { on: true };
 const NONE = { on: false, reason: "the owner has not turned autopilot on, with sage mode on, since this session started" };
 const OFF = { on: false, reason: "the owner's latest autopilot switch is off" };
+const REFUSED_ORIGINS = ["automation_cron_scheduled", "automation_heartbeat_scheduled", "goal", "app_tool_send_message"];
 const IN_GITHUB = "The owner merges the pull request in GitHub";
 const FORM = (detail) => ({ refused: `sage does not know the form of Codex's record of this session. ${IN_GITHUB} (${detail})` });
 const RESUME = "Resume the session, then the owner turns autopilot on again. Or the owner merges the pull request in GitHub";
@@ -223,19 +224,41 @@ test("G415: an on from this chat's queue counts only with Codex's record of its 
     ["a queue turn with a parent", (rows) => { rows[start].payload.turn_attribution.parent_turn_id = "parent"; }],
     ["a queue turn that an agent started", (rows) => { rows[start].payload.turn_attribution.initiating_agent_path = "/root/agent"; }],
     ["an opening message of mixed provenance", (rows) => { rows[opener].payload.internal_chat_message_metadata_passthrough.content_item_metadata = [{ provenance: { type: "user" } }, { provenance: { type: "harness" } }]; }],
+    ...REFUSED_ORIGINS.map((trigger) => [`a delivered turn with the origin ${trigger}`, (rows) => { rows[start].payload.turn_attribution.turn_trigger = trigger; }]),
   ]) {
     const rows = structuredClone(lines);
     change(rows);
     assert.deepEqual(mergeRecheckOfWholeRecord(rows), NONE, `merge recheck: ${name}`);
     assert.equal(typeof hookReplayOfRunningTurn(rows), "string", `hook: ${name}`);
   }
-  for (const [field, reason] of [["parent_turn_id", /has a parent turn/], ["initiating_agent_path", /started by an agent/]]) {
+  for (const [field, value, reason] of [["parent_turn_id", "/root/agent", /has a parent turn/], ["initiating_agent_path", "/root/agent", /started by an agent/],
+    ...REFUSED_ORIGINS.map((trigger) => ["turn_trigger", trigger, /origin is unsupported or unknown/])]) {
     const rows = structuredClone(lines.slice(0, start + 1));
-    rows[start].payload.turn_attribution[field] = "/root/agent";
-    assert.match(onRefusal(read(rows), queueTurn, markAfterOpenModeTurn, caller), reason, `${field}: the hook refuses before Codex records the message`);
+    rows[start].payload.turn_attribution[field] = value;
+    assert.match(onRefusal(read(rows), queueTurn, markAfterOpenModeTurn, caller), reason, `${field} ${value}: the hook refuses before Codex records the message`);
   }
   assert.equal(onRefusal(read(lines.slice(0, start + 1)), queueTurn, markAfterOpenModeTurn, caller), undefined, "a root queue turn before Codex records the message: the merge recheck decides");
   assert.deepEqual(decide([...lines, ...turn("queue", "autopilot off")]), OFF, "the off phrase from the queue still counts");
+});
+
+test("G415, T763 note 2: each queued delivery is keyed by its own turn and the saved on turn; a second queued on cannot reuse the first one's delivery record", () => {
+  const lines = withMode(RECORDS["queue-on"]);
+  const session = lines[0].payload.id;
+  const start = lines.findIndex((o) => o.payload.type === "task_started" && o.payload.turn_attribution.turn_trigger === "queue");
+  const first = lines[start].payload.turn_id, second = "01a1b708-0d00-7000-8000-000000000002";
+  const end = lines.findIndex((o) => o.payload.type === "task_complete" && o.payload.turn_id === first);
+  const isDelivery = (o) => o.payload.item?.type === "UserMessage" && o.payload.item.content[0].text === "autopilot on";
+  const firstDelivery = lines.find(isDelivery);
+  const block = JSON.parse(JSON.stringify(lines.slice(start, end + 1)).replaceAll(first, second));
+  const at = block.findIndex(isDelivery);
+  const LATER = { on: false, reason: `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts` };
+  assert.deepEqual([decide([...lines, ...block], 0, second), decide([...lines, ...block], 0, first)], [ON, LATER], "a second delivery counts only for its own saved turn");
+  const reused = [...lines, ...block.slice(0, at), firstDelivery, ...block.slice(at + 1)];
+  assert.deepEqual(decide(reused, 0, second), LATER, "the merge recheck: the second turn has only the first turn's delivery record");
+  const markAfterOpenModeTurn = { session, source: "resume", pid: 4242, lines: 2, sage: true };
+  assert.match(onRefusal(read(reused.slice(0, lines.length + at + 1)), second, markAfterOpenModeTurn, { session, pid: 4242 }), /latest "autopilot on" did not count/, "the hook's replay of the second turn");
+  const moved = [...lines, ...block.slice(0, at), { ...firstDelivery, payload: { ...firstDelivery.payload, turn_id: second } }, ...block.slice(at + 1)];
+  assert.deepEqual(decide(moved, 0, second), ON, "the same record with the second turn's id is that turn's own delivery");
 });
 
 test("F-T677-12: a real record of the desktop app's Codex: the owner's on, typed in the app's composer, counts", () => {
