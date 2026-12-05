@@ -1,4 +1,5 @@
 import "./test-env.mjs";
+import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -23,7 +24,7 @@ import { QUESTION } from "./fixtures/question-message.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const LAUNCHER = [at("../plugins/sage/hooks/launcher.mjs"), "sage-hook.mjs"], TOOL = at("../plugins/sage/skills/sage/sage.mjs"), CODEX_TOOL = at("../plugins/sage-codex/skills/sage/sage.mjs");
-const SHA = "a".repeat(40);
+const SHA = fixtureHead;
 const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const ADD = ["--size", "small", "--priority", "P2"];
 const QA = ["--source", "qa", "--severity", "medium", "--summary", "a problem", "--run", "R1", "--class", "other"];
@@ -39,6 +40,7 @@ function scratch(t, keepSageHome = false) {
   mkdirSync(project);
   execFileSync("git", ["init", "-q", "-b", "main", project]);
   execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  installMergeHead(project);
   return { base, env, project };
 }
 function world(t, own, other, keepSageHome = false) {
@@ -1212,7 +1214,7 @@ test("T928: one lead policy in core: a lead's write to another task, a command o
   for (const [words, name, input, reason] of [
     [["round", "T2"], "round", { task: "T2" }, "T2 is not of T1, and a lead records only its own task. Report to your chief what T2 needs."],
     [["gate", "add", "--message", QUESTION, "T1", "--question", "q", "--options", "a|b", "--recommend", "a"], "gate_add", { message: QUESTION, task: "T1", question: "q", options: "a|b", recommend: "a" },
-      '"gate add" is not on a lead\'s list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report.'],
+      '"gate add" is not on a lead\'s list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report.'],
     [["task", "T1", "set", "state=verified"], "task_set", { task: "T1", fields: { state: "verified" } }, "T1 is briefed: a lead moves it only to building."],
   ]) {
     for (const [provider, tool] of [["Claude", claude], ["Codex", codex]]) {

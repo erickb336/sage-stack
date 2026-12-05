@@ -718,7 +718,7 @@ kbd { font: 12px var(--mono); padding: 0 6px; margin-right: 4px; border: 1px sol
 .lv-wp .tt, .lv-need .tt { font-weight: 500; }
 .lv-row > :nth-child(n+4), .lv-row .meta { grid-column: 2; }
 .ask { color: var(--need); }
-.flag { color: var(--fail); }
+.flag { color: var(--fail); overflow-wrap: anywhere; }
 .lv .ref { font: 11.5px var(--mono); color: var(--faint); white-space: nowrap; }
 .tn { font-weight: 600; }
 .tn.fb { font-style: italic; font-weight: 500; }

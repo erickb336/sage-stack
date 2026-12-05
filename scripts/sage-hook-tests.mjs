@@ -1,4 +1,5 @@
 import "./test-env.mjs";
+import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync as rawExecFileSync, spawn, spawnSync as rawSpawnSync } from "node:child_process";
@@ -38,7 +39,7 @@ function appendRows(dir, table, rows) {
   const cols = head.split("\t");
   writeFileSync(file, [head, ...lines, ...rows.map((row) => cols.map((c) => row[c] ?? "").join("\t"))].join("\n") + "\n");
 }
-const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+const SHA = fixtureHead;
 const BRIEF = ["GOAL fix it", "SCOPE src/", "CONTEXT none", "DECISIONS none", "ACCEPTANCE it works", "VERIFY npm test", "BUDGET 20 turns", "FORBIDDEN no merge", "REPORT the usual", "STANDING 1. work in your worktree"].join("\n");
 
 const PARTS = 20;
@@ -127,6 +128,7 @@ const checkout = (branch) => {
   spawnSync("git", ["init", "-q", "-b", branch, dir]);
   spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]);
   spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  installMergeHead(dir);
   spawnSync("git", ["-C", dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
   return dir;
 };
@@ -1456,7 +1458,7 @@ test("the merge form: one --match-head-commit with the full SHA, the pull reques
   assert.match(denied(s.send(bash(`${MERGE} --match-head-commit ${OTHER}`))) ?? "", /give --match-head-commit once, not 2 times/);
   assert.match(denied(s.send(bash(`${MERGE} --match-head-commit=${OTHER}`))) ?? "", /give --match-head-commit once/);
   assert.match(denied(s.send(bash("gh pr merge 41 --squash --delete-branch"))) ?? "", /add --match-head-commit/);
-  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA.slice(0, 7)}`))) ?? "", /needs the full 40-character head SHA that the ledger verified, not "a1b2c3d"/);
+  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA.slice(0, 7)}`))) ?? "", /needs the full 40-character head SHA that the ledger verified, not "6f7d487"/);
   assert.match(denied(s.send(bash(`gh pr merge --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /name the pull request by its number/);
   for (const pr of ["05", "0", "007"]) assert.match(denied(s.send(bash(`gh pr merge ${pr} --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /name the pull request by its number \(digits, no leading zero\)/, `T165-C7-HOOKPR: ${pr}`);
   assert.match(denied(s.send(bash(`gh pr merge 41 --squash --match-head-commit ${SHA}`))) ?? "", /add --squash and --delete-branch/);
@@ -1467,7 +1469,7 @@ test("the merge form: one --match-head-commit with the full SHA, the pull reques
 test("the merge check gets the pull request's number from the merge command", () => {
   const s = autopilotSession();
   s.sage("task", "T1", "set", "pr=40");
-  assert.match(denied(s.send(bash(`gh pr merge 42 --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /^sage: the merge check refuses: no task of PR 42 in this project's logbook \(\S+\) has verdicts on a1b2c3d/);
+  assert.match(denied(s.send(bash(`gh pr merge 42 --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /^sage: the merge check refuses: no task of PR 42 in this project's logbook \(\S+\) has verdicts on 6f7d487/);
   assert.equal(s.send(bash(`gh pr merge 40 --squash --delete-branch --match-head-commit ${SHA}`)), undefined);
   assert.equal(s.send(bash(MERGE)), undefined, "T1 was on PR 41 too, and it passes on the SHA");
 });
@@ -2614,6 +2616,7 @@ test("R466-FAILCLOSED: a line the reader cannot read, or text nested past 3 leve
   assert.equal(await refusal("bash -c \"bash -c \\\"bash -c 'bash -c ls'\\\"\""), undefined);
 });
 
+const CORPUS_SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const MAIN_DENIES = [
   "! git push origin main",
   "$'\\x67h' pr merge 41 --admin",
@@ -2960,13 +2963,13 @@ const MAIN_DENIES = [
 ];
 
 const MAIN_LIMITS = new Set([
-  "$'\\x67h' pr merge 41 --admin", `$(echo gh) pr merge 41 --squash --match-head-commit ${SHA}`, "$(printf 'g%s' h) pr merge 41 --admin",
+  "$'\\x67h' pr merge 41 --admin", `$(echo gh) pr merge 41 --squash --match-head-commit ${CORPUS_SHA}`, "$(printf 'g%s' h) pr merge 41 --admin",
   "( echo 'gh pr merge 41' ) | sh", "G=gh; $G pr merge 41 --squash", "`printf gh` pr merge 41", "awk 'BEGIN{system(\"gh pr merge 41 --squash\")}'",
   "bash -c \"$(echo 'gh pr merge 41')\"", "cat > x.sh <<'EOF'\ngh pr merge 41\nEOF\nbash x.sh", "echo 'gh pr merge 41' > x.sh; bash x.sh",
   "echo 'gh pr merge 41' | head | sh", "echo 'gh pr merge 41' | sh", "find . -maxdepth 0 -exec sh -c 'gh pr merge 41' ';'", "for i in 1; do\necho 'gh pr merge 41'\ndone | sh",
-  "gh alias set --shell m 'gh pr merge 41 --squash'; gh m", "gh pr $(echo merge) 41", `git ls-files | xargs grep -n "gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}"`,
+  "gh alias set --shell m 'gh pr merge 41 --squash'; gh m", "gh pr $(echo merge) 41", `git ls-files | xargs grep -n "gh pr merge 41 --squash --delete-branch --match-head-commit ${CORPUS_SHA}"`,
   "grep -rn 'gh pr merge 41' plugins | sort -o x.sh; bash x.sh", "lua -e 'os.execute(\"gh pr merge 41\")'",
-  `node -e "require('child_process').execSync('gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}')"`, "osascript -e 'do shell script \"gh pr merge 41\"'",
+  `node -e "require('child_process').execSync('gh pr merge 41 --squash --delete-branch --match-head-commit ${CORPUS_SHA}')"`, "osascript -e 'do shell script \"gh pr merge 41\"'",
   "parallel ::: 'gh pr merge 41'", "php -r 'system(\"gh pr merge 41\");'", "printf -v G gh; $G pr merge 41",
   "python3 - <<'EOF'\nimport subprocess\nsubprocess.run([\"gh\", \"pr\", \"merge\", \"41\"])\nEOF", "sh <(echo 'gh pr merge 41')", "ssh host 'gh pr merge 41'",
   "{ echo 'gh pr merge 41'; } | sh",
@@ -4811,7 +4814,7 @@ function linkedSession(env) {
 const stateRun = (s, args, actor = LEAD, extra = {}) => s.send(tool("Bash", { command: `node ${TOOL} ${args}` }, { cwd: s.dir, ...actor, ...extra }));
 const LEAD_TAIL = /A lead writes the logbook only with .* Report to the sage what else the logbook needs\.$/;
 const LEAD_RULE = /is not of T1, and a lead records only its own task\.|a lead adds only runs of its team|is not a branch of T1|a lead gives T1 one PR|is not a branch named for T1|is not triaged fix|is not a fix of T1's round|is triaged ask: only the chief|a lead asks the owner nothing|a lead dismisses it only with --proof|a lead never dismisses it|a lead triages it fix only with --proof|is a fix key of a round: only the chief|verdict is the chief's|a lead's verdict names|a lead sets only state, branch, pr|a lead moves it only to|only the chief moves it from there|only the chief ends it|only the chief opens a known finding again|is shared with/;
-const NOT_LISTED = /is not on a lead's list(?:, or it has other words)?\. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, lint, round, pages, and task set of state, branch, pr\./;
+const NOT_LISTED = /is not on a lead's list(?:, or it has other words)?\. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr\./;
 const LEAD_ALLOWED = [
   ...["implementer --branch claude/t1", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "qa --branch=claude/t1"].map((role) => `run add T1 --role ${role}`),
   "run done R2 --status done --tokens 10",
@@ -5320,13 +5323,13 @@ test("F-T273-9: only a task of the merged project's logbook approves a merge; an
   const inB = (...args) => spawnSync("node", [TOOL, ...args, "--project", PROJECT_B], { encoding: "utf8", env: a.vars });
   inB("init");
   inB("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small");
-  assert.match(merge77(PROJECT_B) ?? "", /^sage: the merge check refuses: no task of PR 77 in this project's logbook \(\S+\) has verdicts on a1b2c3d/, "C3: B's merge of PR 77 needs a task of B");
+  assert.match(merge77(PROJECT_B) ?? "", /^sage: the merge check refuses: no task of PR 77 in this project's logbook \(\S+\) has verdicts on 6f7d487/, "C3: B's merge of PR 77 needs a task of B");
   assert.equal(merge77(FEATURE), undefined, "A's own merge of PR 77 passes");
   const byHand = (cwd) => spawnSync("node", [TOOL, "merge-check", "--sha", SHA, "--pr", "77"], { cwd, encoding: "utf8", env: a.vars });
   assert.equal(byHand(PROJECT_B).status, 1, "the hand-run check in B's folder");
   assert.equal(byHand(FEATURE).status, 0, "the hand-run check in A's folder");
   inB("verdict", "T1", "--sha", SHA, "--kind", "checks-pass", "--pr", "5");
-  assert.match(merge77(FEATURE) ?? "", /2 tasks have verdicts on a1b2c3d or belong to PR 77, and each must pass; 1 fails/, "a task of another logbook with verdicts on the SHA still blocks");
+  assert.match(merge77(FEATURE) ?? "", /2 tasks have verdicts on 6f7d487 or belong to PR 77, and each must pass; 1 fails/, "a task of another logbook with verdicts on the SHA still blocks");
 });
 
 test("F-T273-10: merge-check refuses an empty --head", () => {

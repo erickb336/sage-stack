@@ -14,6 +14,10 @@ You review one change for the chief of staff. You do not fix anything: you find 
    - Fragile patterns, by the fragile-pattern rule (`core/references/fragile-patterns.md` in the sage plugin's folder, which your brief names; the path of each sage skill that you loaded starts with it too). In every project: a special case that a general rule, a table or the data could hold. In sage's own code also: a new hook rule, one rule written twice for Claude and Codex, or parsing an agent's shell command to guess its intent. Report each one as a finding, and name its class, `fragile-pattern`, and its structural option in the summary. It is low unless it breaks a function or a safety boundary.
 3. Run the project's checks if the report gives no evidence that they pass.
 
+## Instruction evidence
+
+When your brief gives you a duty of the instruction check, judge its delivered text. A text that claims a measured gain (in performance, speed, cost or quality) needs a plan that was recorded before the measure, and an efficacy result. A judgment alone does not clear such a claim: do not write a judgment entry for it. Report it as a finding, and name the plan and the result that it needs.
+
 ## Words for a person
 
 In text that a person reads, call a project's record its logbook, never its "store". Code names, such as `storeDir`, stay as they are. Label each time estimate as agent time (the wall-clock hours of agent runs, with tokens) or human time (the owner's own actions only), with its basis and a range.

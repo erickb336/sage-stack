@@ -1,5 +1,6 @@
 import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
+import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -200,7 +201,7 @@ test("the transfer commands through the server: unclaim, pickup and a Replace by
   assert.equal(await s.call("gate_answer", { gate: "G3", option: 1 }), "G3 answered · approve · T1, T2 chief C2");
 });
 
-const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
+const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
 const BRIEF = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((field) => `${field}: the ${field.toLowerCase()}.`).join("\n");
 const LEAD = "/root/sage_lead_t1_r1";
 async function leadWorld(t) {
@@ -221,6 +222,38 @@ async function reviewed(w, role, text, record = async () => {}) {
   assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
   return run;
 }
+test("the assigned Codex lead records a reviewed duty through the state server on its own task", async t => {
+  const w = await leadWorld(t), { instructionExposure } = await import("../packages/sage-core/instruction-inputs.mjs");
+  const git = (...args) => execFileSync("git",["-C",w.project,"-c","user.name=Test","-c","user.email=test@example.test",...args],{encoding:"utf8"}).trim();
+  const base = installMergeHead(w.project);
+  git("checkout","-qb","sage/t1-a",base);
+  writeFileSync(join(w.project,"AGENTS.md"),"Use the customer's words.\n");
+  git("add","AGENTS.md");
+  git("commit","-qm","Add a judgment duty");
+  const sha = git("rev-parse","HEAD"), duty = instructionExposure(w.project,sha).duties[0];
+  assert.match(await w.lead("task_set",{task:"T1",fields:{state:"building",pr:"41"}}),/T1 building/);
+  const project = basename(w.tool.storeDir(w.project,w.env));
+  const row = {project,task:"T1",pr:"41",base,main:base,head:sha,duty:duty.id,claim:duty.text,type:"judgment",
+    decision:"Choose refund or credit.",consequence:"The customer can expect cash.",reason:"The transaction decides the term."};
+  const keep = async (role,actor,entries) => {
+    const started = await w.lead("run_add",{task:"T1",role,...(role === "implementer" ? {branch:"sage/t1-a"} : {})});
+    assert.equal(typeof started,"string",JSON.stringify(started));
+    const run = started.split(" ")[0];
+    const text = ["STATUS done","RESULT CLEAN","EVIDENCE reviewed the customer wording",...entries,"FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1-a head "+sha].join("\n");
+    w.tool.keepRunActor(w.project,{task:"T1",run,role,sha,actor},w.env);
+    w.tool.keepReport(w.project,{task:"T1",run,role,sha,text},w.env);
+    assert.equal(await w.lead("run_done",{run,status:"done",tokens:1}),run + " done");
+    return {run,digest:createHash("sha256").update(text).digest("hex")};
+  };
+  const author = await keep("implementer","assigned-implementer",[]);
+  assert.match(await w.lead("task_set",{task:"T1",fields:{state:"reviewing"}}),/T1 reviewing/);
+  const review = await keep("code-reviewer","assigned-reviewer",["Instruction " + JSON.stringify(row)]);
+  await w.lead("verdict",{task:"T1",sha,kind:"review-clean",pr:41,cycle:1,run:review.run});
+  const evidence = {task:"T1",pr:41,sha,duty:duty.id,type:"judgment",...review,author:author.run};
+  assert.match(await w.lead("evidence",evidence),/judgment recorded for AGENTS.md:1/);
+  assert.match((await w.lead("evidence",{...evidence,task:"T2"})).denied,/only its own task/);
+});
+
 const CLEAN = `STATUS done\nRESULT CLEAN\nEVIDENCE npm test passed\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH sage/t1-a head ${SHA}`;
 const FOUND = CLEAN.replace("RESULT CLEAN", "RESULT FINDINGS").replace("FINDINGS none", "FINDINGS\n- K1 medium a.js:1 a bad value\n  proof: npm test\n  saw: not ok 1 a bad value");
 const proofCheck = (w, outcomes) => reviewed(w, "qa", CLEAN.replace("RESULT CLEAN", "RESULT PASS").replace("EVIDENCE npm test passed", `EVIDENCE\n${Object.entries(outcomes).map(([key, outcome]) => `- ${key} ${outcome}`).join("\n")}`));
@@ -734,7 +767,7 @@ test("T1143: the Codex chief adds and reads the prior-art index through prior_ar
 test("the state server lists one tool for each state-tool command, and marks only the reads read-only", async (t) => {
   const s = await connect(t);
   const tools = await s.tools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
     "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "unclaim", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
@@ -1194,14 +1227,15 @@ test("the lint tool runs the state tool's lint on the task and the SHA, and verd
 });
 
 test("merge_check gives the state tool's refusal for a task moved off a shared PR's head branch unchanged, with the branch= that puts it back (R1759-1)", async (t) => {
-  const { call } = await connect(t);
+  const { call, project } = await connect(t);
+  const SHA = installMergeHead(project);
   await call("init");
   for (const title of ["one", "two"]) await call("task_add", { name: tname(), title, size: "tiny", priority: "P1" });
   for (const task of ["T1", "T2"]) {
     await call("task_set", { task, fields: { state: "briefed", branch: "codex/t1-a", pr: "41" } });
     await call("verdict", { task, kind: "checks-pass", sha: SHA, pr: 41 });
   }
-  assert.match(await call("merge_check", { sha: SHA, pr: 41, head: "codex/t1-a" }), /^2 tasks have verdicts on 1111111 or belong to PR 41, and each must pass/);
+  assert.match(await call("merge_check", { sha: SHA, pr: 41, head: "codex/t1-a" }), new RegExp(`^2 tasks have verdicts on ${SHA.slice(0,7)} or belong to PR 41, and each must pass`));
   await call("task_set", { task: "T2", fields: { branch: "codex/t2" } });
   const { error } = await call("merge_check", { sha: SHA, pr: 41, head: "codex/t1-a" });
   assert.equal(error.replace(/ \S+ T2,/, " T2,"), `sage: PR 41's head branch "codex/t1-a" is not a branch of T2, so the merge check refuses: each task that is or was on a pull request must own its head branch, a branch named for the task. It is the branch of another task, so set the branch= back to it: sage task T2 set branch=codex/t1-a, or the user lands this pull request.`);
@@ -1484,6 +1518,7 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
   const commit = (message) => { git("commit", "-q", "--allow-empty", "-m", message); return git("rev-parse", "HEAD"); };
   git("checkout", "-q", "-b", "main");
   const base = commit("SAMPLE base");
+  git("update-ref","refs/remotes/origin/main",base);
   const book = (await s.call("init")).slice(8);
   assert.match(await s.call("task_add", { name: tname(), title: "SAMPLE: arena", size: "small", add: "arena", why: "no clear answer", priority: "P2" }), /route arena,build,code-review,qa/);
   const pages = await s.call("pages", { task: "T1" });

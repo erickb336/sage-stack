@@ -13,6 +13,13 @@ const HOOK = "sage-hook.mjs";
 const command = (file, event) => JSON.parse(readFileSync(join(HOOKS, file), "utf8")).hooks[event][0].hooks[0].command;
 const REGISTERED = { [HOOK]: command("claude.json", "Stop") };
 
+function installRealHook(install) {
+  copyFileSync(join(HOOKS, HOOK), join(install, "hooks", HOOK));
+  for (const part of ["agents", "core", "instruction-inputs"]) {
+    cpSync(join(HOOKS, "..", part), join(install, part), { recursive: true });
+  }
+}
+
 function home() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-launcher-")));
   const cache = join(dir, ".claude", "plugins", "cache", "sage", "sage");
@@ -21,7 +28,6 @@ function home() {
     mkdirSync(join(cache, v, ".claude-plugin"), { recursive: true });
     writeFileSync(join(cache, v, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "sage", ...(release === undefined ? {} : { metadata: { release } }) }));
     for (const file of readdirSync(HOOKS)) copyFileSync(join(HOOKS, file), join(cache, v, "hooks", file));
-    cpSync(join(HOOKS, "../core"), join(cache, v, "core"), { recursive: true });
     for (const name of Object.keys(REGISTERED)) {
       const file = join(cache, v, "hooks", name);
       if (withHook) writeFileSync(file, `process.stdout.write(JSON.stringify({ version: ${JSON.stringify(v)}, argv1: process.argv[1] }));\n`);
@@ -79,10 +85,7 @@ test("a record that points outside the cache, through a symbolic link that leave
 
 test("the real hook, run through the launcher from an old session, names the newest install's state tool", () => {
   const h = home();
-  copyFileSync(join(HOOKS, HOOK), join(h.newer, "hooks", HOOK));
-  cpSync(join(HOOKS, "../core"), join(h.newer, "core"), { recursive: true });
-  mkdirSync(join(h.newer, "agents"));
-  copyFileSync(join(HOOKS, "../agents/chief-of-staff.md"), join(h.newer, "agents", "chief-of-staff.md"));
+  installRealHook(h.newer);
   h.record(h.newer);
   const out = JSON.parse(h.run(HOOK, { session_id: "s1", hook_event_name: "UserPromptSubmit", prompt: "sage mode" }));
   assert.match(out.hookSpecificOutput.additionalContext, new RegExp(`The state tool: node ${join(h.newer, "skills/sage/sage.mjs")} <command>`));
@@ -151,10 +154,7 @@ test("a hook that throws on import falls back to the own hook, and when both thr
   writeFileSync(join(h.newer, "hooks", HOOK), `throw new Error("broken new");\n`);
   h.record(h.newer);
   assert.equal(h.ran(), "old", "the own marker hook runs");
-  copyFileSync(join(HOOKS, HOOK), join(h.old, "hooks", HOOK));
-  cpSync(join(HOOKS, "../core"), join(h.old, "core"), { recursive: true });
-  mkdirSync(join(h.old, "agents"));
-  copyFileSync(join(HOOKS, "../agents/chief-of-staff.md"), join(h.old, "agents", "chief-of-staff.md"));
+  installRealHook(h.old);
   h.run(HOOK, { session_id: "s1", hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
   assert.match(JSON.parse(h.run(HOOK, merge)).hookSpecificOutput.permissionDecisionReason, /^sage: merge only the checked commit/, "the real own hook still checks the merge");
   writeFileSync(join(h.old, "hooks", HOOK), `throw new Error("broken old");\n`);

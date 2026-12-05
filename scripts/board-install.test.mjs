@@ -13,6 +13,8 @@ async function fixture() {
   const temp = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-install-")));
   const source = join(temp, "source"), packages = join(source, "packages"), board = join(packages, "sage-board"), core = join(packages, "sage-core");
   mkdirSync(board, { recursive: true }); mkdirSync(core);
+  mkdirSync(join(packages,"instruction-inputs"));
+  writeFileSync(join(packages,"instruction-inputs","codex.json"), readFileSync(new URL("../packages/instruction-inputs/codex.json",import.meta.url)));
   writeFileSync(join(board, "install.mjs"), readFileSync(INSTALLER));
   writeFileSync(join(board, "package.json"), '{"type":"module"}');
   writeFileSync(join(board, "cli.mjs"), 'import { sample } from "../sage-core/index.mjs"; process.stdout.write(sample);');
@@ -29,7 +31,8 @@ test("board install: stable copy runs after its source is gone and excludes othe
   const f = await fixture();
   const result = f.api.installBoard(f.options);
   assert.equal(result.cliPath, join(f.installDir, "packages", "sage-board", "cli.mjs"));
-  assert.deepEqual(readdirSync(join(f.installDir, "packages")).sort(), ["sage-board", "sage-core"]);
+  assert.deepEqual(readdirSync(join(f.installDir, "packages")).sort(), ["instruction-inputs", "sage-board", "sage-core"]);
+  assert.deepEqual(readFileSync(join(f.installDir,"packages/instruction-inputs/codex.json")),readFileSync(join(f.packages,"instruction-inputs/codex.json")));
   assert.equal(readFileSync(join(f.installDir, "packages", "sage-core", "index.mjs"), "utf8"), readFileSync(join(f.core, "index.mjs"), "utf8"));
   rmSync(f.source, { recursive: true });
   const out = spawnSync(f.nodePath, [result.cliPath, "board", "--status"], { encoding: "utf8", timeout: 60_000 });
@@ -41,7 +44,7 @@ test("board install: stable copy runs after its source is gone and excludes othe
 test("F-T1065-13: a stable copy of the plugin's board carries the licences of the packages that its bundles hold", async () => {
   const temp = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-install-plugin-")));
   const plugin = join(temp, "plugin"), board = join(plugin, "board");
-  for (const folder of ["board", "core", "licenses", "skills"]) mkdirSync(join(plugin, folder), { recursive: true });
+  for (const folder of ["board", "core", "instruction-inputs", "licenses", "skills"]) mkdirSync(join(plugin, folder), { recursive: true });
   writeFileSync(join(board, "install.mjs"), readFileSync(INSTALLER));
   writeFileSync(join(board, "package.json"), '{"type":"module"}');
   writeFileSync(join(board, "cli.mjs"), "");
@@ -52,7 +55,7 @@ test("F-T1065-13: a stable copy of the plugin's board carries the licences of th
   writeFileSync(configPath, "{}");
   const api = await import(pathToFileURL(join(board, "install.mjs")).href);
   api.installBoard({ configPath, installDir, nodePath: realpathSync(process.execPath) });
-  assert.deepEqual(readdirSync(join(installDir, "packages")).sort(), ["board", "core", "licenses"]);
+  assert.deepEqual(readdirSync(join(installDir, "packages")).sort(), ["board", "core", "instruction-inputs", "licenses"]);
   assert.equal(readFileSync(join(installDir, "packages", "licenses", "react.txt"), "utf8"), "react 19.3.1\n\nMIT License");
 });
 

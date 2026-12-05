@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { SPEND_FIELDS, USAGE_FIELDS, measureTotals, spendText, tokenCount, usageText, usageRegistry, usageSnapshot, validUsageSnapshot, usageSummary } from "./usage.mjs";
 import { gitPaths, readLocalGit } from "./local-git.mjs";
+import { instructionExposure, instructionTestCommands } from "./instruction-inputs.mjs";
+import { instructionBinding, missingInstruction, passedCases, reportDigest, validateInstructionRecord } from "./instruction-proof.mjs";
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -137,7 +139,7 @@ const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).m
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox"];
 const OPTIONS = {
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
@@ -161,6 +163,7 @@ const OPTIONS = {
   "finding move": ["to", "into", "size", "why"],
   verdict: ["sha", "kind", "cycle", "pr", "run"],
   lint: ["sha"],
+  "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design"],
   "gate answer": ["option", "other-hex", "via", "seen"],
   log: ["why"],
@@ -712,6 +715,99 @@ function enrichUsage(dir, id, opt) {
 
 const BACKS = { "code-reviewer": ["review-clean", "findings"], "security-reviewer": ["security-clean", "findings"], "ux-reviewer": ["ux-clean", "findings"], qa: ["qa-pass", "qa-fail"] };
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
+
+function testedTree(checkout, sha, started) {
+  return readLocalGit(checkout, ["ls-tree", "-r", "-z", "--name-only", sha]).toString().split("\0").filter(Boolean)
+    .every(path => lstatSync(join(checkout, path)).ctimeMs < started);
+}
+
+function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, env = process.env) {
+  if (!/^R[1-9]\d*$/.test(run) || typeof actor !== "string" || !actor.trim() || actor.length > 512) return;
+  const dir = storeDir(project, env), row = read(dir, "runs").find(r => r.id === run);
+  if (row?.task !== task || row.role !== role) return;
+  const cases = new Set();
+  if (role === "qa" && /^[a-f0-9]{40}$/.test(sha)) {
+    const eligible = new Map();
+    let commands;
+    for (const output of outputs) {
+      if (typeof output.command !== "string" || typeof output.stdout !== "string" || !output.stdout.includes("TAP version ")) continue;
+      const [, quoted, plain, named] = /^cd (?:'([^']+)'|([^\s'"\\$`;&|<>()]+)) && (.+)$/.exec(output.command) ?? [];
+      const command = named ?? output.command, cwd = named ? quoted ?? plain : output.cwd;
+      const suite = /^node --test --test-reporter=tap ([\w./-]+)$/.exec(command)?.[1] ??
+        (commands ??= instructionTestCommands(project,sha)).get(command);
+      if (!suite || suite.startsWith("-") || suite.split("/").some(s => !s || s === "." || s === "..")) continue;
+      const found = passedCases(output.stdout, suite);
+      if (!found.length || typeof cwd !== "string" || !isAbsolute(cwd) || !Number.isFinite(output.started)) continue;
+      const key = JSON.stringify([cwd, suite, output.started]);
+      if (!eligible.has(key)) {
+        let matches = false;
+        try {
+          matches = realpathSync(cwd) === gitPaths(cwd, ["rev-parse", "--show-toplevel"])[0] &&
+            projectRoot(cwd) === projectRoot(project) && gitPaths(cwd, ["rev-parse", "--verify", "HEAD"])[0] === sha &&
+            gitPaths(cwd, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", suite]).length === 1 &&
+            !readLocalGit(cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", sha, "--"]).length &&
+            testedTree(cwd, sha, output.started);
+        } catch {}
+        eligible.set(key, matches);
+      }
+      if (eligible.get(key)) for (const hash of found) if (cases.size < 512) cases.add(hash);
+    }
+  }
+  const brief = readRegular(join(dir, "briefs", run + ".md"), { link: false, max: 1 << 20 });
+  const folder = join(dir, "kept"), mark = JSON.stringify({ actor: reportDigest(actor), sha: /^[a-f0-9]{40}$/.test(sha) ? sha : "",
+    ...(brief && { brief: reportDigest(brief) }), cases: [...cases] });
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const file = join(folder, run + ".actor"), temp = join(folder, ".actor-" + randomUUID());
+  writeFileSync(temp, mark, { flag: "wx", mode: 0o600 });
+  try { linkSync(temp, file); }
+  catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    const saved = JSON.parse(readRegular(file, { link: false, max: 65536 }));
+    if (saved.actor !== reportDigest(actor) || saved.sha !== (sha || "")) refuse(run + " already has an actor receipt for another agent or head.");
+  } finally { unlinkSync(temp); }
+}
+
+const instructionFile = dir => join(dir, "instruction-evidence.json");
+const instructionRecords = dir => JSON.parse(readRegular(instructionFile(dir), { link: false, max: 4 << 20 }) ?? "[]");
+function instructionContext(dir, runs, verdicts) {
+  const once = read => {
+    const files = new Map();
+    return run => {
+      if (!files.has(run)) files.set(run, read(run));
+      return files.get(run);
+    };
+  };
+  return {
+    runs, verdicts, retained: once(run => keptOf(dir, run)),
+    briefOf: once(run => readRegular(join(dir, "briefs", run + ".md"), { link: false, max: 1 << 20 })),
+    actorOf: once(run => JSON.parse(readRegular(join(dir, "kept", run + ".actor"), { link: false, max: 65536 }) ?? "null")),
+  };
+}
+
+function recordInstruction(dir, project, task, opt) {
+  if (!PR.test(task.pr) || opt.pr !== task.pr || notFull(opt.sha) || !/^[0-9a-f]{64}$/.test(opt.duty ?? ""))
+    refuse("Give this task's current --pr, full --sha and --duty from the merge check.");
+  const exposure = instructionExposure(project, opt.sha);
+  if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
+  const duty = exposure.duties.find(d => d.id === opt.duty);
+  if (!duty) refuse("The named duty is not delivered by this change. Read the current merge check.");
+  const binding = instructionBinding(basename(dir), task.id, task.pr, exposure, duty);
+  const ref = { ...binding, type: opt.type, run: opt.run, digest: opt.digest, author: opt.author };
+  delete ref.text;
+  const records = instructionRecords(dir);
+  const same = r => r.duty === ref.duty && r.task === ref.task && r.project === ref.project && r.pr === ref.pr &&
+    r.main === ref.main && r.base === ref.base && r.head === ref.head;
+  try { validateInstructionRecord(binding, ref, instructionContext(dir, read(dir, "runs"), read(dir, "ledger")),
+    records.find(r => same(r) && r.type === "plan")); } catch (e) { refuse(e.message + ". Nothing changed."); }
+  const prior = records.find(r => same(r) && r.type === ref.type && r.run === ref.run);
+  if (prior && Object.entries(ref).every(([k,v]) => prior[k] === v)) return "Instruction evidence already recorded for " + ref.duty;
+  if (prior || (ref.type === "plan" && records.some(r => same(r) && r.type === "plan"))) refuse("This registration or review already has a different record.");
+  const started = ref.type === "plan" ? { started: read(dir, "runs").filter(r => r.task === task.id && r.status !== "queued").map(r => r.id) } : {};
+  const content = JSON.stringify([...records, { ...ref, ...started, at: new Date().toISOString() }]) + "\n";
+  if (Buffer.byteLength(content) > (4 << 20)) refuse("The instruction evidence file would exceed 4 MiB.");
+  swap(instructionFile(dir), content);
+  return "Instruction " + ref.type + " recorded for " + visible(duty.path) + ":" + duty.from + " on " + ref.head;
+}
 
 function keepReport(project, { task, run, role, sha = "", text } = {}, env = process.env) {
   const dir = storeDir(project, env);
@@ -2159,9 +2255,9 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
   if (!rows.some((r) => r.kind === "checks-pass")) return { ok: false, reason: `${who}: no checks-pass on this SHA. Run the checks on it and record checks-pass.` };
   const linted = rows.filter((r) => LINT_KINDS.includes(r.kind)).at(-1)?.kind;
   if (lint && linted !== "lint-pass") return { ok: false, reason: lint.error
-    ? `${who}: the merge check cannot read the git checkout of the project (${lint.error}), so it cannot tell if origin/main has a root ${LINT_CONFIG}. Run it with --project set to the project's git checkout.`
-    : !lint.main ? `${who}: ${visible(lint.top)} has a root ${LINT_CONFIG} but no origin/main, and lint reads its rules only from the tip of origin/main, so no SHA here can get lint-pass. lint needs a remote named origin with a branch named main.`
-    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and origin/main ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` };
+    ? `${who}: the merge check cannot read the git checkout of the project (${lint.error}), so it cannot tell if the default branch of origin has a root ${LINT_CONFIG}. Run it with --project set to the project's git checkout.`
+    : !lint.main ? `${who}: ${visible(lint.top)} has a root ${LINT_CONFIG} but no origin/main and no origin/HEAD, and lint reads its rules only from the tip of origin's default branch, so no SHA here can get lint-pass. lint needs a remote named origin with a branch named main, or an origin/HEAD (git remote set-head origin --auto).`
+    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and ${lint.name} ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` };
   const perCycle = kindsOf(task, docs);
   const want = perCycle.length ? cycles : 1;
   const clean = perCycle.length ? cleanCycles(task, rows, docs) : 1;
@@ -2290,8 +2386,8 @@ function lintOffer(dir, at, tools, opt) {
 function adoptTask(dir, g, opt, project, env) {
   let at;
   try { at = lintBase(project); } catch (e) { refuse(`the lint offer cannot read the git checkout ${visible(project)} (${e?.message ?? e}). Give --project the project's git checkout. Nothing changed.`); }
-  if (!at.main) refuse(`${visible(at.top)} has no origin/main, and sage reads the project's languages from it. Fetch origin, then answer ${g.id} again. Nothing changed.`);
-  if (at.config) return ` · origin/main ${at.main.slice(0, 7)} has a root ${LINT_CONFIG} now, so sage frames no task.`;
+  if (!at.main) refuse(`${visible(at.top)} has no origin/main and no origin/HEAD, and sage reads the project's languages from origin's default branch. Fetch origin, then answer ${g.id} again. Nothing changed.`);
+  if (at.config) return ` · ${at.name} ${at.main.slice(0, 7)} has a root ${LINT_CONFIG} now, so sage frames no task.`;
   const languages = projectLanguages(at.top, at.main), tools = toolsDir(dir), own = toolsAstGrep(tools);
   const task = frame(dir, `Add the no-comments lint rules for ${languageList(languages) || "the project"}`, "small", [], [], { priority: "P2", ...chiefTag(opt) });
   const folder = pagesDir(project, task.id, env), page = join(folder, "brief.md");
@@ -2320,17 +2416,22 @@ function boardLandingCheck(sha, env, logbook, pr, checkout) {
   return assessMerge(sha, env, { pr, readOnly: true, checkout }, logbook);
 }
 
+const checkoutTop = (path) => {
+  try { return gitPaths(path, ["rev-parse", "--show-toplevel"])[0]; } catch (e) { if (typeof e?.status !== "number") throw e; return path; }
+};
+
 function assessMerge(sha, env, options, logbook = null) {
   const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
-  const overlap = judged.ok && options.pr && options.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), options.project, env);
+  const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env);
   const refused = overlap ? { ok: false, reason: overlap } : judged;
   const verdict = !refused.ok && seen.docs?.only ? { ok: false, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
-function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
+function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
+    const project = seen.project = folder === undefined ? undefined : checkoutTop(folder);
     if (notFull(sha)) return { ok: false, reason: notFull(sha) };
     if (head !== undefined && !pr) return { ok: false, reason: "--head needs --pr: the head branch is the pull request's." };
     if (head === "") return { ok: false, reason: "--head is empty: give the pull request's head branch (F-T273-10)." };
@@ -2378,7 +2479,19 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, ses
       if (head !== undefined && ofPr.size) absent.push(...tasks.filter((t) => !ofPr.has(t.id) && owns(t.id)).map((t) => ({ name: `${visible(dir)} ${t.id}`, how: how(t.id) })));
       const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], book ? rowsOf(book.gates) : [], decisions);
       const chief = basename(dir) !== mine ? undefined : merger ?? (session !== undefined ? chiefFor(project, session, env) : undefined);
-      const lint = lintNeed(gitOf(dir)), shut = archivedIn(dir), docs = docsAt(dir);
+      const checkoutRoot = gitOf(dir);
+      let instructionReason;
+      const checkPrs = pr ? (ofPr.size ? [pr] : []) : [...new Set(rows.map(row => row.pr).filter(value => PR.test(value)))];
+      if (checkoutRoot && checkPrs.length) {
+        const exposure = checkoutFact("instructions", [checkoutRoot, sha, "instructions"], { error: "instruction evidence is not checked yet" });
+        for (const number of checkPrs) {
+          const contributing = pr ? ofPr : prHistory(number, tasks, decisions, ledger);
+          instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger)));
+          if (instructionReason) break;
+        }
+        if (instructionReason) seen.docs = null;
+      }
+      const lint = lintNeed(checkoutRoot), shut = archivedIn(dir), docs = docsAt(dir);
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
         const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? []), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
@@ -2396,6 +2509,9 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project, locked, ses
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
         return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, ...verdict, ...fresh, ...busy, ...arena, ...held, ...owner, ...archived };
       });
+      if (instructionReason && checked.every(r => r.ok)) {
+        checked[0] = { ...checked[0], ok: false, reason: instructionReason };
+      }
       const here = new Map(checked.map((r) => [r.id, r]));
       const samePr = (a, b) => (pr ? !!(here.get(a.id)?.ofPr && here.get(b.id)?.ofPr) : !!a.pr && prNumber(a.pr) === prNumber(b.pr));
       const answers = new Map();
@@ -3758,6 +3874,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       write(dir, "findings", findings);
       return `${f.key} ${f.status} · ${f.triage}`;
     }
+    case "evidence": {
+      if (pos.length !== 1) refuse("evidence takes one task id.");
+      const { task } = taskOf(dir, sub);
+      notHeld(task, "evidence");
+      return recordInstruction(dir, project, task, opt);
+    }
     case "verdict": {
       const { tasks, task } = taskOf(dir, need(sub, "the task id"));
       notHeld(task, "verdict");
@@ -3811,9 +3933,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (notFull(sha)) refuse(notFull(sha));
       let at, result;
       try { at = lintBase(project); } catch (e) { refuse(`lint cannot read the git checkout ${visible(project)} (${e?.message ?? e}). Give --project the project's git checkout. Nothing changed.`); }
-      if (!at.main && at.local) refuse(`${visible(at.top)} has a root ${LINT_CONFIG} but no origin/main, and lint reads its rules only from the tip of origin/main, so it cannot lint ${sha.slice(0, 7)}. lint needs a remote named origin with a branch named main. Nothing changed.`);
+      if (!at.main && at.local) refuse(`${visible(at.top)} has a root ${LINT_CONFIG} but no origin/main and no origin/HEAD, and lint reads its rules only from the tip of origin's default branch, so it cannot lint ${sha.slice(0, 7)}. lint needs a remote named origin with a branch named main, or an origin/HEAD (git remote set-head origin --auto). Nothing changed.`);
       const tools = toolsDir(dir);
-      if (!at.config) return `${task.id} · ${sha.slice(0, 7)}: ${at.main ? `origin/main ${at.main.slice(0, 7)} has` : `${visible(at.top)} has no origin/main and`} no ${LINT_CONFIG} at its root, so there is nothing to lint, and the merge check needs no lint verdict.${at.main ? lintOffer(dir, at, tools, opt) : " Nothing changed."}`;
+      if (!at.config) return `${task.id} · ${sha.slice(0, 7)}: ${at.main ? `${at.name} ${at.main.slice(0, 7)} has` : `${visible(at.top)} has no origin/main and`} no ${LINT_CONFIG} at its root, so there is nothing to lint, and the merge check needs no lint verdict.${at.main ? lintOffer(dir, at, tools, opt) : " Nothing changed."}`;
       const binary = toolsAstGrep(tools);
       if (!binary) refuse(`ast-grep ${AST_GREP_VERSION} is not in sage's tools folder ${visible(tools)}, so lint cannot run, and it writes no verdict. With the owner's yes, install it in the tools folder from the lockfile that sage pins: ${installCommand(tools)}`);
       try { result = lintChange(project, sha, binary, at); } catch (e) { refuse(`lint could not check ${sha.slice(0, 7)}: ${visible(String(e?.message ?? e))}. ${e?.fix ?? "lint has no known fix for this error: tell the owner, with this message."} Nothing changed.`); }
@@ -4145,5 +4267,5 @@ const { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pl
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { spawnSync as rawSpawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { splitTest } from "./test-split.mjs";
 import { leadProblem as leadPolicy, leadRequest } from "../packages/sage-core/lead-policy.mjs";
+import { instructionExposure } from "../packages/sage-core/instruction-inputs.mjs";
+import { reportDigest } from "../packages/sage-core/instruction-proof.mjs";
 
 const test = splitTest(10, globalThis.LEAD_AGENT_PART);
 
@@ -93,7 +95,7 @@ function table(first) {
   return m[1].trim().split("\n").map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
 }
 
-function project({ size = "small", config = [], framed = false, add = [], file, checks = [], origin, env: more = {} } = {}) {
+function project({ size = "small", config = [], framed = false, add = [], file, contents = "changed\n", checks = [], origin, env: more = {} } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-lead-agent-")));
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
@@ -103,7 +105,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   spawnSync("git", ["init", "-q", "-b", "main", folder]);
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
   if (origin) git("config", "protocol.https.allow", "never"), git("remote", "add", "origin", origin);
-  if (file) git("update-ref", "refs/remotes/origin/main", "main");
+  git("update-ref", "refs/remotes/origin/main", "main");
   const piped = (input, ...args) => spawnSync("git", ["-C", folder, ...args], { input }).stdout.trim();
   const send = (event) => {
     const r = spawnSync("node", LAUNCHER, { input: JSON.stringify({ session_id: "s1", cwd: folder, ...event }), env });
@@ -139,7 +141,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   assert.equal(p.startLead(), undefined, "the sage starts lead-T1");
   p.commit = () => {
     const parent = git("rev-parse", "--verify", "--quiet", "sage/t1-example") || git("rev-parse", "main");
-    const tree = file ? piped(`100644 blob ${piped("changed\n", "hash-object", "-w", "--stdin")}\t${file}\n`, "mktree") : `${parent}^{tree}`;
+    const tree = file ? piped(`100644 blob ${piped(contents, "hash-object", "-w", "--stdin")}\t${file}\n`, "mktree") : `${parent}^{tree}`;
     const sha = git("-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", tree, "-p", parent, "-m", "work");
     git("update-ref", "refs/heads/sage/t1-example", sha);
   };
@@ -150,7 +152,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
     writeFileSync(join(bin, "remote"), bare);
     git("remote", "remove", "origin");
     git("remote", "add", "origin", bare);
-    git("push", "-q", "origin", "sage/t1-example");
+    git("push", "-q", "origin", "main", "sage/t1-example");
     return bare;
   };
   p.remoteCommit = (bare) => {
@@ -173,7 +175,11 @@ function play(lines, p) {
   const roles = {}, ran = [], sage = [], moves = [];
   let printed, last, logbook, recheck = new Set();
   let blocked = false;
-  const fill = (text) => text.replaceAll("<sha>", () => p.head()).replaceAll("<sha7>", () => p.head().slice(0, 7)).replaceAll("<logbook>", () => logbook ?? assert.fail("<logbook> before sage logbook"));
+  const fill = (text) => text.replaceAll("<sha>", () => p.head()).replaceAll("<sha7>", () => p.head().slice(0, 7)).replaceAll("<logbook>", () => logbook ?? assert.fail("<logbook> before sage logbook"))
+    .replaceAll("<id>", () => instructionExposure(p.folder, p.head()).duties[0].id)
+    .replaceAll("<base>", () => p.git("rev-parse", "origin/main"))
+    .replaceAll("<project>", () => basename(p.chief("logbook")))
+    .replaceAll("<report-sha256>", () => reportDigest(JSON.parse(readFileSync(join(p.chief("logbook"), "kept", "R9.json"), "utf8")).text));
   for (const line of lines) {
     const [mark, ...rest] = line.split(" "), text = rest.join(" ");
     const was = printed;
@@ -215,7 +221,7 @@ function play(lines, p) {
       if (who === "lead-T1") assert.ok(LEAD_RESULTS.includes(result), `${line}: the file gives the lead's RESULT only as ${LEAD_RESULTS.join(", ")}`);
       if (who === "lead-T1" && result === "blocked") blocked = true;
       recheck.delete(agent.agent_type.slice("sage:".length));
-      const out = p.send({ hook_event_name: "SubagentStop", ...agent, stop_hook_active: false, last_assistant_message: report(result, findings) });
+      const out = p.send({ hook_event_name: "SubagentStop", ...agent, stop_hook_active: false, last_assistant_message: report(result, fill(findings)) });
       assert.equal(out?.decision, undefined, `the stop gate blocks ${who}'s report: ${out?.reason}`);
       if (who === "lead-T1") p.lead = undefined;
     } else if (mark === "!" && rest[0] === "sage") {
@@ -244,7 +250,7 @@ function play(lines, p) {
   return { ran, sage, moves, printed: last };
 }
 
-const EXAMPLES = [["A worked example", { framed: true }], ["An example that ends blocked", { config: ["max_agents=2"] }, BLOCKED_EXAMPLE], ["An example in Claude Code", { checks: ["fail"], origin: "https://github.com/o/r.git" }, CI_REPAIR]];
+const EXAMPLES = [["A worked example", { framed: true, file: "CLAUDE.md", contents: "Use the name the customer recognizes.\n" }], ["An example that ends blocked", { config: ["max_agents=2"] }, BLOCKED_EXAMPLE], ["An example in Claude Code", { checks: ["fail"], origin: "https://github.com/o/r.git" }, CI_REPAIR]];
 
 test("T301: each example of the lead file runs through the hook, from lead-T1's start to a passing merge check, and the examples run every command that the file teaches", () => {
   const ran = [];

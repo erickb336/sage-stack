@@ -142,7 +142,7 @@ A task that sage frames itself, such as the follow-up task of a finding, has no 
 
 A tiny task's route is only the build: it has no review and no QA, so it has no cycle. It is clean when its checks pass on its commit.
 
-A **docs-only** pull request has no cycle either, whatever its size or risk flags. When each file that it changes is documentation, it merges after its checks pass, with no review and no QA. A later commit that changes another file brings the cycles back.
+A **docs-only** pull request can omit the usual review cycles after its checks pass. A new duty that an agent receives still needs evidence. A later commit that changes another file brings the cycles back.
 
 Documentation is a Markdown or picture file under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file, never executable and outside dot folders such as `.github`. Code, config and `.txt` files under `docs`, and skill, agent and principle files, are not documentation: skills, agents and principles steer agents. See [Docs-only pull requests](using-sage.md#docs-only-pull-requests).
 

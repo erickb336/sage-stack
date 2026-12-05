@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, createStateTool } from "../packages/sage-core/index.mjs";
+import { installMergeHead } from "./fixtures/merge-head.mjs";
 
 const HEADERS = {
   tasks: "id title size risk route state branch pr round keys",
@@ -67,7 +68,8 @@ const placesOf = text => Object.fromEntries(Object.entries(partsOf(text)).flatMa
 
 test("T280 acceptance: the board shows a PR ready to merge only when sage's own merge check passes on its head", t => {
   const f = fixture(t);
-  const [one, two, three, five] = ["1", "2", "3", "5"].map(digit => digit.repeat(40));
+  const one = installMergeHead(f.project);
+  const [two, three, five] = ["2", "3", "5"].map(digit => digit.repeat(40));
   table(f.book, "tasks", [task("T1", "verified", { pr: "21" }), task("T2", "verified", { pr: "22" }), task("T3", "verified", { pr: "23" }), task("T4", "verified", { pr: "24" }), task("T5", "verified", { pr: "25" })]);
   table(f.book, "ledger", [...clean("T1", "21", one), ...clean("T2", "22", two), ...clean("T3", "23", three, ["checks-pass", "review-clean"]), ...clean("T5", "25", five)]);
   const stranger = join(f.root, "stranger-123456"); mkdirSync(stranger);
@@ -80,7 +82,7 @@ test("T280 acceptance: the board shows a PR ready to merge only when sage's own 
   assert.ok(text.includes("\n- ! Sample T2: ready to merge. The merge check refuses its last commit; the chief repairs it.\n"), "a refused merge is the chief's to repair");
   assert.ok(text.includes("\n- Sample T4. The merge check is not checked, because the board does not know the last commit of its PR.\n"), text);
   assert.match(detail, /The merge check refuses 5555555\. Stranger-123456 has verdicts on 5555555/, "the reason names the folder, not its path");
-  assert.match(detail, /The merge check passes on 1111111\. The board does not check the PR's head branch\./);
+  assert.ok(detail.includes(`The merge check passes on ${one.slice(0, 7)}. The board does not check the PR's head branch.`));
   assert.match(detail, /The merge check refuses 2222222\. T2 has open findings/);
   assert.match(detail, /The merge check refuses 3333333\. T3/);
   assert.match(detail, /The merge check is not checked, because the board does not know the last commit of PR 24\./);
@@ -91,7 +93,7 @@ test("T280 acceptance: the board shows a PR ready to merge only when sage's own 
 test("T205 acceptance: the chat board's state columns describe the recorded tasks without logbook writes", t => {
   const f = fixture(t);
   table(f.book, "tasks", [task("T1", "framed"), task("T2", "designing"), task("T3", "held"), task("T4", "reviewing"), task("T5", "pr-ready", { pr: "12" }), task("T6", "merged"), task("T7", "abandoned")]);
-  table(f.book, "ledger", clean("T5", "12", HEAD));
+  table(f.book, "ledger", clean("T5", "12", installMergeHead(f.project)));
   known(f);
   const recent = new Date(Date.now() - 86400000).toISOString();
   records(f.book, [{ task: "T6", kind: "completion", observedAt: recent, recordedAt: recent, data: { state: "merged", at: recent } }]);
