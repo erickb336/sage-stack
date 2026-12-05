@@ -305,7 +305,7 @@ test("right before gh it reads the record again: the owner's switch must be on, 
   assertRefused(merge(marked), WAIT, "a mark after the on");
   const outside = session();
   permit(outside, { mark: { lines: outside.lines.length + 1 } });
-  assertRefused(merge(outside), "sage's note of this session start does not match Codex's record of this session. Resume the session, then the owner turns autopilot on again. Or the owner merges the pull request in GitHub", "a mark past the record");
+  assertRefused(merge(outside), "sage's note of this session start does not match Codex's record of this session. Resume the session or start a new one, then the owner sends \"autopilot on\" again. Or the owner merges the pull request in GitHub", "a mark past the record");
   const missing = session();
   permit(missing, { transcript: join(SCRATCH, "no-record.jsonl") });
   assertRefused(merge(missing), "sage cannot read Codex's record of this session. Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub (ENOENT)", "no record");

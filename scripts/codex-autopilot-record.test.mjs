@@ -44,7 +44,7 @@ const UNDELIVERED = { on: false, reason: `Codex's record shows the owner's lates
 const REFUSED_ORIGINS = ["automation_cron_scheduled", "automation_heartbeat_scheduled", "goal", "app_tool_send_message"];
 const IN_GITHUB = "The owner merges the pull request in GitHub";
 const FORM = (detail) => ({ refused: `sage does not know the form of Codex's record of this session. ${IN_GITHUB} (${detail})` });
-const RESUME = "Resume the session, then the owner turns autopilot on again. Or the owner merges the pull request in GitHub";
+const RESUME = 'Resume the session or start a new one, then the owner sends "autopilot on" again. Or the owner merges the pull request in GitHub';
 const NO_MARK = { refused: `sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start. ${RESUME}` };
 const BAD_MARK = { refused: `sage's note of this session start does not match Codex's record of this session. ${RESUME}` };
 const VERSION = (version) => ({ refused: `this session runs Codex ${version}, and sage reads the records of Codex 0.164 and later only. Start a new session with Codex 0.164 or later, or the owner merges the pull request in GitHub` });
@@ -89,7 +89,7 @@ test("T1329: recorded opener activation requires current owner authority and a m
     assert.equal(typeof onRefusal(read(rows), TURN, mark, expected), "string", name);
   }
   for (const changed of [undefined, { ...mark, session: "other" }, { ...mark, pid: 4243 }, { ...mark, source: "compact" }, { ...mark, lines: 3 }, { ...mark, lines: -1 }, { ...mark, lines: 4 }]) {
-    assert.equal(typeof onRefusal(read(lines), TURN, changed, expected), "string");
+    assert.ok(onRefusal(read(lines), TURN, changed, expected), JSON.stringify(changed));
   }
   assert.equal(typeof onRefusal(read(lines), TURN, mark, { ...expected, session: "other" }), "string");
 });
@@ -457,7 +457,8 @@ test("T764, F4: the hook's check: a turn whose on Codex has not written yet gets
   assert.match(onRefusal(read([META, agent(started(TURN, "composer")), owner(TURN, "WAIT")]), TURN, mark, caller), /started by an agent/);
   assert.match(onRefusal(read([...running, { type: "event_msg", payload: { type: "task_complete", turn_id: TURN } }]), TURN, mark, caller), /turn-inactive/);
   assert.match(onRefusal(read(running), TURN, mark, { ...caller, pid: 4243 }), /mark-process-mismatch/);
-  assert.match(onRefusal(read(running), TURN, undefined, caller), /mark-session-mismatch/);
+  assert.deepEqual(onRefusal(read(running), TURN, undefined, caller), NO_MARK, "F-T1354-9: with no mark, the hook says what to do");
+  assert.deepEqual(onRefusal(read([META, started(TURN, "composer")]), TURN, undefined, caller), NO_MARK, "F-T1354-9: also for a new turn, before Codex writes the on");
   const recorded = [...running, owner(TURN, "autopilot on")];
   assert.deepEqual(hookOn(read(recorded), TURN, mark, caller), { key: { turn: TURN, from: 4 }, steer: true }, "F-T1352-1: a recorded on that is not the opener is an earlier message: this prompt is a new steer, keyed after it");
   assert.deepEqual(hookOn(read([...running, ...typed(TURN, "autopilot on")]), TURN, mark, caller), { key: { turn: TURN, from: 5 }, steer: true }, "F-T1352-1: an earlier delivered on does not count again; the new steer needs its own delivery");
@@ -639,12 +640,13 @@ test("the record format fails closed: each unknown or broken record refuses", ()
     assert.deepEqual(decide([...base, bad]), FORM("line 22 has an unknown type"), bad);
   }
   assert.deepEqual(decide(base.slice(1)), FORM("no session_meta line"));
-  assert.deepEqual(readRecord(recordFile([], "")), FORM("no session_meta line"), "an empty record");
+  const refusedOf = (record) => ({ refused: record.refused });
+  assert.deepEqual(refusedOf(readRecord(recordFile([], ""))), FORM("no session_meta line"), "an empty record");
   const unread = (code) => ({ refused: `sage cannot read Codex's record of this session. Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub (${code})` });
-  assert.deepEqual(readRecord(join(SCRATCH, "missing.jsonl")), unread("ENOENT"));
-  assert.deepEqual(readRecord(SCRATCH), unread("EISDIR"));
+  assert.deepEqual(refusedOf(readRecord(join(SCRATCH, "missing.jsonl"))), unread("ENOENT"));
+  assert.deepEqual(refusedOf(readRecord(SCRATCH)), unread("EISDIR"));
   const noRecord = { refused: `Codex keeps no record of this session, so sage cannot read the owner's autopilot switch. ${IN_GITHUB}` };
-  for (const path of [undefined, null, "", 7]) assert.deepEqual(readRecord(path), noRecord, String(path));
+  for (const path of [undefined, null, "", 7]) assert.deepEqual(refusedOf(readRecord(path)), noRecord, String(path));
   for (const { refused } of [FORM("line 6 is not JSON"), unread("ENOENT"), noRecord]) assertPlain(refused);
 });
 
@@ -668,7 +670,7 @@ test("a partial last line is re-read up to 3 times, then refuses", () => {
   const pauses = [];
   const writing = { refused: "Codex is still writing its record of this session. Ask for the merge again in a moment (the last line is incomplete)" };
   assertPlain(writing.refused);
-  assert.deepEqual(readRecord(file, { pause: (ms) => pauses.push(ms) }), writing);
+  assert.deepEqual({ refused: readRecord(file, { pause: (ms) => pauses.push(ms) }).refused }, writing);
   assert.deepEqual(pauses, [50, 50, 50]);
   let pause = 0;
   const record = readRecord(file, { pause: () => { if (++pause === 2) appendFileSync(file, `${lines.at(-1).slice(20)}\n`); } });
@@ -696,9 +698,13 @@ function hookHome() {
   installHooks(env.CODEX_HOME);
   return { env, transcript, dir: modeDirectory(env) };
 }
-const RECORD_LINE = (detail) => `sage: the sage hook could not read Codex's record of this session, so autopilot merges nothing in this session for now. Start or resume the session again${detail ? ` (${detail})` : ""}, then send "autopilot on" again.`;
+const AGAIN = "resume the session or start a new one";
+const RECORD_LINE = (cause, step = AGAIN) => `sage: at this session start, ${cause}, so autopilot merges nothing in this session for now. To let it merge, ${step}, then send "autopilot on" again.`;
+const UNREAD = (code) => `sage cannot read Codex's record of this session (${code})`;
+const NO_RECORD = "Codex keeps no record of this session, so sage cannot read the owner's autopilot switch";
+const UNKNOWN_FORM = (detail) => `sage does not know the form of Codex's record of this session (${detail})`;
 const FOLDER_LINE = (folder, code) => `sage: the sage hook could not save its note of this session start, so autopilot merges nothing in this session for now. Check that sage can write to the folder ${folder} (${code}), then start or resume the session again, then send "autopilot on" again.`;
-const limits = (output) => (output?.systemMessage ?? "").split("\n").filter((line) => /note of this session start|record of this session/.test(line));
+const limits = (output) => (output?.systemMessage ?? "").split("\n").filter((line) => /note of this session start|record of this session|^sage: at this session start/.test(line));
 function start(h, source, extra = {}) {
   const r = spawnSync(process.execPath, [join(h.env.CODEX_HOME, "sage-hooks/launch.mjs"), "SessionStart"], { env: h.env, encoding: "utf8",
     input: JSON.stringify({ hook_event_name: "SessionStart", session_id: SESSION, cwd: h.env.HOME, transcript_path: h.transcript, source, ...extra }) });
@@ -838,8 +844,10 @@ test("T1343: a record that gives no safe start fails closed: no mark, a limit li
     start(h, source);
     assert.ok(markOf(h), source);
     appendFileSync(h.transcript, "not json\n");
-    assert.deepEqual(limits(start(h, source)), [RECORD_LINE()], source);
+    assert.deepEqual(limits(start(h, source)), [RECORD_LINE(UNKNOWN_FORM(`line ${ROOT_RECORD.length + 1} is not JSON`), "start a new session")], `${source}: the reader's cause, and a step that helps`);
     assert.equal(markOf(h), undefined, `${source}: no mark, so the merge check refuses`);
+    writeFileSync(h.transcript, [{ ...ROOT_RECORD[0], payload: { ...ROOT_RECORD[0].payload, cli_version: "0.163.0" } }, ...ROOT_RECORD.slice(1)].map((line) => `${JSON.stringify(line)}\n`).join(""));
+    assert.deepEqual(limits(start(h, source)), [RECORD_LINE("this session runs Codex 0.163.0, and sage reads the records of Codex 0.164 and later only", "start a new session with Codex 0.164 or later")], `F-T1354-5, ${source}: a resume does not help, so the line does not say resume`);
   }
 });
 
@@ -878,7 +886,7 @@ test("a start of the root thread's new record before Codex writes it marks line 
     start(h, source);
     assert.equal(markOf(h).lines, 0, `${source}: an empty record marks line 0`);
     writeFileSync(h.transcript, `${JSON.stringify(ROOT_RECORD[0])}\n{"type":"event_m`);
-    assert.deepEqual(limits(start(h, source)), [RECORD_LINE()], source);
+    assert.deepEqual(limits(start(h, source)), [RECORD_LINE("Codex is still writing its record of this session (the last line is incomplete)")], source);
     assert.equal(markOf(h), undefined, `${source}: the reader waits for the last line, then the hook saves no mark`);
   }
 });
@@ -900,30 +908,32 @@ test("F-T663-19, F-T663-25: another thread's start before its record exists, or 
   const h = hookHome();
   start(h, "resume");
   chmodSync(h.transcript, 0o000);
-  try { assert.deepEqual(limits(start(h, "resume")), [RECORD_LINE("EACCES")]); } finally { chmodSync(h.transcript, 0o600); }
+  try { assert.deepEqual(limits(start(h, "resume")), [RECORD_LINE(UNREAD("EACCES"))]); } finally { chmodSync(h.transcript, 0o600); }
   assert.equal(markOf(h), undefined);
   start(h, "startup", { transcript_path: join(SCRATCH, "rollout-2026-11-07T09-00-02-019a0000-0000-7000-8000-0000000c41d1.jsonl") });
   start(h, "clear", { transcript_path: undefined });
   assert.equal(markOf(h), undefined, "no mark: the reader refuses until the session starts again");
 });
 
-test("a resume whose record cannot be counted saves no mark, removes the earlier one, and gives a limit line (F-T663-12)", () => {
-  for (const [name, path, code] of [["a record that is not found", join(SCRATCH, "missing.jsonl"), "ENOENT"], ["no record path", undefined], ["an empty path", ""]]) {
+test("a resume whose record cannot be counted saves no mark, removes the earlier one, and gives a limit line (F-T663-12); a missing and an empty record follow one rule (F-T1354-2)", () => {
+  const empty = join(SCRATCH, `rollout-2026-11-07T09-00-03-${SESSION}.jsonl`);
+  writeFileSync(empty, "");
+  for (const [name, path, cause] of [["a record that is not found", join(SCRATCH, "missing.jsonl"), UNREAD("ENOENT")], ["an empty record", empty, UNKNOWN_FORM("no session_meta line")], ["no record path", undefined, NO_RECORD], ["an empty path", "", NO_RECORD]]) {
     const h = hookHome();
     start(h, "startup");
     assert.ok(markOf(h), name);
     const output = start(h, "resume", { transcript_path: path });
-    assert.deepEqual(limits(output), [RECORD_LINE(code)], name);
+    assert.deepEqual(limits(output), [RECORD_LINE(cause, cause === UNKNOWN_FORM("no session_meta line") ? "start a new session" : AGAIN)], name);
     assert.equal(output.hookSpecificOutput.hookEventName, "SessionStart", `${name}: the event's own answer stays`);
     assert.equal(markOf(h), undefined, `${name}: no mark, so the reader refuses`);
     const fresh = hookHome();
-    assert.deepEqual(limits(start(fresh, "resume", { transcript_path: path })), [RECORD_LINE(code)], `${name}, no earlier mark`);
+    assert.deepEqual(limits(start(fresh, "resume", { transcript_path: path })), limits(output), `${name}, no earlier mark`);
     assert.equal(markOf(fresh), undefined, name);
   }
 });
 
 test("a failed mark save gives the user a plain limit line with its next step, never blocks, and removes the earlier mark", () => {
-  for (const sentence of [...RECORD_LINE("EACCES").split(/(?<=\.) /), ...FOLDER_LINE("X", "EACCES").split(/(?<=\.) /)]) assert.ok(sentence.split(" ").length <= 25, sentence);
+  for (const sentence of [...RECORD_LINE(UNREAD("EACCES")).split(/(?<=\.) /), ...FOLDER_LINE("X", "EACCES").split(/(?<=\.) /)]) assert.ok(sentence.split(" ").length <= 25, sentence);
   for (const source of ["resume", "fork"]) {
     const h = hookHome();
     start(h, source);
@@ -931,7 +941,7 @@ test("a failed mark save gives the user a plain limit line with its next step, n
     chmodSync(h.transcript, 0o000);
     try {
       const output = start(h, source);
-      assert.deepEqual(limits(output), [RECORD_LINE("EACCES")], source);
+      assert.deepEqual(limits(output), [RECORD_LINE(UNREAD("EACCES"))], source);
       assert.equal(output.hookSpecificOutput.hookEventName, "SessionStart", "the event's own answer stays");
       assert.equal(markOf(h), undefined, `${source}: no stale mark stays`);
     } finally { chmodSync(h.transcript, 0o600); }
