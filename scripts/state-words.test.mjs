@@ -106,7 +106,7 @@ const sentenceOf = fixture => { const built = model(fixture), names = new Map(bu
 
 test("T1257: each recorded state and edge case reads as one phrase of the one table, with a mark and a need line only when the owner acts", () => {
   assert.deepEqual(CASES.map(([name, fixture]) => { const said = sentenceOf(fixture); return [name, [said.mark, said.says, said.need]]; }), CASES.map(([name]) => [name, SENTENCES[name]]));
-  assert.equal(sentenceOf(CASES.find(([name]) => name === "F5: verified, the merge check refuses the head")[1]).flag, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1.", "a problem shows as its flag line");
+  assert.equal(sentenceOf(CASES.find(([name]) => name === "F5: verified, the merge check refuses the head")[1]).flag, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.", "a problem shows as its flag line");
 });
 
 test("T1263: ▶ shows only while an agent works on the task; an open task with no agent at work waits; the At work row counts its agents, also for a framed task or one that waits", () => {
@@ -178,8 +178,8 @@ test("T1002: the reason says what the owner answers, what the task waits for, or
   assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(false) }), "Autopilot is off, so review and merge PR 41.");
   assert.equal(reason({ row: task("T1", "framed", { waits: "T2" }), others: [task("T2", "building")] }), "Waits for T2 (in progress).");
   assert.match(reason({ row: task("T1", "framed", { waits: "T2" }), others: [task("T2", "abandoned")] }), /cannot start/);
-  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(false), landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1.");
-  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: autopilot(true), landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1.");
+  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(false), landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.");
+  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: autopilot(true), landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.");
 });
 
 test("T1002: a state that the state tool does not write has no word, also one named like an Object key", () => {

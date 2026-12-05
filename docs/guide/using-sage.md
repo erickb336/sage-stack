@@ -594,6 +594,8 @@ The merge check names the affected file, line, role, duty ID and revisions. The 
 
 A new head or a new tip of main needs a fresh check.
 
+Sage compares the head with the default branch of `origin`, as the checkout records it: `origin/HEAD`, else `origin/main`. A clone and a fetch write `origin/HEAD`. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
+
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
 An optional `heading` selects the content under one Markdown heading. An optional `source` identifies an identical copy. Both paths start at the repository root.
@@ -619,7 +621,15 @@ Give the exact delivered text in `claim`. Anonymous agent output and judge score
 | `plan` | Register the claim, measure, `controlInstruction`, `treatmentInstruction`, positive `minimumGain` and `pairs` before the agents start. Each pair gives its task, two anonymous labels of 16 hex digits and the treatment position (0 or 1, alternating). |
 | `efficacy` | Give the claim, measure, uncertainty, named run and digest for the `judge` and the QA `audit`, and one `work` reference per label. Each reference gives the run and report digest. |
 
-QA runs the test from the root of the reviewed checkout, as a command of its own. Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
+QA runs the test as a command of its own, at the root of a clean checkout of the reviewed head. Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
+
+A Claude agent's shell starts each command in the project's folder, so QA names its checkout in the same command:
+
+```sh
+cd /tmp/R12/head && node --test --test-reporter=tap scripts/release.test.mjs
+```
+
+Give the absolute path of the checkout after `cd`, and the suite path from the root of that checkout. The same form works in Codex.
 
 A case in a suite has the names of its suites and its own name, joined with ` > `, for example `release > empty release`.
 
@@ -627,7 +637,9 @@ The hook keeps the result only when the checkout still has the files of the revi
 
 Any change to the checkout after the test starts voids the result: a checkout of another commit, a reset or an edit of the folder before the QA report, also when the change was undone. Then QA runs the test again.
 
-For another test runner, add a `tests` row to `.sage/instruction-inputs.json` with its exact `command` and repository-relative `suite`. The registration must match on main and the reviewed head. The runner must print a complete TAP result with named cases.
+For another test runner, add a `tests` row to `.sage/instruction-inputs.json` with its exact `command` and repository-relative `suite`. The registration must match on the default branch and the reviewed head. The runner must print a complete TAP result with named cases.
+
+QA can put `cd <checkout> && ` before a registered command too.
 
 Each assigned implementer receives its task case, label and instruction. It returns an `output` entry with `label`, `taskCase` and `artifact`. The judge receives anonymous artifacts and their SHA-256 digests in a separate brief.
 

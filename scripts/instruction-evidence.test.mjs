@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { instructionExposure } from "../plugins/sage/core/instruction-inputs.mjs";
+import { instructionExposure, instructionTestCommands } from "../plugins/sage/core/instruction-inputs.mjs";
 import { reportDigest } from "../plugins/sage/core/instruction-proof.mjs";
 import { outsideRound, readOutside } from "../plugins/sage/core/board-reader.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
@@ -247,6 +247,99 @@ test("every shipped Markdown file of both plugins is required by a delivered ins
     ["plugins/sage/core/references/release-rules.md"]);
 });
 
+const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
+const ROLE_TABLE = /^export const ROLE_PRINCIPLES = Object\.freeze\(\{[\s\S]*?^\}\);\n?/m;
+
+test("F-T1335-43: a PR that changes the Codex role loader or role map code and registers the digest in its own provider map is not held", t => {
+  const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs", loader = "plugins/sage-codex/skills/sage/role.mjs";
+  const mapPath = "plugins/sage-codex/instruction-inputs/codex.json", map = providerMap("codex");
+  h.base({ [rolePath]:bundled(rolePath), [loader]:bundled(loader), [mapPath]:JSON.stringify(map),
+    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}),
+    "plugins/sage-codex/core/roles/qa.md":"Review it.\n", "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
+    "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
+  const held = path => instructionExposure(h.project,h.git("rev-parse","HEAD")).unresolved.filter(message => message.startsWith(path));
+  const newLoader = bundled(loader) + "\n// The loader reads one more role.\n";
+  h.commit({ [loader]:newLoader });
+  assert.equal(held(loader).length,1,"a loader change that registers no digest is held");
+  const registered = { ...map, loaderDigest:reportDigest(newLoader) };
+  h.commit({ [mapPath]:JSON.stringify(registered) });
+  assert.deepEqual(held(""),[],"the head's own map registers the new loader");
+  const newCode = bundled(rolePath) + "\nexport const ROLE_COUNT = 1;\n";
+  h.commit({ [rolePath]:newCode });
+  assert.equal(held(rolePath).length,1,"role map code outside the table that registers no digest is held");
+  h.commit({ [mapPath]:JSON.stringify({ ...registered, rendererDigests:[reportDigest(newCode.replace(ROLE_TABLE,""))] }) });
+  assert.deepEqual(held(""),[],"the head's own map registers the new role map code");
+  const edit = h.commit({ "plugins/sage-codex/core/roles/qa.md":"Review it twice.\n" });
+  const exposure = instructionExposure(h.project,edit);
+  assert.deepEqual(exposure.unresolved,[],"a loader that the installed plugin does not know but main registers does not hold a later PR");
+  assert.deepEqual(exposure.duties.map(d => [d.provider,d.role,d.path,d.text]),[["codex","qa","plugins/sage-codex/core/roles/qa.md","Review it twice."]]);
+});
+
+test("each compared tree is judged by its own provider maps: each key that the check reads comes from the tree's map, not from the installed plugin", async t => {
+  const roleCode = 'export const ROLE_PRINCIPLES = Object.freeze({\n  qa: ["check"],\n  "chief-of-staff": [],\n});\n', loaderCode = "export const load = role => role;\n";
+  const layout = { roleMap:"agent/roles.mjs", roleLoader:"agent/role.mjs", loaderDigest:reportDigest(loaderCode), rendererDigests:[reportDigest("")],
+    roleBindings:"agent/bindings.json", chiefBindings:"agent/chief.json", roles:"agent/roles", principles:"agent/skills/principle-", references:"agent/references", approvals:["qa"] };
+  const layoutFiles = { "agent/roles.mjs":roleCode, "agent/role.mjs":loaderCode, "agent/bindings.json":JSON.stringify({common:{},qa:{}}), "agent/chief.json":"{}",
+    "agent/roles/qa.md":"Review it.\n", "agent/roles/chief-of-staff.md":"Frame it.\n", "agent/roles/report.md":"Return the result.\n",
+    "agent/references/approvals.md":"Ask first.\n", "agent/skills/principle-check/SKILL.md":"---\nname: check\n---\nRun the empty case.\n" };
+  const skill = name => "---\nname: " + name + "\n---\n";
+  const rows = [
+    ["roots", "codex", {roots:["RULES.md"]}, {"RULES.md":"Old.\n"}, {"RULES.md":"New rule.\n"}, ["codex","*","RULES.md"]],
+    ["rootByteLimit", "codex", {rootByteLimit:0}, {"AGENTS.md":"Old.\n"}, {"AGENTS.md":"New rule.\n"}, ["codex","*","AGENTS.md"], "hides"],
+    ["config and fallbackKey", "codex", {config:"agent.toml",fallbackKey:"fallbacks"}, {"agent.toml":'fallbacks = ["GUIDE.md"]\n',"GUIDE.md":"Old.\n"}, {"GUIDE.md":"New rule.\n"}, ["codex","*","GUIDE.md"]],
+    ["limitKey", "codex", {limitKey:"room"}, {".codex/config.toml":"room = 0\n","AGENTS.md":"Old.\n"}, {"AGENTS.md":"New rule.\n"}, ["codex","*","AGENTS.md"], "hides"],
+    ["skills", "codex", {skills:["tools/skills"]}, {"tools/skills/release/SKILL.md":skill("release") + "Old.\n"}, {"tools/skills/release/SKILL.md":skill("release") + "New rule.\n"}, ["codex","skill/release","tools/skills/release/SKILL.md"]],
+    ["roleMap, roleLoader, digests, roleBindings and roles", "codex", layout, layoutFiles, {"agent/roles/qa.md":"Review it twice.\n"}, ["codex","qa","agent/roles/qa.md"]],
+    ["references and approvals", "codex", layout, layoutFiles, {"agent/references/approvals.md":"Ask first, always.\n"}, ["codex","qa","agent/references/approvals.md"]],
+    ["principles", "codex", layout, layoutFiles, {"agent/skills/principle-check/SKILL.md":skill("check") + "Run the empty case twice.\n"}, ["codex","qa","agent/skills/principle-check/SKILL.md"]],
+    ["chiefBindings", "codex", layout, layoutFiles, {"agent/roles/chief-of-staff.md":"Frame it well.\n"}, ["codex","chief-of-staff","agent/roles/chief-of-staff.md"]],
+    ["roots", "claude", {roots:["GUIDE.md"]}, {"GUIDE.md":"Old.\n"}, {"GUIDE.md":"New rule.\n"}, ["claude","*","GUIDE.md"]],
+    ["fallback", "claude", {fallback:"RULES.md"}, {"RULES.md":"Old.\n"}, {"RULES.md":"New rule.\n"}, ["claude","*","RULES.md"]],
+    ["rules", "claude", {rules:".agent/rules"}, {".agent/rules/jobs.md":"Old.\n"}, {".agent/rules/jobs.md":"New rule.\n"}, ["claude","*",".agent/rules/jobs.md"]],
+    ["agents", "claude", {agents:"tools/agents"}, {"tools/agents/rev.md":skill("rev") + "Old.\n"}, {"tools/agents/rev.md":skill("rev") + "New rule.\n"}, ["claude","rev","tools/agents/rev.md"]],
+    ["pluginSkills", "claude", {agents:"tools/agents",pluginSkills:"tools/skills"}, {"tools/agents/rev.md":"---\nname: rev\nskills:\n  - sage:check\n---\nReview.\n","tools/skills/check/SKILL.md":skill("check") + "Old.\n"},
+      {"tools/skills/check/SKILL.md":skill("check") + "New rule.\n"}, ["claude","rev","tools/skills/check/SKILL.md"]],
+    ["skills", "claude", {skills:["tools/claude-skills"]}, {"tools/claude-skills/notes/SKILL.md":skill("notes") + "Old.\n"}, {"tools/claude-skills/notes/SKILL.md":skill("notes") + "New rule.\n"}, ["claude","skill/notes","tools/claude-skills/notes/SKILL.md"]],
+  ];
+  const mapOf = name => (name === "codex" ? "plugins/sage-codex" : "plugins/sage") + "/instruction-inputs/" + name + ".json";
+  for (const [keys, name, override, before, after, [provider, role, path], hides] of rows) await t.test(name + " " + keys, t => {
+    const delivered = withMap => {
+      const h = harbor(t);
+      h.base({ "README.md":"Harbor\n", ...before, ...(withMap && { [mapOf(name)]:JSON.stringify({ ...providerMap(name), ...override }) }) });
+      const exposure = instructionExposure(h.project,h.commit(after));
+      if (withMap) assert.deepEqual(exposure.unresolved,[]);
+      return exposure.duties.some(d => d.provider === provider && d.role === role && d.path === path);
+    };
+    assert.deepEqual([delivered(true),delivered(false)],hides ? [false,true] : [true,false]);
+  });
+});
+
+test("F-T1335-45: the check compares with origin's default branch as the checkout records it, and with none it names the next step", t => {
+  const h = harbor(t);
+  const base = h.base({"README.md":"Harbor\n","release.mjs":"export const count = 1;\n",
+    ".sage/instruction-inputs.json":JSON.stringify({version:1,inputs:[],tests:[{command:"sh run-release-tests.sh",suite:"release.test.mjs"}]})});
+  h.git("update-ref","-d","refs/remotes/origin/main");
+  h.git("update-ref","refs/remotes/origin/master",base);
+  h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/master");
+  const head = h.commit({"release.mjs":"export const count = 2;\n"});
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual([exposure.error,exposure.main,exposure.duties],[undefined,base,[]]);
+  assert.equal(instructionTestCommands(h.project,head).get("sh run-release-tests.sh"),"release.test.mjs","a test command registered on the default branch counts");
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Count","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const project = basename(tool.storeDir(h.project,h.env));
+  const check = () => tool.boardLandingCheck(head,h.env,project,"41",{ logbook:project,root:h.project });
+  const passed = check();
+  assert.equal(passed.ok,true,"a code-only PR merges in a project whose default branch is master: " + passed.reason);
+  h.git("symbolic-ref","--delete","refs/remotes/origin/HEAD");
+  const held = check();
+  assert.equal(held.ok,false);
+  assert.match(held.reason,/no default branch of origin.*Run git remote set-head origin --auto in the project's checkout, then check again\./);
+  assert.doesNotMatch(held.reason,/Git exit/);
+});
+
 function oldGit(t) {
   const real = child_process.execFileSync, refused = [];
   const fake = t.mock.method(child_process,"execFileSync",(file, args, options) => {
@@ -408,14 +501,16 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.equal(h.git("rev-parse","HEAD"),head);
   assert.equal(h.git("status","--porcelain"),"");
   const movedQa = assignment("T1","qa","QA",[{...qaCase,tap:moved.tap}],moved);
-  assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),/checkout changed after the test started/,
-    "a test whose checkout moved before the report proves nothing about the reviewed head");
+  assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),
+    error => /checkout changed after the test started/.test(error.message) && error.message.includes("cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite"),
+    "a test whose checkout moved before the report proves nothing about the reviewed head, and the refusal names the command form that works");
   const nestedCase = {...qaCase,suite:"nested.test.mjs"}, nestedReview = {...review,suite:"nested.test.mjs"};
   const nested = runSuite("nested.test.mjs");
   assert.match(nested.tap,/^    ok 1 - empty release$/m);
   const nestedRead = test => assignment("T1","code-reviewer","Rey",[{...nestedReview,test,result:assignment("T1","qa","QA",[{...nestedCase,test,tap:nested.tap}],nested)}]);
   assert.throws(() => record({...nestedReview,test:"drafts > empty release"},nestedRead("drafts > empty release"),author),/executed and passed/);
-  const claudeQa = h.cli("run","add","T1","--role","qa").match(/^R\d+/)[0];
+  const claudeQa = h.cli("run","add","T1","--role","qa").match(/^R\d+/)[0], chiefCheckout = join(h.folder,"chief");
+  h.git("worktree","add","-q","--detach",chiefCheckout,"main");
   const claudeStarted = new Date().toISOString();
   const claudeTap = execFileSync("/bin/sh",["run-release-tests.sh"],{cwd:h.project,env:h.env,encoding:"utf8"});
   assert.match(claudeTap,/^ok 1 - empty release$/m);
@@ -431,8 +526,8 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.notEqual(pre?.hookSpecificOutput?.permissionDecision,"deny",pre?.hookSpecificOutput?.permissionDecisionReason);
   claudeEvent({hook_event_name:"PostToolUse",tool_name:"Agent",tool_use_id:"harbor-qa",tool_response:{status:"async_launched",agentId:"qa-harbor"}});
   const transcript = join(h.folder,"claude-case.jsonl");
-  writeFileSync(transcript,[{type:"assistant",timestamp:claudeStarted,message:{content:[{type:"tool_use",name:"Bash",id:"case",input:{command:"sh run-release-tests.sh"}}]}},
-    {type:"user",cwd:h.project,message:{content:[{type:"tool_result",tool_use_id:"case",content:claudeTap}]},toolUseResult:{stdout:claudeTap}}].map(row => JSON.stringify(row)).join("\n"));
+  writeFileSync(transcript,[{type:"assistant",timestamp:claudeStarted,message:{content:[{type:"tool_use",name:"Bash",id:"case",input:{command:"cd " + h.project + " && sh run-release-tests.sh"}}]}},
+    {type:"user",cwd:chiefCheckout,message:{content:[{type:"tool_result",tool_use_id:"case",content:claudeTap}]},toolUseResult:{stdout:claudeTap}}].map(row => JSON.stringify(row)).join("\n"));
   claudeEvent({hook_event_name:"SubagentStop",agent_id:"qa-harbor",agent_type:"sage:qa",stop_hook_active:true,last_assistant_message:qaReport,agent_transcript_path:transcript});
   h.cli("run","done",claudeQa,"--status","done","--tokens","1");
   h.cli("verdict","T1","--sha",head,"--pr","41","--cycle","1","--kind","qa-pass","--run",claudeQa);
@@ -518,7 +613,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   h.git("update-ref", "-d", "refs/remotes/origin/main");
   const missingBase = await reasons();
   assert.equal(missingBase.ok, false, "a previously cleared PR waits when its current base is unavailable");
-  assert.match(missingBase.reason, /cannot compare the instruction inputs with origin\/main/);
+  assert.match(missingBase.reason, /no default branch of origin.*Run git remote set-head origin --auto/);
   h.git("checkout","-q","main");
   const newer = h.commit({"README.md":"Harbor release notes"});
   h.git("update-ref","refs/remotes/origin/main",newer);

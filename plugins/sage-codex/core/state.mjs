@@ -731,20 +731,22 @@ function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, en
     let commands;
     for (const output of outputs) {
       if (typeof output.command !== "string" || typeof output.stdout !== "string" || !output.stdout.includes("TAP version ")) continue;
-      const suite = /^node --test --test-reporter=tap ([\w./-]+)$/.exec(output.command)?.[1] ??
-        (commands ??= instructionTestCommands(project,sha)).get(output.command);
+      const [, quoted, plain, named] = /^cd (?:'([^']+)'|([^\s'"\\$`;&|<>()]+)) && (.+)$/.exec(output.command) ?? [];
+      const command = named ?? output.command, cwd = named ? quoted ?? plain : output.cwd;
+      const suite = /^node --test --test-reporter=tap ([\w./-]+)$/.exec(command)?.[1] ??
+        (commands ??= instructionTestCommands(project,sha)).get(command);
       if (!suite || suite.startsWith("-") || suite.split("/").some(s => !s || s === "." || s === "..")) continue;
       const found = passedCases(output.stdout, suite);
-      if (!found.length || typeof output.cwd !== "string" || !isAbsolute(output.cwd) || !Number.isFinite(output.started)) continue;
-      const key = JSON.stringify([output.cwd, suite, output.started]);
+      if (!found.length || typeof cwd !== "string" || !isAbsolute(cwd) || !Number.isFinite(output.started)) continue;
+      const key = JSON.stringify([cwd, suite, output.started]);
       if (!eligible.has(key)) {
         let matches = false;
         try {
-          matches = realpathSync(output.cwd) === gitPaths(output.cwd, ["rev-parse", "--show-toplevel"])[0] &&
-            projectRoot(output.cwd) === projectRoot(project) && gitPaths(output.cwd, ["rev-parse", "--verify", "HEAD"])[0] === sha &&
-            gitPaths(output.cwd, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", suite]).length === 1 &&
-            !readLocalGit(output.cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", sha, "--"]).length &&
-            testedTree(output.cwd, sha, output.started);
+          matches = realpathSync(cwd) === gitPaths(cwd, ["rev-parse", "--show-toplevel"])[0] &&
+            projectRoot(cwd) === projectRoot(project) && gitPaths(cwd, ["rev-parse", "--verify", "HEAD"])[0] === sha &&
+            gitPaths(cwd, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", suite]).length === 1 &&
+            !readLocalGit(cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", sha, "--"]).length &&
+            testedTree(cwd, sha, output.started);
         } catch {}
         eligible.set(key, matches);
       }

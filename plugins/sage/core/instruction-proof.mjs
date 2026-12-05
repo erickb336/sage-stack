@@ -3,6 +3,8 @@ import { fieldsOf } from "./report-reader.mjs";
 import { REPORT_FIELDS } from "./report.mjs";
 
 export const reportDigest = text => createHash("sha256").update(text).digest("hex");
+const CASE_FORM = "one command: cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite path from that checkout's root> " +
+  "(or the command of a tests row of .sage/instruction-inputs.json in place of node --test ...)";
 
 export function passedNames(output) {
   if (typeof output !== "string" || !/^TAP version (?:13|14)\r?$/m.test(output) || /^\s*(?:Bail out!|not ok\b)/m.test(output)) return [];
@@ -172,8 +174,8 @@ export function validateInstructionRecord(binding, reference, context, previous)
   need(passedNames(result.tap).includes(result.test),
     "the named case must have executed and passed; skipped, TODO or unrelated cases supply no proof");
   need(actorOf(qa.run)?.cases?.includes(reportDigest(JSON.stringify([result.suite, result.test]))),
-    "the QA run kept no passing result of this case for the reviewed head: the checkout changed after the test started, " +
-    "or the test did not run as its own command at the root of a checkout of that head. Run the test again, then write the QA report");
+    "the QA run kept no passing result of this case for the reviewed head: the test did not run as its own command in a clean checkout of that head, " +
+    "or the checkout changed after the test started. In a new QA run, run it as " + CASE_FORM + ", change nothing in that checkout, then write the QA report");
 }
 
 export const instructionBinding = (project, task, pr, exposure, duty) =>
@@ -181,7 +183,7 @@ export const instructionBinding = (project, task, pr, exposure, duty) =>
 
 export function missingInstruction(exposure, records, project, pr, tasks, context) {
   if (exposure.error) return exposure.error;
-  if (exposure.unresolved?.length) return exposure.unresolved.join("; ");
+  if (exposure.unresolved?.length) return exposure.unresolved.join("; ") + ".";
   for (const duty of exposure.duties) {
     const matches = records.filter(r => r.duty === duty.id && r.project === project && tasks.has(r.task) && r.pr === pr &&
       r.base === exposure.base && r.main === exposure.main && r.head === exposure.head);

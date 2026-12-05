@@ -1,15 +1,14 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { readFileSync } from "node:fs";
-import { mergedTree, readLocalGit } from "./local-git.mjs";
+import { defaultBranch, mergedTree, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
 
 const inputMap = name => JSON.parse(readFileSync(new URL(`../instruction-inputs/${name}.json`, import.meta.url), "utf8"));
-const codex = inputMap("codex"), claude = inputMap("claude");
+const INSTALLED = [inputMap("codex"), inputMap("claude")];
 
 const MANIFEST = ".sage/instruction-inputs.json";
-const { roleMap: ROLE_MAP, roleLoader: ROLE_LOADER, roleBindings: BINDINGS } = codex;
 const sha = value => createHash("sha256").update(value).digest("hex");
 const PRINCIPLE_TABLE = /^export const ROLE_PRINCIPLES = Object\.freeze\(\{([\s\S]*?)^\}\);\n?/m;
 const text = value => typeof value === "string" && value.length > 0 && value.length < 1024 && !/[\x00-\x1f]/.test(value);
@@ -82,29 +81,29 @@ function sectionRange(lines, open, heading, skipFront) {
 }
 
 const mapPath = adapter => `${adapter.pluginRoot}/instruction-inputs/${adapter.provider}.json`;
-function requiresOfTree(files, get, problem) {
-  return [codex, claude].map(adapter => {
+function adaptersOf(files, get, problem) {
+  const [codex, claude] = INSTALLED.map(adapter => {
     const file = mapPath(adapter);
-    let requires = adapter.requires;
-    if (files.has(file)) try { requires = JSON.parse(get(file)).requires ?? {}; }
-    catch (e) { problem(file, file + ": correct the provider map: " + e.message, [file]); }
-    return { root: adapter.pluginRoot, requires };
+    if (!files.has(file)) return adapter;
+    try { return { ...adapter, ...JSON.parse(get(file)) }; }
+    catch (e) { problem(file, file + ": correct the provider map: " + e.message, [file]); return adapter; }
   });
+  return { codex, claude };
 }
 
-function required(path, files, maps) {
+function required(path, files, adapters) {
   const targets = [], under = folder => [...files.keys()].filter(file => file.startsWith(folder) && file !== path && file.endsWith(".md"));
   if (posix.basename(path) === "SKILL.md") targets.push(...under(directory(path) + "/"));
-  for (const { root, requires } of maps) if (path.startsWith(root + "/"))
+  for (const { pluginRoot: root, requires = {} } of Object.values(adapters)) if (path.startsWith(root + "/"))
     for (const target of requires[path.slice(root.length + 1)] ?? [])
       targets.push(...(target.endsWith("/") ? under(root + "/" + target) : [root + "/" + target]));
   return targets;
 }
 
-function bindings(files, get, roots, rootByteLimit) {
-  const rows = [], unknown = new Map(), loaders = new Map();
+function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem) {
+  const rows = [], loaders = new Map();
+  const { roleMap: ROLE_MAP, roleLoader: ROLE_LOADER, roleBindings: BINDINGS } = codex;
   const add = (provider, role, scope, path, extra = {}) => rows.push({ provider, role, scope, path, ...extra });
-  const problem = (path, message, dependencies = []) => unknown.set(path, { message, dependencies });
   for (const path of files.keys()) {
     const name = posix.basename(path), scope = directory(path);
     if (roots.includes(name)) {
@@ -159,7 +158,7 @@ function bindings(files, get, roots, rootByteLimit) {
       const related = [ROLE_LOADER, ROLE_MAP, BINDINGS, ...[...files.keys()].filter(path => path.startsWith(codex.pluginRoot + "/") && path.endsWith(".md"))];
       for (const [path] of unfamiliar) if (!loaders.has(path))
         problem(path, path + ": declare the sections this role loader delivers and register its digest", related);
-      return { rows, unknown, problem, loaders };
+      return { rows, loaders };
     }
     const pattern = /^\s*(?:"([a-z-]+)"|([a-z-]+)):\s*(\[(?:\s*"[a-z-]+"\s*,?)*\]),?\s*$/;
     if (!table || !table.trim().split("\n").every(line => pattern.test(line))) {
@@ -176,13 +175,16 @@ function bindings(files, get, roots, rootByteLimit) {
       if (role === "lead") reference("lead-steps.md");
     }
   }
-  return { rows, unknown, problem, loaders };
+  return { rows, loaders };
 }
 
 function snapshot(git, rev, cache) {
   const files = tree(git, rev), valueOf = path => cache.get(files.get(path)?.id);
   const get = path => typeof valueOf(path) === "string" ? valueOf(path) : undefined;
-  readBlobs(git, files, [MANIFEST, ROLE_MAP, ROLE_LOADER, BINDINGS, codex.chiefBindings, codex.config, mapPath(codex), mapPath(claude)], cache);
+  const unknown = new Map(), problem = (path, message, dependencies = []) => unknown.set(path, { message, dependencies });
+  readBlobs(git, files, [MANIFEST, ...INSTALLED.map(mapPath)], cache);
+  const adapters = adaptersOf(files, get, problem), { codex, claude } = adapters;
+  readBlobs(git, files, [codex.roleMap, codex.roleLoader, codex.roleBindings, codex.chiefBindings, codex.config], cache);
   const settings = get(codex.config) ?? "";
   let roots = codex.roots, rootByteLimit = codex.rootByteLimit, configIssue;
   if ([codex.fallbackKey, codex.limitKey].some(key => settings.includes(key))) {
@@ -195,7 +197,7 @@ function snapshot(git, rev, cache) {
     } catch (error) { configIssue = codex.config + ": " + error.message; }
   }
   readBlobs(git, files, [...files.keys()].filter(path => roots.includes(posix.basename(path))), cache);
-  const { rows, unknown, problem, loaders } = bindings(files, get, roots, rootByteLimit), maps = requiresOfTree(files, get, problem);
+  const { rows, loaders } = bindings(files, get, roots, rootByteLimit, adapters, problem);
   if (configIssue) problem(codex.config, configIssue, [...files.keys()].filter(path => roots.includes(posix.basename(path)) || (settings.includes(codex.fallbackKey) && path.endsWith(".md"))));
   readBlobs(git, files, [...loaders.keys()], cache);
   for (const [path, digest] of loaders) {
@@ -216,14 +218,14 @@ function snapshot(git, rev, cache) {
       let raw = get(path);
       const unknownAt = (why, dependencies = []) => problem(key, path + ": " + why, [path, row.via, ...dependencies].filter(Boolean));
       if (raw === undefined) { unknownAt(valueOf(path)?.message ?? "resolve the missing or non-regular instruction input"); continue; }
-      if (!row.heading) for (const target of required(path, files, maps))
+      if (!row.heading) for (const target of required(path, files, adapters))
         rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", via: path });
       const sourceText = raw;
       if (row.limit !== undefined && Buffer.byteLength(raw) > row.limit) raw = Buffer.from(raw).subarray(0,row.limit).toString("utf8");
       raw = raw.replaceAll("\r\n","\n");
       let sourceLines, bindingSource;
       if (row.binding) {
-        const chief = row.binding === "chief-of-staff", bindingPath = chief ? codex.chiefBindings : BINDINGS;
+        const chief = row.binding === "chief-of-staff", bindingPath = chief ? codex.chiefBindings : codex.roleBindings;
         try {
           const binding = JSON.parse(get(bindingPath));
           const values = chief ? binding : { ...(row.binding === "report" ? {} : binding.common), ...binding[row.binding] };
@@ -301,7 +303,7 @@ export function instructionTestCommands(project, head) {
     return commands;
   };
   try {
-    const atHead = registry(head), atMain = registry("refs/remotes/origin/main");
+    const atHead = registry(head), atMain = registry(defaultBranch(project).sha);
     return new Map([...atHead].filter(([command,suite]) => atMain.get(command) === suite));
   } catch { return new Map(); }
 }
@@ -346,13 +348,13 @@ export function instructionExposure(project, head) {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
     const git = (args, input) => readLocalGit(project, args, input);
     const read = args => git(args).toString().trim();
-    const main = read(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]);
+    const { name, sha: main } = defaultBranch(project), branch = name.slice("origin/".length);
     const base = read(["merge-base", main, head]), found = { main, base, head };
     if (base === main) return compare(git, main, head, found);
     return mergedTree(project, main, head, merge => {
-      if (merge.conflict) throw Error("the branch conflicts with origin/main: take in main, then check again");
-      if (merge.oldGit) throw Error("the branch lacks the tip of origin/main, and this Git cannot merge them with the attributes of main: take in main (merge origin/main into the branch), then check again");
+      if (merge.conflict) throw Error(`the branch conflicts with ${name}: take in ${branch}, then check again`);
+      if (merge.oldGit) throw Error(`the branch lacks the tip of ${name}, and this Git cannot merge them with the attributes of ${branch}: take in ${branch} (merge ${name} into the branch), then check again`);
       return compare(merge.git, main, merge.tree, found);
     });
-  } catch (e) { return { error: "cannot compare the instruction inputs with origin/main: " + (e.status ? "Git exit " + e.status : e.message) }; }
+  } catch (e) { return { error: ("cannot compare the instruction inputs with the default branch: " + (e.status ? "Git exit " + e.status : e.message)).replace(/[^.]$/, "$&.") }; }
 }
