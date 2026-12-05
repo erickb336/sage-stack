@@ -35,13 +35,16 @@ function origin(attribution) {
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
 const refusal = (cause, step, detail) => ({ refused: `${cause}. ${step}${detail ? ` (${detail})` : ""}` });
+const unreadable = (cause, step, atStart) => (detail) => ({ ...refusal(cause, step, detail), cause: detail ? `${cause} (${detail})` : cause, atStart });
 const IN_GITHUB = "The owner merges the pull request in GitHub";
-const UNREAD = (detail) => refusal("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", detail);
-const FORM = (detail) => refusal("sage does not know the form of Codex's record of this session", IN_GITHUB, detail);
-const RESUME = "Resume the session, then the owner turns autopilot on again. Or the owner merges the pull request in GitHub";
+export const AGAIN_AT_START = "resume the session or start a new one";
+const NEW_AT_START = "start a new session";
+const UNREAD = unreadable("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", AGAIN_AT_START);
+const FORM = unreadable("sage does not know the form of Codex's record of this session", IN_GITHUB, NEW_AT_START);
+const RESUME = 'Resume the session or start a new one, then the owner sends "autopilot on" again. Or the owner merges the pull request in GitHub';
 export const NEW_ON = "also while Codex works: it counts once Codex's record shows it";
 
-const RESOURCE = (detail) => refusal("Codex's record exceeds sage's safe reading budget", "Start a new session, or the owner merges the pull request in GitHub", detail);
+const RESOURCE = unreadable("Codex's record exceeds sage's safe reading budget", "Start a new session, or the owner merges the pull request in GitHub", NEW_AT_START);
 
 function scan(path, project, { read, now, deadline, budget }) {
   let fd;
@@ -77,7 +80,7 @@ function scan(path, project, { read, now, deadline, budget }) {
         if (!isObject(entry) || !TYPES.has(entry.type) || !isObject(entry.payload)) return FORM(`line ${lines + 1} has an unknown type`);
         if (entry.type === "inter_agent_communication_metadata" && !interAgent(entry.payload)) return FORM(`line ${lines + 1} has an unknown payload`);
         if (entry.type === "session_meta" && !RECORD_VERSION.test(String(entry.payload.cli_version))) {
-          return refusal(`this session runs Codex ${entry.payload.cli_version}, and sage reads the records of Codex ${RECORD_RANGE} only`, "Start a new session with Codex 0.164 or later, or the owner merges the pull request in GitHub");
+          return unreadable(`this session runs Codex ${entry.payload.cli_version}, and sage reads the records of Codex ${RECORD_RANGE} only`, "Start a new session with Codex 0.164 or later, or the owner merges the pull request in GitHub", "start a new session with Codex 0.164 or later")();
         }
         const failed = project(entry, lines++);
         if (failed) return failed;
@@ -95,7 +98,7 @@ function scan(path, project, { read, now, deadline, budget }) {
 }
 
 export function readRecord(path, { pause = sleep, read = readSync, now = () => performance.now(), budget: overrides = {} } = {}) {
-  if (typeof path !== "string" || !path) return refusal("Codex keeps no record of this session, so sage cannot read the owner's autopilot switch", IN_GITHUB);
+  if (typeof path !== "string" || !path) return unreadable("Codex keeps no record of this session, so sage cannot read the owner's autopilot switch", IN_GITHUB, AGAIN_AT_START)();
   const budget = { ...RECORD_BUDGET, ...overrides };
   const deadline = now() + budget.milliseconds;
   for (let attempt = 0; ; attempt++) {
@@ -170,7 +173,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       if (!record.start) return FORM("no session_meta line");
       return { ...record, lines: result.lines };
     }
-    if (attempt === RETRIES) return refusal("Codex is still writing its record of this session", "Ask for the merge again in a moment", "the last line is incomplete");
+    if (attempt === RETRIES) return unreadable("Codex is still writing its record of this session", "Ask for the merge again in a moment", AGAIN_AT_START)("the last line is incomplete");
     pause(50);
   }
 }
@@ -235,11 +238,13 @@ export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
   const from = record.trigger.get(turn);
   const originReason = record.agentOpened.has(turn) ? "the recorded turn was opened by an agent's message, so sage cannot establish a fresh owner activation"
     : from && !from.counts ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
-  if (!record.opener.has(turn)) return originReason ? { why: originReason } : { key: { turn, from: record.lines } };
+  const unmarked = markRefusal(record, mark);
+  if (!record.opener.has(turn)) return originReason ? { why: originReason } : unmarked ? { why: unmarked } : { key: { turn, from: record.lines } };
   const last = record.lastUser.get(turn);
   const recordedOpener = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
   const prefix = recordedOpener ? "the recorded on phrase does not establish a fresh owner activation" : "this turn does not establish a fresh owner activation";
   if (originReason) return { why: `${prefix}: ${originReason}` };
+  if (unmarked) return { why: unmarked };
   const binding = turnBinding(record, mark, { session, turn });
   if (binding.refused) return { why: `${prefix} (${binding.refused})` };
   if (mark.pid !== pid) return { why: `${prefix} (mark-process-mismatch)` };
@@ -259,10 +264,16 @@ function ownerOn(record, from, key, s) {
   return (counts === "person" && record.opener.get(s.turn) === s.i) || delivered(record, s);
 }
 
-export function autopilotSwitch(record, mark, key) {
+function markRefusal(record, mark) {
   if (!isObject(mark)) return refusal("sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start", RESUME);
+  if (!Number.isInteger(mark.lines) || mark.lines < 0 || mark.lines > record.lines) return refusal("sage's note of this session start does not match Codex's record of this session", RESUME);
+  return undefined;
+}
+
+export function autopilotSwitch(record, mark, key) {
+  const unmarked = markRefusal(record, mark);
+  if (unmarked) return unmarked;
   const from = mark.lines;
-  if (!Number.isInteger(from) || from < 0 || from > record.lines) return refusal("sage's note of this session start does not match Codex's record of this session", RESUME);
   if (!validKey(key)) return { on: false, reason: `sage's mode file of this session has no saved place for the owner's "autopilot on", because it is from before a sage update` };
   const state = mark.sage === true ? { sage: true } : {};
   let counted = false, latest;

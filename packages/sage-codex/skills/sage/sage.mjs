@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { balancedModels, createStateTool, readModeFile } from "sage-core";
-import { modeDirectory, readState, stateKey } from "../../hooks/hook-state.mjs";
+import { markFile, modeDirectory, readState, stateKey } from "../../hooks/hook-state.mjs";
 import { legacyRoots, replaceStep } from "../../runtime/logbook-env.mjs";
 import { verifyInstall } from "./verify-install.mjs";
 import { hooksCommand } from "../../hooks/entries.mjs";
@@ -17,14 +17,13 @@ export function readMode({ session }, env = process.env) {
   return { sage, autopilot: sage && state.autopilot === true };
 }
 
-const startMarkFile = (session, env) => join(modeDirectory(env), "marks", `${stateKey({ session_id: session })}.json`);
 export function provenAutopilot(session, env = process.env) {
   const { state } = readModeFile(readState, modeFile(session, env));
   if (state.sage !== true || state.autopilot !== true || typeof state.transcript !== "string") return false;
   const record = readRecord(state.transcript);
   let mark;
-  try { mark = readState(startMarkFile(session, env)); } catch { mark = undefined; }
-  return !record.refused && autopilotSwitch(record, mark, state.key).on === true;
+  try { mark = readState(markFile(modeDirectory(env), session)); } catch { mark = undefined; }
+  return !record.refused && record.session === session && mark?.session === session && autopilotSwitch(record, mark, state.key).on === true;
 }
 
 export const EFFORTS = { opus: "high", sonnet: "medium", haiku: "low" };

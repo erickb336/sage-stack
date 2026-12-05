@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { boardNote, exactPhrase, MODE_DAMAGED, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "sage-core";
 import { takeNote } from "./message-check.mjs";
 import { hookOn, NEW_ON, readRecord } from "./owner-record.mjs";
-import { modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
+import { markFile, modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
-import { markFile, saveStartMark } from "./start-mark.mjs";
+import { saveStartMark } from "./start-mark.mjs";
 import { mergeCommand } from "../skills/sage/merge.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 

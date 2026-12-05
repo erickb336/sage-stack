@@ -1,20 +1,22 @@
-import { closeSync, existsSync, fstatSync, openSync, unlinkSync } from "node:fs";
+import { existsSync, statSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { threadOf } from "./gate-hook.mjs";
-import { privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
-import { readRecord } from "./owner-record.mjs";
+import { markFile, privateDirectory, readState, saveState } from "./hook-state.mjs";
+import { AGAIN_AT_START, readRecord } from "./owner-record.mjs";
 
-export const markFile = (dir, sessionId) => join(dir, "marks", `${stateKey({ session_id: sessionId })}.json`);
-
-function runningTurnStartOrRecordEnd(path) {
-  const fd = openSync(path, "r");
-  try { if (fstatSync(fd).size === 0) return 0; } finally { closeSync(fd); }
+function thisTurnStartOrRecordEnd(path, newSession) {
+  if (newSession) {
+    try { if (statSync(path).size === 0) return { lines: 0 }; } catch (error) { if (error.code === "ENOENT") return { lines: 0 }; }
+  }
   const record = readRecord(path);
-  if (record.refused) throw new Error(record.refused);
-  const running = [...record.active].some((turn) => record.turns.get(turn) === record.latestStart);
-  return running ? record.latestStart : record.lines;
+  if (record.refused) return record;
+  const latest = [...record.active].find((turn) => record.turns.get(turn) === record.latestStart);
+  const silentRunningTurnIsThisStart = latest !== undefined && !record.opener.has(latest);
+  return { lines: silentRunningTurnIsThisStart ? record.latestStart : record.lines };
 }
 
+const NOT_THIS_SESSION = { cause: "sage cannot tell whether the record that Codex named is this session's record", atStart: AGAIN_AT_START };
+const recordLine = ({ cause, atStart }) => `sage: at this session start, ${cause}, so autopilot merges nothing in this session for now. To let it merge, ${atStart}, then send "autopilot on" again.`;
 const limit = (cause, step) => `sage: the sage hook could not ${cause}, so autopilot merges nothing in this session for now. ${step}, then send "autopilot on" again.`;
 
 export function saveStartMark(dir, input, sage = false) {
@@ -24,30 +26,22 @@ export function saveStartMark(dir, input, sage = false) {
   const thread = threadOf({ session: input.session_id, child: false, transcript: path });
   if (thread.child && !thread.unread) return undefined;
   const remove = () => { try { unlinkSync(file); } catch {} };
-  const unread = (code) => {
-    remove();
-    return limit("read Codex's record of this session", `Start or resume the session again${code ? ` (${code})` : ""}`);
-  };
+  const resume = input.source === "resume";
   const own = path !== null && basename(path).endsWith(`-${input.session_id}.jsonl`);
-  if (path === null || (thread.unread && !own)) {
-    if (input.source !== "resume") return undefined;
-    if (path === null) return unread();
+  if (!resume && (path === null || (thread.unread && !own))) return undefined;
+  const at = thisTurnStartOrRecordEnd(path, !resume);
+  if (at.refused || (thread.unread && !own)) {
+    remove();
+    return recordLine(at.refused ? at : NOT_THIS_SESSION);
   }
-  let lines;
-  try {
-    lines = runningTurnStartOrRecordEnd(path);
-    if (thread.unread && !own) return unread();
-  } catch (error) {
-    if (error.code !== "ENOENT" || input.source === "resume") return unread(error.code);
-    lines = 0;
-  }
+  const { lines } = at;
   let folder = dir;
   try {
     privateDirectory(dir);
     folder = join(dir, "marks");
     privateDirectory(folder);
     let started = sage;
-    if (input.source === "resume") try { started = readState(file).sage === true; } catch { started = false; }
+    if (resume) try { started = readState(file).sage === true; } catch { started = false; }
     saveState(file, { session: input.session_id, source: input.source, lines, pid: process.ppid, ...(started ? { sage: true } : {}) });
     return undefined;
   } catch (error) {

@@ -38,7 +38,7 @@ test("T1069: chunks preserve UTF-8, ordering, last metadata, and call positions"
   for (const chunk of [1, 2, 7, 65536]) {
     const record = readRecord(file, { budget: { chunk } });
     assert.equal(record.refused, undefined);
-    assert.match(hookOn(record, "turn").why, /does not establish a fresh owner activation/);
+    assert.match(hookOn(record, "turn", { lines: 0 }).why, /does not establish a fresh owner activation/);
     assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, { turn: "turn", from: 0 }).on, false, "first opener remains before last metadata");
     assert.equal(callInRecord(record, "é🐸", 7), true);
     assert.equal(callInRecord(record, "é🐸", 8), false);
@@ -142,7 +142,7 @@ test("T1069: dense retained facts succeed below the budget and never silently ev
   }
   const start = performance.now(), record = readRecord(file);
   assert.equal(record.refused, undefined);
-  assert.deepEqual(hookOn(record, "turn-99999"), { key: { turn: "turn-99999", from: record.lines } });
+  assert.deepEqual(hookOn(record, "turn-99999", { lines: 0 }), { key: { turn: "turn-99999", from: record.lines } });
   assert.equal(callInRecord(record, "first", 0), true);
   assert.match(readRecord(file, { budget: { facts: 100_000 } }).refused, /projection exceeds 100000 facts/);
   console.log(JSON.stringify({ denseBytes: statSync(file).size, facts: 100001, elapsedMs: performance.now() - start, peakRssKiB: process.resourceUsage().maxRSS }));
