@@ -889,7 +889,7 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
   const { modeDirectory, stateKey } = await import(pathToFileURL(join(s.dir, "plugin/hooks/hook-state.mjs")).href);
   const mode = join(modeDirectory(s.env), `${stateKey({ session_id: "019a0000-0000-7000-8000-0000000000aa" })}.json`);
   const autopilot = (on) => { mkdirSync(modeDirectory(s.env), { recursive: true, mode: 0o700 }); writeFileSync(mode, JSON.stringify({ sage: true, autopilot: on }), { mode: 0o600 }); };
-  const onPhrase = (proven) => codexAutopilot(modeDirectory(s.env), stateKey, "019a0000-0000-7000-8000-0000000000aa", { proven });
+  const onPhrase = (proven, recordSession) => codexAutopilot(modeDirectory(s.env), stateKey, "019a0000-0000-7000-8000-0000000000aa", { proven, recordSession });
   await s.call("link", { separate: true });
   await s.call("task_add", { name: tname(), title: "a", size: "small", priority: "P2" });
   for (const state of ["briefed", "building", "reviewing"]) await s.call("task_set", { task: "T1", fields: { state } });
@@ -910,6 +910,8 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
   assert.match((await s.call("round", { task: "T1", why: "close" })).error, /T1 stays held: autopilot is off/, "F-T1352-5: the mode file alone, with no key and no record, gives no extra round");
   onPhrase(false);
   assert.match((await s.call("round", { task: "T1", why: "close" })).error, /T1 stays held: autopilot is off/, "F-T1352-5: the hook accepted the on, but Codex's record does not show it yet: no extra round, as no merge");
+  onPhrase(true, "019a0000-0000-7000-8000-0000000000bb");
+  assert.match((await s.call("round", { task: "T1", why: "close" })).error, /T1 stays held: autopilot is off/, "F-T1354-11: an on in another session's record, which the chief's mode file names, gives no extra round");
   onPhrase(true);
   assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · re-run qa on the repair's diff");
 });

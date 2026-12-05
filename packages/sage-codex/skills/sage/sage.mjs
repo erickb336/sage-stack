@@ -23,7 +23,7 @@ export function provenAutopilot(session, env = process.env) {
   const record = readRecord(state.transcript);
   let mark;
   try { mark = readState(markFile(modeDirectory(env), session)); } catch { mark = undefined; }
-  return !record.refused && autopilotSwitch(record, mark, state.key).on === true;
+  return !record.refused && record.session === session && mark?.session === session && autopilotSwitch(record, mark, state.key).on === true;
 }
 
 export const EFFORTS = { opus: "high", sonnet: "medium", haiku: "low" };
