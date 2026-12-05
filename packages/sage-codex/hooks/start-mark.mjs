@@ -15,8 +15,8 @@ function thisTurnStartOrRecordEnd(path, newSession) {
   return { lines: silentRunningTurnIsThisStart ? record.latestStart : record.lines };
 }
 
-const NOT_THIS_SESSION = { cause: "sage cannot tell whether the record that Codex named is this session's record", onStep: RESUME_OR_NEW };
-const recordLine = (refused) => `sage: at this session start, ${refused.cause}, so autopilot merges nothing in this session for now. To let it merge, ${onAgain(refused)}.`;
+const NOT_THIS_SESSION = { cause: "sage cannot tell whether the record that Codex named is this session's record", startStep: RESUME_OR_NEW };
+const recordLine = (refused) => `sage: at this session start, ${refused.cause}, so autopilot merges nothing in this session for now. To let it merge, ${onAgain(refused.startStep)}.`;
 const limit = (cause, step) => `sage: the sage hook could not ${cause}, so autopilot merges nothing in this session for now. ${step}, then send "autopilot on" again.`;
 
 export function saveStartMark(dir, input, sage = false) {

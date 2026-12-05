@@ -251,7 +251,7 @@ function refused(note, still, reason) {
   assert.doesNotMatch(note, /it came while Codex worked|from a queue|send "autopilot on"/);
 }
 
-const NO_MARK = /^sage: this request switched no mode, because sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start\. To turn autopilot on, resume the session or start a new one, then send "autopilot on" again\.$/;
+const NO_MARK = /^sage: this request switched no mode, because sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start\. Autopilot is still off\. To turn autopilot on, resume the session or start a new one, then send "autopilot on" again\.$/;
 const unmarked = (s) => rmSync(markFile(MODE_DIR, s.id), { force: true });
 const markAt = (s, lines = 1) => { mkdirSync(join(MODE_DIR, "marks"), { recursive: true }); writeFileSync(markFile(MODE_DIR, s.id), JSON.stringify({ session: s.id, source: "startup", pid: process.pid, lines, sage: true })); };
 const linesOf = (s) => readFileSync(s.transcript, "utf8").trim().split("\n").length;
@@ -317,7 +317,9 @@ test("T764 (h): an on that Codex never records turns autopilot on in the mode fi
 });
 
 const RESUME_OR_NEW = "resume the session or start a new one";
-const READ_CAUSE = (cause, step = RESUME_OR_NEW) => `sage: this request switched no mode, because ${cause}. To turn autopilot on, ${step}, then send "autopilot on" again.`;
+const READ_CAUSE = (cause, step = RESUME_OR_NEW, on = false) => `sage: this request switched no mode, because ${cause}. ${on
+  ? `Autopilot is still on, from the user's earlier on phrase. For a new on phrase to count, ${step}`
+  : `Autopilot is still off. To turn autopilot on, ${step}`}, then send "autopilot on" again.`;
 
 for (const [name, trigger, missingTurn, reason] of [
   ["missing attribution", undefined, false, /origin.*missing/i],
@@ -520,7 +522,7 @@ test("G415, T763 note 2, T764: each queued delivery counts only after its own ke
   const first = savedKey(s);
   record(s, userLine("Q1", "autopilot on"), completed(s, "Q1", "autopilot on"), ended("Q1"));
   assert.equal(replay(first), true, "the first delivery");
-  refused(contextOf(await s.prompt("autopilot on", { turn_id: "Q1" })), true, /turn-inactive/);
+  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "Q1" })), READ_CAUSE("Codex's record shows that this turn ended already", "wait a moment", true), "F-T1358-1: plain words and a step, not the code");
   assert.deepEqual(savedKey(s), first, "a refused on keeps the key");
   record(s, queueStart("R"));
   await s.prompt("autopilot off", { turn_id: "R" });
@@ -538,7 +540,7 @@ test("G415, T763 note 2, T764: each queued delivery counts only after its own ke
 
 test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and saved key", async () => {
   for (const autopilot of [false, true]) for (const [kind, turn, lines, reason] of [
-    ["unread record", "saved", null, /^sage: this request switched no mode, because Codex's record of this session is missing\. To turn autopilot on, start a new session/],
+    ["unread record", "saved", null, /^sage: this request switched no mode, because Codex's record of this session is missing\. Autopilot is still/],
     ["current opener before missing origin", "current", [turnStart("current"), userLine("current", "autopilot on")], /the recorded on phrase does not establish a fresh owner activation: the recorded turn origin is missing/],
     ["opener before unknown origin", "current", [turnStart("current", "unknown-origin"), userLine("current", "WAIT")], /this turn does not establish a fresh owner activation: the recorded turn origin is unsupported or unknown/],
     ["missing origin", "current", [turnStart("current")], /origin.*missing/],
@@ -553,7 +555,7 @@ test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and 
     if (lines === null) rmSync(s.transcript);
     else if (lines.length) record(s, ...lines);
     const note = contextOf(await s.prompt("autopilot on", { turn_id: turn }));
-    if (kind === "unread record") assert.match(note, reason, kind);
+    if (kind === "unread record") assert.equal(note, READ_CAUSE("Codex's record of this session is missing", "start a new session", autopilot), kind);
     else if (reason) refused(note, autopilot, reason);
     else if (!autopilot) assert.match(note, /sage: autopilot is on/);
     else assert.equal(note, undefined, "an already active switch needs no repeated note");
@@ -575,13 +577,38 @@ test("F-T896-1: when the hook cannot read Codex's record, an on switches nothing
   const off = { sage: true, given: true, autopilot: false, key: { turn: "A", from: 2 }, transcript: s.transcript };
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), off);
   writeFileSync(s.transcript, `${readFileSync(s.transcript, "utf8")}${JSON.stringify(turnStart("B", "user"))}\n{"type":"response_item","payl`);
-  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "B" })), READ_CAUSE("Codex is still writing its record of this session (the last line is incomplete)"), "a partial last line");
+  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "B" })), READ_CAUSE("Codex is still writing its record of this session", "wait a moment"), "F-T1358-2: a partial last line: sending the phrase again in a moment is enough");
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), off, "autopilot stays off, and the saved key stays in A");
   rmSync(s.transcript);
   const on = { ...off, autopilot: true };
   writeFileSync(modeFile(s), JSON.stringify(on));
-  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "C" })), READ_CAUSE("Codex's record of this session is missing", "start a new session"), "F-T1356-3, -5: no record file: plain words, and the step of the start warning, not a merge step");
+  assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "C" })), READ_CAUSE("Codex's record of this session is missing", "start a new session", true), "F-T1356-3, -5: no record file: plain words, and the step of the start warning, not a merge step");
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), on);
+});
+
+test("F-T1358-1, -3, -4, -5: a refused on phrase keeps the line that says if autopilot is still on, and shows no code and no reader detail", async () => {
+  const competing = [turnStart("old", "user"), userLine("old", "WAIT"), turnStart("current", "user"), userLine("current", "WAIT")];
+  const NEVER_ENDED = "an earlier turn of this session never ended, so sage cannot tell which turn is the current one";
+  for (const autopilot of [false, true]) {
+    const before = { sage: true, given: true, autopilot, key: { turn: "saved", from: 1 } };
+    const cases = [
+      ["F-T1358-3: an earlier turn that never ended", (s) => record(s, ...competing), READ_CAUSE(NEVER_ENDED, RESUME_OR_NEW, autopilot)],
+      ["F-T1358-1: a start note from another Codex process", (s) => { record(s, turnStart("current", "user"), userLine("current", "WAIT")); writeFileSync(markFile(MODE_DIR, s.id), JSON.stringify({ session: s.id, source: "startup", pid: process.pid + 1, lines: 1 })); },
+        READ_CAUSE("sage's note of this session start is from another Codex process", RESUME_OR_NEW, autopilot)],
+      ["F-T1358-5: an empty record", (s) => writeFileSync(s.transcript, ""), READ_CAUSE("sage does not know the form of Codex's record of this session", "start a new session", autopilot)],
+      ["F-T1358-4: a folder in place of the record", (s) => { rmSync(s.transcript); mkdirSync(s.transcript); }, READ_CAUSE("Codex named a folder, not a file, as its record of this session", "start a new session", autopilot)],
+    ];
+    for (const [name, change, expected] of cases) {
+      const s = session();
+      await s.prompt("sage mode");
+      writeFileSync(modeFile(s), JSON.stringify(before));
+      change(s);
+      const note = contextOf(await s.prompt("autopilot on", { turn_id: "current" }));
+      assert.equal(note, expected, `${name}, autopilot ${autopilot ? "on" : "off"}`);
+      assert.doesNotMatch(note, /\b[a-z]+(?:-[a-z]+)+\b|session_meta|\(/, `${name}: no code and no reader detail`);
+      assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), before, `${name}: the refusal switches nothing`);
+    }
+  }
 });
 
 test("F-T896-1, T764 (b): after an off from a fork, a second on in the same turn turns autopilot on again, also before Codex records the first one; the key stays in that turn", async () => {
