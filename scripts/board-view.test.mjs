@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -12,7 +12,7 @@ import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { boardProjectKey, landingRule } from "../packages/sage-core/board-view.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks");
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-view-"))), root = join(dir, "logbooks");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tool = createStateTool({ defaultRoot: () => root });
   const env = { ...process.env, SAGE_HOME: root };

@@ -2,7 +2,7 @@ import { existsSync, statSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { threadOf } from "./gate-hook.mjs";
 import { markFile, privateDirectory, readState, saveState } from "./hook-state.mjs";
-import { AGAIN_AT_START, readRecord } from "./owner-record.mjs";
+import { fileError, onAgain, readRecord, RESUME_OR_NEW } from "./owner-record.mjs";
 
 function thisTurnStartOrRecordEnd(path, newSession) {
   if (newSession) {
@@ -15,8 +15,8 @@ function thisTurnStartOrRecordEnd(path, newSession) {
   return { lines: silentRunningTurnIsThisStart ? record.latestStart : record.lines };
 }
 
-const NOT_THIS_SESSION = { cause: "sage cannot tell whether the record that Codex named is this session's record", atStart: AGAIN_AT_START };
-const recordLine = ({ cause, atStart }) => `sage: at this session start, ${cause}, so autopilot merges nothing in this session for now. To let it merge, ${atStart}, then send "autopilot on" again.`;
+const NOT_THIS_SESSION = { cause: "sage cannot tell whether the record that Codex named is this session's record", onStep: RESUME_OR_NEW };
+const recordLine = (refused) => `sage: at this session start, ${refused.cause}, so autopilot merges nothing in this session for now. To let it merge, ${onAgain(refused)}.`;
 const limit = (cause, step) => `sage: the sage hook could not ${cause}, so autopilot merges nothing in this session for now. ${step}, then send "autopilot on" again.`;
 
 export function saveStartMark(dir, input, sage = false) {
@@ -47,6 +47,6 @@ export function saveStartMark(dir, input, sage = false) {
   } catch (error) {
     remove();
     if (folder !== dir && !existsSync(folder)) folder = dir;
-    return limit("save its note of this session start", `Check that sage can write to the folder ${folder}${error.code ? ` (${error.code})` : ""}, then start or resume the session again`);
+    return limit("save its note of this session start", `Check that sage can write to the folder ${folder}${error.code ? ` (${fileError(error)})` : ""}, then start or resume the session again`);
   }
 }

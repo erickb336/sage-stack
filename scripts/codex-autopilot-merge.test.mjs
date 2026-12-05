@@ -309,7 +309,7 @@ test("right before gh it reads the record again: the owner's switch must be on, 
   assertRefused(merge(outside), "sage's note of this session start does not match Codex's record of this session. Resume the session or start a new one, then the owner sends \"autopilot on\" again. Or the owner merges the pull request in GitHub", "a mark past the record");
   const missing = session();
   permit(missing, { transcript: join(SCRATCH, "no-record.jsonl") });
-  assertRefused(merge(missing), "sage cannot read Codex's record of this session. Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub (ENOENT)", "no record");
+  assertRefused(merge(missing), "Codex's record of this session is missing. The owner merges the pull request in GitHub", "no record");
   for (const cli of ["0.168.0", "0.169.0-alpha.8", "1.0.0"]) {
     const newer = session();
     const text = readFileSync(newer.transcript, "utf8");

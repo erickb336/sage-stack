@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { markFile } from "../../plugins/sage-codex/hooks/hook-state.mjs";
 
-export function codexAutopilot(dir, stateKey, session, { proven = true, recordSession = session } = {}) {
+export function codexAutopilot(dir, stateKey, session, { proven = true, recordSession = session, markSession = session } = {}) {
   const name = stateKey({ session_id: session });
   const mark = markFile(dir, session);
   mkdirSync(dirname(mark), { recursive: true, mode: 0o700 });
@@ -14,6 +14,6 @@ export function codexAutopilot(dir, stateKey, session, { proven = true, recordSe
       internal_chat_message_metadata_passthrough: { turn_id: "on-turn", content_item_kinds: ["user.text"], content_item_metadata: [{ provenance: { type: "user" } }] } } },
   ];
   writeFileSync(transcript, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
-  writeFileSync(mark, JSON.stringify({ session, source: "startup", pid: 4242, lines: 1, sage: true }), { mode: 0o600 });
+  writeFileSync(mark, JSON.stringify({ session: markSession, source: "startup", pid: 4242, lines: 1, sage: true }), { mode: 0o600 });
   writeFileSync(join(dir, `${name}.json`), JSON.stringify({ sage: true, autopilot: true, key: { turn: "on-turn", from: 1 }, transcript }), { mode: 0o600 });
 }

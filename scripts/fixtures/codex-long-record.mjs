@@ -64,7 +64,7 @@ test("T1069: captured endpoints exclude appends and refuse short reads", () => {
     if (++reads === 1) truncateSync(file, 0);
     return n;
   } });
-  assert.match(short.refused, /short read before the captured endpoint/);
+  assert.match(short.refused, /the record got shorter while sage read it/);
 });
 
 test("T1069: incomplete endpoints retry before parsing, and every completed line validates", () => {

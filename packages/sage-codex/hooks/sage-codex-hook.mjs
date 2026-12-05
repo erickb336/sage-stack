@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, exactPhrase, MODE_DAMAGED, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "sage-core";
 import { takeNote } from "./message-check.mjs";
-import { hookOn, NEW_ON, readRecord } from "./owner-record.mjs";
+import { hookOn, NEW_ON, onAgain, readRecord } from "./owner-record.mjs";
 import { markFile, modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
 import { saveStartMark } from "./start-mark.mjs";
@@ -91,7 +91,7 @@ export function handle(input, state, env = process.env) {
   }
   const on = PHRASES[exactPhrase(input.prompt)]?.autopilot === true;
   const { why, key, steer } = on && state.sage ? activation(input, state, env) : {};
-  if (why?.refused) return context(event, `sage: this request switched no mode. ${why.refused}`);
+  if (why?.refused) return context(event, `sage: this request switched no mode, because ${why.cause}. To turn autopilot on, ${onAgain(why)}.`);
   if (why) return context(event, refusedOn(state.autopilot, why));
   const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
   const notes = switchModes({ owner: true, text: input.prompt, all: input.prompt }, state, { autopilotOn: () => AUTOPILOT_ON + protectionNote(state, input.cwd, env), host: CODEX_HOST });
