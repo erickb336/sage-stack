@@ -265,7 +265,7 @@ Send each phrase alone, as the whole message, in any letter case.
 - One rule decides which on phrase counts. The hook, the gate and the merge command share it (`ownerOn` in the plugin's `hooks/owner-record.mjs`). An on phrase counts when all of these hold:
   - it is your exact phrase, as the whole message, text only, and Codex marks each part of it as the user's;
   - its turn is a root turn that a person or this chat's queue started (see the origins below), with no parent turn and no agent path, and an agent's message did not open that turn;
-  - it is after the session start mark;
+  - it is after the session start mark. Codex runs the start hook inside the first turn of a start or a resume, before it writes your message. So the mark is that turn's start in Codex's record, and an earlier turn that never ended does not block a merge. When the hook cannot read the record, it saves no mark and gives a warning line, and merges wait until the next start or resume;
   - it is in the turn of the key that the hook saved, at or after the key's place in Codex's record (see below);
   - a turn's opening message counts as it is. Every other on phrase (one that you type while Codex works, or one from the queue) also needs Codex's record of its delivery: a completed `UserMessage` of the same turn and the same chat, with the same text and a client message id.
 - When the hook accepts an on phrase, it saves one key in the mode file: the turn, and the place in Codex's record from where the phrase must appear. The gate copies the key into the merge permit, and the merge command checks that the key did not change.
