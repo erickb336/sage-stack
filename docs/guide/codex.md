@@ -271,7 +271,7 @@ Send each phrase alone, as the whole message, in any letter case.
 - When the hook accepts an on phrase, it saves one key in the mode file: the turn, and the place in Codex's record from where the phrase must appear. The gate copies the key into the merge permit, and the merge command checks that the key did not change.
 - A second on phrase while autopilot is on moves the key to the new phrase, so it counts once the record shows it. An earlier on phrase in the record never counts again.
 - The record is replayed in order, so a later off phrase always wins, also in the same turn.
-- Codex runs the hook before it writes your message. So the hook accepts the phrase at once, and the gate and the merge command read the record again. If Codex has written the turn's opening message already, the hook replays the record itself.
+- Codex runs the hook before it writes your message. So the hook accepts the phrase at once, and the gate and the merge command read the record again. If Codex has written the turn's opening message already, the hook replays the record itself. An earlier on phrase later in that turn does not block a new one: the hook takes your new phrase as one that joins the turn, and it counts once the record shows it with its delivery.
 - An on phrase that Codex delivers from this chat's own queue (origin `queue`, for example from `codex queue`) counts. This rests on your answer to question G415 ("Trust this chat's queue"). Codex's record must show the delivery to this turn, as for any message that is not a person's opening message:
   - a queue turn with no parent turn and no agent path;
   - your exact phrase, text only, in that turn, at or after the key;

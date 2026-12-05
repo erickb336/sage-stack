@@ -279,6 +279,25 @@ test("F-T677-18, F-T677-25, T764: an on typed into a running turn turns autopilo
   assert.equal(replay().on, true, "F5: the second on, which opened its turn, counts");
 });
 
+test("F-T1352-1: an earlier on in the running turn with no delivery proof does not block the owner's later steer; the later one counts once Codex records it", async () => {
+  const s = session();
+  await s.prompt("sage mode");
+  record(s, turnStart("T", "composer"), userLine("T", "WAIT"));
+  refused(contextOf(await s.prompt("autopilot on", { turn_id: "T" })), false, /mark-session-mismatch/);
+  const unproven = completed(s, "T", "autopilot on");
+  delete unproven.payload.item.client_id;
+  record(s, userLine("T", "autopilot on"), unproven);
+  markAt(s);
+  const note = contextOf(await s.prompt("autopilot on", { turn_id: "T" }));
+  assert.match(note, /^sage: autopilot is on\./, "the owner's new steer is accepted, not refused for the earlier on");
+  assert.ok(note.includes(STEER_NOTE));
+  assert.deepEqual(savedKey(s), { turn: "T", from: linesOf(s) }, "the key starts after the earlier on");
+  const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1, sage: true }, savedKey(s)).on;
+  assert.equal(replay(), false, "merges wait until Codex records the new steer");
+  record(s, userLine("T", "autopilot on"), completed(s, "T", "autopilot on"));
+  assert.equal(replay(), true, "the new steer, with its delivery, counts");
+});
+
 test("T764 (h): an on that Codex never records turns autopilot on in the mode file, but merges wait", async () => {
   const s = session();
   await s.prompt("sage mode");

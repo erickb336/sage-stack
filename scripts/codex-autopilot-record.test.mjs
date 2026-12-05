@@ -69,9 +69,11 @@ test("T1329: recorded opener activation requires current owner authority and a m
   const expected = { session: META.payload.id, pid: 4242 };
   assert.equal(onRefusal(read(lines), TURN, mark, expected), undefined);
   assert.equal(onRefusal(read(lines), TURN, { ...mark, source: "resume", lines: 2 }, expected), undefined, "sole pre-mark active turn with a fresh opener");
+  const afterWait = structuredClone(lines);
+  afterWait.splice(2, 0, owner(TURN, "WAIT"));
+  assert.deepEqual(hookOn(read(afterWait), TURN, mark, expected), { key: { turn: TURN, from: 4 }, steer: true }, "F-T1352-1: an on after an ordinary opener is an earlier message, so this prompt is a new steer");
+  assert.deepEqual(hookOn(read([...lines, owner(TURN, "autopilot off"), owner(TURN, "autopilot on")]), TURN, mark, expected), { key: { turn: TURN, from: 5 }, steer: true }, "F-T1352-1: off then another on in the same turn: the recorded on is earlier, and this prompt is a new steer");
   for (const [name, change] of [
-    ["ordinary opener", rows => { rows.splice(2, 0, owner(TURN, "WAIT")); }],
-    ["off then another on in the same turn", rows => rows.push(owner(TURN, "autopilot off"), owner(TURN, "autopilot on"))],
     ["completed", rows => rows.push({ type: "event_msg", payload: { type: "task_complete", turn_id: TURN } })],
     ["cancelled", rows => rows.push({ type: "event_msg", payload: { type: "turn_aborted", turn_id: TURN } })],
     ["agent origin", rows => { rows[1].payload.turn_attribution.initiating_agent_path = "/root/agent"; }],
@@ -457,8 +459,9 @@ test("T764, F4: the hook's check: a turn whose on Codex has not written yet gets
   assert.match(onRefusal(read(running), TURN, mark, { ...caller, pid: 4243 }), /mark-process-mismatch/);
   assert.match(onRefusal(read(running), TURN, undefined, caller), /mark-session-mismatch/);
   const recorded = [...running, owner(TURN, "autopilot on")];
-  assert.match(onRefusal(read(recorded), TURN, mark, caller), /the recorded on phrase .*without the record of its delivery/, "the T1329 path: a recorded on that is not the opener is replayed, and needs its delivery");
-  assert.deepEqual(hookOn(read([...running, ...typed(TURN, "autopilot on")]), TURN, mark, caller), { key: { turn: TURN, from: 3 } }, "the T1329 path: a recorded, delivered on keeps its own line as the key");
+  assert.deepEqual(hookOn(read(recorded), TURN, mark, caller), { key: { turn: TURN, from: 4 }, steer: true }, "F-T1352-1: a recorded on that is not the opener is an earlier message: this prompt is a new steer, keyed after it");
+  assert.deepEqual(hookOn(read([...running, ...typed(TURN, "autopilot on")]), TURN, mark, caller), { key: { turn: TURN, from: 5 }, steer: true }, "F-T1352-1: an earlier delivered on does not count again; the new steer needs its own delivery");
+  assert.match(onRefusal(read([META, started(TURN, "queue"), owner(TURN, "autopilot on")]), TURN, mark, caller), /the recorded on phrase .*without the record of its delivery/, "the T1329 path: a recorded opener is this prompt, replayed, and a queued one needs its delivery");
   assert.deepEqual(hookOn(read([...running, ...typed(TURN, "autopilot on")]), TURN, mark, { ...caller, previous: { turn: TURN, from: 3 } }), { key: { turn: TURN, from: 5 }, steer: true }, "F5: a second on in the turn of the saved key moves the key past the first on");
 });
 

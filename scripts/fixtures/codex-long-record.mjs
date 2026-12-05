@@ -38,7 +38,7 @@ test("T1069: chunks preserve UTF-8, ordering, last metadata, and call positions"
   for (const chunk of [1, 2, 7, 65536]) {
     const record = readRecord(file, { budget: { chunk } });
     assert.equal(record.refused, undefined);
-    assert.match(hookOn(record, "turn").why, /the recorded on phrase does not establish a fresh owner activation/);
+    assert.match(hookOn(record, "turn").why, /does not establish a fresh owner activation/);
     assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, { turn: "turn", from: 0 }).on, false, "first opener remains before last metadata");
     assert.equal(callInRecord(record, "é🐸", 7), true);
     assert.equal(callInRecord(record, "é🐸", 8), false);

@@ -237,7 +237,9 @@ export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
     : from && !from.counts ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
   if (!record.opener.has(turn)) return originReason ? { why: originReason } : { key: { turn, from: record.lines } };
   const last = record.lastUser.get(turn);
-  const recorded = previous?.turn !== turn && last?.on === true;
+  // Codex runs the hook before it writes the prompt, except a turn's opening message. So only a recorded opener is
+  // this prompt; a later recorded on is an earlier message, and this prompt is a new steer.
+  const recorded = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
   const prefix = recorded ? "the recorded on phrase does not establish a fresh owner activation" : "this turn does not establish a fresh owner activation";
   if (originReason) return { why: `${prefix}: ${originReason}` };
   const binding = turnBinding(record, mark, { session, turn });
