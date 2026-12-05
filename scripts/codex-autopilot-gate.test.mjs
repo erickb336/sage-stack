@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { appendSyntheticHistory } from "./fixtures/codex-history-padding.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -65,8 +65,9 @@ function withMode(lines) {
   const mode = { ...template, payload: { ...template.payload, content: [{ type: "input_text", text: "sage mode" }], internal_chat_message_metadata_passthrough: { ...template.payload.internal_chat_message_metadata_passthrough, turn_id: turn } } };
   return [...lines.slice(0, first), start, mode, { type: "event_msg", payload: { type: "task_complete", turn_id: turn } }, ...lines.slice(first)];
 }
+const keyOf = (lines) => { const at = lines.findLastIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on"); return { turn: lines[at].payload.internal_chat_message_metadata_passthrough.turn_id, from: at }; };
 let worlds = 0;
-function world({ lines = withMode(RECORDS["exec-on"]).filter((row) => row.payload.type !== "task_complete" || row.payload.turn_id !== TURN), mode = { sage: true, autopilot: true, given: true, onTurn: TURN }, mark = { lines: 0, pid: PPID } } = {}) {
+function world({ lines = withMode(RECORDS["exec-on"]).filter((row) => row.payload.type !== "task_complete" || row.payload.turn_id !== TURN), mode = { sage: true, autopilot: true, given: true, key: keyOf(lines) }, mark = { lines: 0, pid: PPID } } = {}) {
   const home = join(SCRATCH, `world-${++worlds}`);
   const project = join(home, "project");
   mkdirSync(project, { recursive: true });
@@ -98,7 +99,7 @@ test("T1329: recorded owner opener activates through the prompt handler and merg
   const note = answer({ hook_event_name: "UserPromptSubmit", session_id: SESSION, turn_id: TURN, transcript_path: w.transcript, cwd: w.project, prompt: "autopilot on" }, w.env);
   const state = JSON.parse(readFileSync(w.modeFile, "utf8"));
   assert.equal(state.autopilot, true, JSON.stringify(note));
-  assert.equal(state.onTurn, TURN);
+  assert.deepEqual(state.key, keyOf(withMode(RECORDS["exec-on"])), "the T1329 path: the recorded opener's own line is the key");
   assert.equal(await w.run(w.input(), { ppid: process.ppid }), undefined);
   rmSync(GH_LOG, { force: true });
   const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
@@ -111,7 +112,8 @@ test("T1329: recorded owner opener activates through the prompt handler and merg
   assert.deepEqual(permits(), []);
   rmSync(GH_LOG);
 });
-const OFF = 'sage: autopilot is off, so the owner merges. Report the pull request as ready. To turn autopilot on while sage mode is on, the owner sends "autopilot on" alone, as a new message while Codex is idle (press Esc first if Codex is busy)';
+const NEW_ON = "also while Codex works: it counts once Codex's record shows it";
+const OFF = `sage: autopilot is off, so the owner merges. Report the pull request as ready. To turn autopilot on while sage mode is on, the owner sends "autopilot on" alone, ${NEW_ON}`;
 
 test("T1261: admission reports static binding reasons after owner authorization", async () => {
   const event = (type, turn_id = TURN) => ({ type: "event_msg", payload: { type, turn_id, turn_attribution: { turn_trigger: "composer" } } });
@@ -288,7 +290,7 @@ test("T1087, T1275: final reread refuses changed startup, terminal turn, session
     if (change === "off") appendFileSync(w.transcript, JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "autopilot off" }] } }) + "\n");
     if (change === "ambiguous") appendFileSync(w.transcript, JSON.stringify({ type: "event_msg", payload: { type: "task_started", turn_id: "later" } }) + "\n");
     if (change === "session") writeFileSync(w.transcript, readFileSync(w.transcript, "utf8").replaceAll(SESSION, "other-session"));
-    if (change === "owner") writeFileSync(w.modeFile, JSON.stringify({ sage: true, autopilot: true, onTurn: "other-owner-turn" }));
+    if (change === "owner") writeFileSync(w.modeFile, JSON.stringify({ sage: true, autopilot: true, key: { turn: "other-owner-turn", from: 0 } }));
     if (change === "missing record") rmSync(w.transcript);
     if (change === "truncated record") appendFileSync(w.transcript, "{");
     rmSync(GH_LOG, { force: true });
@@ -300,11 +302,12 @@ test("T1087, T1275: final reread refuses changed startup, terminal turn, session
   }
 });
 
-test("T1069: long-history admission keeps the final reread for a later off or cancellation", async () => {
+test("T1069, F-T1352-3: long-history admission keeps the final reread for a later off or cancellation (65 MiB, past the old 64 MiB cap, so two reads stay far from the 6 s scan deadline on a loaded Mac)", async () => {
   for (const stopped of ["off", "cancel"]) {
     clearPermits();
     const w = world();
-    appendSyntheticHistory(w.transcript);
+    appendSyntheticHistory(w.transcript, 65);
+    assert.ok(statSync(w.transcript).size > 64 * 1024 * 1024, "the history is past the 64 MiB cap that the reader had before T1069");
     assert.equal(await w.run(w.input()), undefined);
     assert.equal(w.checks.length, 1);
     rmSync(GH_LOG, { force: true });
@@ -325,7 +328,7 @@ test("admission: with the mode file on, the owner's on, the call in the record a
   assert.deepEqual(w.checks, [{ pr: "41", sha: SHA, cwd: w.project }], "checkMerge ran once, unchanged, for this pull request and head");
   assert.equal(permits().length, 1);
   const permit = JSON.parse(readFileSync(join(permitFolder, permits()[0]), "utf8"));
-  assert.deepEqual({ ...permit, time: typeof permit.time }, { session: SESSION, callId: CALL, turnStart: 4, ownerTurn: TURN, startFile: join(dirname(w.modeFile), "marks", `${stateKey({ session_id: SESSION })}.json`), repo: "example-owner/example.repo", pr: "41", sha: SHA, command: COMMAND, cwd: w.project, turn: TURN,
+  assert.deepEqual({ ...permit, time: typeof permit.time }, { session: SESSION, callId: CALL, turnStart: 4, key: keyOf(withMode(RECORDS["exec-on"])), startFile: join(dirname(w.modeFile), "marks", `${stateKey({ session_id: SESSION })}.json`), repo: "example-owner/example.repo", pr: "41", sha: SHA, command: COMMAND, cwd: w.project, turn: TURN,
     transcript: w.transcript, mark: { session: SESSION, source: "startup", lines: 0, pid: PPID }, mode: w.modeFile, gh: join(FAKES, "gh"), path: `${ARG0}:${FAKES}`, time: "number" });
   assert.deepEqual(ghCalls(), [["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]], "the gate sets the repository from gh in the call's folder");
   rmSync(GH_LOG);
@@ -400,8 +403,8 @@ test("F-T663-1: the gate checks the version of the Codex that runs, also when th
     const app = RECORDS["app-steer"];
     const offTurn = app.findLast((o) => o.payload.type === "task_started");
     const call = RECORDS["exec-on"].find((o) => o.payload.type === "function_call");
-    const onTurn = app.slice(0, app.indexOf(offTurn)).findLast((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on").payload.internal_chat_message_metadata_passthrough.turn_id;
-    const desktop = world({ lines: [{ ...app[0], payload: { ...app[0].payload, id: SESSION } }, ...app.slice(1, app.indexOf(offTurn)), { type: "event_msg", payload: { type: "task_started", turn_id: TURN } }, call], mode: { sage: true, autopilot: true, given: true, onTurn } });
+    const desktopLines = [{ ...app[0], payload: { ...app[0].payload, id: SESSION } }, ...app.slice(1, app.indexOf(offTurn)), { type: "event_msg", payload: { type: "task_started", turn_id: TURN } }, call];
+    const desktop = world({ lines: desktopLines, mode: { sage: true, autopilot: true, given: true, key: keyOf(desktopLines) } });
     assert.equal(app[0].payload.cli_version, "0.167.0-alpha.3.2");
     assert.equal(await desktop.run(desktop.input()), undefined, "the desktop app's Codex 0.167.0-alpha.3.2");
     rmSync(GH_LOG);
@@ -434,10 +437,10 @@ test("the owner's on must be after the start mark", async () => {
   clearPermits();
   const lines = withMode(RECORDS["exec-on"]);
   const late = world({ lines, mark: { lines: lines.length, pid: PPID } });
-  assert.match(denied(await late.run(late.input())), /^sage: the owner has not turned autopilot on, with sage mode on, since this session started, so the owner merges/);
+  assert.match(denied(await late.run(late.input())), /^sage: Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started\. Report/);
   const [meta, ...rest] = withMode(RECORDS["tui-on-then-off"]);
   const off = world({ lines: [{ ...meta, payload: { ...meta.payload, id: SESSION } }, ...rest] });
-  assert.match(denied(await off.run(off.input(COMMAND, { tool_use_id: "x" }))), /^sage: the owner's latest autopilot switch is off, so the owner merges/);
+  assert.match(denied(await off.run(off.input(COMMAND, { tool_use_id: "x" }))), /^sage: the owner's latest autopilot switch is off\. Report/);
   assert.deepEqual(permits(), []);
 });
 
@@ -623,7 +626,7 @@ test("F-T677-24, F-T677-29: an off from a subagent's thread, a fork, a fork of a
     return answer({ hook_event_name: "UserPromptSubmit", turn_id: "t-other", cwd: w.project, model: "m", permission_mode: "default", prompt, session_id: session, transcript_path: transcript, ...(agent ? { agent_id: agent, agent_type: "default" } : {}) }, w.env);
   };
   const merge = (w) => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8", env: { PATH: FAKES, HOME: w.home, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: CALL } });
-  const AGAIN = 'To turn it on again, send "autopilot on" alone in the main thread of a session, as a new message while Codex is idle (press Esc first if Codex is busy).';
+  const AGAIN = `To turn it on again, send "autopilot on" alone in the main thread of a session, ${NEW_ON}.`;
   const line = (thread, mode = "") => thread ? `sage: you sent the off phrase in ${thread}, so autopilot is now off in every Codex session${mode}. ${AGAIN}`
     : `sage: sage cannot read Codex's record of this thread, so it does not know if this is a main thread or a side conversation. So it turned autopilot off in every Codex session. ${AGAIN}`;
   const cases = [
@@ -658,10 +661,12 @@ test("F-T677-24, F-T677-29: an off from a subagent's thread, a fork, a fork of a
   rmSync(GH_LOG, { force: true });
 });
 
-test("F-T677-33, F-T677-18: after an off from a fork, an on that joins the main thread's running turn merges nothing; only a new on that starts its own turn turns merges on again", async () => {
+test("F-T677-33, F-T677-18, T764 (h): after an off from a fork, an on typed into the main thread's running turn turns merges on again once Codex records it with its delivery", async () => {
   const exec = RECORDS["exec-on"];
   const startOf = (turn) => { const s = exec.find((o) => o.payload.type === "task_started"); return { ...s, payload: { ...s.payload, turn_id: turn, turn_attribution: { ...s.payload.turn_attribution, turn_id: turn } } }; };
   const message = (turn, text) => { const m = exec.find((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on"); return { ...m, payload: { ...m.payload, content: [{ type: "input_text", text }], internal_chat_message_metadata_passthrough: { ...m.payload.internal_chat_message_metadata_passthrough, turn_id: turn } } }; };
+  const delivered = (turn, text) => ({ type: "event_msg", payload: { type: "item_completed", thread_id: SESSION, turn_id: turn, item: { type: "UserMessage", id: `item-${turn}`, client_id: "019a0000-0000-7000-8000-00000000c1d3", content: [{ type: "text", text, text_elements: [] }] } } });
+  const ended = (turn) => ({ type: "event_msg", payload: { type: "task_complete", turn_id: turn } });
   const callOf = (id) => { const c = exec.find((o) => o.payload.type === "function_call"); return { ...c, payload: { ...c.payload, call_id: id } }; };
   const FORK = "019a0000-0000-7000-8000-00000000f0f3";
   const prompt = (w, session, turn, text, transcript) => answer({ hook_event_name: "UserPromptSubmit", session_id: session, turn_id: turn, transcript_path: transcript, cwd: w.project, model: "m", permission_mode: "default", prompt: text }, w.env);
@@ -672,37 +677,48 @@ test("F-T677-33, F-T677-18: after an off from a fork, an on that joins the main 
     assert.equal(JSON.parse(readFileSync(w.modeFile, "utf8")).autopilot, false, "the off from the fork reaches the main thread's mode file");
   };
   const append = (w, lines) => writeFileSync(w.transcript, `${readFileSync(w.transcript, "utf8")}${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
-  const JOINED = /did not count.*recorded opening message.*Autopilot is still off/;
-  const DID = `sage: the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts, so the owner merges. ${READY}. To turn autopilot on, the owner sends "autopilot on" alone, as a new message while Codex is idle (press Esc first if Codex is busy)`;
-  for (const [name, early, said, refusal] of [
-    ["the hook sees the turn that WAIT started", false, JOINED, OFF],
-    ["the hook runs before Codex writes the turn's first message", true, undefined, DID],
-  ]) {
+  const TO_TURN_ON = `${READY}. To turn autopilot on, the owner sends "autopilot on" alone, ${NEW_ON}`;
+  const WAITING = `sage: Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started. ${TO_TURN_ON}`;
+  const UNDELIVERED = `sage: Codex's record shows the owner's latest "autopilot on" without the record of its delivery (a completed message of this chat, with the same text and a client message id). ${TO_TURN_ON}`;
+  for (const [name, early] of [["the hook sees the running turn that WAIT started", false], ["the hook runs before Codex writes the turn's first message", true]]) {
     clearPermits();
-    const w = world();
-    assert.equal(await w.run(w.input()), undefined, `${name}: the gate admits a merge before the off`);
+    const w = world({ mark: { lines: 0, pid: process.ppid } });
+    const run = (fields) => w.run(w.input(COMMAND, fields), { ppid: process.ppid });
+    assert.equal(await run(), undefined, `${name}: the gate admits a merge before the off`);
     clearPermits();
     rmSync(GH_LOG);
     offFromFork(w);
+    append(w, [ended(TURN)]);
     if (!early) append(w, [startOf("X"), message("X", "WAIT")]);
-    const out = prompt(w, SESSION, "X", "autopilot on", w.transcript);
+    const note = prompt(w, SESSION, "X", "autopilot on", w.transcript)?.hookSpecificOutput?.additionalContext ?? "";
+    assert.match(note, /^sage: autopilot is on\./, `${name}: the on switches`);
+    assert.equal(note.includes("joined the running turn"), !early, `${name}: the steer note, when the hook sees the running turn`);
     if (early) append(w, [startOf("X"), message("X", "WAIT")]);
-    append(w, [message("X", "autopilot on"), callOf("call-x")]);
-    assert.equal(denied(await w.run(w.input(COMMAND, { tool_use_id: "call-x", turn_id: "X" }))), refusal, `${name}: the gate refuses the merge`);
-    assert.deepEqual([w.checks.length, permits()], [1, []], `${name}: no merge check after the off, and no permit`);
-    const note = out?.hookSpecificOutput?.additionalContext.startsWith('sage: this "autopilot on" did not count') ? out.hookSpecificOutput.additionalContext : undefined;
-    if (said) {
-      assert.match(note, said, `${name}: the chief's note`);
-      assert.doesNotMatch(note, /it came while Codex worked|from a queue|send "autopilot on"/);
-    } else assert.equal(note, undefined, `${name}: no refusal note`);
-    append(w, [{ type: "event_msg", payload: { type: "task_complete", turn_id: TURN } }, { type: "event_msg", payload: { type: "task_complete", turn_id: "X" } }, startOf("Y")]);
-    const again = prompt(w, SESSION, "Y", "autopilot on", w.transcript)?.hookSpecificOutput?.additionalContext;
-    if (!early) assert.match(again ?? "", /^sage: autopilot is on\./, `${name}: the new on switches`);
-    assert.deepEqual(JSON.parse(readFileSync(w.modeFile, "utf8")), { sage: true, autopilot: true, given: true, onTurn: "Y" }, `${name}: the mode file saves the new on's turn`);
-    append(w, [message("Y", "autopilot on"), callOf("call-y")]);
-    assert.equal(await w.run(w.input(COMMAND, { tool_use_id: "call-y", turn_id: "Y" })), undefined, `${name}: the gate admits the next merge`);
+    append(w, [callOf("call-x")]);
+    assert.equal(denied(await run({ tool_use_id: "call-x", turn_id: "X" })), WAITING, `${name}: Codex has not written the on yet, so merges wait`);
+    append(w, [message("X", "autopilot on")]);
+    assert.equal(denied(await run({ tool_use_id: "call-x", turn_id: "X" })), UNDELIVERED, `${name}: the on without its delivery record`);
+    assert.deepEqual(permits(), [], `${name}: no permit yet`);
+    append(w, [delivered("X", "autopilot on")]);
+    assert.equal(await run({ tool_use_id: "call-x", turn_id: "X" }), undefined, `${name}: the typed on with its delivery record admits the merge`);
+    assert.equal(permits().length, 1, `${name}: one permit`);
+    clearPermits();
+    append(w, [ended("X"), startOf("Y")]);
+    assert.equal(prompt(w, SESSION, "Y", "autopilot on", w.transcript)?.hookSpecificOutput?.additionalContext, undefined, `${name}: F5, an on while on needs no switch line`);
+    assert.deepEqual(JSON.parse(readFileSync(w.modeFile, "utf8")).key.turn, "Y", `${name}: F5, the mode file moves the key to the new on's turn`);
+    append(w, [callOf("call-y")]);
+    assert.equal(denied(await run({ tool_use_id: "call-y", turn_id: "Y" })), WAITING, `${name}: F5, the first on no longer counts`);
+    append(w, [message("Y", "autopilot on")]);
+    assert.equal(await run({ tool_use_id: "call-y", turn_id: "Y" }), undefined, `${name}: the gate admits the next merge`);
     rmSync(GH_LOG, { force: true });
   }
+});
+
+test("T764 (i): a mode file saved before the key turns autopilot on in name only: the gate asks for the on phrase again", async () => {
+  clearPermits();
+  const w = world({ mode: { sage: true, autopilot: true, given: true, onTurn: TURN } });
+  assert.equal(denied(await w.run(w.input())), `sage: sage's mode file of this session has no saved place for the owner's "autopilot on", because it is from before a sage update. ${READY}. To turn autopilot on, the owner sends "autopilot on" alone, ${NEW_ON}`);
+  assert.deepEqual([w.checks, permits()], [[], []]);
 });
 
 test("PermissionRequest: an old permit, or a permit of another call, allows nothing", async () => {

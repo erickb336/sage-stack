@@ -32,7 +32,7 @@ export function phrasesNear(message) {
 
 const claudeHost = {
   name: "Claude",
-  timing: "An on phrase works only as a message alone while Claude is idle. An off phrase also works in a message sent while Claude works, but there it turns only autopilot off.",
+  timing: "A phrase also works in a message that you send while Claude works: Claude Code gives the hook that message bare, as it gives a new one.",
   update: "claude plugin update sage@sage",
 };
 
@@ -96,7 +96,7 @@ export function switchModes({ owner, text, queued = [], all, stray = "" }, state
   const ask = "Tell the user only if the message was not a question.";
   if (near.size && strong) notes.push(`sage: the user's message did not switch, because a switch needs the exact phrase as the whole message. Ask the user to send ${quote(near)} alone, as a message of its own. ${ask}`);
   else if (near.size) notes.push(`sage: the user's message names sage mode or autopilot with an on or off word, and did not switch. Only if the user meant a switch, ask the user to send ${quote(near)} alone, as a message of its own. ${ask}`);
-  if (queuedMiss || queuedOff.size) notes.push(`sage: a message sent while ${host.name} works did not switch a mode. The hook cannot tell such a message from an agent's text, so it lets it switch autopilot off only.${queuedOff.size ? ` If the user sent it, ask the user to send ${quote(queuedOff)} alone when ${host.name} is idle.` : ""} Tell the user only if the user sent it.`);
+  if (queuedMiss || queuedOff.size) notes.push(`sage: a message in the frame "The user sent a new message while you were working" did not switch a mode. ${host.name} gives the hook the user's own queued message bare, not in this frame, so the hook reads the frame as text that an agent can write and lets it switch autopilot off only.${queuedOff.size ? ` If the user sent it, ask the user to send ${quote(queuedOff)} again, alone.` : ""} Tell the user only if the user sent it.`);
   if (help) notes.push(phraseHelp(state, host));
   return notes;
 }

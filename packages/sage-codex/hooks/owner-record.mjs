@@ -6,8 +6,9 @@ export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})
 export const RECORD_RANGE = "0.164 and later";
 const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata"]);
 const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
-const PERSON = new Set(["user", "exec", "composer", "remote_ios"]);
-const TRIGGERS = new Set([...PERSON, "composer_queue", "composer_queue_run_now", "page_composer", "edit_user_message", "automation_cron_scheduled", "automation_heartbeat_scheduled", "app_tool_send_message", "queue", "goal"]);
+const ORIGINS = Object.freeze({ user: "person", exec: "person", composer: "person", remote_ios: "person", queue: "queue",
+  composer_queue: false, composer_queue_run_now: false, page_composer: false, edit_user_message: false,
+  automation_cron_scheduled: false, automation_heartbeat_scheduled: false, app_tool_send_message: false, goal: false });
 const ATTRIBUTION = ["turn_id", "parent_turn_id", "initiating_agent_path", "root_turn_id"];
 const RETRIES = 3;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -18,17 +19,18 @@ const kind = (value) => value === null ? "null" : Array.isArray(value) ? "array"
 const span = (length) => length <= 8 ? "1 to 8" : length <= 32 ? "9 to 32" : "more than 32";
 
 function origin(attribution) {
-  if (!isObject(attribution)) return { person: null, why: "origin is missing", shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
+  if (!isObject(attribution)) return { counts: null, why: "origin is missing", shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
   const trigger = attribution.turn_trigger;
+  const known = typeof trigger === "string" && Object.hasOwn(ORIGINS, trigger);
   const value = !Object.hasOwn(attribution, "turn_trigger") ? "absent" : typeof trigger !== "string" ? kind(trigger)
-    : TRIGGERS.has(trigger) ? `"${trigger}"` : trigger ? `another string of ${span(trigger.length)} characters` : "empty string";
+    : known ? `"${trigger}"` : trigger ? `another string of ${span(trigger.length)} characters` : "empty string";
   const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
   const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
-  const agent = attribution.initiating_agent_path != null;
-  const phoneChild = trigger === "remote_ios" && attribution.parent_turn_id != null;
-  const person = trigger == null ? null : PERSON.has(trigger) && !agent && !phoneChild;
-  const why = person === null ? "origin is missing" : phoneChild ? "has a parent turn" : PERSON.has(trigger) ? "was started by an agent" : "origin is unsupported or unknown";
-  return { person, why, shape: `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}` };
+  const shape = `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}`;
+  if (trigger == null) return { counts: null, why: "origin is missing", shape };
+  const base = known ? ORIGINS[trigger] : false;
+  const why = !base ? "origin is unsupported or unknown" : attribution.initiating_agent_path != null ? "was started by an agent" : attribution.parent_turn_id != null ? "has a parent turn" : undefined;
+  return { counts: why ? false : base, why, shape };
 }
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
@@ -37,7 +39,7 @@ const IN_GITHUB = "The owner merges the pull request in GitHub";
 const UNREAD = (detail) => refusal("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", detail);
 const FORM = (detail) => refusal("sage does not know the form of Codex's record of this session", IN_GITHUB, detail);
 const RESUME = "Resume the session, then the owner turns autopilot on again. Or the owner merges the pull request in GitHub";
-export const NEW_ON = "as a new message while Codex is idle (press Esc first if Codex is busy)";
+export const NEW_ON = "also while Codex works: it counts once Codex's record shows it";
 
 const RESOURCE = (detail) => refusal("Codex's record exceeds sage's safe reading budget", "Start a new session, or the owner merges the pull request in GitHub", detail);
 
@@ -97,7 +99,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
   const budget = { ...RECORD_BUDGET, ...overrides };
   const deadline = now() + budget.milliseconds;
   for (let attempt = 0; ; attempt++) {
-    const record = { trigger: new Map(), origins: new Map(), opener: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
+    const record = { trigger: new Map(), origins: new Map(), opener: new Map(), agentOpened: new Set(), lastUser: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
     let values = 0, facts = 0;
     const retain = (...items) => {
       const bytes = items.reduce((sum, item) => sum + (typeof item === "string" ? item.length * 2 : isObject(item) || Array.isArray(item) ? JSON.stringify(item).length * 2 : 8), 64);
@@ -141,15 +143,25 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       const user = p.type === "message" && p.role === "user";
       const { turn_id: turn, content_item_metadata: meta } = p.internal_chat_message_metadata_passthrough ?? {};
       const context = user && Array.isArray(meta) && meta.length > 0 && meta.every((item) => item?.provenance?.type === "harness");
-      if (entry.type === "response_item" && (user || p.type === "agent_message") && typeof turn === "string" && !context && !record.opener.has(turn)) {
-        const failed = retain(turn); if (failed) return failed;
+      const said = entry.type === "response_item" && (user || p.type === "agent_message") && typeof turn === "string" && !context;
+      if (said && !record.opener.has(turn)) {
+        const failed = retain(turn, turn, turn); if (failed) return failed;
         record.opener.set(detached(turn), i);
+        if (!user) record.agentOpened.add(detached(turn));
       }
       const message = userMessage(entry);
+      if (said && user) record.lastUser.set(detached(turn), { i, on: PHRASES[exactPhrase(message?.text ?? "")]?.autopilot === true });
+      if (message?.delivery) {
+        const delivered = record.switches.findLast((s) => s.turn === p.turn_id && s.i === record.lastUser.get(p.turn_id)?.i);
+        if (delivered && !delivered.delivery) {
+          const failed = retain(message.text, p.thread_id, p.item.client_id); if (failed) return failed;
+          delivered.delivery = detached({ text: message.text, thread: p.thread_id, client: p.item.client_id });
+        }
+      }
       const phrase = message && exactPhrase(message.text);
       if (phrase && (message.owner || PHRASES[phrase]?.autopilot === false)) {
-        const failed = retain(phrase, turn); if (failed) return failed;
-        record.switches.push({ i, turn: detached(turn), phrase, textOnly: message.textOnly });
+        const failed = retain(phrase, turn, message.text); if (failed) return failed;
+        record.switches.push({ i, turn: detached(turn), phrase, text: detached(message.text), textOnly: message.textOnly });
       }
     };
     const result = scan(path, project, { read, now, deadline, budget });
@@ -168,7 +180,7 @@ const IMAGE_TAG = /^(?:<image name=\[Image #\d+\](?: path=".*")?>|<\/image>)$/s;
 function userMessage(entry) {
   const p = entry.payload;
   if (entry.type === "event_msg" && p.type === "item_completed" && p.item?.type === "UserMessage" && Array.isArray(p.item.content)) {
-    return { text: p.item.content.filter((item) => item?.type === "text" && typeof item.text === "string").map((item) => item.text).join(""), owner: false };
+    return { text: p.item.content.filter((item) => item?.type === "text" && typeof item.text === "string").map((item) => item.text).join(""), owner: false, delivery: true };
   }
   if (entry.type !== "response_item" || p.type !== "message" || p.role !== "user" || !Array.isArray(p.content)) return null;
   const { content_item_metadata: meta, content_item_kinds: kinds } = p.internal_chat_message_metadata_passthrough ?? {};
@@ -215,38 +227,61 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
   return binding;
 }
 
-export function onRefusal(record, turn, mark, { session, pid } = {}) {
-  const { trigger, opener } = record;
-  const from = trigger.get(turn);
-  const originReason = from && !from.person ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
-  if (!opener.has(turn)) return originReason;
-  const prefix = "the recorded opening message does not establish a fresh owner activation";
-  if (originReason) return `${prefix}: ${originReason}`;
+export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number.isInteger(key.from) && key.from >= 0;
+const NONE = "the owner has not turned autopilot on, with sage mode on, since this session started";
+
+export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
+  if (!dispatchId(turn)) return { why: "Codex gave the hook no valid turn id" };
+  const from = record.trigger.get(turn);
+  const originReason = record.agentOpened.has(turn) ? "the recorded turn was opened by an agent's message, so sage cannot establish a fresh owner activation"
+    : from && !from.counts ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
+  if (!record.opener.has(turn)) return originReason ? { why: originReason } : { key: { turn, from: record.lines } };
+  const last = record.lastUser.get(turn);
+  const recordedOpener = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
+  const prefix = recordedOpener ? "the recorded on phrase does not establish a fresh owner activation" : "this turn does not establish a fresh owner activation";
+  if (originReason) return { why: `${prefix}: ${originReason}` };
   const binding = turnBinding(record, mark, { session, turn });
-  if (binding.refused) return `${prefix} (${binding.refused})`;
-  if (mark.pid !== pid) return `${prefix} (mark-process-mismatch)`;
-  const replay = autopilotSwitch(record, mark, turn);
-  return replay.on ? undefined : `${prefix}: ${replay.refused ?? replay.reason}`;
+  if (binding.refused) return { why: `${prefix} (${binding.refused})` };
+  if (mark.pid !== pid) return { why: `${prefix} (mark-process-mismatch)` };
+  if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };
+  const key = { turn, from: last.i };
+  const replay = autopilotSwitch(record, mark, key);
+  return replay.on ? { key } : { why: `${prefix}: ${replay.refused ?? replay.reason}` };
 }
 
-export function autopilotSwitch(record, mark, onTurn) {
+const delivered = (record, { text, delivery }) => dispatchId(record.session) && delivery?.thread === record.session && delivery.text === text && dispatchId(delivery.client);
+
+const turnCounts = (record, turn) => !record.agentOpened.has(turn) && record.trigger.get(turn)?.counts;
+
+function ownerOn(record, from, key, s) {
+  const counts = turnCounts(record, s.turn);
+  if (!s.textOnly || !counts || s.i < from || s.turn !== key.turn || s.i < key.from) return false;
+  return (counts === "person" && record.opener.get(s.turn) === s.i) || delivered(record, s);
+}
+
+export function autopilotSwitch(record, mark, key) {
   if (!isObject(mark)) return refusal("sage saved no note when this session started, so it cannot tell which of the owner's switches are from this start", RESUME);
   const from = mark.lines;
   if (!Number.isInteger(from) || from < 0 || from > record.lines) return refusal("sage's note of this session start does not match Codex's record of this session", RESUME);
-  const { trigger, opener, start } = record;
+  if (!validKey(key)) return { on: false, reason: `sage's mode file of this session has no saved place for the owner's "autopilot on", because it is from before a sage update` };
   const state = mark.sage === true ? { sage: true } : {};
-  let counted = false, countedTurn;
-  for (const { i, turn, phrase: text, textOnly } of record.switches) {
-    if (i < start) continue;
-    const change = PHRASES[text];
-    if (change?.autopilot === true && (!textOnly || i < from || !trigger.get(turn)?.person || opener.get(turn) !== i)) continue;
-    switchModes({ owner: true, text, all: text }, state, { autopilotOn: () => "" });
+  let counted = false, latest;
+  for (const s of record.switches) {
+    if (s.i < record.start) continue;
+    if (PHRASES[s.phrase]?.autopilot === true) {
+      if (s.turn === key.turn && s.i >= key.from && s.i >= from) latest = s;
+      if (!ownerOn(record, from, key, s)) continue;
+    }
+    switchModes({ owner: true, text: s.phrase, all: s.phrase }, state, { autopilotOn: () => "" });
     counted ||= state.autopilot === true;
-    if (change?.autopilot === true && state.autopilot === true) countedTurn = turn;
   }
-  if (state.autopilot === true && countedTurn === onTurn) return { on: true };
-  if (state.autopilot === true) return { on: false, reason: `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts` };
-  return { on: false, reason: counted ? "the owner's latest autopilot switch is off" : "the owner has not turned autopilot on, with sage mode on, since this session started" };
+  if (state.autopilot === true) return { on: true };
+  if (!latest) return { on: false, reason: `Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started` };
+  if (ownerOn(record, from, key, latest)) return { on: false, reason: counted ? "the owner's latest autopilot switch is off" : NONE };
+  if (latest.textOnly && turnCounts(record, latest.turn) && !delivered(record, latest)) {
+    return { on: false, reason: `Codex's record shows the owner's latest "autopilot on" without the record of its delivery (a completed message of this chat, with the same text and a client message id)` };
+  }
+  return { on: false, reason: NONE };
 }
 
 export const turnAborted = (record, turn) =>

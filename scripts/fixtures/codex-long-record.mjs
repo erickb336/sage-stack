@@ -6,7 +6,7 @@ import { appendFileSync, mkdtempSync, readSync, rmSync, statSync, truncateSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readRecord, callInRecord, autopilotSwitch, onRefusal, turnAborted, RECORD_BUDGET } from "../../plugins/sage-codex/hooks/owner-record.mjs";
+import { readRecord, callInRecord, autopilotSwitch, hookOn, turnAborted, RECORD_BUDGET } from "../../plugins/sage-codex/hooks/owner-record.mjs";
 import { handle } from "../../plugins/sage-codex/hooks/sage-codex-hook.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "sage-long-record-"));
@@ -38,13 +38,13 @@ test("T1069: chunks preserve UTF-8, ordering, last metadata, and call positions"
   for (const chunk of [1, 2, 7, 65536]) {
     const record = readRecord(file, { budget: { chunk } });
     assert.equal(record.refused, undefined);
-    assert.match(onRefusal(record, "turn"), /opening message/);
-    assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, "turn").on, false, "first opener remains before last metadata");
+    assert.match(hookOn(record, "turn").why, /does not establish a fresh owner activation/);
+    assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, { turn: "turn", from: 0 }).on, false, "first opener remains before last metadata");
     assert.equal(callInRecord(record, "é🐸", 7), true);
     assert.equal(callInRecord(record, "é🐸", 8), false);
   }
   const lateTrigger = fileOf(meta, started("turn", "queue"), owner("turn", "autopilot on"), started("turn"));
-  assert.equal(autopilotSwitch(readRecord(lateTrigger), { lines: 0, sage: true }, "turn").on, true, "last trigger wins");
+  assert.equal(autopilotSwitch(readRecord(lateTrigger), { lines: 0, sage: true }, { turn: "turn", from: 0 }).on, true, "last trigger wins");
 });
 
 test("T1069: captured endpoints exclude appends and refuse short reads", () => {
@@ -93,11 +93,11 @@ test("T1069: entry, retained-value, cardinality and cooperative deadline limits 
 
 test("T1069: activation preserves the reader cause and does not change saved mode or turn", () => {
   const file = fileOf(meta, { type: "new_record_type", payload: {} });
-  const state = { sage: true, autopilot: false, onTurn: "earlier" };
+  const state = { sage: true, autopilot: false, key: { turn: "earlier", from: 3 } };
   const output = handle({ hook_event_name: "UserPromptSubmit", session_id: "synthetic", prompt: "autopilot on", turn_id: "new", transcript_path: file }, state);
   assert.match(output.hookSpecificOutput.additionalContext, /line 2 has an unknown type/);
   assert.doesNotMatch(output.hookSpecificOutput.additionalContext, /did not start a new turn|send .*alone/);
-  assert.deepEqual(state, { sage: true, autopilot: false, onTurn: "earlier" });
+  assert.deepEqual(state, { sage: true, autopilot: false, key: { turn: "earlier", from: 3 } });
 });
 
 test("T1069: approximately 190 MB and the largest supported entry succeed with bounded facts", () => {
@@ -119,7 +119,7 @@ test("T1069: approximately 190 MB and the largest supported entry succeed with b
     const start = performance.now();
     const record = readRecord(file);
     assert.equal(record.refused, undefined);
-    assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, "on").on, true);
+    assert.equal(autopilotSwitch(record, { lines: 0, sage: true }, { turn: "on", from: 0 }).on, true);
     assert.equal(callInRecord(record, "last", 0), true);
     measurements.push(performance.now() - start);
   }
@@ -127,7 +127,7 @@ test("T1069: approximately 190 MB and the largest supported entry succeed with b
   appendFileSync(file, line({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "on" } }));
   assert.equal(turnAborted(readRecord(file), "on"), true);
   appendFileSync(file, line(owner("on", "autopilot off")));
-  assert.equal(autopilotSwitch(readRecord(file), { lines: 0, sage: true }, "on").on, false);
+  assert.equal(autopilotSwitch(readRecord(file), { lines: 0, sage: true }, { turn: "on", from: 0 }).on, false);
   const oversized = fileOf(meta);
   appendFileSync(oversized, largest.slice(0, -1) + " \n");
   assert.match(readRecord(oversized).refused, /entry exceeds 67108864 bytes/);
@@ -142,7 +142,7 @@ test("T1069: dense retained facts succeed below the budget and never silently ev
   }
   const start = performance.now(), record = readRecord(file);
   assert.equal(record.refused, undefined);
-  assert.equal(onRefusal(record, "turn-99999"), undefined);
+  assert.deepEqual(hookOn(record, "turn-99999"), { key: { turn: "turn-99999", from: record.lines } });
   assert.equal(callInRecord(record, "first", 0), true);
   assert.match(readRecord(file, { budget: { facts: 100_000 } }).refused, /projection exceeds 100000 facts/);
   console.log(JSON.stringify({ denseBytes: statSync(file).size, facts: 100001, elapsedMs: performance.now() - start, peakRssKiB: process.resourceUsage().maxRSS }));

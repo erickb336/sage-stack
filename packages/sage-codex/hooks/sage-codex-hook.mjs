@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, exactPhrase, MODE_DAMAGED, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "sage-core";
 import { takeNote } from "./message-check.mjs";
-import { NEW_ON, onRefusal, readRecord } from "./owner-record.mjs";
+import { hookOn, NEW_ON, readRecord } from "./owner-record.mjs";
 import { modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
 import { markFile, saveStartMark } from "./start-mark.mjs";
@@ -17,7 +17,7 @@ const BOARD = join(ROOT, "board/cli.mjs");
 
 const CODEX_HOST = {
   name: "Codex",
-  timing: "Send an on phrase when Codex is idle. With autopilot on, sage merges a pull request by itself after its clean reviews and checks. To stop a merge now, press Esc: a merge whose call to GitHub has started still completes, and autopilot stays on. An off phrase sent with Enter stops merges from Codex's next step, but not a merge that sage already admitted. A phrase queued with Tab waits until the turn ends.",
+  timing: "An on phrase typed while Codex works counts once Codex's record shows it in that turn. With autopilot on, sage merges a pull request by itself after its clean reviews and checks. To stop a merge now, press Esc: a merge whose call to GitHub has started still completes, and autopilot stays on. An off phrase sent with Enter stops merges from Codex's next step, but not a merge that sage already admitted. A phrase queued with Tab waits until the turn ends.",
   update: null,
 };
 
@@ -40,15 +40,13 @@ const onOff = (value) => (value ? "on" : "off");
 const refusedOn = (still, why) => `sage: this "autopilot on" did not count, because ${why}. ${still
   ? "Autopilot is still on, from the user's earlier on phrase."
   : "Autopilot is still off."} Tell the user this reason in one line of your reply. This check does not establish queued delivery or that an identical retry will help.`;
-function activationRefusal(input, state, env) {
-  if (state.onTurn === input.turn_id) return input.turn_id == null
-    ? "the hook turn identity and saved activation turn identity are both missing"
-    : "this turn matches the saved activation turn";
+const STEER = "sage: this on phrase joined the running turn. It counts once Codex's record shows it in this turn; until then, sage's merges wait. Say so in one line of your reply.";
+function activation(input, state, env) {
   const record = readRecord(input.transcript_path);
-  if (record.refused) return record;
+  if (record.refused) return { why: record };
   let mark;
   try { mark = readState(markFile(modeDirectory(env), input.session_id)); } catch { mark = undefined; }
-  return onRefusal(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid });
+  return hookOn(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid, previous: state.key });
 }
 
 export function chiefText() {
@@ -92,14 +90,18 @@ export function handle(input, state, env = process.env) {
     return input.source === "compact" && state.sage ? context(event, chiefText()) : undefined;
   }
   const on = PHRASES[exactPhrase(input.prompt)]?.autopilot === true;
-  const why = on && state.sage ? activationRefusal(input, state, env) : undefined;
+  const { why, key, steer } = on && state.sage ? activation(input, state, env) : {};
   if (why?.refused) return context(event, `sage: this request switched no mode. ${why.refused}`);
   if (why) return context(event, refusedOn(state.autopilot, why));
   const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
   const notes = switchModes({ owner: true, text: input.prompt, all: input.prompt }, state, { autopilotOn: () => AUTOPILOT_ON + protectionNote(state, input.cwd, env), host: CODEX_HOST });
   const asked = parseBoardIntent(input.prompt);
   if (asked) notes.push(boardNote(asked, input.cwd, CODEX_BOARD));
-  if (on && state.autopilot) state.onTurn = input.turn_id;
+  if (key && state.autopilot) {
+    state.key = key;
+    state.transcript = input.transcript_path;
+    if (steer) notes.push(STEER);
+  }
   if (state.sage && !state.given) {
     state.given = true;
     notes.unshift(chiefText());

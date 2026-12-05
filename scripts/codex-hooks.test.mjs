@@ -40,7 +40,7 @@ function marker(s, name) {
 
 const USER = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo mine" }] }], Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }] }, other: { kept: true } };
 
-test("T1069: the scratch launcher starts and activates with a 190 MB history, including a partial startup line", (t) => {
+test("T1069: the scratch launcher starts and activates with a 190 MB history; a partial startup line saves no mark (T1343)", (t) => {
   const s = scratch(t);
   s.version("0.1.0");
   assert.equal(s.hooks("install").status, 0);
@@ -50,10 +50,18 @@ test("T1069: the scratch launcher starts and activates with a 190 MB history, in
   appendSyntheticHistory(transcript, 117, 64 * 1024 * 1024);
   appendFileSync(transcript, '{"type":"event_msg","payload":');
   const input = { session_id: session, transcript_path: transcript, cwd: s.dir };
-  const start = s.launch("SessionStart", { ...input, hook_event_name: "SessionStart", source: "startup" });
-  assert.equal(start.status, 0, start.stderr);
-  assert.equal(JSON.parse(readFileSync(markFile(modeDirectory(s.env), session), "utf8")).lines, 120);
+  const mark = markFile(modeDirectory(s.env), session);
+  const partial = s.launch("SessionStart", { ...input, hook_event_name: "SessionStart", source: "startup" });
+  assert.equal(partial.status, 0, partial.stderr);
+  assert.match(JSON.parse(partial.stdout).systemMessage, /could not read Codex's record of this session/);
+  assert.equal(existsSync(mark), false, "the reader waits for the last line, then the hook saves no mark");
   appendFileSync(transcript, '{} }\n');
+  const began = performance.now();
+  const start = s.launch("SessionStart", { ...input, hook_event_name: "SessionStart", source: "startup" });
+  const startMs = performance.now() - began;
+  assert.equal(start.status, 0, start.stderr);
+  assert.equal(JSON.parse(readFileSync(mark, "utf8")).lines, 120);
+  console.log(JSON.stringify({ sessionStartMs: startMs }));
   const prompt = (text, turn) => s.launch("UserPromptSubmit", { ...input, hook_event_name: "UserPromptSubmit", prompt: text, turn_id: turn });
   assert.equal(prompt("sage mode", "mode").status, 0);
   const times = [];
