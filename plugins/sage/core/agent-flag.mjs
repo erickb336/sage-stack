@@ -1,4 +1,5 @@
 import { ACTIVITY_UNKNOWN, LOOK_AT_IT, STOPPED_NO_REPORT } from "./state-words.mjs";
+import { article } from "./role-policy.mjs";
 
 export const AGENT_QUIET_MS = 15 * 60_000;
 const USUAL_BASIS = 5;
@@ -8,7 +9,6 @@ const LEVELS = ["red", "amber"];
 
 const title = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const span = ms => { const m = Math.max(0, Math.floor(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
-const article = word => /^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`;
 
 export function usualTop(durations) {
   const sorted = durations.filter(ms => Number.isFinite(ms) && ms >= 0).sort((a, b) => a - b);

@@ -155,7 +155,10 @@ test("F-T1359-1: only a kept CLEAN evidence-review report backs evidence-clean o
   const found = s.reviewed("T1", "evidence-review", FINDINGS);
   assert.match(verdict(found), new RegExp(`^sage: ${found}'s report has 1 medium or high finding \\(RESULT FINDINGS with medium findings\\), and T1 holds none of ${found}, but each one needs a row at its severity or above: so it backs findings\\. For evidence-clean, record each one first`));
   const review = s.reviewed("T1", "code-reviewer", reportFor("review-clean"));
-  assert.equal(verdict(review), `sage: ${review} is a code-reviewer run, so it backs no evidence-clean verdict: only a evidence-review run does. Nothing changed.`);
+  assert.equal(verdict(review), `sage: ${review} is a code-reviewer run, so it backs no evidence-clean verdict: only an evidence-review run does. Nothing changed.`);
+  assert.equal(s.no("verdict", "T1", "--kind", "review-clean", "--sha", SHA, "--run", found), `sage: ${found} is an evidence-review run, so it backs no review-clean verdict: only a code-reviewer run does. Nothing changed.`, "F-T1359-2: each role name takes its own article");
+  const ux = s.reviewed("T1", "ux-reviewer", reportFor("review-clean"));
+  assert.equal(verdict(ux), `sage: ${ux} is a ux-reviewer run, so it backs no evidence-clean verdict: only an evidence-review run does. Nothing changed.`, "F-T1359-2: ux sounds like you, so ux-reviewer keeps a");
   assert.equal(s.ledger(), before, "no refused verdict is recorded");
   const clean = s.reviewed("T1", "evidence-review", reportFor("review-clean"));
   assert.equal(s.ok("verdict", "T1", "--kind", "evidence-clean", "--sha", SHA, "--run", clean), "T1 evidence-clean · a1b2c3d · cycle 1");
