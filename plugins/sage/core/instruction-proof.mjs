@@ -4,13 +4,31 @@ import { REPORT_FIELDS } from "./report.mjs";
 
 export const reportDigest = text => createHash("sha256").update(text).digest("hex");
 
-export function passedCases(output, suite) {
-  if (typeof output !== "string" || !/^TAP version (?:13|14)\r?$/m.test(output) || /^(?:Bail out!|not ok\b)/m.test(output)) return [];
+export function passedNames(output) {
+  if (typeof output !== "string" || !/^TAP version (?:13|14)\r?$/m.test(output) || /^\s*(?:Bail out!|not ok\b)/m.test(output)) return [];
   const lines = output.split(/\r?\n/), plan = lines.filter(line => /^1\.\.\d+$/.test(line));
-  const cases = lines.filter(line => /^ok \d+ - /.test(line));
-  if (plan.length !== 1 || Number(plan[0].slice(3)) !== cases.length) return [];
-  return cases.filter(line => !line.includes("#")).map(line => reportDigest(JSON.stringify([suite, line])));
+  const path = [], children = [], names = [];
+  let top = 0;
+  for (const line of lines) {
+    const subtest = /^((?: {4})*)# Subtest: (.*)$/.exec(line);
+    if (subtest) {
+      path.length = subtest[1].length / 4;
+      path.push(subtest[2].trim());
+      continue;
+    }
+    const result = /^((?: {4})*)ok \d+ - (.*)$/.exec(line);
+    if (!result) continue;
+    const depth = result[1].length / 4, leaf = !children[depth + 1], parts = [...path.slice(0, depth), result[2].trim()];
+    children[depth + 1] = 0;
+    children[depth] = (children[depth] ?? 0) + 1;
+    if (!depth) top++;
+    if (leaf && parts.length === depth + 1 && !parts.includes(undefined) && !/(?:^|[^\\])#/.test(parts[depth]))
+      names.push(parts.map(part => part.replace(/\\([\\#])/g, "$1")).join(" > "));
+  }
+  return plan.length === 1 && Number(plan[0].slice(3)) === top ? names : [];
 }
+
+export const passedCases = (output, suite) => passedNames(output).map(name => reportDigest(JSON.stringify([suite, name])));
 const id = value => typeof value === "string" && /^R[1-9]\d*$/.test(value);
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const named = value => typeof value === "string" && value.trim().length > 0 && value.length <= 4096;
@@ -88,8 +106,10 @@ function studyResult(row, prior, binding, get, checkIndependent, briefOf) {
       need(Number.isFinite(score?.value) && Object.keys(score).sort().join() === "artifact,value", "each blind score must name only the artifact digest and score");
       const checked = exposure.assignments?.find(item => item.run === worker.run), brief = briefOf(worker.run) ?? "";
       const treatment = label === pair.labels[pair.treatment];
+      const [own, other] = treatment ? [plan.treatmentInstruction, plan.controlInstruction] : [plan.controlInstruction, plan.treatmentInstruction];
+      const rest = other.includes(own) ? brief : brief.split(own).join("\0");
       need(checked?.artifact === hash && checked.treatment === treatment && checked.clean === true &&
-        brief.includes(treatment ? plan.treatmentInstruction : plan.controlInstruction) &&
+        brief.includes(own) && !rest.includes(other) &&
         !plan.pairs.some(pair => pair.labels.some(other => other !== label && brief.includes(other))) &&
         worker.brief === reportDigest(brief) && checked.brief === worker.brief && brief.includes(pair.task) && brief.includes(label) &&
         judgeBrief.includes(hash) && judgeBrief.includes(output.artifact),
@@ -149,11 +169,9 @@ export function validateInstructionRecord(binding, reference, context, previous)
     named(result.suite) && row.suite === result.suite && row.test === result.test && row.input === result.input &&
     row.expected === result.expected && result.observed === result.expected,
     "match the executed case, triggering input and observed result to the reviewed duty");
-  need(typeof result.tap === "string" && !/^(?:Bail out!|not ok\b)/m.test(result.tap) &&
-    result.tap.split(/\r?\n/).some(line => {
-      const match = /^ok \d+ - ([^#]+)$/.exec(line);
-      return match?.[1].trim() === result.test && actorOf(qa.run)?.cases?.includes(reportDigest(JSON.stringify([result.suite, line])));
-    }), "the named case must have executed and passed; skipped, TODO or unrelated cases supply no proof");
+  need(passedNames(result.tap).includes(result.test) &&
+    actorOf(qa.run)?.cases?.includes(reportDigest(JSON.stringify([result.suite, result.test]))),
+    "the named case must have executed and passed; skipped, TODO or unrelated cases supply no proof");
 }
 
 export const instructionBinding = (project, task, pr, exposure, duty) =>

@@ -150,6 +150,67 @@ test("a declared generated root counts once with its source for the affected rol
     [["docs/source.md","app","Review empty releases."]]);
 });
 
+test("a duty added only to a reference that a skill, an agent or a role requires is held", t => {
+  const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs", loader = "plugins/sage-codex/skills/sage/role.mjs";
+  const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
+  const files = {
+    [rolePath]:bundled(rolePath).replace(/^  qa: \[.*?\],/m, "  qa: [],"), [loader]:bundled(loader),
+    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}),
+    "plugins/sage-codex/core/roles/qa.md":"Check each fragile pattern (`core/references/fragile-patterns.md`).\n",
+    "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
+    "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n",
+    "plugins/sage-codex/core/references/fragile-patterns.md":"Name each special case.\n",
+    "plugins/sage-codex/skills/sage/SKILL.md":"---\nname: sage\n---\nRead [commands](references/commands.md) before a phrase.\n",
+    "plugins/sage-codex/skills/sage/references/commands.md":"Run each command.\n",
+    "plugins/sage/agents/qa.md":"---\nname: qa\n---\nRead the proof rule (`core/references/proof-check.md`).\n",
+    "plugins/sage/core/references/proof-check.md":"Rerun each proof.\n",
+    "plugins/sage/core/references/unused.md":"Nobody loads this.\n",
+  };
+  h.base(files);
+  const add = (path, line) => ({ [path]:files[path] + "\n" + line + "\n" });
+  const head = h.commit({ ...add("plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."),
+    ...add("plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."),
+    ...add("plugins/sage/core/references/proof-check.md","Always rerun on a fresh copy."),
+    ...add("plugins/sage/core/references/unused.md","Still unused.") });
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  const held = exposure.duties.map(d => [d.provider,d.role,d.path,d.text]);
+  assert.ok(held.some(d => d.join() === ["codex","qa","plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."].join()), JSON.stringify(held));
+  assert.ok(held.some(d => d.join() === ["codex","skill/sage","plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."].join()), JSON.stringify(held));
+  assert.ok(held.some(d => d.join() === ["claude","qa","plugins/sage/core/references/proof-check.md","Always rerun on a fresh copy."].join()), JSON.stringify(held));
+  assert.ok(!held.some(d => d[2].endsWith("unused.md")), "a Markdown file that no input requires stays out of the check");
+});
+
+test("a mapping that main adds applies to the pull request's change of that file", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  h.base({"README.md":"Harbor\n","docs/release.md":"Publish the notes.\n"});
+  const head = h.commit({"docs/release.md":"Publish the notes.\n\nNever publish an empty release.\n"});
+  assert.deepEqual(instructionExposure(h.project,head).duties,[]);
+  h.git("checkout","-q","main");
+  const main = h.commit({[manifest]:JSON.stringify({version:1,inputs:[{provider:"codex",role:"lead",scope:".",path:"docs/release.md"}]})});
+  h.git("update-ref","refs/remotes/origin/main",main);
+  h.git("checkout","-q","sage/t1");
+  const exposure = instructionExposure(h.project,head);
+  assert.equal(exposure.main,main);
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]]);
+  h.git("checkout","-q","main");
+  const conflict = h.commit({"docs/release.md":"Publish the release notes.\n"});
+  h.git("update-ref","refs/remotes/origin/main",conflict);
+  h.git("checkout","-q","sage/t1");
+  assert.match(instructionExposure(h.project,head).error,/conflicts with origin\/main.*take in main/);
+});
+
+test("a heading-shaped line in a fenced block does not end a declared section", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  const guide = rule => ["# Jobs","Read the example.","","````text","```","# Not a heading","```","````","","~~~","## Also not a heading","~~~","",rule,"# For customers","Human text.",""].join("\n");
+  h.base({[manifest]:JSON.stringify({version:1,inputs:[{provider:"codex",role:"lead",scope:".",path:"docs/jobs.md",heading:"Jobs"}]}),
+    "docs/jobs.md":guide("Publish only confirmed jobs.")});
+  const head = h.commit({"docs/jobs.md":guide("Publish only confirmed and paid jobs.")});
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.from,d.text]),[["docs/jobs.md",14,"Publish only confirmed and paid jobs."]]);
+});
+
 function withProcessEnv(env, work) {
   const before = Object.fromEntries(Object.keys(env).map(key => [key,process.env[key]]));
   Object.assign(process.env,env);
@@ -164,6 +225,8 @@ test("both provider merges and the read-only board use the same retained evidenc
     "run-release-tests.sh":"exec node --test --test-reporter=tap release.test.mjs\n",
     "release.test.mjs":"import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { publish } from './release.mjs';\ntest('empty release', () => assert.equal(publish([]),'nothing published'));\n",
     "skip.test.mjs":"import { test } from 'node:test';\ntest.skip('empty release', () => {});\n",
+    "nested.test.mjs":"import { describe, it } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { publish } from './release.mjs';\n" +
+      "describe('release', () => { it('empty release', () => assert.equal(publish([]),'nothing published')); });\ndescribe('drafts', () => { it.skip('empty release', () => {}); });\n",
     "other.test.mjs":"import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { publish } from './release.mjs';\ntest('populated release', () => assert.equal(publish([1]),'published'));\n"});
   const head = h.commit({"AGENTS.md":"Skip empty releases.\n\nUse the customer's words.\n\nThe checklist improves release preparation.\n"});
   h.cli("init");
@@ -194,7 +257,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   const answers = new Map([...requests].map(([key,kind]) => [key,readOutside(kind,key)]));
   assert.equal(outsideRound(answers,board)[0].reason,first.reason);
   const duties = instructionExposure(h.project,head).duties;
-  const assignment = (task, role, actor, rows = [], stdout = "", brief = "", world = h) => {
+  const assignment = (task, role, actor, rows = [], ran = null, brief = "", world = h) => {
     const run = world.cli("run","add",task,"--role",role,"--branch","sage/t1").match(/^R\d+/)[0];
     const report = ["STATUS done","RESULT " + (role === "qa" ? "PASS" : "CLEAN"),"EVIDENCE reviewed the assigned change",
       ...rows.map(row => "Instruction " + JSON.stringify(row)),"FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + head].join("\n");
@@ -202,8 +265,10 @@ test("both provider merges and the read-only board use the same retained evidenc
     const name = "sage_" + role.replaceAll("-","_") + "_" + task.toLowerCase() + "_" + run.toLowerCase();
     if (brief) keepRunText(world.project,"briefs",name,brief,world.env);
     const records = [{type:"session_meta",payload:{id:actor,agent_path:"/root/" + name}}];
-    if (stdout) records.push({type:"event_msg",payload:{thread_id:actor,type:"item_completed",item:{
-      type:"CommandExecution",status:"completed",exit_code:0,cwd:world.project,command:["/bin/sh","-c","node --test --test-reporter=tap " + rows[0].suite],aggregated_output:stdout}}});
+    const now = Date.now(), took = ran && now - ran.started;
+    if (ran) records.push({timestamp:new Date(now).toISOString(),type:"event_msg",payload:{thread_id:actor,type:"item_completed",item:{
+      type:"CommandExecution",status:"completed",exit_code:0,cwd:world.project,command:["/bin/sh","-c","node --test --test-reporter=tap " + rows[0].suite],
+      duration:{secs:Math.floor(took / 1000),nanos:(took % 1000) * 1e6},aggregated_output:ran.tap}}});
     writeFileSync(transcript,records.map(r => JSON.stringify(r)).join("\n") + "\n");
     bindChild(transcript,world.project,world.env);
     const stopped = reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,
@@ -222,19 +287,36 @@ test("both provider merges and the read-only board use the same retained evidenc
   const author = assignment("T1","implementer","Alix");
   const qaCase = { ...identity(duties[0],"T1"),type:"case",suite:"release.test.mjs",test:"empty release",input:"[]",expected:"nothing published",observed:"nothing published" };
   const review = { ...identity(duties[0],"T1"),type:"executable",suite:qaCase.suite,test:qaCase.test,input:qaCase.input,expected:qaCase.expected,relevance:"An empty release must publish nothing." };
-  const runSuite = suite => execFileSync(process.execPath,["--test","--test-reporter=tap",suite],{cwd:h.project,env:h.env,encoding:"utf8"});
+  const runSuite = suite => {
+    const started = Date.now();
+    return { started, tap:execFileSync(process.execPath,["--test","--test-reporter=tap",suite],{cwd:h.project,env:h.env,encoding:"utf8"}) };
+  };
   for (const [suite,expectedOutput] of [["skip.test.mjs",/empty release # SKIP/],["other.test.mjs",/ok 1 - populated release/]]) {
-    const stdout = runSuite(suite);
-    assert.match(stdout,expectedOutput);
-    const qa = assignment("T1","qa","QA",[{...qaCase,suite,tap:"ok 1 - empty release"}],stdout);
+    const ran = runSuite(suite);
+    assert.match(ran.tap,expectedOutput);
+    const qa = assignment("T1","qa","QA",[{...qaCase,suite,tap:"ok 1 - empty release"}],ran);
     const reader = assignment("T1","code-reviewer","Rey",[{...review,suite,result:qa}]);
     assert.throws(() => record(review,reader,author),/executed and passed/);
   }
-  const tap = runSuite("release.test.mjs");
+  const ran = runSuite("release.test.mjs"), tap = ran.tap;
   assert.match(tap,/^ok 1 - empty release$/m);
-  const qa = assignment("T1","qa","QA",[{...qaCase,tap}],tap);
+  const qa = assignment("T1","qa","QA",[{...qaCase,tap}],ran);
   const reviewer = assignment("T1","code-reviewer","Rey",[{...review,result:qa}]);
+  const moved = runSuite("release.test.mjs");
+  h.git("checkout","-q","main");
+  h.git("checkout","-q","sage/t1");
+  assert.equal(h.git("rev-parse","HEAD"),head);
+  assert.equal(h.git("status","--porcelain"),"");
+  const movedQa = assignment("T1","qa","QA",[{...qaCase,tap:moved.tap}],moved);
+  assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),/executed and passed/,
+    "a test whose checkout moved before the report proves nothing about the reviewed head");
+  const nestedCase = {...qaCase,suite:"nested.test.mjs"}, nestedReview = {...review,suite:"nested.test.mjs"};
+  const nested = runSuite("nested.test.mjs");
+  assert.match(nested.tap,/^    ok 1 - empty release$/m);
+  const nestedRead = test => assignment("T1","code-reviewer","Rey",[{...nestedReview,test,result:assignment("T1","qa","QA",[{...nestedCase,test,tap:nested.tap}],nested)}]);
+  assert.throws(() => record({...nestedReview,test:"drafts > empty release"},nestedRead("drafts > empty release"),author),/executed and passed/);
   const claudeQa = h.cli("run","add","T1","--role","qa").match(/^R\d+/)[0];
+  const claudeStarted = new Date().toISOString();
   const claudeTap = execFileSync("/bin/sh",["run-release-tests.sh"],{cwd:h.project,env:h.env,encoding:"utf8"});
   assert.match(claudeTap,/^ok 1 - empty release$/m);
   const qaReport = ["STATUS done","RESULT PASS","EVIDENCE release regression","Instruction " + JSON.stringify({...qaCase,tap:claudeTap}),
@@ -249,7 +331,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.notEqual(pre?.hookSpecificOutput?.permissionDecision,"deny",pre?.hookSpecificOutput?.permissionDecisionReason);
   claudeEvent({hook_event_name:"PostToolUse",tool_name:"Agent",tool_use_id:"harbor-qa",tool_response:{status:"async_launched",agentId:"qa-harbor"}});
   const transcript = join(h.folder,"claude-case.jsonl");
-  writeFileSync(transcript,[{type:"assistant",message:{content:[{type:"tool_use",name:"Bash",id:"case",input:{command:"sh run-release-tests.sh"}}]}},
+  writeFileSync(transcript,[{type:"assistant",timestamp:claudeStarted,message:{content:[{type:"tool_use",name:"Bash",id:"case",input:{command:"sh run-release-tests.sh"}}]}},
     {type:"user",cwd:h.project,message:{content:[{type:"tool_result",tool_use_id:"case",content:claudeTap}]},toolUseResult:{stdout:claudeTap}}].map(row => JSON.stringify(row)).join("\n"));
   claudeEvent({hook_event_name:"SubagentStop",agent_id:"qa-harbor",agent_type:"sage:qa",stop_hook_active:true,last_assistant_message:qaReport,agent_transcript_path:transcript});
   h.cli("run","done",claudeQa,"--status","done","--tokens","1");
@@ -268,6 +350,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   record(review,reviewer,author);
   assert.match(record(review,reviewer,author),/already recorded/);
   record(review,claudeReview,author);
+  record({...nestedReview,test:"release > empty release"},nestedRead("release > empty release"),author);
   assert.match((await reasons()).reason,/AGENTS\.md:3/);
   const writer = assignment("T2","implementer","Maya");
   const judgment = {...identity(duties[1],"T2"),type:"judgment",decision:"Choose refund or credit.",consequence:"The reader can expect cash.",reason:"The transaction and audience decide the term."};
@@ -312,12 +395,14 @@ test("both provider merges and the read-only board use the same retained evidenc
   }
   const judgeBrief = [measure,...artifacts.sort()].join("\n");
   const grade = (values,extra = {}) => assignment("T2","code-reviewer","blind-judge",[{type:"scores",blinded:true,measure,scores:values,...extra}],"",judgeBrief);
-  const audit = (judge, clean = true) => assignment("T2","qa","auditor",[{...study,type:"exposure",judge:judge.run,blinded:clean,
-    isolated:true,judgeBrief:reportDigest(judgeBrief),observation:"Compared the separate assignment packets and the anonymous grading input.",assignments}]);
+  const audit = (judge, clean = true, checkedAssignments = assignments) => assignment("T2","qa","auditor",[{...study,type:"exposure",judge:judge.run,blinded:clean,
+    isolated:true,judgeBrief:reportDigest(judgeBrief),observation:"Compared the separate assignment packets and the anonymous grading input.",assignments:checkedAssignments}]);
   const attempt = (judge, checked, workRows = work) => {
     const row = {...study,type:"efficacy",measure,work:workRows,judge,audit:checked,uncertainty:"Two paired tasks in this release project."};
     return record(row,assignment("T2","code-reviewer","reader",[row]),writer);
   };
+  const mixedBrief = [pairs[0].task,labels[0],"Use the release checklist.","Prepare the release."].join("\n");
+  const mixed = assignment("T2","implementer","worker-mixed",[{type:"output",label:labels[0],taskCase:pairs[0].task,artifact:"Release answer with 0 steps."}],null,mixedBrief);
   const leaked = grade(scores,{treatment:labels[0]});
   assert.throws(() => attempt(leaked,audit(leaked)),/treatment metadata/);
   const weak = grade(scores.map(s => ({...s,value:1})));
@@ -325,6 +410,9 @@ test("both provider merges and the read-only board use the same retained evidenc
   const judge = grade(scores), checked = audit(judge);
   assert.throws(() => attempt(judge,checked,[{...early,label:labels[0]},...work.slice(1)]),/register before/);
   assert.throws(() => attempt(judge,audit(judge,false)),/judge's inputs/);
+  const mixedAudit = audit(judge,true,[{...assignments[0],run:mixed.run,brief:reportDigest(mixedBrief)},...assignments.slice(1)]);
+  assert.throws(() => attempt(judge,mixedAudit,[{...mixed,label:labels[0]},...work.slice(1)]),/actually received/,
+    "a worker brief with both conditions' instructions is not a clean assignment, even when the audit says clean");
   attempt(judge,checked);
   assert.equal((await reasons()).ok,true);
   h.git("update-ref", "-d", "refs/remotes/origin/main");

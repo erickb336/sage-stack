@@ -716,6 +716,11 @@ function enrichUsage(dir, id, opt) {
 const BACKS = { "code-reviewer": ["review-clean", "findings"], "security-reviewer": ["security-clean", "findings"], "ux-reviewer": ["ux-clean", "findings"], qa: ["qa-pass", "qa-fail"] };
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 
+function testedTree(checkout, sha, started) {
+  return readLocalGit(checkout, ["ls-tree", "-r", "-z", "--name-only", sha]).toString().split("\0").filter(Boolean)
+    .every(path => lstatSync(join(checkout, path)).ctimeMs < started);
+}
+
 function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, env = process.env) {
   if (!/^R[1-9]\d*$/.test(run) || typeof actor !== "string" || !actor.trim() || actor.length > 512) return;
   const dir = storeDir(project, env), row = read(dir, "runs").find(r => r.id === run);
@@ -730,15 +735,16 @@ function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, en
         (commands ??= instructionTestCommands(project,sha)).get(output.command);
       if (!suite || suite.startsWith("-") || suite.split("/").some(s => !s || s === "." || s === "..")) continue;
       const found = passedCases(output.stdout, suite);
-      if (!found.length || typeof output.cwd !== "string" || !isAbsolute(output.cwd)) continue;
-      const key = JSON.stringify([output.cwd, suite]);
+      if (!found.length || typeof output.cwd !== "string" || !isAbsolute(output.cwd) || !Number.isFinite(output.started)) continue;
+      const key = JSON.stringify([output.cwd, suite, output.started]);
       if (!eligible.has(key)) {
         let matches = false;
         try {
           matches = realpathSync(output.cwd) === gitPaths(output.cwd, ["rev-parse", "--show-toplevel"])[0] &&
             projectRoot(output.cwd) === projectRoot(project) && gitPaths(output.cwd, ["rev-parse", "--verify", "HEAD"])[0] === sha &&
             gitPaths(output.cwd, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", suite]).length === 1 &&
-            !readLocalGit(output.cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", sha, "--"]).length;
+            !readLocalGit(output.cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", sha, "--"]).length &&
+            testedTree(output.cwd, sha, output.started);
         } catch {}
         eligible.set(key, matches);
       }

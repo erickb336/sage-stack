@@ -78,9 +78,10 @@ function caseOutputs(path, thread) {
         const record = JSON.parse(line), payload = record.payload, item = payload?.item;
         if (record.type !== "event_msg" || payload.type !== "item_completed" || payload.thread_id !== thread ||
           item?.type !== "CommandExecution" || item.status !== "completed" || item.exit_code !== 0) return [];
-        const argv = item.command;
+        const argv = item.command, took = item.duration?.secs * 1000 + item.duration?.nanos / 1e6;
         if (!Array.isArray(argv) || argv.length !== 3 || !["-lc", "-c"].includes(argv[1])) return [];
-        return [{ command: argv[2], cwd: item.cwd?.startsWith("file://") ? fileURLToPath(item.cwd) : item.cwd, stdout: item.aggregated_output }];
+        return [{ command: argv[2], cwd: item.cwd?.startsWith("file://") ? fileURLToPath(item.cwd) : item.cwd, stdout: item.aggregated_output,
+          started: Date.parse(record.timestamp) - took }];
       } catch { return []; }
     });
   } finally { closeSync(fd); }

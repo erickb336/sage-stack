@@ -1,5 +1,6 @@
 {
   "provider": "claude",
+  "pluginRoot": "plugins/sage",
   "roots": [
     "CLAUDE.md",
     "CLAUDE.local.md"

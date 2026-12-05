@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { posix } from "node:path";
-import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
@@ -23,15 +24,15 @@ function* ancestors(scope) {
     scope = directory(scope);
   }
 }
-const tree = (project, rev) => {
-  const entries = readLocalGit(project, ["ls-tree", "-lrz", rev]).toString().split("\0").filter(Boolean);
+const tree = (git, rev) => {
+  const entries = git(["ls-tree", "-lrz", rev]).toString().split("\0").filter(Boolean);
   return new Map(entries.map(row => {
     const cut = row.indexOf("\t"), [mode, , id, size] = row.slice(0, cut).split(/\s+/);
     return [row.slice(cut + 1), { mode, id, size: Number(size) }];
   }));
 };
 
-function readBlobs(project, files, paths, cache) {
+function readBlobs(git, files, paths, cache) {
   const pending = new Map();
   for (const path of paths) {
     const file = files.get(path);
@@ -48,7 +49,7 @@ function readBlobs(project, files, paths, cache) {
       ids.push(id);
       length += size + 64;
     }
-    const bytes = readLocalGit(project, ["cat-file", "--batch"], ids.join("\n") + "\n");
+    const bytes = git(["cat-file", "--batch"], ids.join("\n") + "\n");
     let offset = 0;
     for (const id of ids) {
       const end = bytes.indexOf(10, offset), [object, type, size] = bytes.toString("ascii", offset, end).split(" ");
@@ -61,13 +62,30 @@ function readBlobs(project, files, paths, cache) {
   }
 }
 
-function sectionRange(lines, heading, skipFront) {
+function outsideFences(lines) {
+  let fence = "";
+  return lines.map(line => {
+    const [, marker = "", info = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (!fence && marker && !(marker[0] === "`" && info.includes("`"))) { fence = marker; return false; }
+    if (fence && marker[0] === fence[0] && marker.length >= fence.length && !info.trim()) { fence = ""; return false; }
+    return !fence;
+  });
+}
+
+function sectionRange(lines, open, heading, skipFront) {
   if (!heading) return [skipFront ? body(lines) : 0, lines.length];
-  const found = lines.flatMap((line, i) => /^#{1,6} /.test(line) && line.replace(/^#{1,6} /, "").trim() === heading ? [i] : []);
+  const level = (line, i) => open[i] && /^#{1,6} /.test(line) ? line.indexOf(" ") : 0;
+  const found = lines.flatMap((line, i) => level(line, i) && line.replace(/^#{1,6} /, "").trim() === heading ? [i] : []);
   if (found.length !== 1) return null;
-  const from = found[0] + 1, level = lines[from - 1].indexOf(" ");
-  const next = lines.findIndex((line, i) => i >= from && /^#{1,6} /.test(line) && line.indexOf(" ") <= level);
+  const from = found[0] + 1, depth = level(lines[from - 1], from - 1);
+  const next = lines.findIndex((line, i) => i >= from && level(line, i) && level(line, i) <= depth);
   return [from, next < 0 ? lines.length : next];
+}
+
+function references(line, path, root, files) {
+  const named = [...line.matchAll(/\]\(<?([^)\s>#]+\.md)(?:#[^)>]*)?>?\)/g)].map(m => posix.join(directory(path), m[1]))
+    .concat([...line.matchAll(/`([\w.-]+(?:\/[\w.-]+)*\.md)`/g)].flatMap(m => [posix.join(root, m[1]), posix.join(directory(path), m[1])]));
+  return [...new Set(named)].filter(target => safePath(target) && (root === "." || target.startsWith(root + "/")) && files.get(target)?.mode.startsWith("100"));
 }
 
 function bindings(files, get, roots, rootByteLimit) {
@@ -95,10 +113,11 @@ function bindings(files, get, roots, rootByteLimit) {
     if (name === "SKILL.md") for (const adapter of [codex, claude]) {
       const parent = directory(scope);
       const root = adapter.skills.find(root => parent === root || parent.endsWith("/" + root));
-      if (root) add(adapter.provider, "skill/" + posix.basename(scope), parent.slice(0, -(root.length + 1)) || ".", path, { front: true });
+      if (root) add(adapter.provider, "skill/" + posix.basename(scope), parent.slice(0, -(root.length + 1)) || ".", path,
+        { front: true, refs: path.startsWith(adapter.pluginRoot + "/") ? adapter.pluginRoot : scope });
     }
     if (scope === claude.agents && name.endsWith(".md"))
-      add(claude.provider, name.slice(0,-3), ".", path, { front: true, skills: true });
+      add(claude.provider, name.slice(0,-3), ".", path, { front: true, skills: true, refs: claude.pluginRoot });
   }
   if (files.has(MANIFEST)) {
     try {
@@ -136,11 +155,12 @@ function bindings(files, get, roots, rootByteLimit) {
     }
     else for (const line of table.trim().split("\n")) {
       const [, quoted, key, list] = pattern.exec(line), role = quoted || key;
-      for (const name of JSON.parse(list)) add(codex.provider, role, ".", codex.principles + name + "/SKILL.md", { front: true });
-      add(codex.provider, role, ".", posix.join(codex.roles, role + ".md"), { binding: role });
+      const refs = codex.pluginRoot;
+      for (const name of JSON.parse(list)) add(codex.provider, role, ".", codex.principles + name + "/SKILL.md", { front: true, refs });
+      add(codex.provider, role, ".", posix.join(codex.roles, role + ".md"), { binding: role, refs });
       if (role === "chief-of-staff") continue;
-      add(codex.provider, role, ".", posix.join(codex.roles, "report.md"), { binding: "report" });
-      const reference = name => add(codex.provider, role, ".", posix.join(codex.references, name));
+      add(codex.provider, role, ".", posix.join(codex.roles, "report.md"), { binding: "report", refs });
+      const reference = name => add(codex.provider, role, ".", posix.join(codex.references, name), { refs });
       reference(codex.approvals.includes(role) ? "approvals.md" : "sandbox-refusal.md");
       if (role === "lead") reference("lead-steps.md");
     }
@@ -148,10 +168,10 @@ function bindings(files, get, roots, rootByteLimit) {
   return { rows, unknown, problem, loaders };
 }
 
-function snapshot(project, rev, cache) {
-  const files = tree(project, rev), valueOf = path => cache.get(files.get(path)?.id);
+function snapshot(git, rev, cache) {
+  const files = tree(git, rev), valueOf = path => cache.get(files.get(path)?.id);
   const get = path => typeof valueOf(path) === "string" ? valueOf(path) : undefined;
-  readBlobs(project, files, [MANIFEST, ROLE_MAP, ROLE_LOADER, BINDINGS, codex.chiefBindings, codex.config], cache);
+  readBlobs(git, files, [MANIFEST, ROLE_MAP, ROLE_LOADER, BINDINGS, codex.chiefBindings, codex.config], cache);
   const settings = get(codex.config) ?? "";
   let roots = codex.roots, rootByteLimit = codex.rootByteLimit, configIssue;
   if ([codex.fallbackKey, codex.limitKey].some(key => settings.includes(key))) {
@@ -163,10 +183,10 @@ function snapshot(project, rev, cache) {
       rootByteLimit = limit;
     } catch (error) { configIssue = codex.config + ": " + error.message; }
   }
-  readBlobs(project, files, [...files.keys()].filter(path => roots.includes(posix.basename(path))), cache);
+  readBlobs(git, files, [...files.keys()].filter(path => roots.includes(posix.basename(path))), cache);
   const { rows, unknown, problem, loaders } = bindings(files, get, roots, rootByteLimit);
   if (configIssue) problem(codex.config, configIssue, [...files.keys()].filter(path => roots.includes(posix.basename(path)) || (settings.includes(codex.fallbackKey) && path.endsWith(".md"))));
-  readBlobs(project, files, [...loaders.keys()], cache);
+  readBlobs(git, files, [...loaders.keys()], cache);
   for (const [path, digest] of loaders) {
     const value = get(path);
     if (value === undefined || sha(value.replaceAll("\r\n","\n")) !== digest) problem(path, path + ": update the loader digest and its declared inputs", [MANIFEST]);
@@ -175,7 +195,7 @@ function snapshot(project, rev, cache) {
   for (let start = 0; start < rows.length;) {
     const group = rows.slice(start);
     start = rows.length;
-    readBlobs(project, files, group.flatMap(r => [r.path, r.source].filter(Boolean)), cache);
+    readBlobs(git, files, group.flatMap(r => [r.path, r.source].filter(Boolean)), cache);
     for (const row of group) {
       const { path, provider, role, scope, heading } = row;
       const key = JSON.stringify([provider, role, scope, path, heading]);
@@ -200,21 +220,21 @@ function snapshot(project, rev, cache) {
           bindingSource = bindingPath;
         } catch { unknownAt("resolve the role placeholders from " + bindingPath, [bindingPath]); continue; }
       }
-      const lines = raw.split("\n"), front = body(lines);
-      const range = sectionRange(lines, heading, row.front || row.activation);
+      const lines = raw.split("\n"), front = body(lines), open = outsideFences(lines);
+      const range = sectionRange(lines, open, heading, row.front || row.activation);
       if (!range) { unknownAt("select one heading named " + heading); continue; }
       const [from, to] = range;
       const activation = row.activation ? lines.slice(0, front).join("\n") : "";
       if (row.skills) {
         for (const match of lines.slice(0, front).join("\n").matchAll(/^\s*-\s+sage:([\w-]+)\s*$/gm)) {
-          rows.push({ provider, role, scope, path: posix.join(claude.pluginSkills, match[1], "SKILL.md"), front: true, via: path });
+          rows.push({ provider, role, scope, path: posix.join(claude.pluginSkills, match[1], "SKILL.md"), front: true, refs: claude.pluginRoot, via: path });
         }
       }
       let canonical = path, offset = 0, canonicalText = sourceText;
       if (row.source) {
         const source = get(row.source);
         if (source === undefined) { unknownAt("resolve canonical source " + row.source, [row.source]); continue; }
-        const original = source.replaceAll("\r\n","\n").split("\n"), selected = sectionRange(original, heading, row.front || row.activation);
+        const original = source.replaceAll("\r\n","\n").split("\n"), selected = sectionRange(original, outsideFences(original), heading, row.front || row.activation);
         if (selected && original.slice(...selected).join("\n") === lines.slice(from,to).join("\n")) {
           canonical = row.source;
           canonicalText = source;
@@ -222,7 +242,7 @@ function snapshot(project, rev, cache) {
         }
       }
       const groupKey = JSON.stringify([provider, role, scope, canonical, heading ?? "", activation]);
-      let title = "", block = [], lineNo = 0, endNo = 0, fence = "";
+      let title = "", block = [], lineNo = 0, endNo = 0;
       const parts = [];
       const finish = () => {
         if (!block.length) return;
@@ -232,17 +252,17 @@ function snapshot(project, rev, cache) {
       };
       for (let i = from; i < to; i++) {
         const line = lines[i];
-        if (/^#{1,6} /.test(line)) { finish(); title = line; }
+        if (open[i] && /^#{1,6} /.test(line)) { finish(); title = line; }
         if (!line.trim() || /^\s*(?:[-*+] |\d+\. )/.test(line)) finish();
         if (line.trim()) {
           endNo = (sourceLines?.[i] ?? i + 1) + offset;
           if (!block.length) lineNo = endNo;
           block.push(line);
         }
+        if (!open[i]) continue;
+        if (row.refs) for (const target of references(line, path, row.refs, files))
+          rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", refs: row.refs, via: path });
         if (!row.imports) continue;
-        const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-        if (marker && (!fence || marker.startsWith(fence))) { fence = fence ? "" : marker; continue; }
-        if (fence) continue;
         for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
           const target = posix.join(directory(path), ref[1]);
           if (ref[1].startsWith("/") || !safePath(target)) unknownAt("resolve imported path " + ref[1]);
@@ -277,11 +297,22 @@ export function instructionTestCommands(project, head) {
 }
 
 export function instructionExposure(project, head) {
+  const write = mkdtempSync(join(tmpdir(), "sage-instructions-"));
   try {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
-    const main = readLocalGit(project, ["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]).toString().trim();
-    const base = readLocalGit(project, ["merge-base", main, head]).toString().trim();
-    const diff = readLocalGit(project, ["diff", "--no-ext-diff", "--no-textconv", "--find-renames", "-l1024", "--name-status", "-z", base, head, "--"]).toString().split("\0");
+    const read = args => readLocalGit(project, args).toString().trim();
+    const main = read(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]);
+    const base = read(["merge-base", main, head]);
+    const objects = { write, read: read(["rev-parse", "--path-format=absolute", "--git-path", "objects"]) };
+    const git = (args, input) => readLocalGit(project, args, input, { objects });
+    let merged;
+    try { merged = git([`--attr-source=${main}`, "-c", "core.attributesFile=/dev/null", "merge-tree", "--write-tree", "--no-messages", main, head]).toString().split("\n")[0]; }
+    catch (e) {
+      if (e?.status === 1) throw Error("the branch conflicts with origin/main: take in main, then check again");
+      if (e?.status === 129) throw Error("this Git cannot merge with the attributes of main (update Git)");
+      throw e;
+    }
+    const diff = git(["diff", "--no-ext-diff", "--no-textconv", "--find-renames", "-l1024", "--name-status", "-z", main, merged, "--"]).toString().split("\0");
     const changed = new Set(), previousPath = new Map();
     for (let i = 0; i < diff.length - 1;) {
       const status = diff[i++], path = diff[i++];
@@ -293,7 +324,7 @@ export function instructionExposure(project, head) {
       }
     }
     if (!changed.size) return { base, main, head, duties: [] };
-    const cache = new Map(), before = snapshot(project, base, cache), after = snapshot(project, head, cache);
+    const cache = new Map(), before = snapshot(git, main, cache), after = snapshot(git, merged, cache);
     const unresolved = [];
     for (const [key, issue] of after.unknown) {
       if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => changed.has(p))) unresolved.push(issue.message);
@@ -314,4 +345,5 @@ export function instructionExposure(project, head) {
     }
     return { main, base, head, duties, unresolved };
   } catch (e) { return { error: "cannot compare the instruction inputs with origin/main: " + (e.status ? "Git exit " + e.status : e.message) }; }
+  finally { rmSync(write, { recursive: true, force: true }); }
 }

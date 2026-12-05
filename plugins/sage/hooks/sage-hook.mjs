@@ -595,10 +595,10 @@ function keepActor(input, folder, { role, task, run }, sha) {
   if (role === "qa" && input.last_assistant_message?.includes("Instruction {")) {
     const records = transcriptRecords(input.agent_transcript_path, true);
     const commands = new Map(records.flatMap(record => recordParts(record)
-      .filter(part => part.type === "tool_use" && part.name === "Bash").map(part => [part.id, part.input?.command])));
+      .filter(part => part.type === "tool_use" && part.name === "Bash").map(part => [part.id, { command: part.input?.command, started: Date.parse(record.timestamp) }])));
     outputs = records.flatMap(record => record.type !== "user" ? [] : recordParts(record)
       .filter(part => part.type === "tool_result" && !part.is_error && commands.has(part.tool_use_id))
-      .map(part => ({ command: commands.get(part.tool_use_id), cwd: record.cwd, stdout: record.toolUseResult?.stdout })));
+      .map(part => ({ ...commands.get(part.tool_use_id), cwd: record.cwd, stdout: record.toolUseResult?.stdout })));
   }
   stateTool.keepRunActor(folder, { run, task, role, sha, actor: "claude/" + input.agent_id, outputs });
 }
