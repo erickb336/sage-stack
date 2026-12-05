@@ -340,6 +340,24 @@ test("F-T1335-45: the check compares with origin's default branch as the checkou
   assert.doesNotMatch(held.reason,/Git exit/);
 });
 
+test("F-T1335-64: a stale origin/HEAD that still names an old origin/master does not hold a code-only PR: the check compares with origin/main", t => {
+  const h = harbor(t);
+  const old = h.commit({"README.md":"Harbor\n","AGENTS.md":"Old rule.\n","release.mjs":"export const count = 1;\n"});
+  h.git("update-ref","refs/remotes/origin/master",old);
+  h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/master");
+  const main = h.base({"AGENTS.md":"Old rule.\nSecond rule, already on main.\n"});
+  const head = h.commit({"release.mjs":"export const count = 2;\n"});
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual([exposure.error,exposure.main,exposure.duties],[undefined,main,[]]);
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Count","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const project = basename(tool.storeDir(h.project,h.env));
+  const check = tool.boardLandingCheck(head,h.env,project,"41",{ logbook:project,root:h.project });
+  assert.equal(check.ok,true,"a code-only PR merges although origin/HEAD is stale: " + check.reason);
+});
+
 function oldGit(t) {
   const real = child_process.execFileSync, refused = [];
   const fake = t.mock.method(child_process,"execFileSync",(file, args, options) => {

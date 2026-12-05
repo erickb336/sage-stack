@@ -2255,9 +2255,9 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
   if (!rows.some((r) => r.kind === "checks-pass")) return { ok: false, reason: `${who}: no checks-pass on this SHA. Run the checks on it and record checks-pass.` };
   const linted = rows.filter((r) => LINT_KINDS.includes(r.kind)).at(-1)?.kind;
   if (lint && linted !== "lint-pass") return { ok: false, reason: lint.error
-    ? `${who}: the merge check cannot read the git checkout of the project (${lint.error}), so it cannot tell if origin/main has a root ${LINT_CONFIG}. Run it with --project set to the project's git checkout.`
-    : !lint.main ? `${who}: ${visible(lint.top)} has a root ${LINT_CONFIG} but no origin/main, and lint reads its rules only from the tip of origin/main, so no SHA here can get lint-pass. lint needs a remote named origin with a branch named main.`
-    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and origin/main ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` };
+    ? `${who}: the merge check cannot read the git checkout of the project (${lint.error}), so it cannot tell if the default branch of origin has a root ${LINT_CONFIG}. Run it with --project set to the project's git checkout.`
+    : !lint.main ? `${who}: ${visible(lint.top)} has a root ${LINT_CONFIG} but no origin/main and no origin/HEAD, and lint reads its rules only from the tip of origin's default branch, so no SHA here can get lint-pass. lint needs a remote named origin with a branch named main, or an origin/HEAD (git remote set-head origin --auto).`
+    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and ${lint.name} ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` };
   const perCycle = kindsOf(task, docs);
   const want = perCycle.length ? cycles : 1;
   const clean = perCycle.length ? cleanCycles(task, rows, docs) : 1;
@@ -2386,8 +2386,8 @@ function lintOffer(dir, at, tools, opt) {
 function adoptTask(dir, g, opt, project, env) {
   let at;
   try { at = lintBase(project); } catch (e) { refuse(`the lint offer cannot read the git checkout ${visible(project)} (${e?.message ?? e}). Give --project the project's git checkout. Nothing changed.`); }
-  if (!at.main) refuse(`${visible(at.top)} has no origin/main, and sage reads the project's languages from it. Fetch origin, then answer ${g.id} again. Nothing changed.`);
-  if (at.config) return ` · origin/main ${at.main.slice(0, 7)} has a root ${LINT_CONFIG} now, so sage frames no task.`;
+  if (!at.main) refuse(`${visible(at.top)} has no origin/main and no origin/HEAD, and sage reads the project's languages from origin's default branch. Fetch origin, then answer ${g.id} again. Nothing changed.`);
+  if (at.config) return ` · ${at.name} ${at.main.slice(0, 7)} has a root ${LINT_CONFIG} now, so sage frames no task.`;
   const languages = projectLanguages(at.top, at.main), tools = toolsDir(dir), own = toolsAstGrep(tools);
   const task = frame(dir, `Add the no-comments lint rules for ${languageList(languages) || "the project"}`, "small", [], [], { priority: "P2", ...chiefTag(opt) });
   const folder = pagesDir(project, task.id, env), page = join(folder, "brief.md");
@@ -3928,9 +3928,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (notFull(sha)) refuse(notFull(sha));
       let at, result;
       try { at = lintBase(project); } catch (e) { refuse(`lint cannot read the git checkout ${visible(project)} (${e?.message ?? e}). Give --project the project's git checkout. Nothing changed.`); }
-      if (!at.main && at.local) refuse(`${visible(at.top)} has a root ${LINT_CONFIG} but no origin/main, and lint reads its rules only from the tip of origin/main, so it cannot lint ${sha.slice(0, 7)}. lint needs a remote named origin with a branch named main. Nothing changed.`);
+      if (!at.main && at.local) refuse(`${visible(at.top)} has a root ${LINT_CONFIG} but no origin/main and no origin/HEAD, and lint reads its rules only from the tip of origin's default branch, so it cannot lint ${sha.slice(0, 7)}. lint needs a remote named origin with a branch named main, or an origin/HEAD (git remote set-head origin --auto). Nothing changed.`);
       const tools = toolsDir(dir);
-      if (!at.config) return `${task.id} · ${sha.slice(0, 7)}: ${at.main ? `origin/main ${at.main.slice(0, 7)} has` : `${visible(at.top)} has no origin/main and`} no ${LINT_CONFIG} at its root, so there is nothing to lint, and the merge check needs no lint verdict.${at.main ? lintOffer(dir, at, tools, opt) : " Nothing changed."}`;
+      if (!at.config) return `${task.id} · ${sha.slice(0, 7)}: ${at.main ? `${at.name} ${at.main.slice(0, 7)} has` : `${visible(at.top)} has no origin/main and`} no ${LINT_CONFIG} at its root, so there is nothing to lint, and the merge check needs no lint verdict.${at.main ? lintOffer(dir, at, tools, opt) : " Nothing changed."}`;
       const binary = toolsAstGrep(tools);
       if (!binary) refuse(`ast-grep ${AST_GREP_VERSION} is not in sage's tools folder ${visible(tools)}, so lint cannot run, and it writes no verdict. With the owner's yes, install it in the tools folder from the lockfile that sage pins: ${installCommand(tools)}`);
       try { result = lintChange(project, sha, binary, at); } catch (e) { refuse(`lint could not check ${sha.slice(0, 7)}: ${visible(String(e?.message ?? e))}. ${e?.fix ?? "lint has no known fix for this error: tell the owner, with this message."} Nothing changed.`); }

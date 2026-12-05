@@ -45,16 +45,18 @@ export function readLocalGit(project, args, input, { timeout: cap = 5000, maxBuf
 
 export const gitPaths = (project, args) => readLocalGit(project, args).toString().replace(/\n$/, "").split("\n");
 
+export const NO_DEFAULT_BRANCH = "the checkout records no default branch of origin (no origin/main and no origin/HEAD). Run git remote set-head origin --auto in the project's checkout, then check again";
+
 export function defaultBranch(project) {
   const read = args => {
     try { return readLocalGit(project, args).toString().trim(); }
     catch (e) { if (typeof e?.status !== "number") throw e; return ""; }
   };
-  for (const ref of new Set([read(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), "refs/remotes/origin/main"])) {
+  const at = ref => {
     const sha = ref.startsWith("refs/remotes/origin/") && read(["rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}"]);
-    if (sha) return { name: ref.slice("refs/remotes/".length), sha };
-  }
-  throw Error("the checkout records no default branch of origin (no origin/HEAD and no origin/main). Run git remote set-head origin --auto in the project's checkout, then check again");
+    return sha ? { name: ref.slice("refs/remotes/".length), sha } : null;
+  };
+  return at("refs/remotes/origin/main") ?? at(read(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]));
 }
 
 export function mergedTree(project, ours, theirs, use, attributes = ours) {

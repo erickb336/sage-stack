@@ -582,7 +582,7 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 - **Documentation:** a `.md`, `.rst` or `.adoc` page or a picture (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`) under a folder named `docs`, at any depth, and a file named README, CHANGELOG, LICENSE or CONTRIBUTING in any letter case, with no extension or a `.md`, `.txt`, `.rst` or `.adoc` extension.
 - **Never documentation:** a file in a dot folder (such as `.github` or `.husky`), an executable file, a symlink, a submodule, and code or config under `docs`, such as `docs/conf.py`, `docs/requirements.txt`, `app/docs/page.tsx` or an `.mdx` page. When in doubt, a file is not documentation: that costs one review cycle, not a merge of code with no review. Other Markdown, such as a skill, an agent file or a principle, is not documentation: it steers agents.
-- **The check:** the merge check reads from git the files that the head changes since its merge base with `origin/main`, and the files of each commit since that base, so a commit that a later commit or a merge undoes still counts, also when `origin/main` is old. A rename or a deletion counts by both paths, so a move from `src/` into `docs/` is not docs-only. When git cannot give the files, the full rules apply.
+- **The check:** the merge check reads from git the files that the head changes since its merge base with `origin/main` (else `origin/HEAD`, see [Evidence for changed agent instructions](#evidence-for-changed-agent-instructions)), and the files of each commit since that base, so a commit that a later commit or a merge undoes still counts, also when `origin/main` is old. A rename or a deletion counts by both paths, so a move from `src/` into `docs/` is not docs-only. When git cannot give the files, the full rules apply.
 - **What it needs:** checks-pass, and lint-pass when the project lints. Open findings still block. The merge check's message says that the head is docs-only and why.
 - **The lead** runs the merge check at the start of a cycle, and for a docs-only head it runs no review and no QA: it reports ready after CI.
 - **More paths:** ask the chief to add globs for one project, for example `sage config docs_paths=guides/**,**/*.adoc`. `*` matches within a folder and `**` across folders.
@@ -594,7 +594,7 @@ The merge check names the affected file, line, role, duty ID and revisions. The 
 
 A new head or a new tip of main needs a fresh check.
 
-Sage compares the head with the default branch of `origin`, as the checkout records it: `origin/HEAD`, else `origin/main`. A clone and a fetch write `origin/HEAD`. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
+Sage compares the head with one main branch in each part of the merge check (instruction evidence, docs-only, lint and the carry of cycles): `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
@@ -702,7 +702,7 @@ A repository can have lint rules of its own: an [ast-grep](https://ast-grep.gith
 | A renamed file, or a symbolic link or a submodule that became a file | Every line counts as added, under the rules of its new path. |
 | A file with no ast-grep language, no rule, a symbolic link, or a file marked `linguist-generated` or `linguist-vendored` in the main branch's `.gitattributes` | Passes, and lists the file as not checked. |
 
-A repository without `sgconfig.yml` at the root of `origin/main` gets no lint verdict and no block. The first lint there opens one gate for you, the lint offer: add the rules, not now, or never for this project ([The lint offer](#the-lint-offer)). A repository with no `origin/main` and a root `sgconfig.yml` in its checkout gets no lint verdict, and the merge check refuses: lint needs a remote named origin with a branch named main.
+A repository without `sgconfig.yml` at the root of `origin/main` gets no lint verdict and no block. The first lint there opens one gate for you, the lint offer: add the rules, not now, or never for this project ([The lint offer](#the-lint-offer)). A repository with no `origin/main`, no `origin/HEAD` and a root `sgconfig.yml` in its checkout gets no lint verdict, and the merge check refuses: lint needs a remote named origin with a branch named main, or an `origin/HEAD`.
 
 When a YAML file in a rule folder of `origin/main` has more than 10 MiB, lint refuses, names the file and records no verdict.
 

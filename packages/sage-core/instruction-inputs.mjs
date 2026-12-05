@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { readFileSync } from "node:fs";
-import { defaultBranch, mergedTree, readLocalGit } from "./local-git.mjs";
+import { defaultBranch, mergedTree, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
 
@@ -348,7 +348,9 @@ export function instructionExposure(project, head) {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
     const git = (args, input) => readLocalGit(project, args, input);
     const read = args => git(args).toString().trim();
-    const { name, sha: main } = defaultBranch(project), branch = name.slice("origin/".length);
+    const at = defaultBranch(project);
+    if (!at) throw Error(NO_DEFAULT_BRANCH);
+    const { name, sha: main } = at, branch = name.slice("origin/".length);
     const base = read(["merge-base", main, head]), found = { main, base, head };
     if (base === main) return compare(git, main, head, found);
     return mergedTree(project, main, head, merge => {

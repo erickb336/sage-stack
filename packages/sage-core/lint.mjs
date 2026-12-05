@@ -2,12 +2,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { readLocalGit } from "./local-git.mjs";
+import { defaultBranch, readLocalGit } from "./local-git.mjs";
 
 export const AST_GREP_VERSION = "0.51.1";
 export const LINT_CONFIG = "sgconfig.yml";
 export const LINT_KINDS = ["lint-pass", "lint-fail"];
-const BASE_BRANCH = "refs/remotes/origin/main";
 const SUPPRESSION = ["ast-grep", "ignore"].join("-");
 const NO_IGNORE = ["hidden", "dot", "exclude", "global", "parent", "vcs"].flatMap((kind) => ["--no-ignore", kind]);
 const REGULAR = /^100(644|755)$/;
@@ -43,10 +42,10 @@ export function astGrepScan(binary, { config, cwd, paths, args = [] }) {
   return { matches, files };
 }
 
-export const skippedText = (reason) => `ast-grep skipped this file (${reason}), so no rule checked it. ${reason === "invalidUtf8" ? "Save it as UTF-8" : reason === "fileTooLarge" ? "Split it into smaller files" : "Fix the file"}, or mark it linguist-generated or linguist-vendored in the .gitattributes of origin/main.`;
+export const skippedText = (reason, name) => `ast-grep skipped this file (${reason}), so no rule checked it. ${reason === "invalidUtf8" ? "Save it as UTF-8" : reason === "fileTooLarge" ? "Split it into smaller files" : "Fix the file"}, or mark it linguist-generated or linguist-vendored in the .gitattributes of ${name}.`;
 
 const fault = (message, fix) => Object.assign(new Error(message), { fix });
-const MAIN_FIX = `Fix ${LINT_CONFIG} and the rules on origin/main, then lint again.`;
+const mainFix = (name) => `Fix ${LINT_CONFIG} and the rules on ${name}, then lint again.`;
 
 export function lintBase(project) {
   const read = (folder, args) => {
@@ -58,17 +57,17 @@ export function lintBase(project) {
     }
   };
   const top = read(project, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "") ?? project;
-  const main = read(top, ["rev-parse", "--verify", "--end-of-options", `${BASE_BRANCH}^{commit}`])?.trim();
-  if (!main) return { top, main: null, config: null, local: lstatSync(join(top, LINT_CONFIG), { throwIfNoEntry: false }) !== undefined };
-  const [entry] = readLocalGit(top, ["ls-tree", "-z", main, "--", LINT_CONFIG]).toString().split("\0").filter(Boolean);
-  return { top, main, config: entry ? entry.split(/[ \t]/)[0] : null };
+  const branch = defaultBranch(top);
+  if (!branch) return { top, main: null, config: null, local: lstatSync(join(top, LINT_CONFIG), { throwIfNoEntry: false }) !== undefined };
+  const [entry] = readLocalGit(top, ["ls-tree", "-z", branch.sha, "--", LINT_CONFIG]).toString().split("\0").filter(Boolean);
+  return { top, main: branch.sha, name: branch.name, config: entry ? entry.split(/[ \t]/)[0] : null };
 }
 
 export function lintChange(project, sha, binary, at = lintBase(project)) {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`${JSON.stringify(sha)} is not a full commit SHA`);
-  const { top, main, config } = at;
+  const { top, main, name, config } = at;
   if (!main || !config) return at;
-  if (!REGULAR.test(config)) throw fault(`${LINT_CONFIG} at the root of origin/main ${main.slice(0, 7)} is not a regular file`, MAIN_FIX);
+  if (!REGULAR.test(config)) throw fault(`${LINT_CONFIG} at the root of ${name} ${main.slice(0, 7)} is not a regular file`, mainFix(name));
   const git = (args, input) => readLocalGit(top, args, input, BIG);
   const status = (args, code, error) => {
     try {
@@ -79,14 +78,14 @@ export function lintChange(project, sha, binary, at = lintBase(project)) {
     }
   };
   status(["cat-file", "-e", `${sha}^{commit}`], 128, fault(`the commit ${sha.slice(0, 7)} is not in ${top}`, "Fetch the head (git fetch origin), then lint again."));
-  const base = status(["merge-base", main, sha], 1, fault(`${sha.slice(0, 7)} shares no history with origin/main ${main.slice(0, 7)}`, "Start the branch from origin/main, then lint again."));
+  const base = status(["merge-base", main, sha], 1, fault(`${sha.slice(0, 7)} shares no history with ${name} ${main.slice(0, 7)}`, `Start the branch from ${name}, then lint again.`));
   const work = mkdtempSync(join(realpathSync(tmpdir()), "sage-lint-"));
   try {
     const rules = join(work, "rules"), head = join(work, "head");
     const yaml = treeOf(git(["ls-tree", "-r", "-z", "-l", "--full-tree", main])).filter((e) => REGULAR.test(e.mode) && /\.ya?ml$/i.test(e.path));
     const copy = (e, text) => {
       const full = inside(rules, e.path);
-      if (!full) throw fault(`origin/main holds a path outside its tree: ${JSON.stringify(e.path)}`, MAIN_FIX);
+      if (!full) throw fault(`${name} holds a path outside its tree: ${JSON.stringify(e.path)}`, mainFix(name));
       mkdirSync(dirname(full), { recursive: true });
       writeFileSync(full, text);
     };
@@ -99,8 +98,8 @@ export function lintChange(project, sha, binary, at = lintBase(project)) {
         return astGrepScan(binary, { config: join(rules, LINT_CONFIG), cwd, paths, args: NO_IGNORE });
       } catch (e) {
         const hit = large.filter((l, i) => e.stderr?.includes(`${TOO_LARGE}${i}: [`));
-        if (hit.length) throw fault(`origin/main ${main.slice(0, 7)} has ${hit.map((l) => `${l.path} (${mib(l.size)} MiB)`).join(", ")} in a rule or util folder of ${LINT_CONFIG}, more than the ${mib(LINT_MAX_BYTES)} MiB that lint reads, so its rules cannot run`, `Split ${hit.length === 1 ? "it" : "them"} into smaller files on origin/main, then lint again.`);
-        throw fault(e.message, `Fix the rule or ${LINT_CONFIG} on origin/main that the message names, then lint again.`);
+        if (hit.length) throw fault(`${name} ${main.slice(0, 7)} has ${hit.map((l) => `${l.path} (${mib(l.size)} MiB)`).join(", ")} in a rule or util folder of ${LINT_CONFIG}, more than the ${mib(LINT_MAX_BYTES)} MiB that lint reads, so its rules cannot run`, `Split ${hit.length === 1 ? "it" : "them"} into smaller files on ${name}, then lint again.`);
+        throw fault(e.message, `Fix the rule or ${LINT_CONFIG} on ${name} that the message names, then lint again.`);
       }
     };
     const problems = [], notChecked = [];
@@ -111,7 +110,7 @@ export function lintChange(project, sha, binary, at = lintBase(project)) {
     }).map((c) => ({ ...c, path: UTF8.decode(c.path) }));
     const marked = attributes(git, main, named.map((c) => c.path));
     const code = named.filter((c) => {
-      const why = NOT_CODE[c.mode] ?? (marked.get(c.path) && `${marked.get(c.path)} in the .gitattributes of origin/main`);
+      const why = NOT_CODE[c.mode] ?? (marked.get(c.path) && `${marked.get(c.path)} in the .gitattributes of ${name}`);
       if (why) notChecked.push({ file: c.path, why });
       return !why;
     }).filter((c) => {
@@ -129,7 +128,7 @@ export function lintChange(project, sha, binary, at = lintBase(project)) {
     const sizes = sizesOf(git, ruled.flatMap((c) => (c.oldOid && REGULAR.test(c.oldMode) ? [c.oid, c.oldOid] : [c.oid])));
     const files = ruled.filter((c) => {
       const size = sizes.get(c.oid);
-      if (size > LINT_MAX_BYTES) problems.push({ file: c.path, text: `it is ${mib(size)} MiB, more than the ${mib(LINT_MAX_BYTES)} MiB that lint scans, so no rule checked it. Split it into smaller files, or mark it linguist-generated or linguist-vendored in the .gitattributes of origin/main.` });
+      if (size > LINT_MAX_BYTES) problems.push({ file: c.path, text: `it is ${mib(size)} MiB, more than the ${mib(LINT_MAX_BYTES)} MiB that lint scans, so no rule checked it. Split it into smaller files, or mark it linguist-generated or linguist-vendored in the .gitattributes of ${name}.` });
       return size <= LINT_MAX_BYTES;
     }).map((c) => {
       const checkedBefore = REGULAR.test(c.oldMode) && sizes.get(c.oldOid) <= LINT_MAX_BYTES;
@@ -145,7 +144,7 @@ export function lintChange(project, sha, binary, at = lintBase(project)) {
     for (const c of files) {
       const skipped = result.files.get(c.path)?.skipped;
       if (skipped) {
-        if (skipped !== "emptyFile") problems.push({ file: c.path, text: skippedText(skipped) });
+        if (skipped !== "emptyFile") problems.push({ file: c.path, text: skippedText(skipped, name) });
       } else {
         checked++;
         if (suppressed.has(c.path)) problems.push({ file: c.path, text: `it holds ${SUPPRESSION}, which hides lines from the rules, so the whole file fails. Remove it.` });

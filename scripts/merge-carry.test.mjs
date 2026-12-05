@@ -62,7 +62,8 @@ function world(t, name = "project") {
   };
 }
 
-const GONE = "git could not read it (exit 128): the folder is not a git clone, or it lacks origin/main or a head (fetch origin)";
+const GONE = "git could not read it (exit 128): the folder is not a git clone, or it lacks a head (fetch origin)";
+const NO_MAIN = "the checkout records no default branch of origin (no origin/main and no origin/HEAD). Run git remote set-head origin --auto in the project's checkout, then check again";
 const carried = (h1, h2) => `T1 may merge: 1 clean cycle, cycles from ${h1} carried to ${h2}: clean merge of main, same patch-id`;
 const notCarried = (h1, why) => `sage: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. The cycles of ${h1} do not carry to this SHA: ${why}.`;
 
@@ -156,7 +157,7 @@ test("e: a git failure refuses: no origin/main, or an earlier head that the clon
   const h2 = w.merge();
   w.verdicts(h2, "checks-pass");
   w.git("update-ref", "-d", "refs/remotes/origin/main");
-  assert.equal(w.refused(h2), notCarried(h1, GONE));
+  assert.equal(w.refused(h2), notCarried(h1, NO_MAIN));
   w.fetch();
   assert.equal(w.check(h2), carried(h1, h2), "the same history carries once origin/main is back");
   const gone = "0123456789abcdef0123456789abcdef01234567";
@@ -180,8 +181,8 @@ test("f: both boards agree with the merge check on a head whose cycles carry, an
   assert.match(board, /\. The board cannot tell if autopilot is on, so review and merge its PR\.\n/, "the chat board");
   assert.match(board, /\nRef: T1 PR 41$/, "the chat board keeps the PR number for the Ref line (T1217)");
   w.git("update-ref", "-d", "refs/remotes/origin/main");
-  assert.equal(w.refused(h2), notCarried(h1, GONE));
-  assert.deepEqual(card(), { ok: false, text: `The merge check refuses ${h2.slice(0, 7)}. ${notCarried(h1, GONE).replace(/^sage: /, "")}` }, "the board shows the whole reason of the merge check (F-T1335-51)");
+  assert.equal(w.refused(h2), notCarried(h1, NO_MAIN));
+  assert.deepEqual(card(), { ok: false, text: `The merge check refuses ${h2.slice(0, 7)}. ${notCarried(h1, NO_MAIN).replace(/^sage: /, "")}` }, "the board shows the whole reason of the merge check (F-T1335-51)");
   const chat = w.cli("board", "all");
   assert.ok(chat.includes("\n### Moving now\n- ! t: ready to merge. The merge check refuses its last commit; the chief repairs it.\n"), chat);
   assert.ok(chat.includes("### Needs you\nNothing waits for you."), "F-T1096-8: a refused merge is the chief's to fix, so it is not in Needs you");
