@@ -33,6 +33,7 @@ export const FORMS = [
   { form: "finding triage <T> <key> <decision>", when: ([sub]) => sub === "triage", need: ([, id]) => onTask(id), lead: "finding triage" },
   { form: "finding move <T> <key>", when: ([sub]) => sub === "move", need: ([, id]) => onTask(id) },
   { form: "verdict <T>", when: () => true, need: ([id]) => onTask(id), lead: "verdict" },
+  { form: "evidence <T>", when: one, need: ([id]) => onTask(id), lead: "evidence" },
   { form: "lint <T>", when: () => true, need: ([id]) => onTask(id), lead: "lint" },
   { form: "round <T>", when: () => true, need: ([id]) => onTask(id), lead: "round" },
   { form: "task <T> set <key=value>", when: ([, sub]) => sub === "set", need: ([id]) => onTask(id), lead: "task set" },

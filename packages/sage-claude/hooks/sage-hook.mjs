@@ -222,6 +222,7 @@ function handleEvent(input, state, slots) {
   if (event === "SubagentStop" && input.agent_type === "sage:lead" && typeof input.last_assistant_message === "string" && core.missingFields(REPORT_FIELDS, input.last_assistant_message).length) return undefined;
   if (event === "SubagentStop") {
     const helper = slots.helperFor(input.agent_id), head = helper && headOf(helper.folder, helper.task);
+    if (helper) try { keepActor(input, helper.folder, helper, head); } catch {}
     if (!helper || REVIEWERS.includes(helper.role)) {
       const sha = helper && helper.tip && head === helper.tip ? helper.tip : "";
       if (helper && typeof input.last_assistant_message === "string") {
@@ -230,7 +231,8 @@ function handleEvent(input, state, slots) {
       return void slots.release(input.agent_id, helper && { ...core.readReport(input.last_assistant_message), sha });
     }
     try {
-      if (typeof input.last_assistant_message === "string" && logbookOf(helper.folder).row(helper.run)?.status !== "running") stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha: head || "", text: input.last_assistant_message });
+      if (typeof input.last_assistant_message === "string" && (input.last_assistant_message.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running"))
+        stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha: head || "", text: input.last_assistant_message });
     } catch {}
     return void slots.release(input.agent_id, { result: core.readReport(input.last_assistant_message).result, severities: [], sha: head || "" });
   }
@@ -588,12 +590,27 @@ const LEAD_FORM = "node <path to skills/sage/sage.mjs> and a command of a lead's
 const leadKey = (lead) => digest(`${lead.logbook}:${lead.run}`);
 const helperOf = (lead, run) => `${leadKey(lead)}.${run}`;
 const ownRun = (ctx, id) => /^R[1-9]\d*$/.test(id) && ctx.slots.helper(helperOf(ctx.lead, id)).owned;
+function keepActor(input, folder, { role, task, run }, sha) {
+  let outputs = [];
+  if (role === "qa" && input.last_assistant_message?.includes("Instruction {")) {
+    const records = transcriptRecords(input.agent_transcript_path, true);
+    const commands = new Map(records.flatMap(record => recordParts(record)
+      .filter(part => part.type === "tool_use" && part.name === "Bash").map(part => [part.id, { command: part.input?.command, started: Date.parse(record.timestamp) }])));
+    outputs = records.flatMap(record => record.type !== "user" ? [] : recordParts(record)
+      .filter(part => part.type === "tool_result" && !part.is_error && commands.has(part.tool_use_id))
+      .map(part => ({ ...commands.get(part.tool_use_id), cwd: record.cwd, stdout: record.toolUseResult?.stdout })));
+  }
+  stateTool.keepRunActor(folder, { run, task, role, sha, actor: "claude/" + input.agent_id, outputs });
+}
+
 function keepDirect(input, slots) {
   try {
     const role = String(input.agent_type ?? "").replace(/^sage:/, ""), mark = slots.runOf(input.agent_id);
     if (!OURS.test(input.agent_type ?? "") || !mark || mark.shared || typeof input.last_assistant_message !== "string") return;
     const folder = realpathSync.native(input.cwd), view = logbookOf(folder), run = view.row(mark.run);
-    if (run?.role !== role || (run.status === "running" && !REVIEWERS.includes(role))) return;
+    if (run?.role !== role) return;
+    keepActor(input, folder, { run: run.id, task: run.task, role }, headOf(folder, run.task));
+    if (run.status === "running" && !REVIEWERS.includes(role) && !input.last_assistant_message.includes("Instruction {")) return;
     const lead = view.leadRun(run.task);
     if (lead && slots.helper(helperOf({ logbook: digest(view.dir), run: lead.id }, mark.run)).owned) return;
     const sha = mark.tip && mark.tip === headOf(folder, run.task) ? mark.tip : "";

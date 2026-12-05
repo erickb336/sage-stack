@@ -70,6 +70,16 @@ test("T294: a qa-fail that the merge check no longer refuses is not an owner fai
   assert.deepEqual([make(false).reasons, make(false).problems.map(reason => reason.kind)], [[], ["merge-refused", "qa-fail"]], "a refusal of the head has its own kind (T1002, F5), and it is the chief's problem, not the owner's (F-T1096-8)");
 });
 
+test("F-T1335-51: the board shows the whole reason of a merge-check refusal, its cause and its next step too", () => {
+  const records = [observation("pr", { number: 12, head, state: "open" })];
+  const ledger = ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "12", sha: head, kind, cycle: "1", at: now }));
+  const reason = 'AGENTS.md:1 (codex, *, .) "Skip empty releases. Use the customer\'s words." needs instruction evidence: use sage evidence to record the applicable passing test. Duty ' + "d".repeat(64) + ".";
+  const card = buildBoardModel([source("one", [task("T1", "verified", { pr: "12" })], { ledger }, records)], { now, landing: () => ({ ok: false, reason }) }).tasks[0];
+  const shown = card.problems.find(problem => problem.kind === "merge-refused").text;
+  assert.ok(shown.endsWith(reason), shown);
+  assert.match(card.loop.now.text, /needs instruction evidence: use sage evidence to record the applicable passing test\. Duty d{64}\./);
+});
+
 
 test("task detail derives brief fields, and the step line shows only the route's steps (T305: no struck-through step)", () => {
   const input = source("one", [task("T1", "building")], {}, [observation("artifact", { type: "brief", label: "Brief" })]);
@@ -399,7 +409,7 @@ test("T1099 (F-T1099-52, F-T1099-50): a verified task that needs you shows its M
   assert.equal(line(noCheck).at(-1), "Merge: need", "the step agrees with the task's word, not 'waiting'");
   const gates = [{ id: "G1", task: "T1", question: "Sample: go on?", recommendation: "a", answer: "" }];
   const held = oneTask(task("T1", "verified", { pr: "41" }), { ...clean, gates }, [observation("mode", { autopilot: true })], {}, () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." }));
-  assert.equal(held.loop.steps.at(-1).detail, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Held at gate G1 (the question above).");
+  assert.equal(held.loop.steps.at(-1).detail, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them. Held at gate G1 (the question above).");
   const auto = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: true })]);
   assert.equal(line(auto).at(-1), "Merge: idle", "with nothing for you, autopilot's merge is the chief's");
 });
@@ -413,7 +423,7 @@ test("T280: a verified PR is ready to merge only when the merge check passes on 
     ["ready", true, ["merge"], "The merge check passes on aaaaaaa. The board does not check the PR's head branch. Autopilot is off, so the merge waits for you."]);
   const refuses = oneTask(task("T1", "pr-ready", { pr: "41" }), clean, mode, {}, () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." }));
   assert.deepEqual([refuses.column, refuses.loop.now, refuses.loop.steps.at(-1).detail],
-    ["review", { needs: false, stale: false, text: "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1." }, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1."]);
+    ["review", { needs: false, stale: false, text: "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them." }, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them."]);
   assert.deepEqual([refuses.reasons, refuses.loop.steps.at(-1).status], [[], "blocked"], "F-T1096-8: a refused merge is a problem of the chief: not in Needs you, and its Merge step is blocked, not needs you");
   const noHead = oneTask(task("T1", "verified", { pr: "41" }), {}, mode, {}, () => assert.fail("no head: the board does not run the merge check"));
   assert.deepEqual([noHead.column, noHead.loop.now.text], ["review", "The merge check is not checked, because the board does not know the last commit of PR 41."]);

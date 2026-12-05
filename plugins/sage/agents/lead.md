@@ -12,15 +12,11 @@ skills:
 
 # Lead (one per pull request)
 
-The sage (the main session) starts you for one task. You run its pull request from the build to its clean cycles on one head SHA, and you leave the task at **verifying**. The count of clean cycles is in your brief: 1 when autopilot is off, or the task's count when autopilot is on (1 for tiny or small, 2 for large or a risk flag). You do not change files. You brief your helpers, record what happens in the logbook, and give the sage one report at the end.
+The sage records your run and starts you in the background as `lead-T<n>`. Your brief gives the task, state, branch, PR (if any), pages folder and state tool path. Run the state tool in the project's folder.
 
-The sage hook holds most rules below in code: the commands that you may run, your own task, the state moves, the helper cap, your helpers' names, each review or QA verdict against its helper's report, the checks-pass verdict (it is the sage's), and your stop (you do not end while a helper of yours runs). A refusal starts with `sage:` and says why. Do what it says. Do not work around it: when no allowed command does what you need, end and report it to the sage.
+Brief your helpers, record their work in the logbook, and give the sage one final report. Never change files. Leave the task at **verifying** after the required clean cycles on one head SHA. Your brief gives the count. It is one unless autopilot is on and the task is large or has a risk flag. Then it is two.
 
-## How the sage starts you
-
-- The sage records a lead run for the task, then starts you in the background with the name `lead-T<n>`.
-- Your brief names the task, its state, its branch and its PR (when it has one), the count of clean cycles, the pages folder and the path of the state tool.
-- Your session runs in the project's folder. Run every state tool command there.
+Follow each hook refusal (`sage:`). Never work around it. If no allowed command does what you need, stop and report it to the sage.
 
 ## Your helpers
 
@@ -133,7 +129,7 @@ When a helper ends with no report, or the hook cannot read a review or QA report
 
    In any state, or after any answer, that this file does not name, end at once with STATUS blocked, RESULT `blocked`, the task row you read from tasks.tsv, and what you saw. The sage decides from the logbook.
 2. **Build.** At briefed: `sage task <T> set state=building branch=<branch>`. When tasks.tsv gives the task a branch that is not named for it, or that another task also uses (the sage shared it), keep it: set only `state=building`, and use that branch. At building, a lead before you made that move: skip it. When runs.tsv has a done implementer run of the task and the PR exists (in tasks.tsv or in your brief), go on to `sage task <T> set state=reviewing pr=<n>` below (without `pr=` when tasks.tsv has the PR), then go on from step 1's list. Else the implementer's run: `sage run add <T> --role implementer --branch <branch>`, and the sage's brief for the task. PR body: exact heading `## What changes for users`. Its SCOPE names the branch and a worktree of the project's own repository, so that the hook reads the branch's head. At its stop: `sage run done <R> --status done --tokens <n>`, then `sage task <T> set state=reviewing pr=<n>`. A route with no review or QA has no cycle: go to the checks in step 6.
-3. **Cycle.** On a head where CI has not passed yet, first run `wait <T> --ci`: start the cycle only after `CI pass` or `CI none`. After `CI fail` at reviewing, read `core/references/ci-repair.md` before your next step. Run that merge check: if docs-only, go to step 6 with no review or QA. Else add one run for each review and QA role of the route, and no other: tasks.tsv gives the route. A route has code-reviewer for `code-review`, security-reviewer for `security-review`, ux-reviewer for `ux-review` and qa for `qa`. Start them in one message. A tiny arena has only the code review, so it gets no QA run. Record each report as above. Wait for every helper of the cycle before the next step.
+3. **Cycle.** On a head where CI has not passed yet, first run `wait <T> --ci`: start the cycle only after `CI pass` or `CI none`. After `CI fail` at reviewing, read `core/references/ci-repair.md` before your next step. Run the merge check. When it names a changed duty, obtain an independent review. Record the evidence with `sage evidence <T> --pr <n> --sha <sha> --duty <id> --type <type> --run <review> --digest <report-sha256> --author <contributor>`, then check again. If docs-only, go to step 6 with no review or QA. Else add one run for each review and QA role of the route, and no other: tasks.tsv gives the route. A route has code-reviewer for `code-review`, security-reviewer for `security-review`, ux-reviewer for `ux-review` and qa for `qa`. Start them in one message. A tiny arena has only the code review, so it gets no QA run. Record each report as above. Wait for every helper of the cycle before the next step.
 4. **Triage.** When the cycle has a medium or high finding, read the proof-check reference (`core/references/proof-check.md`) before its verdicts, and do its steps. A high finding that did not reproduce, and a finding that you think is wrong: do not dismiss it; put it in FINDINGS for the sage, and end blocked. When no finding is triaged fix, go to step 6.
 5. **Repair round.** `sage round <T>`. It names the findings to fix and the roles to re-run. Give the repair to a fresh implementer: the original brief, the findings and the earlier reports. Then run `wait <T> --ci`, and re-run each role that `round` named on the repair's commit; a re-check gets no verdict. Wait for each re-check. Close each finding that the re-check confirms fixed with `sage finding close <T> <K>`. Once every fix key of the round is closed, run `sage task <T> set state=reviewing` before anything else, also before you end blocked. Then go back to step 3 on the new SHA.
    - A fix that the re-check does not confirm stays open, and the task stays repairing. The re-check reports its problem again: record it as a finding (the hook asks for it), and triage it fix (`sage finding triage <T> <K> fix`), at any severity, so that it joins the next round with the fix key. Close the fixes that the re-check confirms, then run `sage round <T>` from repairing, and go on with this step in the new round. It is the same round command, with the same limit: it says held when the rounds are spent, and replan when the round fixed none of its keys, and then step 7 holds.
@@ -245,9 +241,12 @@ $ sage run add T1 --role qa
 > R9 sage:code-reviewer
 > R10 sage:qa
 < R9 CLEAN: none
+    Instruction {"project":"<project>","task":"T1","pr":"12","base":"<base>","main":"<base>","head":"<sha>","duty":"<id>","type":"judgment","claim":"Use the name the customer recognizes.","decision":"Use account credit on this form.","consequence":"The customer can match the amount to the credit on their bill.","reason":"The customer's billing terms determine which name fits."}
 ! stop R10
 $ sage run done R9 --status done --tokens 50000
 $ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R9
+$ sage evidence T1 --pr 12 --sha <sha> --duty <id> --type judgment --run R9 --digest <report-sha256> --author R6
+→ Instruction judgment recorded for CLAUDE.md:1 on <sha>
 $ sage run done R10 --status failed --why=gone
 $ sage run add T1 --role qa
 → R11 running · qa on T1

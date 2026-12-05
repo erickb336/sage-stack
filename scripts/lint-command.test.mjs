@@ -368,12 +368,16 @@ test("F-T1019-15: with no origin/main, a checkout with a root sgconfig.yml makes
   p.git("update-ref", "refs/remotes/origin/master", p.base);
   const r = p.sage("lint", "T1", "--sha", sha);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /has a root sgconfig\.yml but no origin\/main, and lint reads its rules only from the tip of origin\/main/);
+  assert.match(r.stderr, /has a root sgconfig\.yml but no origin\/main and no origin\/HEAD, and lint reads its rules only from the tip of origin's default branch/);
   assert.doesNotMatch(r.stderr, /git fetch/);
   p.ok("verdict", "T1", "--sha", sha, "--kind", "checks-pass");
   const check = p.sage("merge-check", "--sha", sha);
   assert.equal(check.status, 1);
-  assert.match(check.stderr, /T1: \S+ has a root sgconfig\.yml but no origin\/main/);
+  assert.match(check.stderr, /T1: \S+ has a root sgconfig\.yml but no origin\/main and no origin\/HEAD/);
+  p.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master");
+  assert.match(p.sage("merge-check", "--sha", sha).stderr, new RegExp(`T1: no lint-pass on this SHA, and origin/master ${p.base.slice(0, 7)} has a root sgconfig\\.yml`), "the merge check reads lint's rules from origin/HEAD when origin/main is missing");
+  assert.match(lint(p, sha), new RegExp(`^T1 lint-pass · ${sha.slice(0, 7)} · rules ${p.base.slice(0, 7)} `));
+  assert.match(p.ok("merge-check", "--sha", sha), /^T1 may merge/);
   const q = project({ config: false });
   const head = q.commit({ "c.js": "f(); // why\n" });
   q.git("update-ref", "-d", "refs/remotes/origin/main");

@@ -124,6 +124,9 @@ function packageOutputs(generated) {
       const content = rel.endsWith(".mjs") ? rewriteCoreImports(text, specifier.startsWith(".") ? specifier : `./${specifier}`) : text;
       out.set(join(target, rel), content);
     }
+    for (const file of filesUnder(join(ROOT, "packages/instruction-inputs"))) {
+      out.set(join(target, "instruction-inputs", relative(join(ROOT, "packages/instruction-inputs"), file)), readFileSync(file, "utf8"));
+    }
     for (const file of filesUnder(join(ROOT, "packages/sage-core"))) {
       const rel = relative(join(ROOT, "packages/sage-core"), file);
       out.set(join(target, "core", rel), readFileSync(file, "utf8"));

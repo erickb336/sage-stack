@@ -129,7 +129,7 @@ function packageFiles() {
       } finally { closeSync(fd); }
     }
   }
-  for (const name of [BOARD, CORE]) walk(join(packages, name));
+  for (const name of [BOARD, CORE, "instruction-inputs"]) walk(join(packages, name));
   if (lstatSync(join(packages, "licenses"), { throwIfNoEntry: false })) walk(join(packages, "licenses"));
   if (!files.some(file => file.name === join(BOARD, "cli.mjs"))) refuse("source board CLI is missing");
   return { files, folders };

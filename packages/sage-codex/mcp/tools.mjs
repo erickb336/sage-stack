@@ -132,6 +132,12 @@ export const TOOLS = {
     input: { task, kind: z.enum(tool.KINDS), sha: sha.optional(), cycle: count("the cycle number"), pr: count("the pull request number"), run: optional("the run id of the review or QA") },
     pos: ["task"], argv: (i) => ["verdict", i.task],
   },
+  evidence: {
+    describe: "Record a retained independent review for the changed duty named by the merge check. A study plan must be recorded before its assigned runs start.",
+    input: { task, pr: count("the pull request number"), sha, duty: z.string(), type: z.enum(["judgment","editorial","executable","plan","efficacy"]),
+      run: id("R", "the independent review run"), digest: z.string().describe("SHA-256 of the retained report text"), author: id("R", "the contributing run") },
+    pos: ["task"], argv: i => ["evidence", i.task],
+  },
   lint: {
     describe: "Lint a head SHA of a task with the rules of the tip of origin/main: it scans the lines that the commit adds since its merge base with origin/main, with the root sgconfig.yml of origin/main, and records lint-pass or lint-fail. It prints each problem with its file and line, and the files that it did not check. When origin/main has no sgconfig.yml, lint records nothing, and its first run opens the lint offer, a gate for the owner (add the rules, not now, never for this project): ask it as any gate. The answer add frames a small task with its brief in the task's pages folder. Run it before merge_check; a lead may run it on its own task.",
     input: { task, sha }, pos: ["task"], argv: (i) => ["lint", i.task],
@@ -147,7 +153,7 @@ export const TOOLS = {
   round: { describe: "Start a repair round on the open findings marked fix, also on low findings only. It names the roles to run again. Past max_rounds it holds the task; while autopilot is on, the chief gives the next round itself with why, up to 5 rounds in all, also from that hold.",
     input: { task, why: optional("the chief's reason for an extra round past max_rounds") }, pos: ["task"], argv: (i) => ["round", i.task] },
   merge_check: {
-    describe: "Check that the logbook allows the merge of this head SHA: clean cycles, no open findings, no open gates. A docs-only head (each changed file is documentation) needs no cycle, only checks-pass and lint, and the message, also a refusal, says so: a lead calls it after CI and before the reviews. It judges for your chief: a task of another chief refuses.",
+    describe: "Check whether this chief may merge the reviewed head. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
     input: { sha, pr: count("the pull request number"), cycles: count("a higher count of clean cycles"), head: optional("the pull request's branch") },
     argv: () => ["merge-check"],
   },

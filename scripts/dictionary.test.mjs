@@ -82,7 +82,8 @@ test("R1534-3: npm run check refuses a test file outside scripts/, which no test
   c.write("scripts/sample.test.mjs", sample);
   c.write("scripts/sample-browser.test.mjs", sample);
   assert.equal(c.run("check").status, 0);
-  const listed = (...set) => spawnSync("node", [join(c.dir, "scripts/test-commands.mjs"), ...set, "--list"], { encoding: "utf8" }).stdout.split("\n");
+  const { TEST_SHARD, ...env } = process.env;
+  const listed = (...set) => spawnSync("node", [join(c.dir, "scripts/test-commands.mjs"), ...set, "--list"], { encoding: "utf8", env }).stdout.split("\n");
   assert.deepEqual([listed().includes("scripts/sample.test.mjs"), listed().includes("scripts/sample-browser.test.mjs")], [true, false], "npm test");
   assert.deepEqual([listed("browser").includes("scripts/sample.test.mjs"), listed("browser").includes("scripts/sample-browser.test.mjs")], [false, true], "npm run test:browser");
   assert.equal(c.read("package.json"), pkg);

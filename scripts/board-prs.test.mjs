@@ -8,7 +8,7 @@ import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { landingRule } from "../packages/sage-core/board-view.mjs";
-import { writeTasksLogbook } from "./fixtures/board-app.mjs";
+import { writePrLogbook } from "./fixtures/board-pr-checkout.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 
 const NOW = "2026-11-13T12:00:00.000Z";
@@ -19,7 +19,7 @@ function rows(t, change = null) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-prs-")), before = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   t.after(() => { if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; rmSync(dir, { recursive: true, force: true }); });
-  const logbook = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), NOW, { prs: true });
+  const logbook = writePrLogbook(dir, NOW);
   change?.(logbook, join(dir, "logbooks"));
   const sources = [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }];
   const { tasks } = boardOverview(buildBoardModel(readBoardSources(sources, { now: Date.parse(NOW) }), { now: NOW, landing: landingRule(sources) }));

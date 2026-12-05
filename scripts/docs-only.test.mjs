@@ -61,6 +61,14 @@ function world(t, { size = "large", risk = ["--risk", "input"], origin = true } 
   };
 }
 
+test("a document-only change that delivers an agent duty waits for evidence on its reviewed head", t => {
+  const harbor = world(t);
+  harbor.cli("config", "docs_paths=AGENTS.md");
+  const head = harbor.work({ "AGENTS.md": "Never publish an empty release.\n" });
+  harbor.checked(head);
+  assert.match(harbor.refused(head), /AGENTS\.md:1.*evidence/i);
+});
+
 test("T1239: a docs-only head of a large task with a risk flag merges on checks-pass alone, and the message says why", (t) => {
   const w = world(t);
   const head = w.work({ "docs/guide.md": "how\n", "README.md": "more\n", "packages/x/docs/deep/page.rst": "deep\n", "plugins/sage/license": "MIT\n", "Changelog.rst": "1.0\n", "notes/CONTRIBUTING": "be kind\n" });

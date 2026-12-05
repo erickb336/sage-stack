@@ -16,15 +16,16 @@ export const ROLE_PRINCIPLES = Object.freeze({
   investigate: ["experience-first", "build-the-lever", "explain-the-number", "guard-the-context-window"],
   "evidence-review": ["explain-the-number"],
 });
-const render = (name, bindings) => {
-  const text = readFileSync(new URL(`./roles/${name}.md`, import.meta.url), "utf8").trim();
+const render = (name, bindings) => fillRoleText(readFileSync(new URL(`./roles/${name}.md`, import.meta.url), "utf8").trim(), bindings);
+
+export function fillRoleText(text, bindings) {
   const keys = [...new Set([...text.matchAll(/\{\{([A-Z_]+)\}\}/g)].map(match => match[1]))];
   if (!bindings || typeof bindings !== "object" || Array.isArray(bindings)
     || Object.keys(bindings).length !== keys.length || keys.some(key => !Object.hasOwn(bindings, key)
       || typeof bindings[key] !== "string" || !bindings[key].trim() || bindings[key].length > 16 * 1024
       || /\{\{|\}\}|\0/.test(bindings[key]))) throw Error("Role instructions require exact provider bindings");
   return text.replace(/\{\{([A-Z_]+)\}\}/g, (_, key) => bindings[key]);
-};
+}
 
 export function renderRoleInstructions(role, bindings = {}) {
   if (!ROLES.has(role)) throw Error("Unknown child role");

@@ -1,4 +1,5 @@
 import "./test-env.mjs";
+import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
@@ -20,7 +21,7 @@ const test = splitTest(10, globalThis.SAGE_TEST_PART);
 const LIB = new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url).href;
 const TOOL = fileURLToPath(LIB);
 const TASK_HEADER = [...TABLES.tasks, "name"].join("\t");
-const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+const SHA = fixtureHead;
 const BOOT = (() => {
   try {
     return Date.now() - uptime() * 1000;
@@ -44,8 +45,13 @@ function testEnv(vars = {}) {
 function store(home = mkdtempSync(join(tmpdir(), "sage-home-")), name = "sage-project-", extra = {}) {
   const project = mkdtempSync(join(tmpdir(), name));
   const pids = {};
+  let prepared = false;
   const env = () => testEnv({ SAGE_HOME: home, SAGE_TEST_PIDS: JSON.stringify(pids), ...extra });
   const run = (...args) => {
+    if (!prepared && args[0] === "merge-check" && args.includes(fixtureHead)) {
+      installMergeHead(project);
+      prepared = true;
+    }
     const r = spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: env(), timeout });
     said.push(r.stdout, r.stderr);
     return r;
@@ -1537,7 +1543,7 @@ test("verified needs one clean cycle on the latest SHA; an autopilot merge of a 
   s.ok("task", "T1", "set", "state=verifying");
   assert.match(s.no("task", "T1", "set", "state=verified"), /T1 has no verdicts yet/);
   for (const kind of ["checks-pass", "review-clean", "security-clean", "ux-clean"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
-  assert.match(s.no("task", "T1", "set", "state=verified"), /not verified on a1b2c3d: T1: 0 of 1 clean cycles on this SHA; never recorded: qa-pass/);
+  assert.match(s.no("task", "T1", "set", "state=verified"), /not verified on 6f7d487: T1: 0 of 1 clean cycles on this SHA; never recorded: qa-pass/);
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "qa-pass");
   assert.match(s.ok("task", "T1", "set", "state=verified"), /^T1 verified/);
   assert.match(s.no("merge-check", "--sha", SHA), /1 of 2 clean cycles/, "autopilot wants 2");
@@ -1553,7 +1559,7 @@ for (const [blocking, clean] of [["findings", "review-clean"], ["qa-fail", "qa-p
     for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
     s.ok("task", "T1", "set", "state=verified");
 
-    assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", clean), `T1 ${clean} · a1b2c3d · cycle 1`);
+    assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", clean), `T1 ${clean} · 6f7d487 · cycle 1`);
     assert.equal(rows(s.dir, "tasks")[0].state, "verified");
     assert.deepEqual(trail(s.dir), [], "a clean verdict adds no state decision");
     if (blocking !== "checks-fail") {
@@ -1562,7 +1568,7 @@ for (const [blocking, clean] of [["findings", "review-clean"], ["qa-fail", "qa-p
       finding(s, "T1", "--source", "qa", "--severity", "medium", "--summary", "A new problem");
     }
 
-    assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", blocking), `T1 ${blocking} · a1b2c3d · cycle 1 · reviewing`);
+    assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", blocking), `T1 ${blocking} · 6f7d487 · cycle 1 · reviewing`);
     assert.equal(rows(s.dir, "tasks")[0].state, "reviewing");
     assert.match(s.ok("task", "T1"), /^T1 reviewing/);
     assert.deepEqual(trail(s.dir).map(({ task, decision, why }) => ({ task, decision, why })), [
@@ -1588,7 +1594,7 @@ test("T180 follow-up: blocking verdicts return a pr-ready task to reviewing with
     s.ok("task", "T1", "set", "state=pr-ready");
     if (blocking !== "checks-fail") finding(s, "T1", "--source", "qa", "--severity", "medium", "--summary", "A new problem");
 
-    assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", blocking), `T1 ${blocking} · a1b2c3d · cycle 1 · reviewing`);
+    assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", blocking), `T1 ${blocking} · 6f7d487 · cycle 1 · reviewing`);
     assert.equal(rows(s.dir, "tasks")[0].state, "reviewing");
     assert.match(s.ok("task", "T1"), /^T1 reviewing/);
     assert.deepEqual(trail(s.dir).map(({ task, decision, why }) => ({ task, decision, why })), [
@@ -2163,14 +2169,14 @@ test("S4: every store that has verdicts on a SHA must pass, so a second store ca
   decoy.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   const [d, r] = [decoy.dir, real.dir];
   const todo = "To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.";
-  assert.equal(real.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on a1b2c3d, and each must pass; 1 fails. ${r} T1 has open findings: F-T1-1. Triage and close them first. ${todo}`);
+  assert.equal(real.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${r} T1 has open findings: F-T1-1. Triage and close them first. ${todo}`);
   real.ok("finding", "triage", "T1", "F-T1-1", "fix");
   real.ok("finding", "close", "T1", "F-T1-1");
   for (const kind of ["review-clean", "qa-pass"]) real.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
-  assert.equal(real.ok("merge-check", "--sha", SHA, "--cycles", "1"), `2 tasks have verdicts on a1b2c3d, and each must pass: ${d} T1 may merge: 1 clean cycle on this SHA; ${r} T1 may merge: 1 clean cycle on this SHA`);
+  assert.equal(real.ok("merge-check", "--sha", SHA, "--cycles", "1"), `2 tasks have verdicts on 6f7d487, and each must pass: ${d} T1 may merge: 1 clean cycle on this SHA; ${r} T1 may merge: 1 clean cycle on this SHA`);
   decoy.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "decoy", "--size", "small");
   decoy.ok("verdict", "T2", "--sha", SHA, "--kind", "checks-pass");
-  assert.equal(real.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 3 tasks have verdicts on a1b2c3d, and each must pass; 1 fails. ${d} T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${todo}`, "a store that fails closes the merge check");
+  assert.equal(real.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 3 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${d} T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${todo}`, "a store that fails closes the merge check");
 });
 
 test("S5: verdicts and the merge check take only a full SHA, and each task counts only its own verdicts", () => {
@@ -2180,13 +2186,13 @@ test("S5: verdicts and the merge check take only a full SHA, and each task count
   const short = (sha) => `sage: "${sha}" is not a full commit SHA: a short one can match another commit. Give all 40 characters: git rev-parse <branch>.`;
   assert.equal(s.no("verdict", "T1", "--sha", "9999999", "--kind", "checks-pass"), short("9999999"));
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
-  assert.equal(s.no("merge-check", "--sha", SHA.slice(0, 7), "--cycles", "1"), short("a1b2c3d"));
+  assert.equal(s.no("merge-check", "--sha", SHA.slice(0, 7), "--cycles", "1"), short("6f7d487"));
   assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1"), "T1 may merge: 1 clean cycle on this SHA");
 
   const other = "0123456789abcdef0123456789abcdef01234567";
   s.ok("verdict", "T1", "--sha", other, "--kind", "checks-pass");
   for (const kind of ["review-clean", "qa-pass"]) s.ok("verdict", "T2", "--sha", other, "--kind", kind);
-  assert.equal(s.no("merge-check", "--sha", other, "--cycles", "1"), `sage: 2 tasks have verdicts on 0123456, and each must pass; 2 fail. ${s.dir} T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. The cycles of ${SHA} do not carry to this SHA: git could not read it (exit 128): the folder is not a git clone, or it lacks origin/main or a head (fetch origin). ${s.dir} T2: no checks-pass on this SHA. Run the checks on it and record checks-pass. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
+  assert.equal(s.no("merge-check", "--sha", other, "--cycles", "1"), `sage: 2 tasks have verdicts on 0123456, and each must pass; 2 fail. ${s.dir} T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. The cycles of ${SHA} do not carry to this SHA: git could not read it (exit 128): the folder is not a git clone, or it lacks a head (fetch origin). ${s.dir} T2: no checks-pass on this SHA. Run the checks on it and record checks-pass. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
 });
 
 test("S6: an investigation takes no build block; a build that it needs is its own task", () => {
@@ -2239,11 +2245,11 @@ test("F2: with --pr, every task of that pull request must pass on the SHA, so a 
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", old, "--kind", kind, "--pr", "5");
   s.ok("verdict", "T2", "--sha", SHA, "--kind", "checks-pass");
   assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1"), "T2 may merge: 1 clean cycle on this SHA", "without --pr, as the hook calls it until T4");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1", "--pr", "5"), `sage: 2 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass; 1 fails. ${s.dir} T1 is a task of PR 5 but has no verdicts on this SHA. Every task that was ever on PR 5 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. The cycles of ${old} do not carry to this SHA: git could not read it (exit 128): the folder is not a git clone, or it lacks origin/main or a head (fetch origin). To merge, make each one pass.`, "the project folder is no git clone, so the cycles of old do not carry (T805)");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "6"), `sage: no task of PR 6 in this project's logbook (${basename(s.dir)}) has verdicts on a1b2c3d: only ${s.dir} T2 has. Record PR 6's verdicts under its own task (sage verdict <T> --sha <sha> --pr 6), or set its PR: sage task <T> set pr=6.`);
+  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1", "--pr", "5"), `sage: 2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass; 1 fails. ${s.dir} T1 is a task of PR 5 but has no verdicts on this SHA. Every task that was ever on PR 5 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. The cycles of ${old} do not carry to this SHA: git could not read it (exit 128): the folder is not a git clone, or it lacks a head (fetch origin). To merge, make each one pass.`, "the clone has origin/main but not the old head, so the cycles of old do not carry (T805)");
+  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "6"), `sage: no task of PR 6 in this project's logbook (${basename(s.dir)}) has verdicts on 6f7d487: only ${s.dir} T2 has. Record PR 6's verdicts under its own task (sage verdict <T> --sha <sha> --pr 6), or set its PR: sage task <T> set pr=6.`);
   assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "#5"), "sage: --pr is the pull request's number, with no leading zero, for example --pr 5");
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
-  assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1", "--pr", "5"), `2 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass: ${s.dir} T2 may merge: 1 clean cycle on this SHA; ${s.dir} T1 may merge: 1 clean cycle on this SHA`);
+  assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1", "--pr", "5"), `2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: ${s.dir} T2 may merge: 1 clean cycle on this SHA; ${s.dir} T1 may merge: 1 clean cycle on this SHA`);
 });
 
 test("F-R44-2: a refusal lists every failing task, marks an abandoned one, which still counts, and names the new-commit way out", () => {
@@ -2259,11 +2265,12 @@ test("F-R44-2: a refusal lists every failing task, marks an abandoned one, which
   s.ok("verdict", "T3", "--sha", SHA, "--kind", "findings");
   s.ok("finding", "triage", "T3", "F-T3-1", "fix");
   s.ok("finding", "close", "T3", "F-T3-1");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 3 tasks have verdicts on a1b2c3d, and each must pass; 2 fail. ${s.dir} T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${s.dir} T3 (abandoned): cycle 1 found problems on this SHA (findings). Repair, then review the new SHA. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
-  const next = "0123456789abcdef0123456789abcdef01234567";
+  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 3 tasks have verdicts on 6f7d487, and each must pass; 2 fail. ${s.dir} T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${s.dir} T3 (abandoned): cycle 1 found problems on this SHA (findings). Repair, then review the new SHA. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
+  const next = execFileSync("git",["-C",s.project,"-c","user.name=Test","-c","user.email=test@example.test",
+    "commit-tree",`${SHA}^{tree}`,"-p",SHA,"-m","Review the new fixture head"],{encoding:"utf8"}).trim();
   clean("T1", next);
   clean("T2", next);
-  assert.equal(s.ok("merge-check", "--sha", next, "--cycles", "1", "--pr", "4"), `2 tasks have verdicts on 0123456 or belong to PR 4, and each must pass: ${s.dir} T1 may merge: 1 clean cycle on this SHA; ${s.dir} T2 may merge: 1 clean cycle on this SHA`);
+  assert.equal(s.ok("merge-check", "--sha", next, "--cycles", "1", "--pr", "4"), `2 tasks have verdicts on ${next.slice(0,7)} or belong to PR 4, and each must pass: ${s.dir} T1 may merge: 1 clean cycle on this SHA; ${s.dir} T2 may merge: 1 clean cycle on this SHA`);
 });
 
 test("F3: a ledger of blank lines blocks nothing, and a refusal names the full path at fault and what to do", () => {
@@ -2278,7 +2285,7 @@ test("F3: a ledger of blank lines blocks nothing, and a refusal names the full p
   mkdirSync(planted);
   writeFileSync(join(planted, "ledger.tsv"), `task\tpr\tsha\tkind\tcycle\trun\tat\nT404\t\t${SHA}\tchecks-pass\t1\t\t\n`);
   enlist(s.home, "0-plant");
-  assert.equal(s.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on a1b2c3d, and each must pass; 1 fails. ${planted} T404 is in ${join(planted, "ledger.tsv")} but not in its tasks.tsv: a stray or damaged logbook. If no project uses it, ask the user to remove ${planted}. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
+  assert.equal(s.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${planted} T404 is in ${join(planted, "ledger.tsv")} but not in its tasks.tsv: a stray or damaged logbook. If no project uses it, ask the user to remove ${planted}. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
   rmSync(planted, { recursive: true });
   const shut = join(s.home, "zz-shut", "ledger.tsv");
   mkdirSync(dirname(shut));
@@ -2323,7 +2330,7 @@ test("F-R44-3: verified counts only the task's own verdicts on the SHA, not anot
   s.ok("task", "T1", "set", "state=verifying");
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   for (const kind of ["review-clean", "qa-pass"]) s.ok("verdict", "T2", "--sha", SHA, "--kind", kind);
-  assert.match(s.no("task", "T1", "set", "state=verified"), /^sage: T1 is not verified on a1b2c3d: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\./);
+  assert.match(s.no("task", "T1", "set", "state=verified"), /^sage: T1 is not verified on 6f7d487: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\./);
   for (const kind of ["review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
   assert.match(s.ok("task", "T1", "set", "state=verified"), /^T1 verified/);
 });
@@ -2341,7 +2348,7 @@ test("QA-1: an investigation takes no PR number, and the merge check names the w
   assert.equal(s.ok("merge-check", "--sha", SHA, "--pr", "7"), "T2 may merge: 1 clean cycle on this SHA");
 
   byHand(s.dir, "tasks", 0, "T1", (cells) => cells.with(7, "7"));
-  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "7"), `sage: 2 tasks have verdicts on a1b2c3d or belong to PR 7, and each must pass; 1 fails. ${s.dir} T1 is an investigation, so it has no pull request, but it has PR 7: clear its PR (sage task T1 set pr=). To merge, make each one pass.`);
+  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "7"), `sage: 2 tasks have verdicts on 6f7d487 or belong to PR 7, and each must pass; 1 fails. ${s.dir} T1 is an investigation, so it has no pull request, but it has PR 7: clear its PR (sage task T1 set pr=). To merge, make each one pass.`);
   assert.equal(s.ok("task", "T1", "set", "pr="), "T1 framed · investigate · round 0 · route investigate,evidence-review · P2", "what the line says to do");
   assert.equal(s.ok("merge-check", "--sha", SHA, "--pr", "7"), "T2 may merge: 1 clean cycle on this SHA");
 });
@@ -2353,9 +2360,9 @@ test("F-R49-2: with --pr, a task of the PR without verdicts on the SHA, also an 
   s.ok("verdict", "T1", "--sha", "0123456789abcdef0123456789abcdef01234567", "--kind", "checks-pass", "--pr", "9");
   s.ok("task", "T1", "set", "state=abandoned");
   s.ok("verdict", "T2", "--sha", SHA, "--kind", "checks-pass", "--pr", "9");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "9"), `sage: 2 tasks have verdicts on a1b2c3d or belong to PR 9, and each must pass; 1 fails. ${s.dir} T1 (abandoned) is a task of PR 9 but has no verdicts on this SHA. Every task that was ever on PR 9 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. To merge, make each one pass.`, "a new commit is no way out here");
+  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "9"), `sage: 2 tasks have verdicts on 6f7d487 or belong to PR 9, and each must pass; 1 fails. ${s.dir} T1 (abandoned) is a task of PR 9 but has no verdicts on this SHA. Every task that was ever on PR 9 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. To merge, make each one pass.`, "a new commit is no way out here");
   s.ok("task", "T1", "set", "pr=");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "9"), `sage: 2 tasks have verdicts on a1b2c3d or belong to PR 9, and each must pass; 1 fails. ${s.dir} T1 (abandoned) was a task of PR 9 but has no verdicts on this SHA. Every task that was ever on PR 9 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. To merge, make each one pass.`);
+  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "9"), `sage: 2 tasks have verdicts on 6f7d487 or belong to PR 9, and each must pass; 1 fails. ${s.dir} T1 (abandoned) was a task of PR 9 but has no verdicts on this SHA. Every task that was ever on PR 9 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. To merge, make each one pass.`);
 });
 
 test("S1: a large task's PR cannot be framed again as small: every task that was ever on the PR stays in its merge check", () => {
@@ -2367,7 +2374,7 @@ test("S1: a large task's PR cannot be framed again as small: every task that was
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a small change", "--size", "small");
   for (const cycle of ["1", "2"]) for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T2", "--sha", SHA, "--kind", kind, "--cycle", cycle, "--pr", "1");
   s.ok("task", "T1", "set", "pr=");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "1"), `sage: 2 tasks have verdicts on a1b2c3d or belong to PR 1, and each must pass; 1 fails. ${s.dir} T1 was a task of PR 1 but has no verdicts on this SHA. Every task that was ever on PR 1 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. To merge, make each one pass.`);
+  assert.equal(s.no("merge-check", "--sha", SHA, "--pr", "1"), `sage: 2 tasks have verdicts on 6f7d487 or belong to PR 1, and each must pass; 1 fails. ${s.dir} T1 was a task of PR 1 but has no verdicts on this SHA. Every task that was ever on PR 1 counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges. To merge, make each one pass.`);
   const t = store();
   t.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "the large change", "--size", "large");
   t.ok("task", "T1", "set", "pr=1");
@@ -2420,7 +2427,7 @@ test("QA-3: a bad count gives the reason for its value, and a SHA in capitals na
   assert.equal(s.no("config", "max_rounds=1.5"), 'sage: max_rounds must be a whole number of 1 or more, not "1.5"');
   assert.equal(s.no("config", "cycles.large=00"), "sage: cycles.large must be a whole number of 2 or more: with 0, a large task would merge with no review");
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "tiny");
-  assert.equal(s.ok("verdict", "T1", "--sha", SHA.toUpperCase(), "--kind", "checks-pass"), "T1 checks-pass · a1b2c3d · cycle 1");
+  assert.equal(s.ok("verdict", "T1", "--sha", SHA.toUpperCase(), "--kind", "checks-pass"), "T1 checks-pass · 6f7d487 · cycle 1");
   assert.equal(rows(s.dir, "ledger")[0].sha, SHA, "the ledger holds it as git prints it");
   assert.deepEqual([s.ok("merge-check", "--sha", SHA.toUpperCase()), s.ok("merge-check", "--sha", SHA)], Array(2).fill("T1 may merge: 1 clean cycle on this SHA"));
 });
@@ -2635,7 +2642,7 @@ test("F-R50-2: the merge check reads a logbook that is a link to a folder, as th
   real.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass", "--pr", "5");
   finding(real, "T1", "--source", "security-reviewer", "--severity", "high", "--summary", "auth bypass");
   assert.equal(rows(join(moved, "book"), "ledger").length, 1, "the write went through the link");
-  assert.equal(real.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 2 tasks have verdicts on a1b2c3d, and each must pass; 1 fails. ${real.dir} T1 has open findings: F-T1-1. Triage and close them first. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
+  assert.equal(real.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${real.dir} T1 has open findings: F-T1-1. Triage and close them first. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
   rmSync(real.dir);
   symlinkSync(real.dir, real.dir);
   assert.equal(real.no("merge-check", "--sha", SHA), `sage: the merge check cannot read ${real.dir} (ELOOP), so it refuses every merge. Ask the user to fix or remove ${real.dir}.`);
@@ -2657,7 +2664,7 @@ test("F-R50-3: the merge check reads each table once and groups it by task, so i
       const t = process.cpuUsage();
       const { ok, reason } = mergeCheck(SHA, { SAGE_HOME: s.home });
       const { user, system } = process.cpuUsage(t);
-      assert.deepEqual([ok, reason.slice(0, 50)], [true, `${n} tasks have verdicts on a1b2c3d, and each must pass`.slice(0, 50)]);
+      assert.deepEqual([ok, reason.slice(0, 50)], [true, `${n} tasks have verdicts on 6f7d487, and each must pass`.slice(0, 50)]);
       ms = Math.min(ms, (user + system) / 1000);
     }
     return ms;
@@ -2765,7 +2772,7 @@ test("F-R64-1: a refused findings or qa-fail verdict names the finding first, so
   finding(s, "T1", "--source", "qa", "--severity", "low", "--summary", "a typo");
   assert.equal(s.no("verdict", "T1", "--sha", SHA, "--kind", "qa-fail"), `sage: T1 has no open medium or high finding, so qa-fail is refused. If this review found a medium or high problem, record it first: sage finding add T1 --source <role> --severity <medium or high> --summary "<the problem>", then qa-fail again. If it found only low ones, its cycle is clean: record qa-pass. An open low finding never blocks a merge; it stays on the task's polish list.`);
   finding(s, "T1", "--source", "qa", "--severity", "medium", "--summary", "a lost write");
-  assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", "qa-fail"), "T1 qa-fail · a1b2c3d · cycle 1");
+  assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", "qa-fail"), "T1 qa-fail · 6f7d487 · cycle 1");
   s.ok("finding", "triage", "T1", "F-T1-1", "dismiss", "--reason", "cosmetic");
   s.ok("finding", "triage", "T1", "F-T1-2", "fix");
   s.ok("finding", "close", "T1", "F-T1-2");
@@ -2903,7 +2910,7 @@ test("F-R73-1: a logbook whose tasks, findings or ledger table is gone, or is a 
   a.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   finding(a, "T1", "--source", "qa", "--severity", "medium", "--summary", "m1");
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) a.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
-  const why = /^sage: 2 tasks have verdicts on a1b2c3d, and each must pass; 1 fails\. \S+ T1 has open findings: F-T1-1\./;
+  const why = /^sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails\. \S+ T1 has open findings: F-T1-1\./;
   assert.match(a.no("merge-check", "--sha", SHA, "--cycles", "1"), why);
   const gone = (table) => `sage: the merge check refuses every merge, because ${lost(a.dir, table)}`;
   for (const table of ["findings", "ledger", "tasks"]) {
@@ -3074,7 +3081,7 @@ test("F-R86-3: after an accepted tasks repair, the merge check on an old SHA nam
   assert.equal(kept.length, 1);
   assert.equal(s.no("merge-check", "--sha", SHA), `sage: T1 is in ${join(s.dir, "ledger.tsv")} but not in its tasks.tsv: tasks.tsv was started again without rows (see decisions.tsv), so the verdicts of T1 are on a lost task. Push a new commit, and record its verdicts under a task that the logbook has.`);
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "u", "--size", "tiny");
-  const next = SHA.replace(/^a1/, "b2");
+  const next = "b2" + SHA.slice(2);
   s.ok("verdict", "T2", "--sha", next, "--kind", "checks-pass");
   assert.equal(s.ok("merge-check", "--sha", next), "T2 may merge: 1 clean cycle on this SHA");
 });
@@ -3551,11 +3558,11 @@ test("T336: the merge check refuses a task with an unmet wait and names it; a wa
   s.ok("task", "T1", "set", "pr=5");
   clean("T1", ["checks-pass", "review-clean"]);
   const both = s.no("merge-check", "--sha", SHA, "--pr", "5");
-  assert.match(both, /^sage: 2 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass; 2 fail\./);
+  assert.match(both, /^sage: 2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass; 2 fail\./);
   assert.match(both, / T1: 0 of 1 clean cycles on this SHA; never recorded: qa-pass\./);
   assert.match(both, / T2 waits for T1 \(verified\): it merges after that task is merged or concluded, or passes in this same merge on the same PR\./);
   clean("T1", ["qa-pass"]);
-  assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass: /);
+  assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
 });
 
 function twoOnSha(prOne, prTwo) {
@@ -3584,8 +3591,8 @@ test("R1128-2: a wait is met in the same merge only by a task of the same PR: --
   const none = twoOnSha("", "5");
   assert.match(none.no("merge-check", "--sha", SHA), / T2 waits for T1 \(verified\): /, "a task with no PR is not of PR 5");
   const same = twoOnSha("5", "5");
-  assert.match(same.ok("merge-check", "--sha", SHA), /^2 tasks have verdicts on a1b2c3d, and each must pass: /, "without --pr, the same recorded PR meets it");
-  assert.match(same.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass: /);
+  assert.match(same.ok("merge-check", "--sha", SHA), /^2 tasks have verdicts on 6f7d487, and each must pass: /, "without --pr, the same recorded PR meets it");
+  assert.match(same.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
 });
 
 test("R1140-1: a waiting task that is not on its wait's PR gets a refusal that names the PR to set, and the fix passes", () => {
@@ -3598,7 +3605,7 @@ test("R1140-1: a waiting task that is not on its wait's PR gets a refusal that n
   assert.ok(!gone.no("merge-check", "--sha", SHA, "--pr", "5").includes(" is not on PR "), "no PR to set for an abandoned wait");
   off.ok("task", "T2", "set", "pr=5");
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) off.ok("verdict", "T2", "--sha", SHA, "--kind", kind, "--pr", "5");
-  assert.match(off.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass: /, "the named fix lets the pair merge");
+  assert.match(off.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /, "the named fix lets the pair merge");
 });
 
 test("R1138-1: a hand-edited loop of waits on one PR never passes the merge check", () => {
@@ -3669,11 +3676,12 @@ test("R1155-2, R1154-2, R1154-3: the not-on-PR hint names a PR only for a wait o
   assert.ok(odd.no("merge-check", "--sha", SHA).includes(alone), "a PR cell that is not digits names no PR");
   const moved = twoOnSha("5", "5");
   moved.ok("task", "T1", "set", "pr=7");
-  assert.match(moved.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass: /);
+  assert.match(moved.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
 });
 
 test("R1124-2: the merge check of dense waits in one merge is linear: 60 tasks, each waiting for the 20 before it, all on one PR", async () => {
   const s = store();
+  installMergeHead(s.project);
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "tiny");
   const n = 60, ids = Array.from({ length: n }, (_, i) => `T${i + 1}`);
   const write = (state = (id) => "verified") => {
@@ -3684,7 +3692,7 @@ test("R1124-2: the merge check of dense waits in one merge is linear: 60 tasks, 
   write();
   const child = spawnSync("node", [TOOL, "merge-check", "--sha", SHA, "--pr", "5", "--project", s.project], { encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }), timeout: 10_000 });
   assert.equal(child.error, undefined, "the merge check ended inside the hook's 10 s");
-  assert.match(child.stdout, /^60 tasks have verdicts on a1b2c3d or belong to PR 5, and each must pass: /);
+  assert.match(child.stdout, /^60 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
   const { mergeCheck } = await import(LIB);
   const t = process.cpuUsage();
   const { ok } = mergeCheck(SHA, { SAGE_HOME: s.home, HOME: s.home, PATH: process.env.PATH }, { pr: "5", project: s.project });
@@ -4124,7 +4132,7 @@ test("T337: each task of a milestone waits for the breakdown's approval, and the
   assert.equal(milestonesLine(s), "milestone M1 · needs you · 0 of 2 merged · T1 abandoned · pilot T1 abandoned: choose a new pilot, or drop the milestone · name: Codex support", "status says the milestone is stuck");
   stateIs(s, "T1", "merged");
   assert.match(s.ok("run", "add", "T2", "--role", "lead"), /^R\d+ running · lead on T2/);
-  assert.match(s.ok("merge-check", "--sha", SHA), /^2 tasks have verdicts on a1b2c3d, and each must pass: /);
+  assert.match(s.ok("merge-check", "--sha", SHA), /^2 tasks have verdicts on 6f7d487, and each must pass: /);
 });
 
 test("R1204-3: a pilot wait is met only after the pilot is merged or concluded, never by the same-PR rule, also when the task names the pilot in its waits", () => {
@@ -4142,7 +4150,7 @@ test("R1204-3: a pilot wait is met only after the pilot is merged or concluded, 
     assert.match(out, / T2 waits for T1 \(framed, the pilot of M1\): it merges after that task is merged or concluded\. To merge,/, `explicit ${explicit}`);
     assert.ok(!out.includes("is not on PR"), "no PR to set for a pilot wait");
     stateIs(s, "T1", "merged");
-    assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "7"), /^2 tasks have verdicts on a1b2c3d or belong to PR 7, and each must pass: /, `explicit ${explicit}: the pilot merged`);
+    assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "7"), /^2 tasks have verdicts on 6f7d487 or belong to PR 7, and each must pass: /, `explicit ${explicit}: the pilot merged`);
   }
 });
 
@@ -4485,7 +4493,7 @@ test("T1147 F-T1147-3: with verdicts in two logbooks, the merge check names the 
   old.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   old.ok("config", "archived=yes");
   const folder = basename(old.dir);
-  assert.equal(real.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on a1b2c3d, and each must pass; 1 fails. ${old.dir} T1 is in the logbook ${folder}, and that project is archived, so T1 does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
+  assert.equal(real.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${old.dir} T1 is in the logbook ${folder}, and that project is archived, so T1 does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
   assert.match(old.no("merge-check", "--sha", SHA), new RegExp(`T1 is in an archived project, so it does not merge: an archived project merges nothing\\. ${RESTORE_ASKED}, then check again\\.`), "in its own chat, the archived project names its own restore");
 });
 
@@ -4804,11 +4812,11 @@ test("T439: two tasks share one branch and PR; the merge check passes only when 
   clean("T2", ["checks-pass", "review-clean"]);
   const half = check("sage/t1-shared");
   assert.equal(half.status, 1, "T2 lacks its QA");
-  assert.match(half.stderr, /2 tasks have verdicts on a1b2c3d or belong to PR 41, and each must pass; 1 fails\. \S+ T2: 0 of 1 clean cycles on this SHA; never recorded: qa-pass\./);
+  assert.match(half.stderr, /2 tasks have verdicts on 6f7d487 or belong to PR 41, and each must pass; 1 fails\. \S+ T2: 0 of 1 clean cycles on this SHA; never recorded: qa-pass\./);
   clean("T2", ["qa-pass"]);
   const both = check("sage/t1-shared");
   assert.equal(both.status, 0, both.stderr);
-  assert.match(both.stdout.trim(), /^2 tasks have verdicts on a1b2c3d or belong to PR 41, and each must pass: \S+ T1 may merge: 1 clean cycle on this SHA; \S+ T2 may merge: 1 clean cycle on this SHA$/);
+  assert.match(both.stdout.trim(), /^2 tasks have verdicts on 6f7d487 or belong to PR 41, and each must pass: \S+ T1 may merge: 1 clean cycle on this SHA; \S+ T2 may merge: 1 clean cycle on this SHA$/);
   assert.match(check("sage/t2-other").stderr, /PR 41's head branch "sage\/t2-other" is not a branch of \S+ T1/, "a head that only T2's name owns");
   s.ok("task", "T2", "set", "branch=sage/t2-other");
   assert.match(check("sage/t1-shared").stderr, /PR 41's head branch "sage\/t1-shared" is not a branch of \S+ T2, so the merge check refuses/, "two branches for one PR");
@@ -4835,7 +4843,7 @@ test("R1709-1: a task that ran work on the head branch owns it after it moves to
   for (const k of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", k, "--cycle", "1", "--pr", "41");
   const both = check();
   assert.equal(both.status, 0, both.stderr);
-  assert.match(both.stdout.trim(), /^2 tasks have verdicts on a1b2c3d or belong to PR 41, and each must pass: \S+ T2 may merge: 1 clean cycle on this SHA; \S+ T1 may merge: 1 clean cycle on this SHA$/);
+  assert.match(both.stdout.trim(), /^2 tasks have verdicts on 6f7d487 or belong to PR 41, and each must pass: \S+ T2 may merge: 1 clean cycle on this SHA; \S+ T1 may merge: 1 clean cycle on this SHA$/);
 });
 
 
@@ -5033,7 +5041,7 @@ const known = (home) => readFileSync(join(home, "projects.tsv"), "utf8").split("
 const REBUILD = "sage projects rebuild --accept-listing yes";
 const stranger = (home, dirs) => {
   const one = dirs.length === 1;
-  return `sage: ${dirs.join(" and ")} ${one ? "has" : "have"} verdicts on a1b2c3d but ${one ? "is" : "are"} not in the known project list (${join(home, "projects.tsv")}), so the merge check refuses: a logbook that init did not make may be forged. init adds only a project's own logbook folder, so it does not help here. If ${one ? "it is" : "one is"} a project's logbook under another name (a renamed folder or a link), ask the user to give the folder back its own name, or to run ${REBUILD} and check each folder that it prints. If no project uses ${one ? "it" : "one"}, ask the user to remove it.`;
+  return `sage: ${dirs.join(" and ")} ${one ? "has" : "have"} verdicts on 6f7d487 but ${one ? "is" : "are"} not in the known project list (${join(home, "projects.tsv")}), so the merge check refuses: a logbook that init did not make may be forged. init adds only a project's own logbook folder, so it does not help here. If ${one ? "it is" : "one is"} a project's logbook under another name (a renamed folder or a link), ask the user to give the folder back its own name, or to run ${REBUILD} and check each folder that it prints. If no project uses ${one ? "it" : "one"}, ask the user to remove it.`;
 };
 const unlisted = (home) => ["projects.tsv", "projects.made"].forEach((f) => rmSync(join(home, f)));
 const listing = (home, names) =>

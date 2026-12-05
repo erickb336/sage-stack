@@ -594,15 +594,94 @@ The line also gives the folders that a command may write, the network, the count
 
 ## Docs-only pull requests
 
-A pull request that changes only documentation merges after CI, with no review and no QA. Every other pull request keeps its clean cycles.
+Sage checks new duties in agent instructions before it gives a documentation change its shorter route. A change to human documentation alone can merge after CI.
 
 - **Documentation:** a `.md`, `.rst` or `.adoc` page or a picture (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`) under a folder named `docs`, at any depth, and a file named README, CHANGELOG, LICENSE or CONTRIBUTING in any letter case, with no extension or a `.md`, `.txt`, `.rst` or `.adoc` extension.
 - **Never documentation:** a file in a dot folder (such as `.github` or `.husky`), an executable file, a symlink, a submodule, and code or config under `docs`, such as `docs/conf.py`, `docs/requirements.txt`, `app/docs/page.tsx` or an `.mdx` page. When in doubt, a file is not documentation: that costs one review cycle, not a merge of code with no review. Other Markdown, such as a skill, an agent file or a principle, is not documentation: it steers agents.
-- **The check:** the merge check reads from git the files that the head changes since its merge base with `origin/main`, and the files of each commit since that base, so a commit that a later commit or a merge undoes still counts, also when `origin/main` is old. A rename or a deletion counts by both paths, so a move from `src/` into `docs/` is not docs-only. When git cannot give the files, the full rules apply.
+- **The check:** the merge check reads from git the files that the head changes since its merge base with `origin/main` (else `origin/HEAD`, see [Evidence for changed agent instructions](#evidence-for-changed-agent-instructions)), and the files of each commit since that base, so a commit that a later commit or a merge undoes still counts, also when `origin/main` is old. A rename or a deletion counts by both paths, so a move from `src/` into `docs/` is not docs-only. When git cannot give the files, the full rules apply.
 - **What it needs:** checks-pass, and lint-pass when the project lints. Open findings still block. The merge check's message says that the head is docs-only and why.
 - **The lead** runs the merge check at the start of a cycle, and for a docs-only head it runs no review and no QA: it reports ready after CI.
 - **More paths:** ask the chief to add globs for one project, for example `sage config docs_paths=guides/**,**/*.adoc`. `*` matches within a folder and `**` across folders.
 - **Limits of the globs:** they only add to the list, and they never add a file of the "never documentation" list, such as `.github/workflows/ci.yml` for `.github/**`. The config refuses globs that together match every file, such as `**`, `*,*/**` or `**/*.*`. `docs_paths=` alone removes them.
+
+### Evidence for changed agent instructions
+
+The merge check names the affected file, line, role, duty ID and revisions. The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
+
+A new head or a new tip of main needs a fresh check.
+
+Sage compares the head with one main branch in each part of the merge check (instruction evidence, docs-only, lint and the carry of cycles): `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
+
+By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
+
+An optional `heading` selects the content under one Markdown heading. An optional `source` identifies an identical copy. Both paths start at the repository root.
+
+```json
+{"version":1,"inputs":[{"provider":"codex","role":"lead","scope":"app","path":"docs/release.md","heading":"For agents"}]}
+```
+
+Keep custom loaders and their declarations together. The optional `loaders` object maps a loader path to the SHA-256 of its UTF-8 text with LF line endings. Update its digest and inputs when the loader changes.
+
+Sage trusts a loader digest only when the default branch registers it. When a pull request registers a new digest, the loader's code is one duty: an independent reviewer judges what it now gives each role. The digests of the Codex role loader and role map in Sage's provider map work the same way.
+
+Sage checks the rules that a change adds or expands. A change that removes a rule from an instruction file makes no duty today.
+
+A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
+
+Give the independent reviewer the duty from the merge check. In EVIDENCE the reviewer's retained report includes one line that starts with `Instruction {`: the word, one space and a JSON object on the same line, for example `Instruction {"type":"judgment",…}`.
+
+A review gives the project logbook name, task, PR number as text, merge base, tip of main, reviewed head, duty ID and type. Use the JSON keys `project`, `task`, `pr`, `base`, `main`, `head`, `duty` and `type`.
+
+Give the exact delivered text in `claim`. Anonymous agent output and judge scores carry only the fields below.
+
+| Type | Evidence in the retained report |
+| --- | --- |
+| `judgment` or `editorial` | Give the agent's concrete `decision`, its `consequence` for the user and the `reason` that a test cannot decide the case or the meaning stayed the same. |
+| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and the digest of the QA report (`digest`). The QA report, not the `result` object, holds the `case` entry: a separate `Instruction {…}` line in its EVIDENCE with the same suite, case, input and expected result, plus `observed` and `tap`. |
+| `plan` | Register the claim, measure, `controlInstruction`, `treatmentInstruction`, positive `minimumGain` and `pairs` before the agents start. Each pair gives its task, two anonymous labels of 16 hex digits and the treatment position (0 or 1, alternating). |
+| `efficacy` | Give the claim, measure, uncertainty, named run and digest for the `judge` and the QA `audit`, and one `work` reference per label. Each reference gives the run and report digest. |
+
+A text that claims a measured gain, such as better performance, speed, cost or quality, needs a `plan` made before the measure and an `efficacy` result. A judgment alone does not clear such a claim. Sage does not find such a claim in the text by itself yet, so the reviewer and QA report it as a finding and write no judgment entry for it.
+
+QA runs the test as a command of its own, at the root of a clean checkout of the reviewed head. Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
+
+A Claude agent's shell starts each command in the project's folder, so QA names its checkout in the same command:
+
+```sh
+cd /tmp/R12/head && node --test --test-reporter=tap scripts/release.test.mjs
+```
+
+Give the absolute path of the checkout after `cd`, and the suite path from the root of that checkout. The same form works in Codex.
+
+A case in a suite has the names of its suites and its own name, joined with ` > `, for example `release > empty release`.
+
+The hook keeps the result only when the checkout still has the files of the reviewed head, and no file of that commit changed after the test started.
+
+Any change to the checkout after the test starts voids the result: a checkout of another commit, a reset or an edit of the folder before the QA report, also when the change was undone. Then QA runs the test again.
+
+For another test runner, add a `tests` row to `.sage/instruction-inputs.json` with its exact `command` and repository-relative `suite`. The registration must match on the default branch and the reviewed head. The runner must print a complete TAP result with named cases.
+
+QA can put `cd <checkout> && ` before a registered command too.
+
+Each assigned implementer receives its task case, label and instruction. It returns an `output` entry with `label`, `taskCase` and `artifact`. The judge receives anonymous artifacts and their SHA-256 digests in a separate brief.
+
+The judge returns `scores` with `measure`, `blinded: true` and one `{artifact,value}` per artifact digest. Keep assignment labels and conditions out of the judge's brief and output.
+
+QA checks the retained briefs. Its `exposure` entry gives `judge`, the brief digest (`judgeBrief`), `observation`, `blinded`, `isolated` and each assignment (`run`, `brief`, `artifact`, `treatment`, `clean`). Each pair must meet the registered gain.
+
+For example, a reviewer can assess whether “refund” or “account credit” describes the customer's transaction. The report names the choice, its effect on the customer's expectation, and the missing context that a word list cannot check.
+
+Save the exact report with `pages` and use the SHA-256 it prints. Record the review verdict on the reviewed head. Codex uses the `evidence` tool with the same named fields.
+
+The command keeps a single record when retried.
+
+```text
+sage evidence T7 --pr 41 --sha <head> --duty <id> --type judgment --run R9 --digest <report-sha256> --author R6
+```
+
+Here `R6` is the assigned contributor. The provider must have recorded a different agent for the independent review.
+
+A historical report without that identity needs a fresh assignment. Evidence applies only to the named project, pull request, revisions and duty.
 
 ## To update sage
 
@@ -645,7 +724,7 @@ A repository can have lint rules of its own: an [ast-grep](https://ast-grep.gith
 | A renamed file, or a symbolic link or a submodule that became a file | Every line counts as added, under the rules of its new path. |
 | A file with no ast-grep language, no rule, a symbolic link, or a file marked `linguist-generated` or `linguist-vendored` in the main branch's `.gitattributes` | Passes, and lists the file as not checked. |
 
-A repository without `sgconfig.yml` at the root of `origin/main` gets no lint verdict and no block. The first lint there opens one gate for you, the lint offer: add the rules, not now, or never for this project ([The lint offer](#the-lint-offer)). A repository with no `origin/main` and a root `sgconfig.yml` in its checkout gets no lint verdict, and the merge check refuses: lint needs a remote named origin with a branch named main.
+A repository without `sgconfig.yml` at the root of `origin/main` gets no lint verdict and no block. The first lint there opens one gate for you, the lint offer: add the rules, not now, or never for this project ([The lint offer](#the-lint-offer)). A repository with no `origin/main`, no `origin/HEAD` and a root `sgconfig.yml` in its checkout gets no lint verdict, and the merge check refuses: lint needs a remote named origin with a branch named main, or an `origin/HEAD`.
 
 When a YAML file in a rule folder of `origin/main` has more than 10 MiB, lint refuses, names the file and records no verdict.
 

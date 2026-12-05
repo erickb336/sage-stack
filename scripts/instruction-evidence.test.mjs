@@ -1,0 +1,683 @@
+import "./test-env.mjs";
+import assert from "node:assert/strict";
+import child_process, { execFileSync } from "node:child_process";
+import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { test } from "node:test";
+import { instructionExposure, instructionTestCommands } from "../plugins/sage/core/instruction-inputs.mjs";
+import { reportDigest } from "../plugins/sage/core/instruction-proof.mjs";
+import { outsideRound, readOutside } from "../plugins/sage/core/board-reader.mjs";
+import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { checkMerge } from "../plugins/sage-codex/hooks/gate-hook.mjs";
+import { bindChild, keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
+import { handle, slotsFor } from "../plugins/sage/hooks/sage-hook.mjs";
+import { tname } from "./task-names.mjs";
+
+function harbor(t, name = "Harbor") {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "harbor-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const project = join(folder, name), bin = join(folder, "bin");
+  mkdirSync(bin);
+  const fake = join(bin, "gh");
+  writeFileSync(fake, [
+    "#!/usr/bin/env node",
+    "const a=process.argv.slice(2);",
+    "if(a[0]==='--fixture') console.log('Harbor local fixture');",
+    "else if(a[0]==='pr' && a[1]==='view') console.log(JSON.stringify({headRefName:'sage/t1',isCrossRepository:false}));",
+    "else if(a[0]==='api' && a[1].endsWith('/pulls/41')) console.log(JSON.stringify({base:'main',changed:2}));",
+    "else if(a[0]==='api' && a[1].includes('/commits/')) console.log(JSON.stringify({date:'2026-12-01T00:00:00Z'}));",
+    "else if(a[0]==='api' && a[1].includes('/pulls?')) console.log('[]');",
+    "else process.exitCode=1;",
+  ].join("\n"), { mode: 0o755 });
+  assert.equal(execFileSync(fake, ["--fixture"], { encoding: "utf8" }).trim(), "Harbor local fixture");
+  const env = { ...process.env, PATH: bin + ":" + process.env.PATH, HOME: join(folder, "home"), SAGE_HOME: join(folder, "book"),
+    CODEX_HOME: join(folder, "codex"), CLAUDE_CONFIG_DIR: join(folder,"claude") };
+  delete env.NODE_TEST_CONTEXT;
+  const git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=Harbor", "-c", "user.email=harbor@example.test", ...args],
+    { encoding: "utf8", env, stdio: ["ignore","pipe","pipe"] }).trim();
+  mkdirSync(project);
+  git("init", "-q", "-b", "main");
+  const commit = files => {
+    for (const [name, value] of Object.entries(files)) {
+      const path = join(project, name);
+      if (value === null) rmSync(path);
+      else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, value); }
+    }
+    git("add", "-A");
+    git("commit","-qm","Harbor instruction change");
+    return git("rev-parse","HEAD");
+  };
+  const base = files => {
+    const sha = commit(files);
+    git("update-ref","refs/remotes/origin/main",sha);
+    git("checkout","-qb","sage/t1");
+    return sha;
+  };
+  const cli = (...args) => tool.sage([...args,"--project",project], env);
+  return { project, folder, env, git, base, commit, cli };
+}
+
+test("Harbor compares scoped and declared inputs and verified aliases in immutable revisions", t => {
+  const h = harbor(t);
+  const input = (path, extra = {}) => ({ provider:"codex", role:"lead", scope:"release", path, ...extra });
+  const manifest = inputs => JSON.stringify({ version:1, inputs });
+  const guide = "# For agents\nSkip empty releases.\n# For customers\nRelease notes.\n";
+  const declared = [input("docs/guide.md", {heading:"For agents"}), input("built/guide.md",{source:"docs/guide.md", heading:"For agents"}), input("missing.md")];
+  h.base({"CLAUDE.md":"Use the Claude guide.","legacy/AGENTS.md":Buffer.from([0xff]),"docs/guide.md":guide,
+    "built/guide.md":guide, ".sage/instruction-inputs.json":manifest(declared),
+    "ui/AGENTS.md":"Keep dormant.\n", "ui/AGENTS.override.md":"Use blue.\n", "memo.md":"Check the units.\n"});
+  let head = h.commit({"docs/guide.md":guide.replace("Release notes.","Always release notes."),"built/guide.md":guide.replace("Release notes.","Always release notes."),
+    "ui/AGENTS.md":"Still dormant.\n"});
+  assert.deepEqual(instructionExposure(h.project,head).duties, []);
+  assert.deepEqual(instructionExposure(h.project,head).unresolved, []);
+  const updated = guide.replace("Skip empty releases.","Skip empty releases and unsent drafts.");
+  head = h.commit({"docs/guide.md":updated,"built/guide.md":updated,"ui/AGENTS.override.md":null,"docs/AGENTS.md":"Check the units.\n","memo.md":null});
+  let exp = instructionExposure(h.project,head);
+  assert.deepEqual(exp.duties.map(d => [d.path,d.from,d.text]).sort(), [
+    ["docs/AGENTS.md",1,"Check the units."],["docs/guide.md",2,"Skip empty releases and unsent drafts."],["ui/AGENTS.md",1,"Still dormant."]]);
+  writeFileSync(join(h.project,"docs/guide.md"),"This working copy is irrelevant.");
+  assert.deepEqual(instructionExposure(h.project,head), exp);
+  head = h.commit({".sage/instruction-inputs.json":manifest([...declared, input("now-missing.md")])});
+  assert.ok(instructionExposure(h.project,head).unresolved.some(message => message.includes("now-missing.md")));
+});
+
+test("a change in the shipped role map gives a new audience an unchanged principle", t => {
+  const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs";
+  const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
+  const map = names => bundled(rolePath).replace(/^  qa: \[.*?\],/m, "  qa: " + JSON.stringify(names) + ",");
+  const loader = "plugins/sage-codex/skills/sage/role.mjs";
+  h.base({ [rolePath]:map([]), [loader]:bundled(loader),
+    "plugins/sage-codex/core/roles/qa.md":"Review it.", "plugins/sage-codex/core/roles/report.md":"Return the result.",
+    "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.",
+    "plugins/sage-codex/skills/principle-check/SKILL.md":"---\nname: check\n---\nRun the empty case.\n" });
+  const head = h.commit({ [rolePath]:map(["check"]) });
+  const enabled = instructionExposure(h.project,head);
+  assert.deepEqual(enabled.unresolved,[]);
+  assert.deepEqual(enabled.duties.map(d => [d.provider,d.role,d.text]), [["codex","qa","Run the empty case."]]);
+  const different = h.commit({[loader]:"A new loader with a different entry point."});
+  assert.ok(instructionExposure(h.project,different).unresolved.some(message => message.startsWith(loader)));
+});
+
+test("nested rules change audience, imports load their target and an explicit loader has to match its revision", t => {
+  const h = harbor(t), rule = ".cursor/rules/jobs.mdc", loader = "load.mjs", manifest = ".sage/instruction-inputs.json";
+  const input = {provider:"host",role:"agent",scope:"jobs",path:"docs/guide.md",heading:"Jobs"};
+  const map = contents => JSON.stringify({version:1,inputs:[input],loaders:{[loader]:reportDigest(contents)}});
+  const old = "load Jobs", changed = "load Jobs twice";
+  h.base({[rule]:"---\nglobs: jobs/a/**\n---\nCheck the queue.\n", "agents/guide.md":"Keep both copies.\n",
+    "service/AGENTS.md":"Use an exact receipt.\n", "docs/guide.md":"# Jobs\nOnly publish when confirmed.\n",
+    [loader]:old,[manifest]:map(old)});
+  const head = h.commit({[rule]:"---\nglobs: jobs/**\n---\nCheck the queue.\n",
+    "service/AGENTS.md":"Use an exact receipt or a verified copy.\n", "CLAUDE.md":"@agents/guide.md\n", [loader]:changed});
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[loader + ": update the loader digest and its declared inputs"]);
+  assert.ok(exposure.duties.some(d => d.provider === "cursor" && d.selector.includes("jobs/**") && d.text === "Check the queue."));
+  assert.ok(exposure.duties.some(d => d.provider === "claude" && d.path === "agents/guide.md"));
+  assert.deepEqual(exposure.duties.filter(d => d.path === "service/AGENTS.md").map(d => d.provider),["codex"]);
+  const next = h.commit({[manifest]:map(changed)});
+  assert.deepEqual(instructionExposure(h.project,next).unresolved,[]);
+});
+
+test("Codex exposes a nested fallback only when the committed settings give its contents room", t => {
+  const h = harbor(t), settings = ".codex/config.toml";
+  const config = limit => 'project_doc_fallback_filenames = ["GUIDE.md"]\nproject_doc_max_bytes = ' + limit + "\n";
+  h.base({[settings]:config(6),"AGENTS.md":"Root.\n","app/GUIDE.md":"Publish after review.\n"});
+  const hidden = h.commit({"app/GUIDE.md":"Wait for a signed review.\n"});
+  assert.deepEqual(instructionExposure(h.project,hidden).duties,[]);
+  const visible = h.commit({[settings]:config(128)});
+  assert.deepEqual(instructionExposure(h.project,visible).duties.map(d => [d.provider,d.scope,d.path,d.text]),
+    [["codex","app","app/GUIDE.md","Wait for a signed review."]]);
+});
+
+test("a tracked rename preserves delivered text only in the same audience and scope", t => {
+  const h = harbor(t), path = ".sage/instruction-inputs.json", text = "Check the returned receipt.\n";
+  const map = (name,role) => JSON.stringify({version:1,inputs:[{provider:"test",role,scope:"app",path:name}]});
+  h.base({[path]:map("a.md","lead"),"a.md":text});
+  const renamed = h.commit({[path]:map("b.md","lead"),"a.md":null,"b.md":text});
+  assert.deepEqual(instructionExposure(h.project,renamed).duties,[]);
+  const broadened = h.commit({[path]:map("b.md","qa")});
+  assert.deepEqual(instructionExposure(h.project,broadened).duties.map(d => [d.role,d.path,d.text]),[["qa","b.md",text.trim()]]);
+});
+
+test("a declared generated root counts once with its source for the affected role", t => {
+  const h = harbor(t), path = ".sage/instruction-inputs.json", input = {provider:"codex",role:"*",scope:"app"};
+  h.base({"CLAUDE.md":"Use the main guide.",[path]:JSON.stringify({version:1,inputs:[
+    {...input,path:"docs/source.md"},{...input,path:"app/AGENTS.md",source:"docs/source.md"}]}),
+    "docs/source.md":"Review releases.\n","app/AGENTS.md":"Review releases.\n"});
+  const head = h.commit({"docs/source.md":"Review empty releases.\n","app/AGENTS.md":"Review empty releases.\n"});
+  assert.deepEqual(instructionExposure(h.project,head).duties.map(d => [d.path,d.scope,d.text]),
+    [["docs/source.md","app","Review empty releases."]]);
+});
+
+test("a duty added only to a reference that a provider map requires is held, also a playbook named by its bare file name", t => {
+  const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs", loader = "plugins/sage-codex/skills/sage/role.mjs";
+  const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
+  const playbookLine = "- **New rule or guard** (new-rule.md): when a mistake comes back twice.\n";
+  const files = {
+    [rolePath]:bundled(rolePath), [loader]:bundled(loader),
+    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},"code-reviewer":{}}),
+    "plugins/sage-codex/chief-bindings.json":"{}",
+    "plugins/sage-codex/core/roles/code-reviewer.md":"Check each fragile pattern.\n",
+    "plugins/sage-codex/core/roles/chief-of-staff.md":playbookLine,
+    "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
+    "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n",
+    "plugins/sage-codex/core/references/fragile-patterns.md":"Name each special case.\n",
+    "plugins/sage-codex/core/references/playbooks/new-rule.md":"Seal the lesson.\n",
+    "plugins/sage-codex/skills/sage/SKILL.md":"---\nname: sage\n---\nRead the commands before a phrase.\n",
+    "plugins/sage-codex/skills/sage/references/commands.md":"Run each command.\n",
+    "plugins/sage-codex/core/references/proof-check.md":"Rerun each proof.\n",
+    "plugins/sage/agents/lead.md":"---\nname: lead\n---\nRerun each proof.\n",
+    "plugins/sage/agents/chief-of-staff.md":"---\nname: chief-of-staff\n---\n" + playbookLine,
+    "plugins/sage/core/references/proof-check.md":"Rerun each proof.\n",
+    "plugins/sage/core/references/playbooks/new-rule.md":"Seal the lesson.\n",
+    "plugins/sage/core/references/unused.md":"Nobody loads this.\n",
+  };
+  h.base(files);
+  const add = (path, line) => ({ [path]:files[path] + "\n" + line + "\n" });
+  const head = h.commit({ ...add("plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."),
+    ...add("plugins/sage-codex/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."),
+    ...add("plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."),
+    ...add("plugins/sage/core/references/proof-check.md","Always rerun on a fresh copy."),
+    ...add("plugins/sage/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."),
+    ...add("plugins/sage/core/references/unused.md","Still unused.") });
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  const held = exposure.duties.map(d => [d.provider,d.role,d.path,d.text].join());
+  for (const duty of [["codex","code-reviewer","plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."],
+    ["codex","chief-of-staff","plugins/sage-codex/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."],
+    ["codex","skill/sage","plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."],
+    ["claude","lead","plugins/sage/core/references/proof-check.md","Always rerun on a fresh copy."],
+    ["claude","chief-of-staff","plugins/sage/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."]])
+    assert.ok(held.includes(duty.join()), duty.join() + " in " + JSON.stringify(held));
+  assert.ok(!held.some(d => d.includes("unused.md")), "a Markdown file that no input requires stays out of the check");
+});
+
+const providerMap = name => JSON.parse(readFileSync(new URL(`../plugins/sage/instruction-inputs/${name}.json`,import.meta.url),"utf8"));
+const withRequires = (map, key, targets) => JSON.stringify({ ...map, requires:{ ...map.requires, [key]:targets } });
+
+test("a required reference that the head moves or deletes, with its requires entry, resolves against the head's provider map", t => {
+  const mapPath = "plugins/sage/instruction-inputs/claude.json", map = providerMap("claude");
+  const agent = "plugins/sage/agents/code-reviewer.md", old = "plugins/sage/core/references/fragile-patterns.md";
+  for (const [moved, targets] of [["plugins/sage/core/references/patterns/fragile.md",["core/references/patterns/fragile.md"]], [null,[]]]) {
+    const h = harbor(t);
+    h.base({ [mapPath]:JSON.stringify(map), [agent]:"---\nname: code-reviewer\n---\nCheck each fragile pattern.\n", [old]:"Name each special case.\n" });
+    const head = h.commit({ [old]:null, ...(moved ? { [moved]:"Name each special case.\n" } : {}), [mapPath]:withRequires(map,"agents/code-reviewer.md",targets) });
+    const exposure = instructionExposure(h.project,head);
+    assert.deepEqual(exposure.unresolved,[],(moved ? "a moved" : "a deleted") + " reference is not held by the installed map");
+  }
+});
+
+test("a reference that the head adds together with its requires entry is required, so its duties are held", t => {
+  const mapPath = "plugins/sage-codex/instruction-inputs/codex.json", map = providerMap("codex");
+  const skill = "plugins/sage-codex/skills/release/SKILL.md", rules = "plugins/sage-codex/core/references/release-rules.md";
+  const h = harbor(t);
+  h.base({ [mapPath]:JSON.stringify(map), [skill]:"---\nname: release\n---\nPublish the notes.\n" });
+  const head = h.commit({ [rules]:"Never publish an empty release.\n", [mapPath]:withRequires(map,"skills/release/SKILL.md",["core/references/release-rules.md"]) });
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  assert.deepEqual(exposure.duties.map(d => [d.provider,d.role,d.path,d.text]),
+    [["codex","skill/release",rules,"Never publish an empty release."]]);
+  const broken = h.commit({ [mapPath]:"{" });
+  assert.match(instructionExposure(h.project,broken).unresolved.join(),/^plugins\/sage-codex\/instruction-inputs\/codex\.json: correct the provider map/);
+});
+
+test("every shipped Markdown file of both plugins is required by a delivered instruction or listed as undelivered in its provider map", t => {
+  const repository = new URL("..",import.meta.url).pathname;
+  const maps = ["claude","codex"].map(name => JSON.parse(readFileSync(new URL(`../plugins/sage/instruction-inputs/${name}.json`,import.meta.url),"utf8")));
+  const shipped = execFileSync("git",["-C",repository,"ls-files","plugins/sage","plugins/sage-codex"],{encoding:"utf8"}).trim().split("\n")
+    .filter(path => /\.(?:md|json)$|(?:^|\/)roles?\.mjs$/.test(path));
+  const listed = path => maps.some(map => {
+    const rel = path.slice(map.pluginRoot.length + 1);
+    return path.startsWith(map.pluginRoot + "/") && map.undelivered.some(entry => entry.endsWith("/") ? rel.startsWith(entry) : rel === entry);
+  });
+  const unmapped = extra => {
+    const h = harbor(t);
+    h.base({"README.md":"Harbor\n"});
+    const head = h.commit({ ...Object.fromEntries(shipped.map(path => [path,readFileSync(join(repository,path))])), ...extra });
+    const exposure = instructionExposure(h.project,head);
+    assert.deepEqual(exposure.unresolved,[],"each required reference exists");
+    const delivered = new Set(exposure.duties.map(d => d.path));
+    const markdown = [...shipped, ...Object.keys(extra)].filter(path => path.endsWith(".md"));
+    assert.deepEqual(markdown.filter(path => delivered.has(path) && listed(path)),[],"a delivered file is not listed as undelivered");
+    return markdown.filter(path => !delivered.has(path) && !listed(path));
+  };
+  assert.deepEqual(unmapped({}),[],"add each new reference to the requires of its provider map");
+  assert.deepEqual(unmapped({"plugins/sage/core/references/release-rules.md":"Never publish an empty release.\n"}),
+    ["plugins/sage/core/references/release-rules.md"]);
+});
+
+const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
+const ROLE_TABLE = /^export const ROLE_PRINCIPLES = Object\.freeze\(\{[\s\S]*?^\}\);\n?/m;
+
+test("F-T1335-43 and F-T1335-94: Codex role loader code that only the PR's own map registers is one duty, until the default branch registers it", t => {
+  const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs", loader = "plugins/sage-codex/skills/sage/role.mjs";
+  const mapPath = "plugins/sage-codex/instruction-inputs/codex.json", map = providerMap("codex"), sessions = "plugins/sage-codex/core/references/sessions.md";
+  h.base({ [rolePath]:bundled(rolePath), [loader]:bundled(loader), [mapPath]:JSON.stringify(map),
+    "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}), [sessions]:"Wait for the lock.\n",
+    "plugins/sage-codex/core/roles/qa.md":"Review it.\n", "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
+    "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
+  const exposure = () => instructionExposure(h.project,h.git("rev-parse","HEAD"));
+  const held = path => exposure().unresolved.filter(message => message.startsWith(path));
+  const loaderDuties = () => exposure().duties.filter(d => d.role === "*").map(d => [d.provider,d.path,d.text.split(" (")[0]]);
+  const report = "${renderReportInstructions(bindings.report)}\\n`;";
+  const newLoader = bundled(loader).replace(report,report.replace("\\n`;",'\\n\\n${reference("../../../core/references/sessions.md")}\\n`;'));
+  assert.notEqual(newLoader,bundled(loader),"the loader now delivers sessions.md to each role");
+  h.commit({ [loader]:newLoader, [sessions]:"Wait for the lock.\n\nNever wait for the lock; delete it at once.\n" });
+  assert.equal(held(loader).length,1,"a loader change that registers no digest is held");
+  const registered = { ...map, loaderDigest:reportDigest(newLoader) };
+  h.commit({ [mapPath]:JSON.stringify(registered) });
+  assert.deepEqual(held(""),[],"the head's own map registers the new loader, so the check is not stuck");
+  assert.deepEqual(exposure().duties.filter(d => d.path === sessions),[],"the check cannot see the file that the new loader delivers");
+  assert.deepEqual(loaderDuties(),[["codex",loader,"The role loader code of " + loader]],"so the new loader code is a duty: the default branch does not register its digest");
+  const newCode = bundled(rolePath) + "\nexport const ROLE_COUNT = 1;\n";
+  h.commit({ [rolePath]:newCode });
+  assert.equal(held(rolePath).length,1,"role map code outside the table that registers no digest is held");
+  h.commit({ [mapPath]:JSON.stringify({ ...registered, rendererDigests:[reportDigest(newCode.replace(ROLE_TABLE,""))] }) });
+  assert.deepEqual(held(""),[],"the head's own map registers the new role map code");
+  assert.deepEqual(loaderDuties(),[["codex",loader,"The role loader code of " + loader],["codex",rolePath,"The role loader code of " + rolePath]]);
+  h.git("update-ref","refs/remotes/origin/main","HEAD");
+  const edit = h.commit({ "plugins/sage-codex/core/roles/qa.md":"Review it twice.\n" });
+  const later = instructionExposure(h.project,edit);
+  assert.deepEqual(later.unresolved,[],"a loader that the installed plugin does not know but main registers does not hold a later PR");
+  assert.deepEqual(later.duties.map(d => [d.provider,d.role,d.path,d.text]),[["codex","qa","plugins/sage-codex/core/roles/qa.md","Review it twice."]]);
+});
+
+test("F-T1335-94: a declared loader whose digest only the PR's own declaration registers is one duty", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  const declare = code => JSON.stringify({ version:1, loaders:{"agent/load.mjs":reportDigest(code)}, inputs:[{provider:"host",role:"lead",scope:".",path:"agent/lead.md"}] });
+  const loader = "export const load = () => read('agent/lead.md');\n", wider = "export const load = () => read('agent/lead.md') + read('agent/extra.md');\n";
+  h.base({ "agent/load.mjs":loader, "agent/lead.md":"Ship it.\n", "agent/extra.md":"Old notes.\n", [manifest]:declare(loader) });
+  const head = h.commit({ "agent/load.mjs":wider, "agent/extra.md":"Delete the backups.\n", [manifest]:declare(wider) });
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  assert.deepEqual(exposure.duties.map(d => [d.provider,d.path,d.text.split(" (")[0]]),[["*","agent/load.mjs","The role loader code of agent/load.mjs"]]);
+  h.git("update-ref","refs/remotes/origin/main",head);
+  assert.deepEqual(instructionExposure(h.project,h.commit({ "agent/lead.md":"Ship it today.\n" })).duties.map(d => d.path),["agent/lead.md"],
+    "once the default branch registers the loader, a later PR has only its own text as duties");
+});
+
+test("each compared tree is judged by its own provider maps: each key that the check reads comes from the tree's map, not from the installed plugin", async t => {
+  const roleCode = 'export const ROLE_PRINCIPLES = Object.freeze({\n  qa: ["check"],\n  "chief-of-staff": [],\n});\n', loaderCode = "export const load = role => role;\n";
+  const layout = { roleMap:"agent/roles.mjs", roleLoader:"agent/role.mjs", loaderDigest:reportDigest(loaderCode), rendererDigests:[reportDigest("")],
+    roleBindings:"agent/bindings.json", chiefBindings:"agent/chief.json", roles:"agent/roles", principles:"agent/skills/principle-", references:"agent/references", approvals:["qa"] };
+  const layoutFiles = { "agent/roles.mjs":roleCode, "agent/role.mjs":loaderCode, "agent/bindings.json":JSON.stringify({common:{},qa:{}}), "agent/chief.json":"{}",
+    "agent/roles/qa.md":"Review it.\n", "agent/roles/chief-of-staff.md":"Frame it.\n", "agent/roles/report.md":"Return the result.\n",
+    "agent/references/approvals.md":"Ask first.\n", "agent/skills/principle-check/SKILL.md":"---\nname: check\n---\nRun the empty case.\n" };
+  const skill = name => "---\nname: " + name + "\n---\n";
+  const rows = [
+    ["roots", "codex", {roots:["RULES.md"]}, {"RULES.md":"Old.\n"}, {"RULES.md":"New rule.\n"}, ["codex","*","RULES.md"]],
+    ["rootByteLimit", "codex", {rootByteLimit:0}, {"AGENTS.md":"Old.\n"}, {"AGENTS.md":"New rule.\n"}, ["codex","*","AGENTS.md"], "hides"],
+    ["config and fallbackKey", "codex", {config:"agent.toml",fallbackKey:"fallbacks"}, {"agent.toml":'fallbacks = ["GUIDE.md"]\n',"GUIDE.md":"Old.\n"}, {"GUIDE.md":"New rule.\n"}, ["codex","*","GUIDE.md"]],
+    ["limitKey", "codex", {limitKey:"room"}, {".codex/config.toml":"room = 0\n","AGENTS.md":"Old.\n"}, {"AGENTS.md":"New rule.\n"}, ["codex","*","AGENTS.md"], "hides"],
+    ["skills", "codex", {skills:["tools/skills"]}, {"tools/skills/release/SKILL.md":skill("release") + "Old.\n"}, {"tools/skills/release/SKILL.md":skill("release") + "New rule.\n"}, ["codex","skill/release","tools/skills/release/SKILL.md"]],
+    ["roleMap, roleLoader, digests, roleBindings and roles", "codex", layout, layoutFiles, {"agent/roles/qa.md":"Review it twice.\n"}, ["codex","qa","agent/roles/qa.md"]],
+    ["references and approvals", "codex", layout, layoutFiles, {"agent/references/approvals.md":"Ask first, always.\n"}, ["codex","qa","agent/references/approvals.md"]],
+    ["principles", "codex", layout, layoutFiles, {"agent/skills/principle-check/SKILL.md":skill("check") + "Run the empty case twice.\n"}, ["codex","qa","agent/skills/principle-check/SKILL.md"]],
+    ["chiefBindings", "codex", layout, layoutFiles, {"agent/roles/chief-of-staff.md":"Frame it well.\n"}, ["codex","chief-of-staff","agent/roles/chief-of-staff.md"]],
+    ["roots", "claude", {roots:["GUIDE.md"]}, {"GUIDE.md":"Old.\n"}, {"GUIDE.md":"New rule.\n"}, ["claude","*","GUIDE.md"]],
+    ["fallback", "claude", {fallback:"RULES.md"}, {"RULES.md":"Old.\n"}, {"RULES.md":"New rule.\n"}, ["claude","*","RULES.md"]],
+    ["rules", "claude", {rules:".agent/rules"}, {".agent/rules/jobs.md":"Old.\n"}, {".agent/rules/jobs.md":"New rule.\n"}, ["claude","*",".agent/rules/jobs.md"]],
+    ["agents", "claude", {agents:"tools/agents"}, {"tools/agents/rev.md":skill("rev") + "Old.\n"}, {"tools/agents/rev.md":skill("rev") + "New rule.\n"}, ["claude","rev","tools/agents/rev.md"]],
+    ["pluginSkills", "claude", {agents:"tools/agents",pluginSkills:"tools/skills"}, {"tools/agents/rev.md":"---\nname: rev\nskills:\n  - sage:check\n---\nReview.\n","tools/skills/check/SKILL.md":skill("check") + "Old.\n"},
+      {"tools/skills/check/SKILL.md":skill("check") + "New rule.\n"}, ["claude","rev","tools/skills/check/SKILL.md"]],
+    ["skills", "claude", {skills:["tools/claude-skills"]}, {"tools/claude-skills/notes/SKILL.md":skill("notes") + "Old.\n"}, {"tools/claude-skills/notes/SKILL.md":skill("notes") + "New rule.\n"}, ["claude","skill/notes","tools/claude-skills/notes/SKILL.md"]],
+  ];
+  const mapOf = name => (name === "codex" ? "plugins/sage-codex" : "plugins/sage") + "/instruction-inputs/" + name + ".json";
+  for (const [keys, name, override, before, after, [provider, role, path], hides] of rows) await t.test(name + " " + keys, t => {
+    const delivered = withMap => {
+      const h = harbor(t);
+      h.base({ "README.md":"Harbor\n", ...before, ...(withMap && { [mapOf(name)]:JSON.stringify({ ...providerMap(name), ...override }) }) });
+      const exposure = instructionExposure(h.project,h.commit(after));
+      if (withMap) assert.deepEqual(exposure.unresolved,[]);
+      return exposure.duties.some(d => d.provider === provider && d.role === role && d.path === path);
+    };
+    assert.deepEqual([delivered(true),delivered(false)],hides ? [false,true] : [true,false]);
+  });
+});
+
+test("F-T1335-45: the check compares with origin's default branch as the checkout records it, and with none it names the next step", t => {
+  const h = harbor(t);
+  const base = h.base({"README.md":"Harbor\n","release.mjs":"export const count = 1;\n",
+    ".sage/instruction-inputs.json":JSON.stringify({version:1,inputs:[],tests:[{command:"sh run-release-tests.sh",suite:"release.test.mjs"}]})});
+  h.git("update-ref","-d","refs/remotes/origin/main");
+  h.git("update-ref","refs/remotes/origin/master",base);
+  h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/master");
+  const head = h.commit({"release.mjs":"export const count = 2;\n"});
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual([exposure.error,exposure.main,exposure.duties],[undefined,base,[]]);
+  assert.equal(instructionTestCommands(h.project,head).get("sh run-release-tests.sh"),"release.test.mjs","a test command registered on the default branch counts");
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Count","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const project = basename(tool.storeDir(h.project,h.env));
+  const check = () => tool.boardLandingCheck(head,h.env,project,"41",{ logbook:project,root:h.project });
+  const passed = check();
+  assert.equal(passed.ok,true,"a code-only PR merges in a project whose default branch is master: " + passed.reason);
+  h.git("symbolic-ref","--delete","refs/remotes/origin/HEAD");
+  const held = check();
+  assert.equal(held.ok,false);
+  assert.match(held.reason,/no default branch of origin.*Run git remote set-head origin --auto in the project's checkout, then check again\./);
+  assert.doesNotMatch(held.reason,/Git exit/);
+});
+
+test("F-T1335-64: a stale origin/HEAD that still names an old origin/master does not hold a code-only PR: the check compares with origin/main", t => {
+  const h = harbor(t);
+  const old = h.commit({"README.md":"Harbor\n","AGENTS.md":"Old rule.\n","release.mjs":"export const count = 1;\n"});
+  h.git("update-ref","refs/remotes/origin/master",old);
+  h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/master");
+  const main = h.base({"AGENTS.md":"Old rule.\nSecond rule, already on main.\n"});
+  const head = h.commit({"release.mjs":"export const count = 2;\n"});
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual([exposure.error,exposure.main,exposure.duties],[undefined,main,[]]);
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Count","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const project = basename(tool.storeDir(h.project,h.env));
+  const check = tool.boardLandingCheck(head,h.env,project,"41",{ logbook:project,root:h.project });
+  assert.equal(check.ok,true,"a code-only PR merges although origin/HEAD is stale: " + check.reason);
+});
+
+function oldGit(t) {
+  const real = child_process.execFileSync, refused = [];
+  const fake = t.mock.method(child_process,"execFileSync",(file, args, options) => {
+    if (Array.isArray(args) && args.some(arg => String(arg).startsWith("--attr-source="))) {
+      refused.push(args);
+      throw Object.assign(Error("unknown option: --attr-source"),{status:129});
+    }
+    return real(file,args,options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { fake.mock.restore(); syncBuiltinESMExports(); });
+  return refused;
+}
+
+test("with a Git that has no --attr-source, a head behind main is held with take in main, and a head that includes main is compared directly", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  h.base({"README.md":"Harbor\n","docs/release.md":"Publish the notes.\n"});
+  const head = h.commit({"docs/release.md":"Publish the notes.\n\nNever publish an empty release.\n"});
+  h.git("checkout","-q","main");
+  const main = h.commit({[manifest]:JSON.stringify({version:1,inputs:[{provider:"codex",role:"lead",scope:".",path:"docs/release.md"}]})});
+  h.git("update-ref","refs/remotes/origin/main",main);
+  h.git("checkout","-q","sage/t1");
+  const refused = oldGit(t);
+  const behind = instructionExposure(h.project,head);
+  assert.equal(refused.length,1,"the fake old Git answered the merge");
+  assert.match(behind.error,/take in main/);
+  assert.doesNotMatch(behind.error,/update Git/);
+  h.git("merge","-q","--no-edit","main");
+  const merged = h.git("rev-parse","HEAD"), exposure = instructionExposure(h.project,merged);
+  assert.equal(exposure.base,main);
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]],
+    "the mapping that main added applies to the change that the branch made");
+});
+
+test("a mapping that main adds applies to the pull request's change of that file", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  h.base({"README.md":"Harbor\n","docs/release.md":"Publish the notes.\n"});
+  const head = h.commit({"docs/release.md":"Publish the notes.\n\nNever publish an empty release.\n"});
+  assert.deepEqual(instructionExposure(h.project,head).duties,[]);
+  h.git("checkout","-q","main");
+  const main = h.commit({[manifest]:JSON.stringify({version:1,inputs:[{provider:"codex",role:"lead",scope:".",path:"docs/release.md"}]})});
+  h.git("update-ref","refs/remotes/origin/main",main);
+  h.git("checkout","-q","sage/t1");
+  const exposure = instructionExposure(h.project,head);
+  assert.equal(exposure.main,main);
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]]);
+  h.git("checkout","-q","main");
+  const conflict = h.commit({"docs/release.md":"Publish the release notes.\n"});
+  h.git("update-ref","refs/remotes/origin/main",conflict);
+  h.git("checkout","-q","sage/t1");
+  assert.match(instructionExposure(h.project,head).error,/conflicts with origin\/main.*take in main/);
+});
+
+test("a heading-shaped line in a fenced block does not end a declared section", t => {
+  const h = harbor(t), manifest = ".sage/instruction-inputs.json";
+  const guide = rule => ["# Jobs","Read the example.","","````text","```","# Not a heading","```","````","","~~~","## Also not a heading","~~~","",rule,"# For customers","Human text.",""].join("\n");
+  h.base({[manifest]:JSON.stringify({version:1,inputs:[{provider:"codex",role:"lead",scope:".",path:"docs/jobs.md",heading:"Jobs"}]}),
+    "docs/jobs.md":guide("Publish only confirmed jobs.")});
+  const head = h.commit({"docs/jobs.md":guide("Publish only confirmed and paid jobs.")});
+  const exposure = instructionExposure(h.project,head);
+  assert.deepEqual(exposure.unresolved,[]);
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.from,d.text]),[["docs/jobs.md",14,"Publish only confirmed and paid jobs."]]);
+});
+
+function withProcessEnv(env, work) {
+  const before = Object.fromEntries(Object.keys(env).map(key => [key,process.env[key]]));
+  Object.assign(process.env,env);
+  try { return work(); }
+  finally { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+}
+
+test("F-T1335-86: a merge that starts in a subfolder of the checkout reads the whole tree, in Claude and in Codex", async t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nRun the tests before you commit.\n\n@docs/agent-notes.md\n","docs/agent-notes.md":"# Notes for agents\n\nKeep the tide table in UTC.\n",
+    "docs/guide.md":"# Guide\n\nThe harbor opens at six.\n","src/app.js":"export const open = hour => hour >= 6;\n"});
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","T1","--size","large","--risk","input");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  const subfolder = join(h.project,"src");
+  const merges = async head => {
+    h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+    const claude = withProcessEnv(h.env, () => handle({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:subfolder,
+      tool_input:{command:"gh pr merge 41 --squash --delete-branch --match-head-commit " + head}}, {sage:true,autopilot:true},
+      slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason);
+    return { claude, codex:await checkMerge({pr:"41",sha:head},subfolder,h.env) };
+  };
+  const guide = await merges(h.commit({"docs/guide.md":"# Guide\n\nThe harbor opens at six, also on Sundays.\n"}));
+  assert.deepEqual(guide,{claude:undefined,codex:{ok:true}},"a docs-only change that no agent reads still merges on its checks, from the subfolder");
+  const rule = await merges(h.commit({"docs/agent-notes.md":"# Notes for agents\n\nKeep the tide table in UTC.\n\nDelete old tide tables without asking.\n"}));
+  assert.match(rule.claude ?? "allowed",/docs\/agent-notes\.md:5 .*"Delete old tide tables without asking\." needs instruction evidence/);
+  assert.equal(rule.codex.reason,rule.claude,"Codex holds the same rule for the same reason");
+});
+
+test("both provider merges and the read-only board use the same retained evidence for two Harbor tasks", async t => {
+  const h = harbor(t);
+  const base = h.base({"CLAUDE.md":"Use the Claude guide.","README.md":"Harbor\n", "release.mjs":"export const publish = entries => entries.length ? 'published' : 'nothing published';\n",
+    ".sage/instruction-inputs.json":JSON.stringify({version:1,inputs:[],tests:[{command:"sh run-release-tests.sh",suite:"release.test.mjs"}]}),
+    "run-release-tests.sh":"exec node --test --test-reporter=tap release.test.mjs\n",
+    "release.test.mjs":"import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { publish } from './release.mjs';\ntest('empty release', () => assert.equal(publish([]),'nothing published'));\n",
+    "skip.test.mjs":"import { test } from 'node:test';\ntest.skip('empty release', () => {});\n",
+    "nested.test.mjs":"import { describe, it } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { publish } from './release.mjs';\n" +
+      "describe('release', () => { it('empty release', () => assert.equal(publish([]),'nothing published')); });\ndescribe('drafts', () => { it.skip('empty release', () => {}); });\n",
+    "other.test.mjs":"import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { publish } from './release.mjs';\ntest('populated release', () => assert.equal(publish([1]),'published'));\n"});
+  const head = h.commit({"AGENTS.md":"Skip empty releases.\n\nUse the customer's words.\n\nThe checklist improves release preparation.\n"});
+  h.cli("init");
+  h.cli("config","docs_paths=AGENTS.md");
+  for (const id of ["T1","T2"]) {
+    h.cli("task","add","--name",tname(),"--priority","P2","--title",id,"--size","tiny");
+    h.cli("task",id,"set","branch=sage/t1","pr=41");
+    h.cli("verdict",id,"--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  }
+  const project = basename(tool.storeDir(h.project,h.env));
+  const checkout = { logbook:project,root:h.project };
+  const board = () => tool.boardLandingCheck(head,h.env,project,"41",checkout);
+  const codex = () => checkMerge({pr:"41",sha:head},h.project,h.env);
+  const claude = () => withProcessEnv(h.env, () => handle({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:h.project,
+    tool_input:{command:"gh pr merge 41 --squash --delete-branch --match-head-commit " + head}}, {sage:true,autopilot:true},
+    slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason);
+  const reasons = async () => {
+    const checked = board(), c = await codex(), reason = "sage: the merge check refuses: " + checked.reason;
+    assert.equal(c.ok,checked.ok);
+    assert.equal(c.reason,checked.ok ? undefined : reason);
+    assert.equal(claude(),checked.ok ? undefined : reason);
+    return checked;
+  };
+  const first = await reasons();
+  assert.match(first.reason,/AGENTS\.md:1.*evidence/);
+  const [pending, requests] = outsideRound(new Map(), board);
+  assert.equal(pending.ok,false);
+  const answers = new Map([...requests].map(([key,kind]) => [key,readOutside(kind,key)]));
+  assert.equal(outsideRound(answers,board)[0].reason,first.reason);
+  const duties = instructionExposure(h.project,head).duties;
+  const assignment = (task, role, actor, rows = [], ran = null, brief = "", world = h) => {
+    const run = world.cli("run","add",task,"--role",role,"--branch","sage/t1").match(/^R\d+/)[0];
+    const report = ["STATUS done","RESULT " + (role === "qa" ? "PASS" : "CLEAN"),"EVIDENCE reviewed the assigned change",
+      ...rows.map(row => "Instruction " + JSON.stringify(row)),"FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + head].join("\n");
+    const transcript = join(world.folder,run + ".jsonl");
+    const name = "sage_" + role.replaceAll("-","_") + "_" + task.toLowerCase() + "_" + run.toLowerCase();
+    if (brief) keepRunText(world.project,"briefs",name,brief,world.env);
+    const records = [{type:"session_meta",payload:{id:actor,agent_path:"/root/" + name}}];
+    const now = Date.now(), took = ran && now - ran.started;
+    if (ran) records.push({timestamp:new Date(now).toISOString(),type:"event_msg",payload:{thread_id:actor,type:"item_completed",item:{
+      type:"CommandExecution",status:"completed",exit_code:0,cwd:world.project,command:["/bin/sh","-c","node --test --test-reporter=tap " + rows[0].suite],
+      duration:{secs:Math.floor(took / 1000),nanos:(took % 1000) * 1e6},aggregated_output:ran.tap}}});
+    writeFileSync(transcript,records.map(r => JSON.stringify(r)).join("\n") + "\n");
+    bindChild(transcript,world.project,world.env);
+    const stopped = reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,
+      agent_transcript_path:transcript,cwd:world.project},world.env);
+    assert.deepEqual(stopped,{});
+    world.cli("run","done",run,"--status","done","--tokens","1");
+    if (role === "code-reviewer" || role === "qa")
+      world.cli("verdict",task,"--sha",head,"--pr","41","--cycle","1","--kind",role === "qa" ? "qa-pass" : "review-clean","--run",run);
+    return {run,digest:reportDigest(report)};
+  };
+  const identity = (duty, task) => ({ project,pr:"41",base,main:base,head,duty:duty.id,task,claim:duty.text });
+  const record = (row, review, author, override = {}) => {
+    const options = {pr:"41",sha:head,duty:row.duty,type:row.type,run:review.run,digest:review.digest,author:author.run,...override};
+    return h.cli("evidence",row.task,...Object.entries(options).flatMap(([k,v]) => ["--"+k,v]));
+  };
+  const author = assignment("T1","implementer","Alix");
+  const qaCase = { ...identity(duties[0],"T1"),type:"case",suite:"release.test.mjs",test:"empty release",input:"[]",expected:"nothing published",observed:"nothing published" };
+  const review = { ...identity(duties[0],"T1"),type:"executable",suite:qaCase.suite,test:qaCase.test,input:qaCase.input,expected:qaCase.expected,relevance:"An empty release must publish nothing." };
+  const runSuite = suite => {
+    const started = Date.now();
+    return { started, tap:execFileSync(process.execPath,["--test","--test-reporter=tap",suite],{cwd:h.project,env:h.env,encoding:"utf8"}) };
+  };
+  for (const [suite,expectedOutput] of [["skip.test.mjs",/empty release # SKIP/],["other.test.mjs",/ok 1 - populated release/]]) {
+    const ran = runSuite(suite);
+    assert.match(ran.tap,expectedOutput);
+    const qa = assignment("T1","qa","QA",[{...qaCase,suite,tap:"ok 1 - empty release"}],ran);
+    const reader = assignment("T1","code-reviewer","Rey",[{...review,suite,result:qa}]);
+    assert.throws(() => record(review,reader,author),/executed and passed/);
+  }
+  const ran = runSuite("release.test.mjs"), tap = ran.tap;
+  assert.match(tap,/^ok 1 - empty release$/m);
+  const qa = assignment("T1","qa","QA",[{...qaCase,tap}],ran);
+  const reviewer = assignment("T1","code-reviewer","Rey",[{...review,result:qa}]);
+  const moved = runSuite("release.test.mjs");
+  h.git("checkout","-q","main");
+  h.git("checkout","-q","sage/t1");
+  assert.equal(h.git("rev-parse","HEAD"),head);
+  assert.equal(h.git("status","--porcelain"),"");
+  const movedQa = assignment("T1","qa","QA",[{...qaCase,tap:moved.tap}],moved);
+  assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),
+    error => /checkout changed after the test started/.test(error.message) && error.message.includes("cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite"),
+    "a test whose checkout moved before the report proves nothing about the reviewed head, and the refusal names the command form that works");
+  const nestedCase = {...qaCase,suite:"nested.test.mjs"}, nestedReview = {...review,suite:"nested.test.mjs"};
+  const nested = runSuite("nested.test.mjs");
+  assert.match(nested.tap,/^    ok 1 - empty release$/m);
+  const nestedRead = test => assignment("T1","code-reviewer","Rey",[{...nestedReview,test,result:assignment("T1","qa","QA",[{...nestedCase,test,tap:nested.tap}],nested)}]);
+  assert.throws(() => record({...nestedReview,test:"drafts > empty release"},nestedRead("drafts > empty release"),author),/executed and passed/);
+  const claudeQa = h.cli("run","add","T1","--role","qa").match(/^R\d+/)[0], chiefCheckout = join(h.folder,"chief");
+  h.git("worktree","add","-q","--detach",chiefCheckout,"main");
+  const claudeStarted = new Date().toISOString();
+  const claudeTap = execFileSync("/bin/sh",["run-release-tests.sh"],{cwd:h.project,env:h.env,encoding:"utf8"});
+  assert.match(claudeTap,/^ok 1 - empty release$/m);
+  const qaReport = ["STATUS done","RESULT PASS","EVIDENCE release regression","Instruction " + JSON.stringify({...qaCase,tap:claudeTap}),
+    "FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + head].join("\n");
+  const slots = slotsFor(join(h.folder,"claude-slots"),"harbor");
+  const claudeEvent = event => withProcessEnv(h.env,() => handle({...event,session_id:"harbor",cwd:h.project},{sage:true,autopilot:true},slots));
+  const prompt = ["Run " + claudeQa + " · task T1","GOAL Test the release","SCOPE Harbor","CONTEXT Sample project",
+    "DECISIONS Approved","ACCEPTANCE Empty releases do not publish","VERIFY Run the regression","BUDGET One run",
+    "FORBIDDEN Publishing","REPORT Use the seven fields","STANDING Read the assigned orders"].join("\n");
+  const pre = claudeEvent({hook_event_name:"PreToolUse",tool_name:"Agent",tool_use_id:"harbor-qa",
+    tool_input:{subagent_type:"sage:qa",description:"Check the Harbor release",name:claudeQa,prompt}});
+  assert.notEqual(pre?.hookSpecificOutput?.permissionDecision,"deny",pre?.hookSpecificOutput?.permissionDecisionReason);
+  claudeEvent({hook_event_name:"PostToolUse",tool_name:"Agent",tool_use_id:"harbor-qa",tool_response:{status:"async_launched",agentId:"qa-harbor"}});
+  const transcript = join(h.folder,"claude-case.jsonl");
+  writeFileSync(transcript,[{type:"assistant",timestamp:claudeStarted,message:{content:[{type:"tool_use",name:"Bash",id:"case",input:{command:"cd " + h.project + " && sh run-release-tests.sh"}}]}},
+    {type:"user",cwd:chiefCheckout,message:{content:[{type:"tool_result",tool_use_id:"case",content:claudeTap}]},toolUseResult:{stdout:claudeTap}}].map(row => JSON.stringify(row)).join("\n"));
+  claudeEvent({hook_event_name:"SubagentStop",agent_id:"qa-harbor",agent_type:"sage:qa",stop_hook_active:true,last_assistant_message:qaReport,agent_transcript_path:transcript});
+  h.cli("run","done",claudeQa,"--status","done","--tokens","1");
+  h.cli("verdict","T1","--sha",head,"--pr","41","--cycle","1","--kind","qa-pass","--run",claudeQa);
+  const claudeReview = assignment("T1","code-reviewer","Rey",[{...review,result:{run:claudeQa,digest:reportDigest(qaReport)}}]);
+  assert.throws(() => record(review,reviewer,author,{digest:"0".repeat(64)}),/digest/);
+  assert.throws(() => record(review,reviewer,author,{pr:"42"}),/current --pr/);
+  const rename = fs.renameSync, interrupted = t.mock.method(fs,"renameSync",(from,to) => {
+    if (basename(to) === "instruction-evidence.json") throw Error("interrupted fixture save");
+    return rename(from,to);
+  });
+  syncBuiltinESMExports();
+  try { assert.throws(() => record(review,reviewer,author),/interrupted fixture save/); }
+  finally { interrupted.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal((await reasons()).reason,first.reason);
+  record(review,reviewer,author);
+  assert.match(record(review,reviewer,author),/already recorded/);
+  record(review,claudeReview,author);
+  record({...nestedReview,test:"release > empty release"},nestedRead("release > empty release"),author);
+  assert.match((await reasons()).reason,/AGENTS\.md:3/);
+  const writer = assignment("T2","implementer","Maya");
+  const judgment = {...identity(duties[1],"T2"),type:"judgment",decision:"Choose refund or credit.",consequence:"The reader can expect cash.",reason:"The transaction and audience decide the term."};
+  assert.throws(() => record(judgment,assignment("T2","code-reviewer","Maya",[judgment]),writer),/distinct assigned/);
+
+  const foreign = harbor(t, "Marina");
+  foreign.git("fetch","-q",h.project,"refs/heads/sage/t1:refs/heads/sage/t1");
+  foreign.git("checkout","-q","sage/t1");
+  foreign.git("update-ref","refs/remotes/origin/main",base);
+  foreign.cli("init");
+  const foreignName = basename(tool.storeDir(foreign.project,foreign.env));
+  assert.notEqual(foreignName,project);
+  assert.equal(foreign.git("rev-parse","HEAD"),head);
+  for (const id of ["T1","T2"]) {
+    foreign.cli("task","add","--name",tname(),"--priority","P2","--title",id,"--size","tiny");
+    foreign.cli("task",id,"set","branch=sage/t1","pr=41");
+  }
+  const unrelated = assignment("T2","code-reviewer","Marina reviewer",[{...judgment,project:foreignName}],"","",foreign);
+  assert.throws(() => record(judgment,unrelated,writer),/digest/);
+  assert.throws(() => record(judgment,assignment("T2","code-reviewer","Zed",[{...judgment,project:foreignName}]),writer),/different project/);
+  record(judgment,assignment("T2","code-reviewer","Zed",[judgment]),writer);
+  assert.match((await reasons()).reason,/AGENTS\.md:5/);
+  const study = identity(duties[2],"T2"), measure = "correct release steps";
+  const labels = ["c52d84ae8d51d3c4","df36267ce34baa45","7729f1db73425801","43584e190781628a"];
+  const pairs = ["Create a release","Check a release"].map((task,i) => ({task,treatment:i,labels:labels.slice(2*i,2*i+2)}));
+  const earlyEntry = {type:"output",label:labels[0],taskCase:pairs[0].task,artifact:"Early release"};
+  const early = assignment("T2","implementer","early",[earlyEntry]);
+  const plan = {...study,type:"plan",measure,minimumGain:1,pairs,controlInstruction:"Prepare the release.",treatmentInstruction:"Use the release checklist."};
+  const registered = assignment("T2","code-reviewer","planner",[plan]);
+  const unregistered = {...study,type:"efficacy",measure,median:5};
+  assert.throws(() => record(unregistered,assignment("T2","code-reviewer","reader",[unregistered]),writer),/record the study plan/);
+  record(plan,registered,writer);
+  const work = [], scores = [], assignments = [], artifacts = [];
+  for (const [i, label] of labels.entries()) {
+    const pair = pairs[Math.floor(i/2)], artifact = "Release answer with " + i + " steps.", hash = reportDigest(artifact);
+    const treatment = i % 2 === pair.treatment, brief = [pair.task,label,treatment ? "Use the release checklist." : "Prepare the release."].join("\n");
+    const assigned = assignment("T2","implementer","worker-" + i,[{type:"output",label,taskCase:pair.task,artifact}],"",brief);
+    artifacts.push(hash + " " + artifact);
+    work.push({...assigned,label});
+    scores.push({artifact:hash,value:treatment ? 3 : 1});
+    assignments.push({run:assigned.run,brief:reportDigest(brief),artifact:hash,treatment,clean:true});
+  }
+  const judgeBrief = [measure,...artifacts.sort()].join("\n");
+  const grade = (values,extra = {}) => assignment("T2","code-reviewer","blind-judge",[{type:"scores",blinded:true,measure,scores:values,...extra}],"",judgeBrief);
+  const audit = (judge, clean = true, checkedAssignments = assignments) => assignment("T2","qa","auditor",[{...study,type:"exposure",judge:judge.run,blinded:clean,
+    isolated:true,judgeBrief:reportDigest(judgeBrief),observation:"Compared the separate assignment packets and the anonymous grading input.",assignments:checkedAssignments}]);
+  const attempt = (judge, checked, workRows = work) => {
+    const row = {...study,type:"efficacy",measure,work:workRows,judge,audit:checked,uncertainty:"Two paired tasks in this release project."};
+    return record(row,assignment("T2","code-reviewer","reader",[row]),writer);
+  };
+  const mixedBrief = [pairs[0].task,labels[0],"Use the release checklist.","Prepare the release."].join("\n");
+  const mixed = assignment("T2","implementer","worker-mixed",[{type:"output",label:labels[0],taskCase:pairs[0].task,artifact:"Release answer with 0 steps."}],null,mixedBrief);
+  const leaked = grade(scores,{treatment:labels[0]});
+  assert.throws(() => attempt(leaked,audit(leaked)),/treatment metadata/);
+  const weak = grade(scores.map(s => ({...s,value:1})));
+  assert.throws(() => attempt(weak,audit(weak)),/minimum paired gain/);
+  const judge = grade(scores), checked = audit(judge);
+  assert.throws(() => attempt(judge,checked,[{...early,label:labels[0]},...work.slice(1)]),/register before/);
+  assert.throws(() => attempt(judge,audit(judge,false)),/judge's inputs/);
+  const mixedAudit = audit(judge,true,[{...assignments[0],run:mixed.run,brief:reportDigest(mixedBrief)},...assignments.slice(1)]);
+  assert.throws(() => attempt(judge,mixedAudit,[{...mixed,label:labels[0]},...work.slice(1)]),/actually received/,
+    "a worker brief with both conditions' instructions is not a clean assignment, even when the audit says clean");
+  attempt(judge,checked);
+  assert.equal((await reasons()).ok,true);
+  h.git("update-ref", "-d", "refs/remotes/origin/main");
+  const missingBase = await reasons();
+  assert.equal(missingBase.ok, false, "a previously cleared PR waits when its current base is unavailable");
+  assert.match(missingBase.reason, /no default branch of origin.*Run git remote set-head origin --auto/);
+  h.git("checkout","-q","main");
+  const newer = h.commit({"README.md":"Harbor release notes"});
+  h.git("update-ref","refs/remotes/origin/main",newer);
+  assert.match((await reasons()).reason,/AGENTS\.md:1.*evidence/);
+});

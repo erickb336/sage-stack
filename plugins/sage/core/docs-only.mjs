@@ -1,4 +1,4 @@
-import { readLocalGit } from "./local-git.mjs";
+import { defaultBranch, readLocalGit } from "./local-git.mjs";
 
 const NAMES = ["readme", "changelog", "license", "contributing"];
 const PAGES = ["md", "rst", "adoc", "png", "jpg", "jpeg", "gif", "webp", "svg"], TEXT = ["md", "txt", "rst", "adoc"];
@@ -46,10 +46,12 @@ function rawFiles(text) {
 
 export function docsOnly(project, sha, docsPaths) {
   if (docsPaths !== undefined && (typeof docsPaths !== "string" || docsPathsProblem(docsPaths))) return null;
-  let files, commits;
+  let files, commits, branch;
   try {
     const git = (...args) => readLocalGit(project, args).toString();
-    const base = git("merge-base", "refs/remotes/origin/main", sha).trim(), raw = ["--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"];
+    branch = defaultBranch(project);
+    if (!branch) return null;
+    const base = git("merge-base", branch.sha, sha).trim(), raw = ["--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"];
     files = rawFiles(git("diff", ...raw, base, sha, "--"));
     commits = rawFiles(git("log", ...raw, "--no-merges", "--format=", `${base}..${sha}`, "--"));
   } catch {
@@ -57,8 +59,8 @@ export function docsOnly(project, sha, docsPaths) {
   }
   const globs = globsOf(docsPaths).map(globPattern);
   const only = files.length > 0 && [...files, ...commits].every(([path, modes]) => !modes.some((mode) => NEVER.includes(mode)) && isDoc(path, globs));
-  return { only, count: files.length, extra: globs.length > 0, sha };
+  return { only, count: files.length, extra: globs.length > 0, sha, name: branch.name };
 }
 
-export const docsNote = ({ sha, count, extra }) =>
-  `${sha.slice(0, 7)} is docs-only: ${count === 1 ? "the one file" : `each of the ${count} files`} that it changes since its merge base with origin/main is ${extra ? "a match of the project's docs_paths or " : ""}${DOCS_RULE}. So it needs checks-pass, and lint-pass when the project lints, and no review cycle.`;
+export const docsNote = ({ sha, count, extra, name }) =>
+  `${sha.slice(0, 7)} is docs-only: ${count === 1 ? "the one file" : `each of the ${count} files`} that it changes since its merge base with ${name} is ${extra ? "a match of the project's docs_paths or " : ""}${DOCS_RULE}. So it needs checks-pass, and lint-pass when the project lints, and no review cycle.`;
