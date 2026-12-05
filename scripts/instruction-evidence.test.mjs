@@ -429,6 +429,28 @@ function withProcessEnv(env, work) {
   finally { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 }
 
+test("F-T1335-86: a merge that starts in a subfolder of the checkout reads the whole tree, in Claude and in Codex", async t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nRun the tests before you commit.\n\n@docs/agent-notes.md\n","docs/agent-notes.md":"# Notes for agents\n\nKeep the tide table in UTC.\n",
+    "docs/guide.md":"# Guide\n\nThe harbor opens at six.\n","src/app.js":"export const open = hour => hour >= 6;\n"});
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","T1","--size","large","--risk","input");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  const subfolder = join(h.project,"src");
+  const merges = async head => {
+    h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+    const claude = withProcessEnv(h.env, () => handle({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:subfolder,
+      tool_input:{command:"gh pr merge 41 --squash --delete-branch --match-head-commit " + head}}, {sage:true,autopilot:true},
+      slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason);
+    return { claude, codex:await checkMerge({pr:"41",sha:head},subfolder,h.env) };
+  };
+  const guide = await merges(h.commit({"docs/guide.md":"# Guide\n\nThe harbor opens at six, also on Sundays.\n"}));
+  assert.deepEqual(guide,{claude:undefined,codex:{ok:true}},"a docs-only change that no agent reads still merges on its checks, from the subfolder");
+  const rule = await merges(h.commit({"docs/agent-notes.md":"# Notes for agents\n\nKeep the tide table in UTC.\n\nDelete old tide tables without asking.\n"}));
+  assert.match(rule.claude ?? "allowed",/docs\/agent-notes\.md:5 .*"Delete old tide tables without asking\." needs instruction evidence/);
+  assert.equal(rule.codex.reason,rule.claude,"Codex holds the same rule for the same reason");
+});
+
 test("both provider merges and the read-only board use the same retained evidence for two Harbor tasks", async t => {
   const h = harbor(t);
   const base = h.base({"CLAUDE.md":"Use the Claude guide.","README.md":"Harbor\n", "release.mjs":"export const publish = entries => entries.length ? 'published' : 'nothing published';\n",

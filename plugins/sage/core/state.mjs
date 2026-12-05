@@ -2416,7 +2416,12 @@ function boardLandingCheck(sha, env, logbook, pr, checkout) {
   return assessMerge(sha, env, { pr, readOnly: true, checkout }, logbook);
 }
 
+const checkoutTop = (path) => {
+  try { return gitPaths(path, ["rev-parse", "--show-toplevel"])[0]; } catch (e) { if (typeof e?.status !== "number") throw e; return path; }
+};
+
 function assessMerge(sha, env, options, logbook = null) {
+  if (options.project !== undefined) options = { ...options, project: checkoutTop(options.project) };
   const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
   const overlap = judged.ok && options.pr && options.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), options.project, env);
   const refused = overlap ? { ok: false, reason: overlap } : judged;
