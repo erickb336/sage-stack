@@ -71,14 +71,13 @@ A message near a phrase switches nothing. Instead, the hook gives the chief a no
 
 ### Only your own text counts
 
-Claude Code does not tell the hook who wrote a prompt. So the hook reads the frames that Claude Code puts around text that you did not type:
+Claude Code does not tell the hook who wrote a prompt. It puts a frame around most text that you did not type:
 
-- an agent's report;
-- a task notification;
-- a message from another session;
+- an agent's report, in a task notification (`<task-notification>`);
+- a message from another session (`<cross-session-message>`);
 - a system reminder.
 
-Text inside a frame never turns a mode on, also when it is exactly a phrase. Only a queued message can turn autopilot off (see the next section). When Claude Code joins your message to frames, the hook reads the prompt in this way:
+Text inside a frame never turns a mode on, also when it is exactly a phrase. Only the frame of a queued message can turn autopilot off (see the next section). When Claude Code joins your message to frames, the hook reads the prompt in this way:
 
 - Your text before the first frame and after the last frame is your message.
 - Text between two frames counts as agent text, because an agent can close its frames early and open new ones.
@@ -86,15 +85,32 @@ Text inside a frame never turns a mode on, also when it is exactly a phrase. Onl
 
 ### A message that you send while Claude works
 
-A message that you send while Claude works waits in a queue. It counts as a message of its own only when it is a whole system reminder after the last other frame. An agent can write the same shape, and the hook cannot tell the two apart, so such a message can only turn autopilot off:
+A message that you send while Claude works waits in a queue, and joins the running turn after the current tool call. Claude Code gives the hook that message bare: the same fields and the same text as a message that you send when Claude is idle. So each phrase works as when you send it alone, an on phrase too.
 
-| The queued message | What happens |
+This was checked on Claude Code 2.1.289 to 2.1.332, in the terminal and in the desktop app.
+
+Only Claude's model sees your queued message in a frame ("The user sent a new message while you were working"). The hook does not get that frame from Claude Code, so it reads the frame as text that an agent can write:
+
+- A whole frame of this kind after the last other frame can only turn autopilot off. "sage mode off" in it turns only autopilot off, and sage mode stays on.
+- The frame before another frame switches nothing.
+- When such a frame, or a prompt with frames that the hook cannot read, has a phrase, the chief asks you to send the phrase again as a message alone.
+
+### Prompts that the hook cannot tell from yours
+
+Claude Code also gives the hook some prompts that you did not type, bare and with no field that names the sender. When such a prompt is exactly a phrase, it switches a mode as your message does. Each one needs Claude or an agent to send the exact whole phrase on purpose, so these are documented limits:
+
+| Source | What the hook gets |
 | --- | --- |
-| "autopilot off" | Autopilot goes off, as when you send it alone. |
-| "sage mode off" | Autopilot goes off, but sage mode stays on, because sage mode off drops the hook's guards. Send it again when Claude is idle. |
-| An on phrase | Nothing switches. Send it again when Claude is idle. |
+| A prompt that Claude schedules for itself with the CronCreate tool, when it fires | The bare text, with a new prompt id. Claude Code's docs name the prompts of `/loop` as the same kind of scheduled prompt. |
+| A line that a program writes to the session's inbox socket (`$CLAUDE_CODE_MESSAGING_SOCKET`), for example a hook or a Bash command of the session | The bare text. In a running turn, it joins that turn like your queued message. |
+| Before Claude Code 2.1.328: the output of code that Claude runs in a Code Mode session | Not checked: a possible bare source. |
 
-A queued message before another frame switches nothing. When such a message, or a prompt with frames that the hook cannot read, has a phrase, the chief asks you to send the phrase again as a message alone.
+Two other sources come in a frame, so a phrase in them switches nothing:
+
+| Source | What the hook gets |
+| --- | --- |
+| A message that another session sends with `SendMessage`, to an idle or a busy session | The text inside `<cross-session-message from="..." from-name="..." from-mode="...">`. |
+| The report of a background agent | A `<task-notification>` with the report in `<result>`. |
 
 ## When the chief asks you
 
@@ -1016,7 +1032,7 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 | --- | --- |
 | Sage mode did not switch on | Send `sage mode` alone, with no other words, then the request in a new message. Send `sage help` to see every phrase and whether sage mode is on. |
 | The chief says that your message was near a phrase | The hook found a phrase with other words, a question mark or a quote mark. Send the exact phrase alone. |
-| A phrase did nothing while Claude worked | A message sent while Claude works can switch only autopilot off. Send the phrase again when Claude is idle. |
+| A phrase did nothing while Claude worked | A phrase that you send while Claude works counts as when you send it alone, but only as the whole message. Send the exact phrase alone ([A message that you send while Claude works](#a-message-that-you-send-while-claude-works)). |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
 | A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again; a tag with only a wrong tagger email gets a line that makes the tag again. A refusal with no line (a merge commit, a root commit, or a tag whose new commits have another email) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
 | A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
