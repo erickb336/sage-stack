@@ -181,7 +181,7 @@ test("f: both boards agree with the merge check on a head whose cycles carry, an
   assert.match(board, /\nRef: T1 PR 41$/, "the chat board keeps the PR number for the Ref line (T1217)");
   w.git("update-ref", "-d", "refs/remotes/origin/main");
   assert.equal(w.refused(h2), notCarried(h1, GONE));
-  assert.deepEqual(card(), { ok: false, text: `The merge check refuses ${h2.slice(0, 7)}. T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass.` });
+  assert.deepEqual(card(), { ok: false, text: `The merge check refuses ${h2.slice(0, 7)}. ${notCarried(h1, GONE).replace(/^sage: /, "")}` }, "the board shows the whole reason of the merge check (F-T1335-51)");
   const chat = w.cli("board", "all");
   assert.ok(chat.includes("\n### Moving now\n- ! t: ready to merge. The merge check refuses its last commit; the chief repairs it.\n"), chat);
   assert.ok(chat.includes("### Needs you\nNothing waits for you."), "F-T1096-8: a refused merge is the chief's to fix, so it is not in Needs you");
