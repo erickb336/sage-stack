@@ -5454,7 +5454,7 @@ test("F-T284-6: a lead's verdict names a finished run of its task whose role giv
   assert.match(tool("qa-pass", "R2") ?? "", /^sage: R2 still runs: end it after its helper's report \(sage run done R2 --status done --tokens <n>\), then record its verdict\./, "a running run (F-T289-36)");
   for (const [kind, run] of [["qa-pass"], ["evidence-clean", "R5"]]) assert.match(v(kind, run) ?? "", LEAD_RULE, `${kind} ${run ?? "(no run)"}`);
   for (const [kind, run, role, wants] of [["qa-pass", "R5", "code-reviewer", "qa"], ["review-clean", "R4", "qa", "code-reviewer"], ["security-clean", "R5", "code-reviewer", "security-reviewer"],
-    ["ux-clean", "R5", "code-reviewer", "ux-reviewer"], ["findings", "R4", "qa", "code-reviewer, security-reviewer or ux-reviewer"]]) {
+    ["ux-clean", "R5", "code-reviewer", "ux-reviewer"], ["findings", "R4", "qa", "code-reviewer, security-reviewer, ux-reviewer or evidence-review"]]) {
     assert.match(tool(kind, run) ?? "", new RegExp(`^sage: ${run} is a ${role} run, so it backs no ${kind} verdict: only a ${wants} run does\\.`), `${kind} ${run}`);
   }
   assert.match(v("qa-pass", "R3") ?? "", /^sage: R3 is not of T1, and a lead records only its own task\./, "another task's run");

@@ -131,7 +131,7 @@ test("T483: each review or QA verdict that no kept report backs is refused, with
   const split = s.reviewed("T1", "code-reviewer", reportFor("review-clean").replace("BRANCH none", `BRANCH sage/t1-a head ${OTHER}`), SHA);
   assert.match(verdict("review-clean", split), new RegExp(`^sage: ${split}'s report names 0123456 as its head, and the hook saw it review a1b2c3d: the report and the hook disagree, so it backs no verdict\\. Run the review again under a new run`));
   s.ok("finding", "add", "T1", "--source", "sage", "--severity", "medium", "--summary", "an open problem");
-  assert.match(verdict("findings", qa), /only a code-reviewer, security-reviewer or ux-reviewer run does/);
+  assert.match(verdict("findings", qa), /only a code-reviewer, security-reviewer, ux-reviewer or evidence-review run does/);
   const clean =s.reviewed("T1", "code-reviewer", reportFor("review-clean"));
   assert.equal(verdict("findings", clean), `sage: ${clean}'s report is clean (RESULT CLEAN), so it backs only review-clean. Nothing changed.`);
   const odd = s.reviewed("T1", "code-reviewer", "STATUS done\nRESULT LGTM\nEVIDENCE x\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH none");
@@ -144,6 +144,30 @@ test("T483: each review or QA verdict that no kept report backs is refused, with
   assert.match(s.ok("verdict", "T1", "--kind", "qa-pass", "--sha", SHA, "--run", match), /^T1 qa-pass · a1b2c3d · cycle 1$/);
   assert.match(s.ok("verdict", "T1", "--kind", "review-clean", "--sha", SHA, "--cycle", "3", "--run", baseHead), /^T1 review-clean · a1b2c3d · cycle 3/, "the SHA after head");
   assert.match(s.ok("verdict", "T1", "--kind", "review-clean", "--sha", SHA, "--cycle", "4", "--run", seenOne), /^T1 review-clean · a1b2c3d · cycle 4/, "the one of two that the hook saw");
+});
+
+test("F-T1359-1: only a kept CLEAN evidence-review report backs evidence-clean on a task with a build", () => {
+  const s = logbook();
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
+  const verdict = (run) => s.no("verdict", "T1", "--kind", "evidence-clean", "--sha", SHA, ...(run ? ["--run", run] : []));
+  const before = s.ledger();
+  assert.equal(verdict(), "sage: evidence-clean is a review or QA verdict, so it names the run whose kept report backs it: add --run with the evidence-review run of T1 whose helper ended with its report. Nothing changed.");
+  const found = s.reviewed("T1", "evidence-review", FINDINGS);
+  assert.match(verdict(found), new RegExp(`^sage: ${found}'s report has 1 medium or high finding \\(RESULT FINDINGS with medium findings\\), and T1 holds none of ${found}, but each one needs a row at its severity or above: so it backs findings\\. For evidence-clean, record each one first`));
+  const review = s.reviewed("T1", "code-reviewer", reportFor("review-clean"));
+  assert.equal(verdict(review), `sage: ${review} is a code-reviewer run, so it backs no evidence-clean verdict: only a evidence-review run does. Nothing changed.`);
+  assert.equal(s.ledger(), before, "no refused verdict is recorded");
+  const clean = s.reviewed("T1", "evidence-review", reportFor("review-clean"));
+  assert.equal(s.ok("verdict", "T1", "--kind", "evidence-clean", "--sha", SHA, "--run", clean), "T1 evidence-clean · a1b2c3d · cycle 1");
+});
+
+test("F-T1359-1: an investigation still concludes after a clean evidence review", () => {
+  const s = logbook();
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "investigate");
+  for (const state of ["briefed", "building", "reviewing", "verifying"]) s.ok("task", "T1", "set", `state=${state}`);
+  const clean = s.reviewed("T1", "evidence-review", reportFor("review-clean"), "");
+  assert.equal(s.ok("verdict", "T1", "--kind", "evidence-clean", "--run", clean), "T1 evidence-clean · cycle 1");
+  assert.match(s.ok("task", "T1", "set", "state=concluded"), /concluded/);
 });
 
 test("T483 R1909-1: a CLEAN report that lists a medium finding backs findings, not review-clean (severity wins)", () => {

@@ -713,7 +713,7 @@ function enrichUsage(dir, id, opt) {
   return `${id} usage measured`;
 }
 
-const BACKS = { "code-reviewer": ["review-clean", "findings"], "security-reviewer": ["security-clean", "findings"], "ux-reviewer": ["ux-clean", "findings"], qa: ["qa-pass", "qa-fail"] };
+const BACKS = { "code-reviewer": ["review-clean", "findings"], "security-reviewer": ["security-clean", "findings"], "ux-reviewer": ["ux-clean", "findings"], qa: ["qa-pass", "qa-fail"], "evidence-review": ["evidence-clean", "findings"] };
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 
 function testedTree(checkout, sha, started) {
