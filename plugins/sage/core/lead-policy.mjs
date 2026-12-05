@@ -98,7 +98,10 @@ function gap(view, own, of) {
   if (first.problem) return `${first.run}'s report cannot be read (${first.problem}), and ${first.run} still runs: your chief ends it before this lead's next ${first.role} run, its run done, a state move or a round. Name it in FINDINGS of your report.`;
   const keys = first.missing.map((f) => `${f.key} (${f.severity})`).join(", "), [{ severity }] = first.missing;
   const one = first.missing.every((f) => f.severity === severity) ? severity : "<its severity>";
-  return `${first.run}'s ${first.role} report has ${first.missing.length === 1 ? "a medium or high finding" : "medium or high findings"} with no row on ${own}: ${keys}. Record each one first with finding add, one row for each key: task ${own}, source ${first.role}, severity ${one} or above, run ${first.run}, its class and a summary.${more.length ? ` Then do the same for ${more.map((g) => g.run).join(", ")}.` : ""}`;
+  const rows = (list) => list.map((f) => `${f.key} (${f.severity}${f.moved ? ", moved" : ""})`).join(", ");
+  const counted = first.held.length ? ` ${own} counts ${first.held.length} row${first.held.length === 1 ? "" : "s"} of ${first.run} at medium or above: ${rows(first.held)}. Each row holds one finding of the report at its severity or below, whatever its key.` : "";
+  const low = first.low.length ? ` A low row holds none: ${rows(first.low)}.` : "";
+  return `${first.run}'s ${first.role} report has ${first.missing.length === 1 ? "a medium or high finding" : "medium or high findings"} with no row on ${own}: ${keys}. Record each one first with finding add, one row for each key: task ${own}, source ${first.role}, severity ${one} or above, run ${first.run}, its class and a summary.${counted}${low}${more.length ? ` Then do the same for ${more.map((g) => g.run).join(", ")}.` : ""}`;
 }
 
 function runBranch(branch, own, task, view, ofTask) {
