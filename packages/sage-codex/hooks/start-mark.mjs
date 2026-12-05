@@ -1,10 +1,8 @@
 import { closeSync, existsSync, fstatSync, openSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { threadOf } from "./gate-hook.mjs";
-import { privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
+import { markFile, privateDirectory, readState, saveState } from "./hook-state.mjs";
 import { readRecord } from "./owner-record.mjs";
-
-export const markFile = (dir, sessionId) => join(dir, "marks", `${stateKey({ session_id: sessionId })}.json`);
 
 function runningTurnStartOrRecordEnd(path) {
   const fd = openSync(path, "r");

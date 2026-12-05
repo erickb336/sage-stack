@@ -12,7 +12,7 @@ const PLUGIN = fileURLToPath(new URL("../plugins/sage-codex", import.meta.url));
 const { readRecord, autopilotSwitch, hookOn, turnAborted, dispatchBinding } = await import(join(PLUGIN, "hooks/owner-record.mjs"));
 const onRefusal = (...args) => hookOn(...args).why;
 const { exactPhrase, switchModes } = await import(join(PLUGIN, "core/index.mjs"));
-const { markFile } = await import(join(PLUGIN, "hooks/start-mark.mjs"));
+const { markFile } = await import(join(PLUGIN, "hooks/hook-state.mjs"));
 const { modeDirectory } = await import(join(PLUGIN, "hooks/sage-codex-hook.mjs"));
 const { stateKey } = await import(join(PLUGIN, "hooks/hook-state.mjs"));
 const { install: installHooks } = await import(join(PLUGIN, "hooks/entries.mjs"));

@@ -11,8 +11,7 @@ import { ROOT } from "./build.mjs";
 import { entries, EVENTS } from "../plugins/sage-codex/hooks/entries.mjs";
 import { dispatch, ROUTES } from "../plugins/sage-codex/hooks/dispatch.mjs";
 import { planHooks } from "../plugins/sage-codex/hooks/launch.mjs";
-import { markFile } from "../plugins/sage-codex/hooks/start-mark.mjs";
-import { modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
+import { markFile, modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 import { readTime } from "../plugins/sage-codex/core/index.mjs";
 
 const PLUGIN = join(ROOT, "plugins/sage-codex");

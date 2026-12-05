@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { markFile } from "../../plugins/sage-codex/hooks/start-mark.mjs";
+import { markFile } from "../../plugins/sage-codex/hooks/hook-state.mjs";
 
 export function codexAutopilot(dir, stateKey, session, { proven = true } = {}) {
   const name = stateKey({ session_id: session });

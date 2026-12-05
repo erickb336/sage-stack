@@ -8,9 +8,8 @@ import { messageCheck } from "./message-check.mjs";
 import { reportGate } from "./report-gate.mjs";
 import { answer } from "./sage-codex-hook.mjs";
 import { startStatus } from "./session-start-hook.mjs";
-import { modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
+import { markFile, modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { TIMEOUTS } from "./launch.mjs";
-import { markFile } from "./start-mark.mjs";
 
 const mode = (input) => answer(input, process.env);
 const stop = (input) => reportGate(input, process.env);
