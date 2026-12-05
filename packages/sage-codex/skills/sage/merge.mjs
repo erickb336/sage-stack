@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { readModeFile } from "sage-core";
-import { autopilotSwitch, dispatchBinding, dispatchId, readRecord, turnAborted } from "../../hooks/owner-record.mjs";
+import { autopilotSwitch, dispatchBinding, dispatchId, readRecord, turnAborted, validKey } from "../../hooks/owner-record.mjs";
 import { privateDirectory, readState } from "../../hooks/hook-state.mjs";
 
 const PERMIT_AGE = 300_000;
@@ -16,7 +16,7 @@ const text = (value) => typeof value === "string" && value.length > 0;
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
 const REDIRECTS = ["GH_HOST", "GH_REPO", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
 const PERMIT_FIELDS = [["session", text], ["repo", (v) => REPOSITORY.test(v)], ["pr", text], ["sha", text], ["command", text], ["cwd", text], ["turn", text],
-  ["callId", dispatchId], ["turnStart", Number.isInteger], ["ownerTurn", dispatchId], ["startFile", (v) => text(v) && isAbsolute(v)],
+  ["callId", dispatchId], ["turnStart", Number.isInteger], ["key", validKey], ["startFile", (v) => text(v) && isAbsolute(v)],
   ["transcript", text], ["mark", (v) => v !== null && typeof v === "object"], ["mode", text], ["gh", (v) => text(v) && isAbsolute(v)],
   ["path", (v) => text(v) && v.split(":").every(isAbsolute)], ["time", Number.isFinite]];
 
@@ -63,7 +63,7 @@ function check(args, env, now) {
   if (record.refused) return { why: record.refused };
   const { state } = readModeFile(readState, permit.mode);
   if (state.sage !== true || state.autopilot !== true) return { why: `autopilot is off in sage's mode file of this session. ${SWITCH_ON}` };
-  const owner = autopilotSwitch(record, permit.mark, state.onTurn);
+  const owner = autopilotSwitch(record, permit.mark, state.key);
   if (owner.refused) return { why: owner.refused };
   if (!owner.on) return { why: `${owner.reason}. ${SWITCH_ON}` };
   if (turnAborted(record, permit.turn)) return { why: "the owner stopped the turn of this merge with Esc. Ask for the merge again only if the owner wants it" };
@@ -71,7 +71,7 @@ function check(args, env, now) {
   try { mark = readState(permit.startFile); } catch { mark = undefined; }
   if (!isDeepStrictEqual(mark, permit.mark)) return { why: `the session start changed since this merge was admitted. ${AGAIN}` };
   const binding = dispatchBinding(record, mark, { session, turn: permit.turn, callId });
-  if (binding.refused || binding.turnStart !== permit.turnStart || state.onTurn !== permit.ownerTurn) return { why: `the admitted root turn or owner authorization changed. ${AGAIN}` };
+  if (binding.refused || binding.turnStart !== permit.turnStart || !isDeepStrictEqual(state.key, permit.key)) return { why: `the admitted root turn or owner authorization changed. ${AGAIN}` };
   return { repo: permit.repo, gh: permit.gh, path: permit.path };
 }
 

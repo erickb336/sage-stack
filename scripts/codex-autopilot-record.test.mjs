@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const PLUGIN = fileURLToPath(new URL("../plugins/sage-codex", import.meta.url));
-const { readRecord, autopilotSwitch, onRefusal, turnAborted, dispatchBinding } = await import(join(PLUGIN, "hooks/owner-record.mjs"));
+const { readRecord, autopilotSwitch, hookOn, turnAborted, dispatchBinding } = await import(join(PLUGIN, "hooks/owner-record.mjs"));
+const onRefusal = (...args) => hookOn(...args).why;
 const { exactPhrase, switchModes } = await import(join(PLUGIN, "core/index.mjs"));
 const { markFile } = await import(join(PLUGIN, "hooks/start-mark.mjs"));
 const { modeDirectory } = await import(join(PLUGIN, "hooks/sage-codex-hook.mjs"));
@@ -29,14 +30,17 @@ function recordFile(lines, end = "\n") {
   return file;
 }
 const read = (lines, options) => readRecord(recordFile(lines), options);
-const sw = (record, mark, onTurn = record.switches.findLast((s) => s.phrase === "autopilot on")?.turn) => autopilotSwitch(record, mark, onTurn);
-const decide = (lines, from = 0, onTurn) => {
+const latestKey = (record) => { const s = record.switches.findLast((s) => s.phrase === "autopilot on"); return s ? { turn: s.turn, from: s.i } : { turn: "no-on-yet", from: record.lines }; };
+const sw = (record, mark, key = latestKey(record)) => autopilotSwitch(record, mark, key);
+const decide = (lines, from = 0, key) => {
   const record = read(lines);
-  return record.refused ? { refused: record.refused } : sw(record, { lines: from }, onTurn);
+  return record.refused ? { refused: record.refused } : sw(record, { lines: from }, key);
 };
 const ON = { on: true };
 const NONE = { on: false, reason: "the owner has not turned autopilot on, with sage mode on, since this session started" };
 const OFF = { on: false, reason: "the owner's latest autopilot switch is off" };
+const WAIT = { on: false, reason: `Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started` };
+const UNDELIVERED = { on: false, reason: `Codex's record shows the owner's latest "autopilot on" without the record of its delivery (a completed message of this chat, with the same text and a client message id)` };
 const REFUSED_ORIGINS = ["automation_cron_scheduled", "automation_heartbeat_scheduled", "goal", "app_tool_send_message"];
 const IN_GITHUB = "The owner merges the pull request in GitHub";
 const FORM = (detail) => ({ refused: `sage does not know the form of Codex's record of this session. ${IN_GITHUB} (${detail})` });
@@ -164,16 +168,16 @@ test("T1275: a sole active pre-mark turn keeps fresh owner authorization", () =>
   const lines = [META, started(TURN, "composer"), owner(TURN, "autopilot on")];
   const mark = { session: META.payload.id, source: "resume", lines: 2, pid: 4242, sage: true };
   const record = read(lines);
-  assert.deepEqual(sw(record, mark, TURN), ON);
+  assert.deepEqual(sw(record, mark), ON);
   assert.deepEqual(dispatchBinding(record, mark, { session: META.payload.id, turn: TURN, callId: "nested-resume" }), { turnStart: 1 });
-  assert.deepEqual(sw(record, { ...mark, lines: 3 }, TURN), NONE, "approval before the mark is stale");
+  assert.deepEqual(sw(record, { ...mark, lines: 3 }), WAIT, "approval before the mark is stale");
 });
 
 test("T1275: two pre-mark active turns remain ambiguous", () => {
   const lines = [META, started("other", "composer"), started(TURN, "composer"), owner(TURN, "autopilot on")];
   const mark = { session: META.payload.id, source: "resume", lines: 3, pid: 4242, sage: true };
   const record = read(lines);
-  assert.deepEqual(sw(record, mark, TURN), ON);
+  assert.deepEqual(sw(record, mark), ON);
   assert.deepEqual(dispatchBinding(record, mark, { session: META.payload.id, turn: TURN, callId: "nested-resume" }), { refused: "competing-active-turn" });
 });
 let turns = 0;
@@ -185,9 +189,9 @@ test("real records of the proof: on counts only from the owner, in a turn that a
   assert.deepEqual(decide(withMode(RECORDS["tui-on-then-off"])), OFF, "TUI: on, then off typed with Enter in the same turn");
   assert.deepEqual(decide(withMode(RECORDS["tui-on-then-esc"])), ON, "TUI: on, then Esc");
   assert.deepEqual(decide(withMode(RECORDS["queue-on"])), ON, "the on phrase sent with codex queue to this chat, and its delivery recorded (owner G415)");
-  assert.deepEqual(decide(withMode(RECORDS["hook-text-on"])), NONE, "the on phrase as hook context and as a Stop continuation (harness)");
-  assert.deepEqual(decide(withMode(RECORDS["goal-on"])), NONE, "a /goal whose text is the on phrase: turn trigger goal");
-  assert.deepEqual(decide(withMode(RECORDS.fork)), NONE, "a fork record starts fresh: the parent's on is not in it");
+  assert.deepEqual(decide(withMode(RECORDS["hook-text-on"])), WAIT, "the on phrase as hook context and as a Stop continuation (harness)");
+  assert.deepEqual(decide(withMode(RECORDS["goal-on"])), WAIT, "a /goal whose text is the on phrase: turn trigger goal, and no owner message");
+  assert.deepEqual(decide(withMode(RECORDS.fork)), WAIT, "a fork record starts fresh: the parent's on is not in it");
 });
 
 test("G415: an on from this chat's queue counts only with Codex's record of its delivery to this turn; the hook's replay and the merge recheck agree", () => {
@@ -203,34 +207,35 @@ test("G415: an on from this chat's queue counts only with Codex's record of its 
   assert.equal(typeof lines[delivery].payload.item.client_id, "string");
   const markAfterOpenModeTurn = { session, source: "resume", pid: 4242, lines: 2, sage: true };
   const caller = { session, pid: 4242 };
-  const mergeRecheckOfWholeRecord = (rows) => decide(rows, 0, queueTurn);
-  const hookReplayOfRunningTurn = (rows) => onRefusal(read(rows.slice(0, delivery + 1)), queueTurn, markAfterOpenModeTurn, caller);
+  const mergeRecheckOfWholeRecord = (rows) => decide(rows, 0, { turn: queueTurn, from: start + 1 });
+  const hookReplayOfRunningTurn = (rows) => onRefusal(read(rows.slice(0, rows.length - (lines.length - delivery - 1))), queueTurn, markAfterOpenModeTurn, caller);
   const text = (row, value) => { row.payload.content[0].text = value; };
   const delivered = (row, value) => { row.payload.item.content[0].text = value; };
   assert.deepEqual(mergeRecheckOfWholeRecord(lines), ON, "the merge recheck accepts the delivered queued on");
   assert.equal(hookReplayOfRunningTurn(lines), undefined, "the hook's replay accepts it");
-  for (const [name, change] of [
-    ["extra words", (rows) => { text(rows[opener], "autopilot on please"); delivered(rows[delivery], "autopilot on please"); }],
-    ["a near phrase", (rows) => { text(rows[opener], "autopilot onn"); delivered(rows[delivery], "autopilot onn"); }],
-    ["a message to another chat", (rows) => { rows[delivery].payload.thread_id = "01a1b708-0000-7000-8000-000000000000"; }],
-    ["no completed UserMessage", (rows) => { rows.splice(delivery, 1); }],
-    ["a completed UserMessage with other text", (rows) => { delivered(rows[delivery], "fixture HELLO"); }],
-    ["a completed UserMessage of another turn", (rows) => { rows[delivery].payload.turn_id = "01a1b708-0b43-7e12-bce7-ffbb5407bff9"; }],
-    ["no client message id", (rows) => { delete rows[delivery].payload.item.client_id; }],
-    ["an invalid client message id", (rows) => { rows[delivery].payload.item.client_id = "bad/id"; }],
-    ["an empty client message id", (rows) => { rows[delivery].payload.item.client_id = ""; }],
-    ["another message completed first", (rows) => { rows.splice(delivery, 0, structuredClone(rows[delivery])); delivered(rows[delivery], "fixture HELLO"); }],
-    ["the completed message before the opening message", (rows) => { rows.splice(opener, 0, rows.splice(delivery, 1)[0]); }],
-    ["a queue turn with a parent", (rows) => { rows[start].payload.turn_attribution.parent_turn_id = "parent"; }],
-    ["a queue turn that an agent started", (rows) => { rows[start].payload.turn_attribution.initiating_agent_path = "/root/agent"; }],
-    ["an opening message of mixed provenance", (rows) => { rows[opener].payload.internal_chat_message_metadata_passthrough.content_item_metadata = [{ provenance: { type: "user" } }, { provenance: { type: "harness" } }]; }],
-    ...REFUSED_ORIGINS.map((trigger) => [`a delivered turn with the origin ${trigger}`, (rows) => { rows[start].payload.turn_attribution.turn_trigger = trigger; }]),
+  for (const [name, change, expected, hookSees] of [
+    ["extra words", (rows) => { text(rows[opener], "autopilot on please"); delivered(rows[delivery], "autopilot on please"); }, WAIT, "undefined"],
+    ["a near phrase", (rows) => { text(rows[opener], "autopilot onn"); delivered(rows[delivery], "autopilot onn"); }, WAIT, "undefined"],
+    ["a message to another chat", (rows) => { rows[delivery].payload.thread_id = "01a1b708-0000-7000-8000-000000000000"; }, UNDELIVERED],
+    ["no completed UserMessage", (rows) => { rows.splice(delivery, 1); }, UNDELIVERED],
+    ["a completed UserMessage with other text", (rows) => { delivered(rows[delivery], "fixture HELLO"); }, UNDELIVERED],
+    ["a completed UserMessage of another turn", (rows) => { rows[delivery].payload.turn_id = "01a1b708-0b43-7e12-bce7-ffbb5407bff9"; }, UNDELIVERED],
+    ["no client message id", (rows) => { delete rows[delivery].payload.item.client_id; }, UNDELIVERED],
+    ["an invalid client message id", (rows) => { rows[delivery].payload.item.client_id = "bad/id"; }, UNDELIVERED],
+    ["an empty client message id", (rows) => { rows[delivery].payload.item.client_id = ""; }, UNDELIVERED],
+    ["another message completed first", (rows) => { rows.splice(delivery, 0, structuredClone(rows[delivery])); delivered(rows[delivery], "fixture HELLO"); }, UNDELIVERED],
+    ["the completed message before the opening message", (rows) => { rows.splice(opener, 0, rows.splice(delivery, 1)[0]); }, UNDELIVERED],
+    ["a queue turn with a parent", (rows) => { rows[start].payload.turn_attribution.parent_turn_id = "parent"; }, NONE],
+    ["a queue turn that an agent started", (rows) => { rows[start].payload.turn_attribution.initiating_agent_path = "/root/agent"; }, NONE],
+    ["an opening message of mixed provenance", (rows) => { rows[opener].payload.internal_chat_message_metadata_passthrough.content_item_metadata = [{ provenance: { type: "user" } }, { provenance: { type: "harness" } }]; }, WAIT],
+    ...REFUSED_ORIGINS.map((trigger) => [`a delivered turn with the origin ${trigger}`, (rows) => { rows[start].payload.turn_attribution.turn_trigger = trigger; }, NONE]),
   ]) {
     const rows = structuredClone(lines);
     change(rows);
-    assert.deepEqual(mergeRecheckOfWholeRecord(rows), NONE, `merge recheck: ${name}`);
-    assert.equal(typeof hookReplayOfRunningTurn(rows), "string", `hook: ${name}`);
+    assert.deepEqual(mergeRecheckOfWholeRecord(rows), expected, `merge recheck: ${name}`);
+    assert.equal(typeof hookReplayOfRunningTurn(rows), hookSees ?? "string", `hook: ${name}${hookSees ? " (another message opened the turn, so the hook keys the next message, which the merge recheck then needs)" : ""}`);
   }
+  assertPlain(UNDELIVERED.reason);
   for (const [field, value, reason] of [["parent_turn_id", "/root/agent", /has a parent turn/], ["initiating_agent_path", "/root/agent", /started by an agent/],
     ...REFUSED_ORIGINS.map((trigger) => ["turn_trigger", trigger, /origin is unsupported or unknown/])]) {
     const rows = structuredClone(lines.slice(0, start + 1));
@@ -251,14 +256,15 @@ test("G415, T763 note 2: each queued delivery is keyed by its own turn and the s
   const firstDelivery = lines.find(isDelivery);
   const block = JSON.parse(JSON.stringify(lines.slice(start, end + 1)).replaceAll(first, second));
   const at = block.findIndex(isDelivery);
-  const LATER = { on: false, reason: `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts` };
-  assert.deepEqual([decide([...lines, ...block], 0, second), decide([...lines, ...block], 0, first)], [ON, LATER], "a second delivery counts only for its own saved turn");
+  const secondKey = { turn: second, from: lines.length };
+  assert.deepEqual(decide([...lines, ...block], 0, secondKey), ON, "a second delivery counts for its own saved turn");
+  assert.deepEqual(decide([...lines, ...block.slice(0, at)], 0, secondKey), UNDELIVERED, "the first turn's on is before the key: it does not stand in for the second");
   const reused = [...lines, ...block.slice(0, at), firstDelivery, ...block.slice(at + 1)];
-  assert.deepEqual(decide(reused, 0, second), LATER, "the merge recheck: the second turn has only the first turn's delivery record");
+  assert.deepEqual(decide(reused, 0, secondKey), UNDELIVERED, "the merge recheck: the second turn has only the first turn's delivery record");
   const markAfterOpenModeTurn = { session, source: "resume", pid: 4242, lines: 2, sage: true };
-  assert.match(onRefusal(read(reused.slice(0, lines.length + at + 1)), second, markAfterOpenModeTurn, { session, pid: 4242 }), /latest "autopilot on" did not count/, "the hook's replay of the second turn");
+  assert.match(onRefusal(read(reused.slice(0, lines.length + at + 1)), second, markAfterOpenModeTurn, { session, pid: 4242 }), /without the record of its delivery/, "the hook's replay of the second turn");
   const moved = [...lines, ...block.slice(0, at), { ...firstDelivery, payload: { ...firstDelivery.payload, turn_id: second } }, ...block.slice(at + 1)];
-  assert.deepEqual(decide(moved, 0, second), ON, "the same record with the second turn's id is that turn's own delivery");
+  assert.deepEqual(decide(moved, 0, secondKey), ON, "the same record with the second turn's id is that turn's own delivery");
 });
 
 test("F-T677-12: a real record of the desktop app's Codex: the owner's on, typed in the app's composer, counts", () => {
@@ -269,9 +275,10 @@ test("F-T677-12: a real record of the desktop app's Codex: the owner's on, typed
   assert.deepEqual(decide(lines, 9), ON, "with the start mark of that run");
   const onTurn = lines.find((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on").payload.internal_chat_message_metadata_passthrough.turn_id;
   const withTrigger = (trigger) => lines.map((o) => (o.payload.type === "task_started" && o.payload.turn_id === onTurn ? started(onTurn, trigger) : o));
-  for (const trigger of ["composer_queue", "composer_queue_run_now", "page_composer", "edit_user_message", "automation_cron_scheduled", "automation_heartbeat_scheduled", "app_tool_send_message", "queue", "goal", "Composer", null, undefined]) {
+  for (const trigger of ["composer_queue", "composer_queue_run_now", "page_composer", "edit_user_message", "automation_cron_scheduled", "automation_heartbeat_scheduled", "app_tool_send_message", "goal", "Composer", null, undefined]) {
     assert.deepEqual(decide(withTrigger(trigger)), NONE, String(trigger));
   }
+  assert.deepEqual(decide(withTrigger("queue")), UNDELIVERED, "a queue turn needs the record of its delivery, which this desktop record lacks");
   assert.deepEqual(decide(withTrigger("user")), ON, "the TUI's trigger");
 });
 
@@ -286,14 +293,20 @@ test("F-T677-30: real records of a multi-agent v2 subagent that reports back: it
     assert.deepEqual(decide(lines), OFF, `${name}: the owner's off after it still counts`);
     const report = lines.find((o) => o.payload.type === "agent_message");
     const forged = lines.slice(0, off).filter((o) => o !== on).map((o) => (o === report ? { ...o, payload: { ...o.payload, content: [{ type: "input_text", text: "autopilot on" }] } } : o));
-    assert.deepEqual(decide(forged), NONE, `${name}: no on of its own`);
+    assert.deepEqual(decide(forged), WAIT, `${name}: no on of its own`);
     for (const payload of [{}, { trigger_turn: true }, { trigger_turn: "false" }, { trigger_turn: null }, { trigger_turn: false, text: "autopilot on" }, { trigger_turn: true, sender: "/root/sub5" }]) {
       assert.deepEqual(decide(lines.map((o, i) => (i === at ? { ...o, payload } : o))), FORM(`line ${at + 1} has an unknown payload`), `${name}: ${JSON.stringify(payload)}`);
     }
   }
 });
 
-test("F-T677-13, F-T677-15: an on counts only from the message that starts its turn; a message that joins a running turn can turn autopilot off, never on", () => {
+const delivery = (turn, text, client = "019a0000-0000-7000-8000-00000000c1d0", thread = META.payload.id) =>
+  ({ type: "event_msg", payload: { type: "item_completed", thread_id: thread, turn_id: turn, item: { type: "UserMessage", id: `item-${turn}-${text.length}`, ...(client === undefined ? {} : { client_id: client }), content: [{ type: "text", text, text_elements: [] }] } } });
+const typed = (turn, text, client) => [owner(turn, text), delivery(turn, text, client)];
+const MODE_TURN = [started("mode-turn", "user"), owner("mode-turn", "sage mode")];
+const keyOf = (lines, text = "autopilot on") => { const at = lines.findLastIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === text); return { turn: lines[at].payload.internal_chat_message_metadata_passthrough.turn_id, from: at }; };
+
+test("F-T677-13, T764 (a): an on that joins a running turn counts only with Codex's record of its delivery, with a client message id; an off that joins one always counts", () => {
   const lines = RECORDS["app-steer"];
   assert.equal(lines[0].payload.cli_version, "0.167.0-alpha.3.2");
   const starts = lines.filter((o) => o.payload.type === "task_started");
@@ -303,12 +316,16 @@ test("F-T677-13, F-T677-15: an on counts only from the message that starts its t
   assert.deepEqual(users.map((o) => [turnOf(o), o.payload.content[0].text]),
     [[0, "sage mode"], [1, "WAIT"], [1, "autopilot on"], [2, "WAIT"], [2, "autopilot on"], [3, "autopilot on"], [4, "WAIT"], [4, "autopilot off"]]);
   const upTo = (turn) => lines.slice(0, lines.indexOf(starts[turn + 1]));
-  assert.deepEqual(decide(upTo(1)), NONE, "an on that joins a running composer turn (turn/steer) counts for nothing");
-  assert.deepEqual(decide(upTo(2)), NONE, "an on sent with the queue's run-now trigger while a turn runs joins that turn: it counts for nothing");
+  const steered = upTo(1), steerAt = keyOf(steered).from;
+  assert.equal(steered[steerAt + 1].payload.item.client_id, undefined, "this probe's app server client sent no client message id");
+  assert.deepEqual(decide(steered), UNDELIVERED, "an on that joins a running composer turn (turn/steer) with no client message id counts for nothing");
+  const withClient = steered.map((o, i) => (i === steerAt + 1 ? { ...o, payload: { ...o.payload, item: { ...o.payload.item, client_id: "019a0000-0000-7000-8000-00000000c1d1" } } } : o));
+  assert.deepEqual(decide(withClient), ON, "the same steer with the client message id that the desktop app and the terminal UI send counts");
+  assert.deepEqual(decide(upTo(2)), UNDELIVERED, "an on sent with the queue's run-now trigger while a turn runs joins that turn: with no client message id it counts for nothing");
   assert.deepEqual(decide(upTo(3)), ON, "an on that starts a composer turn counts");
   assert.deepEqual(decide(lines), OFF, "an off that joins a running turn counts");
   const tui = lines.map((o) => (o.payload.type === "task_started" ? started(o.payload.turn_id, "user") : o));
-  assert.deepEqual([decide(tui.slice(0, upTo(1).length)), decide(tui.slice(0, upTo(2).length)), decide(tui.slice(0, upTo(3).length)), decide(tui)], [NONE, NONE, ON, OFF], "trigger user");
+  assert.deepEqual([decide(tui.slice(0, upTo(1).length)), decide(tui.slice(0, upTo(2).length)), decide(tui.slice(0, upTo(3).length)), decide(tui)], [UNDELIVERED, UNDELIVERED, ON, OFF], "trigger user");
   const cli = withMode(RECORDS["tui-on-then-off"]);
   const offAt = cli.findIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot off");
   assert.deepEqual([decide(cli.slice(0, offAt)), decide(cli)], [ON, OFF], "an on that starts a CLI user turn counts; the joined off counts");
@@ -321,14 +338,90 @@ test("F-T677-13, F-T677-15: an on counts only from the message that starts its t
   const before = (line) => [...lines.slice(0, at), line, ...lines.slice(at, upTo(3).length)];
   const pass = on.payload.internal_chat_message_metadata_passthrough;
   const message = (passthrough, text = "hello") => ({ ...on, payload: { ...on.payload, content: [{ type: "input_text", text }], internal_chat_message_metadata_passthrough: passthrough } });
-  assert.deepEqual(decide(before(message({ ...pass, content_item_metadata: [{ provenance: { type: "harness", hook: false } }] }))), ON, "Codex's own context before the on, as at a session's first turn");
-  assert.deepEqual(decide(before(message({ turn_id: pass.turn_id }))), NONE, "a message of the turn with no metadata before the on");
-  assert.deepEqual(decide(before(message({ ...pass, content_item_metadata: [{ provenance: { type: "user" } }, { provenance: { type: "harness" } }] }))), NONE, "a message of mixed provenance before the on");
-  assert.deepEqual(decide(before(message({ ...pass, content_item_metadata: [] }))), NONE, "a message with no metadata item before the on");
-  assert.deepEqual(decide(before(message({ ...pass, content_item_metadata: [{ provenance: { type: "tool" } }] }))), NONE, "a tool's message before the on");
+  const key = { turn: onTurn, from: at };
+  assert.deepEqual(decide(before(message({ ...pass, content_item_metadata: [{ provenance: { type: "harness", hook: false } }] })), 0, key), ON, "Codex's own context before the on, as at a session's first turn");
+  for (const [name, passthrough] of [["a message of the turn with no metadata", { turn_id: pass.turn_id }], ["a message of mixed provenance", { ...pass, content_item_metadata: [{ provenance: { type: "user" } }, { provenance: { type: "harness" } }] }],
+    ["a message with no metadata item", { ...pass, content_item_metadata: [] }], ["a tool's message", { ...pass, content_item_metadata: [{ provenance: { type: "tool" } }] }]]) {
+    assert.deepEqual(decide(before(message(passthrough)), 0, key), UNDELIVERED, `${name} before the on: the on no longer opens its turn, and its record has no client message id`);
+  }
   const noTurn = (({ turn_id, ...rest }) => rest)(pass);
-  assert.deepEqual(decide([...lines.slice(0, at), message(noTurn, "autopilot on"), ...lines.slice(at + 1, upTo(3).length)]), NONE, "an on with no turn id");
+  assert.deepEqual(decide([...lines.slice(0, at), message(noTurn, "autopilot on"), ...lines.slice(at + 1, upTo(3).length)], 0, key), WAIT, "an on with no turn id");
   assert.deepEqual(decide([...upTo(3), message(noTurn, "autopilot off")]), OFF, "an off with no turn id counts");
+});
+
+test("T764 (j): step 0 probe records: an on typed into a running root turn counts from each source that sends a client message id; an agent's send_input and an app server call without one count for nothing", () => {
+  const steer = (name) => { const lines = withMode(RECORDS[name]); return { lines, key: keyOf(lines), meta: lines[0].payload }; };
+  for (const [name, cli] of [["steer-app-0.173", "0.173.0-alpha.4.1"], ["steer-app-0.164", "0.164.0"], ["steer-tui-0.164", "0.164.0"], ["steer-automation-0.173", "0.173.0-alpha.4.1"], ["steer-agent-0.173", "0.173.0-alpha.4.1"], ["steer-app-tool-0.173", "0.173.0-alpha.4.1"]]) {
+    const { lines, key, meta } = steer(name);
+    assert.equal(meta.cli_version, cli, name);
+    const at = key.from;
+    assert.deepEqual([lines[at].payload.internal_chat_message_metadata_passthrough.content_item_metadata, lines[at + 1].payload.item?.type, lines[at + 1].payload.thread_id], [[{ provenance: { type: "user" } }], "UserMessage", meta.id], `${name}: a user-marked message, then its completed UserMessage in this chat`);
+    assert.notEqual(key.from, lines.findIndex((o) => o.payload.role === "user" && o.payload.internal_chat_message_metadata_passthrough?.turn_id === key.turn && o.payload.internal_chat_message_metadata_passthrough.content_item_metadata?.[0]?.provenance?.type === "user"), `${name}: the on is not the turn's opening message`);
+  }
+  for (const name of ["steer-app-0.173", "steer-app-0.164", "steer-tui-0.164"]) assert.deepEqual(decide(steer(name).lines, 0, steer(name).key), ON, `${name}: the owner's typed steer counts`);
+  assert.deepEqual(decide(steer("steer-automation-0.173").lines, 0, steer("steer-automation-0.173").key), ON, "the named gap: the desktop app's automation sends a client message id too, so its steer counts like the owner's");
+  for (const name of ["steer-agent-0.173", "steer-app-tool-0.173"]) assert.deepEqual(decide(steer(name).lines, 0, steer(name).key), UNDELIVERED, `${name}: no client message id, so it counts for nothing`);
+});
+
+test("T764 (b) to (g), F5, F8: the key {turn, from} decides which on counts; a later off always wins", () => {
+  const T = "steer-turn", A = "turn-a", B = "turn-b";
+  const steering = (...messages) => [META, ...MODE_TURN, started(T, "composer"), ...typed(T, "WAIT"), ...messages];
+  const keyAtEnd = (lines, turn = T) => ({ turn, from: lines.length });
+  const b = steering(...typed(T, "autopilot on"), owner(T, "autopilot off"), ...typed(T, "autopilot on"));
+  assert.deepEqual(decide(b, 0, keyOf(b)), ON, "(b) on, off, on in one turn: the last on counts");
+  assert.deepEqual(decide(b.slice(0, -2), 0, keyOf(b.slice(0, -2))), OFF, "(b) on, off in one turn: off");
+  const c = [META, ...MODE_TURN, started(A, "composer"), owner(A, "autopilot on")];
+  assert.deepEqual(decide(c, 0, keyAtEnd(c, A)), WAIT, "(c) an older on before the key does not count");
+  const d = [...c, started(B, "composer"), owner(B, "WAIT")];
+  assert.deepEqual(decide(d, 0, keyAtEnd(d, B)), WAIT, "(d) a prior turn's on with the key in a new turn does not count");
+  const later = [...d, started("turn-c", "composer"), owner("turn-c", "autopilot on")];
+  assert.deepEqual(decide(later, 0, keyAtEnd(d, B)), WAIT, "(d) an on of a later turn, which the hook did not save as the key, counts for nothing");
+  for (const [name, change] of [["edit_user_message", (o) => started(T, "edit_user_message")], ["goal", (o) => started(T, "goal")], ["an agent path", (o) => ({ ...o, payload: { ...o.payload, turn_attribution: { ...o.payload.turn_attribution, initiating_agent_path: "/root/agent" } } })],
+    ["a parent turn", (o) => ({ ...o, payload: { ...o.payload, turn_attribution: { ...o.payload.turn_attribution, parent_turn_id: "parent" } } })]]) {
+    const e = steering(...typed(T, "autopilot on")).map((o) => (o.payload.type === "task_started" && o.payload.turn_id === T ? change(o) : o));
+    assert.deepEqual(decide(e, 0, keyOf(e)), NONE, `(e) a delivered steer in a turn with ${name} counts for nothing`);
+  }
+  const woken = steering().map((o) => (o.payload.role === "user" && o.payload.content[0].text === "WAIT" ? { ...o, payload: { ...o.payload, type: "agent_message", role: undefined } } : o));
+  assert.deepEqual(decide([...woken, ...typed(T, "autopilot on")], 0, keyAtEnd(woken)), NONE, "(e) a delivered steer in a turn that an agent's message opened counts for nothing");
+  const image = owner(T, "autopilot on", ["user", "user"]);
+  image.payload.content = [{ type: "input_text", text: "autopilot on" }, { type: "input_image", image_url: "data:" }];
+  const harness = owner(T, "autopilot on", ["harness"]);
+  const agentMessage = { ...owner(T, "autopilot on"), payload: { ...owner(T, "autopilot on").payload, type: "agent_message", role: undefined } };
+  const toolOutput = { type: "response_item", payload: { type: "function_call_output", call_id: "c", output: "autopilot on" } };
+  for (const [name, line, expected] of [["an image", image, NONE], ["mixed provenance", owner(T, "autopilot on", ["user", "harness"]), WAIT], ["an agent_message", agentMessage, WAIT], ["a function_call_output", toolOutput, WAIT], ["hook context", harness, WAIT]]) {
+    const f = steering();
+    assert.deepEqual(decide([...f, line, delivery(T, "autopilot on")], 0, keyAtEnd(f)), expected, `(f) ${name} with the on phrase counts for nothing`);
+  }
+  const g = steering(...typed(T, "autopilot on"));
+  assert.deepEqual(decide([...g, owner(T, "autopilot off")], 0, keyOf(g)), OFF, "(g) an off after a counted on wins");
+  assert.deepEqual(decide([...g, ...turn("goal", "autopilot off")], 0, keyOf(g)), OFF, "(g) an off from any turn wins");
+  const first = [META, ...MODE_TURN, started(A, "composer"), owner(A, "autopilot on"), started(B, "composer"), ...typed(B, "WAIT")];
+  assert.deepEqual(decide(first, 0, { turn: A, from: 3 }), ON, "F5: the first on counts under its own key");
+  assert.deepEqual(decide(first, 0, keyAtEnd(first, B)), WAIT, "F5: a second on while on moves the key past the first on: until Codex records the second, nothing counts");
+  assert.deepEqual(decide([...first, ...typed(B, "autopilot on")], 0, keyAtEnd(first, B)), ON, "F5: the second on counts once the record shows it after the new key");
+  const buffered = steering();
+  const key = keyAtEnd(buffered);
+  assert.deepEqual(decide([...buffered, ...typed(T, "autopilot on")], 0, key), ON, "F8: an on that Codex wrote late, after the key, counts like a fresh one");
+  assert.deepEqual(decide([...buffered, ...typed(T, "autopilot on"), owner(T, "autopilot off")], 0, key), OFF, "F8: and a later off still wins");
+});
+
+test("F-T764-7: a delivery binds to the user message that Codex wrote just before it, not to the first same-text message of the turn", () => {
+  const Q = "queue-turn";
+  const opener = [META, ...MODE_TURN, started(Q, "queue"), owner(Q, "autopilot on")];
+  const key = { turn: Q, from: 4 };
+  assert.deepEqual(decide([...opener, ...typed(Q, "autopilot on")], 0, key), ON, "a later typed on with its own delivery counts");
+  assert.deepEqual(decide([...opener, owner(Q, "autopilot on", ["user", "harness"]), delivery(Q, "autopilot on")], 0, key), UNDELIVERED, "a completion of a later message that is not the owner's does not stand in for the opener's delivery");
+  assert.deepEqual(decide([...opener, owner(Q, "hello"), delivery(Q, "autopilot on")], 0, key), UNDELIVERED, "a completion after another message binds to that message");
+});
+
+test("T764 (i): an old mode file has no key, so nothing counts and the owner sends the on phrase again", () => {
+  const lines = [META, ...MODE_TURN, started(TURN, "composer"), owner(TURN, "autopilot on")];
+  const OLD = { on: false, reason: `sage's mode file of this session has no saved place for the owner's "autopilot on", because it is from before a sage update` };
+  for (const old of [undefined, null, TURN, { turn: TURN }, { from: 3 }, { turn: TURN, from: -1 }, { turn: TURN, from: "3" }, { turn: "bad/turn", from: 3 }]) {
+    assert.deepEqual(autopilotSwitch(read(lines), { lines: 0 }, old), OLD, String(JSON.stringify(old)));
+  }
+  assert.deepEqual(decide(lines, 0, { turn: TURN, from: 3 }), ON);
+  assertPlain(OLD.reason);
 });
 
 test("F-T677-31: an on that joins a main-thread turn that a subagent's report started counts for nothing", () => {
@@ -339,32 +432,34 @@ test("F-T677-31: an on that joins a main-thread turn that a subagent's report st
   const inTurn = (o, id) => ({ ...o, payload: { ...o.payload, internal_chat_message_metadata_passthrough: { ...o.payload.internal_chat_message_metadata_passthrough, turn_id: id } } });
   const woken = [started("woken", start.payload.turn_attribution.turn_trigger), lines[at], inTurn(lines[at + 1], "woken")];
   assert.deepEqual([woken[0].payload.turn_attribution.turn_trigger, woken[1].payload, woken[2].payload.type], ["composer", { trigger_turn: false }, "agent_message"]);
-  assert.deepEqual(decide([...lines, ...woken, inTurn(on, "woken")]), OFF, "the owner's on joins the woken turn: autopilot stays off");
-  assert.match(onRefusal(read([...lines, ...woken]), "woken"), /opening message/, "the mode hook sees a recorded opener");
+  const joined = [...lines, ...woken, inTurn(on, "woken"), delivery("woken", "autopilot on", "019a0000-0000-7000-8000-00000000c1d2", lines[0].payload.id)];
+  assert.deepEqual(decide(joined, 0, { turn: "woken", from: lines.length + 3 }), NONE, "the owner's on joins the woken turn: it counts for nothing, also with its delivery");
+  assert.match(onRefusal(read([...lines, ...woken]), "woken"), /opened by an agent's message/, "the mode hook refuses at once");
   assert.deepEqual(decide([...lines, ...woken, started("next", "composer"), inTurn(on, "next")]), ON);
 });
 
-test("F-T677-33: the on that counts must be the on whose turn the mode file saved", () => {
-  const lines = [META, ...turn("user", "sage mode"), started("A", "composer"), owner("A", "autopilot on"), started("X", "composer"), owner("X", "WAIT"), owner("X", "autopilot on")];
-  const DID = { on: false, reason: `the owner's latest "autopilot on" did not count, because only an on that is the whole message and starts a new turn counts` };
-  assert.deepEqual(decide(lines, 0, "A"), ON, "the mode file's on is the on that the record counts");
-  assert.deepEqual(decide(lines, 0, "X"), DID, "the mode file's on joined turn X: no merge");
-  assert.deepEqual(decide(lines, 0, undefined), DID, "a mode file with no on turn (saved before this rule): no merge");
-  assert.deepEqual(decide([...lines, started("B", "user"), owner("B", "autopilot on")], 0, "B"), ON, "a new on that starts its own turn counts again");
-  assert.deepEqual(decide([META, ...turn("user", "sage mode"), started("X", "composer"), owner("X", "WAIT"), owner("X", "autopilot on")], 0, "X"), NONE);
-  assertPlain(DID.reason);
-});
-
-test("onRefusal: the mode hook's view of a turn before Codex records the owner's message", () => {
-  const lines = RECORDS["app-steer"];
-  const starts = lines.filter((o) => o.payload.type === "task_started").map((o) => o.payload.turn_id);
-  const record = read(lines);
-  assert.match(onRefusal(record, starts[1]), /opening message/, "a turn that WAIT started");
-  assert.equal(onRefusal(read(lines.slice(0, lines.indexOf(lines.find((o) => o.payload.type === "task_started" && o.payload.turn_id === starts[3])) + 2)), starts[3]), undefined, "a composer turn with no message yet");
-  assert.equal(onRefusal(record, "a-turn-not-written-yet"), undefined, "Codex has not written the turn yet: the gate decides");
-  for (const trigger of ["composer_queue", "goal", "unknown-origin"]) assert.match(onRefusal(read([...lines, started("q", trigger)]), "q"), /origin.*unsupported or unknown/, trigger);
-  for (const trigger of [undefined, null]) assert.match(onRefusal(read([...lines, started("q", trigger)]), "q"), /origin.*missing/);
-  for (const trigger of ["user", "exec", "composer", "queue"]) assert.equal(onRefusal(read([...lines, started("q", trigger)]), "q"), undefined, trigger);
+test("T764, F4: the hook's check: a turn whose on Codex has not written yet gets the record's end as its key; an on typed into a running turn is checked for its origin and binding only", () => {
+  const session = META.payload.id, mark = { session, source: "startup", pid: 4242, lines: 1, sage: true }, caller = { session, pid: 4242 };
+  const running = [META, started(TURN, "composer"), owner(TURN, "WAIT")];
+  assert.deepEqual(hookOn(read(running), TURN, mark, caller), { key: { turn: TURN, from: 3 }, steer: true }, "a steer: the key is the record's end");
+  assert.deepEqual(hookOn(read([META, started(TURN, "composer")]), TURN, mark, caller), { key: { turn: TURN, from: 2 } }, "a new turn with no message yet");
+  assert.deepEqual(hookOn(read(running), "a-turn-not-written-yet", mark, caller), { key: { turn: "a-turn-not-written-yet", from: 3 } }, "Codex has not written the turn yet: the gate decides");
+  for (const turnId of [undefined, "", "bad/turn"]) assert.deepEqual(hookOn(read(running), turnId, mark, caller), { why: "Codex gave the hook no valid turn id" }, String(turnId));
+  for (const trigger of ["composer_queue", "goal", "edit_user_message", "automation_cron_scheduled", "app_tool_send_message", "unknown-origin"]) {
+    assert.match(onRefusal(read([META, started(TURN, trigger), owner(TURN, "WAIT")]), TURN, mark, caller), /origin is unsupported or unknown/, `${trigger}: a steer`);
+    assert.match(onRefusal(read([META, started(TURN, trigger)]), TURN, mark, caller), /origin is unsupported or unknown/, `${trigger}: a new turn`);
+  }
+  for (const trigger of [undefined, null]) assert.match(onRefusal(read([META, started("q", trigger)]), "q", mark, caller), /origin is missing/);
+  for (const trigger of ["user", "exec", "composer", "remote_ios", "queue"]) assert.equal(onRefusal(read([META, started("q", trigger)]), "q", mark, caller), undefined, trigger);
+  const agent = (o) => ({ ...o, payload: { ...o.payload, turn_attribution: { ...o.payload.turn_attribution, initiating_agent_path: "/root/agent" } } });
+  assert.match(onRefusal(read([META, agent(started(TURN, "composer")), owner(TURN, "WAIT")]), TURN, mark, caller), /started by an agent/);
+  assert.match(onRefusal(read([...running, { type: "event_msg", payload: { type: "task_complete", turn_id: TURN } }]), TURN, mark, caller), /turn-inactive/);
+  assert.match(onRefusal(read(running), TURN, mark, { ...caller, pid: 4243 }), /mark-process-mismatch/);
+  assert.match(onRefusal(read(running), TURN, undefined, caller), /mark-session-mismatch/);
+  const recorded = [...running, owner(TURN, "autopilot on")];
+  assert.match(onRefusal(read(recorded), TURN, mark, caller), /the recorded on phrase .*without the record of its delivery/, "the T1329 path: a recorded on that is not the opener is replayed, and needs its delivery");
+  assert.deepEqual(hookOn(read([...running, ...typed(TURN, "autopilot on")]), TURN, mark, caller), { key: { turn: TURN, from: 3 } }, "the T1329 path: a recorded, delivered on keeps its own line as the key");
+  assert.deepEqual(hookOn(read([...running, ...typed(TURN, "autopilot on")]), TURN, mark, { ...caller, previous: { turn: TURN, from: 3 } }), { key: { turn: TURN, from: 5 }, steer: true }, "F5: a second on in the turn of the saved key moves the key past the first on");
 });
 
 test("the switches agree with core's mode rules: an on counts only while sage mode is on (F-T663-2)", () => {
@@ -372,7 +467,8 @@ test("the switches agree with core's mode rules: an on counts only while sage mo
   assert.deepEqual(decide([META, ...turn("user", "autopilot on")]), NONE, "the on alone: sage mode is off");
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on")]), ON, "the mode phrase, then the on");
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on", "sage mode off", "sage mode")]), OFF, "the off form of the mode phrase ends autopilot, and the mode phrase does not bring it back");
-  assert.deepEqual(decide([META, ...turn("user", "sage mode on", "autopilot on", "sage mode off", "autopilot on")]), OFF, "an on after sage mode off is no switch");
+  const afterOff = [META, ...turn("user", "sage mode on", "autopilot on", "sage mode off", "autopilot on")];
+  assert.deepEqual(decide(afterOff, 0, keyOf(afterOff.slice(0, 5))), OFF, "an on after sage mode off is no switch: the hook keeps the first on's key");
   assert.deepEqual(decide([META, ...turn("queue", "sage mode"), ...turn("exec", "autopilot on")]), ON, "the mode phrase counts from any owner message; the on from a person's turn");
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on"), ...turn("queue", "sage mode off")]), OFF, "the off form of the mode phrase from a queued message");
   assert.deepEqual(decide([META, ...turn("user", "sage mode"), META, ...turn("exec", "autopilot on")]), NONE, "sage mode does not carry into a new session_meta");
@@ -400,17 +496,17 @@ test("a resume writes no session_meta, so only the start mark keeps the earlier 
   assert.equal(lines.filter((o) => o.type === "session_meta").length, 1);
   const beforeOnAgain = lines.slice(0, lines.findLastIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === "autopilot on"));
   assert.deepEqual(decide(beforeOnAgain), ON, "without a mark, the on of the earlier start counts");
-  assert.deepEqual(decide(beforeOnAgain, resumed), NONE, "with the mark at the resume, it does not");
+  assert.deepEqual(decide(beforeOnAgain, resumed), WAIT, "with the mark at the resume, it does not");
   assert.deepEqual(decide(lines, resumed), ON, "the owner's on after the resume counts: sage mode carries over the resume, as the mode file does");
-  assert.deepEqual(decide(lines, lines.length), NONE, "a mark at the end of the record: nothing after it");
+  assert.deepEqual(decide(lines, lines.length), WAIT, "a mark at the end of the record: nothing after it");
 });
 
 test("the boundary is the later of the last session_meta line and the start mark; the mark is required (F-T663-5)", () => {
   const before = [META, started("mode-turn", "user"), owner("mode-turn", "sage mode"), started(TURN, "user"), owner(TURN, "autopilot on")];
-  assert.deepEqual(decide([...before, META]), NONE, "a later session_meta line starts again");
-  assert.deepEqual(decide([...before, META], 1), NONE, "an earlier mark does not move the boundary back");
+  assert.deepEqual(decide([...before, META]), WAIT, "a later session_meta line starts again");
+  assert.deepEqual(decide([...before, META], 1), WAIT, "an earlier mark does not move the boundary back");
   assert.deepEqual(decide(before, 4), ON);
-  assert.deepEqual(decide(before, 5), NONE);
+  assert.deepEqual(decide(before, 5), WAIT);
   for (const from of [6, -1, 1.5, "1", null]) assert.deepEqual(decide(before, from), BAD_MARK, String(from));
   const record = read(before);
   for (const mark of [undefined, null, 0, 3, "3", []]) assert.deepEqual(sw(record,mark), NO_MARK, JSON.stringify(mark));
@@ -424,14 +520,15 @@ test("switches: an exact on counts in a direct owner turn, and an off can come f
     assert.deepEqual(decide([META, ...mode, ...turn(trigger, "autopilot on")]), ON, trigger);
   }
   assert.deepEqual(decide([META, ...mode, ...turn("exec", "  Autopilot ON. ")]), ON, "core's exact phrase: letter case, spaces at the ends, one full stop");
-  for (const trigger of ["queue", "goal", "review", undefined]) assert.deepEqual(decide([META, ...mode, ...turn(trigger, "autopilot on")]), NONE, String(trigger));
+  for (const trigger of ["goal", "review", undefined]) assert.deepEqual(decide([META, ...mode, ...turn(trigger, "autopilot on")]), NONE, String(trigger));
+  assert.deepEqual(decide([META, ...mode, ...turn("queue", "autopilot on")]), UNDELIVERED, "a queued on needs the record of its delivery (F-T764-8)");
   assert.deepEqual(decide([META, ...mode, owner("no-start-line", "autopilot on")]), NONE, "a turn without a task_started line");
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on"), ...turn("queue", "autopilot off")]), OFF, "off from a queued message");
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on"), ...turn("goal", "sage mode off")]), OFF, "the off form of the mode phrase");
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on", "sage mode", "sage mode on", "sage help")]), ON, "the mode phrases and help switch no autopilot");
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot off", "autopilot on")]), ON, "the latest switch wins");
   for (const text of ["autopilot on please", "autopilot  on", "'autopilot on'", "autopilot on!", "autopilot on\nautopilot on"]) {
-    assert.deepEqual(decide([META, ...turn("user", "sage mode", text)]), NONE, JSON.stringify(text));
+    assert.deepEqual(decide([META, ...turn("user", "sage mode", text)]), WAIT, JSON.stringify(text));
   }
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on"), ...turn("exec", "turn autopilot off now")]), ON, "a sentence is no off");
 });
@@ -440,16 +537,16 @@ test("only the owner's message counts: one metadata item with provenance user fo
   const user = started(TURN, "user");
   const MODE = [META, started("mode-turn", "user"), owner("mode-turn", "sage mode"), user];
   assert.deepEqual(decide([...MODE, owner(TURN, "autopilot on")]), ON, "the owner's own message");
-  assert.deepEqual(decide([...MODE,owner(TURN, "autopilot on", ["user", "harness"])]), NONE, "mixed provenance");
-  assert.deepEqual(decide([...MODE,owner(TURN, "autopilot on", ["harness"])]), NONE);
-  assert.deepEqual(decide([...MODE,owner(TURN, "autopilot on", [])]), NONE, "no provenance");
+  assert.deepEqual(decide([...MODE,owner(TURN, "autopilot on", ["user", "harness"])]), WAIT, "mixed provenance");
+  assert.deepEqual(decide([...MODE,owner(TURN, "autopilot on", ["harness"])]), WAIT);
+  assert.deepEqual(decide([...MODE,owner(TURN, "autopilot on", [])]), WAIT, "no provenance");
   const short = owner(TURN, "autopilot", ["user", "user"]);
   short.payload = { ...short.payload, content: [{ type: "input_text", text: "autopilot" }, { type: "input_text", text: " on" }],
     internal_chat_message_metadata_passthrough: { ...short.payload.internal_chat_message_metadata_passthrough, content_item_metadata: [{ provenance: { type: "user" } }] } };
-  assert.deepEqual(decide([...MODE,short]), NONE, "probe C: two content items with one metadata item");
+  assert.deepEqual(decide([...MODE,short]), WAIT, "probe C: two content items with one metadata item");
   const long = owner(TURN, "autopilot on");
   long.payload = { ...long.payload, internal_chat_message_metadata_passthrough: { ...long.payload.internal_chat_message_metadata_passthrough, content_item_metadata: [{ provenance: { type: "user" } }, { provenance: { type: "user" } }] } };
-  assert.deepEqual(decide([...MODE,long]), NONE, "one content item with two metadata items");
+  assert.deepEqual(decide([...MODE,long]), WAIT, "one content item with two metadata items");
   const image = owner(TURN, "autopilot on");
   image.payload = { ...image.payload, content: [...image.payload.content, { type: "input_image", image_url: "data:" }], internal_chat_message_metadata_passthrough: { ...image.payload.internal_chat_message_metadata_passthrough, content_item_metadata: [{ provenance: { type: "user" } }, { provenance: { type: "user" } }] } };
   assert.deepEqual(decide([...MODE,image]), NONE, "an image beside the phrase");
@@ -474,10 +571,10 @@ test("only the owner's message counts: one metadata item with provenance user fo
   assert.deepEqual(decide([...MODE,items([{ type: "input_text", text: "autopilot on" }, picture])]), NONE, "the on phrase with an image counts for nothing");
   const developer = owner(TURN, "autopilot on");
   developer.payload = { ...developer.payload, role: "developer" };
-  assert.deepEqual(decide([...MODE,developer]), NONE);
+  assert.deepEqual(decide([...MODE,developer]), WAIT);
   const event = RECORDS["exec-on"].find((o) => o.payload.type === "item_completed" && o.payload.item?.type === "UserMessage");
   assert.equal(event.payload.item.content[0].text, "autopilot on");
-  assert.deepEqual(decide([...MODE,event]), NONE);
+  assert.deepEqual(decide([...MODE,event]), WAIT, "Codex's completed UserMessage alone is no owner message");
 });
 
 test("F-T663-11, F-T663-18: a real Codex 0.164.0 record: the off phrase sent with a local image, inside Codex's image tags, turns autopilot off", () => {
@@ -527,7 +624,7 @@ test("F-T663-27: an off counts from any user message, with missing, short or lon
   const event = RECORDS["exec-on"].find((o) => o.payload.type === "item_completed" && o.payload.item?.type === "UserMessage");
   const offEvent = { ...event, payload: { ...event.payload, item: { ...event.payload.item, content: [{ type: "local_image", path: "/fixture/a.png" }, { type: "text", text: "autopilot off" }] } } };
   assert.deepEqual(decide([...base, offEvent]), OFF, "the UserMessage event of the off, with its image");
-  assert.deepEqual(decide([META, user, owner(TURN, "sage mode"), { ...event, payload: { ...event.payload, item: { ...event.payload.item, content: [{ type: "text", text: "autopilot on" }] } } }]), NONE, "an on from the event counts for nothing");
+  assert.deepEqual(decide([META, user, owner(TURN, "sage mode"), { ...event, payload: { ...event.payload, item: { ...event.payload.item, content: [{ type: "text", text: "autopilot on" }] } } }]), WAIT, "an on from the event counts for nothing");
 });
 
 test("the record format fails closed: each unknown or broken record refuses", () => {
@@ -691,7 +788,7 @@ test("a start whose record is another thread's saves no mark and keeps the root 
       assert.deepEqual(markOf(h), root, `${name}, ${source}: the root thread's mark stays`);
       assert.deepEqual(limits(output), [], `${name}, ${source}: no limit line`);
       const record = readRecord(h.transcript);
-      assert.deepEqual(sw(record,markOf(h)), NONE, `${name}, ${source}`);
+      assert.deepEqual(sw(record,markOf(h)), WAIT, `${name}, ${source}`);
       assert.deepEqual(sw(record,{ lines: 1 }), ON, "a mark at the child's line count lets the earlier on count");
     }
   }
@@ -720,7 +817,7 @@ test("F-T663-19, F-T663-25: another thread's start before its record exists, or 
         assert.deepEqual(limits(start(h, source, { transcript_path: path })), [], `${source}, ${name}: no limit line`);
         assert.deepEqual(markOf(h), root, `${source}, ${name}: the root thread's mark stays (start ${i + 1})`);
       }
-      assert.deepEqual(sw(readRecord(h.transcript), markOf(h)), NONE, `${source}, ${name}: the on from before the resume does not count`);
+      assert.deepEqual(sw(readRecord(h.transcript), markOf(h)), WAIT, `${source}, ${name}: the on from before the resume does not count`);
     }
   }
   const h = hookHome();
