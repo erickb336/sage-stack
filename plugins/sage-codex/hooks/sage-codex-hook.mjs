@@ -99,6 +99,7 @@ export function handle(input, state, env = process.env) {
   if (asked) notes.push(boardNote(asked, input.cwd, CODEX_BOARD));
   if (key && state.autopilot) {
     state.key = key;
+    state.transcript = input.transcript_path;
     if (steer) notes.push(STEER);
   }
   if (state.sage && !state.given) {

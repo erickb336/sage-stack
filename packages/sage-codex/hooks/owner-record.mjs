@@ -237,13 +237,13 @@ export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
     : from && !from.counts ? `the recorded turn ${from.why}, so sage cannot establish a fresh owner activation (recorded origin: ${from.shape})` : undefined;
   if (!record.opener.has(turn)) return originReason ? { why: originReason } : { key: { turn, from: record.lines } };
   const last = record.lastUser.get(turn);
-  const recorded = previous?.turn !== turn && last?.on === true;
-  const prefix = recorded ? "the recorded on phrase does not establish a fresh owner activation" : "this turn does not establish a fresh owner activation";
+  const recordedOpener = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
+  const prefix = recordedOpener ? "the recorded on phrase does not establish a fresh owner activation" : "this turn does not establish a fresh owner activation";
   if (originReason) return { why: `${prefix}: ${originReason}` };
   const binding = turnBinding(record, mark, { session, turn });
   if (binding.refused) return { why: `${prefix} (${binding.refused})` };
   if (mark.pid !== pid) return { why: `${prefix} (mark-process-mismatch)` };
-  if (!recorded) return { key: { turn, from: record.lines }, steer: true };
+  if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };
   const key = { turn, from: last.i };
   const replay = autopilotSwitch(record, mark, key);
   return replay.on ? { key } : { why: `${prefix}: ${replay.refused ?? replay.reason}` };
