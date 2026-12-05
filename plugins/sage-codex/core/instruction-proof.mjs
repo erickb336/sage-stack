@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { fieldsOf } from "./report-reader.mjs";
-import { REPORT_FIELDS } from "./report.mjs";
+import { BACKS, REPORT_FIELDS } from "./report.mjs";
 
 export const reportDigest = text => createHash("sha256").update(text).digest("hex");
 const CASE_FORM = "one command: cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite path from that checkout's root> " +
@@ -34,7 +34,6 @@ export const passedCases = (output, suite) => passedNames(output).map(name => re
 const id = value => typeof value === "string" && /^R[1-9]\d*$/.test(value);
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const named = value => typeof value === "string" && value.trim().length > 0 && value.length <= 4096;
-const reviewers = new Set(["code-reviewer", "security-reviewer", "ux-reviewer", "evidence-review", "qa"]);
 const writers = new Set(["implementer", "designer", "arena-judge"]);
 const need = (ok, message) => { if (!ok) throw Error(message); };
 
@@ -75,7 +74,7 @@ function studyResult(row, prior, binding, get, checkIndependent, briefOf) {
     Array.isArray(row.work) && row.work.length === plan.pairs.length * 2, "provide the planned claim, measure, assignments and uncertainty");
   const judge = get(row.judge?.run, row.judge?.digest);
   const scores = blindEntry(judge, "scores");
-  need(reviewers.has(judge.role) && judge.actor !== registration.actor && Array.isArray(scores.scores) &&
+  need(Object.hasOwn(BACKS, judge.role) && judge.actor !== registration.actor && Array.isArray(scores.scores) &&
     scores.scores.length === row.work.length && scores.measure === plan.measure && scores.blinded === true,
     "use a separate judge with anonymous scores for the planned measure");
   const audit = get(row.audit?.run, row.audit?.digest);
@@ -142,7 +141,7 @@ export function validateInstructionRecord(binding, reference, context, previous)
   };
   const doc = get(reference.run, reference.digest);
   const independent = review => {
-    need(reviewers.has(review.role), "a completed independent review must classify this duty");
+    need(Object.hasOwn(BACKS, review.role), "a completed independent review must classify this duty");
     const authors = runs.filter(r => r.task === binding.task && writers.has(r.role) &&
       r.status === "done" && actorOf(r.id)?.sha === binding.head);
     need(authors.some(r => r.id === reference.author && r.status === "done") &&

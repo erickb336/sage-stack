@@ -1,4 +1,4 @@
-import { TEAM } from "./role-policy.mjs";
+import { TEAM, article } from "./role-policy.mjs";
 import { LEAD_COMMANDS } from "./state-forms.mjs";
 
 export { LEAD_COMMANDS };
@@ -53,7 +53,7 @@ export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, p
       if (!TEAM.has(request.role)) return `a lead adds only runs of its team (${TEAM_TEXT}), not ${JSON.stringify(request.role ?? "no role")}.`;
       return (request.branch === undefined ? undefined : runBranch(request.branch, own, task, view, ofTask)) ?? gap(view, own, (g) => g.role === request.role);
     case "run done":
-      return TEAM.has(run.role) ? gap(view, own, (g) => g.run === run.id) : `${run.id} is a ${run.role} run: only the chief ends it.`;
+      return TEAM.has(run.role) ? gap(view, own, (g) => g.run === run.id) : `${run.id} is ${article(run.role)} run: only the chief ends it.`;
     case "finding add":
       return request.key === undefined ? undefined : "only the chief opens a known finding again: leave out the key.";
     case "finding close":
