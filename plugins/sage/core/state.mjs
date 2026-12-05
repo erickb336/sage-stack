@@ -981,18 +981,26 @@ function compareRetainedReport(input, env = process.env) {
 
 const blockingOf = (findings, id) => findings.filter((f) => f.task === id && f.status === "open" && f.severity !== "low");
 const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`);
-const movedOf = (decisions, task, run, severity = "") => decisions.filter((d) => d.task === task.id && / moved to T[1-9]\d* as /.test(d.decision) && ["the follow-up task", "the open task"].some((to) => d.why.startsWith(`${to} (from ${run}, ${severity}`)));
+const MOVE_WHY = /(?:^| · )the (?:follow-up|open) task \(from (R[1-9]\d*), (low|medium|high)\)/;
+function movedOf(decisions, task, run) {
+  const moved = new Map();
+  for (const d of decisions) {
+    const [, from, severity] = (d.task === task.id && / moved to T[1-9]\d* as /.test(d.decision) && MOVE_WHY.exec(d.why)) || [];
+    if (from === run) moved.set(d.decision.split(" ")[0], severity);
+  }
+  return [...moved].map(([key, severity]) => ({ key, severity, moved: true }));
+}
+const heldOf = (findings, decisions, task, run) => [...findings.filter((f) => f.task === task.id && ofRun(f, run) && f.severity !== "low"), ...movedOf(decisions, task, run).filter((m) => m.severity !== "low")];
 
-function unheld(findings, decisions, task, run, reported) {
-  const level = { medium: 2, high: 3 }, down = (a, b) => b - a;
-  const held = [...findings.filter((f) => f.task === task.id && ofRun(f, run) && f.severity !== "low").map((f) => level[f.severity]), ...movedOf(decisions, task, run, "medium").map(() => level.medium)].sort(down);
+function unheld(held, reported) {
+  const level = { medium: 2, high: 3 }, down = (a, b) => b - a, have = held.map((f) => level[f.severity]).sort(down);
   let k = 0;
-  return reported.filter((f) => f.severity !== "low").sort((a, b) => down(level[a.severity], level[b.severity])).filter((f) => !(held[k] >= level[f.severity] && ++k));
+  return reported.filter((f) => f.severity !== "low").sort((a, b) => down(level[a.severity], level[b.severity])).filter((f) => !(have[k] >= level[f.severity] && ++k));
 }
 
 function cleared(verdict, task, findings, decisions) {
   if (!FOUND.includes(verdict.kind) || !verdict.run) return false;
-  const moved = movedOf(decisions, task, verdict.run), keys = moved.map((d) => d.decision.split(" ")[0]);
+  const moved = movedOf(decisions, task, verdict.run), keys = moved.map((m) => m.key);
   const stayed = findings.filter((f) => f.task === task.id && (ofRun(f, verdict.run) || keys.includes(f.key)) && !(f.status === "open" && f.severity === "low"));
   return stayed.every((f) => f.status === "dismissed" && f.triage === "dismiss" && f.severity !== "high") && stayed.length + moved.length > 0;
 }
@@ -1060,9 +1068,9 @@ function backingProblem(dir, task, kind, opt) {
   const open = rows.filter((f) => f.status === "open");
   if (open.length && !found) return `${run.id}'s report has findings (${said}), and ${open.map((f) => `${f.key} (${f.severity})`).join(", ")} ${open.length === 1 ? "is" : "are"} still open: so it backs ${problemKind}, or ${cleanKind} after each one is dismissed with a reason, moved or closed.`;
   const decisions = read(dir, "decisions"), needed = report.severities.filter((s) => s !== "low");
-  if (!unheld(rows, decisions, task, run.id, report.findings).length) return undefined;
-  const held = [...rows.map((f) => f.severity), ...movedOf(decisions, task, run.id, "medium").map(() => "medium")];
-  const tally = ["high", "medium"].map((s) => [held.filter((v) => v === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`).join(" and ") || "none";
+  const held = heldOf(rows, decisions, task, run.id);
+  if (!unheld(held, report.findings).length) return undefined;
+  const tally = ["high", "medium"].map((s) => [held.filter((f) => f.severity === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`).join(" and ") || "none";
   const record = `record each one first (sage finding add ${task.id} --source ${run.role} --run ${run.id} --key ${run.id}-<its key> --class <class> --severity <its severity> --summary "<the problem>")`;
   return `${run.id}'s report has ${needed.length} medium or high finding${needed.length === 1 ? "" : "s"} (${said}), and ${task.id} holds ${tally} of ${run.id}, but each one needs a row at its severity or above: ${found ? `${record}, then record ${kind}.` : `so it backs ${problemKind}. For ${cleanKind}, ${record}, then dismiss it with a reason, move it or close it.`}`;
 }
@@ -2693,9 +2701,10 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       return !task ? [] : rows("runs").filter((r) => r.task === id && Object.hasOwn(BACKS, r.role)).flatMap((run) => {
         const kept = keptOf(dir, run.id);
         if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role) return [];
-        const report = readReport(kept.text), missing = report.unreadable ? [] : unheld(rows("findings"), rows("decisions"), task, run.id, report.findings);
+        const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, report.findings);
         if (report.unreadable) return run.status === "running" ? [{ run: run.id, role: run.role, problem: report.problem }] : [];
-        return missing.length ? [{ run: run.id, role: run.role, missing }] : [];
+        const low = rows("findings").filter((f) => f.task === id && ofRun(f, run.id) && f.severity === "low");
+        return missing.length ? [{ run: run.id, role: run.role, missing, held, low }] : [];
       });
     },
     shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha).map((r) => r.sha)),

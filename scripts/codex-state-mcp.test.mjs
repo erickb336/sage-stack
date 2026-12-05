@@ -723,7 +723,7 @@ test("T956, T970: the gap rule holds a Codex lead at its next step, also its rou
   }
   assert.match(await lead("run_add", { task: "T1", role: "qa" }), /^R\d+ running · qa on T1/);
   await lead("finding_add", { task: "T1", source: "code-reviewer", severity: "low", summary: "a.js:1 a bad value", run, class: "other" });
-  assert.equal((await lead(...calls[0])).denied, GAP, "a low row does not hold a medium finding");
+  assert.equal((await lead(...calls[0])).denied, `${GAP}. A low row holds none: F-T1-1 (low)`, "a low row does not hold a medium finding, and the refusal names it");
   assert.match(await lead("finding_add", { task: "T1", source: "code-reviewer", severity: "medium", summary: "a.js:1 a bad value", run, class: "state-edge" }), /^F-T1-2 open · medium · T1$/);
   assert.equal(await lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
   assert.match(await lead(...calls[0]), /^R\d+ running · code-reviewer on T1/);
