@@ -429,6 +429,11 @@ test("F-T677-33, T764 (i): right before gh, only an on in the turn of the mode f
   writeFileSync(s.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key: elsewhere }));
   permit(s, { key: elsewhere });
   assertRefused(merge(s), WAIT, "the mode file's key is another turn's");
+  const later = session();
+  const past = { ...later.key, from: later.key.from + 1 };
+  writeFileSync(later.mode, JSON.stringify({ sage: true, autopilot: true, given: true, key: past }));
+  permit(later, { key: past });
+  assertRefused(merge(later), WAIT, "the key's place is after the on: an earlier on of the same turn counts for nothing");
   const old = session();
   writeFileSync(old.mode, JSON.stringify({ sage: true, autopilot: true, given: true, onTurn: old.key.turn }));
   permit(old);
