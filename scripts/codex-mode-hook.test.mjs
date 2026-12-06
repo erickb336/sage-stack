@@ -249,13 +249,14 @@ const READ_CAUSE = (cause, step = RESUME_OR_NEW, on = false) => `sage: this requ
   ? `Autopilot is still on, from the user's earlier on phrase. For a new on phrase to count, ${step}`
   : `Autopilot is still off. To turn autopilot on, ${step}`}, then send "autopilot on" again.`;
 const NOT_OWNER = "Codex's record does not show that the owner started this turn, for example because an automation started it";
+const NEW_LABEL = "If you sent this phrase yourself as a new message, tell the chief, so that the chief can report Codex's new label";
 const AGENT_STARTED = "an agent started this turn, not the owner";
 const NOT_SENT = "Codex's record does not show this on phrase as a message that the owner sent to this chat";
 const NO_TURN_ID = "Codex gave the hook no valid turn id";
 const TURN_END = "wait until this turn ends";
 const RAW = /turn_trigger|turn_attribution|initiating_agent_path|parent_turn_id|root_turn_id|recorded origin|fresh owner activation|identical retry|queued delivery/;
 function refused(note, still, cause, step = TURN_END) {
-  assert.equal(note, READ_CAUSE(cause, step, still));
+  assert.equal(note, `${READ_CAUSE(cause, step, still)}${cause === NOT_OWNER ? ` ${NEW_LABEL}.` : ""}`);
   assert.doesNotMatch(note, RAW);
 }
 
@@ -337,6 +338,18 @@ for (const [name, trigger, missingTurn, cause, step] of [
   refused(note, false, cause, step);
   assert.doesNotMatch(note, /private-turn|unrecognised-origin-private/);
   assert.equal(readFileSync(modeFile(s), "utf8"), before);
+});
+
+test("F-T1366-1: a turn that Codex does not show as the owner's also gives the step for a new origin label, and the guide gives the same step", async () => {
+  const s = session();
+  await s.prompt("sage mode");
+  record(s, turnStart("current", "a-label-that-codex-adds-later"));
+  const note = contextOf(await s.prompt("autopilot on", { turn_id: "current" }));
+  assert.ok(note.endsWith(`then send "autopilot on" again. ${NEW_LABEL}.`), note);
+  record(s, { type: "event_msg", payload: { type: "task_started", turn_id: "agent", turn_attribution: { turn_id: "agent", turn_trigger: "user", parent_turn_id: "current" } } });
+  refused(contextOf(await s.prompt("autopilot on", { turn_id: "agent" })), false, AGENT_STARTED);
+  const guide = readFileSync(fileURLToPath(new URL("../docs/guide/codex.md", import.meta.url)), "utf8");
+  assert.ok(guide.includes(`${NEW_LABEL}.`), "the guide gives the hook's step word for word");
 });
 
 test("F-T1365-4 (was T1309): a refused origin gives a plain cause and one step, and never the origin's shape or text", async () => {
