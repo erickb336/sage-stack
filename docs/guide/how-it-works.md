@@ -96,7 +96,7 @@ A task is **verified** after 1 clean cycle. With autopilot on, it **merges** aft
 | verified | merged, pr-ready, reviewing |
 | pr-ready | merged, reviewing |
 
-Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`).
+Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`). Your answer "merge as it is" to a hold question is not a row either: it moves a task that its repair rounds held to reviewing or verifying ([A hold question](using-sage.md#a-hold-question)).
 
 **One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the table of moves, and each step on the way runs its own check:
 

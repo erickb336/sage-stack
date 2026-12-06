@@ -8,6 +8,7 @@ export const TASK_KINDS = ["design", "ui", "orchestration", "optimization", "bug
 export const FINDING_CLASSES = ["state-edge", "speed", "copy", "layout", "security", "fragile-pattern", "other"];
 export const NAME_MAX = 60;
 export const TASK_ADDED = "task added";
+export const HOLD_OPTIONS = ["merge as it is", "one more round", "keep held"];
 export function boardAnswer(gate) {
   if (!gate || gate.answer) return null;
   try {

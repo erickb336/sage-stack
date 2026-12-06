@@ -19,7 +19,7 @@ import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
-import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, boardAnswer, breakdownLine, countOf, gateDigest, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
+import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, boardAnswer, breakdownLine, countOf, gateDigest, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
@@ -1971,19 +1971,33 @@ const autopilotOf = (dir, chief, env) => {
 };
 const extraOf = (task) => (/^\d+$/.test(task.extra ?? "") && Number.isSafeInteger(Number(task.extra)) ? Number(task.extra) : 0);
 
+const holdLimit = (task, max) => ({ spent: Number(task.round), limit: max + extraOf(task) });
+const holdQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `${task.id} is held after ${spent} repair rounds (limit ${limit}). What next?`;
+const holdAsk = (task, max) => `sage gate add ${task.id} --question "${holdQuestion(task, max)}" --options "${HOLD_OPTIONS.join("|")}" --recommend <n> --message <file>`;
+const oldHoldQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `Approve one more repair round for ${task.id} after ${spent} spent rounds and limit ${limit}?`;
+const asksHold = (g, task, max) => task?.state === "held" && task.hold === "round" && g.task === task.id && !(task.approvals ?? "").split(",").includes(g.id)
+  && ((g.question === holdQuestion(task, max) && g.options === HOLD_OPTIONS.join("|")) || (g.question === oldHoldQuestion(task, max) && g.options === "approve|decline"));
+
 function repairApproval(task, approval, facts) {
-  const max = facts.maxRounds, spent = Number(task.round), limit = max + extraOf(task);
-  const question = `Approve one more repair round for ${task.id} after ${spent} spent rounds and limit ${limit}?`;
+  const max = facts.maxRounds, { spent, limit } = holdLimit(task, max);
   const gates = facts.gates.filter(g => g.id === approval);
-  if (!/^G[1-9]\d*$/.test(approval ?? "") || gates.length !== 1
-    || gates[0].task !== task.id || gates[0].question !== question
-    || gates[0].options !== "approve|decline" || gates[0].answer !== "approve"
-    || (task.approvals ?? "").split(",").includes(approval)
+  if (!/^G[1-9]\d*$/.test(approval ?? "") || gates.length !== 1 || !asksHold(gates[0], task, max) || !["one more round", "approve"].includes(gates[0].answer)
     || !Number.isSafeInteger(max) || max < 1 || max > 10
     || !Number.isSafeInteger(spent) || spent < 0 || !Number.isSafeInteger(Math.max(spent, limit) + 1)) {
-    refuse(`${task.id} needs a new task-specific repair approval. Ask a gate with question "${question}" and options "approve|decline". After the owner chooses approve, resume with state=building or state=briefed and approval=<G>. Nothing changed.`);
+    refuse(`${task.id} needs the owner's answer "${HOLD_OPTIONS[1]}" to its hold question: ${holdAsk(task, max)}. After that answer, resume with state=building or state=briefed and approval=<G>. The answer "${HOLD_OPTIONS[0]}" moves ${task.id} by itself, and "${HOLD_OPTIONS[2]}" keeps it held. Nothing changed.`);
   }
   return Math.max(spent, limit) + 1 - max;
+}
+
+function holdOutcome(dir, g, answer, project, env) {
+  if (g.options !== HOLD_OPTIONS.join("|") || answer !== HOLD_OPTIONS[0]) return undefined;
+  const tasks = read(dir, "tasks"), task = tasks.find((t) => t.id === g.task);
+  if (!asksHold(g, task, config(env, dir).max_rounds)) return `${g.task} stays ${task?.state ?? "unknown"}: ${g.id} is not the question of its round hold now`;
+  const tip = task.branch && branchTip(project, task.branch, env);
+  const to = tip && !blockingOf(read(dir, "findings"), task.id).length && logbookView(project, env).cleanCycles(task.id, tip) !== 0 ? "verifying" : "reviewing";
+  Object.assign(task, { state: to, hold: "", approvals: [task.approvals, g.id].filter(Boolean).join(",") });
+  write(dir, "tasks", tasks);
+  return `${task.id} held → ${to}: no repair round`;
 }
 
 const missing = (what, ids) => refuse(`no ${what}. ${ids.length ? `The latest: ${ids.slice(-10).join(", ")}.` : "There is none yet."}`);
@@ -3057,15 +3071,16 @@ function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, 
   Object.assign(g, { answer, ...marks });
   const adopted = g.kind === LINT_GATE && answer === OFFER_OPTIONS[0] ? adoptTask(dir, g, opt, project, env) : "";
   if (g.kind === LINT_GATE && answer === OFFER_OPTIONS[2]) logbookConfig(dir, ["lint_offer=never"]);
-  const designed = g.kind === DESIGN_GATE ? designOutcome(dir, g, answer, picked.at, env) : undefined;
+  const designed = g.kind === DESIGN_GATE ? designOutcome(dir, g, answer, picked.at, env) : undefined, lifted = holdOutcome(dir, g, answer, project, env);
   write(dir, "gates", gates);
   const own = answer.startsWith("other: ") || answerOption(DESIGN_OPTIONS, answer) === 1;
-  write(dir, "decisions", [...read(dir, "decisions"), { at: picked.at, task: g.task, decision: `${g.question} → ${answer}`, why: own ? "the user's own words" : "the user's answer" }, ...(designed ? [{ at: picked.at, task: g.task, decision: `${g.id} design: ${designed}`, why: "the user's answer to a design question" }] : [])]);
+  write(dir, "decisions", [...read(dir, "decisions"), { at: picked.at, task: g.task, decision: `${g.question} → ${answer}`, why: own ? "the user's own words" : "the user's answer" }, ...(designed ? [{ at: picked.at, task: g.task, decision: `${g.id} design: ${designed}`, why: "the user's answer to a design question" }] : []),
+    ...(lifted ? [{ at: picked.at, task: g.task, decision: `${g.id} hold: ${lifted}`, why: "the user's answer to a hold question" }] : [])]);
   const listed = g.kind === "replace" ? replaceOf(g)?.tasks ?? [] : [];
   if (listed.length > 1) return `${g.id} answered · ${answer} · nothing replaced: none of the ${listed.length} tasks changes its chief, and no run ended. ${g.id} is spent: to change the chief, open a new takeover gate.`;
   const kept = g.kind === "replace" && read(dir, "tasks").find((t) => t.id === g.task);
   if (kept) return `${g.id} answered · ${answer} · nothing replaced: ${kept.id} keeps ${kept.chief ? `its chief ${kept.chief}` : "no owning chief"}, and no run ended. ${g.id} is spent: to change the chief, open a new takeover gate.`;
-  return `${g.id} answered · ${answer}${adopted}${designed ? ` · ${designed}` : ""}`;
+  return `${g.id} answered · ${answer}${adopted}${designed ? ` · ${designed}` : ""}${lifted ? ` · ${lifted}` : ""}`;
 }
 const lastDesignGate = (gates, task) => gates.filter((g) => g.kind === DESIGN_GATE && g.task === task).at(-1);
 const designApproved = (gates, task) => [0, 1].includes(answerOption(DESIGN_OPTIONS, lastDesignGate(gates, task)?.answer));
@@ -3707,7 +3722,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (!granted) {
           Object.assign(task, { state: "held", hold: "round" });
           write(dir, "tasks", tasks);
-          return `${task.id} held: ${round - 1} repair rounds did not make it clean. Stop and ask the user.`;
+          return `${task.id} held: ${round - 1} repair rounds did not make it clean. Stop and ask the user the hold question: ${holdAsk(task, config(env, dir).max_rounds)}.`;
         }
         Object.assign(task, { extra: String(extraOf(task) + 1), hold: "" });
         limit += 1;

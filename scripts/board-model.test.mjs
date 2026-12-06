@@ -479,6 +479,8 @@ test("R1073-1, R1073-2, R1076-5: Next after a gate names the step that waits for
   assert.deepEqual([answered.loop.now, answered.loop.next, answered.reasons], [{ needs: false, stale: false, text: "Held by the chief. You answered gate G3, so the chief moves it on." }, "The build goes on, or the chief briefs it again.", []]);
   const rounds = oneTask(task("T1", "held", { hold: "round", round: "3" }));
   assert.deepEqual([rounds.loop.now.text, rounds.loop.next, rounds.reasons], ["Held after 3 repair rounds that did not make it clean.", "The chief decides how it goes on. If it needs you, its question shows in Needs you.", []]);
+  const kept = oneTask(task("T1", "held", { hold: "round", round: "3" }), gate("keep held"));
+  assert.deepEqual([kept.loop.now.text, kept.loop.next], ["Held after 3 repair rounds that did not make it clean. You answered gate G3: keep held.", "It waits for you."], "T1367: after the answer keep held, the board does not say that the chief moves the task on");
   assert.equal(taskWord(rounds).word, "in progress", "T1099 (F-T1099-61): a held task with no question is not the owner's, so its Next line does not say that the chief asks you");
   const replan = oneTask(task("T1", "replan", { round: "2" }));
   assert.deepEqual([replan.loop.now.needs, replan.loop.next], [false, "The chief briefs it again."]);

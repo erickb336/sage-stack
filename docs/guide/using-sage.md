@@ -171,6 +171,21 @@ When a design waits for your approval, the chief asks a design question. It has 
 - **Not copied.** When the design is gone or too big, your answer still counts. The chief's output and the logbook's decisions say "not copied" and why.
 - **No other way to the build.** A design task moves from waiting for you to the build only on an approval of its latest design question.
 
+### A hold question
+
+A task is held when its repair rounds are spent (3 by default) and its findings are not fixed yet. The chief then asks you one hold question, for example "T12 is held after 3 repair rounds (limit 3). What next?". It has three fixed answers:
+
+| Answer | What happens |
+| --- | --- |
+| merge as it is | The task leaves the hold with no repair round: back to review, or to verifying when no medium or high finding is open and its last commit has a clean cycle. It still needs its clean cycles to merge, so the chief moves or dismisses the open findings as you say. A later repair holds the task again, with a new question. |
+| one more round | The task gets one more repair round, as before. |
+| keep held | Nothing changes. The task waits for you. |
+
+- **Only your answer counts.** No chief and no lead can lift a hold by itself. One exception stays: with autopilot on, the chief can give itself a round, up to round 5 in all, with a reason in the decision trail.
+- **Findings of the round.** A medium finding of the last round moves to a follow-up task only after your answer that names it.
+- **One answer for one hold.** Each answer counts once. An answer to an older question, for an earlier round count, moves nothing.
+- **Older questions.** A hold question from before this change has the answers approve and decline. An approve answer to it still gives one more round.
+
 ### Prior art
 
 Each design, engineering check (PE), arena and investigation names its prior art: the existing stacks and tools that do the same job, and what sage takes from them. The agents follow one rule, in Claude and in Codex (`core/references/prior-art.md` in the plugin's folder):

@@ -188,22 +188,28 @@ For a board phrase, the sage hook's note gives these commands, and the board ser
 The default root is `$CODEX_HOME/sage`, or `~/.codex/sage`; `SAGE_HOME` overrides it. A project with a row in `bindings.tsv` uses a logbook of the shared root instead: `SAGE_SHARED_HOME`, `<SAGE_HOME>/shared`, or `~/.sage`. Keep providers separate unless the owner requests sharing. For an explicit combined board, `SAGE_BOARD_ROOTS` accepts a JSON list of sources with distinct `id` values and absolute `path` values. Preserve source identities. Do not add another provider's root without authorization. Board/status commands do not activate mode or dispatch agents.
 
 
-### An approved repair after a round hold
+### The hold question of a round hold
 
-A round hold needs an explicit answer from the owner. A default answer does not grant a repair.
+A round hold needs an explicit answer from the owner. A default answer does not lift the hold.
 
-For a task with four spent rounds and a current limit of three, open a gate on that task:
+When `round` says held, it prints the one hold question of that hold. Open that gate on the task, with the question and the options exactly as printed. For a task with four spent rounds and a current limit of three:
 
 ```text
-gate_add: task=T1, question=Approve one more repair round for T1 after 4 spent rounds and limit 3?, options=approve|decline, recommend=approve, message=<the question message file>
+gate_add: task=T1, question=T1 is held after 4 repair rounds (limit 3). What next?, options=merge as it is|one more round|keep held, recommend=<n>, message=<the question message file>
 ```
 
-After the owner chooses approve, record that answer with `gate_answer`, then call `task_set` with `task: T1` and `fields: {"state":"building","approval":"G1"}`. Use the actual gate ID. Use `briefed` instead of `building` when a new brief is needed. The CLI form is `task T1 set state=building approval=G1`.
+The state tool fixes the question and its three answers. Recommend one answer, and never answer for the owner. Record the owner's answer with `gate_answer`. Use the actual gate ID.
 
-The limit is `max_rounds + extra`. One approval permits the next round above the greater of spent rounds and that limit. This example permits round five; round six holds again. The task keeps its cumulative rounds, PR, branch, earlier allowances and review minimum.
+| Answer | What the state tool does | Your next step |
+| --- | --- | --- |
+| 1 merge as it is | The answer moves the task out of the hold, with no repair round: to verifying when no medium or high finding is open and the branch tip has a full clean cycle, else to reviewing. | Move or dismiss each open fix finding as the owner said (a medium fix of the round moves only after an owner question that names it). Then the lead runs the clean cycles. A later `round` holds the task again and needs a new hold question. |
+| 2 one more round | Nothing yet. | Call `task_set` with `task: T1` and `fields: {"state":"building","approval":"G1"}`, or `briefed` in place of `building` when a new brief is needed. The CLI form is `task T1 set state=building approval=G1`. |
+| 3 keep held | Nothing: the task stays held. | Wait for the owner. Ask the hold question again only when something changed. |
 
-Missing, declined, wrong-task, stale, malformed or used approvals refuse before any changes. A repeated CLI or `task_set` call after success refuses and adds nothing. After an uncertain result, read the task before a new request. The allowance and used gate IDs share one task-row write.
+The limit is `max_rounds + extra`. One "one more round" answer permits the next round above the greater of spent rounds and that limit. This example permits round five; round six holds again. The task keeps its cumulative rounds, PR, branch, earlier allowances and review minimum.
+
+Missing, other, wrong-task, stale, malformed or used answers refuse before any changes. A repeated CLI or `task_set` call after success refuses and adds nothing. After an uncertain result, read the task before a new request. The allowance and used gate IDs share one task-row write. A gate in the earlier form ("Approve one more repair round for T1 after 4 spent rounds and limit 3?", options `approve|decline`), answered approve, works as "one more round".
 
 ### An extra round in autopilot
 
-While autopilot is on for your session, you give the next round past `max_rounds` yourself, up to 5 rounds in all, with the reason: the `round` tool with `task: T1` and `why`, the reason (CLI: `round T1 --why "<reason>"`). It works from the round hold or before it, and writes a decision row with the reason. Without `--why`, with autopilot off, or for round 6 and later, the round hold and the owner's gate above stay. Only the chief gives such a round: a lead's `round` takes no `why`.
+While autopilot is on for your session, you give the next round past `max_rounds` yourself, up to 5 rounds in all, with the reason: the `round` tool with `task: T1` and `why`, the reason (CLI: `round T1 --why "<reason>"`). It works from the round hold or before it, and writes a decision row with the reason. Without `--why`, with autopilot off, or for round 6 and later, the round hold and the owner's question above stay. Only the chief gives such a round: a lead's `round` takes no `why`.
