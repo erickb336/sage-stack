@@ -980,12 +980,19 @@ function compareRetainedReport(input, env = process.env) {
 
 const blockingOf = (findings, id) => findings.filter((f) => f.task === id && f.status === "open" && f.severity !== "low");
 const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`);
-const MOVE_WHY = /(?:^| · )the (?:follow-up|open) task \(from (R[1-9]\d*), (low|medium|high)\)/;
+const MOVE = /^(\S+) moved to (T[1-9]\d*) as (F-T[1-9]\d*-[1-9]\d*)(?::|$)/;
+const MOVE_PART = /^the (?:follow-up|open) task(?: \(from (R[1-9]\d*), (low|medium)\))?: /;
+const OLD_MOVE_PART = / · (the (?:follow-up|open) task[ :].*)$/;
+function findingMoveOf({ decision, why }) {
+  const [, was, to, key] = MOVE.exec(decision) ?? [];
+  const place = was && (MOVE_PART.exec(why) ?? MOVE_PART.exec(OLD_MOVE_PART.exec(why)?.[1] ?? ""));
+  return place ? { was, to, key, from: place[1], severity: place[2] } : undefined;
+}
 function movedOf(decisions, task, run) {
   const moved = new Map();
   for (const d of decisions) {
-    const [, from, severity] = (d.task === task.id && / moved to T[1-9]\d* as /.test(d.decision) && MOVE_WHY.exec(d.why)) || [];
-    if (from === run) moved.set(d.decision.split(" ")[0], severity);
+    const move = d.task === task.id && findingMoveOf(d);
+    if (move && move.from === run) moved.set(move.was, move.severity);
   }
   return [...moved].map(([key, severity]) => ({ key, severity, moved: true }));
 }
@@ -1194,7 +1201,7 @@ function write(dir, table, rows) {
 
 const now = () => new Date().toISOString().slice(0, 19) + "Z";
 const IDS = { tasks: ["id", "keys", "waits", "milestone"], runs: ["id", "task"], findings: ["task", "key", "run"], ledger: ["task", "run"], gates: ["id", "task"], decisions: ["task"], milestones: ["id", "pilot", "gate"] };
-const subjects = ({ decision, why }) => (why.startsWith("the follow-up task") && /^(\S+) moved to (\S+) as (\S+):/.exec(decision)?.slice(1)) || [decision];
+const subjects = (row) => { const move = findingMoveOf(row); return move ? [move.was, move.to, move.key] : [row.decision]; };
 function nextId(dir, prefix) {
   let max = 0n;
   const take = (text, re) => {
@@ -3872,7 +3879,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         Object.assign(f, { task: to.id, key: nextId(dir, `F-${to.id}-`), round: to.round, triage: "fix", reason: `moved from ${was}`, run: "" });
         write(dir, "findings", findings);
         const reopened = into !== undefined && ["verified", "pr-ready"].includes(to.state) ? to.state : "";
-        write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${was} moved to ${to.id} as ${f.key}: ${f.summary}`, why: `${reason ? `${reason} · ` : ""}${into === undefined ? "the follow-up task" : "the open task"}${from ? ` (from ${from}, ${f.severity})` : ""}: ${to.title}` }, ...(reopened ? [{ at: now(), task: to.id, decision: `${reopened} → reviewing`, why: `${f.key} moved in from ${id}` }] : [])]);
+        write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${was} moved to ${to.id} as ${f.key}: ${f.summary}`, why: `${into === undefined ? "the follow-up task" : "the open task"}${from ? ` (from ${from}, ${f.severity})` : ""}: ${to.title}${reason ? ` · ${reason}` : ""}` }, ...(reopened ? [{ at: now(), task: to.id, decision: `${reopened} → reviewing`, why: `${f.key} moved in from ${id}` }] : [])]);
         if (reopened) {
           move(to, "reviewing");
           write(dir, "tasks", tasks);
