@@ -1302,7 +1302,7 @@ test("T294: a cleared verdict alone never gives a clean cycle", () => {
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   failedReview(s, "T1", "findings");
   s.ok("finding", "move", "T1", "F-T1-1", "--to", "Later");
-  assert.equal(s.no("merge-check", "--sha", SHA), "sage: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
+  assert.equal(s.no("merge-check", "--sha", SHA), "sage: T1: 0 of 1 clean cycles on this SHA; cycle 1 does not count: a move or dismissal above low of its runs has no owner's answer on its record (finding triage or finding move with --gate G<n>); never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
 
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "risky", "--size", "small", "--risk", "data");
   toReviewing(s, "T3");
