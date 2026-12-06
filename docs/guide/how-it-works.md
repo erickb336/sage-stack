@@ -79,7 +79,12 @@ A **cycle** is one full set of fresh reviews and QA on one commit. A new commit 
 
 A task is **verified** after 1 clean cycle. With autopilot on, it **merges** after its clean cycles on the same commit: 1 for a tiny or small task, 2 for a large task or any task with a risk flag.
 
-A cycle whose findings you moved or dismissed, by your answer to the question that names each one, is **cleared**. A large task without a risk flag can count one cleared cycle as its second, next to one fully clean cycle. A cycle that the chief cleared alone does not count, and a task with a risk flag needs 2 fully clean cycles.
+A cycle whose findings you moved or dismissed, by your answer to the question that names each one, is **cleared**. A large task without a risk flag can count one cleared cycle as its second, next to one fully clean cycle:
+
+- Your answer must be that move or that dismissal, and the chief's move or dismissal names your question.
+- A cycle that the chief cleared alone does not count, also when its review then gave a clean verdict.
+- A finding that the proof check did not reproduce keeps its cycle fully clean.
+- A task with a risk flag needs 2 fully clean cycles.
 
 **The table of moves.** The state tool keeps one table of the moves that a task can make in one step. The picture above shows most of them; the table adds designing and awaiting you.
 

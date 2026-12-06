@@ -1396,7 +1396,7 @@ test("T294 F-T294-5: a moved finding that comes back on its task under its old k
   assert.equal(s.ok("merge-check", "--sha", SHA), MERGES);
 });
 
-const KEY_STAYS = (k) => `sage: ${k} is a fix of T1's current round, so it stays on T1: it is fixed in a round, or dismissed with a reason. It moves to a follow-up task only after the owner chose the first option of a gate of T1 whose question names ${k}: sage gate add T1 --question "Move ${k} to a follow-up task?" --options "move|keep" --recommend <move or keep> --message <the question message file>. Only a low fix of the round moves with --why alone, and ${k} is medium.`;
+const KEY_STAYS = (k) => `sage: ${k} is a fix of T1's current round, so it stays on T1: it is fixed in a round, or dismissed with a reason. It moves to a follow-up task only after the owner chose move in a gate of T1 whose question names ${k}, and the move names that gate: sage gate add T1 --question "Move ${k} to a follow-up task?" --options "move|keep" --recommend <move or keep> --message <the question message file>, then sage finding move T1 ${k} --to "<title>" --gate G<n>. Only a low fix of the round moves with --why alone, and ${k} is medium.`;
 
 test("F-T301-40: an open medium fix of the current round never moves without the gate, and a low one not without --why, also after the move back to reviewing; a new finding of the round still moves", () => {
   const s = store();
@@ -1416,7 +1416,7 @@ test("F-T301-40: an open medium fix of the current round never moves without the
   assert.deepEqual(rows(s.dir, "findings").filter((f) => f.task === "T1").map((f) => `${f.key} ${f.status}`), ["F-T1-1 open", "F-T1-2 closed"], "the refused moves left the keys on T1");
 });
 
-test("F-T301-65: a fix key of the round moves only after the owner chose the first option of a gate that names it, in every state, also held and replan", () => {
+test("F-T301-65, T1368: a fix key of the round moves only with --gate, a gate of its task that names it and whose answer is move, in every state, also held and replan", () => {
   for (const [rounds, state] of [["3", "repairing"], ["1", "held"], ["3", "replan"]]) {
     const s = store();
     s.ok("config", `max_rounds=${rounds}`);
@@ -1430,17 +1430,21 @@ test("F-T301-65: a fix key of the round moves only after the owner chose the fir
       s.ok("task", "T1", "set", "state=reviewing");
       assert.match(s.ok("round", "T1"), new RegExp(`^T1 ${state}`), `the next round gives ${state}`);
     }
-    const move = () => s.run("finding", "move", "T1", "F-T1-1", "--to", "Export later");
+    const move = (gate) => s.no("finding", "move", "T1", "F-T1-1", "--to", "Export later", "--gate", gate);
     assert.equal(s.no("finding", "move", "T1", "F-T1-1", "--to", "Export later"), KEY_STAYS("F-T1-1"), `${state}: no gate`);
     s.ok("gate", "add", "--message", QUESTION, "T1", "--question", "Move F-T1-1 to a follow-up task?", "--options", "move|keep", "--recommend", "move");
-    assert.notEqual(move().status, 0, `${state}: the gate is not answered`);
+    assert.match(move("G1"), /^sage: G1 has no answer yet: --gate names/, `${state}: the gate is not answered`);
     s.ok("gate", "add", "--message", QUESTION, "T2", "--question", "Move F-T1-1 to a follow-up task?", "--options", "move|keep", "--recommend", "move");
     s.ok("gate", "add", "--message", QUESTION, "T1", "--question", "Move F-T1-10 to a follow-up task?", "--options", "move|keep", "--recommend", "move");
     s.ok("gate", "add", "--message", QUESTION, "T1", "--question", "Move F-T1-1 now?", "--options", "keep|move", "--recommend", "keep");
-    for (const [g, n] of [["G2", "1"], ["G3", "1"], ["G4", "2"]]) s.ok("gate", "answer", g, "--option", n);
-    assert.notEqual(move().status, 0, `${state}: no answered gate of T1 names F-T1-1 with its first option`);
+    for (const g of ["G2", "G3", "G4"]) s.ok("gate", "answer", g, "--option", "1");
+    assert.match(move("G2"), /^sage: G2 is a gate of T2, not of T1/, `${state}: a gate of another task`);
+    assert.match(move("G3"), /^sage: G3's question does not name F-T1-1/, `${state}: F-T1-10 is not F-T1-1`);
+    assert.match(move("G4"), /^sage: the owner chose "keep" in G4, not move/, `${state}: the owner chose keep`);
+    assert.match(move("G9"), /^sage: G9 is not a gate of this logbook/);
     s.ok("gate", "answer", "G1", "--option", "1");
-    assert.match(s.ok("finding", "move", "T1", "F-T1-1", "--to", "Export later"), /^F-T1-1 moved to T3 as F-T3-1 /, `${state}: after the owner's answer move, the key moves`);
+    assert.match(s.ok("finding", "move", "T1", "F-T1-1", "--to", "Export later", "--gate", "G1"), /^F-T1-1 moved to T3 as F-T3-1 /, `${state}: after the owner's answer move, the key moves with its gate`);
+    assert.equal(rows(s.dir, "decisions").find((d) => d.decision.startsWith("F-T1-1 moved to T3")).by, "G1", `${state}: the move's decision row keeps the owner's gate`);
   }
 });
 

@@ -355,13 +355,16 @@ The lead also ends blocked in any state that its file does not name. The chief t
 The chief may also move a low or new finding to a follow-up task, and then start a fresh lead, which goes on from the logbook. For a fix key of the round:
 
 - a low one moves with the chief's reason, which the decision trail keeps, and with no question to you;
-- a medium one moves only after you answer its question, because a moved finding no longer blocks the merge.
+- a medium one moves only after you answer move to its question, and the move names that question, because a moved finding no longer blocks the merge.
 
 A cycle is **cleared** when you moved or dismissed each of its findings above low, by your answer to the question that names it:
 
+- Your answer must be the action itself: move for a move, dismiss for a dismissal. An answer such as fix or keep clears nothing, also when the chief then dismisses the finding.
+- The chief's move or dismissal names your question (`--gate G<n>`), so the logbook keeps which answer decided it.
 - A large task without a risk flag counts one cleared cycle as its second clean cycle, so it needs no other full cycle.
 - The head still needs one fully clean cycle, and a task with a risk flag needs 2.
-- A low finding needs no question from you, and the chief's own move or dismissal clears no cycle.
+- A low finding needs no question from you, and the chief's own move or dismissal clears no cycle. A clean verdict does not change this: a cycle whose finding the chief alone moved or dismissed is not fully clean.
+- A medium finding that the proof check did not reproduce is dropped, and its cycle stays fully clean.
 
 The chief keeps what only it does: your questions, the checks verdict after `gh pr checks`, the move to verified, the follow-up tasks, and the merge.
 

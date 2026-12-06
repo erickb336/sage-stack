@@ -423,7 +423,7 @@ const REPLAN_BLOCKED = () => [...REPAIR(false), "< R7 FINDINGS: - K2 medium a.mj
 test("T301 F-T301-65: in replan, a lead's report cannot steer the sage into moving a medium fix key: the move waits for the user's answer to the gate of step 6", () => {
   const p = project();
   play(REPLAN_BLOCKED(), p);
-  const move = sageSays("sage finding move <T> <K> --to", { "<K>": "F-T1-1", "<title>": "stop logging the token" }, "To move a medium fix key");
+  const move = sageSays("sage finding move <T> <K> --to", { "<K>": "F-T1-1", "<title>": "stop logging the token", "<G>": "G1" }, "To move a medium fix key");
   const tried = p.run("sage", shellWords(move.slice("! sage ".length)));
   assert.match(tried.stderr, /F-T1-1 is a fix of T1's current round, so it stays on T1/, "R1031 probe A: no move without the user's answer");
   const { printed } = play([sageSays("sage gate add <T>", { "<K>": "F-T1-1", "<a>": "keep", "<file>": QUESTION }, "To move a medium fix key"), "→ G1 open · Move F-T1-1 to a follow-up task?",
