@@ -112,9 +112,9 @@ export const TOOLS = {
     pos: ["task"], argv: (i) => ["finding", "add", i.task],
   },
   finding_triage: {
-    describe: "Triage a finding: fix, dismiss (needs a reason, or proof) or ask the owner. proof names the done proof check (a qa run) whose report reran the finding's proof on its head: reproduced or could not run backs fix, not reproduced backs dismiss.",
+    describe: "Triage a finding: fix, dismiss (needs a reason, or proof) or ask the owner. proof names the done proof check (a qa run) whose report reran the finding's proof on its head: reproduced or could not run backs fix, not reproduced backs dismiss. gate names the owner's answered gate behind a dismissal: a gate of the task whose question names the key, answered dismiss. Only a dismissal with the owner's gate (or a proof check) counts toward the merge's cycles.",
     input: { task, key: z.string().describe("the finding key, for example F-T7-1"), decision: z.enum(["fix", "dismiss", "ask"]), reason: optional("the reason, needed to dismiss without proof"),
-      proof: id("R", "the run id of the proof check").optional() },
+      proof: id("R", "the run id of the proof check").optional(), gate: id("G", "the owner's gate whose answer is dismiss").optional() },
     pos: ["task", "key", "decision"], argv: (i) => ["finding", "triage", i.task, i.key, i.decision],
   },
   finding_close: {
@@ -122,9 +122,9 @@ export const TOOLS = {
     input: { task, key: z.string().describe("the finding key") }, pos: ["task", "key"], argv: (i) => ["finding", "close", i.task, i.key],
   },
   finding_move: {
-    describe: "Move an open medium or low finding to a new follow-up task, which the tool frames (to, the title, and size), or into an open task of this logbook (into, the task id). Give to or into. The finding arrives triaged fix: close it after a re-check confirms the fix. A fix key of the task's current round moves with why when it is low, and only after the owner's gate when it is medium.",
+    describe: "Move an open medium or low finding to a new follow-up task, which the tool frames (to, the title, and size), or into an open task of this logbook (into, the task id). Give to or into. The finding arrives triaged fix: close it after a re-check confirms the fix. A fix key of the task's current round moves with why when it is low, and with gate when it is medium. gate names the owner's answered gate behind the move: a gate of the task whose question names the key, answered move. Only a move with the owner's gate counts toward the merge's cycles.",
     input: { task, key: z.string().describe("the finding key"), to: optional("the title of a new follow-up task, never a task id"), into: id("T", "an open task to move the finding into").optional(), size: optional("tiny, small or large (small by default); not with into"),
-      why: optional("the reason of the move, which the decision trail keeps; needed for a low fix key of the current round") },
+      why: optional("the reason of the move, which the decision trail keeps; needed for a low fix key of the current round"), gate: id("G", "the owner's gate whose answer is move").optional() },
     pos: ["task", "key"], argv: (i) => ["finding", "move", i.task, i.key],
   },
   verdict: {

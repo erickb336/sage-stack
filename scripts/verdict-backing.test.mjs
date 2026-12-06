@@ -73,7 +73,7 @@ test("T483: a FINDINGS report never backs review-clean, in every form in which t
   }
 });
 
-test("T483: a FINDINGS report backs a clean verdict after triage of each of its findings: dismissed, moved or closed", () => {
+test("T483: a FINDINGS report backs a clean verdict after triage of each of its findings: dismissed, moved or closed; T1368: a cycle whose finding the chief alone moved or dismissed is not fully clean", () => {
   const s = logbook();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   const r1 = s.reviewed("T1", "code-reviewer", FINDINGS);
@@ -94,6 +94,8 @@ test("T483: a FINDINGS report backs a clean verdict after triage of each of its 
   s.ok("finding", "add", "T1", "--source", "sage", "--severity", "high", "--summary", "a lost row", "--key", `${r3}-1`);
   s.ok("finding", "triage", "T1", `${r3}-1`, "dismiss", "--reason", "the row is kept");
   assert.match(s.ok("verdict", "T1", "--kind", "review-clean", "--sha", SHA, "--cycle", "2", "--run", r3), /^T1 review-clean · a1b2c3d · cycle 2$/);
+  s.ok("verdict", "T1", "--kind", "checks-pass", "--sha", SHA);
+  assert.match(s.no("merge-check", "--sha", SHA), /^sage: T1: 0 of 1 clean cycles on this SHA; cycles 1, 2, 3 do not count: a move or dismissal above low of its runs has no owner's answer on its record/, "the chief alone moved or dismissed each finding: no clean verdict here makes a fully clean cycle");
 });
 
 test("T483: each review or QA verdict that no kept report backs is refused, with what to do", () => {
