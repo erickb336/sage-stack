@@ -38,7 +38,7 @@ const FORK_NOTE = 'sage: this thread is a fork, so sage mode and autopilot are o
 const OFF_IN_CODEX = "sage: in Codex, a merge that sage admitted before this off can still complete. Say so in the line that confirms the switch.";
 const onOff = (value) => (value ? "on" : "off");
 const still = (on) => (on ? "Autopilot is still on, from the user's earlier on phrase." : "Autopilot is still off.");
-const switchedNone = (on, why) => `sage: this request switched no mode, because ${why.cause}. ${still(on)} ${on ? "For a new on phrase to count" : "To turn autopilot on"}, ${onAgain(why.onStep)}.`;
+const switchedNone = (on, why) => `sage: this request switched no mode, because ${why.cause}. ${still(on)} ${on ? "For a new on phrase to count" : "To turn autopilot on"}, ${onAgain(why.onStep)}.${why.also ? ` ${why.also}.` : ""}`;
 const STEER = "sage: this on phrase joined the running turn. It counts once Codex's record shows it in this turn; until then, sage's merges wait. Say so in one line of your reply.";
 function activation(input, state, env) {
   const record = readRecord(input.transcript_path);

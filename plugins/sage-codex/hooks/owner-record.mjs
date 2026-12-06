@@ -9,28 +9,19 @@ const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_
 const ORIGINS = Object.freeze({ user: "person", exec: "person", composer: "person", remote_ios: "person", queue: "queue",
   composer_queue: false, composer_queue_run_now: false, page_composer: false, edit_user_message: false,
   automation_cron_scheduled: false, automation_heartbeat_scheduled: false, app_tool_send_message: false, goal: false });
-const ATTRIBUTION = ["turn_id", "parent_turn_id", "initiating_agent_path", "root_turn_id"];
 const RETRIES = 3;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const detached = (value) => typeof value === "string" ? Buffer.from(value, "utf16le").toString("utf16le")
   : value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
-const kind = (value) => value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
-const span = (length) => length <= 8 ? "1 to 8" : length <= 32 ? "9 to 32" : "more than 32";
+const TURN_ORIGINS = Object.freeze({ person: Object.freeze({ counts: "person" }), queue: Object.freeze({ counts: "queue" }),
+  "turn-not-owner": Object.freeze({ counts: false, code: "turn-not-owner" }), "turn-agent-started": Object.freeze({ counts: false, code: "turn-agent-started" }) });
 
 function origin(attribution) {
-  if (!isObject(attribution)) return { counts: null, code: "turn-not-owner", shape: `turn_attribution ${attribution === undefined ? "absent" : kind(attribution)}` };
-  const trigger = attribution.turn_trigger;
-  const known = typeof trigger === "string" && Object.hasOwn(ORIGINS, trigger);
-  const value = !Object.hasOwn(attribution, "turn_trigger") ? "absent" : typeof trigger !== "string" ? kind(trigger)
-    : known ? `"${trigger}"` : trigger ? `another string of ${span(trigger.length)} characters` : "empty string";
-  const fields = ATTRIBUTION.map((key) => `${key} ${Object.hasOwn(attribution, key) ? kind(attribution[key]) : "absent"}`);
-  const others = Object.keys(attribution).filter((key) => key !== "turn_trigger" && !ATTRIBUTION.includes(key)).length;
-  const shape = `turn_trigger ${value}; ${fields.join(", ")}; ${others ? "other fields" : "no other fields"}`;
-  if (trigger == null) return { counts: null, code: "turn-not-owner", shape };
-  const base = known ? ORIGINS[trigger] : false;
-  const code = !base ? "turn-not-owner" : attribution.initiating_agent_path != null || attribution.parent_turn_id != null ? "turn-agent-started" : undefined;
-  return { counts: code ? false : base, code, shape };
+  const trigger = isObject(attribution) ? attribution.turn_trigger : undefined;
+  const base = typeof trigger === "string" && Object.hasOwn(ORIGINS, trigger) && ORIGINS[trigger];
+  if (!base) return TURN_ORIGINS["turn-not-owner"];
+  return TURN_ORIGINS[attribution.initiating_agent_path != null || attribution.parent_turn_id != null ? "turn-agent-started" : base];
 }
 export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 
@@ -43,6 +34,7 @@ const NEW_SESSION = "start a new session";
 const WAIT = "wait a moment";
 const MAIN_THREAD = "go to the main thread of the session";
 const TURN_END = "wait until this turn ends";
+const NEW_LABEL = "If you sent this phrase yourself as a new message, tell the chief, so that the chief can report Codex's new label";
 const UNREAD = unreadable("sage cannot read Codex's record of this session", "Ask for the merge again. If it refuses again, the owner merges the pull request in GitHub", RESUME_OR_NEW);
 const MISSING = unreadable("Codex's record of this session is missing", IN_GITHUB, NEW_SESSION);
 const NO_ACCESS = unreadable("sage has no permission to read Codex's record of this session", IN_GITHUB, NEW_SESSION);
@@ -76,7 +68,7 @@ const BINDING = {
   "turn-inactive": unreadable("Codex's record shows that this turn ended already", RESUME, WAIT),
   "turn-aborted": unreadable("Codex stopped this turn, for example because the owner pressed Esc", RESUME, WAIT),
   "competing-active-turn": unreadable("an earlier turn of this session never ended, so sage cannot tell which turn is the current one", RESUME, RESUME_OR_NEW),
-  "turn-not-owner": unreadable("Codex's record does not show that the owner started this turn, for example because an automation started it", RESUME, TURN_END),
+  "turn-not-owner": () => ({ ...unreadable("Codex's record does not show that the owner started this turn, for example because an automation started it", RESUME, TURN_END)(), also: NEW_LABEL }),
   "turn-agent-started": unreadable("an agent started this turn, not the owner", RESUME, TURN_END),
   "phrase-not-owner": unreadable("Codex's record does not show this on phrase as a message that the owner sent to this chat", RESUME, TURN_END),
 };
@@ -141,7 +133,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
   const budget = { ...RECORD_BUDGET, ...overrides };
   const deadline = now() + budget.milliseconds;
   for (let attempt = 0; ; attempt++) {
-    const record = { trigger: new Map(), origins: new Map(), opener: new Map(), agentOpened: new Set(), lastUser: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
+    const record = { trigger: new Map(), opener: new Map(), agentOpened: new Set(), lastUser: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
     let values = 0, facts = 0;
     const retain = (...items) => {
       const bytes = items.reduce((sum, item) => sum + (typeof item === "string" ? item.length * 2 : isObject(item) || Array.isArray(item) ? JSON.stringify(item).length * 2 : 8), 64);
@@ -162,13 +154,11 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       }
       if (entry.type === "event_msg" && p.type === "task_started") {
         if (!dispatchId(p.turn_id)) return FORM("invalid task_started turn id");
-        const from = origin(p.turn_attribution);
-        if (!record.origins.has(from.shape)) { const failed = retain(from.shape); if (failed) return failed; record.origins.set(from.shape, from); }
         if (!record.turns.has(p.turn_id)) { const failed = retain(p.turn_id, p.turn_id, p.turn_id); if (failed) return failed; }
         record.turns.set(detached(p.turn_id), record.turns.has(p.turn_id) ? null : i);
         record.latestStart = i;
         record.active.add(detached(p.turn_id));
-        record.trigger.set(detached(p.turn_id), record.origins.get(from.shape));
+        record.trigger.set(detached(p.turn_id), origin(p.turn_attribution));
       }
       if (entry.type === "event_msg" && ["task_complete", "turn_aborted"].includes(p.type)) {
         if (!dispatchId(p.turn_id)) return FORM("invalid terminal turn id");

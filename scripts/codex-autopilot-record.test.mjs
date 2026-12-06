@@ -58,8 +58,8 @@ function assertPlain(text) {
   assert.doesNotMatch(text.replace(/ \([^()]*\)$/, ""), /session_meta|\bline \d|partial|unknown type|ENOENT|EACCES/, text);
   for (const sentence of text.replace(/ \([^()]*\)$/, "").split(/(?<=\.) /)) assert.ok(sentence.split(" ").length <= 25, sentence);
 }
-function assertOwnerText({ cause, onStep, startStep }, label) {
-  for (const text of [cause, onStep, startStep]) {
+function assertOwnerText({ cause, onStep, startStep, also }, label) {
+  for (const text of [cause, onStep, startStep, ...(also === undefined ? [] : [also])]) {
     assert.equal(typeof text, "string", label);
     assert.doesNotMatch(text, /\b[a-z]+(?:-[a-z]+)+\b|\(|session_meta|\bE[A-Z]{3,}\b/, `${label}: ${text}`);
     assertPlain(text);
