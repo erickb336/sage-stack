@@ -846,15 +846,16 @@ for (const [name, own, other] of pairs) {
     assert.equal(w.tables(), before, "nothing changed");
   });
 
-  test(`${name}: T1025: the lead of the task that a finding moved into closes it after a re-check, like any fix finding`, (t) => {
+  test(`${name}: T1025: the lead of a building task that a finding moved into closes it after a re-check, like any fix finding`, (t) => {
     const w = world(t, own, other);
-    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
+    for (const title of ["a", "later"]) w.owner("task", "add", "--name", tname(), "--title", title, ...ADD);
     w.owner("run", "add", "T1", "--role", "qa");
     w.owner("finding", "add", "T1", ...QA);
-    w.owner("finding", "move", "T1", "F-T1-1", "--to", "later");
     w.owner("task", "T2", "set", "state=briefed");
     const lead = w.owner("run", "add", "T2", "--role", "lead").split(" ")[0];
-    for (const state of ["building", "reviewing"]) w.lead(lead, "task", "T2", "set", `state=${state}`);
+    w.lead(lead, "task", "T2", "set", "state=building");
+    w.owner("finding", "move", "T1", "F-T1-1", "--into", "T2");
+    w.lead(lead, "task", "T2", "set", "state=reviewing");
     assert.throws(() => w.lead(lead, "finding", "close", "T2", "F-T2-1"), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/);
     assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · re-run qa /);
     const check = w.lead(lead, "run", "add", "T2", "--role", "qa").split(" ")[0];
@@ -862,6 +863,23 @@ for (const [name, own, other] of pairs) {
     w.lead(lead, "run", "done", check, "--status", "done", "--tokens", "1");
     assert.equal(w.lead(lead, "finding", "close", "T2", "F-T2-1"), "F-T2-1 closed · fix");
     assert.match(w.lead(lead, "task", "T2", "set", "state=reviewing"), /^T2 reviewing/);
+  });
+
+  test(`${name}: T1369: a finding moved in before the build joins the brief, and the lead's first qa verdict closes it with no round`, (t) => {
+    const w = world(t, own, other);
+    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
+    w.owner("run", "add", "T1", "--role", "qa");
+    w.owner("finding", "add", "T1", ...QA);
+    assert.match(w.owner("finding", "move", "T1", "F-T1-1", "--to", "later"), / · in the brief: F-T2-1 \(medium, qa\)$/);
+    w.owner("task", "T2", "set", "state=briefed");
+    const lead = w.owner("run", "add", "T2", "--role", "lead").split(" ")[0];
+    for (const state of ["building", "reviewing"]) w.lead(lead, "task", "T2", "set", `state=${state}`);
+    w.lead(lead, "task", "T2", "set", "pr=5");
+    assert.throws(() => w.lead(lead, "round", "T2"), /T2 has no open findings marked fix/);
+    const check = w.lead(lead, "run", "add", "T2", "--role", "qa").split(" ")[0];
+    own.keepReport(w.project, { task: "T2", run: check, role: "qa", sha: SHA, text: reportFor("qa-pass") }, w.env);
+    w.lead(lead, "run", "done", check, "--status", "done", "--tokens", "1");
+    assert.match(w.lead(lead, "verdict", "T2", "--sha", SHA, "--kind", "qa-pass", "--cycle", "1", "--pr", "5", "--run", check), / · F-T2-1 moved in before the build: closed, confirmed fixed$/);
   });
 
   test(`${name}: F-T604-1: a write with a quoted value, read as the shell reads it, gives the plain write's result on both providers`, (t) => {

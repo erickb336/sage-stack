@@ -134,3 +134,91 @@ test("T1364 (F-T1364-1): the new key of a move row with a reason first is never 
   s.ok("log", "T1", "F-T1-7 moved to T2 as F-T2-7: a typo", "--why", "the owner chose a follow-up · the open task: Later");
   assert.match(s.ok("finding", "add", "T2", "--source", "owner", "--severity", "low", "--summary", "a new typo", "--class", "other"), /^F-T2-8\b/);
 });
+
+function movedIn({ source = "code-reviewer", into = "briefed" } = {}) {
+  const base = temp("sage-moved-in-"), project = join(base, "project");
+  mkdirSync(project);
+  installMergeHead(project);
+  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` };
+  delete env.SAGE_HOME;
+  const cli = (args) => spawnSync("node", [TOOL, ...args, "--project", project], { env, encoding: "utf8", timeout: 60_000 });
+  const expect = (status) => (...args) => {
+    const r = cli(args);
+    assert.equal(r.status, status, `sage ${args.join(" ")} printed: ${r.stdout}${r.stderr}`);
+    return (status ? r.stderr : r.stdout).trim();
+  };
+  expect(0)("link", "--separate");
+  const chief = ["--chief", chiefFor(project, "session-a", env)];
+  const ok = (...args) => expect(0)(...args, ...chief), no = (...args) => expect(1)(...args, ...chief);
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Later", "--size", "small");
+  ok("task", "T1", "set", "state=reviewing");
+  const found = ok("run", "add", "T1", "--role", source).split(" ")[0];
+  ok("run", "done", found, "--status", "done", "--tokens", "1");
+  ok("finding", "add", "T1", "--source", source, "--severity", "medium", "--summary", "a bad value", "--run", found, "--class", "other");
+  ok("task", "T2", "set", "state=briefed");
+  const lead = ok("run", "add", "T2", "--role", "lead").split(" ")[0];
+  const asLead = { ok: (...args) => expect(0)(...args, "--lead", lead), no: (...args) => expect(1)(...args, "--lead", lead) };
+  if (into === "building") asLead.ok("task", "T2", "set", "state=building");
+  const moved = ok("finding", "move", "T1", "F-T1-1", "--into", "T2");
+  if (into === "briefed") asLead.ok("task", "T2", "set", "state=building");
+  asLead.ok("task", "T2", "set", "state=reviewing");
+  asLead.ok("task", "T2", "set", "pr=5");
+  const review = (role, kind, { findings, row, sha = SHA } = {}) => {
+    const run = asLead.ok("run", "add", "T2", "--role", role).split(" ")[0];
+    keepReport(project, { task: "T2", run, role, sha, text: reportFor(kind, { findings }) }, env);
+    if (row) asLead.ok("finding", "add", "T2", "--source", role, "--severity", "medium", "--summary", row, "--run", run, "--class", "other");
+    asLead.ok("run", "done", run, "--status", "done", "--tokens", "1");
+    return { run, verdict: ["verdict", "T2", "--sha", sha, "--kind", kind, "--cycle", "1", "--pr", "5", "--run", run] };
+  };
+  const triage = (key) => / · triage (\w+)/.exec(ok("finding", "show", "T2", key))?.[1];
+  return { ok, no, asLead, moved, review, triage };
+}
+
+const MAY_MERGE_T2 = "T2 may merge: 1 clean cycle on this SHA";
+
+test("T1369 (1): a medium finding moved in at briefed lets the first clean cycle record with no round, and its clean verdict closes it", () => {
+  const s = movedIn();
+  assert.match(s.moved, /^F-T1-1 moved to T2 as F-T2-1 · T2 briefed · in the brief: F-T2-1 \(medium, code-reviewer\)$/);
+  assert.match(s.ok("task", "T2"), / · round 0 · .* · in the brief: F-T2-1 \(medium, code-reviewer\)/, "the lead's view names the brief item");
+  const code = s.review("code-reviewer", "review-clean");
+  assert.match(s.asLead.ok(...code.verdict), /^T2 review-clean · .* · F-T2-1 moved in before the build: closed, confirmed fixed$/, "no round first");
+  s.asLead.ok(...s.review("qa", "qa-pass").verdict);
+  s.ok("verdict", "T2", "--sha", SHA, "--kind", "checks-pass");
+  assert.equal(s.ok("merge-check", "--sha", SHA), MAY_MERGE_T2, "the first cycle is the clean cycle, with no repair round");
+  assert.match(s.ok("task", "T2"), /^T2 reviewing · small · round 0 · /, "no round was used");
+});
+
+test("T1369 (2): the source reviewer joins the first cycle when its role is not in the route, and only its verdict closes the brief item", () => {
+  const s = movedIn({ source: "security-reviewer" });
+  assert.match(s.moved, / · in the brief: F-T2-1 \(medium, security-reviewer, not on the route: add it to the first cycle\)$/);
+  for (const [role, kind] of [["code-reviewer", "review-clean"], ["qa", "qa-pass"]]) s.asLead.ok(...s.review(role, kind).verdict);
+  s.ok("verdict", "T2", "--sha", SHA, "--kind", "checks-pass");
+  assert.match(s.no("merge-check", "--sha", SHA), /T2 has open findings: F-T2-1\. Triage and close them first\. In the brief, each closed by the first verdict of its role: F-T2-1 \(medium, security-reviewer, not on the route: add it to the first cycle\)/, "the route's clean cycle alone does not merge");
+  assert.match(s.no("finding", "close", "T2", "F-T2-1"), /F-T2-1 is in the brief of T2: the first security-reviewer verdict on its build closes it when clean, or makes it a fix\. Nothing changed\./);
+  assert.match(s.asLead.ok(...s.review("security-reviewer", "security-clean").verdict), / · F-T2-1 moved in before the build: closed, confirmed fixed$/);
+  assert.equal(s.ok("merge-check", "--sha", SHA), MAY_MERGE_T2);
+});
+
+test("T1369 (3): when the first cycle does not confirm the brief item, it becomes a normal fix, and the normal round rules apply", () => {
+  const s = movedIn();
+  const code = s.review("code-reviewer", "findings", { findings: "\n- K1 medium a.js:1 the value is still bad", row: "the value is still bad" });
+  assert.match(s.asLead.ok(...code.verdict), / · F-T2-1 moved in before the build and is not confirmed: a fix now, for a round \(sage round T2\)$/);
+  assert.equal(s.triage("F-T2-1"), "fix");
+  const next = s.review("qa", "qa-pass", { sha: "b".repeat(40) });
+  assert.match(s.asLead.no(...next.verdict), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/);
+  assert.match(s.asLead.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · re-run code-reviewer on the repair's diff$/, "the moved-in finding is a fix of the round, and its source role re-checks it");
+});
+
+test("T1369 (4): a finding moved into a building task stays a fix as today, and a move before the build joins the brief", () => {
+  for (const [into, triage] of [["building", "fix"], ["briefed", "brief"]]) {
+    const s = movedIn({ into });
+    assert.equal(s.triage("F-T2-1"), triage, into);
+    assert.equal(s.moved.includes("in the brief"), into === "briefed", into);
+    const code = s.review("code-reviewer", "review-clean");
+    if (into === "building") {
+      assert.match(s.asLead.no(...code.verdict), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/, into);
+      assert.match(s.asLead.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · re-run code-reviewer /, into);
+    } else assert.match(s.asLead.ok(...code.verdict), /closed, confirmed fixed$/, into);
+  }
+});
