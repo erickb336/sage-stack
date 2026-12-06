@@ -381,6 +381,16 @@ A cycle is **cleared** when you moved or dismissed each of its findings above lo
 - A low finding needs no question from you, and the chief's own move or dismissal clears no cycle. A clean verdict does not change this: a cycle whose finding the chief alone moved or dismissed is not fully clean.
 - A medium finding that the proof check did not reproduce is dropped, and its cycle stays fully clean.
 
+**A finding moved in before the build.** When the chief moves a review or QA finding into a task that has not started its build (a new follow-up task, or a task at framed to briefed), the finding joins that task's brief:
+
+- The implementer gets it in the brief, and no repair round comes first.
+- The first cycle after the build checks it. The reviewer of the finding's kind joins that cycle, also when the task's route has no such review, for example a security review on a task with only a code review and QA.
+- A clean verdict of that reviewer closes the finding, with no round.
+- A `findings` or `qa-fail` verdict of that reviewer makes it a normal fix, and the normal round rules apply.
+- Until then, the finding stays open, and a medium one holds the merge.
+
+A finding that moves into a task at building or later is a normal fix, as before. Moving a finding in clears nothing on the task that it comes from: that still needs your answer, as the list above says.
+
 The chief keeps what only it does: your questions, the checks verdict after `gh pr checks`, the move to verified, the follow-up tasks, and the merge.
 
 Every review or QA verdict, of the lead or of the chief, comes from the report that the hook kept when the helper stopped. The state tool refuses a verdict that no kept report backs, in any form of the command. A report with a medium or high finding gives a clean verdict only after the chief recorded each of those findings and dismissed, moved or closed it.
