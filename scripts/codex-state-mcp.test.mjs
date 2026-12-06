@@ -1151,12 +1151,12 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   await call("finding_add", { task: "T1", source: "qa", severity: "high", summary: "b.js:2 crash", run: "R3", class: "state-edge" });
   assert.match((await call("finding_move", { task: "T1", key: "F-T1-2", to: "Follow up" })).error, /^sage: F-T1-2 is high, so it blocks T1 until it is fixed/);
   await call("finding_add", { task: "T1", source: "qa", severity: "low", summary: "c.js:3 slow", run: "R3", class: "speed" });
-  assert.equal(await call("finding_move", { task: "T1", key: "F-T1-3", to: "Follow up" }), "F-T1-3 moved to T2 as F-T2-1 · T2 framed · small · route build,code-review,qa · P2");
+  assert.equal(await call("finding_move", { task: "T1", key: "F-T1-3", to: "Follow up" }), "F-T1-3 moved to T2 as F-T2-1 · T2 framed · small · route build,code-review,qa · P2 · in the brief: F-T2-1 (low, qa)");
   await call("finding_add", { task: "T1", source: "qa", severity: "low", summary: "d.js:4 slow", run: "R3", class: "speed" });
   assert.equal(await call("finding_add", { task: "T1", source: "code-reviewer", severity: "low", summary: "e.js:5 a rule written twice", run: "R2", class: "fragile-pattern" }), "F-T1-5 open · low · T1");
   assert.match(readFileSync(join(logbook, "findings.tsv"), "utf8"), /\nT1\tF-T1-5\t[^\n]*\tR2\tfragile-pattern\n/);
   assert.match((await call("finding_move", { task: "T1", key: "F-T1-4", to: "T2" })).error, /is a task id\. To move F-T1-4 into that open task, use --into T2\./);
-  assert.equal(await call("finding_move", { task: "T1", key: "F-T1-4", into: "T2" }), "F-T1-4 moved to T2 as F-T2-2 · T2 framed");
+  assert.equal(await call("finding_move", { task: "T1", key: "F-T1-4", into: "T2" }), "F-T1-4 moved to T2 as F-T2-2 · T2 framed · in the brief: F-T2-2 (low, qa)");
 
   assert.match((await call("verdict", { task: "T1", kind: "checks-pass", sha: "abc" })).error, /^sage: "abc" is not a full commit SHA/);
   assert.equal(await call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), "T1 checks-pass · 1111111 · cycle 1");
@@ -1315,7 +1315,7 @@ test("T1147 F-T1147-1: in an archived project, finding_move to and a yes to the 
 
   await both("config", { settings: { archived: "no" } }, ["config", "archived=no"]);
   assert.equal(await both("finding_move", { task: "T1", key: "F-T1-1", to: "Export faster" }, ["finding", "move", "T1", "F-T1-1", "--to", "Export faster"]),
-    "F-T1-1 moved to T4 as F-T4-1 · T4 framed · small · route build,code-review,qa · P2", "the refused calls framed no task: the next one is T4");
+    "F-T1-1 moved to T4 as F-T4-1 · T4 framed · small · route build,code-review,qa · P2 · in the brief: F-T4-1 (low, qa)", "the refused calls framed no task: the next one is T4");
   assert.match(await s.call("gate_answer", { gate: "G1", option: 1 }), /^G1 answered · add the rules\nT5 framed · small/, "the offer stayed open");
 });
 

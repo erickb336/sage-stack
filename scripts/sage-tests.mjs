@@ -1131,17 +1131,17 @@ test("finding move: a medium or low finding goes to a follow-up task, which hold
   assert.match(s.no("merge-check", "--sha", SHA), /T1 has open findings: F-T1-1, F-T1-2/);
   assert.equal(s.no("finding", "move", "T1", "F-T1-2", "--to", "Fix the save"), "sage: F-T1-2 is high, so it blocks T1 until it is fixed: a high finding never moves to a follow-up task.");
   assert.match(s.no("finding", "move", "T1", "F-T1-1"), /missing --to/);
-  assert.equal(s.ok("finding", "move", "T1", "F-T1-1", "--to", "Export every row"), "F-T1-1 moved to T2 as F-T2-1 · T2 framed · small · route build,code-review,qa · P2");
-  assert.deepEqual(rows(s.dir, "findings").map((f) => `${f.task} ${f.key} ${f.severity} ${f.status} ${f.triage} ${f.reason}|${f.summary}`), ["T2 F-T2-1 medium open fix moved from F-T1-1|the export skips the last row", "T1 F-T1-2 high open  |the save crashes"]);
+  assert.equal(s.ok("finding", "move", "T1", "F-T1-1", "--to", "Export every row"), "F-T1-1 moved to T2 as F-T2-1 · T2 framed · small · route build,code-review,qa · P2 · in the brief: F-T2-1 (medium, code-reviewer)");
+  assert.deepEqual(rows(s.dir, "findings").map((f) => `${f.task} ${f.key} ${f.severity} ${f.status} ${f.triage} ${f.reason}|${f.summary}`), ["T2 F-T2-1 medium open brief moved from F-T1-1|the export skips the last row", "T1 F-T1-2 high open  |the save crashes"]);
   assert.match(readFileSync(join(s.dir, "decisions.tsv"), "utf8"), /\tT1\tF-T1-1 moved to T2 as F-T2-1: the export skips the last row\tthe follow-up task \(from R1, medium\): Export every row\n$/);
   assert.match(s.no("finding", "move", "T1", "F-T1-1", "--to", "x"), /no finding F-T1-1 on T1/);
   s.ok("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "a test token");
   assert.equal(s.ok("merge-check", "--sha", SHA), "T1 may merge: 1 clean cycle on this SHA", "the moved finding no longer blocks T1");
   assert.match(s.no("finding", "move", "T1", "F-T1-2", "--to", "x"), /F-T1-2 is dismissed: only an open finding moves/);
-  assert.equal(s.ok("finding", "move", "T2", "F-T2-1", "--to", "Export later", "--size", "tiny"), "F-T2-1 moved to T3 as F-T3-1 · T3 framed · tiny · route build · P2", "a moved finding can move again, with a size");
+  assert.equal(s.ok("finding", "move", "T2", "F-T2-1", "--to", "Export later", "--size", "tiny"), "F-T2-1 moved to T3 as F-T3-1 · T3 framed · tiny · route build · P2 · in the brief: F-T3-1 (medium, code-reviewer, not on the route: add it to the first cycle)", "a moved finding can move again, with a size");
 });
 
-test("T1025: --to refuses a task id and names --into; --into moves a finding into an open task, triaged fix, and refuses an ended, unknown or the same task and --to or --size with it", () => {
+test("T1025: --to refuses a task id and names --into; --into moves a finding into an open task, into its brief before the build, and refuses an ended, unknown or the same task and --to or --size with it", () => {
   const s = store();
   for (const title of ["Fix the crash", "Export every row", "Old work"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
   toReviewing(s, "T1");
@@ -1154,12 +1154,12 @@ test("T1025: --to refuses a task id and names --into; --into moves a finding int
   assert.match(s.no("finding", "move", "T1", "F-T1-1", "--into", "T1"), /F-T1-1 is on T1 already/);
   assert.match(s.no("finding", "move", "T1", "F-T1-1", "--into", "T3"), /T3 is abandoned: a finding moves only into an open task/);
   assert.equal(["tasks", "findings", "decisions"].map((t) => readFileSync(join(s.dir, `${t}.tsv`), "utf8")).join("\f"), before, "nothing changed");
-  assert.equal(s.ok("finding", "move", "T1", "F-T1-1", "--into", " t2 "), "F-T1-1 moved to T2 as F-T2-1 · T2 framed");
+  assert.equal(s.ok("finding", "move", "T1", "F-T1-1", "--into", " t2 "), "F-T1-1 moved to T2 as F-T2-1 · T2 framed · in the brief: F-T2-1 (medium, code-reviewer)");
   assert.deepEqual(rows(s.dir, "tasks").map((t) => t.id), ["T1", "T2", "T3"], "no new task");
-  assert.deepEqual(rows(s.dir, "findings").map((f) => `${f.task} ${f.key} ${f.status} ${f.triage} ${f.reason}`), ["T2 F-T2-1 open fix moved from F-T1-1"]);
+  assert.deepEqual(rows(s.dir, "findings").map((f) => `${f.task} ${f.key} ${f.status} ${f.triage} ${f.reason}`), ["T2 F-T2-1 open brief moved from F-T1-1"]);
   assert.match(readFileSync(join(s.dir, "decisions.tsv"), "utf8"), /\tT1\tF-T1-1 moved to T2 as F-T2-1: the export skips the last row\tthe open task \(from R\d+, medium\): Export every row\n$/);
   toReviewing(s, "T2");
-  assert.match(s.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 /, "the moved finding is a fix of the task that holds it");
+  assert.match(s.no("round", "T2"), /T2 has no open findings marked fix/, "a finding moved in before the build asks for no round: its first cycle checks it (T1369)");
 });
 
 test("T1045: a finding moved --into a verified or pr-ready task puts it back to reviewing; any other state keeps its state", () => {
@@ -3182,7 +3182,7 @@ test("T500: an open task's priority never clears; an ended task's clears with no
   assert.equal(s.ok("task", "T1", "set", "priority=none"), "T1 abandoned · small · round 0 · route build,code-review,qa");
   s.ok("task", "add", "--name", tname(), "--title", "b", "--size", "small", "--priority", "P0");
   finding(s, "T2", "--source", "qa", "--severity", "low", "--summary", "a small thing");
-  assert.equal(s.ok("finding", "move", "T2", "F-T2-1", "--to", "Fix the small thing"), "F-T2-1 moved to T3 as F-T3-1 · T3 framed · small · route build,code-review,qa · P2");
+  assert.equal(s.ok("finding", "move", "T2", "F-T2-1", "--to", "Fix the small thing"), "F-T2-1 moved to T3 as F-T3-1 · T3 framed · small · route build,code-review,qa · P2 · in the brief: F-T3-1 (low, qa)");
 });
 
 test("T500: an older logbook with open tasks and no priority still reads and writes, and status names those tasks", () => {
@@ -4485,7 +4485,7 @@ test("T1147 F-T1147-1: in an archived project, finding move --to frames no follo
   assert.deepEqual(rows(s.dir, "tasks").map((t) => t.id), ["T1"], "no follow-up task");
   assert.deepEqual(rows(s.dir, "findings").map((f) => [f.task, f.key, f.status]), [["T1", "F-T1-1", "open"]], "the finding stays on T1");
   s.ok("config", "archived=no");
-  assert.equal(s.ok("finding", "move", "T1", "F-T1-1", "--to", "Export faster"), "F-T1-1 moved to T2 as F-T2-1 · T2 framed · small · route build,code-review,qa · P2");
+  assert.equal(s.ok("finding", "move", "T1", "F-T1-1", "--to", "Export faster"), "F-T1-1 moved to T2 as F-T2-1 · T2 framed · small · route build,code-review,qa · P2 · in the brief: F-T2-1 (low, qa)");
 });
 
 test("T1147 F-T1147-3: with verdicts in two logbooks, the merge check names the archived logbook, and does not send this chat to restore that project", () => {

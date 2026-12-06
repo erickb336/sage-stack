@@ -979,6 +979,9 @@ function compareRetainedReport(input, env = process.env) {
 }
 
 const blockingOf = (findings, id) => findings.filter((f) => f.task === id && f.status === "open" && f.severity !== "low");
+const joinsBrief = (task, source) => builds(task) && earlier(task.state, "building") && TEAM.has(source) && Object.hasOwn(BACKS, source);
+const briefItem = (task, f) => `${f.key} (${f.severity}, ${f.source}${list(task.route).some((b) => VERDICT[b] === BACKS[f.source]?.[0]) ? "" : ", not on the route: add it to the first cycle"})`;
+const briefText = (findings, task, head = " · in the brief:") => ((items) => (items.length ? `${head} ${items.map((f) => briefItem(task, f)).join(", ")}` : ""))(findings.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief"));
 const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`);
 const MOVE = /^(\S+) moved to (T[1-9]\d*) as (F-T[1-9]\d*-[1-9]\d*)(?::|$)/;
 const MOVE_PART = /^the (?:follow-up|open) task(?: \(from (R[1-9]\d*), (low|medium)\))?: /;
@@ -2296,7 +2299,7 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
   if (!rows.length && !builds(task)) return { ok: false, reason: `${who} is an investigation, so it has no pull request, but it has PR ${task.pr}: clear its PR (sage task ${task.id} set pr=).` };
   if (!rows.length) return { ok: false, reason: `${who} ${prNumber(task.pr) === pr ? "is" : "was"} a task of PR ${pr} but has no verdicts on this SHA. Every task that was ever on PR ${pr} counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges.` };
   const open = blockingOf(findings, task.id);
-  if (open.length) return { ok: false, reason: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.` };
+  if (open.length) return { ok: false, reason: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.${briefText(open, task, " In the brief, each closed by the first verdict of its role:")}` };
   const by = rows.map((r) => clearedBy(r, task, findings, decisions, gates));
   const bad = rows.find((r, i) => NOT_CLEAN.includes(r.kind) && !by[i]);
   if (bad) return { ok: false, reason: `${who}: cycle ${bad.cycle} found problems on this SHA (${bad.kind}). Repair, then review the new SHA.` };
@@ -3649,7 +3652,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         Object.assign(task, planned.task);
         note = planned.note + (merging ? keepUsersText(dir, project, task, env) : "");
       }
-      return `${task.id} ${task.state} · ${task.size} · round ${task.round} · route ${task.route}${task.branch ? ` · ${task.branch}` : ""}${task.pr ? ` · PR ${task.pr}` : ""}${tagsOf(task)}${waitsText(task, shownOf(dir, tasks))}${note}${keptLines(dir, task.id)}`;
+      return `${task.id} ${task.state} · ${task.size} · round ${task.round} · route ${task.route}${task.branch ? ` · ${task.branch}` : ""}${task.pr ? ` · PR ${task.pr}` : ""}${tagsOf(task)}${waitsText(task, shownOf(dir, tasks))}${briefText(read(dir, "findings"), task)}${note}${keptLines(dir, task.id)}`;
     }
     case "milestone": {
       if (id === "set" && sub !== "propose") return milestoneSet(dir, sub, more);
@@ -3891,6 +3894,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (by) Object.assign(f, { triage: t, by });
         else delete Object.assign(f, { triage: t }).by;
       } else if (sub === "close") {
+        if (f.triage === "brief") refuse(`${f.key} is in the brief of ${id}: the first ${f.source} verdict on its build closes it when clean, or makes it a fix. Nothing changed.`);
         if (f.triage !== "fix" && f.triage !== "ask") refuse(`${f.key} is not triaged as fix or ask`);
         f.status = "closed";
       } else if (sub === "move") {
@@ -3922,7 +3926,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           if (bar) throw Object.assign(new Refusal(bar), { code: "other-chief" });
         }
         const was = f.key, from = f.run || /^(R[1-9]\d*)-/.exec(was)?.[1];
-        Object.assign(f, { task: to.id, key: nextId(dir, `F-${to.id}-`), round: to.round, triage: "fix", reason: `moved from ${was}`, run: "" });
+        Object.assign(f, { task: to.id, key: nextId(dir, `F-${to.id}-`), round: to.round, triage: joinsBrief(to, f.source) ? "brief" : "fix", reason: `moved from ${was}`, run: "" });
         write(dir, "findings", findings);
         const reopened = into !== undefined && ["verified", "pr-ready"].includes(to.state) ? to.state : "";
         write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${was} moved to ${to.id} as ${f.key}: ${f.summary}`, why: `${into === undefined ? "the follow-up task" : "the open task"}${from ? ` (from ${from}, ${f.severity})` : ""}: ${to.title}${reason ? ` · ${reason}` : ""}`, ...(opt.gate !== undefined && { by: opt.gate }) }, ...(reopened ? [{ at: now(), task: to.id, decision: `${reopened} → reviewing`, why: `${f.key} moved in from ${id}` }] : [])]);
@@ -3930,7 +3934,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           move(to, "reviewing");
           write(dir, "tasks", tasks);
         }
-        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}`;
+        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
       } else refuse("finding add, triage, close or move");
       write(dir, "findings", findings);
       return `${f.key} ${f.status} · ${f.triage}`;
@@ -3979,11 +3983,20 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         move(task, "reviewing");
         decided.push({ at: now(), task: task.id, decision: `${beforeReview} → reviewing`, why: `${kind} verdict on ${sha}` });
       }
+      const role = opt.run === undefined ? undefined : read(dir, "runs").find((r) => r.id === opt.run)?.role, all = read(dir, "findings"), found = FOUND.includes(kind);
+      const checked = all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief" && f.source === role && BACKS[role]?.includes(kind));
+      for (const f of checked) {
+        if (found) f.triage = "fix";
+        else f.status = "closed";
+        decided.push({ at: now(), task: task.id, decision: `${f.key} ${found ? "brief → fix" : "closed"}`, why: `${opt.run}'s ${kind} verdict on ${sha.slice(0, 7)}, the first ${role} verdict after the build, ${found ? "did not confirm" : "confirmed"} the moved-in fix` });
+      }
+      if (checked.length) write(dir, "findings", all);
       if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
       write(dir, "tasks", tasks);
       write(dir, "ledger", [...read(dir, "ledger"), { task: task.id, pr: task.pr, sha, kind, cycle: opt.cycle ?? "1", run: opt.run ?? "", at: now() }]);
       const open = NOT_CLEAN.includes(kind) ? [] : findings.filter((f) => f.triage === "fix");
-      return `${task.id} ${kind}${sha ? ` · ${sha.slice(0, 7)}` : ""} · cycle ${opt.cycle ?? "1"}${backToReview ? " · reviewing" : ""}${open.length ? ` · still open: ${open.map((f) => f.key).join(", ")}. Close the ones that this review confirmed fixed.` : ""}`;
+      const brief = checked.length ? ` · ${checked.map((f) => f.key).join(", ")} ${found ? `moved in before the build and ${checked.length === 1 ? "is" : "are"} not confirmed: a fix now, for a round (sage round ${task.id})` : `moved in before the build: closed, confirmed fixed`}` : "";
+      return `${task.id} ${kind}${sha ? ` · ${sha.slice(0, 7)}` : ""} · cycle ${opt.cycle ?? "1"}${backToReview ? " · reviewing" : ""}${open.length ? ` · still open: ${open.map((f) => f.key).join(", ")}. Close the ones that this review confirmed fixed.` : ""}${brief}`;
     }
     case "lint": {
       if (pos.length !== 1) refuse("lint takes one task id and --sha: sage lint <T> --sha <sha>. Nothing changed.");
