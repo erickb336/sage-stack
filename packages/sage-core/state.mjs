@@ -1004,11 +1004,14 @@ function unheld(held, reported) {
   return reported.filter((f) => f.severity !== "low").sort((a, b) => down(level[a.severity], level[b.severity])).filter((f) => !(have[k] >= level[f.severity] && ++k));
 }
 
-function cleared(verdict, task, findings, decisions) {
-  if (!FOUND.includes(verdict.kind) || !verdict.run) return false;
+const ownerChose = (gates, id, key) => gates.some((g) => g.task === id && g.question.split(/[^\w-]+/).includes(key) && g.answer && g.answer === optionsOf(g)[0]);
+
+function clearedBy(verdict, task, findings, decisions, gates = []) {
+  if (!FOUND.includes(verdict.kind) || !verdict.run) return "";
   const moved = movedOf(decisions, task, verdict.run), keys = moved.map((m) => m.key);
   const stayed = findings.filter((f) => f.task === task.id && (ofRun(f, verdict.run) || keys.includes(f.key)) && !(f.status === "open" && f.severity === "low"));
-  return stayed.every((f) => f.status === "dismissed" && f.triage === "dismiss" && f.severity !== "high") && stayed.length + moved.length > 0;
+  if (!stayed.every((f) => f.status === "dismissed" && f.triage === "dismiss" && f.severity !== "high") || !(stayed.length + moved.length)) return "";
+  return [...stayed, ...moved].every((f) => f.severity === "low" || ownerChose(gates, task.id, f.key)) ? "owner" : "chief";
 }
 
 function reportHead(kept, run) {
@@ -2257,14 +2260,14 @@ const prHistory = (pr, tasks, decisions, ledger) =>
 
 const notFull = (sha) => (/^[0-9a-f]{40}$/i.test(sha) ? "" : `${JSON.stringify(sha)} is not a full commit SHA: a short one can match another commit. Give all 40 characters: git rev-parse <branch>.`);
 
-function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg, pr, from, lint, docs } = {}) {
+function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg, pr, from, lint, docs, runs = [], gates = [] } = {}) {
   if (!task) return { ok: false, reason: `${id} is in ${join(dir, "ledger.tsv")} but not in its tasks.tsv: ${repaired ? `tasks.tsv was started again without rows (see decisions.tsv), so the verdicts of ${id} are on a lost task. Push a new commit, and record its verdicts under a task that the logbook has.` : `a stray or damaged logbook. If no project uses it, ask the user to remove ${dir}.`}` };
   const who = task.state === "abandoned" ? `${task.id} (abandoned)` : task.id;
   if (!rows.length && !builds(task)) return { ok: false, reason: `${who} is an investigation, so it has no pull request, but it has PR ${task.pr}: clear its PR (sage task ${task.id} set pr=).` };
   if (!rows.length) return { ok: false, reason: `${who} ${prNumber(task.pr) === pr ? "is" : "was"} a task of PR ${pr} but has no verdicts on this SHA. Every task that was ever on PR ${pr} counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges.` };
   const open = blockingOf(findings, task.id);
   if (open.length) return { ok: false, reason: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.` };
-  const bad = rows.find((r) => NOT_CLEAN.includes(r.kind) && !cleared(r, task, findings, decisions));
+  const bad = rows.find((r) => NOT_CLEAN.includes(r.kind) && !clearedBy(r, task, findings, decisions));
   if (bad) return { ok: false, reason: `${who}: cycle ${bad.cycle} found problems on this SHA (${bad.kind}). Repair, then review the new SHA.` };
   if (!rows.some((r) => r.kind === "checks-pass")) return { ok: false, reason: `${who}: no checks-pass on this SHA. Run the checks on it and record checks-pass.` };
   const linted = rows.filter((r) => LINT_KINDS.includes(r.kind)).at(-1)?.kind;
@@ -2274,13 +2277,18 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
     : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and ${lint.name} ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` };
   const perCycle = kindsOf(task, docs);
   const want = perCycle.length ? cycles : 1;
-  const clean = perCycle.length ? cleanCycles(task, rows, docs) : 1;
+  const full = perCycle.length ? cleanCycles(task, rows, docs) : 1;
+  const role = (r) => BACKS[runs.find((x) => x.id === r.run)?.role];
+  const asClean = rows.map((r) => (role(r)?.[1] === r.kind && clearedBy(r, task, findings, decisions, gates) === "owner" ? { ...r, kind: role(r)[0] } : r));
+  const cleared = perCycle.length ? cleanCycles(task, asClean, docs) - full : 0;
+  const credit = full && !task.risk ? Math.min(1, cleared) : 0, clean = full + credit;
   if (clean < want) {
     const missing = perCycle.filter((k) => !rows.some((r) => r.kind === k));
     const high = want > LIMIT["cycles.small"] && cycleKeys(task).find((k) => cfg[k] === want);
-    return { ok: false, reason: `${who}: ${clean} of ${want} clean cycles on this SHA${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `A review or QA verdict on this SHA replaces the carried cycles of ${from}, so this SHA then needs all ${want} clean cycles of its own: run them on this SHA, or run the missing cycles on ${from}.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` };
+    const unused = cleared && !credit ? `, and ${cleared} cleared cycle${cleared === 1 ? "" : "s"}: ${task.risk ? "a task with a risk flag counts only fully clean cycles" : "a cleared cycle counts only next to one fully clean cycle"}` : "";
+    return { ok: false, reason: `${who}: ${clean} of ${want} clean cycles on this SHA${unused}${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `A review or QA verdict on this SHA replaces the carried cycles of ${from}, so this SHA then needs all ${want} clean cycles of its own: run them on this SHA, or run the missing cycles on ${from}.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` };
   }
-  return { ok: true, reason: `${task.id} may merge: ${docs?.only ? docsNote(docs) : `${clean} clean cycle${clean === 1 ? "" : "s"} on this SHA`}` };
+  return { ok: true, reason: `${task.id} may merge: ${docs?.only ? docsNote(docs) : `${full} clean cycle${full === 1 ? "" : "s"}${credit ? " and 1 cleared cycle" : ""} on this SHA`}` };
 }
 
 const cleanKinds = (task) => list(task.route).map((b) => VERDICT[b]).filter((k) => k && k !== "checks-pass");
@@ -2477,7 +2485,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const rows = ledger.filter((r) => r.sha === sha);
       if (!rows.length) return [];
       if (!listed.has(basename(dir))) return strangers.push(dir), [];
-      const [tasks, findings, decisions, runs] = book ? [rowsOf(book.tasks), rowsOf(book.findings), rowsOf(book.decisions), rowsOf(book.runs)] : [[], [], [], []];
+      const [tasks, findings, decisions, runs, gates] = book ? [rowsOf(book.tasks), rowsOf(book.findings), rowsOf(book.decisions), rowsOf(book.runs), rowsOf(book.gates)] : [[], [], [], [], []];
       const repaired = decisions.some((d) => d.decision.startsWith("tasks.tsv started again without rows"));
       const ofPr = pr && (mine === undefined || basename(dir) === mine) ? prHistory(pr, tasks, decisions, ledger) : new Set();
       const [byId, findingsOf, runsOf, decisionsOf, ledgerOf] = [new Map(tasks.map((t) => [t.id, t])), group(findings), group(runs), group(decisions), group(ledger)];
@@ -2491,7 +2499,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const sharer = head !== undefined && (tasks.find((t) => t.branch === head) ?? tasks.find((t) => ofTask(t.id, String(head))));
       const back = (id) => sharer && [...(sharer.branch === head ? [] : [sharer.id]), id];
       if (head !== undefined && ofPr.size) absent.push(...tasks.filter((t) => !ofPr.has(t.id) && owns(t.id)).map((t) => ({ name: `${visible(dir)} ${t.id}`, how: how(t.id) })));
-      const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], book ? rowsOf(book.gates) : [], decisions);
+      const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], gates, decisions);
       const chief = basename(dir) !== mine ? undefined : merger ?? (session !== undefined ? chiefFor(project, session, env) : undefined);
       const checkoutRoot = gitOf(dir);
       let instructionReason;
@@ -2509,7 +2517,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
         const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? []), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
-        const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs });
+        const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates });
         const note = carry.from ? `cycles from ${carry.from} carried to ${sha}: clean merge of main, same patch-id` : carry.why;
         const verdict = !note ? judged : judged.ok ? (carry.from ? { ...judged, reason: judged.reason.replace(/ on this SHA$/, `, ${note}`) } : judged) : { ...judged, reason: `${judged.reason} ${carry.from ? `(${note})` : note}` };
         const live = (runsOf.get(id) ?? []).filter((r) => LIVE.includes(r.status) && CHECKERS.includes(r.role)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
@@ -3858,7 +3866,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (opt.why !== undefined && !reason) refuse(`--why needs the reason: --why "<reason>". Nothing changed.`);
         if (roundKeys(taskOf(dir, id).task).includes(f.key)) {
           if (f.severity === "low" && !reason) refuse(`${f.key} is a low fix of ${id}'s current round: it moves to a follow-up task with your reason, which the decision trail keeps: sage finding move ${id} ${f.key} --to "<title>" --why "<reason>". Nothing changed.`);
-          if (f.severity !== "low" && !read(dir, "gates").some((g) => g.task === id && g.question.split(/[^\w-]+/).includes(f.key) && g.answer && g.answer === optionsOf(g)[0])) {
+          if (f.severity !== "low" && !ownerChose(read(dir, "gates"), id, f.key)) {
             refuse(`${f.key} is a fix of ${id}'s current round, so it stays on ${id}: it is fixed in a round, or dismissed with a reason. It moves to a follow-up task only after the owner chose the first option of a gate of ${id} whose question names ${f.key}: sage gate add ${id} --question "Move ${f.key} to a follow-up task?" --options "move|keep" --recommend <move or keep> --message <the question message file>. Only a low fix of the round moves with --why alone, and ${f.key} is ${f.severity}.`);
           }
         }
