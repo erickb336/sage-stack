@@ -22,7 +22,7 @@ const LOGBOOK = "sage: role agents report; only the chief records the logbook. P
 
 const READ_SAMPLES = [
   ["help"], ["status"], ["logbook"], ["standing"], ["standing", "--all"], ["config"], ["task", "T1"], ["log", "T1"], ["log", "-"],
-  ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["board", "T1", "--view", "task"], ["stats"], ["stats", "--task", "T1"],
+  ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["merge-check", "--sha", SHA, "--pr", "1", "--duties"], ["board", "T1", "--view", "task"], ["stats"], ["stats", "--task", "T1"],
   ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"],
 ];
 const WRITE_SAMPLES = [

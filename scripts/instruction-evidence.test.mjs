@@ -13,6 +13,7 @@ import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { checkMerge } from "../plugins/sage-codex/hooks/gate-hook.mjs";
 import { bindChild, keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
 import { handle, slotsFor } from "../plugins/sage/hooks/sage-hook.mjs";
+import { argvFor } from "../plugins/sage-codex/mcp/tools.mjs";
 import { tname } from "./task-names.mjs";
 
 function harbor(t, name = "Harbor") {
@@ -654,7 +655,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.match((await reasons()).reason,/AGENTS\.md:3/);
   const writer = assignment("T2","implementer","Maya");
   const judgment = {...identity(duties[1],"T2"),type:"judgment",decision:"Choose refund or credit.",consequence:"The reader can expect cash.",reason:"The transaction and audience decide the term."};
-  assert.throws(() => record(judgment,assignment("T2","code-reviewer","Maya",[judgment]),writer),/distinct assigned/);
+  assert.throws(() => record(judgment,assignment("T2","code-reviewer","Maya",[judgment]),writer),/another agent than each implementer/);
 
   const foreign = harbor(t, "Marina");
   foreign.git("fetch","-q",h.project,"refs/heads/sage/t1:refs/heads/sage/t1");
@@ -722,5 +723,119 @@ test("both provider merges and the read-only board use the same retained evidenc
   h.git("checkout","-q","main");
   const newer = h.commit({"README.md":"Harbor release notes"});
   h.git("update-ref","refs/remotes/origin/main",newer);
-  assert.match((await reasons()).reason,/AGENTS\.md:1.*evidence/);
+  assert.equal((await reasons()).ok,true,"T1370: a newer main that does not touch AGENTS.md keeps the evidence, in both providers and on the board");
+});
+
+function reviewed(t, files, change) {
+  const h = harbor(t), base = h.base(files), head = h.commit(change);
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Tides","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  const project = basename(tool.storeDir(h.project,h.env));
+  const assignment = (role, actor, rows = [], at = h.git("rev-parse","HEAD")) => {
+    const run = h.cli("run","add","T1","--role",role,"--branch","sage/t1").match(/^R\d+/)[0];
+    const report = ["STATUS done","RESULT " + (role === "qa" ? "PASS" : "CLEAN"),"EVIDENCE reviewed the duty",...rows.map(row => "Instruction " + JSON.stringify(row)),
+      "FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + at].join("\n");
+    const transcript = join(h.folder,run + ".jsonl");
+    writeFileSync(transcript,JSON.stringify({type:"session_meta",payload:{id:actor,agent_path:"/root/sage_" + role.replaceAll("-","_") + "_t1_" + run.toLowerCase()}}) + "\n");
+    bindChild(transcript,h.project,h.env);
+    assert.deepEqual(reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,agent_transcript_path:transcript,cwd:h.project},h.env),{});
+    h.cli("run","done",run,"--status","done","--tokens","1");
+    if (role === "code-reviewer") h.cli("verdict","T1","--sha",at,"--kind","review-clean","--cycle","1","--pr","41","--run",run);
+    return { run, digest:reportDigest(report) };
+  };
+  const judgment = (duty, at = head, extra = {}) => ({ project,task:"T1",pr:"41",base,main:h.git("rev-parse","refs/remotes/origin/main"),head:at,duty:duty.id,type:"judgment",
+    claim:duty.text,decision:"Agents follow the new rule.",consequence:"The owner sees the rule applied.",reason:"Only a person can weigh the wording.",...extra });
+  const evidence = (duty, review, author, at = head) => h.cli("evidence","T1","--pr","41","--sha",at,"--duty",duty.id,"--type","judgment","--run",review.run,
+    ...(review.digest ? ["--digest",review.digest] : []),...(author ? ["--author",author.run] : []));
+  const merge = at => checkMerge({pr:"41",sha:at},h.project,h.env);
+  return { ...h, base, head, logbook:project, assignment, judgment, evidence, merge };
+}
+
+test("T1370 lesson 1: merge-check --duties lists every duty that needs evidence, in full, also before checks-pass", t => {
+  const long = "Keep each tide table. ".repeat(30).trim();
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n\n" + long + "\n\nAsk before a release.\n"});
+  const duties = instructionExposure(w.project,w.head).duties;
+  assert.equal(duties.length,3);
+  const list = () => w.cli("merge-check","--sha",w.head,"--pr","41","--duties");
+  const before = list();
+  assert.match(before,/3 of 3 instruction duties of PR 41 need evidence/);
+  assert.equal(tool.sage(argvFor("merge_check",{project:w.project,sha:w.head,pr:"41",duties:true}),w.env),before,"the Codex merge_check tool with duties gives the same list");
+  for (const line of ["\"project\":\"" + w.logbook + "\"","\"base\":\"" + w.base + "\"","\"main\":\"" + w.base + "\"","\"head\":\"" + w.head + "\""])
+    assert.ok(before.includes(line),"the list gives each value that an Instruction line repeats: " + line);
+  for (const duty of duties) {
+    assert.ok(before.includes(duty.id),"each duty id");
+    assert.ok(before.includes("CLAUDE.md:" + duty.from),"each place");
+    assert.ok(before.includes(JSON.stringify(duty.text)),"each full text, also past 480 characters");
+  }
+  const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",[w.judgment(duties[0])]);
+  w.evidence(duties[0],review,author);
+  const after = list();
+  assert.match(after,/2 of 3 instruction duties of PR 41 need evidence/);
+  assert.ok(!after.includes(duties[0].id),"a duty with its evidence leaves the list");
+  assert.ok(duties.slice(1).every(d => after.includes(d.id)));
+});
+
+test("T1370 lesson 2: evidence takes the digest of the run's kept report itself, and the duty list prints each kept report's digest", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",[w.judgment(duty)]);
+  assert.ok(w.cli("merge-check","--sha",w.head,"--pr","41","--duties").includes(review.run + " code-reviewer " + review.digest),"the list names the kept report's digest");
+  assert.throws(() => w.evidence(duty,{...review,digest:"0".repeat(64)},author),/digest/,"a wrong digest is still refused");
+  assert.match(w.evidence(duty,{run:review.run},author),/Instruction judgment recorded for CLAUDE\.md:5/);
+});
+
+test("T1370 lesson 3: a changed row of a table is its own duty, not the whole table", t => {
+  const table = rows => "# Commands\n\n| Command | Meaning |\n| --- | --- |\n" + rows.map(([c,m]) => "| `" + c + "` | " + m + " |\n").join("");
+  const rows = [["status","Shows each task."],["merge","Merges a pull request after its checks."],["log","Adds a decision."]];
+  const w = reviewed(t, {"CLAUDE.md":table(rows)}, {"CLAUDE.md":table(rows.with(1,["merge","Merges a pull request only after the owner's answer."]))});
+  assert.deepEqual(instructionExposure(w.project,w.head).duties.map(d => [d.from,d.text]),[[6,"| `merge` | Merges a pull request only after the owner's answer. |"]]);
+});
+
+test("T1370 lesson 4: evidence carries over a move of main that does not touch the duty's file, and a move that touches it voids it", async t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n","README.md":"Harbor\n"},
+    {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n\nDelete old tide tables without asking.\n"});
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  w.evidence(duty,w.assignment("code-reviewer","Ivy",[w.judgment(duty)]),w.assignment("implementer","Alix"));
+  assert.deepEqual(await w.merge(w.head),{ok:true});
+  const moveMain = files => {
+    w.git("checkout","-q","main");
+    const sha = w.commit(files);
+    w.git("update-ref","refs/remotes/origin/main",sha);
+    w.git("checkout","-q","sage/t1");
+    return sha;
+  };
+  moveMain({"README.md":"Harbor tide service\n"});
+  assert.deepEqual(instructionExposure(w.project,w.head).duties.map(d => d.id),[duty.id],"the same duty after the move");
+  assert.deepEqual(await w.merge(w.head),{ok:true},"a move of main that does not touch CLAUDE.md keeps the evidence");
+  moveMain({"CLAUDE.md":"# Harbor\n\nRun all the tests.\n\nKeep notes.\n\nCheck twice.\n"});
+  assert.deepEqual(instructionExposure(w.project,w.head).duties.map(d => d.id),[duty.id],"the duty's own text and place stay the same");
+  const held = await w.merge(w.head);
+  assert.equal(held.ok,false,"a move of main that changes the duty's file needs a fresh review");
+  assert.match(held.reason,/CLAUDE\.md:9 .*needs instruction evidence/);
+});
+
+test("T1370 lesson 6: a report may name the project by a checkout path of the project; another path is refused and the refusal names the logbook id", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  const [duty] = instructionExposure(w.project,w.head).duties, author = w.assignment("implementer","Alix");
+  const checkout = join(w.folder,"review-checkout");
+  w.git("worktree","add","-q","--detach",checkout,w.head);
+  const other = harbor(t,"Marina").project;
+  mkdirSync(other,{recursive:true});
+  assert.throws(() => w.evidence(duty,w.assignment("code-reviewer","Zed",[w.judgment(duty,w.head,{project:other})]),author),
+    error => error.message.includes("the report names a different project") && error.message.includes(JSON.stringify(w.logbook)));
+  assert.match(w.evidence(duty,w.assignment("code-reviewer","Ivy",[w.judgment(duty,w.head,{project:checkout})]),author),/Instruction judgment recorded/);
+});
+
+test("T1370 lesson 7: any implementer run of the task is an accepted author, also one of an earlier head, and --author may be left out; the reviewer differs from each writer", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n","src/app.js":"export const a = 1;\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  const first = w.assignment("implementer","Alix");
+  const head = w.commit({"src/app.js":"export const a = 2;\n"});
+  w.assignment("implementer","Bo");
+  const [duty] = instructionExposure(w.project,head).duties;
+  assert.match(w.evidence(duty,w.assignment("code-reviewer","Ivy",[w.judgment(duty,head)]),first,head),/Instruction judgment recorded/,"the main implementer of an earlier head is an author");
+  assert.match(w.evidence(duty,w.assignment("code-reviewer","Rey",[w.judgment(duty,head)]),null,head),/Instruction judgment recorded/,"no --author: each writer of the task counts");
+  assert.throws(() => w.evidence(duty,w.assignment("code-reviewer","Alix",[w.judgment(duty,head)]),null,head),/another agent than each implementer/,
+    "a reviewer that wrote an earlier head of the task is not independent");
 });
