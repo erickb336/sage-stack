@@ -259,23 +259,25 @@ function snapshot(git, rev, cache) {
         }
       }
       const groupKey = JSON.stringify([provider, role, scope, canonical, heading ?? "", activation]);
-      let title = "", block = [], lineNo = 0, endNo = 0;
+      let title = "", block = [], lineNo = 0, endNo = 0, header = "";
       const parts = [];
-      const finish = () => {
+      const finish = (context = title) => {
         if (!block.length) return;
         const value = block.join("\n").trim();
-        parts.push({ value, title, from: lineNo, to: endNo });
+        parts.push({ value, title: context, from: lineNo, to: endNo });
         block = [];
       };
       for (let i = from; i < to; i++) {
-        const line = lines[i];
+        const line = lines[i], tableRow = open[i] && /^ {0,3}\|/.test(line);
         if (open[i] && /^#{1,6} /.test(line)) { finish(); title = line; }
-        if (!line.trim() || /^\s*(?:[-*+] |\d+\. )/.test(line)) finish();
+        if (!line.trim() || /^\s*(?:[-*+] |\d+\. )/.test(line) || tableRow) finish();
+        if (tableRow && !(open[i - 1] && /^ {0,3}\|/.test(lines[i - 1] ?? ""))) header = line;
         if (line.trim()) {
           endNo = (sourceLines?.[i] ?? i + 1) + offset;
           if (!block.length) lineNo = endNo;
           block.push(line);
         }
+        if (tableRow) finish(title + "\n" + header);
         if (!open[i] || !row.imports) continue;
         for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
           const target = posix.join(directory(path), ref[1]);
