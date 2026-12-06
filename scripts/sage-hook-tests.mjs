@@ -6368,7 +6368,7 @@ test("F-T289-60: a higher severity word later on a finding line makes the report
 
 test("F-T289-62, T1363: an indented line with a severity label is unreadable; a higher severity word later in an indented item or prose line is text", () => {
   assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "    K2 is high: SQL injection"))) ?? "", UNREADABLE);
-  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - Also K2 high SQL injection", "    steps: found a High problem in the loader"]) {
+  for (const tail of ["  - Also K2 high SQL injection", "    steps: found a High problem in the loader"]) {
     assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", tail))), undefined, tail);
   }
   assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "    1. H1 high real crash"))) ?? "", UNHELD("high"));
@@ -6432,6 +6432,19 @@ test("T1363: a hidden finding head under a low finding still makes the report un
   }
   assert.match(stopOf(leadSession(), "hidden", report("FINDINGS", `${R6578}\n    K3 high a crash`), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "K3 high a crash"\./);
 });
+test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key is a finding line at any indent: with a tag, an arrow or prose before its severity, the report is unreadable, never a lower finding", () => {
+  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks", "  1. K2 → see K1"]) {
+    const message = report("FINDINGS", lines("", "- K1 low a typo", tail));
+    assert.equal(readReport(message).unreadable, true, tail);
+    assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
+  }
+  for (const tail of ["  - a.js:12 the same typo", "  - proof: npm test", "  - 3 rows show it", "  - see K2 high above"]) {
+    assert.deepEqual((({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", lines("", "- K1 low a typo", tail)))), { severities: ["low"], unreadable: false }, tail);
+  }
+  const s = leadSession();
+  assert.match(stopOf(s, "tagged", report("FINDINGS", lines("", "- K1 low a typo", "  - K2 [security] high SQL injection")), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "- K2 \[security\] high SQL injection"\. .*A list item whose first word is a key is a finding line, at any indent\./);
+});
+
 test("T964: the lines of the lost runs pass the stop gate, or stop it once with the line and the word named", () => {
   const s = leadSession();
   const passes = [LOST.R2942, LOST.R3062, lines("- K2 low the proof gate uses the one stop", "  2. A `saw:` line with real output such as \"not ok 3 a high finding is refused\" then makes the report unreadable.")];

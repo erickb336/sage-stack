@@ -6008,7 +6008,7 @@ test("T1269: the chief moves a low fix key of the round with --why and no gate; 
   assert.match(s.no("finding", "move", "T1", "F-T1-2", "--to", "Typo", "--why", " "), /--why needs the reason/);
   assert.match(s.ok("finding", "move", "T1", "F-T1-2", "--to", "Typo", "--why", "polish only: order 34"), /^F-T1-2 moved to T2 as F-T2-1 /);
   const moved = trail(s.dir).find((d) => d.decision.startsWith("F-T1-2 moved to T2"));
-  assert.match(moved.why, /^polish only: order 34 · the follow-up task/, "the reason is in the decision trail");
+  assert.match(moved.why, /^the follow-up task \(from R\d+, low\): Typo · polish only: order 34$/, "the reason is in the decision trail, after the tool's own part (T1364)");
   assert.deepEqual(rows(s.dir, "gates"), [], "no gate");
   assert.match(s.no("finding", "move", "T1", "F-T1-1", "--to", "Export", "--why", "later"), /^sage: F-T1-1 is a fix of T1's current round, so it stays on T1: .* Only a low fix of the round moves with --why alone, and F-T1-1 is medium\.$/, "a medium key keeps the gate");
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");

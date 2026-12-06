@@ -376,7 +376,7 @@ test("T964: the gate reads a quoted name and a word after not as text, stops a h
   assert.equal(stopOf(report("- K1 medium a.js:1 a bad value\n- K2 low a log, K3 high a crash"), true).decision, undefined, "the second stop goes through");
 });
 
-test("T1363: a severity word in a detail line is text, so R6578's low-only review passes; a hidden finding head under a low finding still stops once", () => {
+test("T1363, T1364: a severity word in a detail line is text, so R6578's low-only review passes; a hidden finding head under a low finding, also a list item led by a key, still stops once", () => {
   const stopOf = (message) => gate(stop({ agent_transcript_path: transcript("/root/sage_code_reviewer_t12"), last_assistant_message: message }));
   const R6578 = [
     "- F1 low fragile-pattern state.mjs:984 MOVE_WHY reads the first match of the move phrase anywhere after \" · \", so a chief's free --why reason can claim another run's move",
@@ -388,7 +388,7 @@ test("T1363: a severity word in a detail line is text, so R6578's low-only revie
   ].join("\n");
   const report = (findings) => FULL.replace("RESULT PASS", "RESULT FINDINGS: two low findings").replace("FINDINGS none", `FINDINGS\n${findings}`);
   assert.deepEqual(stopOf(report(R6578)), {}, "the gate reads it");
-  for (const tail of ["    K3 high a crash", "    see K3 high: a crash", "    - K3 critical a crash"]) {
+  for (const tail of ["    K3 high a crash", "    see K3 high: a crash", "    - K3 critical a crash", "    - K3 [security] high a crash", "    - K3 → high a crash"]) {
     const out = stopOf(report(`${R6578}\n${tail}`));
     assert.equal(out.decision, "block", tail);
     assert.match(out.reason, /^sage: the report check cannot read your report: /, tail);

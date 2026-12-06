@@ -101,3 +101,36 @@ test("T1355 (4): a move restated in a log row counts once, and the guard names t
   s.ok("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "a duplicate of another run's finding");
   assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/);
 });
+
+test("T1364 (F-T1364-2): a --why that names another run's move holds none of that run's findings", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value\n- K2 medium b.js:2 a lost row");
+  s.add("medium", "a bad value");
+  s.ok("finding", "add", "T1", "--source", "owner", "--severity", "low", "--summary", "an owner note", "--class", "other");
+  s.ok("finding", "move", "T1", "F-T1-2", "--into", "T2", "--why", `see notes · the open task (from ${s.run}, medium) applies`);
+  assert.match(s.nextReview.no(), /report has a medium or high finding with no row on T1: K2 \(medium\)\./, "the reason's words are no move of the run");
+});
+
+test("T1364 (F-T1364-4): a --why that starts with another run's move phrase does not hide the move", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value");
+  s.add("medium", "a bad value");
+  s.ok("finding", "move", "T1", "F-T1-1", "--to", "Check the value later", "--why", "the open task (from R99, low) said the same");
+  assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/, "the move of the run holds K1");
+});
+
+test("T1364 (F-T1364-3): a move row that names the top severity holds no report finding, because a high finding never moves", () => {
+  const s = reviewed("\n- K1 high a.js:1 a crash");
+  s.ok("log", "T1", "F-T1-9 moved to T2 as F-T2-9: x", "--why", `the open task (from ${s.run}, high): y`);
+  assert.match(s.nextReview.no(), /report has a medium or high finding with no row on T1: K1 \(high\)\./);
+});
+
+test("T1364: a move row in the old form, with the reason first, still holds its report finding", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value");
+  s.ok("log", "T1", "F-T1-1 moved to T2 as F-T2-1: a bad value", "--why", `the owner chose a follow-up · the follow-up task (from ${s.run}, medium): Later`);
+  assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/);
+});
+
+test("T1364 (F-T1364-1): the new key of a move row with a reason first is never given again", () => {
+  const s = reviewed("\n- K1 low a.js:1 a typo");
+  s.ok("log", "T1", "F-T1-7 moved to T2 as F-T2-7: a typo", "--why", "the owner chose a follow-up · the open task: Later");
+  assert.match(s.ok("finding", "add", "T2", "--source", "owner", "--severity", "low", "--summary", "a new typo", "--class", "other"), /^F-T2-8\b/);
+});
