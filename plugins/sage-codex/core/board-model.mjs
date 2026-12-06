@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, isAbsolute } from "node:path";
 import { githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
-import { LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, gateDigest, optionsOf, projectLimits, proposalOf, queueOrder } from "./logbook-fields.mjs";
+import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, gateDigest, optionsOf, projectLimits, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
 import { chiefName, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
@@ -111,6 +111,7 @@ function stepLine(task, runs) {
   const required = cycles.length, judged = !route.includes("build") || !!head, autopilot = task.modeEvidence?.data.autopilot === true;
   const state = PHASE[task.state] ? task.state : "abandoned", build = route.includes("build"), sha = head ? head.slice(0, 7) : null;
   const gate = gates.find(row => !row.answer && !boardAnswer(row)), answered = !gate && gates.length && (gates.at(-1).answer || boardAnswer(gates.at(-1))) ? gates.at(-1) : null;
+  const kept = state === "held" && (answered?.answer || boardAnswer(answered)?.answer) === HOLD_OPTIONS[2];
   const running = runs.filter(run => run.status === "running"), live = running.filter(run => !needsLook(run.flag)), queued = runs.filter(run => run.place);
   const flagged = running.filter(run => needsLook(run.flag)).sort((a, b) => flagRank(a.flag) - flagRank(b.flag));
   const partOfRun = run => !needsLook(run?.flag) ? "run" : run.flag.level === "red" ? "lost" : "stale";
@@ -189,7 +190,7 @@ function stepLine(task, runs) {
   const name = step === "review" ? NAME.review : NAME[step] ?? "";
   const needs = reasons.length ? reasons.map(reason => `${reason.text}${reason.recommendation ? `${reason.text.includes(LINE) ? LINE : " "}I recommend: ${reason.recommendation}` : ""}`).join(reasons.some(reason => reason.text.includes(LINE)) ? LINE : " ") : null;
   const CHIEF = {
-    held: () => `${task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."}${answered ? ` You answered gate ${answered.id}, so the chief moves it on.` : ""}`,
+    held: () => `${task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."}${kept ? ` You answered gate ${answered.id}: ${HOLD_OPTIONS[2]}.` : answered ? ` You answered gate ${answered.id}, so the chief moves it on.` : ""}`,
     replan: () => `The last repair round did not fix its findings, so the task needs a new plan.${answered ? ` You answered gate ${answered.id}.` : ""}`,
     "awaiting-you": () => `You answered gate ${answered.id}. The chief moves the design on.`,
     verifying: () => build ? "The chief checks the verdicts before the merge." : "The chief checks the evidence review before the conclusion.",
@@ -215,7 +216,7 @@ function stepLine(task, runs) {
     "awaiting-you": answered ? `The chief briefs ${NAME.build}.` : `${cap(NAME.build)} is briefed after your answer.`,
     briefed: `${cap(NAME.build)}.`,
     building: build ? `Review cycle 1 of ${required}, ${task.pr ? "on the PR's last commit" : "when the PR opens"}.` : `${cap(reviewName(1))}.`,
-    held: answered ? `${cap(NAME.build)} goes on, or the chief briefs it again.` : "The chief decides how it goes on. If it needs you, its question shows in Needs you.",
+    held: kept ? "It waits for you." : answered ? `${cap(NAME.build)} goes on, or the chief briefs it again.` : "The chief decides how it goes on. If it needs you, its question shows in Needs you.",
     replan: "The chief briefs it again.",
     reviewing: allClean ? build ? "The chief checks the verdicts, then the merge." : "The chief checks the evidence review, then the conclusion."
       : failed.length ? build ? "A repair round, then the reviews start again at cycle 1." : "A repair round, then the evidence review starts again."
