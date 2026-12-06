@@ -640,9 +640,13 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the affected file, line, role, duty ID and revisions. The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
+The merge check names the first affected file, line, role, duty ID and revisions. The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
-A new head or a new tip of main needs a fresh check.
+To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
+
+For each duty that still needs evidence, it prints the duty ID, the file and line, the readers and the full text. It also prints the values that each `Instruction {…}` line repeats, and the digest of each kept report on that head.
+
+A new head needs a fresh check. A new tip of main keeps a record when the commits of main since the record do not change the duty's file. When they change it, the duty needs a fresh review.
 
 Sage compares the head with one main branch in each part of the merge check (instruction evidence, docs-only, lint and the carry of cycles): `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
 
@@ -658,13 +662,13 @@ Keep custom loaders and their declarations together. The optional `loaders` obje
 
 Sage trusts a loader digest only when the default branch registers it. When a pull request registers a new digest, the loader's code is one duty: an independent reviewer judges what it now gives each role. The digests of the Codex role loader and role map in Sage's provider map work the same way.
 
-Sage checks the rules that a change adds or expands. A change that removes a rule from an instruction file makes no duty today.
+Sage checks the rules that a change adds or expands. Each paragraph, list item or table row is one duty, so a change of one row of a table is one duty. A change that removes a rule from an instruction file makes no duty today.
 
 A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
 
 Give the independent reviewer the duty from the merge check. In EVIDENCE the reviewer's retained report includes one line that starts with `Instruction {`: the word, one space and a JSON object on the same line, for example `Instruction {"type":"judgment",…}`.
 
-A review gives the project logbook name, task, PR number as text, merge base, tip of main, reviewed head, duty ID and type. Use the JSON keys `project`, `task`, `pr`, `base`, `main`, `head`, `duty` and `type`.
+A review gives the project logbook name, task, PR number as text, merge base, tip of main, reviewed head, duty ID and type. Use the JSON keys `project`, `task`, `pr`, `base`, `main`, `head`, `duty` and `type`. For `project`, the absolute path of a checkout of the project works too.
 
 Give the exact delivered text in `claim`. Anonymous agent output and judge scores carry only the fields below.
 
@@ -705,15 +709,17 @@ QA checks the retained briefs. Its `exposure` entry gives `judge`, the brief dig
 
 For example, a reviewer can assess whether “refund” or “account credit” describes the customer's transaction. The report names the choice, its effect on the customer's expectation, and the missing context that a word list cannot check.
 
-Save the exact report with `pages` and use the SHA-256 it prints. Record the review verdict on the reviewed head. Codex uses the `evidence` tool with the same named fields.
+Record the review verdict on the reviewed head. Only a review whose verdict is clean (or a QA pass) backs evidence: a review with any medium or high finding backs none, also for a duty that the finding is not about.
+
+A `result`, `judge`, `audit` or `work` reference names a run and the digest of its kept report: the `--duties` list prints each digest. Codex uses the `evidence` tool with the same named fields.
 
 The command keeps a single record when retried.
 
 ```text
-sage evidence T7 --pr 41 --sha <head> --duty <id> --type judgment --run R9 --digest <report-sha256> --author R6
+sage evidence T7 --pr 41 --sha <head> --duty <id> --type judgment --run R9
 ```
 
-Here `R6` is the assigned contributor. The provider must have recorded a different agent for the independent review.
+Sage reads the digest of R9's kept report itself; `--digest` is optional. The reviewer must be another agent than each implementer, designer and arena-judge run of the task. `--author` is optional: it names one of those runs, also one of an earlier head.
 
 A historical report without that identity needs a fresh assignment. Evidence applies only to the named project, pull request, revisions and duty.
 

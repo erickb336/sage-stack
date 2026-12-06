@@ -14,6 +14,12 @@ export const CHECKOUT_FACTS = {
     }
   },
   docs: (checkout, sha, docsPaths) => docsOnly(checkout, sha, docsPaths ?? undefined),
+  mainMoves(checkout, from, to) {
+    try {
+      readLocalGit(checkout, ["merge-base", "--is-ancestor", from, to]);
+      return readLocalGit(checkout, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", from, to, "--"]).toString().split("\0").filter(Boolean);
+    } catch { return null; }
+  },
   carry(checkout, from, head, reviewed) {
     try {
       return cleanMergesOfMain(checkout, from, head, new Set(reviewed));

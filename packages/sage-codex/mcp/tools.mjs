@@ -135,7 +135,8 @@ export const TOOLS = {
   evidence: {
     describe: "Record a retained independent review for the changed duty named by the merge check. A study plan must be recorded before its assigned runs start.",
     input: { task, pr: count("the pull request number"), sha, duty: z.string(), type: z.enum(["judgment","editorial","executable","plan","efficacy"]),
-      run: id("R", "the independent review run"), digest: z.string().describe("SHA-256 of the retained report text"), author: id("R", "the contributing run") },
+      run: id("R", "the independent review run"), digest: optional("SHA-256 of the retained report text; left out, sage reads it from the run's kept report"),
+      author: optional("an implementer, designer or arena-judge run of the task; left out, each of them counts") },
     pos: ["task"], argv: i => ["evidence", i.task],
   },
   lint: {
@@ -154,7 +155,8 @@ export const TOOLS = {
     input: { task, why: optional("the chief's reason for an extra round past max_rounds") }, pos: ["task"], argv: (i) => ["round", i.task] },
   merge_check: {
     describe: "Check whether this chief may merge the reviewed head. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
-    input: { sha, pr: count("the pull request number"), cycles: count("a higher count of clean cycles"), head: optional("the pull request's branch") },
+    input: { sha, pr: count("the pull request number"), cycles: count("a higher count of clean cycles"), head: optional("the pull request's branch"),
+      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass") },
     argv: () => ["merge-check"],
   },
   log: {

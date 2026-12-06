@@ -2,7 +2,7 @@
 import { SPEND_FIELDS, USAGE_FIELDS, measureTotals, spendText, tokenCount, usageText, usageRegistry, usageSnapshot, validUsageSnapshot, usageSummary } from "./usage.mjs";
 import { gitPaths, readLocalGit } from "./local-git.mjs";
 import { instructionExposure, instructionTestCommands } from "./instruction-inputs.mjs";
-import { instructionBinding, missingInstruction, passedCases, reportDigest, validateInstructionRecord } from "./instruction-proof.mjs";
+import { dutiesWithoutEvidence, dutyPlace, instructionBinding, missingInstruction, passedCases, reportDigest, validateInstructionRecord } from "./instruction-proof.mjs";
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -167,7 +167,7 @@ const OPTIONS = {
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design"],
   "gate answer": ["option", "other-hex", "via", "seen"],
   log: ["why"],
-  "merge-check": ["sha", "pr", "cycles", "head"],
+  "merge-check": ["sha", "pr", "cycles", "head", "duties"],
   board: ["name-hex", "view"],
   stats: ["task"],
   pages: ["run", "text"],
@@ -768,7 +768,7 @@ function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, en
 
 const instructionFile = dir => join(dir, "instruction-evidence.json");
 const instructionRecords = dir => JSON.parse(readRegular(instructionFile(dir), { link: false, max: 4 << 20 }) ?? "[]");
-function instructionContext(dir, runs, verdicts) {
+function instructionContext(dir, runs, verdicts, checkout) {
   const once = read => {
     const files = new Map();
     return run => {
@@ -776,11 +776,38 @@ function instructionContext(dir, runs, verdicts) {
       return files.get(run);
     };
   };
+  const rootOf = once(path => projectRoot(path)), movesOf = once(key => checkoutFact("mainMoves", [checkout, ...JSON.parse(key)], null));
   return {
     runs, verdicts, retained: once(run => keptOf(dir, run)),
     briefOf: once(run => readRegular(join(dir, "briefs", run + ".md"), { link: false, max: 1 << 20 })),
     actorOf: once(run => JSON.parse(readRegular(join(dir, "kept", run + ".actor"), { link: false, max: 65536 }) ?? "null")),
+    sameProject: value => !!checkout && typeof value === "string" && isAbsolute(value) && rootOf(value) === rootOf(checkout),
+    mainKeeps: (from, to, paths) => {
+      const moved = checkout && /^[0-9a-f]{40}$/.test(from ?? "") ? movesOf(JSON.stringify([from, to])) : null;
+      return Array.isArray(moved) && !paths.some(path => moved.includes(path));
+    },
   };
+}
+
+function dutyList(project, { sha, pr }, env) {
+  if (notFull(sha) || !PR.test(pr ?? "")) refuse("merge-check --duties needs --sha with the full 40-character SHA of the head and --pr with its pull request's number.");
+  const dir = storeDir(project, env), checkout = checkoutTop(project), id = basename(dir);
+  const [tasks, runs, ledger, decisions] = ["tasks", "runs", "ledger", "decisions"].map(table => read(dir, table));
+  const ofPr = prHistory(pr, tasks, decisions, ledger);
+  if (!ofPr.size) refuse(`no task of this project's logbook (${visible(id)}) is on PR ${pr}: the chief sets it with sage task <T> set pr=${pr}.`);
+  const exposure = instructionExposure(checkout, sha);
+  if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
+  const missing = [...dutiesWithoutEvidence(exposure, instructionRecords(dir), id, pr, ofPr, instructionContext(dir, runs, ledger, checkout))];
+  const fields = { project: id, task: [...ofPr].join(" or "), pr, base: exposure.base, main: exposure.main, head: exposure.head };
+  const kept = runs.filter(r => ofPr.has(r.task) && r.status === "done").flatMap(r => {
+    const report = keptOf(dir, r.id);
+    return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
+  });
+  return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
+    `Each Instruction line gives ${visible(JSON.stringify(fields).slice(1, -1))}, the duty's "duty" and "type", and its text below as "claim", exactly.`,
+    `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
+    `Record each duty with sage evidence <T> --pr ${pr} --sha ${exposure.head} --duty <id> --type <type> --run <the review run>; --digest and --author are optional.`,
+    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${visible(dutyPlace(duty))}`, `  needs: ${visible(why)}`, `  text: ${JSON.stringify(duty.text)}`])].join("\n");
 }
 
 function recordInstruction(dir, project, task, opt) {
@@ -791,13 +818,16 @@ function recordInstruction(dir, project, task, opt) {
   const duty = exposure.duties.find(d => d.id === opt.duty);
   if (!duty) refuse("The named duty is not delivered by this change. Read the current merge check.");
   const binding = instructionBinding(basename(dir), task.id, task.pr, exposure, duty);
-  const ref = { ...binding, type: opt.type, run: opt.run, digest: opt.digest, author: opt.author };
+  const kept = /^R[1-9]\d*$/.test(opt.run ?? "") ? keptOf(dir, opt.run) : undefined;
+  const digest = opt.digest ?? (typeof kept?.text === "string" ? reportDigest(kept.text) : undefined);
+  const ref = { ...binding, type: opt.type, run: opt.run, digest, author: opt.author };
   delete ref.text;
   const records = instructionRecords(dir);
   const same = r => r.duty === ref.duty && r.task === ref.task && r.project === ref.project && r.pr === ref.pr &&
     r.main === ref.main && r.base === ref.base && r.head === ref.head;
-  try { validateInstructionRecord(binding, ref, instructionContext(dir, read(dir, "runs"), read(dir, "ledger")),
-    records.find(r => same(r) && r.type === "plan")); } catch (e) { refuse(e.message + ". Nothing changed."); }
+  const context = instructionContext(dir, read(dir, "runs"), read(dir, "ledger"), checkoutTop(project));
+  const sameMain = main => main === exposure.main || context.mainKeeps(main, exposure.main, [duty.path, duty.bindingSource].filter(Boolean));
+  try { validateInstructionRecord(binding, ref, { ...context, sameMain }, records.find(r => same(r) && r.type === "plan")); } catch (e) { refuse(e.message + ". Nothing changed."); }
   const prior = records.find(r => same(r) && r.type === ref.type && r.run === ref.run);
   if (prior && Object.entries(ref).every(([k,v]) => prior[k] === v)) return "Instruction evidence already recorded for " + ref.duty;
   if (prior || (ref.type === "plan" && records.some(r => same(r) && r.type === "plan"))) refuse("This registration or review already has a different record.");
@@ -1812,7 +1842,7 @@ function parse(cmd, args) {
     else {
       const eq = a.includes("=");
       const o = a.slice(2, eq ? a.indexOf("=") : undefined);
-      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all"));
+      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "duties"));
       const v = flag ? true : eq ? a.slice(a.indexOf("=") + 1) : args[++i];
       if (!eq && !flag) spaced.push(o);
       if (o in opt) refuse(`--${o} is given twice. Give it once${o === "accept-loss" ? `, with the tables joined by a comma: --accept-loss ${opt[o]},${v}` : ""}.`);
@@ -2544,7 +2574,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const exposure = checkoutFact("instructions", [checkoutRoot, sha, "instructions"], { error: "instruction evidence is not checked yet" });
         for (const number of checkPrs) {
           const contributing = pr ? ofPr : prHistory(number, tasks, decisions, ledger);
-          instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger)));
+          instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger, checkoutRoot)));
           if (instructionReason) break;
         }
         if (instructionReason) seen.docs = null;
@@ -2893,6 +2923,7 @@ function sageCommand(argv, env) {
   if (cmd === "merge-check") {
     const cycles = opt.cycles === undefined ? undefined : (typed("cycles.small", opt.cycles) ?? refuse("--cycles is a whole number from 1 to 10"));
     if (opt.pr !== undefined && !PR.test(opt.pr)) refuse("--pr is the pull request's number, with no leading zero, for example --pr 5");
+    if (opt.duties !== undefined) return dutyList(project, opt, env);
     const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, readOnly: readMode });
     return r.ok ? r.reason : refuse(r.reason);
   }

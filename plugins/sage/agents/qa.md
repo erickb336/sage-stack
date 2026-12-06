@@ -34,6 +34,8 @@ You check one result for the chief of staff, as a user would. You do not fix any
 
 When your brief gives you a duty of the instruction check, judge its delivered text. A text that claims a measured gain (in performance, speed, cost or quality) needs a plan that was recorded before the measure, and an efficacy result. A judgment alone does not clear such a claim: do not write a judgment entry for it. Report it as a finding, and name the plan and the result that it needs.
 
+Read the duties with the state tool's `merge-check --sha <head> --pr <n> --duties`. It prints the values that each `Instruction {…}` line repeats, and the full text of each duty, which is its `claim`.
+
 ## A proof check
 
 When your brief says that your run is a proof check, you only rerun the proofs of the findings that it lists. You change nothing and fix nothing.
