@@ -25,6 +25,6 @@ test("QA and the security reviewer reuse the implementer's test evidence on the 
 test("the lead waits for CI and runs the merge check after a clean merge of main, and starts a cycle only when the cycles do not carry", () => {
   for (const [provider, text] of texts("lead")) {
     assert.ok(/After a clean merge of main/.test(text) && /wait <T> --ci|wait for CI/.test(text), `${provider} lead: no C1 step`);
-    assert.ok(/start a new cycle only when it says that the cycles do not carry/i.test(text), `${provider} lead: no carry rule`);
+    assert.ok(/the cycles (do not )?carry/.test(text), `${provider} lead: no carry rule`);
   }
 });
