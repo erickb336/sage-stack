@@ -78,3 +78,8 @@ test("T1081: each row counts its open and closed findings and names the worst op
   assert.deepEqual(row("T3").findings, { open: 2, closed: 1, worst: "medium" });
   assert.deepEqual(row("T5").findings, { open: 0, closed: 0, worst: null });
 });
+
+test("F-T1381-1: a verified PR in a logbook with no checkout says that the board knows no checkout, not that it still reads one", t => {
+  const row = rows(t, (logbook, root) => rmSync(join(root, "bindings.tsv")));
+  assert.match(row("T5").why, /^The merge check refuses [0-9a-f]{7}\. The board knows no checkout of this project, so it cannot read the commits that the check needs\.$/);
+});
