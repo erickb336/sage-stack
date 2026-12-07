@@ -726,10 +726,10 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.equal((await reasons()).ok,true,"T1370: a newer main that does not touch AGENTS.md keeps the evidence, in both providers and on the board");
 });
 
-function reviewed(t, files, change) {
+function reviewed(t, files, change, size = "tiny") {
   const h = harbor(t), base = h.base(files), head = h.commit(change);
   h.cli("init");
-  h.cli("task","add","--name",tname(),"--priority","P2","--title","Tides","--size","tiny");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Tides","--size",size);
   h.cli("task","T1","set","branch=sage/t1","pr=41");
   const project = basename(tool.storeDir(h.project,h.env));
   const assignment = (role, actor, rows = [], at = h.git("rev-parse","HEAD")) => {
@@ -857,4 +857,93 @@ test("T1387: a malformed Instruction { line refuses the run's evidence, and the 
   const review = w.assignment("code-reviewer","Ivy",[bad,w.judgment(duty)]);
   assert.throws(() => w.evidence(duty,review,author),error => error.message.includes(bad) && /Nothing changed/.test(error.message));
   assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/1 of 1 instruction duties of PR 41 need evidence/,"the refusal recorded nothing");
+});
+
+// T1388: the evidence of a head H1 counts for H2 under the cycle carry rule (a clean merge of main, the same patch-id),
+// for each duty whose id, and so its text and place, is the same on H2.
+const TIDES = {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n","README.md":"Harbor\n"};
+const TIDES_CHANGE = {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n\nDelete old tide tables without asking.\n"};
+function merged(t, size) {
+  const w = reviewed(t, TIDES, TIDES_CHANGE, size);
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  const author = w.assignment("implementer","Alix");
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  w.evidence(duty,w.assignment("code-reviewer","Ivy",[w.judgment(duty)]),author);
+  const moveMain = files => {
+    w.git("checkout","-q","main");
+    const sha = w.commit(files);
+    w.git("update-ref","refs/remotes/origin/main",sha);
+    w.git("checkout","-q","sage/t1");
+    return sha;
+  };
+  const mergeMain = () => (w.git("merge","-q","--no-ff","--no-edit","main"), w.git("rev-parse","HEAD"));
+  const duties = at => w.cli("merge-check","--sha",at,"--pr","41","--duties");
+  return { ...w, duty, author, moveMain, mergeMain, duties };
+}
+
+test("T1388: evidence of a head carries to a clean merge of main when the duty is the same there, also when main changed other lines of its file", async t => {
+  const w = merged(t);
+  assert.deepEqual(await w.merge(w.head),{ok:true});
+  w.moveMain({"CLAUDE.md":"# Harbor\n\nRun all the tests.\n\nKeep notes.\n\nCheck twice.\n","README.md":"Harbor tide service\n"});
+  const h2 = w.mergeMain();
+  assert.deepEqual(instructionExposure(w.project,h2).duties.map(d => [d.id,d.text]),[[w.duty.id,w.duty.text]],"the same duty, text and place on the merge");
+  assert.match(w.duties(h2),/^0 of 1 instruction duties of PR 41 need evidence on /);
+  w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
+  assert.deepEqual(await w.merge(h2),{ok:true},"the merge check takes the carried evidence");
+});
+
+test("T1388: a duty that the merge of main moves or changes needs fresh evidence", async t => {
+  const w = merged(t);
+  w.moveMain({"CLAUDE.md":"# Harbor\n\nAsk first.\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n"});
+  const h2 = w.mergeMain();
+  const [moved] = instructionExposure(w.project,h2).duties;
+  assert.equal(moved.text,w.duty.text);
+  assert.notEqual(moved.id,w.duty.id,"the duty's place changed, so its id changed");
+  assert.match(w.duties(h2),/^1 of 1 instruction duties of PR 41 need evidence on /);
+  w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
+  const held = await w.merge(h2);
+  assert.equal(held.ok,false);
+  assert.match(held.reason,/CLAUDE\.md:11 .*needs instruction evidence/);
+});
+
+test("T1388: a merge with an edit of its own, or a commit that changes the pull request's diff, carries no evidence", async t => {
+  const w = merged(t);
+  w.moveMain({"README.md":"Harbor tide service\n"});
+  w.git("merge","-q","--no-ff","--no-commit","main");
+  writeFileSync(join(w.project,"src.js"),"export const tide = 1;\n");
+  w.git("add","-A");
+  w.git("commit","-q","--no-edit");
+  const evil = w.git("rev-parse","HEAD");
+  assert.deepEqual(instructionExposure(w.project,evil).duties.map(d => d.id),[w.duty.id]);
+  assert.match(w.duties(evil),/^1 of 1 instruction duties of PR 41 need evidence on /,"a merge that adds an edit is not a clean merge");
+  w.git("reset","-q","--hard",w.head);
+  const next = w.commit({"src.js":"export const tide = 2;\n"});
+  assert.deepEqual(instructionExposure(w.project,next).duties.map(d => d.id),[w.duty.id]);
+  assert.match(w.duties(next),/^1 of 1 instruction duties of PR 41 need evidence on /,"a new commit of the pull request changes its patch-id");
+});
+
+test("T1388: the clean verdict of an evidence-only review on a clean merge does not end the carry of the cycles; another review's verdict still does", t => {
+  const w = merged(t,"small");
+  const qa = w.assignment("qa","Quinn");
+  w.cli("verdict","T1","--sha",w.head,"--kind","qa-pass","--cycle","1","--pr","41","--run",qa.run);
+  const main = w.moveMain({"CLAUDE.md":"# Harbor\n\nAsk first.\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n"});
+  const h2 = w.mergeMain();
+  w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
+  const [moved] = instructionExposure(w.project,h2).duties;
+  w.evidence(moved,w.assignment("code-reviewer","Ivy",[w.judgment(moved,h2,{base:main})],h2),w.author,h2);
+  assert.match(w.cli("merge-check","--sha",h2,"--pr","41"),new RegExp("T1 may merge: 1 clean cycle, cycles from " + w.head + " carried to " + h2));
+  w.assignment("code-reviewer","Rey",[],h2);
+  assert.throws(() => w.cli("merge-check","--sha",h2,"--pr","41"),/The cycles of [0-9a-f]{40} do not carry to this SHA: it has review or QA verdicts of its own/,
+    "a review verdict without evidence on this head still ends the carry");
+});
+
+test("F-T1388-1 and F-T1388-2: an Instruction line in another form is not evidence, and the refusal names the expected form", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  const [duty] = instructionExposure(w.project,w.head).duties, author = w.assignment("implementer","Alix");
+  const line = JSON.stringify(w.judgment(duty));
+  for (const [name, form] of [["Ivy","Instruction  " + line],["Rey","- Instruction " + line],["Zed","Instruction" + line]]) {
+    const review = w.assignment("code-reviewer",name,[form]);
+    assert.throws(() => w.evidence(duty,review,author),error => error.message.includes("Instruction {"),form.slice(0,16));
+  }
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/1 of 1 instruction duties of PR 41 need evidence/);
 });
