@@ -210,7 +210,6 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
   function stopped(shared, folders, checkout, dirs) {
     for (const { file, plan } of movesOf(shared, folders, checkout, dirs)) refuse(stoppedText(plan, file));
   }
-  // The logbook folder of a project: the folder of its real path, or the folder of the linked path that an older sage keyed it by, when only that one holds a logbook.
   function ownFolder(project, env) {
     const checkout = projectRoot(resolve(project)), all = roots(env);
     const names = [checkout, ...(realOf(resolve(project)) === realOf(checkout) ? [resolve(project)] : [])].map(folderOf);
