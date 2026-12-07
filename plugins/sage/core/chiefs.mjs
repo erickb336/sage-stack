@@ -18,17 +18,18 @@ export function offerOf(task) {
 
 const providerOf = (label) => /\((\w+)\)$/.exec(label ?? "")?.[1] ?? "";
 const named = (p) => (p ? `${p[0].toUpperCase()}${p.slice(1)}` : "");
-function chiefWords(from, to) {
-  const [a, b] = [providerOf(from), providerOf(to)];
-  return a && b && a !== b ? [`the ${named(a)} chief`, `the ${named(b)} chief`] : [`its owning chief`, `another ${b ? `${named(b)} ` : ""}chief`];
+function chiefWords(from, to, back = false) {
+  const [a, b] = [providerOf(from), providerOf(to)], kind = b ? `${named(b)} ` : "";
+  if (back) return ["its owning chief", `the ${kind}chief that gave it up`];
+  return a && b && a !== b ? [`the ${named(a)} chief`, `the ${named(b)} chief`] : [`its owning chief`, `another ${kind}chief`];
 }
 const and = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join(""));
 const roles = (runs) => (runs.length ? `${runs.length} ${runs.length === 1 ? "run ends" : "runs end"} as failed: ${and(runs.map((r) => `the ${r.role}`))}` : "No run ends as failed");
 const runRefs = (runs, task = false) => (runs.length ? runs.map((r) => `${r.id} (${task ? `${r.task} ` : ""}${r.role})`).join(", ") : "none");
 
 export const replaceQuestion = ({ from, to, task, pr, title, runs, label, released, moved, fresh, offered }) => {
-  const [was, now] = chiefWords(from && label(from), label(to)), what = `the task "${title}"${pr ? " and its pull request" : ""}`;
-  const ask = from ? `Hand ${what} from ${was} to ${now}?` : `Hand ${what} to ${now}? It has no owning chief${released ? ": the chief that owned it last gave it up" : moved ? `: it came in the move from the ${named(moved)} logbook` : ""}.`;
+  const back = !from && !!released && released === to, [was, now] = chiefWords(from && label(from), label(to), back), what = `the task "${title}"${pr ? " and its pull request" : ""}`;
+  const ask = from ? `Hand ${what} from ${was} to ${now}?` : back ? `Hand ${what} back to ${now}? It has no owning chief now.` : `Hand ${what} to ${now}? It has no owning chief${released ? ": the chief that owned it last gave it up" : moved ? `: it came in the move from the ${named(moved)} logbook` : ""}.`;
   const approve = [`${named(now)} owns the task.`, runs.length ? "Each of those runs ends as failed, and work that it did not report may be lost." : "", from ? `${named(was)} can no longer change it.` : "",
     `The branch keeps its name${pr ? ", and the pull request keeps its number" : ""}.`, fresh ? FRESH(now, "its latest commit") : "The reviews of its latest commit still count."].filter(Boolean).join(" ");
   const decline = offered ? `${was} keeps it, and the offer to ${now} ends` : `nothing changes, and ${from ? `${was} keeps it` : "the task stays with no owning chief"}`;

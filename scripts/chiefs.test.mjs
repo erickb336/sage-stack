@@ -1738,3 +1738,13 @@ test("T1378: a takeover question names no id before its Ref, and the Ref gives b
   const before = "Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: R4 (qa). Approve: C2 owns T1. The verdicts stay, and C2 runs one fresh cycle on its head before it merges. Decline: C1 stays the owning chief, and the offer to C2 ends. Title of T1: x";
   assert.deepEqual(replaceOf({ question: before }), { from: "C1", to: "C2", tasks: ["T1"], fromProvider: "claude", toProvider: "codex", runs: ["R4"], fresh: true, offered: true });
 });
+
+test("F-T1378-6: the takeover question for a task that the asking chief gave up hands it back to that chief, never to another one; a task that another chief gave up still goes to another chief", () => {
+  const label = (id) => `${id} (claude)`, ask = (released) => replaceQuestion({ to: "C1", task: "T9", title: "Board names", runs: [], label, released });
+  const back = ask("C1"), other = ask("C3");
+  assert.ok(back.startsWith('Hand the task "Board names" back to the Claude chief that gave it up? It has no owning chief now. '), back);
+  assert.match(back, /Approve: The Claude chief that gave it up owns the task\./);
+  assert.doesNotMatch(back, /another/i);
+  assert.ok(other.startsWith('Hand the task "Board names" to another Claude chief? It has no owning chief: the chief that owned it last gave it up. '), other);
+  for (const q of [back, other]) assert.deepEqual(replaceOf({ question: q }), { from: "", to: "C1", tasks: ["T9"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false });
+});
