@@ -5,6 +5,7 @@ tools: Bash, Read, Grep, Glob, Agent, SendMessage
 skills:
   - sage:report
   - sage:principle-experience-first
+  - sage:principle-delusion-protocol
   - sage:principle-never-block-on-the-human
   - sage:principle-prove-it-works
   - sage:dictionary

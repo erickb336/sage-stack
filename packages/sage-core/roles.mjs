@@ -4,7 +4,7 @@ export const ROLES = new Set(["lead", "implementer", "pe", "designer", "arena-ju
 
 export const ROLE_PRINCIPLES = Object.freeze({
   "chief-of-staff": ["experience-first", "delusion-protocol", "never-block-on-the-human", "encode-lessons-in-structure", "contextualize-and-write-for-the-reader", "guard-the-context-window"],
-  lead: ["experience-first", "never-block-on-the-human", "prove-it-works"],
+  lead: ["experience-first", "delusion-protocol", "never-block-on-the-human", "prove-it-works"],
   implementer: ["laziness-protocol", "subtract-before-you-add", "test-behavior-not-implementation", "migrate-callers-then-delete-legacy-apis", "prove-it-works", "fix-root-causes", "attack-the-premise", "build-the-lever", "sequence-verifiable-units", "model-the-domain"],
   pe: ["experience-first", "delusion-protocol", "foundational-thinking", "exhaust-the-design-space", "boundary-discipline", "laziness-protocol", "explain-the-number", "make-operations-idempotent", "model-the-domain", "outcome-oriented-execution", "redesign-from-first-principles", "separate-before-serializing-shared-state", "type-system-discipline"],
   designer: ["experience-first", "delusion-protocol", "exhaust-the-design-space", "contextualize-and-write-for-the-reader"],

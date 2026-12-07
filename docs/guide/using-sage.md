@@ -141,6 +141,8 @@ At a quiet moment (no lead of the chief runs, and no question waits for you), th
 
 At most one big goal waits for you at a time.
 
+The chief, the lead, the designer, the PE, the investigate agent and the arena judge start with the delusion protocol. Every agent's report names the 100x option beside the practical one when it proposes a follow-up or a next step.
+
 ### A design page
 
 Every design that the agents make for you is one page in the same format, in Claude and in Codex. You read it in one scroll, with no tabs and nothing behind a click. It has ten parts, in this order:
