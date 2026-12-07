@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -33,7 +33,7 @@ const MESSAGE = { kind: "question", title: "Can a viewer copy a shared list into
   { t: "field", label: "Default", text: "The task waits." }, { t: "field", label: "Due", text: "Sample: 20:00 today." }, { t: "field", label: "Next", text: "The chief builds the task." }] };
 
 async function openBoard(t, { write, copy = false } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-writes-browser-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-writes-browser-"));
   const saved = { ...process.env };
   const fakes = join(base, "fakes");
   mkdirSync(fakes);

@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const CLAUDE_HOOK = fileURLToPath(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
 const CODEX_HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/sage-codex-hook.mjs", import.meta.url));
 const CODEX_START = `import { dispatch } from ${JSON.stringify(new URL("../plugins/sage-codex/hooks/dispatch.mjs", import.meta.url).href)}; import { readFileSync } from "node:fs"; await dispatch("SessionStart", JSON.parse(readFileSync(0, "utf8")), {});`;
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sage-protection-")));
+const scratch = mkdtempSync(join(tmpdir(), "sage-protection-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const BIN = join(scratch, "bin");

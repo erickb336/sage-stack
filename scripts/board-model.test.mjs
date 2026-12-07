@@ -196,6 +196,19 @@ test("T1064: a moved row takes its run and severity only from the trail at the s
   assert.deepEqual(model.tasks.find(x => x.id === "T1").findings.map(f => [f.key, f.run, f.severity, f.movedTo]), [["F-T1-3", "R12", "low", "T2"], ["F-T1-4", "", "", "T3"]]);
 });
 
+test("T1362 (F-T1362-2, F-T1362-5): the board reads a move row with the state tool's one reader: an old row with the reason first keeps its run, also when the reason starts with a move phrase, and a row with another severity word is no move", t => {
+  const model = logbook(t, {
+    tasks: [task("T1", "repairing"), task("T2", "framed")],
+    decisions: [
+      { at: at(10), task: "T1", decision: "F-T1-3 moved to T2 as F-T2-1: Sample: cap the list", why: "the owner chose a follow-up · the follow-up task (from R12, medium): Sample" },
+      { at: at(11), task: "T1", decision: "F-T1-4 moved to T2 as F-T2-2: Sample: name the field", why: "the open task: see T2 · the follow-up task (from R13, low): Sample" },
+      { at: at(12), task: "T1", decision: "F-T1-5 moved to T2 as F-T2-3: Sample: a crash", why: "the follow-up task (from R14, high): Sample" },
+      { at: at(13), task: "T1", decision: "F-T1-6 moved to T2 as F-T2-4: Sample: a note", why: "the follow-up task (from R15, urgent): Sample" },
+    ],
+  });
+  assert.deepEqual(model.tasks.find(x => x.id === "T1").findings.map(f => [f.key, f.run, f.severity, f.movedTo]), [["F-T1-3", "R12", "medium", "T2"], ["F-T1-4", "R13", "low", "T2"]]);
+});
+
 test("T218 N1 and N4: the provider stand-in is the logbook's source, and the PR link base is the checkout's GitHub origin", t => {
   const tables = { tasks: [task("T1", "reviewing", { pr: "7" })], runs: [{ id: "R1", task: "T1", role: "qa", status: "running", started: at(3) }] };
   const linked = logbook(t, tables, { remote: "git@github.com:acme/sage.git" }).tasks[0];
@@ -869,4 +882,18 @@ test("T383 item 14: the printers' wait graph (status and the task line) is linea
   const rules = n => { const t = large(n); return work(() => { const graph = shownGraph(waitGraph(t.tasks, t.milestones, t.gates, t.decisions), t.gates); for (const task of t.tasks) unmetWaits(task, graph); }); };
   const [few, many] = [rules(400), rules(800)];
   assert.ok(many / few < 2.5, `the rules' work: ${few} units for 400 tasks, ${many} for 800`);
+});
+
+test("T1362 (F-T1362-15): a hold question that the end of its hold spent waits for no one; the question of a live hold does", () => {
+  const hold = { kind: "hold", question: "Held after 3 repair rounds (limit 3). What next?", options: "merge as it is|one more round|keep held", answer: "" };
+  const tables = { gates: [{ ...hold, id: "G1", task: "T1" }, { ...hold, id: "G2", task: "T1", answer: "merge as it is" }, { ...hold, id: "G3", task: "T2" }] };
+  const model = buildBoardModel([source("one", [task("T1", "reviewing", { approvals: "G1,G2" }), task("T2", "held", { hold: "round", round: "3" })], tables)], { now });
+  const [spent, live] = ["T1", "T2"].map(id => model.tasks.find(t => t.id === id));
+  assert.deepEqual(spent.gates, [], "the spent question is no open question of T1");
+  assert.equal(spent.loop.now.needs, false, "T1 waits for no answer of yours");
+  assert.equal(spent.loop.steps.some(step => step.status === "need"), false);
+  assert.deepEqual(model.needsOwner.map(t => t.id), ["T2"]);
+  assert.deepEqual(live.gates.map(g => g.id), ["G3"]);
+  assert.equal(live.loop.now.needs, true);
+  assert.match(live.loop.now.text, /Held after 3 repair rounds \(limit 3\)\. What next\?/);
 });

@@ -21,7 +21,7 @@ const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@exam
 const MINUTE = 60_000;
 
 function scratch(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-chief-live-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-chief-live-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const fakes = join(base, "fakes");
   mkdirSync(fakes);
@@ -391,7 +391,7 @@ test("an older plugin still reads the logbook: chiefs.tsv keeps its exact column
 
 const HOUR = 60 * MINUTE, T0 = Date.parse("2026-11-17T10:00:00.000Z"), STARTED = Date.parse("2026-11-17T08:00:00.000Z");
 function fakeWorld(t, probe) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-session-record-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-session-record-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tool = { locate: () => ({ dir, shared: true, row: { root: "/work/app" } }), chiefFor: () => "C1", sessionProbe: () => probe.current };
   const beat = (last, now, pid, mode = { sageMode: true, autopilot: false }) => chiefBeat({ last, mode, now, project: "/work/app", native: "s1", provider: "claude", tool, env: {}, pid });
@@ -651,7 +651,7 @@ test("F-T1172-9: a Codex beat records the start mark's pid only while it is stil
 
 test("F-T1172-6: the agent cap drops the Claude slots of a stopped session, and keeps the slots of a live one", async (t) => {
   const { slotsFor } = await import(pathToFileURL(CLAUDE_HOOK).href);
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-slots-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-slots-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const theirs = slotsFor(join(dir, "slots"), "claude-b", Date.now(), "claude-b"), mine = slotsFor(join(dir, "slots"), "claude-a", Date.now(), "claude-a");
   for (let k = 0; k < 3; k++) assert.deepEqual(theirs.take("app", 3, `call-${k}`, { role: "sage:implementer" }), { ok: true });

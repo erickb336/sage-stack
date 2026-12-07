@@ -44,7 +44,7 @@ const task = (id, title, state, fields = {}) => ({ id, title, size: "small", rou
 const run = (id, taskId, role, status, started, fields = {}) => ({ id, task: taskId, role, round: "0", status, started, ...fields });
 
 function world(t, { bindings } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-shared-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-shared-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const claudeRoot = join(base, "claude", "sage"), codexRoot = join(base, "codex", "sage"), shared = join(base, "shared");
   const checkout = join(base, "lantern"), harbor = join(base, "harbor");
@@ -187,7 +187,7 @@ test("the hook notes of each provider root join the shared runs: no false flag f
 });
 
 test("a lead slot's logbook mark, as the hook writes it for a linked project, equals the reader's name of the shared folder", t => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-shared-link-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-shared-link-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
   delete env.SAGE_HOME;
@@ -330,7 +330,7 @@ test("a legacy project's board is the same with the shared root missing, empty o
 });
 
 test("F-T624-1: a slot joins the run of its own source when a legacy project runs the same run id in Claude and Codex", t => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-shared-twin-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-shared-twin-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const claudeRoot = join(base, "claude"), codexRoot = join(base, "codex");
   for (const root of [claudeRoot, codexRoot]) logbook(join(root, "app-aaaaaa"), { tasks: [task("T1", "Twin", "building")], runs: [run("R3", "T1", "code-reviewer", "running", iso(-5 * MIN))] }, LEGACY);
@@ -548,7 +548,7 @@ test("T633 (Q3): the in-session board of an unlinked clone does not show a share
 });
 
 test("T633: one project with two linked clones: the board of this project from either clone, the owner when one is gone, one Agents group", t => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-clones-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-clones-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
   delete env.SAGE_HOME;

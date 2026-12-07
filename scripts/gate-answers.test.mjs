@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -27,7 +27,7 @@ const REPORT = "STATUS done\nRESULT PASS\nEVIDENCE e\nFINDINGS none\nQUESTIONS n
 const brief = (run, task) => `Run ${run} · task ${task} (build)\nGOAL: a\nSCOPE: b\nCONTEXT: c\nDECISIONS: d\nACCEPTANCE: e\nVERIFY: f\nBUDGET: 1 hour of agent time\nFORBIDDEN: g\nREPORT: h\nSTANDING: i`;
 
 function scratch(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-gate-answers-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-gate-answers-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const fakes = join(base, "fakes");
   mkdirSync(fakes);

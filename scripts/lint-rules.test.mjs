@@ -1,6 +1,7 @@
+import "./test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,7 @@ const MUTANTS = [
 ];
 
 function copyOfRuleSet(set = RULE_SET) {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-lint-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-lint-"));
   cpSync(set, dir, { recursive: true });
   return dir;
 }
@@ -170,7 +171,7 @@ test("F-T1019-3: the scan takes its paths only after --, so a file named --off i
 }));
 
 test("F-T1019-1: the full scan fails and names a file that ast-grep skips, such as one that is not UTF-8, and skips the folders that .gitattributes marks generated or vendored", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-scan-")));
+  const root = mkdtempSync(join(tmpdir(), "sage-scan-"));
   try {
     cpSync(RULE_SET, join(root, "lint"), { recursive: true });
     writeFileSync(join(root, "sgconfig.yml"), "ruleDirs: [lint/rules]\nutilDirs: [lint/utils]\n");
@@ -187,7 +188,7 @@ test("F-T1019-1: the full scan fails and names a file that ast-grep skips, such 
 });
 
 test("F-T1027-11: the full scan reads the files that a nested .gitignore or .ignore names, and skips only .git, node_modules and the .gitattributes exclusions", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-scan-")));
+  const root = mkdtempSync(join(tmpdir(), "sage-scan-"));
   try {
     cpSync(RULE_SET, join(root, "lint"), { recursive: true });
     writeFileSync(join(root, "sgconfig.yml"), "ruleDirs: [lint/rules]\nutilDirs: [lint/utils]\n");
@@ -202,7 +203,7 @@ test("F-T1027-11: the full scan reads the files that a nested .gitignore or .ign
 });
 
 test("T1258: the root sgconfig.yml flags a hard-coded task, run or gate id in product code, and not in a test, a fixture or a script; the strip leaves it", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-scan-")));
+  const root = mkdtempSync(join(tmpdir(), "sage-scan-"));
   try {
     cpSync(fileURLToPath(new URL("../sgconfig.yml", import.meta.url)), join(root, "sgconfig.yml"));
     cpSync(RULE_SET, join(root, "packages/sage-core/lint"), { recursive: true });

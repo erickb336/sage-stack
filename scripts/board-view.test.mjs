@@ -12,7 +12,7 @@ import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { boardProjectKey, landingRule } from "../packages/sage-core/board-view.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 function fixture(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-view-"))), root = join(dir, "logbooks");
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tool = createStateTool({ defaultRoot: () => root });
   const env = { ...process.env, SAGE_HOME: root };

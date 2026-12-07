@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -209,7 +209,7 @@ test("T308: the caps are the hook's: cap.<project>, else max_agents, and cap_tot
 });
 
 test("T308: the reader takes slot marks and times, helper notes by name only, and refuses a link", t => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-board-agents-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-agents-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.deepEqual(readHookNotes(dir), { present: false, slots: [], helpers: [], problem: null });
   const slotDir = join(dir, ".hooks", "slots", "slot-1"), helpers = join(dir, ".hooks", "helpers"), lead = "a".repeat(64);
@@ -223,7 +223,7 @@ test("T308: the reader takes slot marks and times, helper notes by name only, an
   assert.deepEqual(notes.slots, [{ name: "slot-1", marks: ["ok", "project-sample", "run-R3"], at: ago(7) }]);
   assert.deepEqual(notes.helpers.sort((a, b) => a.stopped - b.stopped), [{ lead, run: "R4", stopped: false, at: null }, { lead, run: "R4", stopped: true, at: ago(3) }]);
   assert.ok(!JSON.stringify(notes).includes("secret"), "no note's content is read");
-  const linked = mkdtempSync(join(realpathSync(tmpdir()), "sage-board-agents-link-"));
+  const linked = mkdtempSync(join(tmpdir(), "sage-board-agents-link-"));
   t.after(() => rmSync(linked, { recursive: true, force: true }));
   mkdirSync(join(linked, ".hooks")); symlinkSync(join(dir, ".hooks", "slots"), join(linked, ".hooks", "slots"));
   assert.deepEqual(readHookNotes(linked), { present: false, slots: [], helpers: [], problem: "ELOOP" });

@@ -4,14 +4,14 @@ import { request } from "node:http";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, rmSync, statSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStateTool } from "../packages/sage-core/index.mjs";
 import { createBoardConfig, readBoardConfig, runBoardCli } from "../packages/sage-board/cli.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 function fixture(t) {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-board-cli-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const root = join(dir, "logbooks"), config = join(dir, "settings/board.json");
   const tool = createStateTool({ defaultRoot: () => root });

@@ -3,7 +3,8 @@ for (const name of Object.keys(process.env)) if (LEAKS.test(name)) delete proces
 import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-process.env.SAGE_SHARED_HOME = join(realpathSync(tmpdir()), `sage-test-shared-${process.pid}`);
+process.env.TMPDIR = realpathSync(tmpdir());
+process.env.SAGE_SHARED_HOME = join(tmpdir(), `sage-test-shared-${process.pid}`);
 process.on("exit", () => rmSync(process.env.SAGE_SHARED_HOME, { recursive: true, force: true }));
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.PATH = `${join(import.meta.dirname, "fixtures", "fake-gh")}:${process.env.PATH}`;

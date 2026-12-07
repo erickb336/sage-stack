@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -588,7 +588,7 @@ test("T1023: the presentation skill's before and after example: the check notes 
 });
 
 function sandbox() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-t984-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-t984-"));
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"),
     NODE_OPTIONS: `--import=${JSON.stringify(join(HERE, "kill-spy.mjs"))}`, [LOG]: join(base, "owner-port.log") };
   delete env.SAGE_WORKTREES;

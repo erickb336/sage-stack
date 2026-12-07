@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -20,7 +20,7 @@ const SHORT = ["Where", "Approve", "Choice", "Default", "Due", "Next"];
 
 let sessions = 0, turns = 0;
 function setup(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-message-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-codex-message-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const codex = join(dir, ".codex");
   mkdirSync(join(codex, "plugins/cache/sage/sage"), { recursive: true });

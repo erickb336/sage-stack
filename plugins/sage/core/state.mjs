@@ -19,7 +19,7 @@ import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
-import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, boardAnswer, breakdownLine, countOf, gateDigest, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
+import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
@@ -164,7 +164,7 @@ const OPTIONS = {
   verdict: ["sha", "kind", "cycle", "pr", "run"],
   lint: ["sha"],
   "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
-  "gate add": ["question", "options", "recommend", "default", "message", "run", "design"],
+  "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
   "gate answer": ["option", "other-hex", "via", "seen"],
   log: ["why"],
   "merge-check": ["sha", "pr", "cycles", "head", "duties"],
@@ -204,16 +204,19 @@ function git(args, env = process.env) {
   return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, stdio: ["ignore", "pipe", "pipe"] });
 }
 
+const realPath = (path) => {
+  try { return realpathSync(path); } catch { return resolve(path); }
+};
 function projectRoot(path) {
   try {
     const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
     const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
     const main = realGit === realCommon && dirname(realCommon) === realTop;
     const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
-    return main || linked ? dirname(common) : resolve(path);
+    return main || linked ? dirname(realCommon) : realPath(path);
   } catch (e) {
     if (e instanceof SlowRead) throw e;
-    return resolve(path);
+    return realPath(path);
   }
 }
 
@@ -1013,14 +1016,6 @@ const joinsBrief = (task, source) => builds(task) && earlier(task.state, "buildi
 const briefItem = (task, f) => `${f.key} (${f.severity}, ${f.source}${list(task.route).some((b) => VERDICT[b] === BACKS[f.source]?.[0]) ? "" : ", not on the route: add it to the first cycle"})`;
 const briefText = (findings, task, head = " · in the brief:") => ((items) => (items.length ? `${head} ${items.map((f) => briefItem(task, f)).join(", ")}` : ""))(findings.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief"));
 const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`);
-const MOVE = /^(\S+) moved to (T[1-9]\d*) as (F-T[1-9]\d*-[1-9]\d*)(?::|$)/;
-const MOVE_PART = /^the (?:follow-up|open) task(?: \(from (R[1-9]\d*), (low|medium)\))?: /;
-const OLD_MOVE_PART = / · (the (?:follow-up|open) task[ :].*)$/;
-function findingMoveOf({ decision, why }) {
-  const [, was, to, key] = MOVE.exec(decision) ?? [];
-  const place = was && (MOVE_PART.exec(why) ?? MOVE_PART.exec(OLD_MOVE_PART.exec(why)?.[1] ?? ""));
-  return place ? { was, to, key, from: place[1], severity: place[2] } : undefined;
-}
 function movedOf(decisions, task, run) {
   const moved = new Map();
   for (const d of decisions) {
@@ -1323,9 +1318,9 @@ const MOVED_HEADING = /\n(?=## From the [^\n]+ logbook \(moved [^\n;]+; the old 
 const keepColumns = (table, row) => Object.fromEntries(TABLES[table].filter((c) => Object.hasOwn(row, c) && !(SPARSE[table]?.includes(c) && !row[c])).map((c) => [c, row[c]]));
 
 function moveScope(project, env) {
-  const checkout = projectRoot(resolve(project)), shared = rootOf(env), folder = folderOf(checkout);
+  const { checkout, folder } = ownFolder(project, env), shared = rootOf(env);
   if (lstatSync(shared, NO)?.isSymbolicLink()) refuse(`refused: the shared root ${visible(shared)} is a link, and the board reads no project there. Nothing changed. Ask the owner to set SAGE_SHARED_HOME to the folder itself.`);
-  const rows = bindings(shared), { sources, checkouts, gone, forks } = repositoryLogbooks(checkout, env), key = checkouts[0].root;
+  const rows = bindings(shared), { sources, checkouts, gone, forks } = repositoryLogbooks(project, env), key = checkouts[0].root;
   for (const { file, plan } of movePlans(shared)) if (!plan || plan.folder === folder || plan.sources?.some((s) => sources.some((o) => sameDir(s?.dir, o.dir)))) refuse(stoppedText(plan, file));
   const linked = rows.find((r) => checkouts.some((c) => c.root === r.root));
   if (linked) refuse(linked.root === key ? `refused: this project already uses the shared logbook ${linked.folder}, so nothing moves. Nothing changed.` : `refused: the checkout ${visible(linked.root)} of this repository already uses the shared logbook ${linked.folder}, and a checkout has one logbook. Nothing changed. Ask the owner which project it belongs to.`);
@@ -1613,10 +1608,10 @@ const moveGateId = (sources) => `G${sources.reduce((m, s) => { const n = idNumbe
 
 function runMove(project, gateId, env) {
   if (!GATE_ID.test(gateId ?? "")) refuse("--gate takes the move gate's id, for example --gate G104. Nothing changed.");
-  const checkout = projectRoot(resolve(project)), shared = rootOf(env);
+  const shared = rootOf(env);
   notePlugin(env);
-  const [stoppedMove] = projectMoves(checkout, env);
-  if (stoppedMove) return finishMove(stoppedMove.file, gateId, checkout, env);
+  const [stoppedMove] = projectMoves(project, env);
+  if (stoppedMove) return finishMove(stoppedMove.file, gateId, project, env);
   let scope = moveScope(project, env);
   const holder = scope.sources.find((s) => read(s.dir, "gates").some((g) => g.id === gateId && moveOf(g)));
   if (holder && holder.checkout !== scope.key) scope = moveScope(holder.checkout, env);
@@ -1654,7 +1649,7 @@ function runMove(project, gateId, env) {
   });
 }
 
-function finishMove(file, gateId, checkout, env) {
+function finishMove(file, gateId, project, env) {
   const shared = dirname(dirname(file)), shown = shownPath(env);
   return withLock(shared, () => {
     let plan;
@@ -1662,7 +1657,7 @@ function finishMove(file, gateId, checkout, env) {
     if (plan === null) refuse("refused: the move of this project finished just now, in another session. Nothing changed. Run the command that you need again.");
     if (!plan?.gate?.id || !Number.isInteger(plan.step) || !Array.isArray(plan.sources) || !Array.isArray(plan.checkouts)) refuse(stoppedText(plan, file));
     if (plan.gate.id !== gateId) refuse(stoppedText(plan, file));
-    const { sources, checkouts, gone } = repositoryLogbooks(checkout, env, { moved: true });
+    const { sources, checkouts, gone } = repositoryLogbooks(project, env, { moved: true });
     const dirs = sources.map((s) => s.dir), roots = [...checkouts.map((c) => c.root), ...gone];
     const check = "Nothing changed. Ask the owner to check that file: sage never guesses a move.";
     if (plan.folder !== basename(file).slice(0, -5)) refuse(`refused: the plan ${file} names ${visible(String(plan.folder))}, which is not the folder of its file name. ${check}`);
@@ -1842,7 +1837,7 @@ function parse(cmd, args) {
     else {
       const eq = a.includes("=");
       const o = a.slice(2, eq ? a.indexOf("=") : undefined);
-      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "duties"));
+      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "duties") || (cmd === "gate" && o === "hold"));
       const v = flag ? true : eq ? a.slice(a.indexOf("=") + 1) : args[++i];
       if (!eq && !flag) spaced.push(o);
       if (o in opt) refuse(`--${o} is given twice. Give it once${o === "accept-loss" ? `, with the tables joined by a comma: --accept-loss ${opt[o]},${v}` : ""}.`);
@@ -2024,30 +2019,39 @@ const autopilotOf = (dir, chief, env) => {
 const extraOf = (task) => (/^\d+$/.test(task.extra ?? "") && Number.isSafeInteger(Number(task.extra)) ? Number(task.extra) : 0);
 
 const holdLimit = (task, max) => ({ spent: Number(task.round), limit: max + extraOf(task) });
-const holdQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `${task.id} is held after ${spent} repair rounds (limit ${limit}). What next?`;
-const holdAsk = (task, max) => `sage gate add ${task.id} --question "${holdQuestion(task, max)}" --options "${HOLD_OPTIONS.join("|")}" --recommend <n> --message <file>`;
-const oldHoldQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `Approve one more repair round for ${task.id} after ${spent} spent rounds and limit ${limit}?`;
-const asksHold = (g, task, max) => task?.state === "held" && task.hold === "round" && g.task === task.id && !(task.approvals ?? "").split(",").includes(g.id)
-  && ((g.question === holdQuestion(task, max) && g.options === HOLD_OPTIONS.join("|")) || (g.question === oldHoldQuestion(task, max) && g.options === "approve|decline"));
+const holdQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `${task.id} is held after ${spent} repair round${spent === 1 ? "" : "s"} (limit ${limit}). What next?`;
+const holdAsk = (task) => `sage gate add ${task.id} --hold --recommend <n> --message <file>`;
+const spendHolds = (task, gates) => {
+  task.approvals = [...new Set([...(task.approvals ?? "").split(","), ...gates.filter((g) => g.kind === HOLD_GATE && g.task === task.id).map((g) => g.id)].filter(Boolean))].join(",");
+};
 
 function repairApproval(task, approval, facts) {
   const max = facts.maxRounds, { spent, limit } = holdLimit(task, max);
   const gates = facts.gates.filter(g => g.id === approval);
-  if (!/^G[1-9]\d*$/.test(approval ?? "") || gates.length !== 1 || !asksHold(gates[0], task, max) || !["one more round", "approve"].includes(gates[0].answer)
+  if (!/^G[1-9]\d*$/.test(approval ?? "") || gates.length !== 1 || !asksHold(gates[0], task) || gates[0].answer !== HOLD_OPTIONS[1]
     || !Number.isSafeInteger(max) || max < 1 || max > 10
     || !Number.isSafeInteger(spent) || spent < 0 || !Number.isSafeInteger(Math.max(spent, limit) + 1)) {
-    refuse(`${task.id} needs the owner's answer "${HOLD_OPTIONS[1]}" to its hold question: ${holdAsk(task, max)}. After that answer, resume with state=building or state=briefed and approval=<G>. The answer "${HOLD_OPTIONS[0]}" moves ${task.id} by itself, and "${HOLD_OPTIONS[2]}" keeps it held. Nothing changed.`);
+    refuse(`${task.id} needs the owner's answer "${HOLD_OPTIONS[1]}" to its hold question: ${holdAsk(task)}. After that answer, resume with state=building or state=briefed and approval=<G>. The answer "${HOLD_OPTIONS[0]}" moves ${task.id} by itself, and "${HOLD_OPTIONS[2]}" keeps it held. Nothing changed.`);
   }
   return Math.max(spent, limit) + 1 - max;
 }
 
-function holdOutcome(dir, g, answer, project, env) {
-  if (g.options !== HOLD_OPTIONS.join("|") || answer !== HOLD_OPTIONS[0]) return undefined;
+function holdGate(dir, id, opt, env) {
+  if (![true, "true"].includes(opt.hold)) refuse("--hold takes no value. Nothing changed.");
+  if (opt.question !== undefined || opt.options !== undefined || opt.design !== undefined) refuse("--hold asks the hold question of a round hold, so the state tool writes its question and its options: give no --question, --options or --design. Nothing changed.");
+  const { task } = taskOf(dir, need(id, "the task id"));
+  if (!heldByRound(task)) refuse(`${task.id} is ${task.state}${task.state === "held" ? " by the chief" : ""}, not held by its repair rounds, so it has no hold question. Nothing changed.`);
+  return holdQuestion(task, config(env, dir).max_rounds);
+}
+
+function holdOutcome(dir, gates, g, answer, project, env) {
+  if (g.kind !== HOLD_GATE || answer !== HOLD_OPTIONS[0]) return undefined;
   const tasks = read(dir, "tasks"), task = tasks.find((t) => t.id === g.task);
-  if (!asksHold(g, task, config(env, dir).max_rounds)) return `${g.task} stays ${task?.state ?? "unknown"}: ${g.id} is not the question of its round hold now`;
+  if (!asksHold(g, task)) return `${g.task} stays ${task?.state ?? "unknown"}: ${g.id} is not the question of its round hold now`;
   const tip = task.branch && branchTip(project, task.branch, env);
   const to = tip && !blockingOf(read(dir, "findings"), task.id).length && logbookView(project, env).cleanCycles(task.id, tip) !== 0 ? "verifying" : "reviewing";
-  Object.assign(task, { state: to, hold: "", approvals: [task.approvals, g.id].filter(Boolean).join(",") });
+  Object.assign(task, { state: to, hold: "" });
+  spendHolds(task, gates);
   write(dir, "tasks", tasks);
   return `${task.id} held → ${to}: no repair round`;
 }
@@ -2123,7 +2127,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (was === "held" && task.hold === "round" && v !== "abandoned") {
       task.extra = String(allowance);
       const approval = approvals[0].slice(9);
-      task.approvals = [task.approvals, approval].filter(Boolean).join(",");
+      spendHolds(task, facts.gates);
       const decision = `held → ${v}: one more repair round (${approval})`;
       if (!decisions.some(row => row.task === task.id && row.decision === decision)) decided.push({ at, task: task.id, decision, why: "owner approval" });
     }
@@ -3132,7 +3136,7 @@ function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, 
   Object.assign(g, { answer, ...marks });
   const adopted = g.kind === LINT_GATE && answer === OFFER_OPTIONS[0] ? adoptTask(dir, g, opt, project, env) : "";
   if (g.kind === LINT_GATE && answer === OFFER_OPTIONS[2]) logbookConfig(dir, ["lint_offer=never"]);
-  const designed = g.kind === DESIGN_GATE ? designOutcome(dir, g, answer, picked.at, env) : undefined, lifted = holdOutcome(dir, g, answer, project, env);
+  const designed = g.kind === DESIGN_GATE ? designOutcome(dir, g, answer, picked.at, env) : undefined, lifted = holdOutcome(dir, gates, g, answer, project, env);
   write(dir, "gates", gates);
   const own = answer.startsWith("other: ") || answerOption(DESIGN_OPTIONS, answer) === 1;
   write(dir, "decisions", [...read(dir, "decisions"), { at: picked.at, task: g.task, decision: `${g.question} → ${answer}`, why: own ? "the user's own words" : "the user's answer" }, ...(designed ? [{ at: picked.at, task: g.task, decision: `${g.id} design: ${designed}`, why: "the user's answer to a design question" }] : []),
@@ -3783,9 +3787,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (!granted) {
           Object.assign(task, { state: "held", hold: "round" });
           write(dir, "tasks", tasks);
-          return `${task.id} held: ${round - 1} repair rounds did not make it clean. Stop and ask the user the hold question: ${holdAsk(task, config(env, dir).max_rounds)}.`;
+          return `${task.id} held: ${round - 1} repair round${round - 1 === 1 ? "" : "s"} did not make it clean. Stop and ask the user the hold question: ${holdAsk(task)}.`;
         }
         Object.assign(task, { extra: String(extraOf(task) + 1), hold: "" });
+        spendHolds(task, read(dir, "gates"));
         limit += 1;
         given = { at: now(), task: task.id, decision: `round ${round} given by ${opt.chief} on autopilot`, why };
       }
@@ -4057,17 +4062,18 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const gates = read(dir, "gates");
       if (sub === "add") {
         const design = opt.design === undefined ? undefined : designGate(dir, project, id, opt, env);
-        const flatOptions = design ? DESIGN_OPTIONS.join("|") : flat(need(opt.options, "--options"));
+        const hold = opt.hold === undefined ? undefined : holdGate(dir, id, opt, env);
+        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? HOLD_OPTIONS.join("|") : flat(need(opt.options, "--options"));
         const options = optionsOf({ options: flatOptions });
         const twin = options.find((o, i) => options.findIndex((x) => looks(x) === looks(o)) !== i);
         if (twin !== undefined) refuse(`two options look the same: ${JSON.stringify(twin)} and ${JSON.stringify(options.find((x) => looks(x) === looks(twin)))}. Make them differ in more than case.`);
         if (options.some((o) => /^other ?:/.test(looks(o)))) refuse(`an option may not start with "other:": it marks an answer in the owner's own words.`);
         const pick = (raw, what, v = flat(raw)) => options.find((o) => o === v) ?? options.find((o) => looks(o) === looks(v)) ?? (/^[1-9]\d*$/.test(v) ? options[Number(v) - 1] : undefined) ?? refuse(`${what} is one of the options, by its text or its number (1 to ${options.length}): ${options.map((o) => JSON.stringify(o)).join(", ")}.`);
         const recommendation = pick(need(opt.recommend, "--recommend"), "--recommend");
-        const question = flat(need(opt.question, "--question"));
+        const question = hold ?? flat(need(opt.question, "--question"));
         if (readsAsBreakdown(question)) refuse(`a question that starts with "Approve milestone" or "Approve program" is a breakdown gate, and only milestone propose opens one. Ask it in other words.`);
         if (looks(question).startsWith("move · plan")) refuse(`a question that starts with "move · plan" is a move gate, and only sage move --plan opens one. Ask it in other words.`);
-        const g = { id: nextId(dir, "G"), task: id === undefined ? "" : taskOf(dir, id).task.id, question: need(question, "--question"), options: flatOptions, recommendation, default: opt.default === undefined ? "" : pick(opt.default, "--default"), at: now(), ...(design ? { kind: DESIGN_GATE } : {}), ...chiefTag(opt) };
+        const g = { id: nextId(dir, "G"), task: id === undefined ? "" : taskOf(dir, id).task.id, question: need(question, "--question"), options: flatOptions, recommendation, default: opt.default === undefined ? "" : pick(opt.default, "--default"), at: now(), ...(design ? { kind: DESIGN_GATE } : hold ? { kind: HOLD_GATE } : {}), ...chiefTag(opt) };
         if (opt.run !== undefined) {
           if (!g.task) refuse("--run names the run that asked this question, and a run belongs to a task: give the gate its task (sage gate add <T> ... --run R<n>). Nothing changed.");
           const runs = read(dir, "runs"), run = runs.find((r) => r.id === opt.run) ?? missing(`run ${opt.run}`, runs.filter((r) => r.task === g.task).map((r) => r.id));
@@ -4368,7 +4374,7 @@ function runCli(argv = process.argv.slice(2)) {
   console.log(text);
 }
 
-const { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pluginRows, projectMoves, refuseNewLogbook, repositoryLogbooks, rootOf, sameDir, waitingPlugins, writeBindings, writePlugin } = createSharedRoot({ Refusal, refuse, legacyRoots: rootsOf, makeLogbook, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, swap, visible, withLock,
+const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, pluginRows, projectMoves, refuseNewLogbook, repositoryLogbooks, rootOf, sameDir, waitingPlugins, writeBindings, writePlugin } = createSharedRoot({ Refusal, refuse, legacyRoots: rootsOf, makeLogbook, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, swap, visible, withLock,
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });

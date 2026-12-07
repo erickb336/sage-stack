@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -14,7 +14,7 @@ import { markFile } from "../plugins/sage-codex/hooks/hook-state.mjs";
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/sage-codex-hook.mjs", import.meta.url));
 const CHIEF = renderChiefInstructions(JSON.parse(readFileSync(new URL("../plugins/sage-codex/chief-bindings.json", import.meta.url), "utf8")));
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-mode-")));
+const scratch = mkdtempSync(join(tmpdir(), "sage-codex-mode-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const CODEX_HOME = join(scratch, "codex");
 const MODE_DIR = join(CODEX_HOME, "sage", ".hooks", "codex");

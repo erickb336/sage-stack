@@ -46,7 +46,7 @@ function repository(base, name) {
 }
 
 async function world(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-archive-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-archive-"));
   const saved = { ...process.env };
   t.after(() => {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];

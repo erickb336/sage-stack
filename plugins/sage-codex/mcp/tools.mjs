@@ -194,9 +194,11 @@ export const TOOLS = {
   },
   gate_add: {
     describe: "Park a question for the owner, with options, a recommendation and a default, and its question message: the gate keeps the whole message for the board, after the message check. When the task's pages folder holds a page, the message names the main page with a Page block { t: page, title, task, file }; it may name another task's page. "
-      + "For the owner's approval of a design, give design instead of options: the gate has the three fixed choices Approve, Approve with your words and New version. An approval copies the design into the logbook and moves the task from awaiting-you to briefed; New version moves it to designing.",
-    input: { task, question: z.string(), options: optional("the options joined by |, for example yes|no; none with design"), recommend: z.string().describe("the recommended option"),
+      + "For the owner's approval of a design, give design instead of options: the gate has the three fixed choices Approve, Approve with your words and New version. An approval copies the design into the logbook and moves the task from awaiting-you to briefed; New version moves it to designing. "
+      + "For the hold question of a task that its repair rounds held, give hold true and no question or options: the state tool writes the question and the three answers merge as it is, one more round and keep held.",
+    input: { task, question: optional("the question; none with hold"), options: optional("the options joined by |, for example yes|no; none with design or hold"), recommend: z.string().describe("the recommended option"),
       design: optional("the design's page or folder in the task's pages folder, for example designs/final: the gate is a design question"),
+      hold: z.literal(true).optional().describe("true: the gate is the hold question of the task's round hold"),
       default: optional("the default option"), message: z.string().refine(isAbsolute, "an absolute path").describe("the absolute path of the question message's JSON file ({ kind: \"question\", title, blocks })"),
       run: id("R", "the run of this task that asked the question, for the board").optional() },
     pos: ["task"], argv: (i) => ["gate", "add", i.task],

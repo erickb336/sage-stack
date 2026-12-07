@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import "./fixtures/codex-long-record.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -22,7 +22,7 @@ const { stateKey } = await import(join(PLUGIN, "hooks/hook-state.mjs"));
 const { install: installHooks } = await import(join(PLUGIN, "hooks/entries.mjs"));
 const RECORDS = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/codex-owner-records.json", import.meta.url)), "utf8"));
 
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), "sage-autopilot-record-")));
+const SCRATCH = mkdtempSync(join(tmpdir(), "sage-autopilot-record-"));
 process.on("exit", () => rmSync(SCRATCH, { recursive: true, force: true }));
 process.env.HOME = SCRATCH;
 process.env.SAGE_HOME = join(SCRATCH, "sage");
@@ -737,7 +737,7 @@ test("turnAborted finds Codex's turn_aborted event of that turn only (Esc)", () 
 const SESSION = "019a0000-0000-7000-8000-00000000c0de";
 const ROOT_RECORD = withMode([{ ...META, payload: { ...META.payload, id: SESSION } }, ...RECORDS["exec-on"].slice(1)]);
 function hookHome() {
-  const home = realpathSync(mkdtempSync(join(SCRATCH, "home-")));
+  const home = mkdtempSync(join(SCRATCH, "home-"));
   const env = { PATH: process.env.PATH, HOME: home, CODEX_HOME: join(home, "codex"), SAGE_HOME: join(home, "sage"), SAGE_SHARED_HOME: process.env.SAGE_SHARED_HOME };
   const transcript = join(home, `rollout-2026-11-07T09-00-00-${SESSION}.jsonl`);
   writeFileSync(transcript, ROOT_RECORD.map((line) => JSON.stringify(line)).join("\n") + "\n");

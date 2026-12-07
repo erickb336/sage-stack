@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { writeSampleLogbooks } from "./board-sample.mjs";
 
 const NOW = new Date(Date.parse("2026-11-15T12:00:00Z")).toISOString();
 function sample(t, change = null) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-truth-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-truth-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sources = writeSampleLogbooks(join(dir, "sample"), { now: NOW });
   change?.(sources);

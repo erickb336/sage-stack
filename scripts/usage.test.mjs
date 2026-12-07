@@ -2,12 +2,12 @@ import './test-env.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { mkdtempSync, realpathSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tool } from '../plugins/sage-codex/skills/sage/sage.mjs';
 function fixture(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sage-usage-')));
+  const base = mkdtempSync(join(tmpdir(), 'sage-usage-'));
   t.after(() => rmSync(base, {recursive:true, force:true}));
   const env = {...process.env, SAGE_HOME: join(base, 'home'), SAGE_TEST_PIDS:'{}'};
   const project = join(base, 'project');
@@ -142,7 +142,7 @@ test('T28 status shows exact per-task measured totals with incomplete accounting
 });
 test('T954 a Claude lead run that ends with a report needs its tokens; a lead with no report ends without them',async t=>{
   const claude=await import('../plugins/sage/skills/sage/sage.mjs');
-  const base=realpathSync(mkdtempSync(join(tmpdir(),'sage-usage-lead-')));t.after(()=>rmSync(base,{recursive:true,force:true}));
+  const base=mkdtempSync(join(tmpdir(),'sage-usage-lead-'));t.after(()=>rmSync(base,{recursive:true,force:true}));
   const env={...process.env,SAGE_HOME:join(base,'home'),HOME:join(base,'home'),SAGE_TEST_PIDS:'{}'},project=join(base,'project');
   const run=(...args)=>claude.sage([...args,'--project',project],env);
   const dir=run('init').replace(/^logbook /,'');
@@ -160,7 +160,7 @@ test('T954 a Claude lead run that ends with a report needs its tokens; a lead wi
 });
 test('T969 a Claude lead with a report and no usage in its notice ends as unavailable, with its reason',async t=>{
   const claude=await import('../plugins/sage/skills/sage/sage.mjs');
-  const base=realpathSync(mkdtempSync(join(tmpdir(),'sage-usage-lead-')));t.after(()=>rmSync(base,{recursive:true,force:true}));
+  const base=mkdtempSync(join(tmpdir(),'sage-usage-lead-'));t.after(()=>rmSync(base,{recursive:true,force:true}));
   const env={...process.env,SAGE_HOME:join(base,'home'),HOME:join(base,'home'),SAGE_TEST_PIDS:'{}'},project=join(base,'project');
   const run=(...args)=>claude.sage([...args,'--project',project],env);
   const dir=run('init').replace(/^logbook /,'');

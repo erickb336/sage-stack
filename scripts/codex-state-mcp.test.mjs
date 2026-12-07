@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -17,7 +17,7 @@ import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
 const SHA = "1".repeat(40);
 
 async function connect(t, overrides = {}, { providerRoots = false } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-state-mcp-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(join(ROOT, "plugins/sage-codex"), join(dir, "plugin"), { recursive: true });
   if (providerRoots) {
@@ -89,7 +89,7 @@ test("the state server serves only a call that sage's gate saw: with no hook run
 });
 
 test("a shared logbook through the server: the root's session is one chief, a lead acts for it, a child reads, and a task with no chief passes to the next chief that writes (T604, T1172)", async (t) => {
-  const shared = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-")));
+  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   const s = await connect(t, { SAGE_SHARED_HOME: shared });
   const other = "019a0000-0000-7000-8000-0000000000cc";
@@ -114,7 +114,7 @@ test("a shared logbook through the server: the root's session is one chief, a le
 });
 
 test("T1110: child pages reject another shared project before creating its directory, also at the server", async t => {
-  const shared = realpathSync(mkdtempSync(join(tmpdir(), "sage-pages-project-")));
+  const shared = mkdtempSync(join(tmpdir(), "sage-pages-project-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   const a = await connect(t, { SAGE_SHARED_HOME: shared }), b = await connect(t, { SAGE_SHARED_HOME: shared });
   for (const s of [a, b]) {
@@ -153,7 +153,7 @@ test("T1110: child pages reject another shared project before creating its direc
 });
 
 test("T893: a Codex chief abandons, through task_set with why, a task that it unclaimed; any other change refuses", async (t) => {
-  const shared = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-abandon-")));
+  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-abandon-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   const s = await connect(t, { SAGE_SHARED_HOME: shared });
   await s.call("link", { separate: true });
@@ -171,7 +171,7 @@ test("T893: a Codex chief abandons, through task_set with why, a task that it un
 });
 
 test("the transfer commands through the server: unclaim, pickup and a Replace by the owner's answer, with the rules of the state tool (T618, T1172)", async (t) => {
-  const shared = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-transfer-")));
+  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-transfer-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   const s = await connect(t, { SAGE_SHARED_HOME: shared });
   const other = "019a0000-0000-7000-8000-0000000000cc", as = { sessionId: other };
@@ -904,8 +904,9 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
   assert.match(await s.call('finding_triage', { task: 'T1', key: 'F-T1-1', decision: 'fix' }), /open · fix/);
   assert.match(await s.call('round', { task: 'T1' }), /held: 4 repair rounds/);
   assert.match((await s.call('task_set', { task: 'T1', fields: { state: 'building' } })).error, /approval/);
-  await s.call('gate_add', { message: QUESTION, task: 'T1', question: 'Approve one more repair round for T1 after 4 spent rounds and limit 3?', options: 'approve|decline', recommend: 'approve' });
-  await s.call('gate_answer', { gate: 'G1', option: 1 });
+  await s.call('gate_add', { message: QUESTION, task: 'T1', hold: true, recommend: 'one more round' });
+  assert.equal(tool.read(dest, 'gates')[0].question, 'T1 is held after 4 repair rounds (limit 3). What next?');
+  await s.call('gate_answer', { gate: 'G1', option: 2 });
   assert.match(await s.call('task_set', { task: 'T1', fields: { state: 'building', approval: 'G1' } }), /T1 building.*round 4/);
   assert.equal(tool.read(dest, 'tasks')[0].extra, '2');
   await s.call('task_set', { task: 'T1', fields: { state: 'reviewing' } });
@@ -916,7 +917,7 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
 });
 
 test("T804: the round tool takes why: with autopilot on in the root's mode file, the chief gives round 4 itself; with it off, round 4 holds", async (t) => {
-  const shared = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-rounds-")));
+  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-rounds-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   const s = await connect(t, { SAGE_SHARED_HOME: shared });
   const { modeDirectory, stateKey } = await import(pathToFileURL(join(s.dir, "plugin/hooks/hook-state.mjs")).href);
@@ -952,7 +953,7 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
 });
 
 test("T594: the link tool starts a shared logbook or joins one, with the CLI's refusals, and the server finds both roots", async (t) => {
-  const shared = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-")));
+  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   const s = await connect(t, { SAGE_SHARED_HOME: shared });
   const form = /^(?:.*: )?link takes exactly one of --to <folder> or --separate; --separate takes no value\. Nothing changed\.$/;
@@ -968,7 +969,7 @@ test("T594: the link tool starts a shared logbook or joins one, with the CLI's r
 });
 
 test("T594 with T552: a lead's rules read the shared logbook, and only the chief links", async (t) => {
-  const shared = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-")));
+  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   const s = await connect(t, { SAGE_SHARED_HOME: shared });
   const folder = (await s.call("link", { separate: true })).split(" ").at(-1);
@@ -994,7 +995,7 @@ test("the Codex chief's list of tools names the link tool, with the owner's answ
 });
 
 async function moveWorld(t, { claudeRow = true } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-mcp-move-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-state-mcp-move-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const shared = join(base, "shared"), claudeRoot = join(base, "claude-config", "sage");
   const s = await connect(t, { SAGE_SHARED_HOME: shared, CLAUDE_CONFIG_DIR: join(base, "claude-config"), SAGE_TEST_PIDS: "{}" }, { providerRoots: true });
@@ -1255,7 +1256,7 @@ test("the chief's setup text sends only read commands to the state CLI, and name
 });
 
 async function milestoneWorld(t) {
-  const s = await connect(t, { SAGE_SHARED_HOME: join(realpathSync(tmpdir()), `sage-state-mcp-t930-${process.pid}-${Date.now()}`) });
+  const s = await connect(t, { SAGE_SHARED_HOME: join(tmpdir(), `sage-state-mcp-t930-${process.pid}-${Date.now()}`) });
   t.after(() => rmSync(s.env.SAGE_SHARED_HOME, { recursive: true, force: true }));
   const project = join(s.dir, "claude", "project");
   mkdirSync(project, { recursive: true });

@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { hostname, tmpdir, uptime } from "node:os";
 import { join } from "node:path";
@@ -40,7 +40,7 @@ function call(port, path, { method = "POST", headers = {}, body } = {}) {
 }
 
 async function board(t, { ready = true, more = [], ...options } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-writes-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-writes-"));
   const saved = { ...process.env };
   t.after(async () => {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
@@ -672,7 +672,7 @@ test("F-T1076-2: closing the board waits for a write that the board stopped wait
 });
 
 test("F-T1077-5: a write to a logbook that is not shared says that the board writes only a shared logbook, and changes nothing", async t => {
-  const own = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-own-")));
+  const own = mkdtempSync(join(tmpdir(), "sage-board-own-"));
   t.after(() => rmSync(own, { recursive: true, force: true }));
   const w = await board(t, { more: [{ id: "claude", label: "Claude", provider: "claude", path: own }] }), p = await pair(w);
   const before = w.gates();
