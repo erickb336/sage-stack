@@ -307,11 +307,11 @@ function card(source, project, group, task, now, graph, landing, waits) {
   const reasons = (project.old && ENDED.includes(task.state) ? NONE : gates).map(gate => {
     const { breakdown, name, lost } = gateGraph(gate, graph);
     const replace = gate.kind === "replace" && replaceOf(gate), options = optionsOf(gate);
-    const more = replace ? replace.tasks.length - 1 : 0, what = more ? `this task and ${more} more` : `${task.id}${task.pr ? ` and PR ${task.pr}` : ""}`;
-    const ended = replace ? replace.runs.length : 0, failed = !ended ? "No run ends as failed." : more ? `${ended} ${ended === 1 ? "run ends" : "runs end"} as failed.` : `${and(replace.runs)} ${ended === 1 ? "ends" : "end"} as failed.`;
+    const more = replace ? replace.tasks.length - 1 : 0, what = more ? `this task and ${more} more` : `this task${task.pr ? " and its pull request" : ""}`;
+    const ended = replace ? replace.runs.length : 0, failed = !ended ? "No run ends as failed." : `${ended} ${ended === 1 ? "run ends" : "runs end"} as failed.`;
     const text = replace ? `${replace.from ? `Hand ${what} from ${label(replace.from)} to ${label(replace.to)}?` : `Hand ${what} to ${label(replace.to)}? It has no owning chief.`} ${failed}${replace.fresh ? ` ${label(replace.to)} runs one fresh cycle before it merges.` : ""}` : [...gateLines(gate, graph.milestones), ...lost].join(LINE);
     const offered = replace && offerOf(task), handed = offered && offered.from === replace.from && offered.to === replace.to;
-    const why = !replace ? "" : handed ? `because ${label(replace.from)} offered ${task.id} to ${label(replace.to)}` : !replace.from ? `because ${task.id} has no owning chief` : replace.runs.length ? `when you know that ${label(replace.from)} stopped` : `because no run of ${more ? "these tasks" : task.id} ends as failed`;
+    const why = !replace ? "" : handed ? `because ${label(replace.from)} offered this task to ${label(replace.to)}` : !replace.from ? "because this task has no owning chief" : replace.runs.length ? `when you know that ${label(replace.from)} stopped` : `because no run of ${more ? "these tasks" : "this task"} ends as failed`;
     const recommendation = replace && gate.recommendation === options[0] ? `${options[0]}, ${why}` : gate.recommendation || null;
     return { kind: "gate", ...(replace && { replace: true }), ...(more && { tasks: replace.tasks.map(id => ({ key: `${project.key}/${id}`, id })) }), ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text, recommendation, gateId: gate.id, options, digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
       breakdown: breakdown ? { key: `${project.key}/${breakdown}`, id: breakdown, name } : null };

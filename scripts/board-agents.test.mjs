@@ -171,7 +171,8 @@ test("T1224 (F-T1224-2, F-T1224-4): the step line, the task page steps, the chat
     assert.ok(taskText.includes(`Now: ${now}`), `${id}: the chat task card's Now line`);
     assert.match(taskText, new RegExp(`\\n! Build: in progress · ${text} · `), `${id}: the chat task card's step`);
     assert.match(taskText, new RegExp(`\\n${runId} .* · in progress · ${text} · `), `${id}: the chat task card's run`);
-    assert.ok(new RegExp(`\\n- ▶ Sample task ${id}: in the build, \\d agents? at work, ${text} \\(run ${runId}\\)\\.\\n`).test(chat), `${id}: the chat board's line`);
+    assert.ok(new RegExp(`\\n- ▶ Sample task ${id}: in the build, \\d agents? at work, ${text}\\.\\n`).test(chat), `${id}: the chat board's line, with no run id`);
+    assert.match(chat, new RegExp(`\\nRef: .*\\b${id} ${runId}\\b`), `${id}: the run id is in the Ref line`);
   }
 });
 

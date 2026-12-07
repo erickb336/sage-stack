@@ -298,12 +298,25 @@ A picture is plain text first, at most 46 columns wide, so it reads the same in 
 - The message command refuses any message that holds `#pair=`, the mark of a board pairing link: a pairing link goes in the chat text only.
 - A design's page has a switch between the picture after the change and today's picture.
 
-In Claude Code, the sage hook reads each message of the chief when it ends. A message whose first line names a kind, and that does not fit that kind's shape, gets the chief a short note at its next turn:
+In sage mode, the sage hook reads the chief's last message of each turn, in Claude Code and in Codex:
 
-- The note names the kind and each problem, at most 20 of them, and then the count of the rest. The chief gives the next message of that kind its shape.
-- The note is about the chief's last message before your next message only. When that message fits, or names no kind, there is no note.
-- The hook never stops or changes the message, because you already see it.
-- The hook counts each miss in `shape-misses.jsonl`, in its state folder (`~/.claude/sage/.hooks/` by default): the time, the kind and the names of the problems, with no text of the message.
+- It reads every such message, also one with no kind on its first line. The progress lines between the chief's steps are not read.
+- It reads only the chief's own words. A reply can start with the chat board (with its start line) or with a task's view, which the chief prints as it is. Then the hook reads only the words after it, and their first line gives the kind.
+
+Each message must keep these rules:
+
+| Rule | A message breaks it when |
+| --- | --- |
+| No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:` (also in bold). Code, a file path, a link, and the text of the chat board and of a task's view do not count: a file path starts with `/`, `~/` or `./`, or ends in a file name with an extension or in `/`, so `sage-43265b/G7` is an id. |
+| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the reply to your board phrase may hold one, right after the chat board. |
+| A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line, as in a list of questions and answers, does not ask you. |
+| The kind's shape | Its first line names a kind, and it misses a part of that kind, or has a part out of order, a bold or inline label, a table of answers or no pick first. |
+
+A message that breaks a rule is stopped once:
+
+- The hook stops the end of the turn and gives the chief the problems: at most 20, and then the count of the rest. The chief writes the whole message again, so you see the first message and then the one that keeps the rules.
+- The stop after that one ends the turn as it is, also when the message still breaks a rule. So the chief never loops.
+- The hook counts each message that breaks a rule in `message-misses.jsonl`, in its state folder: `~/.claude/sage/.hooks/` in Claude Code by default, and `~/.codex/sage/.hooks/codex` in Codex (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none) and the names of the problems, with no text of the message.
 
 Known limits:
 
@@ -1053,8 +1066,8 @@ A Claude chief adds `--chief C<n>` to each command below. A Codex chief calls th
 | --- | --- | --- |
 | `sage unclaim <T>` | The owning chief. The task has no active or unknown run. | The task has no owning chief, and the next pick-up of another chief takes it. The chief that unclaimed it gets it back only through a takeover gate. Its work and reports stay. |
 | `sage gate give <T> --to C<n>` | You, or the chief when you ask: your act, so it names no chief. | The same takeover gate as `gate replace`, to the one chief that you name. The receiving chief applies your answer. In Codex, the `gate_give` tool. |
-| `sage gate replace <T> --to C<n>` | Any chief: for a task of another, live chief, or for a task that it unclaimed itself. | The takeover gate for you, with the options approve and decline, or the gate that is open already for the same task and chiefs. It asks "Hand T331 and PR 92 from C2 (codex) to C1 (claude)?", names each run that will end as failed, with its role, and the task's title. It says what each answer does, and that the branch keeps its name, the PR its number and the verdicts stay. |
-| `sage gate replace T4,T7,T9 --to C<n>` | Any chief: for the tasks of one other, live chief. | One takeover gate for the whole list. It asks "Hand 3 tasks from C2 (codex) to C1 (claude)?", and its Ref line names the tasks, their PRs and each run that will end as failed, so it reads the same with 3 tasks or 50. Approve moves every task of the list in one write; decline moves none. |
+| `sage gate replace <T> --to C<n>` | Any chief: for a task of another, live chief, or for a task that it unclaimed itself. | The takeover gate for you, with the options approve and decline, or the gate that is open already for the same task and chiefs. It asks `Hand the task "Board names" and its pull request from the Codex chief to the Claude chief?`, and names the role of each run that will end as failed. It says what each answer does, and that the branch keeps its name, the PR its number and the verdicts stay; its last part, `Ref:`, has the ids of the task, the PR, the two chiefs and the runs. |
+| `sage gate replace T4,T7,T9 --to C<n>` | Any chief: for the tasks of one other, live chief. | One takeover gate for the whole list. It asks "Hand 3 tasks from the Codex chief to the Claude chief?", and its Ref line names the tasks, their PRs, the two chiefs and each run that will end as failed, so it reads the same with 3 tasks or 50. Approve moves every task of the list in one write; decline moves none. |
 
 - An unclaim that waits for a run names the takeover gate too: a run of unknown status may never end, and only a takeover ends it.
 - A list opens no gate when one of its tasks cannot move. The refusal names each one: a task that is not in the logbook, is merged, concluded or abandoned, belongs to the new chief already or to another chief, has no owning chief (it gets a gate of its own), is in another open takeover gate, or is in the list twice. Nothing changes: take them out of the list and run it again.
