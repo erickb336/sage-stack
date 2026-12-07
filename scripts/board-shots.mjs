@@ -5,19 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
-import { writeTasksLogbook } from "./fixtures/board-app.mjs";
+import { writePrLogbook } from "./fixtures/board-pr-checkout.mjs";
+import { installMergeHead } from "./fixtures/merge-head.mjs";
 import { NOW as WALK_NOW, STAGES } from "./fixtures/board-walkthrough.mjs";
 import { isMain } from "./is-main.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const SOURCES = ["scripts/fixtures/board-app.mjs", "scripts/fixtures/board-walkthrough.mjs"];
+const SOURCES = ["scripts/fixtures/board-app.mjs", "scripts/fixtures/board-walkthrough.mjs", "scripts/fixtures/board-pr-checkout.mjs", "scripts/fixtures/merge-head.mjs"];
 const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
 const b64 = text => Buffer.from(text).toString("base64url");
 const PAGES = {
-  dark: ["/app/", "dark"],
-  light: ["/app/", "light"],
+  dark: ["/app/", "dark", "whole"],
+  light: ["/app/", "light", "whole"],
   tasks: ["/app/#tasks", "dark"],
   task: [`/app/#task?key=${KEY("T3")}`, "dark"],
   agents: ["/app/#agents", "dark"],
@@ -49,6 +50,11 @@ function writeWalkthrough(root, stage, now) {
     writeFileSync(join(dir, `${name}.tsv`), [columns.join("\t"), ...rows.map(row => columns.map(column => row[column] ?? "").join("\t"))].join("\n") + "\n");
   }
   writeFileSync(join(dir, "config.json"), JSON.stringify({ name: "Ramen Finder (sample)" }));
+  const checkout = join(root, "ramen-finder");
+  mkdirSync(checkout);
+  writeFileSync(join(root, "bindings.tsv"), `root\tfolder\tcommits\tat\n${checkout}\tramen-finder-a1b2c3\t${installMergeHead(checkout)}\t${now}\n`);
+  writeFileSync(join(root, "projects.tsv"), `logbook\tat\thow\nramen-finder-a1b2c3\t${now}\tinit\n`);
+  writeFileSync(join(dir, "observations.json"), JSON.stringify({ version: 1, records: [{ id: "O1", task: "T1", kind: "mode", source: "chief", basis: "reported", observedAt: now, recordedAt: now, data: { session: "sample-session", autopilot: false } }] }));
 }
 
 async function serve(dir, sources) {
@@ -59,7 +65,8 @@ async function serve(dir, sources) {
   return { base: `http://127.0.0.1:${port}`, close: () => server.close() };
 }
 
-async function shoot(browser, base, path, theme, viewport, file) {
+async function shoot(browser, base, path, theme, size, file) {
+  const viewport = size === "whole" ? LAPTOP : size;
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: "reduce" });
   try {
     await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
@@ -68,6 +75,7 @@ async function shoot(browser, base, path, theme, viewport, file) {
     await page.goto(`${base}${path}`);
     await page.locator("main h1, h1").first().waitFor();
     await page.waitForTimeout(500);
+    if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await page.evaluate(LABEL);
     await page.screenshot({ path: join(ROOT, file) });
   } finally { await context.close(); }
@@ -79,10 +87,10 @@ async function main() {
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const browser = await chromium.launch({ headless: true, ...(process.env.BOARD_BROWSER_PATH ? { executablePath: process.env.BOARD_BROWSER_PATH } : {}) });
   try {
-    writeTasksLogbook(join(dir, "sample"), join(dir, "worktrees"), now, { agents: true, about: true, prs: true, documents: true });
-    const sample = await serve(dir, join(dir, "sample"));
+    writePrLogbook(dir, now, { agents: true, about: true, documents: true });
+    const sample = await serve(dir, join(dir, "logbooks"));
     try {
-      for (const [name, [path, theme, viewport = LAPTOP]] of Object.entries(PAGES)) await shoot(browser, sample.base, path, theme, viewport, SHOTS[name]);
+      for (const [name, [path, theme, size = LAPTOP]] of Object.entries(PAGES)) await shoot(browser, sample.base, path, theme, size, SHOTS[name]);
     } finally { await sample.close(); }
     for (const stage of Object.keys(STAGES)) {
       writeWalkthrough(join(dir, stage), stage, now);

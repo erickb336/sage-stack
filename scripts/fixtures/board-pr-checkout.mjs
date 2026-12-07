@@ -4,9 +4,9 @@ import { writeTasksLogbook } from "./board-app.mjs";
 import { editTable } from "./logbook-edit.mjs";
 import { installMergeHead } from "./merge-head.mjs";
 
-export function writePrLogbook(dir, now, options = {}) {
+export function writePrLogbook(dir, now, { worktrees = join(dir, "worktrees"), ...options } = {}) {
   const root = join(dir, "logbooks");
-  const book = writeTasksLogbook(root, join(dir, "worktrees"), now, { ...options, prs: true });
+  const book = writeTasksLogbook(root, worktrees, now, { ...options, prs: true });
   const checkout = join(dir, "sample-app");
   mkdirSync(checkout);
   const sha = installMergeHead(checkout);

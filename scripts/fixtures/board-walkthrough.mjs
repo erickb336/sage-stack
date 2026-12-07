@@ -1,6 +1,8 @@
+import { fixtureHead } from "./merge-head.mjs";
+
 export const NOW = "2026-10-20T12:00:00.000Z";
 const at = (minutes) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
-const SHA = "4787c81f0a9b3c2d1e6f5a4b3c2d1e0f9a8b7c6d";
+const SHA = fixtureHead;
 const ROUTE = "build,code-review,qa";
 const QUESTION = "An empty search: what does Ramen Finder show?";
 const task = (state, extra = {}) => ({ id: "T1", title: "An empty search crashes the app", size: "small", risk: "", route: ROUTE, state, branch: "", pr: "", round: "0", keys: "", hold: "", extra: "", priority: "", kind: "bug-fix", waits: "", milestone: "", ...extra });
