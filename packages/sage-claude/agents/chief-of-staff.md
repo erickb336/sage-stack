@@ -4,6 +4,7 @@ description: "The user's chief of staff (sage mode). Routes each task through sp
 skills:
   - sage:sage
   - sage:principle-experience-first
+  - sage:principle-delusion-protocol
   - sage:principle-never-block-on-the-human
   - sage:principle-encode-lessons-in-structure
   - sage:principle-contextualize-and-write-for-the-reader

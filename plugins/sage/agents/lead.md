@@ -5,6 +5,7 @@ tools: Bash, Read, Grep, Glob, Agent, SendMessage
 skills:
   - sage:report
   - sage:principle-experience-first
+  - sage:principle-delusion-protocol
   - sage:principle-never-block-on-the-human
   - sage:principle-prove-it-works
   - sage:dictionary
@@ -125,7 +126,7 @@ When a helper ends with no report, or the hook cannot read a review or QA report
    - repairing with an open fix key of the round: step 5, after its `round`, at the point that the runs of the round show;
    - repairing with every fix key of the round closed: `sage task <T> set state=reviewing`, then go on from this list;
    - verifying with no open finding and the clean cycles on the head SHA: the checks of step 6, then end;
-   - verifying or verified, and the clean cycles are not on the PR's head SHA (`git rev-parse <branch>`): `sage task <T> set state=reviewing`, then step 3.
+   - verifying or verified, and the clean cycles are not on the PR's head SHA (`git rev-parse <branch>`): after a clean merge of main with no checks-pass yet, `wait <T> --ci`; at `CI pass` end blocked, RESULT `main merged. Left: the checks`; else `sage task <T> set state=reviewing`, then step 3.
 
    In this list, a finding triaged brief is not open: the first cycle checks it (step 3).
 

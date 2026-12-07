@@ -4,10 +4,10 @@ A principle is a short rule for one kind of moment, for example "test behaviour,
 
 <!-- The principles table comes from principles/: edit them there, then run npm run build. -->
 
-There are 25 principles: 24 come from pstack, by Lauren Tan (MIT), and 1 is sage's own. sage keeps its own text of each one. The baseline below compares each text with pstack's latest text.
+There are 26 principles: 24 come from pstack, by Lauren Tan (MIT), and 2 are sage's own. sage keeps its own text of each one. The baseline below compares each text with pstack's latest text.
 
 <details>
-<summary><strong>All 25 principles</strong></summary>
+<summary><strong>All 26 principles</strong></summary>
 
 | Principle | Apply when |
 | --- | --- |
@@ -15,6 +15,7 @@ There are 25 principles: 24 come from pstack, by Lauren Tan (MIT), and 1 is sage
 | boundary-discipline<br>*from pstack* | reviewing or writing validation, error handling or framework adapters |
 | build-the-lever<br>*from pstack* | the work is not trivial: edits, migrations, analyses or checks |
 | contextualize-and-write-for-the-reader<br>*sage's own* | writing anything someone else will read later: a design, a handoff, findings, a report, a verification, a brief, a reply |
+| delusion-protocol<br>*sage's own* | you write a design, a plan, an investigation or a proposal, or you set a goal |
 | encode-lessons-in-structure<br>*from pstack* | writing the same instruction a second time, or noticing a correction that keeps recurring |
 | exhaust-the-design-space<br>*from pstack* | a new interaction or an architectural choice has no precedent in the code |
 | experience-first<br>*from pstack* | you make a decision or a recommendation of any kind: product, UX, scope, technical, process or cost |
@@ -77,6 +78,7 @@ The status says how sage's text compares with pstack's text:
 | boundary-discipline | 0.15.36 (`0bb6f37`) | adapted from pstack | sage adds files as a boundary, and a line for reviewers: report input that reaches logic unvalidated. |
 | build-the-lever | 0.15.36 (`0bb6f37`) | matches pstack | Shorter. |
 | contextualize-and-write-for-the-reader | none | sage only | This kit's own principle. |
+| delusion-protocol | none | sage only | The owner's request (2026-12-07): beside the practical option, give one option about 100x better, with its cost and a first step that we can measure this week. Its idea comes from Google X's moonshots, which aim at 10x; sage aims at 100x on purpose. |
 | encode-lessons-in-structure | 0.15.36 (`0bb6f37`) | sage keeps fuller text | pstack cut its text to two lines; its description still names the mechanisms (a lint, a metadata flag, a runtime check or a script), and so does sage's first line. The order of mechanisms moved to pstack's `correct` skill, and sage takes that order (architecture with the old ways deleted, a type, a check whose error names the fix, a test, a written rule last), its proof that each new check fails on a real past mistake, and its one rule table that pairs each standing rule with its mechanism. pstack dropped the feedback loop of 0.15.9 (parts went to its `correct` and `reflect` skills), and sage keeps all of it (capture, route, apply now or add a concrete task, and the three anti-patterns), with sage's own layers: a note, the highest level of that order that works, and the vision or a flow, for pstack's brain note, skill or lint rule, and principle. |
 | exhaust-the-design-space | 0.15.36 (`0bb6f37`) | sage keeps fuller text | pstack cut its text to one line; the rule stays in its description. sage keeps when it applies and when it does not, and adds a Stop rule. |
 | experience-first | 0.15.36 (`0bb6f37`) | adapted from pstack | sage widens it from product, UX and scope trade-offs to every decision and recommendation, with customer obsession and working backwards from Amazon's leadership principles: name the customer first, and say what each option changes for them. sage adds a Stop rule: cut an option that has no benefit for the customer. Shorter. |

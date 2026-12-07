@@ -231,6 +231,38 @@ test("T1126 S23: a paired browser stops the board after it confirms; a browser t
   assert.deepEqual(problems, []);
 });
 
+test("T1376: on Stats the stop question draws above every card, in light and dark, and the tiles show the logbook disk use and the repair share", async t => {
+  const w = await board(t);
+  for (const theme of ["light", "dark"]) {
+    const { page, problems } = await open(t, w, `/app/#pair=${startLink(w.stateDir)}`);
+    await page.getByRole("button", { name: "Stop the board" }).waitFor();
+    if (theme === "light") await page.getByRole("button", { name: "Switch to the light theme" }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
+    await page.evaluate(() => { location.hash = "stats"; });
+    await page.locator(".stat-tiles").waitFor();
+    const tile = label => page.locator(".stat-tiles .kpi", { has: page.locator(".l", { hasText: new RegExp(`^${label}$`) }) });
+    assert.match(await tile("logbook disk use").locator(".n").textContent(), /^\d+(\.\d)? (kB|MB)$/, "the sample logbook takes some disk");
+    assert.match(await tile("logbook disk use").locator(".h").textContent(), /^1 logbook on this Mac, /);
+    assert.match(await tile("needed a repair").locator(".h").textContent(), /A round is one repair of review or QA findings/);
+    await page.getByRole("button", { name: "Stop the board" }).click();
+    const dialog = page.getByRole("dialog", { name: "Stop the board?" });
+    await dialog.waitFor();
+    await shoot(page, `T1376-stop-over-stats-${theme}.png`);
+    const hits = await page.evaluate(() => [...document.querySelectorAll("main .kpi, main .chart")].map(card => {
+      const box = card.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + 8;
+      return y < innerHeight ? card.contains(document.elementFromPoint(x, y)) : null;
+    }).filter(hit => hit !== null));
+    assert.ok(hits.length >= 6, `the cards in view: ${hits.length}`);
+    assert.deepEqual(hits.filter(Boolean), [], `${theme}: no card draws over the question and its backdrop`);
+    const box = await dialog.boundingBox();
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest("dialog")?.getAttribute("aria-labelledby"), [box.x + box.width / 2, box.y + box.height / 2]), "stop-h", "the question itself is on top");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.deepEqual(w.stops, []);
+    assert.deepEqual(problems, []);
+  }
+});
+
 test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser has Stop the board and its question fits the screen; a browser that only reads is told to ask the chief", async t => {
   const w = await board(t), phone = { width: 390, height: 844 };
   const reader = await open(t, w, "/app/#overview", phone);

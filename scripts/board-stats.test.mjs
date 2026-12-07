@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardStats } from "../packages/sage-core/board-stats.mjs";
+import { logbookBytes } from "../packages/sage-core/storage.mjs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
 
 const NOW = "2026-11-13T12:00:00.000Z";
@@ -38,8 +42,8 @@ const sample = () => model(source("claude", [book("claude", "alpha-aaaaaa", "alp
 test("T1138: Stats for all projects counts merges, agent time and tokens of the last 8 weeks, and open tasks and questions now", () => {
   const stats = boardStats(sample());
   assert.deepEqual(stats.weeks, WEEKS_MONDAY_21_SEP_TO_9_NOV);
-  assert.deepEqual(stats.total, { merged: 3, undated: 0, open: 4, needs: 1, hours: 6.5, tokens: 53000, runs: 4, measure: { weighted: 53000, counted: 3, uncounted: 1, peak: null, providers: {} }, noTime: 0, rounds: 2 },
-    "T3 and R4 are older than 8 weeks; R6 ended 1 s before the first week; R5 still runs; R2 has no token count");
+  assert.deepEqual(stats.total, { merged: 3, undated: 0, open: 4, needs: 1, hours: 6.5, tokens: 53000, runs: 4, measure: { weighted: 53000, counted: 3, uncounted: 1, peak: null, providers: {} }, noTime: 0, rounds: { share: 67, mean: 2 }, disk: 0 },
+    "T3 and R4 are older than 8 weeks; R6 ended 1 s before the first week; R5 still runs; R2 has no token count; T1376: alpha T2 (2 rounds) and beta T1 (4) of the 3 merged needed a repair, alpha T1 (0) did not; no disk use is given");
   assert.deepEqual(stats.perWeek, { merged: [0, 1, 0, 0, 0, 0, 0, 2], hours: [0, 1, 0, 0, 0, 0, 0, 5.5], tokens: [0, 1000, 0, 0, 0, 0, 0, 52000] });
   assert.deepEqual(stats.open, [{ word: "not started", count: 1 }, { word: "waiting", count: 0 }, { word: "needs you", count: 1 }, { word: "in progress", count: 2 }]);
   assert.deepEqual(stats.rounds.map(row => row.count), [1, 0, 1, 1], "rounds 0, 2 and 4 of the merged pull requests; 4 goes to 3 or more");
@@ -50,9 +54,41 @@ test("T1138: Stats for all projects counts merges, agent time and tokens of the 
 test("T1138: Stats for one project counts only that project, and an unknown project gives no stats", () => {
   const stats = boardStats(sample(), "beta-bbbbbb");
   assert.equal(stats.project, "beta-bbbbbb");
-  assert.deepEqual([stats.total.merged, stats.total.open, stats.total.hours, stats.total.tokens, stats.total.needs, stats.total.rounds], [1, 1, 3, 2000, 0, 4]);
+  assert.deepEqual([stats.total.merged, stats.total.open, stats.total.hours, stats.total.tokens, stats.total.needs, stats.total.rounds], [1, 1, 3, 2000, 0, { share: 100, mean: 4 }]);
   assert.deepEqual(stats.projects.map(row => row.name), ["beta"]);
   assert.equal(boardStats(sample(), "gamma-cccccc"), null);
+});
+
+test("T1376: the repair tile gives the share of merged pull requests with a round and the mean rounds, also when most have none", () => {
+  const rounds = [0, 0, 0, 0, 1, 1, 3], tasks = rounds.map((round, i) => task(`T${i + 1}`, "merged", { pr: String(i + 1), round: String(round) }));
+  const board = model(source("claude", [book("claude", "alpha-aaaaaa", "alpha", table({ tasks, decisions: tasks.map(row => merged(row.id, "2026-11-10T00:00:00Z")) }))]));
+  assert.deepEqual(boardStats(board).total.rounds, { share: 43, mean: 0.7 }, "3 of 7 needed a round (43%); 5 rounds over 7 pull requests is 0.71; the median would say 0");
+  assert.equal(boardStats(model(source("claude", [book("claude", "alpha-aaaaaa", "alpha", table({ tasks: [task("T1", "building")] }))]))).total.rounds, null, "no merged pull request, no share");
+});
+
+test("T1376: logbook disk use adds the bytes of each project's logbooks, also an old logbook of a moved project, for all projects and for one", () => {
+  const sizes = new Map([["claude/alpha-aaaaaa", 1_500_000], ["codex/beta-bbbbbb", 250_000], ["codex/unshown-cccccc", 9_000_000]]);
+  const all = boardStats(sample(), null, sizes);
+  assert.equal(all.total.disk, 1_750_000, "a logbook that no shown project has does not count");
+  assert.deepEqual(all.projects.map(row => [row.name, row.disk]).sort(), [["alpha", 1_500_000], ["beta", 250_000]]);
+  assert.equal(boardStats(sample(), "beta-bbbbbb", sizes).total.disk, 250_000);
+  const shared = { ...book("shared", "alpha-aaaaaa", "alpha", table({ tasks: [task("T5", "building")] })), shared: true, chiefs: [], notes: [] };
+  const old = { ...book("shared", "alpha-aaaaaa", "alpha", table({ tasks: [task("T1", "framed")] })), key: "old-codex/alpha-aaaaaa", old: { provider: "codex", of: "shared/alpha-aaaaaa" } };
+  const moved = boardStats(model({ ...source("shared", [shared, old]), shared: true }), "alpha-aaaaaa", new Map([["shared/alpha-aaaaaa", 4000], ["old-codex/alpha-aaaaaa", 600]]));
+  assert.equal(moved.total.disk, 4600, "the old logbook still takes disk on this Mac");
+});
+
+test("T1376: logbookBytes counts every file of a logbook folder, with its kept briefs and reports", t => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-disk-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(logbookBytes(join(dir, "missing")), 0, "a folder that is not there takes no disk");
+  writeFileSync(join(dir, "tasks.tsv"), "id\ttitle\n");
+  const tables = logbookBytes(dir);
+  mkdirSync(join(dir, "briefs")); mkdirSync(join(dir, "reports"));
+  writeFileSync(join(dir, "briefs", "R1.md"), "b".repeat(100_000));
+  writeFileSync(join(dir, "reports", "R1.md"), "r".repeat(50_000));
+  const grown = logbookBytes(dir) - tables;
+  assert.ok(grown >= 150_000 && grown < 150_000 + 64 * 1024, `the kept brief and report add their 150 kB, and only the disk blocks round it up: ${grown}`);
 });
 
 test("T1138: a logbook that cannot be read is named as a gap, and the other projects still count", () => {

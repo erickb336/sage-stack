@@ -105,6 +105,7 @@ export { keptUsersText } from "./pull-request.mjs";
 export { kindOf } from "./message-checks.mjs";
 export { landingRule } from "./board-view.mjs";
 export { leadStopped } from "./lead-policy.mjs";
+export { logbookBytes } from "./storage.mjs";
 export { logbookWrite } from "./command-runs.mjs";
 export { markKept } from "./state-words.mjs";
 export { mentionsMerge } from "./command-policy.mjs";

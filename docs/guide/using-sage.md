@@ -131,6 +131,18 @@ Engineering choices, such as file formats and names, are the chief's. It decides
 
 You answer in your own words, or pick an option. When you do not answer, the work behind the question waits; the rest goes on.
 
+### A big goal
+
+At a quiet moment (no lead of the chief runs, and no question waits for you), the chief can ask you about one big goal, by the delusion protocol ([Principles](principles.md)). It reads the logbook's data (tasks, findings, runs and tokens) and proposes one goal about 100x better for you.
+
+- **The question:** the goal, the data behind it, its cost and a first step that we can measure this week.
+- **Approve:** the chief frames the first step as a task.
+- **Reject:** the chief logs your reason.
+
+At most one big goal waits for you at a time.
+
+The chief, the lead, the designer, the PE, the investigate agent and the arena judge start with the delusion protocol. Every agent's report names the 100x option beside the practical one when it proposes a follow-up or a next step.
+
 ### A design page
 
 Every design that the agents make for you is one page in the same format, in Claude and in Codex. You read it in one scroll, with no tabs and nothing behind a click. It has ten parts, in this order:
@@ -356,6 +368,18 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 The lead repairs every failure on its head, also one that its pull request did not cause: a flaky test is a bug. A checks-fail blocks its commit for good, and the state tool refuses a review or QA run on that commit. A lead never records `checks-pass`: that verdict and the merge stay the chief's.
 
 The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fails on a repair's head (the task is at repairing), the wait cannot read the result (for example, a check was cancelled and no check still runs), or the task is held. The chief then records the checks verdict.
+
+**Test evidence.** QA and the security review do not run a test file again that the implementer ran on the same head, as the code review already did. The rule comes from [superpowers](https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/SKILL.md).
+
+- They read the implementer's report and the CI result, and run only the checks and tests that this evidence does not cover.
+- When the evidence names another head, or there is none, they run them all.
+- Their own probes, break tests and proof reruns stay, and CI still runs every test on every head.
+
+**A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
+
+1. When CI passes, the lead ends blocked, with RESULT `main merged. Left: the checks`. When CI fails, the CI repair above holds.
+2. The chief records `checks-pass` on the new head and runs the merge check. When the merge keeps the pull request's own change the same, the clean cycles carry to the new head.
+3. When they do not carry, the chief starts a fresh lead. The new head now has `checks-pass`, so that lead runs a new cycle.
 
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
 
