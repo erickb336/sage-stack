@@ -2024,12 +2024,11 @@ const autopilotOf = (dir, chief, env) => {
 const extraOf = (task) => (/^\d+$/.test(task.extra ?? "") && Number.isSafeInteger(Number(task.extra)) ? Number(task.extra) : 0);
 
 const holdLimit = (task, max) => ({ spent: Number(task.round), limit: max + extraOf(task) });
-const holdQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `This task is held after ${spent} repair rounds (limit ${limit}). What next? Ref: ${task.id}`;
-const idHoldQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `${task.id} is held after ${spent} repair rounds (limit ${limit}). What next?`;
+const holdQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `${task.id} is held after ${spent} repair rounds (limit ${limit}). What next?`;
 const holdAsk = (task, max) => `sage gate add ${task.id} --question "${holdQuestion(task, max)}" --options "${HOLD_OPTIONS.join("|")}" --recommend <n> --message <file>`;
 const oldHoldQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `Approve one more repair round for ${task.id} after ${spent} spent rounds and limit ${limit}?`;
 const asksHold = (g, task, max) => task?.state === "held" && task.hold === "round" && g.task === task.id && !(task.approvals ?? "").split(",").includes(g.id)
-  && ((g.question === holdQuestion(task, max) || g.question === idHoldQuestion(task, max)) && g.options === HOLD_OPTIONS.join("|") || (g.question === oldHoldQuestion(task, max) && g.options === "approve|decline"));
+  && ((g.question === holdQuestion(task, max) && g.options === HOLD_OPTIONS.join("|")) || (g.question === oldHoldQuestion(task, max) && g.options === "approve|decline"));
 
 function repairApproval(task, approval, facts) {
   const max = facts.maxRounds, { spent, limit } = holdLimit(task, max);

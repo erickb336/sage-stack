@@ -173,7 +173,7 @@ When a design waits for your approval, the chief asks a design question. It has 
 
 ### A hold question
 
-A task is held when its repair rounds are spent (3 by default) and its findings are not fixed yet. The chief then asks you one hold question, for example `This task is held after 3 repair rounds (limit 3). What next? Ref: T12`. It has three fixed answers:
+A task is held when its repair rounds are spent (3 by default) and its findings are not fixed yet. The chief then asks you one hold question, for example "T12 is held after 3 repair rounds (limit 3). What next?". It has three fixed answers:
 
 | Answer | What happens |
 | --- | --- |

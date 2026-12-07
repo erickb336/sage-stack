@@ -238,7 +238,7 @@ test("repair rounds are bounded, and a round that fixes nothing re-plans the tas
   finding(b, "T1", "--source", "qa", "--severity", "medium", "--summary", "problem 4");
   b.ok("finding", "triage", "T1", "F-T1-4", "fix");
   b.ok("finding", "close", "T1", "F-T1-3");
-  assert.equal(b.ok("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"This task is held after 3 repair rounds (limit 3). What next? Ref: T1\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
+  assert.equal(b.ok("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 3 repair rounds (limit 3). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
 });
 
 test("one writer per branch", () => {

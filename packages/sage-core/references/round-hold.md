@@ -7,7 +7,7 @@ A round hold needs an explicit answer from the owner. A default answer does not 
 When `round` says held, it prints the one hold question of that hold. Open that gate on the task, with the question and the options exactly as printed. For a task with four spent rounds and a current limit of three:
 
 ```text
-sage gate add T1 --question "This task is held after 4 repair rounds (limit 3). What next? Ref: T1" --options "merge as it is|one more round|keep held" --recommend <n> --message <the question message file>
+sage gate add T1 --question "T1 is held after 4 repair rounds (limit 3). What next?" --options "merge as it is|one more round|keep held" --recommend <n> --message <the question message file>
 ```
 
 The state tool fixes the question and its three answers. Recommend one answer, and never answer for the owner. Record the owner's answer with `sage gate answer G1 --option <n> --project <folder>`. Use the actual gate ID.
