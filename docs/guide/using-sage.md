@@ -709,6 +709,8 @@ A missing source or an ambiguous heading that affects the change holds the merge
 
 Give the independent reviewer the duty from the merge check. In EVIDENCE the reviewer's retained report includes one line that starts with `Instruction {`: the word, one space and a JSON object on the same line, for example `Instruction {"type":"judgment",…}`.
 
+Sage reads only the EVIDENCE lines that start with `Instruction {`. Another line, such as a sentence that starts with the word "Instruction", is text. A line that starts with `Instruction {` but is not one JSON object stops all evidence from that report, and the refusal names the line.
+
 A review gives the project logbook name, task, PR number as text, merge base, tip of main, reviewed head, duty ID and type. Use the JSON keys `project`, `task`, `pr`, `base`, `main`, `head`, `duty` and `type`. For `project`, the absolute path of a checkout of the project works too.
 
 Give the exact delivered text in `claim`. Anonymous agent output and judge scores carry only the fields below.

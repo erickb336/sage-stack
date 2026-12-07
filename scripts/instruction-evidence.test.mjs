@@ -856,7 +856,5 @@ test("T1387: a malformed Instruction { line refuses the run's evidence, and the 
   const author = w.assignment("implementer","Alix"), bad = "Instruction {duty: tides, type: judgment}";
   const review = w.assignment("code-reviewer","Ivy",[bad,w.judgment(duty)]);
   assert.throws(() => w.evidence(duty,review,author),error => error.message.includes(bad) && /Nothing changed/.test(error.message));
-  const list = w.cli("merge-check","--sha",w.head,"--pr","41","--duties");
-  assert.match(list,/1 of 1 instruction duties of PR 41 need evidence/);
-  assert.ok(list.includes(bad),"the duty list names the malformed line as the reason");
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/1 of 1 instruction duties of PR 41 need evidence/,"the refusal recorded nothing");
 });

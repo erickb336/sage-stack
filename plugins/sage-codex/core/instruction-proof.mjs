@@ -39,8 +39,11 @@ const need = (ok, message) => { if (!ok) throw Error(message); };
 
 function evidenceLines(report) {
   const evidence = fieldsOf(report.text, REPORT_FIELDS).filter(field => field.name === "EVIDENCE")
-    .flatMap(field => [field.rest, ...field.lines]).map(line => line.trim()).filter(line => line.startsWith("Instruction "));
-  return evidence.map(line => JSON.parse(line.slice(12)));
+    .flatMap(field => [field.rest, ...field.lines]).map(line => line.trim()).filter(line => line.startsWith("Instruction {"));
+  return evidence.map(line => {
+    try { return JSON.parse(line.slice(12)); }
+    catch (error) { throw Error("the EVIDENCE line " + JSON.stringify(line.length > 200 ? line.slice(0, 200) + "…" : line) + " of " + report.run + " is not one JSON object (" + error.message + ")"); }
+  });
 }
 
 function entry(report, binding, type, context) {
