@@ -39,7 +39,7 @@ The chief frames one task, T1. It is small (one bounded change) and has no risk 
 
 What the app shows for an empty search is a product choice, so the chief asks you once. It asks on a choice card: a question in the chat with options to pick, its recommendation first. The chief also records the question as gate G1, a question that waits for your answer, so the board shows it under "Needs you":
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 needs you at its first step, Plan, and its Status names the open question and the recommendation." src="../assets/learn-asks.png" width="100%">
+<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 is not started and needs you at its first step, Plan. The Needs you box shows the open question and its choices, the recommendation first." src="../assets/learn-asks.png" width="100%">
 
 T1's task page on the board shows where T1 is: Plan, then the steps of its route, then Merge. In Plan, the chief frames the task and writes the brief for the agents. T1 needs you, because gate G1 is open, and the Overview lists G1 under "Needs you".
 
@@ -76,7 +76,7 @@ A small task needs 1 clean cycle; a large task, or a task with a risk flag, need
 
 The reviews are clean on the final commit, so the chief reports to you. You get the result, the evidence (the commands that ran, and screenshots), what was not checked, and the pull request. T1's task page shows that it is at its last step, Merge:
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 in progress at the step Merge, 1 of 1 review cycle passed, with build, reviews and QA done." src="../assets/learn-ready.png" width="100%">
+<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 is ready to merge at the step Merge, with build, reviews and QA done. Autopilot is off, so it needs you to review and merge PR 41." src="../assets/learn-ready.png" width="100%">
 
 PR 41 waits for your merge. You look at the result, not the code. Autopilot is off by default, so you merge.
 

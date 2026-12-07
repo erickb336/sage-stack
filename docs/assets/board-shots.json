@@ -1,7 +1,9 @@
 {
-  "sample": "9d5acbb5bbf60169e1d020dd3692f82a5376accc4ebbbbbe4372eab82096e748",
+  "sample": "4dff3d971f845b73bf554da16709624dd267233faf3f4c723cd461afcae9f91b",
   "sources": [
     "scripts/fixtures/board-app.mjs",
-    "scripts/fixtures/board-walkthrough.mjs"
+    "scripts/fixtures/board-walkthrough.mjs",
+    "scripts/fixtures/board-pr-checkout.mjs",
+    "scripts/fixtures/merge-head.mjs"
   ]
 }
