@@ -328,7 +328,7 @@ Every task has a priority (P0 to P3). An older open task with none shows "no pri
 
 ## The task page
 
-<img alt="The task page of T3, with SAMPLE DATA: the title, the state word and the facts line, the agents at work now, then About this task with the milestone, goal and criteria." src="../assets/board-task.png" width="100%">
+<img alt="The task page of T3, with SAMPLE DATA: the title, the state word and the facts line, the steps, the agents at work now, then the About tab with two may-conflict warnings, the milestone and its progress." src="../assets/board-task.png" width="100%">
 
 Each task has one page, at `/app/#task?key=<task key>`. The Overview, Tasks, Agents and Pull requests pages open it. The browser's Back returns to the same place on the page that you came from, and a click with Cmd (Ctrl on Windows and Linux) opens it in a new tab. From the top, the page shows:
 
@@ -395,6 +395,8 @@ The Pull requests page (`/app/#pull-requests`) groups the tasks with a PR by the
 
 **Graph** draws each PR and each task that waits for another one in columns: an arrow from A to B means that B waits for A. A dashed link joins two tasks that may conflict, and a loop of waits shows one link that goes back, marked "loop". The page keeps the List or Graph choice in this browser.
 
+<img alt="The Graph of the Pull requests page, with SAMPLE DATA: each PR or task as a box with its state, its chief and its clean cycles, an arrow to each task that waits for it, and a dashed link between two PRs that may conflict." src="../assets/board-pr-graph.png" width="100%">
+
 ## Stats
 
 Stats (`/app/#stats`) is the last link in the left column. It shows numbers and charts from the logbooks on this Mac, and never a task list.
@@ -452,6 +454,8 @@ The report of the run that asked shows "This became G4." at its top, with a link
 <img alt="The reader with a question of the sample data, with SAMPLE DATA: Where, Approve and Choice, each under its short label, then the answers." src="../assets/board-reader.png" width="100%">
 
 The reader (`/read/...`) shows what the agents made as plain pages of the board, each with a back link to where you came from: a brief, a report, a Markdown page with its contents list and its pictures, a design (one version, or two side by side), an arena (the candidates, the scores and the judge's final), and a question. It runs no script. Its question page says "Answer on the board or in the chat", with a link to the question view.
+
+<img alt="The design of task T10 in the reader, with SAMPLE DATA: the versions v1 and v2, the Today and Compare two switch, and version v2 with its notes, its prototype link and two screens." src="../assets/board-design.png" width="100%">
 
 A page says "not written yet" while its run runs or waits, "not kept" for a run older than the kept briefs, "gone" for a recorded page that is no longer in the pages folder, "not text" for a file that is not text, and "empty" for a page with no text. An address that names nothing on the board gives a page that says so, with a link to the board. The [board service guide](../../packages/sage-board/README.md#the-reader-for-agent-documents-t1064) gives its routes and its safety rules.
 

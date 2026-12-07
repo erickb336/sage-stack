@@ -209,9 +209,9 @@ test("the README defines the on phrase and the update warning in words the reade
   assert.match(readme, /> \*\*Warning:\*\* before you use milestones \(tasks of one goal\) or tasks that wait for other tasks, update sage/);
 });
 
-test("the README has How sage works, no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521)", () => {
+test("the README tells how sage works first, then shows the board, has no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521, T1381)", () => {
   const readme = realReadme();
-  assert.deepEqual(readme.match(/^## .*$/gm), ["## The board", "## Why \"sage\"?", "## Quick start", "## What to say", "## How sage works", "## Learn more", "## Credits and licence"]);
+  assert.deepEqual(readme.match(/^## .*$/gm), ["## How sage works", "## The board", "## Quick start", "## What to say", "## Why \"sage\"?", "## Under the hood", "## Learn more", "## Credits and licence"]);
   const learnMore = readme.slice(readme.indexOf("## Learn more"), readme.indexOf("## Credits"));
   assert.match(learnMore, /^- \[Rules held in code\]\(docs\/design\/rules-in-code\.md\)/m);
   assert.match(learnMore, /^- \[SECURITY\.md\]\(SECURITY\.md\)/m);

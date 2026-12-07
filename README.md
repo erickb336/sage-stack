@@ -1,14 +1,13 @@
 # sage-stack
 
-**sage-stack is a multi-agent development stack for Claude Code and Codex: a team of agents builds, reviews and proves your work, and you review results instead of code.**
-You turn on sage mode in a session, and the session becomes your chief of staff. You say what you want; agents design, build, review and test it, and you get a pull request with evidence.
+**sage-stack is a multi-agent development stack for Claude Code and Codex: a team of agents builds, reviews and proves your work, and you review results instead of code.** What you get: each change as a pull request with its evidence (tests, reviews and QA), questions only about the product, and one board for all the work.
 
+<a href="docs/assets/loop-light.svg">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
-  <img alt="The board in a browser, with SAMPLE DATA: every task, question and project is made up. Needs you comes first, with two questions, each with its choices and the chief's pick. Under it are the agents at work, the progress of each milestone, and the tasks done in the last 7 days." src="docs/assets/board-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.svg">
+  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request. The outer loop seals each lesson." src="docs/assets/loop-light.svg" width="100%">
 </picture>
-
-*The board, with sample data: what needs you, what moves, and what was done, on one page. See [The board](#the-board).*
+</a>
 
 <p align="center"><a href="https://github.com/erickb336/sage-stack/actions/workflows/check.yml"><img alt="checks" src="https://github.com/erickb336/sage-stack/actions/workflows/check.yml/badge.svg"></a> <a href="LICENSE"><img alt="licence" src="https://img.shields.io/github/license/erickb336/sage-stack"></a></p>
 
@@ -16,32 +15,32 @@ You turn on sage mode in a session, and the session becomes your chief of staff.
 
 Start with the [Quick start](#quick-start). Then follow one task from start to merge in [Learn sage in 5 minutes](docs/guide/learn-sage.md).
 
+## How sage works
+
+1. **You ask.** You turn on sage mode, and the session becomes your chief of staff. You say what you want, in your own words.
+2. **The chief frames it.** It makes one task, or a milestone of tasks, and asks you only the product questions, each with a recommendation.
+3. **Agents do the work.** They design, build, review and test each task, each agent in its own git worktree. The routes, the states and the limits: [How sage works](docs/guide/how-it-works.md).
+4. **You get the result:** a pull request with its evidence. You merge it, or autopilot merges it after its clean cycles.
+
 ## The board
 
-The board is your view of the work, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. On the board you:
+The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
 
-- **answer what needs you:** each question shows its options and the chief's pick, and one click answers it;
-- **see what moves and what was done:** the tasks and agents at work, the progress of each milestone, and the tasks merged since you last looked;
-- **open a task:** its state, its next step, its agents and its pull request.
-
-<img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the sessions and the milestones. The view zooms in on Needs you, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-dark.gif" width="100%">
-
-*A 9-second loop of the board, with sample data. Watch the [full tour of 9 pages](docs/assets/board-tour.mp4) (MP4, 53 seconds), or read the [board guide](docs/guide/board.md).*
-
-## Why "sage"?
-
-<a href="docs/assets/hero-light.svg">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img alt="sage: your chief of staff for Claude Code and Codex. To start, send the words sage mode as a message of its own, with no quote marks. A hooded toad sage, the chief of staff, meditates in a misty mountain world. Around it, its team on a loop: designer, PE (principal engineer), implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
+  <img alt="The board in a paired browser, with SAMPLE DATA: every task, question and project is made up. Needs you comes first, with two questions, each with its answer buttons and the chief's pick. Under it are the agents at work, the progress of each milestone, and the tasks done in the last 7 days." src="docs/assets/board-light.png" width="100%">
 </picture>
-</a>
 
-In *Naruto*, a sage stays still to gather natural energy, and sees more than in normal combat. sage mode works the same way (a mode that you turn on by name comes from pstack's **poteto mode**):
-
-- **It stays still.** The chief of staff changes no files.
-- **It gathers energy.** Agents work in parallel, each in its own git worktree.
-- **It sees the whole.** It keeps the logbook, groups the tasks of one goal into a milestone, and gives a mistake that comes back a lasting fix.
+<table><tr>
+<td width="50%" valign="top"><b>Questions</b><br>Each question that holds a task shows its answers, the cost of each and the chief's pick. In a paired browser, you answer on the board.<br><img alt="The question view, with SAMPLE DATA: a question of the chief, its two answers with the next step and the cost of each, the chief's pick, and the Send answer button." src="docs/assets/board-question.png" width="100%"></td>
+<td width="50%" valign="top"><b>Milestones</b><br>The Tasks page groups every task by milestone, priority, chief or state, with the progress of each milestone and the next step of each task.<br><img alt="The Tasks page, with SAMPLE DATA: the tasks grouped by milestone, each row with its priority, title, state word, chief and next step." src="docs/assets/board-tasks.png" width="100%"></td>
+</tr><tr>
+<td width="50%" valign="top"><b>Pull requests</b><br>The graph shows which pull request waits for which, and which two may conflict. The list groups them by what happens next.<br><img alt="The graph of the Pull requests page, with SAMPLE DATA: each pull request or task as a box with its state and chief, and an arrow to each task that waits for it." src="docs/assets/board-pr-graph.png" width="100%"></td>
+<td width="50%" valign="top"><b>Task pages</b><br>The board opens what the agents made in its reader: the design versions side by side, the arena, pages, briefs and reports.<br><img alt="The design of a task in the reader, with SAMPLE DATA: the versions v1 and v2, the Compare two switch, and v2 with its notes and two screens." src="docs/assets/board-design.png" width="100%"></td>
+</tr><tr>
+<td width="50%" valign="top"><b>Agents</b><br>The Agents page shows each chief, its leads and their helpers at work, against the agent limit of the project.<br><img alt="The Agents page, with SAMPLE DATA: the seats of each chief against the limit, then each lead as a card with its helpers and their state." src="docs/assets/board-agents.png" width="100%"></td>
+<td width="50%" valign="top"><b>Tour</b><br>A 9-second loop of the board. Watch the <a href="docs/assets/board-tour.mp4">full tour in 9 parts</a> (MP4, 53 seconds), or read the <a href="docs/guide/board.md">board guide</a>.<br><img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the sessions and the milestones. The view zooms in on Needs you, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-dark.gif" width="100%"></td>
+</tr></table>
 
 ## Quick start
 
@@ -106,36 +105,30 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
 
 Send `sage mode`, `autopilot on`, `autopilot off`, `sage mode off` and `sage help` alone, as the whole message. Every phrase and its exact rules: [Every phrase](docs/guide/using-sage.md#every-phrase).
 
-## How sage works
+## Why "sage"?
 
-You talk only to the chief. The chief frames each task and asks you the product questions; a team of agents designs, builds, reviews and tests the work. The routes, the states of a task, the agent limits and the arena are in [How sage works](docs/guide/how-it-works.md).
-
-<a href="docs/assets/loop-light.svg">
+<a href="docs/assets/hero-light.svg">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.svg">
-  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request. The outer loop seals each lesson." src="docs/assets/loop-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <img alt="sage: your chief of staff for Claude Code and Codex. To start, send the words sage mode as a message of its own, with no quote marks. A hooded toad sage, the chief of staff, meditates in a misty mountain world. Around it, its team on a loop: designer, PE (principal engineer), implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
 </picture>
 </a>
+
+In *Naruto*, a sage stays still to gather natural energy, and sees more than in normal combat. sage mode works the same way (a mode that you turn on by name comes from pstack's **poteto mode**):
+
+- **It stays still.** The chief of staff changes no files.
+- **It gathers energy.** Agents work in parallel, each in its own git worktree.
+- **It sees the whole.** It keeps the logbook, groups the tasks of one goal into a milestone, and gives a mistake that comes back a lasting fix.
+
+## Under the hood
 
 - **Two loops.** The inner loop turns a request into a verified pull request; findings and a QA fail go back to the build. The outer loop [seals the lesson](docs/guide/concepts.md): a mistake that comes back twice gets a lasting fix at the highest level that works.
 - **The chief** changes no files. It runs the design and the PE check (principal engineer), keeps the logbook, and merges when autopilot is on.
 - **One lead for each pull request** runs the build, the reviews, QA and the repairs, with up to 9 helpers at once, and reports to the chief once.
 - **Each task** has a priority, P0 to P3, and the least route for its size; a risk flag adds the security review. A **cycle** is one full set of fresh reviews and QA on one commit.
 - **Findings.** A medium or high finding goes to a repair round. A low finding never blocks a merge.
+- **One core.** Claude Code and Codex share the routes, the rules, the logbook and the board, so a Claude chief and a Codex chief can work on one project ([One core for Claude and Codex](docs/guide/how-it-works.md#one-core-for-claude-and-codex)).
 - **Rules in code.** The hooks and the state tool hold the rules, and the merge check reads the verdicts ([Rules held in code](docs/design/rules-in-code.md)).
-
-### One core for Claude and Codex
-
-sage is one shared core with two thin adapters. The routes, the shared rules, the logbook, the merge check and the board are shared code, the same in both plugins. Each plugin adds what its app needs: its hooks (Claude's hook also holds some rules of its own), and agents (Claude Code) or tools (Codex).
-
-So a Claude chief and a Codex chief can work on one project, and one board shows them both. Until you link or move the project to a shared logbook, each provider keeps its own logbook for it.
-
-<a href="docs/assets/shared-light.svg">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/shared-dark.svg">
-  <img alt="One shared core, two thin adapters: the Claude Code plugin and the Codex plugin each add their own hooks, agents or tools and a launcher. The Claude hook also holds some rules that only Claude has. Both use the same shared code, sage-core (routes, the shared rules, the logbook and the merge check) and the board. After a link or a move, both write one shared logbook for each project." src="docs/assets/shared-light.svg" width="100%">
-</picture>
-</a>
 
 ## Learn more
 
