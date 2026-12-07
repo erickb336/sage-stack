@@ -48,7 +48,8 @@ function evidenceLines(report) {
 
 function entry(report, binding, type, context) {
   const rows = evidenceLines(report).filter(item => item && item.duty === binding.duty && item.type === type);
-  need(rows.length === 1, "the retained report must give one " + type + " entry for this duty");
+  need(rows.length === 1, "the retained report must give one " + type + " entry for this duty: one EVIDENCE line that starts with \"Instruction {\" " +
+    "(the word, one space and one JSON object on the same line)");
   const [row] = rows, alias = { project: context.sameProject, main: context.sameMain };
   for (const key of ["project", "task", "pr", "base", "main", "head", "duty"]) need(row[key] === binding[key] || !!alias[key]?.(row[key]),
     "the report names a different " + key + ": write \"" + key + "\":" + JSON.stringify(binding[key]) + (key === "project" ? " (the logbook id) or the project's checkout path" : ""));
@@ -190,18 +191,26 @@ export const dutyPlace = duty => duty.path + ":" + duty.from + (duty.to > duty.f
   " (" + [duty.provider, duty.role, duty.scope, duty.selector, duty.bindingSource].filter(Boolean).join(", ") + ")";
 
 export function* dutiesWithoutEvidence(exposure, records, project, pr, tasks, context) {
+  const ours = records.filter(r => r.project === project && tasks.has(r.task) && r.pr === pr);
   for (const duty of exposure.duties) {
-    const sameMain = main => main === exposure.main || !!context.mainKeeps?.(main, exposure.main, [duty.path, duty.bindingSource].filter(Boolean));
-    const own = { ...context, sameMain };
-    const matches = records.filter(r => r.duty === duty.id && r.project === project && tasks.has(r.task) && r.pr === pr &&
-      r.base === exposure.base && r.head === exposure.head && sameMain(r.main));
-    const plan = matches.find(r => r.type === "plan");
-    let why = plan ? "complete the registered comparison with blind scores and the exposure audit" :
-      "use sage evidence to record the applicable passing test, independent judgment or registered comparison";
-    const proved = matches.some(r => {
-      if (r.type === "plan" || (plan && r.type !== "efficacy")) return false;
-      try { validateInstructionRecord(instructionBinding(project, r.task, pr, exposure, duty), r, own, matches.find(p => p.task === r.task && p.type === "plan")); return true; }
-      catch (error) { why = error.message; return false; }
+    const paths = [duty.path, duty.bindingSource].filter(Boolean);
+    const keeps = to => main => main === to || !!context.mainKeeps?.(main, to, paths);
+    const mine = ours.filter(r => r.duty === duty.id);
+    const groups = [[mine.filter(r => r.base === exposure.base && r.head === exposure.head && keeps(exposure.main)(r.main)), () => exposure, () => keeps(exposure.main)]];
+    for (const head of new Set(mine.map(r => r.head)))
+      if (head !== exposure.head && context.carries?.(head, exposure.head, tasks)) groups.push([mine.filter(r => r.head === head), r => r, r => keeps(r.main)]);
+    let why = "use sage evidence to record the applicable passing test, independent judgment or registered comparison";
+    const proved = groups.some(([matches, at, sameMain]) => {
+      const plan = matches.find(r => r.type === "plan");
+      if (plan) why = "complete the registered comparison with blind scores and the exposure audit";
+      return matches.some(r => {
+        if (r.type === "plan" || (plan && r.type !== "efficacy")) return false;
+        try {
+          validateInstructionRecord(instructionBinding(project, r.task, pr, at(r), duty), r, { ...context, sameMain: sameMain(r) },
+            matches.find(p => p.task === r.task && p.base === r.base && p.type === "plan"));
+          return true;
+        } catch (error) { why = error.message; return false; }
+      });
     });
     if (!proved) yield { duty, why };
   }
