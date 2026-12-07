@@ -13,5 +13,5 @@
   "TINY_ROUTE": "a tiny task goes through a lead to an implementer, with a short brief.",
   "CARD_RULE": "on a choice card (`AskUserQuestion`) only while no run of yours works in the background and the batch fits (at most 4 questions of at most 4 options), else in the text form",
   "CARD_VIA": "claude-card",
-  "BOARD_ANSWER": "The first answer wins, also on the board: tell the user which one counts."
+  "BOARD_ANSWER": "The first answer wins, also on the board: tell the user which one counts. When the gates wait ends or stops with no answer (after a day, or Claude Code stopped it), start it again and send the user no message."
 }
