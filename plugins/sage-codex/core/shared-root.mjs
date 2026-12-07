@@ -264,7 +264,7 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
   function locate(project, env = process.env) {
     const checkout = projectRoot(resolve(project)), shared = rootOf(env), rows = bindings(shared);
     const row = rows.find((r) => r.root === realOf(checkout));
-    const folder = folderOf(checkout), all = roots(env);
+    const all = roots(env), folder = [checkout, ...(realOf(resolve(project)) === realOf(checkout) ? [resolve(project)] : [])].map(folderOf).find((name) => all.some((root) => seen(join(root.path, name, "tasks.tsv")))) ?? folderOf(checkout);
     stopped(shared, [row?.folder ?? folder], realOf(checkout), row ? [] : all.map((root) => join(root.path, folder)));
     if (row) return { dir: boundFolder(shared, rows, row), row, checkout, shared: true };
     const moved = all.map((root) => join(root.path, folder, "moved.json")).find(seen);

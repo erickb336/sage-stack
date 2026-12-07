@@ -204,16 +204,19 @@ function git(args, env = process.env) {
   return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, stdio: ["ignore", "pipe", "pipe"] });
 }
 
+const realPath = (path) => {
+  try { return realpathSync(path); } catch { return resolve(path); }
+};
 function projectRoot(path) {
   try {
     const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
     const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
     const main = realGit === realCommon && dirname(realCommon) === realTop;
     const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
-    return main || linked ? dirname(common) : resolve(path);
+    return main || linked ? dirname(realCommon) : realPath(path);
   } catch (e) {
     if (e instanceof SlowRead) throw e;
-    return resolve(path);
+    return realPath(path);
   }
 }
 
