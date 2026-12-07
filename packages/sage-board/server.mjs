@@ -77,6 +77,7 @@ function appPolicy(origin) {
   return `default-src 'none'; script-src ${origin}/app/; style-src ${origin}/app/; connect-src 'self'; img-src 'self'; frame-src ${origin}/read/ ${origin}/pages/; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'`;
 }
 
+export const WATCH_ERROR = { source: "board", watch: true, message: "File watching is unavailable; the displayed board may be stale." };
 const RETIRED_STREAM = `retry: 86400000\nevent: board\ndata: ${JSON.stringify({ stale: true, html: '<div id="board-content" data-at="before the board\'s update"><p><b>The board was updated, and this old page no longer updates.</b> <a href="/app/">Open the new board</a>.</p></div>' })}\n\n`;
 
 const forwarded = name => name === "forwarded" || name.startsWith("x-forwarded-");
@@ -274,12 +275,12 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
         });
         item.watcher.on("error", () => {
           item.watcher.close(); watchers.delete(key);
-          watchErrors.set(key, { source: "board", message: "File watching is unavailable; the displayed board may be stale." });
+          watchErrors.set(key, WATCH_ERROR);
           schedule(true);
         });
         watchers.set(key, item); added ||= boardRead(partsOf(key)?.parts ?? []) !== "light";
       } catch (error) {
-        if (error.code !== "ENOENT") watchErrors.set(key, { source: "board", message: "File watching is unavailable; the displayed board may be stale." });
+        if (error.code !== "ENOENT") watchErrors.set(key, WATCH_ERROR);
       }
     }
     if (added) settle();

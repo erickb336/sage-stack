@@ -48,7 +48,6 @@ export const HEADLINE_RULES = [
   { rung: "moving", when: f => f.agents > 0 },
   { rung: "quiet", when: () => true },
 ];
-const DONE = ["merged", "concluded"];
 const utcClock = at => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
 const liveOf = chiefs => chiefs.some(chief => chief.session === "live") ? true : chiefs.length && chiefs.every(chief => chiefMark(chief) !== UNKNOWN) ? false : null;
@@ -63,12 +62,13 @@ function stopsOf(model, live) {
 const movingOf = (level, working) => [...level.work, ...level.needs].filter(key => working.get(key) > 0);
 const unread = project => project.unread?.length > 0;
 const doneOf = (keys, tasks) => {
-  const done = keys.map(key => tasks.get(key)).filter(task => DONE.includes(task?.state));
+  const done = keys.map(key => tasks.get(key)).filter(task => task?.column === "done");
   return { count: done.length, last: done[0] ? { key: done[0].key, name: done[0].name, at: done[0].doneAt } : null };
 };
 
 function factsOf(model, { link = "live", lostAt = null, clock = utcClock } = {}) {
-  const lost = link === "lost", facts = { model, lost, clock, since: model ? lost && !model.stale && !model.saved ? lostAt ?? model.at : model.at : null };
+  const lost = link === "lost", since = !model ? null : lost && !model.stale && !model.saved ? lostAt ?? model.at : model.at;
+  const facts = { model, lost, clock, since: time(since) === null ? null : since };
   if (!model) return facts;
   const live = new Map(model.projects.filter(project => !project.archived).map(project => [project.key, project]));
   const levels = model.levels ?? levelsOf(model), tasks = new Map(model.tasks.map(task => [task.key, task])), agents = workingOf(model);

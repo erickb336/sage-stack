@@ -77,6 +77,12 @@ function findingsOf(task) {
 
 const groupBy = (list, keyOf) => { const groups = new Map(); for (const item of list) (groups.get(keyOf(item)) ?? groups.set(keyOf(item), []).get(keyOf(item))).push(item); return groups; };
 const namesOf = model => new Map(model.tasks.map(task => [task.key, task.name]));
+function oldReadOf({ oldRead, projects = [], diagnostics = [], changing = [] }, names) {
+  const why = oldRead === "changing" ? "changing" : diagnostics.length && diagnostics.every(item => item.watch) ? "watch" : "read";
+  const shown = projects.filter(project => why === "changing" ? changing.some(item => item.project === project.name) : diagnostics.some(item => project.books?.includes(item.project)));
+  return { projects: shown.map(project => names.get(project.key)), why };
+}
+
 export function projectNames(model) {
   const projects = model.projects ?? [], count = name => projects.filter(project => project.name === name).length;
   return new Map(projects.map(project => [project.key, count(project.name) > 1 ? `${project.name} (${project.key})` : project.name]));
@@ -224,7 +230,7 @@ export function boardOverview(model) {
     stale: !!model.stale,
     problems: (model.diagnostics ?? []).map(item => item.message),
     boardProblems: (model.diagnostics ?? []).filter(item => item.source === "board").map(item => item.message),
-    oldRead: model.oldRead ? { projects: (model.projects ?? []).filter(project => model.diagnostics.some(item => project.books?.includes(item.project))).map(project => names.get(project.key)) } : null,
+    oldRead: model.oldRead ? oldReadOf(model, names) : null,
     projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
       agents: project.agents, open: openOf.get(project.key)?.length ?? 0, lastActivity: project.lastActivity, archived: project.archived, mixed: project.mixed ?? null, problem: project.problem ?? null, unread: project.unread ?? [],
       kept: { tasks: project.tasks, ...project.kept }, archives: project.archives ?? 0, archivedAt: project.archivedAt ?? null, welcome: !project.archived && !project.workSinceRestore && project.restoredAt || null })),

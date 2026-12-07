@@ -139,7 +139,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     const key = JSON.stringify([diagnostics, changing, own, stats]);
     if (shown?.built !== built || shown.key !== key) {
       const next = diagnostics.length ? { ...built, stale: true, oldRead: !own, diagnostics, changing }
-        : changing.length && !own ? { ...built, stale: false, changing: changing.map(item => ({ project: item.project, at: built.at })) }
+        : changing.length && !own ? { ...built, stale: false, oldRead: "changing", changing: changing.map(item => ({ project: item.project, at: built.at })) }
         : { ...built, stale: false };
       const overview = { ...boardOverview(next), stats };
       for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed" || run.role === "arena-judge") {

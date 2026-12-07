@@ -41,10 +41,10 @@ export const NEEDS = {
   gate: { rung: "question", word: "question", ask: r => r.breakdown ? "Needs your approval of the breakdown." : r.design ? "Needs your approval of the design." : r.replace ? "Needs your answer: hand it to another chief?" : "Needs your answer." },
   design: { rung: "question", word: "design", ask: () => "Needs your answer on the design." },
   merge: { rung: "question", word: "merge", ask: r => r.mode ? "Needs you to merge it: autopilot is off." : "Needs you to merge it: the board cannot tell if autopilot is on." },
-  "merge-check": { rung: "question", word: "merge", waits: "its merge check", ask: () => "Needs you: the merge check is not checked." },
-  "review-wait": { rung: "question", word: "review", waits: "your review of its pull request", ask: () => "Needs your review of its pull request." },
+  "merge-check": { rung: "question", word: "merge", waits: "its merge check", ask: () => "Needs you: the merge check is not checked.", say: task => `the merge check of ${task} is not checked.` },
+  "review-wait": { rung: "question", word: "review", waits: "your review of its pull request", ask: () => "Needs your review of its pull request.", say: task => `${task} needs your review of its pull request.` },
   move: { rung: "question", word: "question" },
-  "chief-unknown": { rung: "problem", word: "problem", ask: () => "Needs you: its chief may have stopped." },
+  "chief-unknown": { rung: "problem", word: "problem", ask: () => "Needs you: its chief may have stopped.", say: task => `the chief of ${task} may have stopped.` },
   lost: { rung: "problem", word: "problem" }, stuck: { rung: "problem", word: "problem" }, missing: { rung: "problem", word: "problem" },
   milestones: { rung: "problem", word: "problem" }, releases: { rung: "problem", word: "problem" },
   unread: { rung: "problem", word: "problem", unread: true }, logbook: { rung: "problem", word: "problem", unread: true },
@@ -217,8 +217,9 @@ const repairs = n => n && `${counted(n, "task")} in repair by ${verb(n, "its chi
 const doneLine = ({ count, last }) => count ? `${counted(count, "task")} done in the last 7 days. The last one is ${last.name}.` : "No task is done in the last 7 days.";
 const doneAction = ({ count }) => count ? { kind: "done", label: `See the ${count} done ${verb(count, "task", "tasks")}` } : null;
 const isDesign = need => need.design || need.kind === "design";
+const said = (need, task) => task ? needRow(need).say?.(task) ?? null : null;
 const askOf = ({ need, name, task }) => {
-  const own = !task ? null : need.kind === "merge" ? `merge ${task} into main?` : isDesign(need) ? `approve the design of ${task}?` : null, text = own ?? need.question;
+  const own = !task ? null : need.kind === "merge" ? `merge ${task} into main?` : isDesign(need) ? `approve the design of ${task}?` : null, text = own ?? said(need, task) ?? need.question;
   if (!text) return `${name ?? "A project"} has a question for you.`;
   return name ? `${name}${own || need.kind === "gate" ? " asks:" : ":"} ${text}` : text;
 };
@@ -231,23 +232,29 @@ const answerAction = need => {
 const roleWord = role => String(role).replace(/-/g, " ").replace(/\b(qa|pe|ux)\b/g, word => word.toUpperCase());
 const chiefLine = chief => !chief || chiefMark(chief) === UNKNOWN ? "The board has no record of its chief." : chiefMark(chief) === "quiet" ? "Its chief is quiet." : `Its chief ${chiefMark(chief)}.`;
 const SAW = { kind: "problems", label: "What the board saw" }, REPAIR = { label: "Copy the repair request", text: repairRequest };
+const CANNOT_SEE = ["unread", "board"];
 const names = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0];
 const PROBLEM = {
   unread: ({ name, need, text }, request = needRow(need).request ?? REPAIR) => ({ say: name ? `The board cannot read ${name}, so it cannot say if ${name} needs you.` : `${need.question}, so the board cannot say what needs you.`,
     more: text, action: name ? { kind: "copy", label: request.label, text: request.text(name) } : SAW }),
   board: ({ text, read }) => ({ say: read ? "The board may be out of date, so it cannot say for sure what needs you." : "The board cannot read the logbooks, so it cannot say what needs you.",
-    more: read ? `${text} The board still reads the logbooks again from time to time.` : text, action: SAW }),
+    more: read ? `${text.replace(/[^.!?]$/, "$&.")} The board still reads the logbooks again from time to time.` : text, action: SAW }),
   run: ({ name, task, run, chief, live }) => ({ say: `${name}: the ${roleWord(run.role)} agent of ${task.name} ${run.status === "failed" ? "failed" : "stopped without a report"}, and ${live === null ? "the board cannot tell if a chief starts it again" : "no live chief starts it again"}.`,
     more: `Its ${run.role} agent ${run.id} shows: ${run.flag?.text ?? run.status}. ${chiefLine(chief)}`, action: { kind: "copy", label: "Copy a restart request for the chief", text: restartRequest({ project: name, task, run }) } }),
-  need: ({ name, need, text }) => ({ say: name ? `${name}: ${need.question}` : need.question, more: text, action: { kind: "open", label: "Open", key: need.key } }),
+  need: ({ name, need, task, text }, own = said(need, task)) => ({ say: name ? `${name}: ${own ?? need.question}` : own ?? need.question, more: own ? need.question : text, action: { kind: "open", label: "Open", key: need.key } }),
+};
+const OLD_READ = {
+  read: where => `The board cannot read ${where ?? "the logbooks"} now`,
+  watch: () => "The board cannot watch the logbooks for changes now",
+  changing: where => `The board saw ${where ?? "a logbook"} change during each new read`,
 };
 export const HEADLINE = {
   behind: f => {
-    const old = !f.lost && !f.model?.saved && f.model?.oldRead || null, where = old?.projects.length ? names(old.projects) : "the logbooks";
-    return { label: "Not updated", mark: MARKS.unknown, say: f.since ? `Not updated since ${f.clock(f.since)}.` : "The board cannot reach its server.",
+    const old = !f.lost && !f.model?.saved && f.model?.oldRead || null, where = old?.projects.length ? names(old.projects) : null;
+    return { label: "Not updated", mark: MARKS.unknown, say: f.since !== null ? `Not updated since ${f.clock(f.since)}.` : f.model ? "Not updated." : "The board cannot reach its server.",
       more: f.lost ? "The board lost its link to the server on this Mac. It tries again by itself."
-        : old ? `The board cannot read ${where} now, so it shows its last good read, and a new question may wait. It tries again by itself.`
-        : "This is the read that the board saved. It reads the logbooks again now.", action: old ? SAW : null, then: null };
+        : old ? `${OLD_READ[old.why](where)}, so it shows its last good read, and a new question may wait. It tries again by itself.`
+        : "This is the read that the board saved. It reads the logbooks again now.", action: old && old.why !== "changing" ? SAW : null, then: null };
   },
   reading: () => ({ label: "Reading", mark: MARKS.unknown, say: "The board reads your projects.", more: "This takes a few seconds after the board starts. The answer shows here by itself.", action: null, then: null }),
   start: f => {
@@ -263,7 +270,7 @@ export const HEADLINE = {
       action: answerAction(need), then: thenLine([others.length && `${others.length} more`, f.problems.length && counted(f.problems.length, "problem"), restarts(f.restarts), repairs(f.repairs)]) };
   },
   problem: f => ({ label: "Problem", mark: MARKS.problem, ...PROBLEM[f.problems[0].kind](f.problems[0]),
-    then: thenLine([f.problems.length > 1 ? `${f.problems.length - 1} more ${verb(f.problems.length - 1, "problem", "problems")}` : "nothing else needs you",
+    then: thenLine([f.problems.length > 1 ? `${f.problems.length - 1} more ${verb(f.problems.length - 1, "problem", "problems")}` : !CANNOT_SEE.includes(f.problems[0].kind) && "nothing else needs you",
       f.agents && `${counted(f.agents, "agent")} ${verb(f.agents, "works", "work")} in ${counted(f.working.length, "project")}`, restarts(f.restarts), repairs(f.repairs)]) }),
   moving: f => {
     const [one] = f.working, more = one?.tasks > 1 ? ` and ${counted(one.tasks - 1, "more task")}` : "";
