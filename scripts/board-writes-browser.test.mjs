@@ -168,9 +168,9 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   assert.equal(await stopped.getByRole("radio", { checked: true }).getAttribute("name"), await stopped.getByRole("radio").first().getAttribute("name"));
   assert.match(await stopped.locator(".pickable").first().textContent(), /^Claude · C1.*Recommended$/, "the live chief of C3's provider comes first");
   await click(stopped.getByRole("button", { name: "Open the takeover question" }));
-  await stopped.getByText(/^G3 open · Hand T3 from C3 \(claude\) to C1 \(claude\)\?/).waitFor();
+  await stopped.getByText(/^G3 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T3 · C3 \(claude\) → C1 \(claude\) /).waitFor();
   assert.equal(clicks, 2, "give: Give to another chief, then Open the takeover question");
-  await page.locator(".needs > li[data-need] .q").filter({ hasText: /^Hand T3 from/ }).waitFor();
+  await page.locator(".needs > li[data-need] .q").filter({ hasText: /^Hand this task from/ }).waitFor();
   await w.shot("t1059-give");
 
   await page.goto("about:blank");
@@ -450,7 +450,7 @@ test("F-T1059-47: after a give, the stopped chief's card shows the open takeover
   let stopped = page.locator(`[data-stopped$="/C3"]`);
   await stopped.getByRole("button", { name: "Give to another chief" }).click();
   await stopped.getByRole("button", { name: "Open the takeover question" }).click();
-  await stopped.getByText(/^G3 open · Hand T3 from C3/).waitFor();
+  await stopped.getByText(/^G3 open · Hand the task .* Ref: T3 · C3 /).waitFor();
   await page.reload();
   stopped = page.locator(`[data-stopped$="/C3"]`);
   const open = stopped.getByRole("link", { name: "G3 open" });
@@ -458,7 +458,7 @@ test("F-T1059-47: after a give, the stopped chief's card shows the open takeover
   assert.equal(await stopped.getByRole("button", { name: "Give to another chief" }).count(), 0, "no second Give while G3 is open");
   await w.shot("t1059-give-open");
   await open.click();
-  await page.getByRole("heading", { name: /^Hand T3 from Claude · C3 to Claude · C1\?/, level: 1 }).waitFor();
+  await page.getByRole("heading", { name: /^Hand this task from Claude · C3 to Claude · C1\?/, level: 1 }).waitFor();
   assert.deepEqual(w.problems, []);
 });
 
@@ -561,7 +561,7 @@ test("F-T1077-13, F-T1077-12, F-T1077-9: the give form takes focus, Esc closes i
   await page.waitForFunction(() => document.activeElement?.matches("[data-give]"));
   await stopped.getByRole("button", { name: "Give to another chief" }).click();
   await stopped.getByRole("button", { name: "Open the takeover question" }).click();
-  const row = page.locator(".needs > li[data-need]").filter({ has: page.locator(".q", { hasText: /^Hand T3 from/ }) });
+  const row = page.locator(".needs > li[data-need]").filter({ has: page.locator(".q", { hasText: /^Hand this task from/ }) });
   await row.waitFor();
   assert.match(await row.locator(".meta").textContent(), /^chief C1/, "C1 takes T3, as the question view says");
   rmSync(join(w.dir, "gates", "G2.json"));

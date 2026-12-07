@@ -361,7 +361,7 @@ test("T600: a lead's round from repairing past the limit holds the task for the 
   const { printed } = play([...REPAIR(true, 1), "< R7 FINDINGS: - K3 medium a.mjs:2 the log line still has no label",
     "$ sage finding add T1 --source code-reviewer --severity medium --summary=log-line-still-has-no-label --run R7 --class copy", "→ F-T1-3 open · medium · T1", "$ sage run done R7 --status done --tokens 1",
     leadRepeatFix("F-T1-3"), "$ sage finding close T1 F-T1-1", leadRound()], p);
-  assert.match(printed, /^T1 held: 1 repair rounds did not make it clean\. Stop and ask the user the hold question: sage gate add T1 --question "T1 is held after 1 repair rounds \(limit 1\)\. What next\?" --options "merge as it is\|one more round\|keep held" --recommend <n> --message <file>\.$/);
+  assert.match(printed, /^T1 held: 1 repair rounds did not make it clean\. Stop and ask the user the hold question: sage gate add T1 --question "This task is held after 1 repair rounds \(limit 1\)\. What next\? Ref: T1" --options "merge as it is\|one more round\|keep held" --recommend <n> --message <file>\.$/);
   assert.match(p.chief("task", "T1"), /^T1 held /);
   assert.match(p.ask(`node ${TOOL} round T1`) ?? "", /^sage: T1 is held, so its lead records nothing and starts no agent\./, "the lead writes nothing more");
   assert.match(p.run("sage", ["task", "T1", "set", "state=building"]).stderr, /T1 needs one approval=<G> with a move from a round hold/, "no move out without the owner's gate");

@@ -143,14 +143,14 @@ test("F-T1182-3: a left-over offer of an older sage shows no offer cell and no a
 test("Needs you: an open takeover gate asks its question in one line, and a stale run of the owning chief says that the chief may have stopped (G103 default)", t => {
   const model = modelOf(world(t).sources);
   const replace = card(model, "T320").reasons, unknown = card(model, "T319").reasons;
-  assert.deepEqual(replace.map(reason => reason.text), ["Hand T320 from Claude · C1 to Codex · C2? R410 and R411 end as failed."]);
+  assert.deepEqual(replace.map(reason => reason.text), ["Hand this task from Claude · C1 to Codex · C2? 2 runs end as failed."]);
   assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if it stopped, ask any chief to open a takeover gate."]]);
   assert.deepEqual(card(model, "T326").reasons, []);
   const lantern = model.projects.find(project => project.name === "lantern");
   assert.deepEqual(model.needsOwner.filter(item => item.group === lantern.key).map(item => item.id).sort(), ["T319", "T320"]);
   assert.equal(lantern.needsOwner, 2);
   const text = renderBoardText(model);
-  assert.match(text, /\. Hand this task from Claude · C1 to Codex · C2\? 2 of its runs end as failed\.\n/, "T1217: the task and run ids go to the Ref line");
+  assert.match(text, /\. Hand this task from Claude · C1 to Codex · C2\? 2 runs end as failed\.\n/, "T1217: the task and run ids go to the Ref line");
   assert.match(text, /[.…] The owning chief, Codex · C2, may have stopped: its run shows no change for over 24 h\.\n/);
   assert.match(text.split("\n").at(-1), /^Ref: .*\bshared\/lantern-4be1a2\/G7\b/);
 });
@@ -720,10 +720,10 @@ test("T656: the takeover gate's recommendation says that the owning chief offere
   const old = ["G11", "T324", "Replace chief C9 of T324 with C1 (claude)? Runs that end as failed: none. Replace: C1 owns T324, each of those runs ends as failed and work that it did not report may be lost, C9 can no longer write T324, and an open offer is cleared. Then C1 goes on with T324. Keep: nothing changes, and C9 stays the owning chief. Title of T324: x", "replace|keep", "replace", "", "", iso(-MIN), "replace"].join("\t");
   writeFileSync(file, `${readFileSync(file, "utf8")}${[gate("G8", "T321", "C1", "C2"), gate("G9", "T323", "C2", "C2"), gate("G10", "T322", "", "C1", true), old].join("\n")}\n`);
   const model = modelOf(w.sources), first = id => card(model, id).reasons.find(reason => reason.replace);
-  assert.deepEqual([first("T321").text, first("T321").recommendation], ["Hand T321 and PR 88 from Claude · C1 to Codex · C2? No run ends as failed.", "approve, because Claude · C1 offered T321 to Codex · C2"]);
-  assert.equal(first("T323").recommendation, "approve, because no run of T323 ends as failed", "an offer to another chief is not this gate's");
-  assert.deepEqual([first("T322").text, first("T322").recommendation], ["Hand T322 to Claude · C1? It has no owning chief. No run ends as failed. Claude · C1 runs one fresh cycle before it merges.", "approve, because T322 has no owning chief"]);
-  assert.deepEqual([first("T324").text, first("T324").recommendation], ["Hand T324 from C9 to Claude · C1? No run ends as failed.", "replace, because no run of T324 ends as failed"]);
+  assert.deepEqual([first("T321").text, first("T321").recommendation], ["Hand this task and its pull request from Claude · C1 to Codex · C2? No run ends as failed.", "approve, because Claude · C1 offered this task to Codex · C2"]);
+  assert.equal(first("T323").recommendation, "approve, because no run of this task ends as failed", "an offer to another chief is not this gate's");
+  assert.deepEqual([first("T322").text, first("T322").recommendation], ["Hand this task to Claude · C1? It has no owning chief. No run ends as failed. Claude · C1 runs one fresh cycle before it merges.", "approve, because this task has no owning chief"]);
+  assert.deepEqual([first("T324").text, first("T324").recommendation], ["Hand this task from C9 to Claude · C1? No run ends as failed.", "replace, because no run of this task ends as failed"]);
   assert.equal(card(model, "T320").reasons[0].recommendation, "approve, when you know that Claude · C1 stopped", "a gate with no offer keeps the T631 text");
   assert.match(renderBoardText(model), /\n  Recommended: approve, because Claude · C1 offered this task to Codex · C2\.\n/);
 });

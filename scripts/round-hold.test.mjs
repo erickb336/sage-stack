@@ -64,7 +64,7 @@ function world(t) {
     assert.equal(task().state, "held");
     return { said, two, leadRun };
   };
-  const ask = (question = "T1 is held after 1 repair rounds (limit 1). What next?", options = OPTIONS) =>
+  const ask = (question = "This task is held after 1 repair rounds (limit 1). What next? Ref: T1", options = OPTIONS) =>
     as("gate", "add", "--message", QUESTION, "T1", "--question", question, "--options", options, "--recommend", "1").split(" ")[0];
   const answer = (gate, option) => as("gate", "answer", gate, "--option", String(option));
   return { project, env, dir, as, refused, task, trail, fix, hold, ask, answer };
@@ -73,7 +73,7 @@ function world(t) {
 test("T1367: round names the one hold question with its three answers", (t) => {
   const w = world(t);
   const { said } = w.hold();
-  assert.equal(said, `T1 held: 1 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question "T1 is held after 1 repair rounds (limit 1). What next?" --options "${OPTIONS}" --recommend <n> --message <file>.`);
+  assert.equal(said, `T1 held: 1 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question "This task is held after 1 repair rounds (limit 1). What next? Ref: T1" --options "${OPTIONS}" --recommend <n> --message <file>.`);
 });
 
 test("T1367: the owner's answer \"merge as it is\" lifts the hold to reviewing, with no repair round", (t) => {
@@ -82,7 +82,7 @@ test("T1367: the owner's answer \"merge as it is\" lifts the hold to reviewing, 
   const gate = w.ask();
   assert.equal(w.answer(gate, 1), `${gate} answered · merge as it is · T1 held → reviewing: no repair round`);
   assert.deepEqual([w.task().state, w.task().hold, w.task().extra ?? "", w.task().approvals], ["reviewing", "", "", gate], "no extra round, and the gate is used");
-  assert.deepEqual(w.trail().slice(-2), ["T1 is held after 1 repair rounds (limit 1). What next? → merge as it is", `${gate} hold: T1 held → reviewing: no repair round`]);
+  assert.deepEqual(w.trail().slice(-2), ["This task is held after 1 repair rounds (limit 1). What next? Ref: T1 → merge as it is", `${gate} hold: T1 held → reviewing: no repair round`]);
   assert.match(w.as("round", "T1"), /^T1 held: 1 repair rounds did not make it clean/, `the open fix ${two} gets no round: a repair needs a new question`);
   assert.match(w.refused("task", "T1", "set", "state=building", `approval=${gate}`), /^T1 needs the owner's answer "one more round" to its hold question: /, "the used answer gives no round later");
 });
@@ -133,7 +133,7 @@ test("T1367: only the owner's answer lifts the hold; the chief's own moves and a
 test("T1367: \"merge as it is\" on a question that is not the task's hold question now moves nothing", (t) => {
   const w = world(t);
   w.hold();
-  const stale = w.ask("T1 is held after 0 repair rounds (limit 1). What next?");
+  const stale = w.ask("This task is held after 0 repair rounds (limit 1). What next? Ref: T1");
   assert.equal(w.answer(stale, 1), `${stale} answered · merge as it is · T1 stays held: ${stale} is not the question of its round hold now`);
   assert.equal(w.task().state, "held");
 });
@@ -145,4 +145,11 @@ test("T1367: an old approve|decline question, answered approve, still resumes th
   w.answer(gate, 1);
   assert.match(w.as("task", "T1", "set", "state=building", `approval=${gate}`), /^T1 building/);
   assert.equal(w.task().extra, "1");
+});
+
+test("T1378: the hold question of the sage before T1378, with the task id first, still resumes the hold", (t) => {
+  const w = world(t);
+  w.hold();
+  const gate = w.ask("T1 is held after 1 repair rounds (limit 1). What next?");
+  assert.equal(w.answer(gate, 1), `${gate} answered · merge as it is · T1 held → reviewing: no repair round`);
 });

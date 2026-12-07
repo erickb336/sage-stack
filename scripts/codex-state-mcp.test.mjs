@@ -181,7 +181,7 @@ test("the transfer commands through the server: unclaim, pickup and a Replace by
   const tools = await s.tools(), describe = (name) => tools.find((one) => one.name === name).description;
   assert.match(describe("unclaim"), /the next pick-up of another chief takes it/);
   assert.match(describe("pickup"), /each stopped session/);
-  assert.match(await s.call("gate_replace", { task: "T1", to: "C2" }, as), /^G1 open · Hand T1 from C1 \(codex\) to C2 \(codex\)\? Runs that end as failed: none\. Approve: C2 owns T1\. C1 can no longer write T1\. .* Decline: nothing changes, and C1 stays the owning chief\. Title of T1: first\nAsk the owner to answer G1, in either chat\. Nothing changes until then\.$/);
+  assert.match(await s.call("gate_replace", { task: "T1", to: "C2" }, as), /^G1 open · Hand the task "first" from its owning chief to another Codex chief\? No run ends as failed\. Approve: Another Codex chief owns the task\. Its owning chief can no longer change it\. .* Decline: nothing changes, and its owning chief keeps it\. Ref: T1 · C1 \(codex\) → C2 \(codex\) · runs none\nAsk the owner to answer G1, in either chat\. Nothing changes until then\.$/);
   assert.match((await s.call("task_set", { task: "T1", fields: { title: "x" } }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\./, "the gate alone gives nothing");
   assert.equal(await s.call("gate_answer", { gate: "G1", option: 1 }), "G1 answered · approve · T1 chief C2");
   const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
@@ -190,13 +190,13 @@ test("the transfer commands through the server: unclaim, pickup and a Replace by
   assert.equal(await s.call("unclaim", { task: "T2" }, as), "T2 unclaimed · no owning chief. The next pick-up of another chief takes it; C2 gets it back only through the owner's takeover gate.");
   assert.match(await s.call("pickup", {}), /^sage: pick-up from C2 \(codex\) to C1: tasks T2; it unclaimed them\./);
   assert.match(await s.call("run_add", { task: "T1", role: "qa" }, as), /^R1 running/);
-  assert.match(await s.call("gate_replace", { task: "T1", to: "C1" }), /^G2 open · Hand T1 from C2 \(codex\) to C1 \(codex\)\? Runs that end as failed: R1 \(qa\)\. Approve: C1 owns T1\. Each of those runs ends as failed, and work that it did not report may be lost\. .* Decline: nothing changes, and C2 stays the owning chief\. Title of T1: first\nAsk the owner to answer G2, in either chat\. Nothing changes until then\.$/);
+  assert.match(await s.call("gate_replace", { task: "T1", to: "C1" }), /^G2 open · Hand the task "first" from its owning chief to another Codex chief\? 1 run ends as failed: the qa\. Approve: Another Codex chief owns the task\. Each of those runs ends as failed, and work that it did not report may be lost\. .* Decline: nothing changes, and its owning chief keeps it\. Ref: T1 · C2 \(codex\) → C1 \(codex\) · runs R1 \(qa\)\nAsk the owner to answer G2, in either chat\. Nothing changes until then\.$/);
   assert.equal(await s.call("gate_answer", { gate: "G2", option: 1 }), "G2 answered · approve · T1 chief C1 · R1 failed");
   assert.match((await s.call("task_set", { task: "T1", fields: { title: "x" } }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\./);
   assert.match(await s.call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), /^T1 checks-pass/);
   assert.match((await s.call("merge_check", { sha: SHA }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\./);
   assert.match((await s.call("merge_check", { sha: SHA })).error, /^sage: T1: 0 of 1 clean cycles on this SHA/, "the owning chief gets the cycle rule");
-  assert.match(await s.call("gate_replace", { task: "T1,T2", to: "C2" }, as), /^G3 open · Hand 2 tasks from C1 \(codex\) to C2 \(codex\)\? Runs that end as failed: none\. .* Ref: T1, T2\nAsk the owner to answer G3, in either chat\. Nothing changes until then\.$/, "T1267: a list of tasks in one gate");
+  assert.match(await s.call("gate_replace", { task: "T1,T2", to: "C2" }, as), /^G3 open · Hand 2 tasks from its owning chief to another Codex chief\? No run ends as failed\. .* Ref: T1, T2 · C1 \(codex\) → C2 \(codex\) · runs none\nAsk the owner to answer G3, in either chat\. Nothing changes until then\.$/, "T1267: a list of tasks in one gate");
   assert.match((await s.call("gate_replace", { task: "T1, T2", to: "C2" }, as)).error ?? "", /task ids joined by commas/, "a list with a space is no task id");
   assert.equal(await s.call("gate_answer", { gate: "G3", option: 1 }), "G3 answered · approve · T1, T2 chief C2");
 });
