@@ -131,7 +131,10 @@ Each kind tag (for example `◇ Design` or `⋈ Orchestration`) has a mark of it
 
 ## The five levels
 
-<img alt="All projects, the first level of the board, with SAMPLE DATA: the tree of projects at the left, the since line, Needs you full width with a choice on each row, then At work and Milestones, and Done in the last 7 days." src="../assets/board-dark.png" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/board-dark.png">
+  <img alt="All projects, the first level of the board, with SAMPLE DATA: the tree of projects at the left, the since line, Needs you full width with a choice on each row, then At work and Milestones, and Done in the last 7 days." src="../assets/board-light.png" width="100%">
+</picture>
 
 The address of the board opens **All projects**. The board has five levels, and each level has the same layout, so you zoom in and out without learning a new page:
 
