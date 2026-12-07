@@ -3,14 +3,32 @@
 **sage-stack is a multi-agent development stack for Claude Code and Codex: a team of agents builds, reviews and proves your work, and you review results instead of code.**
 You turn on sage mode in a session, and the session becomes your chief of staff. You say what you want; agents design, build, review and test it, and you get a pull request with evidence.
 
-<p align="center">
-  <a href="https://github.com/erickb336/sage-stack/actions/workflows/check.yml"><img alt="checks" src="https://github.com/erickb336/sage-stack/actions/workflows/check.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="licence" src="https://img.shields.io/github/license/erickb336/sage-stack"></a>
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
+  <img alt="The board in a browser, with SAMPLE DATA: every task, question and project is made up. Needs you comes first, with two questions, each with its choices and the chief's pick. Under it are the agents at work, the progress of each milestone, and the tasks done in the last 7 days." src="docs/assets/board-light.png" width="100%">
+</picture>
+
+*The board, with sample data: what needs you, what moves, and what was done, on one page. See [The board](#the-board).*
+
+<p align="center"><a href="https://github.com/erickb336/sage-stack/actions/workflows/check.yml"><img alt="checks" src="https://github.com/erickb336/sage-stack/actions/workflows/check.yml/badge.svg"></a> <a href="LICENSE"><img alt="licence" src="https://img.shields.io/github/license/erickb336/sage-stack"></a></p>
 
 **Status:** early, used every day by its author to build sage-stack itself. Claude Code is supported; in Codex (the CLI and the desktop app), sage mode, autopilot, the shared logbook and the board phrases work through the sage plugin ([sage in Codex](docs/guide/codex.md)). Tested on macOS, and in CI on Ubuntu (Linux); Windows is not supported.
 
 Start with the [Quick start](#quick-start). Then follow one task from start to merge in [Learn sage in 5 minutes](docs/guide/learn-sage.md).
+
+## The board
+
+The board is your view of the work, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. On the board you:
+
+- **answer what needs you:** each question shows its options and the chief's pick, and one click answers it;
+- **see what moves and what was done:** the tasks and agents at work, the progress of each milestone, and the tasks merged since you last looked;
+- **open a task:** its state, its next step, its agents and its pull request.
+
+<img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the sessions and the milestones. The view zooms in on Needs you, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-dark.gif" width="100%">
+
+*A 9-second loop of the board, with sample data. Watch the [full tour of 9 pages](docs/assets/board-tour.mp4) (MP4, 53 seconds), or read the [board guide](docs/guide/board.md).*
+
+## Why "sage"?
 
 <a href="docs/assets/hero-light.svg">
 <picture>
@@ -18,8 +36,6 @@ Start with the [Quick start](#quick-start). Then follow one task from start to m
   <img alt="sage: your chief of staff for Claude Code and Codex. To start, send the words sage mode as a message of its own, with no quote marks. A hooded toad sage, the chief of staff, meditates in a misty mountain world. Around it, its team on a loop: designer, PE (principal engineer), implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
 </picture>
 </a>
-
-## Why "sage"?
 
 In *Naruto*, a sage stays still to gather natural energy, and sees more than in normal combat. sage mode works the same way (a mode that you turn on by name comes from pstack's **poteto mode**):
 
@@ -72,17 +88,6 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
 2. Install sage's hooks once on each computer with the plugin's `hooks install` command, then run `codex` in a project folder and choose **Trust all and continue** at the "Hooks need review" screen ([Install](docs/guide/codex.md#install), step 3). Without that trust, no sage hook runs, so do the [gate check](docs/guide/codex.md#check-that-the-sage-gate-runs).
 3. Send `sage mode` alone, then your request. Codex asks you at least 5 times in each small task (the worktree, the add, the commit, the push and the pull request): read the choices, then approve ([The approval prompts](docs/guide/codex.md#the-approval-prompts-of-each-task)).
 
-## The board
-
-Send `show board` to see the board in the chat: a short digest of what needs you, what moves now, what was done since yesterday, and the milestones. On a Mac, it also starts the board in the browser and gives you a link ([The board](docs/guide/board.md)).
-
-<img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the live sessions and the milestones. The view zooms in on Needs you, the questions that wait for your answer, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-dark.gif" width="100%">
-
-*The board on a laptop screen, with sample data. Watch the full tour below, or read the [board guide](docs/guide/board.md).*\
-*Below: a full tour of the board in 9 parts, with sample data (53 seconds). If no player shows, open the [MP4 file](docs/assets/board-tour.mp4).*
-
-https://github.com/user-attachments/assets/4982effe-e8e0-4c0d-9717-0b1ee652aa97
-
 ## What to say
 
 | Say | What happens |
@@ -103,7 +108,7 @@ Send `sage mode`, `autopilot on`, `autopilot off`, `sage mode off` and `sage hel
 
 ## How sage works
 
-You talk only to the chief. The chief frames each task and asks you the product questions; a team of agents designs, builds, reviews and tests the work.
+You talk only to the chief. The chief frames each task and asks you the product questions; a team of agents designs, builds, reviews and tests the work. The routes, the states of a task, the agent limits and the arena are in [How sage works](docs/guide/how-it-works.md).
 
 <a href="docs/assets/loop-light.svg">
 <picture>
@@ -118,7 +123,6 @@ You talk only to the chief. The chief frames each task and asks you the product 
 - **Each task** has a priority, P0 to P3, and the least route for its size; a risk flag adds the security review. A **cycle** is one full set of fresh reviews and QA on one commit.
 - **Findings.** A medium or high finding goes to a repair round. A low finding never blocks a merge.
 - **Rules in code.** The hooks and the state tool hold the rules, and the merge check reads the verdicts ([Rules held in code](docs/design/rules-in-code.md)).
-- **More:** the routes, the states of a task, the agent limits and the arena are in [How sage works](docs/guide/how-it-works.md).
 
 ### One core for Claude and Codex
 
@@ -138,8 +142,7 @@ So a Claude chief and a Codex chief can work on one project, and one board shows
 - [Learn sage in 5 minutes](docs/guide/learn-sage.md): one small task, from your first message to a merged pull request.
 - [Using sage](docs/guide/using-sage.md): phrases, questions, milestones, shared logbooks, update, stop, [clean up old worktrees](docs/guide/using-sage.md#clean-up-worktrees), [turn on the sandbox](docs/guide/using-sage.md#turn-on-the-sandbox), uninstall and troubleshooting. Also [Concepts](docs/guide/concepts.md), [principles](docs/guide/principles.md) and the [FAQ](docs/guide/faq.md).
 - [Rules held in code](docs/design/rules-in-code.md): every rule that the hooks and the state tool hold, and what they do not stop.
-- [SECURITY.md](SECURITY.md): how to report a vulnerability, and the known limits.
-- Limits: [Known limits in Codex](docs/guide/codex.md#known-limits-in-codex). The [board server](docs/guide/board.md#the-board-server) and [Remote Control](docs/guide/remote-control.md) (sessions from your phone) need macOS.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability, and the known limits; see also the [Known limits in Codex](docs/guide/codex.md#known-limits-in-codex). The [board server](docs/guide/board.md#the-board-server) and [Remote Control](docs/guide/remote-control.md) (sessions from your phone) need macOS.
 - [What's new](https://github.com/erickb336/sage-stack/releases). The [docs index](docs/README.md) lists every page.
 
 ## Credits and licence

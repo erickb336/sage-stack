@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, boardStats, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -24,6 +24,8 @@ const agentRows = model => {
 const hookShape = notes => JSON.stringify([notes.present, notes.problem, notes.slots.map(slot => [slot.name, [...slot.marks].sort()]), notes.helpers]);
 const json = (status, value) => ({ status, type: JSON_TYPE, body: JSON.stringify(value) });
 const text = (status, words) => ({ status, type: PLAIN, body: `${words}\n` });
+
+const DISK_REMEASURE_MS = 60_000;
 
 export const folderIdentity = info => `${info.dev}:${info.ino}:${info.birthtimeMs}`;
 
@@ -64,6 +66,17 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
   const cache = readCache(), cards = cardCache(), outside = { known: new Map(), read: new Map(), model: new Map() };
   let rows = null, hooks = {}, activity = new Map();
+  const disk = new Map();
+  function diskOf(sources) {
+    const at = Date.now(), sizes = new Map();
+    for (const project of sources.flatMap(source => source.projects)) {
+      if (!project.dir) continue;
+      let kept = disk.get(project.dir);
+      if (!kept || at - kept.at >= DISK_REMEASURE_MS) disk.set(project.dir, kept = { at, bytes: logbookBytes(project.dir) });
+      sizes.set(project.key, kept.bytes);
+    }
+    return sizes;
+  }
   let sent = null;
   const proposed = new Map();
 
@@ -113,7 +126,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   function report(kind, failed) {
     const next = built;
     if (counted?.built !== next) {
-      const keys = [null, ...next.projects.map(project => project.key)], numbers = keys.map(key => boardStats(next, key));
+      const keys = [null, ...next.projects.map(project => project.key)], sizes = diskOf(read ?? []), numbers = keys.map(key => boardStats(next, key, sizes));
       counted = { built: next, keys, texts: numbers.map(item => JSON.stringify(item)), digest: digest(JSON.stringify(numbers.map(item => ({ ...item, at: null })))) };
     }
     const stats = counted.keys.map((key, i) => [key, bytes(counted.texts[i])]);

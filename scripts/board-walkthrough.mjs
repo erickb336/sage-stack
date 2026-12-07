@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { startLink } from "../packages/sage-board/access.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
-import { writeTasksLogbook } from "./fixtures/board-app.mjs";
+import { writePrLogbook } from "./fixtures/board-pr-checkout.mjs";
 import { isMain } from "./is-main.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -305,7 +305,7 @@ export async function record({ theme = "dark", tour = false, fps = FPS, browserP
     mkdirSync(caps);
 
     const now = new Date().toISOString();
-    writeTasksLogbook(join(dir, "logbooks"), process.env.SAGE_WORKTREES, now, { agents: true, about: true, prs: true, documents: true });
+    writePrLogbook(dir, now, { worktrees: process.env.SAGE_WORKTREES, agents: true, about: true, documents: true });
     if (tour) { writeArchivedSample(join(dir, "logbooks"), now); writePickupSample(join(dir, "logbooks"), now); }
     const stateDir = join(dir, "board-state");
     mkdirSync(stateDir, { mode: 0o700 });
