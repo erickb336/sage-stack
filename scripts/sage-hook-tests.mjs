@@ -6432,8 +6432,8 @@ test("T1363: a hidden finding head under a low finding still makes the report un
   }
   assert.match(stopOf(leadSession(), "hidden", report("FINDINGS", `${R6578}\n    K3 high a crash`), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "K3 high a crash"\./);
 });
-test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key is a finding line at any indent: with a tag, an arrow or prose before its severity, the report is unreadable, never a lower finding", () => {
-  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks", "  1. K2 → see K1"]) {
+test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key and that has a severity word is a finding line at any indent: with a tag, an arrow or prose before its severity, the report is unreadable, never a lower finding", () => {
+  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks"]) {
     const message = report("FINDINGS", lines("", "- K1 low a typo", tail));
     assert.equal(readReport(message).unreadable, true, tail);
     assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
@@ -6442,7 +6442,22 @@ test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key is a f
     assert.deepEqual((({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", lines("", "- K1 low a typo", tail)))), { severities: ["low"], unreadable: false }, tail);
   }
   const s = leadSession();
-  assert.match(stopOf(s, "tagged", report("FINDINGS", lines("", "- K1 low a typo", "  - K2 [security] high SQL injection")), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "- K2 \[security\] high SQL injection"\. .*A list item whose first word is a key is a finding line, at any indent\./);
+  assert.match(stopOf(s, "tagged", report("FINDINGS", lines("", "- K1 low a typo", "  - K2 [security] high SQL injection")), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "- K2 \[security\] high SQL injection"\. .*A line whose first word after any marks is a key, and that has a severity word, is a finding line, at any indent\./);
+});
+
+test("T1362 (F-T1362-3, F-T1362-6): a detail line led by a key-like word and with no severity word is text, after any mark: a list mark, an arrow, a quote mark or a)", () => {
+  for (const tail of ["  - e2e tests fail on the page", "  - UTF-8 names break the row", "  - K8s pods restart", "  - sha256 differs", "    1. 2nd step", "  → K2 has the same cause", "  > K2 has the same cause", "  a) K2 has the same cause", "  1. K2 → see K1", "  - K2 is not a blocker"]) {
+    assert.deepEqual((({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", lines("", "- K1 low a typo", tail)))), { severities: ["low"], unreadable: false }, tail);
+  }
+  assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "  - e2e tests fail on the page"))), undefined, "it backs the verdict");
+});
+
+test("T1362 (F-T1362-4): a line whose first word after any marks is a key and that has a severity word is a finding head, also with no list mark, so the report is unreadable", () => {
+  for (const tail of ["    K3 → high a crash", "    K3 [security] high a crash", "  > - K2 → high a crash", "  -K2 → high a crash", "  → K2 high a crash", "  > K2 critical a crash", "  a) K2 the token leaks, a high risk"]) {
+    const message = report("FINDINGS", lines("", "- K1 low a typo", tail));
+    assert.equal(readReport(message).unreadable, true, tail);
+    assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
+  }
 });
 
 test("T964: the lines of the lost runs pass the stop gate, or stop it once with the line and the word named", () => {

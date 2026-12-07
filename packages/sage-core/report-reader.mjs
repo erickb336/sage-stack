@@ -43,7 +43,7 @@ export const FINDING_FORM = "- <key> <severity> <summary>";
 const RESULT_WORDS = ["CLEAN", "PASS", "FINDINGS", "FAIL"];
 const SEVERE = /^(?:high|medium|low|critical|severe|blocker)(?![a-z])/i;
 const LABEL = /\b(?:high|medium|low|critical|severe|blocker)[*_)\]]*:/i;
-const MARK = /^(?:[^\p{L}\p{N}\s]+|\p{L}[.)]|\p{N}+[.)])[ \t]+/u;
+const MARKS = /^(?:[^\p{L}\p{N}\s]+[ \t]*|(?:\p{L}|\p{N}+)[.)][ \t]+)+/u;
 function unmarked(word = "") {
   let start = 0, end = word.length;
   while (start < end && "([*_`".includes(word[start])) start++;
@@ -57,8 +57,8 @@ function wordsOf(text, item) {
 }
 const KEY = /^(?=.*\p{L})(?=.*\p{N})[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
 function hiddenHead(text) {
-  const plain = text.normalize("NFKC").replace(/\p{Cf}/gu, ""), mark = MARK.exec(plain), { key, word } = wordsOf(plain, mark);
-  return SEVERE.test(key) || SEVERE.test(word) || LABEL.test(plain) || Boolean(mark && KEY.test(key));
+  const plain = text.normalize("NFKC").replace(/\p{Cf}/gu, ""), { key, word } = wordsOf(plain, MARKS.exec(plain));
+  return SEVERE.test(key) || SEVERE.test(word) || LABEL.test(plain) || Boolean(KEY.test(key) && stated(plain));
 }
 function lineOf(text) {
   const item = /^(?:[-*+]|\d+[.)])[ \t]+/.exec(text), { key, word, summary } = wordsOf(text, item);
@@ -139,7 +139,7 @@ function proofProblem(text, cwd, scratch = TEMP) {
   return undefined;
 }
 const PROOF_RULE = "Under each medium or high finding, give its proof on indented lines: proof: <one command, run from the repository root of the head> and saw: <the one output line that shows the problem>, or proof: screenshot <path> and steps: <the url and the actions>. The command only reads, or writes only into your scratch folder in the temp folder; it runs no process program, no inline code and git only to read (status, log, show, diff, rev-parse, ls-files, grep, cat-file or blame). It runs from a fresh copy of the head after the project's dependency install (such as npm ci --ignore-scripts). Put long output in a scratch file, and name its path. A low finding needs no proof. Put output such as a test name in backticks. This stop gate stops you once.";
-const READ_RULE = `Give each field once, at the start of a line that is not in a list or a code block. Start RESULT with ${RESULT_WORDS.join(", ")}. Under FINDINGS write none alone, or one line for each finding in the form ${FINDING_FORM}, where the key has a digit (K1) and the severity is high, medium or low, with any detail on indented lines under it that do not start with a severity word. A list item whose first word is a key is a finding line, at any indent. A finding line has no severity word above its own severity, also in a sentence: write that problem as its own finding line. A finding's severity comes only from its finding line, so a severity word in a detail line is text. Only a span in backticks or double quotes and a word after not or no are text. RESULT FINDINGS or FAIL needs a finding.`;
+const READ_RULE = `Give each field once, at the start of a line that is not in a list or a code block. Start RESULT with ${RESULT_WORDS.join(", ")}. Under FINDINGS write none alone, or one line for each finding in the form ${FINDING_FORM}, where the key has a digit (K1) and the severity is high, medium or low, with any detail on indented lines under it that do not start with a severity word. A line whose first word after any marks is a key, and that has a severity word, is a finding line, at any indent. A finding line has no severity word above its own severity, also in a sentence: write that problem as its own finding line. A finding's severity comes only from its finding line, so a severity word in a detail line is text. Only a span in backticks or double quotes and a word after not or no are text. RESULT FINDINGS or FAIL needs a finding.`;
 export function stopReason(text, cwd, { who, proof = true }) {
   const { problem } = readReport(text), unproved = proof ? proofProblem(text, cwd) : undefined;
   return [problem && `sage: ${who} cannot read your report: ${problem}. ${READ_RULE}`, unproved && `sage: ${unproved}. ${PROOF_RULE}`].filter(Boolean).join(" ") || undefined;
