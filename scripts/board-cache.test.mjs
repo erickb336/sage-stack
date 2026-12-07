@@ -58,7 +58,7 @@ function world({ more = false } = {}) {
       task("T11", "Sample task merged in the oldest week of the stats", "merged", { chief: "C2", round: "2" })] : []],
     runs: [run("R1", "T1", "implementer", "running", T0 - 20 * MIN, { chief: "C1" }), run("R2", "T2", "implementer", "done", T0 - 3 * HOUR, { chief: "C2", ended: iso(T0 - 2 * HOUR) }),
       ...more ? [run("R7", "T11", "implementer", "done", WINDOW, { chief: "C2", ended: iso(WINDOW + HOUR), tokens: "3000" }), run("R8", "T2", "qa", "done", T0 - 50 * MIN, { chief: "C2", ended: iso(T0 + 10 * MIN), tokens: "500" })] : []],
-    decisions: [{ at: iso(T0 - 2 * HOUR), task: "T2", decision: "state merged", why: "sample" }, { at: iso(T0 - HOUR), task: "T2", decision: "F-T2-1 moved to T3 as F-T3-1: Sample moved finding", why: "the follow-up task (from R2, low)" },
+    decisions: [{ at: iso(T0 - 2 * HOUR), task: "T2", decision: "state merged", why: "sample" }, { at: iso(T0 - HOUR), task: "T2", decision: "F-T2-1 moved to T3 as F-T3-1: Sample moved finding", why: "the follow-up task (from R2, low): Sample follow-up" },
       ...more ? [{ at: iso(WINDOW + 2 * HOUR), task: "T11", decision: "state merged", why: "sample" }] : []],
     milestones: [{ id: "M1", name: "Sample milestone", goal: "sample", pilot: "T1", gate: "G2", at: iso(T0 - DAY) }, ...more ? [{ id: "M2", name: "Sample lost milestone", goal: "sample", pilot: "T8", gate: "G3", at: iso(T0 - DAY) }] : []],
     gates: [{ id: "G2", task: "T1", question: "Approve milestone M1 (Sample milestone)?", options: "approve|change|drop", recommendation: "approve", default: "approve", at: iso(T0 - DAY) },

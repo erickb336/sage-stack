@@ -129,6 +129,12 @@ test("T1364: a move row in the old form, with the reason first, still holds its 
   assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/);
 });
 
+test("T1362 (F-T1362-5): a move row in the old form whose reason starts with a move phrase still holds its report finding", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value");
+  s.ok("log", "T1", "F-T1-1 moved to T2 as F-T2-1: a bad value", "--why", `the open task: see T2 · the follow-up task (from ${s.run}, medium): Later`);
+  assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/);
+});
+
 test("T1364 (F-T1364-1): the new key of a move row with a reason first is never given again", () => {
   const s = reviewed("\n- K1 low a.js:1 a typo");
   s.ok("log", "T1", "F-T1-7 moved to T2 as F-T2-7: a typo", "--why", "the owner chose a follow-up · the open task: Later");

@@ -19,7 +19,7 @@ import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
-import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, boardAnswer, breakdownLine, countOf, gateDigest, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
+import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
@@ -1016,14 +1016,6 @@ const joinsBrief = (task, source) => builds(task) && earlier(task.state, "buildi
 const briefItem = (task, f) => `${f.key} (${f.severity}, ${f.source}${list(task.route).some((b) => VERDICT[b] === BACKS[f.source]?.[0]) ? "" : ", not on the route: add it to the first cycle"})`;
 const briefText = (findings, task, head = " · in the brief:") => ((items) => (items.length ? `${head} ${items.map((f) => briefItem(task, f)).join(", ")}` : ""))(findings.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief"));
 const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`);
-const MOVE = /^(\S+) moved to (T[1-9]\d*) as (F-T[1-9]\d*-[1-9]\d*)(?::|$)/;
-const MOVE_PART = /^the (?:follow-up|open) task(?: \(from (R[1-9]\d*), (low|medium)\))?: /;
-const OLD_MOVE_PART = / · (the (?:follow-up|open) task[ :].*)$/;
-function findingMoveOf({ decision, why }) {
-  const [, was, to, key] = MOVE.exec(decision) ?? [];
-  const place = was && (MOVE_PART.exec(why) ?? MOVE_PART.exec(OLD_MOVE_PART.exec(why)?.[1] ?? ""));
-  return place ? { was, to, key, from: place[1], severity: place[2] } : undefined;
-}
 function movedOf(decisions, task, run) {
   const moved = new Map();
   for (const d of decisions) {

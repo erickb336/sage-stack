@@ -8,6 +8,15 @@ export const TASK_KINDS = ["design", "ui", "orchestration", "optimization", "bug
 export const FINDING_CLASSES = ["state-edge", "speed", "copy", "layout", "security", "fragile-pattern", "other"];
 export const NAME_MAX = 60;
 export const TASK_ADDED = "task added";
+const MOVE = /^(\S+) moved to (T[1-9]\d*) as (F-T[1-9]\d*-[1-9]\d*)(?::|$)/;
+const MOVE_PART = /^the (?:follow-up|open) task(?: \(from (R[1-9]\d*), (low|medium)\))?: /;
+const OLD_MOVE_PART = / · (the (?:follow-up|open) task[ :].*)$/;
+export function findingMoveOf({ decision, why }) {
+  const [, was, to, key] = MOVE.exec(decision ?? "") ?? [];
+  const head = was && MOVE_PART.exec(why ?? ""), tail = was && MOVE_PART.exec(OLD_MOVE_PART.exec(why ?? "")?.[1] ?? "");
+  const place = head?.[1] ? head : tail?.[1] ? tail : head ?? tail;
+  return place ? { was, to, key, from: place[1], severity: place[2] } : undefined;
+}
 export const HOLD_OPTIONS = ["merge as it is", "one more round", "keep held"];
 export function boardAnswer(gate) {
   if (!gate || gate.answer) return null;
