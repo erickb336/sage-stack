@@ -17,14 +17,23 @@ test("QA and the security reviewer reuse the implementer's test evidence on the 
     }
   }
   for (const [provider, text] of texts("qa")) {
+    assert.ok(text.includes("Your own probes, break tests and proof reruns stay."), `${provider} qa: its own break tests or proof reruns are gone`);
     assert.ok(!/^2\. Run the project's checks\.$/m.test(text), `${provider} qa: the old step 2 is still there`);
     assert.ok(/## A proof check[\s\S]*Run each other proof there as written/.test(text), `${provider} qa: the proof check changed`);
   }
 });
 
-test("the lead waits for CI and runs the merge check after a clean merge of main, and starts a cycle only when the cycles do not carry", () => {
+test("after a clean merge of main, the lead waits for CI and ends blocked for the chief's checks, and never acts on a carry itself", () => {
+  const ending = "`main merged. Left: the checks`";
   for (const [provider, text] of texts("lead")) {
-    assert.ok(/After a clean merge of main/.test(text) && /wait <T> --ci|wait for CI/.test(text), `${provider} lead: no C1 step`);
-    assert.ok(/the cycles (do not )?carry/.test(text), `${provider} lead: no carry rule`);
+    assert.ok(!/merge check carries|cycles (do not )?carry|carried to the new head/.test(text), `${provider} lead: it acts on the merge check's carry by itself`);
+    if (provider === "codex") {
+      assert.ok(text.includes(`After a clean merge of main into the branch, with no checks-pass on the new head yet, wait for CI. When CI passes, start no cycle: end blocked, with RESULT ${ending}`), "codex lead: no C1 step");
+      continue;
+    }
+    const step = (n) => text.match(new RegExp(`^${n}\\. \\*\\*[\\s\\S]*?(?=^${n + 1}\\. \\*\\*)`, "m"))?.[0] ?? "";
+    assert.ok(step(1).includes(`and the clean cycles are not on the PR's head SHA (\`git rev-parse <branch>\`): after a clean merge of main with no checks-pass yet, \`wait <T> --ci\`; at \`CI pass\` end blocked, RESULT ${ending}; else \`sage task <T> set state=reviewing\`, then step 3.`), "claude lead: step 1 has no C1 rule");
+    assert.ok(step(3).startsWith("3. **Cycle.**"), "claude lead: no step 3");
+    assert.ok(!/merge of main/.test(step(3)), "claude lead: step 3 has a rule for a merge of main");
   }
 });

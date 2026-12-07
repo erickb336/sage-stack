@@ -350,7 +350,11 @@ The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fa
 - When the evidence names another head, or there is none, they run them all.
 - Their own probes, break tests and proof reruns stay, and CI still runs every test on every head.
 
-**A merge of main.** After a clean merge of main into the branch, the lead waits for CI and runs the merge check before a new cycle. When the merge keeps the pull request's own change the same, the clean cycles carry to the new head, and the lead starts no new cycle.
+**A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
+
+1. When CI passes, the lead ends blocked, with RESULT `main merged. Left: the checks`. When CI fails, the CI repair above holds.
+2. The chief records `checks-pass` on the new head and runs the merge check. When the merge keeps the pull request's own change the same, the clean cycles carry to the new head.
+3. When they do not carry, the chief starts a fresh lead. The new head now has `checks-pass`, so that lead runs a new cycle.
 
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
 
