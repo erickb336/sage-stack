@@ -734,7 +734,7 @@ function reviewed(t, files, change) {
   const project = basename(tool.storeDir(h.project,h.env));
   const assignment = (role, actor, rows = [], at = h.git("rev-parse","HEAD")) => {
     const run = h.cli("run","add","T1","--role",role,"--branch","sage/t1").match(/^R\d+/)[0];
-    const report = ["STATUS done","RESULT " + (role === "qa" ? "PASS" : "CLEAN"),"EVIDENCE reviewed the duty",...rows.map(row => "Instruction " + JSON.stringify(row)),
+    const report = ["STATUS done","RESULT " + (role === "qa" ? "PASS" : "CLEAN"),"EVIDENCE reviewed the duty",...rows.map(row => typeof row === "string" ? row : "Instruction " + JSON.stringify(row)),
       "FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + at].join("\n");
     const transcript = join(h.folder,run + ".jsonl");
     writeFileSync(transcript,JSON.stringify({type:"session_meta",payload:{id:actor,agent_path:"/root/sage_" + role.replaceAll("-","_") + "_t1_" + run.toLowerCase()}}) + "\n");
@@ -838,4 +838,23 @@ test("T1370 lesson 7: any implementer run of the task is an accepted author, als
   assert.match(w.evidence(duty,w.assignment("code-reviewer","Rey",[w.judgment(duty,head)]),null,head),/Instruction judgment recorded/,"no --author: each writer of the task counts");
   assert.throws(() => w.evidence(duty,w.assignment("code-reviewer","Alix",[w.judgment(duty,head)]),null,head),/another agent than each implementer/,
     "a reviewer that wrote an earlier head of the task is not independent");
+});
+
+test("T1387: a prose EVIDENCE line that starts with the word Instruction is text; each Instruction { line still counts", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n\nAsk before a release.\n"});
+  const duties = instructionExposure(w.project,w.head).duties;
+  assert.equal(duties.length,2);
+  const author = w.assignment("implementer","Alix");
+  const review = w.assignment("code-reviewer","Ivy",["Instruction lines: I generated them from the duties list with merge-check --duties.",...duties.map(d => w.judgment(d))]);
+  for (const duty of duties) assert.match(w.evidence(duty,review,author),/Instruction judgment recorded/);
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/0 of 2 instruction duties of PR 41 need evidence/);
+});
+
+test("T1387: a malformed Instruction { line refuses the run's evidence, and the refusal names the line", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  const author = w.assignment("implementer","Alix"), bad = "Instruction {duty: tides, type: judgment}";
+  const review = w.assignment("code-reviewer","Ivy",[bad,w.judgment(duty)]);
+  assert.throws(() => w.evidence(duty,review,author),error => error.message.includes(bad) && /Nothing changed/.test(error.message));
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/1 of 1 instruction duties of PR 41 need evidence/,"the refusal recorded nothing");
 });
