@@ -771,6 +771,8 @@ function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, en
 
 const instructionFile = dir => join(dir, "instruction-evidence.json");
 const instructionRecords = dir => JSON.parse(readRegular(instructionFile(dir), { link: false, max: 4 << 20 }) ?? "[]");
+// For the carry rule only: a file that cannot be read gives no evidence, so each review verdict ends the carry (the stricter rule).
+const carryEvidence = dir => { try { return instructionRecords(dir); } catch { return []; } };
 function instructionContext(dir, runs, verdicts, checkout) {
   const once = read => {
     const files = new Map();
@@ -780,8 +782,13 @@ function instructionContext(dir, runs, verdicts, checkout) {
     };
   };
   const rootOf = once(path => projectRoot(path)), movesOf = once(key => checkoutFact("mainMoves", [checkout, ...JSON.parse(key)], null));
+  const carriesOf = once(key => {
+    const [from, to, tasks] = JSON.parse(key);
+    return !!checkout && !carryProblem(checkout, from, to, verdicts.filter(v => tasks.includes(v.task)), carryEvidence(dir));
+  });
   return {
     runs, verdicts, retained: once(run => keptOf(dir, run)),
+    carries: (from, to, tasks) => /^[0-9a-f]{40}$/.test(from ?? "") && carriesOf(JSON.stringify([from, to, [...tasks]])),
     briefOf: once(run => readRegular(join(dir, "briefs", run + ".md"), { link: false, max: 1 << 20 })),
     actorOf: once(run => JSON.parse(readRegular(join(dir, "kept", run + ".actor"), { link: false, max: 65536 }) ?? "null")),
     sameProject: value => !!checkout && typeof value === "string" && isAbsolute(value) && rootOf(value) === rootOf(checkout),
@@ -2153,7 +2160,7 @@ function planTaskChanges(before, id, changes, at, facts) {
       const tip = task.branch && branchTip(facts.project, task.branch, facts.env);
       const head = tip || rows.at(-1)?.sha || refuse(`${task.id} has no verdicts yet`);
       const dir = storeDir(facts.project, facts.env), checkout = tip ? branchCheckout(dir, facts.project, task.branch, facts.env) : undefined;
-      const carry = carryOver(checkout, task, head, rows);
+      const carry = carryOver(checkout, task, head, rows, carryEvidence(dir));
       const r = judge("", task, facts.findings, decisions, task.id, carry.rows, 1, { docs: docsOf(dir, checkout, head) });
       if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}`);
     }
@@ -2366,15 +2373,25 @@ const kindsOf = (task, docs) => (docs?.only ? [] : cleanKinds(task));
 const cleanCycles = (task, rows, docs) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
 const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths], null));
 
-function carryOver(checkout, task, head, all) {
+// The cycle carry rule (core/references/cycles-and-merges.md), for cycles and instruction evidence alike: "" when the verdicts of
+// `from` count for `head`, else why not. A clean verdict whose run gave instruction evidence on its own head is an evidence review,
+// so it never ends the carry (T1388); `evidence` is the instruction evidence records of the logbook.
+function carryProblem(checkout, from, head, rows, evidence = []) {
+  const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  const ends = (r) => REVIEWED.includes(r.kind) && !(CLEAN.includes(r.kind) && evidence.some((e) => e.run === r.run && same(e.head, r.sha)));
+  if (rows.some((r) => same(r.sha, head) && ends(r))) return "it has review or QA verdicts of its own, so only its own cycles count";
+  const between = new Set(rows.filter((r) => ends(r) && /^[0-9a-f]{40}$/.test(r.sha) && !same(r.sha, from) && !same(r.sha, head)).map((r) => r.sha));
+  return checkoutFact("carry", [checkout, from, head, [...between]], "the board has not read the checkout yet");
+}
+
+function carryOver(checkout, task, head, all, evidence) {
   const own = all.filter((r) => String(r.sha).toLowerCase() === String(head).toLowerCase());
   if (!task || checkout === undefined) return { rows: own };
   const earlier = new Map();
   for (const r of all) if (r.sha !== head && /^[0-9a-f]{40}$/.test(r.sha) && REVIEWED.includes(r.kind)) (earlier.get(r.sha) ?? earlier.set(r.sha, []).get(r.sha)).push(r);
   const [best] = [...earlier].reverse().map(([sha, rows]) => ({ sha, rows, n: cleanCycles(task, rows) })).filter((c) => c.n).sort((a, b) => b.n - a.n);
   if (!best) return { rows: own };
-  if (own.some((r) => REVIEWED.includes(r.kind))) return { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: it has review or QA verdicts of its own, so only its own cycles count.` };
-  const why = checkoutFact("carry", [checkout, best.sha, head, [...earlier.keys()].filter((sha) => sha !== best.sha)], "the board has not read the checkout yet");
+  const why = carryProblem(checkout, best.sha, head, all, evidence);
   return why ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${why}.` } : { rows: [...own, ...best.rows], from: best.sha };
 }
 
@@ -2585,7 +2602,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       }
       const lint = lintNeed(checkoutRoot), shut = archivedIn(dir), docs = docsAt(dir);
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
-        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? []), own = carry.rows;
+        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? [], carryEvidence(dir)), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates });
         const note = carry.from ? `cycles from ${carry.from} carried to ${sha}: clean merge of main, same patch-id` : carry.why;
@@ -2797,7 +2814,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       const task = one(rows("tasks").filter((t) => t.id === id));
       if (!task) return 0;
       const checkout = branchCheckout(dir, project, task.branch, env), docs = docsOf(dir, checkout, sha);
-      const carry = carryOver(checkout, task, sha, rows("ledger").filter((r) => r.task === id));
+      const carry = carryOver(checkout, task, sha, rows("ledger").filter((r) => r.task === id), carryEvidence(dir));
       if (carry.from && !judge(dir, task, rows("findings"), rows("decisions"), id, carry.rows, 1, { docs }).ok) return 0;
       return kindsOf(task, docs).length ? cleanCycles(task, carry.rows, docs) : null;
     },
