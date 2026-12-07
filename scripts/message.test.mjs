@@ -165,7 +165,7 @@ test("the raw-id check has none of the false hits that the PE found: the Ref lin
   assert.deepEqual(textProblems(out.text), [], "the Ref line and the Page block's path may name ids");
   assert.deepEqual(textProblems(out.text.replace("18:00 today.", "18:00 today, on the Mac with the `M4` chip.")), [], "a word in code is not an id");
   assert.deepEqual(textProblems(out.text.replace("18:00 today.", "18:00 today. R2-D2, MT5, T-10 and 4K are words.")), []);
-  assert.deepEqual(textProblems(`${out.text}\n\n**sage board** · built 2026-11-11 20:00 UTC\n### 🔴 Needs you\n**1 · T10 a task** · G7`), [], "the board's text is not the message's own");
+  assert.deepEqual(textProblems(`${out.text}\n\nsage board · 20:00 UTC\n\n### 🔴 Needs you\n- A task: T10 waits for G7.\n\nMore: http://127.0.0.1:4\n\nRef: T10 G7`), [], "the board's text is not the message's own");
   assert.deepEqual(textProblems(out.text.replace("18:00 today.", "18:00 today: /Users/you/pages/T10/a.html and http://127.0.0.1:4/pages/T10/b.html.")), [], "a path and a link");
   assert.deepEqual(textProblems("The board: T10 waits for G7 in M4, and ├─ marks a tree."), [textProblems(out.text.replace("18:00 today.", "T10, G7, M4.")).find((p) => /raw ids/.test(p))], "a message that names no kind: its raw ids only, not its tree marks");
 });
