@@ -131,6 +131,16 @@ Engineering choices, such as file formats and names, are the chief's. It decides
 
 You answer in your own words, or pick an option. When you do not answer, the work behind the question waits; the rest goes on.
 
+### A big goal
+
+At a quiet moment (no lead of the chief runs, and no question waits for you), the chief can ask you about one big goal, by the delusion protocol ([Principles](principles.md)). It reads the logbook's data (tasks, findings, runs and tokens) and proposes one goal about 100x better for you.
+
+- **The question:** the goal, the data behind it, its cost and a first step that we can measure this week.
+- **Approve:** the chief frames the first step as a task.
+- **Reject:** the chief logs your reason.
+
+At most one big goal waits for you at a time.
+
 ### A design page
 
 Every design that the agents make for you is one page in the same format, in Claude and in Codex. You read it in one scroll, with no tabs and nothing behind a click. It has ten parts, in this order:
