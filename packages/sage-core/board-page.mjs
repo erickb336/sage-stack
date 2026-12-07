@@ -9,7 +9,7 @@ export const time = value => {
 const rank = priority => priority ? PRIORITIES.indexOf(priority) : PRIORITIES.length;
 const number = id => Number(String(id).replace(/^\D+/, "")) || 0;
 
-function levelsOf({ tasks: rows, needs, milestones, designs, projects, at: when }) {
+function levelsOf({ tasks: rows, needs = [], milestones = [], designs = [], projects, at: when }) {
   const at = time(when), asked = new Map();
   for (const [i, need] of needs.entries()) if (need.task && !asked.has(need.task.key)) asked.set(need.task.key, i);
   const agents = new Map(rows.map(row => [row.key, row.agents]));
@@ -35,7 +35,7 @@ export const pageLists = model => ({ levels: levelsOf(model) });
 export const HEADLINE_RULES = [
   { rung: "behind", when: f => f.lost || !!f.model?.saved },
   { rung: "reading", when: f => !f.model },
-  { rung: "start", when: f => !f.model.projects.length },
+  { rung: "start", when: f => !f.model.projects.length && !f.problems.length },
   { rung: "question", when: f => f.questions.length > 0 },
   { rung: "problem", when: f => f.problems.length > 0 },
   { rung: "moving", when: f => f.agents > 0 },
@@ -44,11 +44,17 @@ export const HEADLINE_RULES = [
 const DONE = ["merged", "concluded"];
 const utcClock = at => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
-const stopsOf = (model, live) => (model.agents ?? []).filter(book => live.has(book.project)).flatMap(book => book.runs.filter(run => run.look).map(run => {
-  const chief = (model.chiefs ?? []).find(item => item.logbook === book.key && item.id === run.chief) ?? null;
-  return { kind: "run", project: book.project, name: live.get(book.project).name, task: run.task, run, chief, live: chief?.session === "live" };
-}));
-const unread = project => !!(project.unread?.length || project.problem);
+const stopped = run => run.look && (run.status !== "running" || run.flag?.level === "red");
+function stopsOf(model, live) {
+  const holders = new Map(model.tasks.map(task => [task.key, task.chief?.id ?? null]));
+  return (model.agents ?? []).filter(book => live.has(book.project)).flatMap(book => book.runs.filter(stopped).map(run => {
+    const own = (model.chiefs ?? []).filter(item => item.logbook === book.key), holder = holders.get(run.task.key) ?? null;
+    const chief = own.find(item => item.id === (holder ?? run.chief)) ?? null;
+    return { kind: "run", project: book.project, name: live.get(book.project).name, task: run.task, run, chief,
+      live: holder ? chief?.session === "live" : own.some(item => item.session === "live") };
+  }));
+}
+const unread = project => project.unread?.length > 0;
 const doneOf = (keys, tasks) => {
   const done = keys.map(key => tasks.get(key)).filter(task => DONE.includes(task?.state));
   return { count: done.length, last: done[0] ? { key: done[0].key, name: done[0].name, at: done[0].doneAt } : null };
@@ -66,7 +72,7 @@ function factsOf(model, { link = "live", lostAt = null, clock = utcClock } = {})
     ...[...live.values()].filter(project => unread(project) && !needs.some(need => need.project === project.key && needRow(need).unread)).map(project => ({ kind: "unread", name: project.name, text: project.problem })),
     ...stops.filter(stop => !stop.live),
   ];
-  if ((model.stale || model.problems?.length) && !problems.some(problem => problem.kind === "unread")) problems.unshift({ kind: "board", text: model.problems?.[0] ?? null });
+  if (model.boardProblems?.length && !problems.some(problem => problem.kind === "unread")) problems.unshift({ kind: "board", text: model.boardProblems[0] });
   const working = [...live.values()].map(project => ({ key: project.key, name: project.name, level: levels.projects[project.key] })).filter(project => project.level?.agents > 0)
     .map(({ key, name, level }) => ({ key, name, agents: level.agents, task: tasks.get(level.work[0])?.name ?? level.work[0], more: level.work.length - 1 }));
   return { ...facts, questions: on("question").map(item), problems, restarts: stops.filter(stop => stop.live).length, repairs: on("chief").length,

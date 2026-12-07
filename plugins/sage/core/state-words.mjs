@@ -201,7 +201,7 @@ export const answerNames = (label, answer, batch = false) => {
 
 export const WHAT_IS_THIS = "sage runs AI agents on code projects. In each project a chief (an AI session) plans the tasks, agents build and review them, and you answer questions and approve merges.";
 export const COLUMN_WORDS = { backlog: "Plan", design: "Plan", building: "Build", review: "Review", ready: "Ready", done: "Done" };
-export const restartRequest = ({ project, task, run }) => `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id}, ${task.name}, stopped. Look at the run, then start the task again, or tell me why it cannot go on.`;
+export const restartRequest = ({ project, task, run }) => `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id} "${task.name}" stopped. Look at the run, then start the task again, or tell me why it cannot go on.`;
 export const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
 
 const thenLine = parts => (parts = parts.filter(Boolean)).length ? `Then: ${parts.join(" · ")}` : null;
@@ -211,19 +211,24 @@ const repairs = n => n && `${counted(n, "task")} in repair by ${verb(n, "its chi
 const doneLine = ({ count, last }) => count ? `${counted(count, "task")} done in the last 7 days. The last one is ${last.name}.` : "No task is done in the last 7 days.";
 const doneAction = ({ count }) => count ? { kind: "done", label: `See the ${count} done ${verb(count, "task", "tasks")}` } : null;
 const isDesign = need => need.design || need.kind === "design";
-const askOf = ({ need, name, task }, long) => {
-  const own = need.kind === "merge" ? `merge ${task}${long ? " into main" : ""}?` : isDesign(need) ? `approve the design of ${task}?` : null;
-  if (!name) return need.question;
-  return own ? `${name}${long ? " asks:" : ":"} ${own}` : `${name}${long && need.kind === "gate" ? " asks:" : ":"} ${need.question}`;
+const askOf = ({ need, name, task }) => {
+  const own = !task ? null : need.kind === "merge" ? `merge ${task} into main?` : isDesign(need) ? `approve the design of ${task}?` : null, text = own ?? need.question;
+  if (!text) return `${name ?? "A project"} has a question for you.`;
+  return name ? `${name}${own || need.kind === "gate" ? " asks:" : ":"} ${text}` : text;
 };
-const answerAction = need => isDesign(need) ? { kind: "open-design", label: "Open the design", key: need.key }
-  : need.options?.length ? { kind: "answer", label: need.recommendation ?? need.options[0], key: need.key } : { kind: "open", label: "Open the question", key: need.key };
+const answerAction = need => {
+  if (isDesign(need)) return { kind: "open-design", label: "Open the design", key: need.key };
+  const option = need.recommendation ? (need.options ?? []).indexOf(need.recommendation) : -1;
+  return option >= 0 ? { kind: "answer", label: need.options[option], option, key: need.key }
+    : { kind: "open", label: needWord(need) === "question" ? "Open the question" : "Open", key: need.key };
+};
+const roleWord = role => String(role).replace(/-/g, " ").replace(/\b(qa|pe|ux)\b/g, word => word.toUpperCase());
 const chiefLine = chief => !chief || chiefMark(chief) === UNKNOWN ? "The board has no record of its chief." : chiefMark(chief) === "quiet" ? "Its chief is quiet." : `Its chief ${chiefMark(chief)}.`;
 const PROBLEM = {
   unread: ({ name, need, text }) => ({ say: name ? `The board cannot read ${name}, so it cannot say if ${name} needs you.` : `${need.question}, so the board cannot say what needs you.`,
     more: text, action: name ? { kind: "copy", label: "Copy the repair request", text: repairRequest(name) } : null }),
   board: ({ text }) => ({ say: "The board cannot read the logbooks, so it cannot say what needs you.", more: text, action: { kind: "problems", label: "What the board saw" } }),
-  run: ({ name, task, run, chief }) => ({ say: `${name}: ${task.name} stopped, and no chief is live to start it again.`,
+  run: ({ name, task, run, chief }) => ({ say: `${name}: the ${roleWord(run.role)} agent of ${task.name} ${run.status === "failed" ? "failed" : "stopped without a report"}, and no live chief starts it again.`,
     more: `Its ${run.role} agent ${run.id} shows: ${run.flag?.text ?? run.status}. ${chiefLine(chief)}`, action: { kind: "copy", label: "Copy a restart request for the chief", text: restartRequest({ project: name, task, run }) } }),
   need: ({ name, need, text }) => ({ say: name ? `${name}: ${need.question}` : need.question, more: text, action: { kind: "open", label: "Open", key: need.key } }),
 };
@@ -235,9 +240,9 @@ export const HEADLINE = {
     more: "A chief runs in Claude Code or Codex. It turns your requests into tasks and runs agents on them. This board only reads what the chiefs record on this Mac.", action: { kind: "start", label: "Start a chief" }, then: null }),
   question: f => {
     const [first, ...others] = f.questions, { need, task } = first, own = need.kind === "merge" || isDesign(need);
-    return { label: `Needs you · 1 of ${f.questions.length}`, mark: MARKS["needs you"], say: askOf(first, true), at: need.askedAt ?? null,
+    return { label: `Needs you · 1 of ${f.questions.length}`, mark: MARKS["needs you"], say: askOf(first), at: need.askedAt ?? null,
       more: [own ? need.question : task && `The task ${task} waits for this answer.`, need.recommendation && `The chief recommends ${need.recommendation}.`].filter(Boolean).join(" ") || null,
-      action: answerAction(need), then: thenLine([others.length && [`${others.length} more`, ...others.slice(0, 2).map(item => askOf(item, false))].join(" · "), f.problems.length && counted(f.problems.length, "problem"), restarts(f.restarts), repairs(f.repairs)]) };
+      action: answerAction(need), then: thenLine([others.length && `${others.length} more`, f.problems.length && counted(f.problems.length, "problem"), restarts(f.restarts), repairs(f.repairs)]) };
   },
   problem: f => ({ label: "Problem", mark: MARKS.problem, ...PROBLEM[f.problems[0].kind](f.problems[0]),
     then: thenLine([f.problems.length > 1 ? `${f.problems.length - 1} more ${verb(f.problems.length - 1, "problem", "problems")}` : "nothing else needs you",
