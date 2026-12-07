@@ -131,7 +131,10 @@ Each kind tag (for example `◇ Design` or `⋈ Orchestration`) has a mark of it
 
 ## The five levels
 
-<img alt="All projects, the first level of the board, with SAMPLE DATA: the tree of projects at the left, the since line, Needs you full width with a choice on each row, then At work and Milestones, and Done in the last 7 days." src="../assets/board-dark.png" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/board-dark.png">
+  <img alt="All projects, the first level of the board, with SAMPLE DATA: the tree of projects at the left, the line of the last 24 hours, Needs you full width with two questions and the choices of each on its row, then At work and Milestones, and Done in the last 7 days." src="../assets/board-light.png" width="100%">
+</picture>
 
 The address of the board opens **All projects**. The board has five levels, and each level has the same layout, so you zoom in and out without learning a new page:
 
@@ -287,7 +290,7 @@ What the archive writes:
 
 ## The Overview
 
-<img alt="The Overview of the board, under More, with SAMPLE DATA: the chief chips under the top bar, Needs you with two items, the Milestones card by priority, and the counts of the last 24 hours." src="../assets/board-overview.png" width="100%">
+<img alt="The Overview of the board, under More, with SAMPLE DATA: the chief chips under the top bar, Needs you with two questions and the recommended answer of each, the Sessions card, and the Milestones card by priority." src="../assets/board-overview.png" width="100%">
 
 The Overview is under More (`/app/#overview`). It shows one project. From the top:
 
@@ -386,7 +389,7 @@ The page reads files only: the logbooks, the hook's agent slots and helper notes
 
 ## Pull requests
 
-<img alt="The Pull requests page of the board, with SAMPLE DATA: the List and Graph switch, then the groups In review, Repairing, Ready to merge, Waiting for another task and Merged recently." src="../assets/board-prs.png" width="100%">
+<img alt="The Pull requests page of the board, with SAMPLE DATA: the List and Graph switch, then the groups In review, Repairing and Ready to merge, each PR with its clean cycles, CI and findings." src="../assets/board-prs.png" width="100%">
 
 The Pull requests page (`/app/#pull-requests`) groups the tasks with a PR by the next action: Needs you, Building, In review, Repairing, Ready to merge, Waiting for another task, and Merged recently (the last 7 days). Each row shows the PR number (a link to GitHub when the logbook names the repository), the title, the chief tag, the milestone, "may conflict", the clean cycles, the CI state from the ledger ("CI passes", "CI fails" or "CI not known") and the open findings ("1 open · medium"). The board never asks GitHub.
 
@@ -456,7 +459,7 @@ A page says "not written yet" while its run runs or waits, "not kept" for a run 
 
 <img alt="The question view at the width of a phone, 390 pixels, with SAMPLE DATA: the menu moves above the page, and the answers stack in one column." src="../assets/board-narrow.png" width="40%">
 
-<img alt="All projects at the width of a phone, 390 pixels, with SAMPLE DATA: Needs you first, each row in one column, and the tree of projects at the end of the page." src="../assets/board-phone.png" width="40%">
+<img alt="All projects at the width of a phone, 390 pixels, with SAMPLE DATA: Needs you first, each question in one column with its choices, and the phone bar at the bottom." src="../assets/board-phone.png" width="40%">
 
 The board works from a desktop window down to a phone width of 390 px. Below 900 px, the menu moves above the page, and the cards and the answers stack in one column. On the five levels below 760 px, each row takes two lines, the choices are large enough for a finger, and [the phone bar](#the-phone-bar) takes the place of the tree of projects.
 
