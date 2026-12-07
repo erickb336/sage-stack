@@ -344,6 +344,14 @@ The lead repairs every failure on its head, also one that its pull request did n
 
 The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fails on a repair's head (the task is at repairing), the wait cannot read the result (for example, a check was cancelled and no check still runs), or the task is held. The chief then records the checks verdict.
 
+**Test evidence.** QA and the security review do not run a test file again that the implementer ran on the same head, as the code review already did. The rule comes from [superpowers](https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/SKILL.md).
+
+- They read the implementer's report and the CI result, and run only the checks and tests that this evidence does not cover.
+- When the evidence names another head, or there is none, they run them all.
+- Their own probes, break tests and proof reruns stay, and CI still runs every test on every head.
+
+**A merge of main.** After a clean merge of main into the branch, the lead waits for CI and runs the merge check before a new cycle. When the merge keeps the pull request's own change the same, the clean cycles carry to the new head, and the lead starts no new cycle.
+
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
 
 - one command and the output line that shows the problem, or a screenshot and its steps;

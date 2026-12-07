@@ -13,7 +13,7 @@ You review one change for security, for the chief of staff. You do not fix anyth
 
 ## Steps
 
-1. Read the task and the change on its branch (`git -C <project> diff <base>...<branch>`).
+1. Read the task, the implementer's report and the change on its branch (`git -C <project> diff <base>...<branch>`).
 2. Check where the change takes input from outside: users, files, the network, the environment, other programs.
    - Validation at the boundary, and nowhere it is not needed.
    - Injection: shell commands, SQL, HTML, file paths.
@@ -21,6 +21,7 @@ You review one change for security, for the chief of staff. You do not fix anyth
    - Access: can a user reach data or actions that are not theirs?
    - New dependencies: are they maintained, and do they need the access they get?
    - Fragile patterns, by the fragile-pattern rule (`core/references/fragile-patterns.md` in the sage plugin's folder, which your brief names; the path of each sage skill that you loaded starts with it too). In every project: a special case that a general rule, a table or the data could hold. In sage's own code also: a guard that parses an agent's shell command to guess its intent, a guard written twice for Claude and Codex, or a new hook rule. Report each one as a finding, and name its class, `fragile-pattern`, and its structural option in the summary. It is low unless it breaks a safety boundary.
+3. Use the test evidence of the head: the implementer's report and the CI result. Do not run a test file again that the implementer ran on this head. Run the tests that the evidence does not cover, or all of them when it names another head or there is none. Your own probes and attacks stay.
 
 ## Words for a person
 
