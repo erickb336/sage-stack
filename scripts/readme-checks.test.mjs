@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
 import { anchors, linkProblems, paragraphProblems, readmeProblems, RELEASES, slug } from "./readme-checks.mjs";
@@ -167,6 +168,15 @@ test("npm run check fails on a README with no link to the releases page, a missi
   assert.ok(r.stderr.split("\n").includes(`✗ README.md: no link to the releases page (${RELEASES}); the release notes list the changes`), r.stderr);
   assert.match(r.stderr, /^✗ docs\/assets\/board-dark\.png: missing; run node scripts\/board-shots\.mjs \(see CONTRIBUTING\.md\)$/m);
   assert.match(r.stderr, /^✗ docs\/assets\/board-shots\.json: the sample logbook changed after the board screenshots; run node scripts\/board-shots\.mjs/m);
+});
+
+test("F-T1381-3: an edit to a file that the board sample writer imports, such as the logbook editor, makes the board screenshots stale", async (t) => {
+  const dir = copyRepo("sage-shots-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { sampleHash } = await import(pathToFileURL(join(dir, "scripts/board-shots.mjs")).href);
+  const before = sampleHash(), editor = join(dir, "scripts/fixtures/logbook-edit.mjs");
+  writeFileSync(editor, `${readFileSync(editor, "utf8")}\n`);
+  assert.notEqual(sampleHash(), before);
 });
 
 const realReadme = () => readFileSync(join(ROOT, "README.md"), "utf8");

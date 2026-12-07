@@ -1,9 +1,14 @@
 {
-  "sample": "4dff3d971f845b73bf554da16709624dd267233faf3f4c723cd461afcae9f91b",
+  "sample": "065351cedddf4f68b52c09617c6d60248a4f3421354d2d8e68cac06ff5f0d68b",
   "sources": [
+    "scripts/board-shots.mjs",
     "scripts/fixtures/board-app.mjs",
-    "scripts/fixtures/board-walkthrough.mjs",
+    "scripts/fixtures/board-port.mjs",
     "scripts/fixtures/board-pr-checkout.mjs",
-    "scripts/fixtures/merge-head.mjs"
+    "scripts/fixtures/board-walkthrough.mjs",
+    "scripts/fixtures/logbook-edit.mjs",
+    "scripts/fixtures/merge-head.mjs",
+    "scripts/fixtures/quiet-board.mjs",
+    "scripts/is-main.mjs"
   ]
 }

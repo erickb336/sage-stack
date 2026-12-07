@@ -126,7 +126,7 @@ function addAgentRuns(tables, now, { atLimit, hostile, ended, edges }) {
   return { max_agents: atLimit ? 7 + (hostile ? 1 : 0) : 20, max_leads: atLimit ? 4 : 5 };
 }
 
-export function writeTasksLogbook(root, worktrees, now, { unicode = false, hostile = false, many = 0, edge = false, chiefCases = false, stuck = false, prs = false, waits = {}, crowd = 0, documents = false, agents = false, atLimit = false, endedRuns = 0, agentEdges = false, about = false } = {}) {
+export function writeTasksLogbook(root, worktrees, now, { unicode = false, hostile = false, many = 0, edge = false, chiefCases = false, stuck = false, prs = false, waits = {}, crowd = 0, documents = false, agents = false, atLimit = false, endedRuns = 0, agentEdges = false, about = false, failedRuns = true } = {}) {
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString();
   const tables = appTables(now), dir = join(root, "sample-app-abc123");
   const chiefs = { T1: "C1", T2: "C1", T3: "C2", T4: "C1", T10: "C1", T11: "C2", T20: "C1", T21: "C1", T30: "C2" };
@@ -185,6 +185,7 @@ export function writeTasksLogbook(root, worktrees, now, { unicode = false, hosti
   if (edge) tables.tasks.push({ ...tables.tasks[1], id: "T60", title: "Sample".repeat(500), state: "building", milestone: "", priority: "P3", kind: "", chief: "C1", branch: "" });
   for (let i = 0; tables.tasks.length < many; i++) tables.tasks.push({ ...tables.tasks[0], id: `T${1000 + i}`, title: `Sample ended task ${i}`, milestone: "", state: i % 7 ? "merged" : "abandoned", chief: i % 2 ? "C1" : "C2", priority: ["P1", "P2", "P3"][i % 3] });
   tables.decisions.unshift(...tables.tasks.map(task => ({ at: at(100), task: task.id, decision: TASK_ADDED, why: "framed" })));
+  if (!failedRuns) tables.runs = tables.runs.map(run => run.status === "failed" ? { ...run, status: "done" } : run);
   mkdirSync(dir, { recursive: true });
   for (const [name, rows] of Object.entries(tables)) {
     const columns = [...TABLES[name], ...(["tasks", "runs"].includes(name) ? ["chief"] : []), ...(name === "runs" && agents ? ["admitted"] : []), ...(name === "runs" ? ["spend_weighted"] : []), ...(name === "tasks" && about ? ["request"] : [])];
