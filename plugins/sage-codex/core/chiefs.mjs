@@ -18,9 +18,9 @@ export function offerOf(task) {
 
 const providerOf = (label) => /\((\w+)\)$/.exec(label ?? "")?.[1] ?? "";
 const named = (p) => (p ? `${p[0].toUpperCase()}${p.slice(1)}` : "");
-function chiefWords(from, to, back = false) {
+function chiefWords(from, to, released) {
   const [a, b] = [providerOf(from), providerOf(to)], kind = b ? `${named(b)} ` : "";
-  if (back) return ["its owning chief", `the ${kind}chief that gave it up`];
+  if (!from) return ["its owning chief", released === undefined ? `the ${kind}chief` : released ? `the ${kind}chief that gave it up` : `another ${kind}chief`];
   return a && b && a !== b ? [`the ${named(a)} chief`, `the ${named(b)} chief`] : [`its owning chief`, `another ${kind}chief`];
 }
 const and = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join(""));
@@ -28,7 +28,7 @@ const roles = (runs) => (runs.length ? `${runs.length} ${runs.length === 1 ? "ru
 const runRefs = (runs, task = false) => (runs.length ? runs.map((r) => `${r.id} (${task ? `${r.task} ` : ""}${r.role})`).join(", ") : "none");
 
 export const replaceQuestion = ({ from, to, task, pr, title, runs, label, released, moved, fresh, offered }) => {
-  const back = !from && !!released && released === to, [was, now] = chiefWords(from && label(from), label(to), back), what = `the task "${title}"${pr ? " and its pull request" : ""}`;
+  const back = !from && !!released && released === to, [was, now] = chiefWords(from && label(from), label(to), released ? back : undefined), what = `the task "${title}"${pr ? " and its pull request" : ""}`;
   const ask = from ? `Hand ${what} from ${was} to ${now}?` : back ? `Hand ${what} back to ${now}? It has no owning chief now.` : `Hand ${what} to ${now}? It has no owning chief${released ? ": the chief that owned it last gave it up" : moved ? `: it came in the move from the ${named(moved)} logbook` : ""}.`;
   const approve = [`${named(now)} owns the task.`, runs.length ? "Each of those runs ends as failed, and work that it did not report may be lost." : "", from ? `${named(was)} can no longer change it.` : "",
     `The branch keeps its name${pr ? ", and the pull request keeps its number" : ""}.`, fresh ? FRESH(now, "its latest commit") : "The reviews of its latest commit still count."].filter(Boolean).join(" ");

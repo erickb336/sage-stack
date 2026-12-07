@@ -1748,3 +1748,18 @@ test("F-T1378-6: the takeover question for a task that the asking chief gave up 
   assert.ok(other.startsWith('Hand the task "Board names" to another Claude chief? It has no owning chief: the chief that owned it last gave it up. '), other);
   for (const q of [back, other]) assert.deepEqual(replaceOf({ question: q }), { from: "", to: "C1", tasks: ["T9"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false });
 });
+
+test("F-T1386-8: the takeover question for a task with no owning chief that no chief gave up names the chief that gets it, never \"another\" chief; an older question still reads", () => {
+  const label = (id) => `${id} (claude)`, ask = (more) => replaceQuestion({ to: "C1", task: "T5", title: "Board names", runs: [], label, ...more });
+  const moved = ask({ moved: "claude" }), plain = ask({});
+  assert.ok(moved.startsWith('Hand the task "Board names" to the Claude chief? It has no owning chief: it came in the move from the Claude logbook. '), moved);
+  assert.ok(plain.startsWith('Hand the task "Board names" to the Claude chief? It has no owning chief. '), plain);
+  for (const q of [moved, plain]) {
+    assert.doesNotMatch(q, /another/i, q);
+    assert.match(q, /Approve: The Claude chief owns the task\./);
+    const { from, to, tasks } = replaceOf({ question: q });
+    assert.deepEqual({ from, to, tasks }, { from: "", to: "C1", tasks: ["T5"] });
+  }
+  const older = 'Hand the task "Board names" to another Claude chief? It has no owning chief: it came in the move from the Claude logbook. No run ends as failed. Approve: Another Claude chief owns the task. The branch keeps its name. The reviews of its latest commit still count. Decline: nothing changes, and the task stays with no owning chief. Ref: T5 · none → C1 (claude) · moved from the claude logbook · runs none';
+  assert.deepEqual(replaceOf({ question: older }), { from: "", to: "C1", tasks: ["T5"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false }, "a question in an existing logbook");
+});
