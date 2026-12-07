@@ -24,10 +24,10 @@ const block = (provider, lang) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```"
 const CLAUDE_BLOCK = block("claude", "json"), CODEX_BLOCK = block("codex", "toml");
 const NEVER = 'approval_policy = "never"\n';
 
-const TEMP = realpathSync(tmpdir());
-const BASE = ["/tmp", "/private/tmp"].some((root) => TEMP === root || TEMP.startsWith(`${root}/`)) ? "/var/tmp" : TEMP;
+const TEMP = tmpdir();
+const BASE = ["/tmp", "/private/tmp"].some((root) => TEMP === root || TEMP.startsWith(`${root}/`)) ? realpathSync("/var/tmp") : TEMP;
 function scratch(t) {
-  const dir = realpathSync(mkdtempSync(join(BASE, "sage-sandbox-")));
+  const dir = mkdtempSync(join(BASE, "sage-sandbox-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, "home"), project = join(home, "work", "app"), system = join(dir, "system");
   mkdirSync(join(project, ".git"), { recursive: true });

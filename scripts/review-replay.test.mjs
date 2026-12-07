@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ const replay = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { enc
 const dated = (text) => text.replace(/^Measured \d{4}-\d{2}-\d{2} /m, "Measured <date> ");
 
 function readOnlyCopy(t) {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-replay-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-replay-"));
   const book = join(dir, "logbook"), out = join(dir, "out");
   cpSync(FIXTURE, book, { recursive: true });
   cpSync(FIXTURE, out, { recursive: true, filter: (src) => src === FIXTURE });

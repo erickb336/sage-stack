@@ -1,6 +1,7 @@
+import "./test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "./build.mjs";
@@ -30,7 +31,7 @@ test("another version of the package or the tool fails", () => {
 test("the sources of the repository pass", () => assert.deepEqual(npxPinProblems(), []));
 
 test("a copy with the old README lines fails, and names the file and line", () => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-npx-pin-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-npx-pin-"));
   try {
     mkdirSync(join(dir, "packages/sage-core/lint"), { recursive: true });
     writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies: { "@ast-grep/cli": PIN } }));

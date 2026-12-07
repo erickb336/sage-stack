@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, uptime } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1727,7 +1727,7 @@ test("stable lock identity applies to waiter cleanup", () => {
 
 test("stable machine identity is recorded only inside the test identity gates", async t => {
   const { withLock } = await import(LIB);
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-machine-lock-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-machine-lock-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   withLock(dir, () => {
     const lock = join(dir, ".lock"), names = readdirSync(lock);
@@ -1737,7 +1737,7 @@ test("stable machine identity is recorded only inside the test identity gates", 
     assert.equal(owner.host, hostname());
   });
   assert.equal(existsSync(join(dir, ".lock")), false);
-  const otherTmp = mkdtempSync(join(realpathSync(tmpdir()), "sage-identity-other-tmp-"));
+  const otherTmp = mkdtempSync(join(tmpdir(), "sage-identity-other-tmp-"));
   t.after(() => rmSync(otherTmp, { recursive: true, force: true }));
   const queried = join(dir, "hardware-query");
   const guard = `import fs from "node:fs"; import cp from "node:child_process";
@@ -1770,7 +1770,7 @@ test("stable machine identity is recorded only inside the test identity gates", 
 
 test("unavailable machine identity never downgrades new owners to the legacy host rule", async t => {
   const { withLock } = await import(LIB);
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-unknown-machine-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-unknown-machine-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const previous = process.env.SAGE_TEST_MACHINE_ID;
   let owner;
@@ -1814,7 +1814,7 @@ test("unavailable machine identity never downgrades new owners to the legacy hos
 });
 
 test("stable machine identity reads simulated platform sources and refuses invalid values", t => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-platform-identity-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-platform-identity-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const linuxId = "0123456789ABCDEF0123456789ABCDEF";
   const macId = "01234567-89AB-CDEF-0123-456789ABCDEF";

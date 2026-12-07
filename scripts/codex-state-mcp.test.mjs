@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -1256,7 +1256,7 @@ test("the chief's setup text sends only read commands to the state CLI, and name
 });
 
 async function milestoneWorld(t) {
-  const s = await connect(t, { SAGE_SHARED_HOME: join(realpathSync(tmpdir()), `sage-state-mcp-t930-${process.pid}-${Date.now()}`) });
+  const s = await connect(t, { SAGE_SHARED_HOME: join(tmpdir(), `sage-state-mcp-t930-${process.pid}-${Date.now()}`) });
   t.after(() => rmSync(s.env.SAGE_SHARED_HOME, { recursive: true, force: true }));
   const project = join(s.dir, "claude", "project");
   mkdirSync(project, { recursive: true });

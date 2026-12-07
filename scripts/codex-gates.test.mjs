@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -747,7 +747,7 @@ test("T1210 F-T1210-17: the chief writes into $TMPDIR as an agent does, through 
   const { scratch, verdict, RUNS } = await scratchPlaces(t);
   const g = fixed({ sage: true }), { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const project = realpathSync(mkdtempSync(join(SCRATCH_HOME, "t1210-chief-")));
+  const project = mkdtempSync(join(SCRATCH_HOME, "t1210-chief-"));
   const chief = async (command) => Object.fromEntries(Object.entries({ claude: deniedRaw(handle({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: project, session_id: "s1" }, { sage: true, autopilot: false, start: false }, slots)),
     codex: deniedRaw(await g.run(pre("Bash", command, { cwd: project }))) }).map(([k, why]) => [k, why === undefined ? "runs" : CHIEF_SHELL.test(why) ? "refused" : why]));
   for (const command of ["echo x > $TMPDIR/out.txt", 'cp README.md "${TMPDIR}/b.md"', "mkdir -p $TMPDIR/R1 && echo x > $TMPDIR/R1/out.txt"]) {
