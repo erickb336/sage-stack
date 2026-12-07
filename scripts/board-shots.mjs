@@ -36,13 +36,16 @@ export const SHOTS = {
   ...Object.fromEntries(Object.keys(STAGES).map(stage => [stage, `docs/assets/learn-${stage}.png`])),
 };
 export const SHOTS_RECORD = "docs/assets/board-shots.json";
-export function sampleSources(file = "scripts/board-shots.mjs", seen = new Set()) {
-  if (seen.has(file) || !file.startsWith("scripts/")) return seen;
-  seen.add(file);
-  for (const [, path] of readFileSync(join(ROOT, file), "utf8").matchAll(/^import [^;]*?from "(\.{1,2}\/[^"]+)"/gm)) sampleSources(relative(ROOT, resolve(ROOT, dirname(file), path)).split("\\").join("/"), seen);
+const SAMPLE_WRITERS = ["scripts/fixtures/board-pr-checkout.mjs", "scripts/fixtures/board-walkthrough.mjs"];
+function sampleSources(files, seen = new Set()) {
+  for (const file of files) {
+    if (seen.has(file) || !file.startsWith("scripts/")) continue;
+    seen.add(file);
+    sampleSources([...readFileSync(join(ROOT, file), "utf8").matchAll(/^import [^;]*?from "(\.{1,2}\/[^"]+)"/gm)].map(([, path]) => relative(ROOT, resolve(ROOT, dirname(file), path)).split("\\").join("/")), seen);
+  }
   return seen;
 }
-const SOURCES = [...sampleSources()].sort();
+const SOURCES = ["scripts/board-shots.mjs", ...sampleSources(SAMPLE_WRITERS)].sort();
 export const sampleHash = () => createHash("sha256").update(SOURCES.map(file => readFileSync(join(ROOT, file), "utf8")).join("\0")).digest("hex");
 
 const LABEL = `const b = document.createElement("div"); b.textContent = "SAMPLE DATA";

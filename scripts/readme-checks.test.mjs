@@ -170,13 +170,16 @@ test("npm run check fails on a README with no link to the releases page, a missi
   assert.match(r.stderr, /^✗ docs\/assets\/board-shots\.json: the sample logbook changed after the board screenshots; run node scripts\/board-shots\.mjs/m);
 });
 
-test("F-T1381-3: an edit to a file that the board sample writer imports, such as the logbook editor, makes the board screenshots stale", async (t) => {
+test("F-T1381-3, F-T1381-15: an edit to a file that writes the board sample, such as the logbook editor, makes the board screenshots stale; an edit to a shared test helper, such as the port finder, does not", async (t) => {
   const dir = copyRepo("sage-shots-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { sampleHash } = await import(pathToFileURL(join(dir, "scripts/board-shots.mjs")).href);
-  const before = sampleHash(), editor = join(dir, "scripts/fixtures/logbook-edit.mjs");
-  writeFileSync(editor, `${readFileSync(editor, "utf8")}\n`);
-  assert.notEqual(sampleHash(), before);
+  const edit = file => writeFileSync(join(dir, file), `${readFileSync(join(dir, file), "utf8")}\n`);
+  const before = sampleHash();
+  edit("scripts/fixtures/board-port.mjs");
+  assert.equal(sampleHash(), before, "the port finder writes no sample");
+  edit("scripts/fixtures/logbook-edit.mjs");
+  assert.notEqual(sampleHash(), before, "the logbook editor writes the sample");
 });
 
 const realReadme = () => readFileSync(join(ROOT, "README.md"), "utf8");
