@@ -59,7 +59,7 @@ const tool = (file, cwd, env, ...words) => spawnSync(process.execPath, [file, "s
 const entryLines = (plugin) => ["gh *", `node ${plugin}/skills/sage/sage.mjs *`, `node ${plugin}/board/cli.mjs board *`];
 let printed;
 const entries = () => printed ??= (() => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-entries-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-entries-"));
   try {
     const run = tool(CLAUDE_TOOL, dir, { HOME: dir, SAGE_HOME: join(dir, "sage") }, "entries");
     assert.equal(run.status, 0, run.stderr);

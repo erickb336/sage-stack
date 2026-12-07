@@ -13,7 +13,7 @@ import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
 
-const SCRATCH_HOME = realpathSync(mkdtempSync(join(tmpdir(), "sage-gates-home-")));
+const SCRATCH_HOME = mkdtempSync(join(tmpdir(), "sage-gates-home-"));
 process.env.HOME = SCRATCH_HOME;
 process.env.CODEX_HOME = join(SCRATCH_HOME, ".codex");
 process.env.SAGE_HOME = join(process.env.CODEX_HOME, "sage");
@@ -68,7 +68,7 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
   const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
   const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
   assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-long-read-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-long-read-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "document.md");
   const sections = Array.from({ length: 58 }, (_, i) => {
@@ -124,7 +124,7 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
 });
 
 test("T91: retained report comparison admits only the chief's assigned project", async t => {
-  const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-compare-gate-")));
+  const project = mkdtempSync(join(tmpdir(), "sage-compare-gate-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   const g = fixed(), args = { project, task: "T1", run: "R1", sha256: "1".repeat(64) };
   assert.equal(await g.run(mcp("report_compare", args, { cwd: project })), undefined);
@@ -135,7 +135,7 @@ test("T91: retained report comparison admits only the chief's assigned project",
 });
 
 test("T91: comparison admission cannot be reused for changed input or another call", async t => {
-  const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-compare-proof-")));
+  const project = mkdtempSync(join(tmpdir(), "sage-compare-proof-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   const { takeProof } = await import(HOOK);
   const args = { project, task: "T1", run: "R1", sha256: "1".repeat(64) }, meta = { callId: "compare", sessionId: base.session_id };
@@ -286,7 +286,7 @@ const RO_REFUSED = ["git reset --hard", "git reset --hard HEAD~1", "git checkout
   "git add -A", "git branch -D claude/t1", "git branch -m old new", "git branch --set-upstream-to=origin/main", "git config user.email a@b.example", "git config --unset core.hooksPath",
   "git config --global user.name x", "git -C /work/project reset --hard", "git worktree add .claude/worktrees/x",
   "git worktree remove .claude/worktrees/x", "git -C $WT reset --hard", "git --work-tree=/tmp/notes/head checkout .", `awk '{print > "out.txt"}' a.txt`, "chmod +x src/a.sh"];
-const RO_SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), "sage-t936-ro-")));
+const RO_SCRATCH = mkdtempSync(join(tmpdir(), "sage-t936-ro-"));
 process.on("exit", () => rmSync(RO_SCRATCH, { recursive: true, force: true }));
 const RO_RUNS = [`cd ${RO_SCRATCH} && git checkout main`, "git worktree add ../wt claude/t1", `git worktree add --detach /tmp/notes/head ${SHA}`, `git -C /work/project worktree add --detach /tmp/notes/head ${SHA}`, "git -C /tmp/notes/head checkout main",
   "git -C /tmp/notes/head reset --hard HEAD~1", "git -C /tmp/notes/head apply /tmp/notes/fix.patch", "git worktree remove /tmp/notes/head", "git worktree list", "git worktree prune",
@@ -325,7 +325,7 @@ test("T1153: a read-only role writes anywhere but the project's checkouts and th
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const { sharedRoot } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1153-project-")));
+  const project = mkdtempSync(join(tmpdir(), "sage-t1153-project-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   mkdirSync(join(project, ".git", "worktrees", "far"), { recursive: true });
   mkdirSync(join(project, ".git", "worktrees", "own"), { recursive: true });
@@ -388,7 +388,7 @@ const intoPlace = (target) => [`echo x > ${target}`, `printf x | tee -a ${target
 async function homePlaces(t) {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1199-project-"))), other = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1199-other-")));
+  const project = mkdtempSync(join(tmpdir(), "sage-t1199-project-")), other = mkdtempSync(join(tmpdir(), "sage-t1199-other-"));
   t.after(() => { rmSync(project, { recursive: true, force: true }); rmSync(other, { recursive: true, force: true }); });
   mkdirSync(join(project, ".git"));
   const home = process.env.HOME, saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
@@ -473,7 +473,7 @@ test("T1199 F-T1199-7: the refusal names the protected place that the command hi
 
 async function scratchPlaces(t) {
   const { home, project, verdict, REFUSED, RUNS } = await homePlaces(t);
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1210-scratch-"))), saved = process.env.TMPDIR;
+  const scratch = mkdtempSync(join(tmpdir(), "sage-t1210-scratch-")), saved = process.env.TMPDIR;
   t.after(() => { rmSync(scratch, { recursive: true, force: true }); if (saved === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = saved; });
   process.env.TMPDIR = `${scratch}/`;
   const places = [project, `${home}/.ssh`, `${home}/.claude`, `${home}/.zshrc`, `${process.env.SAGE_HOME}/p-abc`];
@@ -543,7 +543,7 @@ test("T1210: a read-only role's find -exec with a reader such as ls passes; find
 
 test("T1210 F-T1210-6: after a HOME change, a cd into a literal folder passes for a read-only role; a cd with no folder (also with a redirection or a comment) or a ~ stays refused, and so does any cd after a CDPATH change, in both providers", async (t) => {
   const { home, verdict, REFUSED, RUNS } = await homePlaces(t);
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1210-home-")));
+  const scratch = mkdtempSync(join(tmpdir(), "sage-t1210-home-"));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   for (const command of [`HOME=${scratch} npm test; cd ${scratch} && echo x > out.txt`, `export HOME=${scratch} && cd ${scratch} && npm ci > ${scratch}/npm.log 2>&1`,
     `cd ${scratch} && HOME=${scratch} DO_NOT_TRACK=1 npx tool > out.txt`]) {
@@ -581,7 +581,7 @@ test("T1210 F-T1210-10: a python3 -c read of a logbook file passes for the chief
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const { sharedRoot } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1210-project-")));
+  const project = mkdtempSync(join(tmpdir(), "sage-t1210-project-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   mkdirSync(join(project, ".git"));
   const g = fixed({ sage: true });
@@ -610,7 +610,7 @@ async function toolChecks(t) {
   const { handle, agentProblem } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const claudeTool = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1210-tools-")));
+  const project = mkdtempSync(join(tmpdir(), "sage-t1210-tools-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   const g = fixed({ sage: true });
   const child = { ...CHILD, cwd: project, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: "/root/sage_qa_t1_r4", source: { subagent: { thread_spawn: { depth: 1 } } } }) };
@@ -761,7 +761,7 @@ test("T1210 F-T1210-17: the chief writes into $TMPDIR as an agent does, through 
 });
 
 function scratchWorktree(t) {
-  const wt = realpathSync(mkdtempSync(join(tmpdir(), "sage-t968-wt-")));
+  const wt = mkdtempSync(join(tmpdir(), "sage-t968-wt-"));
   t.after(() => rmSync(wt, { recursive: true, force: true }));
   writeFileSync(join(wt, ".git"), `gitdir: ${CWD}/.git/worktrees/head\n`);
   return wt;
@@ -805,7 +805,7 @@ const CHIEF_ELSEWHERE = ["rm src/a.js", `rm -rf ${CWD}/src`, "rmdir src/empty", 
 test("T807: in sage mode the chief writes and removes files in the temp folder and the sage worktrees folder, in both providers; the project, ~/.claude and the logbook stay refused", async (t) => {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const logbook = realpathSync(mkdtempSync(join(tmpdir(), "sage-t807-logbook-")));
+  const logbook = mkdtempSync(join(tmpdir(), "sage-t807-logbook-"));
   const saved = { HOME: process.env.HOME, SAGE_HOME: process.env.SAGE_HOME };
   Object.assign(process.env, { HOME: T807_HOME, SAGE_HOME: logbook });
   t.after(() => { process.env.HOME = saved.HOME; if (saved.SAGE_HOME === undefined) delete process.env.SAGE_HOME; else process.env.SAGE_HOME = saved.SAGE_HOME; rmSync(logbook, { recursive: true, force: true }); });
@@ -828,7 +828,7 @@ test("T807: in sage mode the chief writes and removes files in the temp folder a
 });
 
 function worktreesFolder(t) {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), "sage-t807-wt-"))), root = join(top, "sage-worktrees"), project = join(top, "project");
+  const top = mkdtempSync(join(tmpdir(), "sage-t807-wt-")), root = join(top, "sage-worktrees"), project = join(top, "project");
   t.after(() => rmSync(top, { recursive: true, force: true }));
   const live = (dir) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, ".git"), `gitdir: ${project}/.git/worktrees/${dir.split("/").pop()}\n`); };
   for (const dir of [join(project, ".git"), join(project, "src"), join(root, "clone", ".git"), join(root, "sage-0a1b2c", "pages", "T1"), join(root, "leftover", "empty")]) mkdirSync(dir, { recursive: true });
@@ -841,7 +841,7 @@ function worktreesFolder(t) {
 async function chiefAnswers(t, root) {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const logbook = realpathSync(mkdtempSync(join(tmpdir(), "sage-t807-logbook-")));
+  const logbook = mkdtempSync(join(tmpdir(), "sage-t807-logbook-"));
   const saved = { SAGE_WORKTREES: process.env.SAGE_WORKTREES, SAGE_HOME: process.env.SAGE_HOME };
   Object.assign(process.env, { SAGE_WORKTREES: root, SAGE_HOME: logbook });
   t.after(() => {
@@ -1041,7 +1041,7 @@ test("T115: permission requests never receive automatic approval", async () => {
 });
 
 function world(t, { at = "project", commitDate } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-gate-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-codex-gate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, at), bin = join(dir, "bin");
   mkdirSync(bin);
@@ -2008,7 +2008,7 @@ test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh sti
 });
 
 test("T1214: Codex's merge check gets only the pull request and its SHA; the shared merge answer reads the head branch, and a failed read refuses", async (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-head-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-codex-head-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sha = "a".repeat(40), env = { ...process.env, SAGE_HOME: join(dir, "sage") };
   const failed = await checkMerge({ pr: "41", sha }, dir, env);

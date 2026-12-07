@@ -17,7 +17,7 @@ const codex = tool.sage, SHA = 'a'.repeat(40), MARKER = 'review-pending.json';
 const STUCK = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
 
 function fixture(t, names = ['one']) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sage-recovery-')));
+  const base = mkdtempSync(join(tmpdir(), 'sage-recovery-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, SAGE_HOME: join(base, 'home'), SAGE_TEST_PIDS: '{}' };
   const projects = Object.fromEntries(names.map(name => {
@@ -246,7 +246,7 @@ test('T593 a stuck change with a damaged decisions table: the repair refuses wit
 
 for (const [name, provider, file] of [['Claude', claude, '../plugins/sage/skills/sage/sage.mjs'], ['Codex', codex, '../plugins/sage-codex/skills/sage/sage.mjs']]) {
   test(`F-T604-23 ${name}: on a shared logbook, the combined repair line works in the owner's terminal, with no chief`, t => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), 'sage-recovery-')));
+    const base = mkdtempSync(join(tmpdir(), 'sage-recovery-'));
     t.after(() => rmSync(base, { recursive: true, force: true }));
     const env = { ...process.env, HOME: join(base, 'home'), SAGE_HOME: join(base, 'sage'), CLAUDE_CONFIG_DIR: join(base, 'claude'), CODEX_HOME: join(base, 'codex'), SAGE_SHARED_HOME: join(base, 'shared'), SAGE_TEST_PIDS: '{}' };
     const project = join(base, 'project'), gitEnv = { ...env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' };
@@ -314,7 +314,7 @@ test('T593 a logbook moved behind a link: the repair refuses also with the table
 });
 
 function linkedProjects(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sage-linked-')));
+  const base = mkdtempSync(join(tmpdir(), 'sage-linked-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, 'home'), CLAUDE_CONFIG_DIR: join(base, 'claude'), CODEX_HOME: join(base, 'codex'), SAGE_SHARED_HOME: join(base, 'shared'), SAGE_TEST_PIDS: '{}' };
   delete env.SAGE_HOME;

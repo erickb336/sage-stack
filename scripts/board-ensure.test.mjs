@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import fs, { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, request } from "node:http";
 import { createServer } from "node:net";
 import { syncBuiltinESMExports } from "node:module";
@@ -43,7 +43,7 @@ async function closeHome(home) {
   await Promise.all([...owned].filter(([, record]) => record.home === home).map(([child]) => closeChild(child)));
 }
 function scratch(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-ensure-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-ensure-"));
   t.after(async () => { await closeHome(join(dir, "home")); rmSync(dir, { recursive: true, force: true }); });
   const env = { ...process.env, HOME: join(dir, "home") };
   delete env.CODEX_HOME;

@@ -43,7 +43,7 @@ function testEnv(vars = {}) {
 }
 
 function store(home = mkdtempSync(join(tmpdir(), "sage-home-")), name = "sage-project-", extra = {}) {
-  const project = realpathSync(mkdtempSync(join(tmpdir(), name)));
+  const project = mkdtempSync(join(tmpdir(), name));
   const pids = {};
   let prepared = false;
   const env = () => testEnv({ SAGE_HOME: home, SAGE_TEST_PIDS: JSON.stringify(pids), ...extra });
@@ -4768,7 +4768,7 @@ test("T40: each agent role gets its model by task size; run add prints it and re
 });
 
 function sandboxPrep(extra = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-t94-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-t94-"));
   const env = testEnv({ HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), SAGE_WORKTREES: undefined, ...extra });
   const repo = (name) => {
     const dir = join(base, name);

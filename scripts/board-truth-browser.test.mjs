@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,7 +19,7 @@ before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
 async function board(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-truth-"))), now = new Date().toISOString();
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-truth-")), now = new Date().toISOString();
   const sources = writeSampleLogbooks(join(dir, "sample"), { now }).map(({ id, label, path }) => ({ id, label, path }));
   const server = quietBoard({ sources, port: await boardCommandPort(), app: APP });
   const { port } = await server.start();

@@ -23,7 +23,7 @@ const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@exam
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
 function world(t, { commit = true } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-shared-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-shared-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
   delete env.SAGE_HOME;
@@ -90,7 +90,7 @@ test("each default root reads the HOME of the env that the caller gives, and the
 });
 
 test("T944: in a test, sage code that falls back to the home folder of the test's start throws, and the file fails also when sage code catches it", (t) => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-guard-home-")));
+  const home = mkdtempSync(join(tmpdir(), "sage-guard-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const href = (path) => JSON.stringify(pathToFileURL(join(REPO, path)).href);
   const run = (env) => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${href("scripts/test-env.mjs")};
@@ -106,7 +106,7 @@ try { console.log(sharedRoot(${env})); } catch (e) { console.log(e.message); }`]
 });
 
 test("T969: the guard also refuses the account's home after a test deletes HOME, and a child process whose env has no HOME", (t) => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-guard-home-")));
+  const home = mkdtempSync(join(tmpdir(), "sage-guard-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const href = (path) => JSON.stringify(pathToFileURL(join(REPO, path)).href);
   const run = (body) => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${href("scripts/test-env.mjs")};
@@ -126,7 +126,7 @@ try { ${body} } catch (e) { console.log(e.message); }`], { encoding: "utf8", env
 });
 
 test("a run with SAGE_HOME removed and HOME in scratch writes under that HOME, and the old fault lands in a scratch decoy, never the real root", (t) => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-env-home-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-env-home-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const decoy = join(base, "decoy");
   mkdirSync(decoy);
@@ -1246,7 +1246,7 @@ test("the worktree root follows the HOME of its env, SAGE_WORKTREES comes first,
 
 
 function twoRoots(t, { named = true } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-two-roots-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-two-roots-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const claudeRoot = join(base, "claude-root"), codexRoot = join(base, "codex-root"), shared = join(base, "shared");
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: claudeRoot, SAGE_SHARED_HOME: shared, SAGE_TEST_PIDS: "{}" }, codexEnv = { ...env, SAGE_HOME: codexRoot };
@@ -1309,7 +1309,7 @@ test("the Codex adapter names the Claude and the Codex root, so its waitingPlugi
 });
 
 test("an adapter root with no path refuses with a message that names the entry (T641)", (t) => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-bad-root-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-bad-root-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "root"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
   for (const [entry, shown] of [[null, "null"], [{ provider: "codex" }, '{"provider":"codex"}'], [undefined, "undefined"]]) {
@@ -2326,7 +2326,7 @@ test("a waiting writer whose root is a link to the old root refuses too (F-T648-
   return link;
 }));
 test("a waiting writer whose root differs in letter case refuses too, on a volume that ignores case (F-T648-1)", (t) => {
-  const probe = realpathSync(mkdtempSync(join(tmpdir(), "sage-case-")));
+  const probe = mkdtempSync(join(tmpdir(), "sage-case-"));
   t.after(() => rmSync(probe, { recursive: true, force: true }));
   if (!existsSync(probe.toUpperCase())) return t.skip("this volume tells letter case apart, so the other case is another folder");
   return waitingWriter(t, (w) => join(w.base, "CODEX-ROOT"));
@@ -2349,7 +2349,7 @@ test("a stopped move finishes from the other provider when its roots are links t
   return link;
 }));
 test("a stopped move finishes from the other provider when its roots differ in letter case, on a volume that ignores case (F-T648-4)", (t) => {
-  const probe = realpathSync(mkdtempSync(join(tmpdir(), "sage-case-")));
+  const probe = mkdtempSync(join(tmpdir(), "sage-case-"));
   t.after(() => rmSync(probe, { recursive: true, force: true }));
   if (!existsSync(probe.toUpperCase())) return t.skip("this volume tells letter case apart, so the other case is another folder");
   return finishFromAlias(t, (w, root) => join(w.base, basename(root).toUpperCase()));

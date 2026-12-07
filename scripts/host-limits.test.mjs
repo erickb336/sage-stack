@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -31,7 +31,7 @@ test("T1214: the host-limit table of sage-core matches Claude's hook timeouts, t
 });
 
 test("T1214: a logbook lock wait takes the time left of the hook's deadline when that is less than its own 3 s", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-lock-wait-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-lock-wait-"));
   try {
     const lock = join(dir, ".lock"), holder = "0b2f4c1e-8a7d-4e3b-9c6a-1d2e3f4a5b6c";
     mkdirSync(lock);
@@ -50,7 +50,7 @@ test("T1214: a logbook lock wait takes the time left of the hook's deadline when
 });
 
 test("T1214: a deadline at zero refuses the push before any read starts; with time left, the same push runs its git reads, each with GIT_NO_LAZY_FETCH=1", async (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-deadline-zero-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-deadline-zero-"));
   const path = process.env.PATH;
   const { createPushPolicy, endDeadline, startDeadline } = await import("../packages/sage-core/index.mjs");
   t.after(() => { endDeadline(); process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
@@ -69,7 +69,7 @@ test("T1214: a deadline at zero refuses the push before any read starts; with ti
 });
 
 test("T1214 F-T1214-12: with time left on the deadline, a GitHub read slower than its own 3 s refuses the push as a slow read, without the gh login text and the push form", async (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-slow-gh-push-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-slow-gh-push-"));
   const path = process.env.PATH;
   const { createPushPolicy, endDeadline, startDeadline } = await import("../packages/sage-core/index.mjs");
   t.after(() => { endDeadline(); process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });

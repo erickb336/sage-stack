@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -19,7 +19,7 @@ const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const OTHER = "0123456789abcdef0123456789abcdef01234567";
 const FINDINGS = reportFor("findings");
 const temps = [];
-const temp = (prefix) => (temps.push(realpathSync(mkdtempSync(join(tmpdir(), prefix)))), temps.at(-1));
+const temp = (prefix) => (temps.push(mkdtempSync(join(tmpdir(), prefix))), temps.at(-1));
 after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function logbook() {

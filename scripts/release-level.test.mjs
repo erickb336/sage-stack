@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -223,7 +223,7 @@ test("T1003: two rows of one release name (a hand edit) refuse every write, and 
 });
 
 test("T1003: the sage of T995 in an open session reads a logbook with releases, and refuses to write it once a milestone or a task has a release, with nothing lost", (t) => {
-  const old = realpathSync(mkdtempSync(join(tmpdir(), "sage-older-")));
+  const old = mkdtempSync(join(tmpdir(), "sage-older-"));
   t.after(() => rmSync(old, { recursive: true, force: true }));
   execFileSync("tar", ["-x", "-C", old], { input: execFileSync("git", ["-C", REPO, "archive", OLDER, "plugins/sage/core", "plugins/sage/skills/sage"], { maxBuffer: 64 * 1024 * 1024 }) });
   const s = logbook(2), olderTool = join(old, "plugins/sage/skills/sage/sage.mjs");

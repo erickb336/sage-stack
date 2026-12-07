@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ const CODEX_DISPATCH = new URL("../plugins/sage-codex/hooks/dispatch.mjs", impor
 const HOSTILE = ["a b.txt", "q\"uote's.txt", "new\nline.txt", "-dash.txt", "--option.txt"];
 
 function fixture(t) {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "sage-file-overlap-")));
+  const temp = mkdtempSync(join(tmpdir(), "sage-file-overlap-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const project = join(temp, "project"), home = join(temp, "home");
   mkdirSync(project);

@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,7 +70,7 @@ const PROVIDERS = {
 };
 
 async function scratch(t, provider, { setup = true } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-links-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-links-"));
   t.after(async () => { await closeAll(); rmSync(dir, { recursive: true, force: true }); });
   const { CODEX_HOME, SAGE_SHARED_HOME, ...inherited } = process.env;
   const env = { ...inherited, HOME: dir, SAGE_HOME: join(dir, "sage-home"), SAGE_SHARED_HOME: join(dir, "shared"), DO_NOT_TRACK: "1", [LOG]: join(dir, "owner-port.log") };

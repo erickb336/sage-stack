@@ -22,7 +22,7 @@ const json = (path) => JSON.parse(source(path));
 
 const reportDigest = text => createHash("sha256").update(text, "utf8").digest("hex");
 function comparisonFixture(t) {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-report-compare-")));
+  const home = mkdtempSync(join(tmpdir(), "sage-report-compare-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const project = join(home, "project"); mkdirSync(project);
   const env = { ...process.env, SAGE_HOME: join(home, "store"), SAGE_TEST_PIDS: "{}" };

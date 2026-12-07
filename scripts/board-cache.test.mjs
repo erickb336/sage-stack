@@ -45,7 +45,7 @@ function logbook(dir, rows, files = {}) {
 }
 
 function world({ more = false } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-cache-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-cache-"));
   const shared = join(base, "shared"), claude = join(base, "claude", "sage"), checkout = join(base, "lantern");
   mkdirSync(join(checkout, ".git"), { recursive: true });
   writeFileSync(join(checkout, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:sample-owner/lantern.git\n`);
@@ -285,7 +285,7 @@ test("T1295 (F-T1295-2): a chief's heartbeat reads one small file again, and the
 });
 
 test("T1295: with no file change, the board builds again at least once a minute (here every 0.3 s), so a limit of time shows", async t => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-cache-time-"))), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-cache-time-")), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   logbook(join(root, "quiet-abcdef"), { tasks: [task("T1", "Sample quiet task", "framed")], decisions: [{ at: iso(start - 14 * DAY + 10 * MIN), task: "T1", decision: "state framed", why: "sample" }] });
   let now = start;

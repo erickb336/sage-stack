@@ -34,7 +34,7 @@ function repository(base, name) {
 }
 
 async function openBoard(t, { viewport = { width: 1440, height: 1000 }, duringRead = null } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-archive-browser-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-archive-browser-"));
   const saved = { ...process.env };
   const fakes = join(base, "fakes");
   mkdirSync(fakes);

@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
@@ -169,7 +169,7 @@ test("R452: a session folder with a line break gets no --project and no line of 
 });
 
 function twoProjects() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-ab-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-ab-"));
   const env = { ...process.env, SAGE_HOME: join(dir, "home"), SAGE_HOOKS_STATE: join(dir, "state") };
   const sage = (project, ...args) => execFileSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env });
   const [alpha, beta] = ["alpha", "beta"].map((name) => {
@@ -228,7 +228,7 @@ test("T72-S6-OPTIONSHELL: an option with $(…) or a quote never goes into the n
 });
 
 test("T72-C6-LOWS: when the state tool cannot load, the board phrase says so and the hook still answers", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-broken-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-broken-"));
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "sage"), { recursive: true });
   writeFileSync(join(dir, "sage", "skills", "sage", "sage.mjs"), "this is not javascript (\n");
   const env = { ...process.env, SAGE_HOOKS_STATE: join(dir, "state"), SAGE_HOME: join(dir, "home") };

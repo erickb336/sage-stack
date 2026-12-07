@@ -22,7 +22,7 @@ const { stateKey } = await import(join(PLUGIN, "hooks/hook-state.mjs"));
 const { install: installHooks } = await import(join(PLUGIN, "hooks/entries.mjs"));
 const RECORDS = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/codex-owner-records.json", import.meta.url)), "utf8"));
 
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), "sage-autopilot-record-")));
+const SCRATCH = mkdtempSync(join(tmpdir(), "sage-autopilot-record-"));
 process.on("exit", () => rmSync(SCRATCH, { recursive: true, force: true }));
 process.env.HOME = SCRATCH;
 process.env.SAGE_HOME = join(SCRATCH, "sage");

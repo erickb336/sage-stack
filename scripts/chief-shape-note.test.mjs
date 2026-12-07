@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,7 @@ const OLD_QUESTION = Object.entries(OLD).reduce((text, [now, before]) => text.re
 const SHORT = ["Where", "Approve", "Choice", "Default", "Due", "Next"];
 
 function session(plugin = PLUGIN) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-shape-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-shape-"));
   mkdirSync(join(dir, "project"));
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "state") };
   const send = (event) => {
@@ -89,7 +89,7 @@ test("out of sage mode, a message that misses its shape gives no note: only the 
 });
 
 test("an error in the check gives no note and no block", () => {
-  const plugin = realpathSync(mkdtempSync(join(tmpdir(), "sage-plugin-")));
+  const plugin = mkdtempSync(join(tmpdir(), "sage-plugin-"));
   cpSync(PLUGIN, plugin, { recursive: true });
   const checks = join(plugin, "core/message-checks.mjs"), text = readFileSync(checks, "utf8");
   assert.ok(text.includes("export function messageMiss(text) {"));

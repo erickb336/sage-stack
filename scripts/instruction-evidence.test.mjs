@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import child_process, { execFileSync } from "node:child_process";
-import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -17,7 +17,7 @@ import { argvFor } from "../plugins/sage-codex/mcp/tools.mjs";
 import { tname } from "./task-names.mjs";
 
 function harbor(t, name = "Harbor") {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), "harbor-")));
+  const folder = mkdtempSync(join(tmpdir(), "harbor-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const project = join(folder, name), bin = join(folder, "bin");
   mkdirSync(bin);

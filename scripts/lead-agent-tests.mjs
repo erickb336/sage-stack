@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync as rawSpawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,7 +96,7 @@ function table(first) {
 }
 
 function project({ size = "small", config = [], framed = false, add = [], file, contents = "changed\n", checks = [], origin, env: more = {} } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-lead-agent-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-lead-agent-"));
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), FAKE_GH, { mode: 0o755 });

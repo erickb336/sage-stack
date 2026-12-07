@@ -31,7 +31,7 @@ const QA = ["--source", "qa", "--severity", "medium", "--summary", "a problem", 
 const NO_CHIEF = /a command with no chief only reads: add --chief/;
 
 function scratch(t, keepSageHome = false) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-chiefs-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-chiefs-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}" };
   if (keepSageHome) env.SAGE_HOME = join(base, "sage");

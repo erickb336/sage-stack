@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -15,7 +15,7 @@ const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", impor
 const DOCS = /^T1 may merge: [0-9a-f]{7} is docs-only: (?:the one file|each of the \d+ files) that it changes since its merge base with origin\/main is /;
 
 function repo(t, { origin = true } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-docs-only-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-docs-only-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, "project");
   execFileSync("git", ["init", "-q", "-b", "main", project]);
