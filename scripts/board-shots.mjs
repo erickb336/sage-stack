@@ -17,6 +17,7 @@ const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
 const b64 = text => Buffer.from(text).toString("base64url");
 const PAGES = {
   dark: ["/app/", "dark"],
+  light: ["/app/", "light"],
   tasks: ["/app/#tasks", "dark"],
   task: [`/app/#task?key=${KEY("T3")}`, "dark"],
   agents: ["/app/#agents", "dark"],
