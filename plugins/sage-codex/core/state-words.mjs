@@ -201,7 +201,8 @@ export const answerNames = (label, answer, batch = false) => {
 
 export const WHAT_IS_THIS = "sage runs AI agents on code projects. In each project a chief (an AI session) plans the tasks, agents build and review them, and you answer questions and approve merges.";
 export const COLUMN_WORDS = { backlog: "Plan", design: "Plan", building: "Build", review: "Review", ready: "Ready", done: "Done" };
-export const restartRequest = ({ project, task, run }) => `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id} "${task.name}" stopped. Look at the run, then start the task again, or tell me why it cannot go on.`;
+export const restartRequest = ({ project, task, run }) => run ? `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id} "${task.name}" stopped. Look at the run, then start the task again, or tell me why it cannot go on.`
+  : `In ${project}, task ${task.id} "${task.name}" waits for a repair, and its chief is not live. Look at the task, then repair it, or tell me why it cannot go on.`;
 export const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
 const START_PHRASE = "sage mode";
 const START_STEPS = [
@@ -231,6 +232,7 @@ const answerAction = need => {
 };
 const roleWord = role => String(role).replace(/-/g, " ").replace(/\b(qa|pe|ux)\b/g, word => word.toUpperCase());
 const chiefLine = chief => !chief || chiefMark(chief) === UNKNOWN ? "The board has no record of its chief." : chiefMark(chief) === "quiet" ? "Its chief is quiet." : `Its chief ${chiefMark(chief)}.`;
+const restartAction = item => ({ kind: "copy", label: "Copy a restart request for the chief", text: restartRequest({ project: item.name, task: item.task, run: item.run }) });
 const SAW = { kind: "problems", label: "What the board saw" }, REPAIR = { label: "Copy the repair request", text: repairRequest };
 const CANNOT_SEE = ["unread", "board"];
 const names = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0];
@@ -240,7 +242,9 @@ const PROBLEM = {
   board: ({ text, read }) => ({ say: read ? "The board may be out of date, so it cannot say for sure what needs you." : "The board cannot read the logbooks, so it cannot say what needs you.",
     more: read ? `${text.replace(/[^.!?]$/, "$&.")} The board still reads the logbooks again from time to time.` : text, action: SAW }),
   run: ({ name, task, run, chief, live }) => ({ say: `${name}: the ${roleWord(run.role)} agent of ${task.name} ${run.status === "failed" ? "failed" : "stopped without a report"}, and ${live === null ? "the board cannot tell if a chief starts it again" : "no live chief starts it again"}.`,
-    more: `Its ${run.role} agent ${run.id} shows: ${run.flag?.text ?? run.status}. ${chiefLine(chief)}`, action: { kind: "copy", label: "Copy a restart request for the chief", text: restartRequest({ project: name, task, run }) } }),
+    more: `Its ${run.role} agent ${run.id} shows: ${run.flag?.text ?? run.status}. ${chiefLine(chief)}`, action: restartAction({ name, task, run }) }),
+  repair: ({ name, task, need, chief, live }) => ({ say: `${name}: ${task.name} waits for a repair, and ${live === null ? "the board cannot tell if a chief repairs it" : "no live chief repairs it"}.`,
+    more: [need.question, chiefLine(chief)].filter(Boolean).join(" "), action: restartAction({ name, task }) }),
   need: ({ name, need, task, text }, own = said(need, task)) => ({ say: name ? `${name}: ${own ?? need.question}` : own ?? need.question, more: own ? need.question : text, action: { kind: "open", label: "Open", key: need.key } }),
 };
 const OLD_READ = {
