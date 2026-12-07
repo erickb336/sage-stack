@@ -177,14 +177,14 @@ A task is held when its repair rounds are spent (3 by default) and its findings 
 
 | Answer | What happens |
 | --- | --- |
-| merge as it is | The task leaves the hold with no repair round: back to review, or to verifying when no medium or high finding is open and its last commit has a clean cycle. It still needs its clean cycles to merge, so the chief moves or dismisses the open findings as you say. A later repair holds the task again, with a new question. |
+| merge as it is | The task leaves the hold with no repair round: back to review, or to verifying when no medium or high finding is open and its last commit has one clean cycle. It still needs its clean cycles to merge, so the chief moves or dismisses the open findings as you say. A later repair holds the task again, with a new question. |
 | one more round | The task gets one more repair round, as before. |
 | keep held | Nothing changes. The task waits for you. |
 
 - **Only your answer counts.** No chief and no lead can lift a hold by itself. One exception stays: with autopilot on, the chief can give itself a round, up to round 5 in all, with a reason in the decision trail.
 - **Findings of the round.** A medium finding of the last round moves to a follow-up task only after your answer that names it.
-- **One answer for one hold.** Each answer counts once. An answer to an older question, for an earlier round count, moves nothing.
-- **Older questions.** A hold question from before this change has the answers approve and decline. An approve answer to it still gives one more round.
+- **One answer for one hold.** Each answer counts once. When a hold ends, each question of that hold is spent, also one that you did not answer yet: an answer to it later moves nothing, and a later hold gets a new question.
+- **Older questions.** A hold question from before this change, also one with the answers approve and decline, counts no more. The chief asks it again.
 
 ### Prior art
 

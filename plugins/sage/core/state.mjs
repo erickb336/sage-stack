@@ -164,7 +164,7 @@ const OPTIONS = {
   verdict: ["sha", "kind", "cycle", "pr", "run"],
   lint: ["sha"],
   "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
-  "gate add": ["question", "options", "recommend", "default", "message", "run", "design"],
+  "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
   "gate answer": ["option", "other-hex", "via", "seen"],
   log: ["why"],
   "merge-check": ["sha", "pr", "cycles", "head", "duties"],
@@ -1837,7 +1837,7 @@ function parse(cmd, args) {
     else {
       const eq = a.includes("=");
       const o = a.slice(2, eq ? a.indexOf("=") : undefined);
-      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "duties"));
+      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "duties") || (cmd === "gate" && o === "hold"));
       const v = flag ? true : eq ? a.slice(a.indexOf("=") + 1) : args[++i];
       if (!eq && !flag) spaced.push(o);
       if (o in opt) refuse(`--${o} is given twice. Give it once${o === "accept-loss" ? `, with the tables joined by a comma: --accept-loss ${opt[o]},${v}` : ""}.`);
@@ -2019,30 +2019,42 @@ const autopilotOf = (dir, chief, env) => {
 const extraOf = (task) => (/^\d+$/.test(task.extra ?? "") && Number.isSafeInteger(Number(task.extra)) ? Number(task.extra) : 0);
 
 const holdLimit = (task, max) => ({ spent: Number(task.round), limit: max + extraOf(task) });
-const holdQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `${task.id} is held after ${spent} repair rounds (limit ${limit}). What next?`;
-const holdAsk = (task, max) => `sage gate add ${task.id} --question "${holdQuestion(task, max)}" --options "${HOLD_OPTIONS.join("|")}" --recommend <n> --message <file>`;
-const oldHoldQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `Approve one more repair round for ${task.id} after ${spent} spent rounds and limit ${limit}?`;
-const asksHold = (g, task, max) => task?.state === "held" && task.hold === "round" && g.task === task.id && !(task.approvals ?? "").split(",").includes(g.id)
-  && ((g.question === holdQuestion(task, max) && g.options === HOLD_OPTIONS.join("|")) || (g.question === oldHoldQuestion(task, max) && g.options === "approve|decline"));
+const HOLD_GATE = "hold";
+const holdQuestion = (task, max, { spent, limit } = holdLimit(task, max)) => `${task.id} is held after ${spent} repair round${spent === 1 ? "" : "s"} (limit ${limit}). What next?`;
+const holdAsk = (task) => `sage gate add ${task.id} --hold --recommend <n> --message <file>`;
+const heldByRound = (task) => task?.state === "held" && task.hold === "round";
+const asksHold = (g, task) => g.kind === HOLD_GATE && heldByRound(task) && g.task === task.id && !(task.approvals ?? "").split(",").includes(g.id);
+const spendHolds = (task, gates) => {
+  task.approvals = [...new Set([...(task.approvals ?? "").split(","), ...gates.filter((g) => g.kind === HOLD_GATE && g.task === task.id).map((g) => g.id)].filter(Boolean))].join(",");
+};
 
 function repairApproval(task, approval, facts) {
   const max = facts.maxRounds, { spent, limit } = holdLimit(task, max);
   const gates = facts.gates.filter(g => g.id === approval);
-  if (!/^G[1-9]\d*$/.test(approval ?? "") || gates.length !== 1 || !asksHold(gates[0], task, max) || !["one more round", "approve"].includes(gates[0].answer)
+  if (!/^G[1-9]\d*$/.test(approval ?? "") || gates.length !== 1 || !asksHold(gates[0], task) || gates[0].answer !== HOLD_OPTIONS[1]
     || !Number.isSafeInteger(max) || max < 1 || max > 10
     || !Number.isSafeInteger(spent) || spent < 0 || !Number.isSafeInteger(Math.max(spent, limit) + 1)) {
-    refuse(`${task.id} needs the owner's answer "${HOLD_OPTIONS[1]}" to its hold question: ${holdAsk(task, max)}. After that answer, resume with state=building or state=briefed and approval=<G>. The answer "${HOLD_OPTIONS[0]}" moves ${task.id} by itself, and "${HOLD_OPTIONS[2]}" keeps it held. Nothing changed.`);
+    refuse(`${task.id} needs the owner's answer "${HOLD_OPTIONS[1]}" to its hold question: ${holdAsk(task)}. After that answer, resume with state=building or state=briefed and approval=<G>. The answer "${HOLD_OPTIONS[0]}" moves ${task.id} by itself, and "${HOLD_OPTIONS[2]}" keeps it held. Nothing changed.`);
   }
   return Math.max(spent, limit) + 1 - max;
 }
 
-function holdOutcome(dir, g, answer, project, env) {
-  if (g.options !== HOLD_OPTIONS.join("|") || answer !== HOLD_OPTIONS[0]) return undefined;
+function holdGate(dir, id, opt, env) {
+  if (![true, "true"].includes(opt.hold)) refuse("--hold takes no value. Nothing changed.");
+  if (opt.question !== undefined || opt.options !== undefined || opt.design !== undefined) refuse("--hold asks the hold question of a round hold, so the state tool writes its question and its options: give no --question, --options or --design. Nothing changed.");
+  const { task } = taskOf(dir, need(id, "the task id"));
+  if (!heldByRound(task)) refuse(`${task.id} is ${task.state}${task.state === "held" ? " by the chief" : ""}, not held by its repair rounds, so it has no hold question. Nothing changed.`);
+  return holdQuestion(task, config(env, dir).max_rounds);
+}
+
+function holdOutcome(dir, gates, g, answer, project, env) {
+  if (g.kind !== HOLD_GATE || answer !== HOLD_OPTIONS[0]) return undefined;
   const tasks = read(dir, "tasks"), task = tasks.find((t) => t.id === g.task);
-  if (!asksHold(g, task, config(env, dir).max_rounds)) return `${g.task} stays ${task?.state ?? "unknown"}: ${g.id} is not the question of its round hold now`;
+  if (!asksHold(g, task)) return `${g.task} stays ${task?.state ?? "unknown"}: ${g.id} is not the question of its round hold now`;
   const tip = task.branch && branchTip(project, task.branch, env);
   const to = tip && !blockingOf(read(dir, "findings"), task.id).length && logbookView(project, env).cleanCycles(task.id, tip) !== 0 ? "verifying" : "reviewing";
-  Object.assign(task, { state: to, hold: "", approvals: [task.approvals, g.id].filter(Boolean).join(",") });
+  Object.assign(task, { state: to, hold: "" });
+  spendHolds(task, gates);
   write(dir, "tasks", tasks);
   return `${task.id} held → ${to}: no repair round`;
 }
@@ -2118,7 +2130,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (was === "held" && task.hold === "round" && v !== "abandoned") {
       task.extra = String(allowance);
       const approval = approvals[0].slice(9);
-      task.approvals = [task.approvals, approval].filter(Boolean).join(",");
+      spendHolds(task, facts.gates);
       const decision = `held → ${v}: one more repair round (${approval})`;
       if (!decisions.some(row => row.task === task.id && row.decision === decision)) decided.push({ at, task: task.id, decision, why: "owner approval" });
     }
@@ -3127,7 +3139,7 @@ function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, 
   Object.assign(g, { answer, ...marks });
   const adopted = g.kind === LINT_GATE && answer === OFFER_OPTIONS[0] ? adoptTask(dir, g, opt, project, env) : "";
   if (g.kind === LINT_GATE && answer === OFFER_OPTIONS[2]) logbookConfig(dir, ["lint_offer=never"]);
-  const designed = g.kind === DESIGN_GATE ? designOutcome(dir, g, answer, picked.at, env) : undefined, lifted = holdOutcome(dir, g, answer, project, env);
+  const designed = g.kind === DESIGN_GATE ? designOutcome(dir, g, answer, picked.at, env) : undefined, lifted = holdOutcome(dir, gates, g, answer, project, env);
   write(dir, "gates", gates);
   const own = answer.startsWith("other: ") || answerOption(DESIGN_OPTIONS, answer) === 1;
   write(dir, "decisions", [...read(dir, "decisions"), { at: picked.at, task: g.task, decision: `${g.question} → ${answer}`, why: own ? "the user's own words" : "the user's answer" }, ...(designed ? [{ at: picked.at, task: g.task, decision: `${g.id} design: ${designed}`, why: "the user's answer to a design question" }] : []),
@@ -3778,9 +3790,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (!granted) {
           Object.assign(task, { state: "held", hold: "round" });
           write(dir, "tasks", tasks);
-          return `${task.id} held: ${round - 1} repair rounds did not make it clean. Stop and ask the user the hold question: ${holdAsk(task, config(env, dir).max_rounds)}.`;
+          return `${task.id} held: ${round - 1} repair round${round - 1 === 1 ? "" : "s"} did not make it clean. Stop and ask the user the hold question: ${holdAsk(task)}.`;
         }
         Object.assign(task, { extra: String(extraOf(task) + 1), hold: "" });
+        spendHolds(task, read(dir, "gates"));
         limit += 1;
         given = { at: now(), task: task.id, decision: `round ${round} given by ${opt.chief} on autopilot`, why };
       }
@@ -4052,17 +4065,18 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const gates = read(dir, "gates");
       if (sub === "add") {
         const design = opt.design === undefined ? undefined : designGate(dir, project, id, opt, env);
-        const flatOptions = design ? DESIGN_OPTIONS.join("|") : flat(need(opt.options, "--options"));
+        const hold = opt.hold === undefined ? undefined : holdGate(dir, id, opt, env);
+        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? HOLD_OPTIONS.join("|") : flat(need(opt.options, "--options"));
         const options = optionsOf({ options: flatOptions });
         const twin = options.find((o, i) => options.findIndex((x) => looks(x) === looks(o)) !== i);
         if (twin !== undefined) refuse(`two options look the same: ${JSON.stringify(twin)} and ${JSON.stringify(options.find((x) => looks(x) === looks(twin)))}. Make them differ in more than case.`);
         if (options.some((o) => /^other ?:/.test(looks(o)))) refuse(`an option may not start with "other:": it marks an answer in the owner's own words.`);
         const pick = (raw, what, v = flat(raw)) => options.find((o) => o === v) ?? options.find((o) => looks(o) === looks(v)) ?? (/^[1-9]\d*$/.test(v) ? options[Number(v) - 1] : undefined) ?? refuse(`${what} is one of the options, by its text or its number (1 to ${options.length}): ${options.map((o) => JSON.stringify(o)).join(", ")}.`);
         const recommendation = pick(need(opt.recommend, "--recommend"), "--recommend");
-        const question = flat(need(opt.question, "--question"));
+        const question = hold ?? flat(need(opt.question, "--question"));
         if (readsAsBreakdown(question)) refuse(`a question that starts with "Approve milestone" or "Approve program" is a breakdown gate, and only milestone propose opens one. Ask it in other words.`);
         if (looks(question).startsWith("move · plan")) refuse(`a question that starts with "move · plan" is a move gate, and only sage move --plan opens one. Ask it in other words.`);
-        const g = { id: nextId(dir, "G"), task: id === undefined ? "" : taskOf(dir, id).task.id, question: need(question, "--question"), options: flatOptions, recommendation, default: opt.default === undefined ? "" : pick(opt.default, "--default"), at: now(), ...(design ? { kind: DESIGN_GATE } : {}), ...chiefTag(opt) };
+        const g = { id: nextId(dir, "G"), task: id === undefined ? "" : taskOf(dir, id).task.id, question: need(question, "--question"), options: flatOptions, recommendation, default: opt.default === undefined ? "" : pick(opt.default, "--default"), at: now(), ...(design ? { kind: DESIGN_GATE } : hold ? { kind: HOLD_GATE } : {}), ...chiefTag(opt) };
         if (opt.run !== undefined) {
           if (!g.task) refuse("--run names the run that asked this question, and a run belongs to a task: give the gate its task (sage gate add <T> ... --run R<n>). Nothing changed.");
           const runs = read(dir, "runs"), run = runs.find((r) => r.id === opt.run) ?? missing(`run ${opt.run}`, runs.filter((r) => r.task === g.task).map((r) => r.id));

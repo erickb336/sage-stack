@@ -43,8 +43,8 @@ function world(t) {
     as("finding", "triage", "T1", key, "fix");
     return key;
   };
-  const hold = ({ clean = false, lead = false } = {}) => {
-    as("config", "max_rounds=1");
+  const hold = ({ clean = false, lead = false, cycles = 1 } = {}) => {
+    as("config", "max_rounds=1", `cycles.small=${cycles}`);
     as("task", "add", "--name", tname(), "--title", "t", "--size", "small", "--priority", "P2");
     const leadRun = lead ? as("run", "add", "T1", "--role", "lead").split(" ")[0] : undefined;
     execFileSync("git", ["-C", project, "switch", "-q", "-c", "sage/t1"]);
@@ -62,18 +62,27 @@ function world(t) {
     const two = fix("two");
     const said = as("round", "T1");
     assert.equal(task().state, "held");
-    return { said, two, leadRun };
+    return { said, two, leadRun, tip };
   };
-  const ask = (question = "T1 is held after 1 repair rounds (limit 1). What next?", options = OPTIONS) =>
-    as("gate", "add", "--message", QUESTION, "T1", "--question", question, "--options", options, "--recommend", "1").split(" ")[0];
+  const ask = (...form) => as("gate", "add", "--message", QUESTION, "T1", ...(form.length ? form : ["--hold"]), "--recommend", "1").split(" ")[0];
+  const gate = (id) => claude.read(dir, "gates").find((g) => g.id === id);
   const answer = (gate, option) => as("gate", "answer", gate, "--option", String(option));
-  return { project, env, dir, as, refused, task, trail, fix, hold, ask, answer };
+  return { project, env, dir, as, refused, task, trail, fix, hold, ask, answer, gate };
 }
 
-test("T1367: round names the one hold question with its three answers", (t) => {
+test("T1367, T1362 (F-T1362-9, F-T1362-10): round names the command of the one hold question, and gate add --hold writes its question and its three answers as a gate of kind hold", (t) => {
   const w = world(t);
   const { said } = w.hold();
-  assert.equal(said, `T1 held: 1 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question "T1 is held after 1 repair rounds (limit 1). What next?" --options "${OPTIONS}" --recommend <n> --message <file>.`);
+  assert.equal(said, "T1 held: 1 repair round did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
+  const id = w.ask("--hold=true");
+  assert.deepEqual((({ question, options, kind }) => ({ question, options, kind }))(w.gate(id)), { question: "T1 is held after 1 repair round (limit 1). What next?", options: OPTIONS, kind: "hold" });
+  assert.match(w.refused("gate", "add", "--message", QUESTION, "T1", "--hold", "--question", "Merge it?", "--recommend", "1"), /^--hold asks the hold question of a round hold, so the state tool writes its question and its options/);
+});
+
+test("T1362 (F-T1362-9): a task that is not held by its repair rounds gets no hold question", (t) => {
+  const w = world(t);
+  w.as("task", "add", "--name", tname(), "--title", "t", "--size", "small", "--priority", "P2");
+  assert.equal(w.refused("gate", "add", "--message", QUESTION, "T1", "--hold", "--recommend", "1"), "T1 is framed, not held by its repair rounds, so it has no hold question. Nothing changed.");
 });
 
 test("T1367: the owner's answer \"merge as it is\" lifts the hold to reviewing, with no repair round", (t) => {
@@ -82,8 +91,8 @@ test("T1367: the owner's answer \"merge as it is\" lifts the hold to reviewing, 
   const gate = w.ask();
   assert.equal(w.answer(gate, 1), `${gate} answered · merge as it is · T1 held → reviewing: no repair round`);
   assert.deepEqual([w.task().state, w.task().hold, w.task().extra ?? "", w.task().approvals], ["reviewing", "", "", gate], "no extra round, and the gate is used");
-  assert.deepEqual(w.trail().slice(-2), ["T1 is held after 1 repair rounds (limit 1). What next? → merge as it is", `${gate} hold: T1 held → reviewing: no repair round`]);
-  assert.match(w.as("round", "T1"), /^T1 held: 1 repair rounds did not make it clean/, `the open fix ${two} gets no round: a repair needs a new question`);
+  assert.deepEqual(w.trail().slice(-2), ["T1 is held after 1 repair round (limit 1). What next? → merge as it is", `${gate} hold: T1 held → reviewing: no repair round`]);
+  assert.match(w.as("round", "T1"), /^T1 held: 1 repair round did not make it clean/, `the open fix ${two} gets no round: a repair needs a new question`);
   assert.match(w.refused("task", "T1", "set", "state=building", `approval=${gate}`), /^T1 needs the owner's answer "one more round" to its hold question: /, "the used answer gives no round later");
 });
 
@@ -107,6 +116,10 @@ test("T1367: the answer \"one more round\" resumes the hold as today's approval 
   assert.equal(w.trail().at(-1), `held → building: one more repair round (${gate})`);
   w.as("task", "T1", "set", "state=reviewing");
   assert.match(w.as("round", "T1"), /^T1 repairing · round 2 of 2 /, "the one more round");
+  w.as("task", "T1", "set", "state=reviewing");
+  w.fix("three");
+  assert.match(w.as("round", "T1"), /^T1 held: 2 repair rounds did not make it clean/);
+  assert.equal(w.gate(w.ask()).question, "T1 is held after 2 repair rounds (limit 2). What next?");
 });
 
 test("T1367: the answer \"keep held\" changes nothing, and the chief cannot lift the hold with it", (t) => {
@@ -130,19 +143,47 @@ test("T1367: only the owner's answer lifts the hold; the chief's own moves and a
   assert.equal(w.task().state, "held");
 });
 
-test("T1367: \"merge as it is\" on a question that is not the task's hold question now moves nothing", (t) => {
+test("T1362 (F-T1362-9): a question asked with the hold question's words but without --hold is no hold question: its answers move nothing and give no round", (t) => {
   const w = world(t);
   w.hold();
-  const stale = w.ask("T1 is held after 0 repair rounds (limit 1). What next?");
-  assert.equal(w.answer(stale, 1), `${stale} answered · merge as it is · T1 stays held: ${stale} is not the question of its round hold now`);
+  const copied = w.ask("--question", "T1 is held after 1 repair round (limit 1). What next?", "--options", OPTIONS);
+  assert.equal(w.answer(copied, 1), `${copied} answered · merge as it is`);
   assert.equal(w.task().state, "held");
+  const old = w.ask("--question", "Approve one more repair round for T1 after 1 spent rounds and limit 1?", "--options", "approve|decline");
+  w.answer(old, 1);
+  assert.match(w.refused("task", "T1", "set", "state=building", `approval=${old}`), /^T1 needs the owner's answer "one more round" to its hold question: sage gate add T1 --hold /);
 });
 
-test("T1367: an old approve|decline question, answered approve, still resumes the hold", (t) => {
+test("T1362 (F-T1362-8): the end of a hold spends each hold question of that hold, so a second question answered after it lifts no later hold", (t) => {
   const w = world(t);
   w.hold();
-  const gate = w.ask("Approve one more repair round for T1 after 1 spent rounds and limit 1?", "approve|decline");
-  w.answer(gate, 1);
-  assert.match(w.as("task", "T1", "set", "state=building", `approval=${gate}`), /^T1 building/);
-  assert.equal(w.task().extra, "1");
+  const [first, second] = [w.ask(), w.ask()];
+  assert.equal(w.answer(first, 1), `${first} answered · merge as it is · T1 held → reviewing: no repair round`);
+  assert.equal(w.answer(second, 2), `${second} answered · one more round`);
+  assert.equal(w.task().approvals, `${first},${second}`, "both questions of the hold are spent");
+  assert.match(w.as("round", "T1"), /^T1 held: 1 repair round did not make it clean/, "the same counts hold the task again");
+  assert.match(w.refused("task", "T1", "set", "state=building", `approval=${second}`), /^T1 needs the owner's answer "one more round" to its hold question/);
+  const third = w.ask();
+  assert.equal(w.answer(third, 1), `${third} answered · merge as it is · T1 held → reviewing: no repair round`, "a question of the new hold counts");
+});
+
+test("T1362 (F-T1362-7): \"merge as it is\" moves to reviewing when the branch tip has a clean cycle but a medium finding is open", (t) => {
+  const w = world(t);
+  w.hold({ clean: true });
+  assert.equal(w.answer(w.ask(), 1).split(" · ").at(-1), "T1 held → reviewing: no repair round");
+});
+
+test("T1362 (F-T1362-7): \"merge as it is\" moves to reviewing when no finding is open but the branch tip has no clean cycle", (t) => {
+  const w = world(t);
+  const { two } = w.hold();
+  w.as("finding", "triage", "T1", two, "dismiss", "--reason", "the-owner-merges-as-it-is");
+  assert.equal(w.answer(w.ask(), 1).split(" · ").at(-1), "T1 held → reviewing: no repair round");
+});
+
+test("T1362 (F-T1362-11): \"merge as it is\" moves to verifying on one clean cycle, also when the merge needs two; the merge check still asks for the second", (t) => {
+  const w = world(t);
+  const { two, tip } = w.hold({ clean: true, cycles: 2 });
+  w.as("finding", "triage", "T1", two, "dismiss", "--reason", "the-owner-merges-as-it-is");
+  assert.equal(w.answer(w.ask(), 1).split(" · ").at(-1), "T1 held → verifying: no repair round");
+  assert.match(w.refused("merge-check", "7", "--sha", tip), /^T1: 1 of 2 clean cycles on this SHA\./);
 });
