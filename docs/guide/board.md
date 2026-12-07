@@ -408,7 +408,8 @@ The **Show** list at the top picks **All projects** (the default) or one project
 | Need you | Questions and merges that wait for you now, by project; the same count as the picker. |
 | Agent time | Hours from the start to the end of each ended run, per week and by project. A run that still runs does not count yet. The runs of a task that moved to the shared logbook stay in its old logbook, and they count in the project. |
 | Tokens | The token counts of the runs, per week and by project. A run with no count is left out, and the tile says how many. |
-| Repair rounds | The repair rounds of each pull request merged in the last 8 weeks: 0, 1, 2, 3 or more, and the median. |
+| Needed a repair | The share of the pull requests merged in the last 8 weeks that needed at least one repair round, and the mean rounds for each. The chart shows how many had 0, 1, 2, 3 or more rounds. A round is one repair of review or QA findings (`sage round`): a CI fix by the lead and a new cycle after a merge of main are not rounds. |
+| Logbook disk use | The disk use on this Mac of the logbooks that Stats shows, now, and by project: the tables, the kept briefs, the kept reports and the rest of each logbook folder. It is the same measure as the logbook line of `sage storage`. The board measures each logbook again at most once a minute. |
 | Money spent, your own time | "not recorded yet": the logbooks do not keep them, so Stats does not guess them. |
 
 Each chart has a table with the same numbers for a screen reader, and a bar shows its number when you point at it. A column chart names what it counts on its side (for example "Hours") and under its columns (for example "Week that starts on Monday (UTC)"), and each week shows its day and month.

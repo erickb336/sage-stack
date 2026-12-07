@@ -391,7 +391,7 @@ test("T1138: Stats in the left column shows all projects or one, with a table fo
   const all = await tiles();
   assert.equal(all["open tasks"], "19", "6 open tasks in each of 3 copies of the sample, and 1 in old-notes");
   assert.deepEqual([all["money spent"], all["your own time"]], ["not recorded yet", "not recorded yet"]);
-  assert.equal(await page.locator(".chart").count(), 8);
+  assert.equal(await page.locator(".chart").count(), 9, "T1376: with the chart of logbook disk use by project");
   assert.match(await page.locator("table.sr").first().textContent(), /^Merged pull requests per week\. .*week of /, "a screen reader gets each chart as a table");
   await pick.selectOption({ label: "old-notes" });
   await until(() => hash(page).then(text => new URLSearchParams(text.split("?")[1]).get("show")), "old-notes-bbbbbb");

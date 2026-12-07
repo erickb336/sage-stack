@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
+import { logbookBytes } from "../packages/sage-core/storage.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
@@ -572,6 +573,8 @@ test("T1138: GET /app/stats gives the numbers of all projects or of one, names a
   assert.deepEqual([all.json.project, all.json.total.open, all.json.total.tokens, all.json.total.measure.peak, all.json.total.runs, all.json.gaps], [null, 1, 0, 5000, 1, []]);
   const one = await get("/app/stats?project=project-abcdef");
   assert.deepEqual([one.status, one.json.project, one.json.projects.map(row => row.key)], [200, "project-abcdef", ["project-abcdef"]]);
+  assert.ok(logbookBytes(f.project) > 0);
+  assert.deepEqual([all.json.total.disk, one.json.total.disk, one.json.projects[0].disk], Array(3).fill(logbookBytes(f.project)), "T1376: the disk use of the one logbook on this Mac, for all projects and for the project");
   for (const [path, status] of [["/app/stats?project=other-abcdef", 404], ["/app/stats?project=", 404], ["/app/stats?project=a&project=b", 400], ["/app/stats?logbook=x", 400]]) assert.equal((await get(path)).status, status, path);
   assert.equal((await read(f, "/app/stats", { rawHeaders: ["Host", "attacker.test"] })).status, 403);
   assert.equal((await read(f, "/app/stats", { method: "POST" })).status, 405);
