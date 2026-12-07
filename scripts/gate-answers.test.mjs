@@ -419,6 +419,20 @@ test("the Claude Stop hook asks an idle chief with open gates to start the gates
   assert.equal(w.gate("G2").picked.chief, "C1");
 });
 
+test("F-T1378-7: a message that breaks a rule while a gate waits: one stop gives both reasons, and the stop that it started passes", (t) => {
+  const w = shared(t);
+  const stop = (message, active = false) => claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: active, last_assistant_message: message, background_tasks: [] });
+  w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
+  const told = stop("Nothing has changed: T1 waits for your answer.");
+  assert.equal(told.decision, "block");
+  const [miss, wait, ...rest] = told.reason.split("\n\n");
+  assert.match(miss, /^sage: the owner reads your last message cold[\s\S]*\n- raw ids in the message: T1\./);
+  assert.match(wait, /^sage: G1 waits for the owner, and no agent or command of yours runs/);
+  assert.deepEqual(rest, []);
+  assert.equal(stop("Nothing has changed: T1 waits for your answer.", true), undefined, "never two stops in a row");
+});
+
 test("wait.mjs --gates ends when a board answer comes, names it, and times out with the step to run it again", async (t) => {
   const w = shared(t);
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);

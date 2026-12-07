@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
 import { renderMessage } from "../plugins/sage-codex/core/index.mjs";
+import { OWNER_PORT } from "./fixtures/owner-board-guard.mjs";
 
 const PLUGIN = join(ROOT, "plugins/sage-codex");
 const fixture = (name) => JSON.parse(readFileSync(join(ROOT, "scripts/fixtures/messages", name), "utf8"));
@@ -80,6 +81,20 @@ test("T1378: a chief message with no kind line is checked: a raw id, a pairing l
     assert.deepEqual(s.count().at(-1).problems, names);
   }
   assert.equal(s.stop("The design is ready.\n\n### Needs you\n\nWant me to start the build?\n\nRef: T12"), undefined, "the rewrite passes");
+});
+
+test("F-T1378-7: a message that breaks a rule and holds a board link that does not work: one stop gives both reasons, and the stop that it started passes", (t) => {
+  const s = setup(t);
+  s.prompt("sage mode");
+  const message = `Nothing has changed: T12 waits. The board: http://127.0.0.1:${OWNER_PORT}/app/`;
+  const out = s.stop(message);
+  assert.equal(out?.decision, "block");
+  const [miss, link, ...rest] = out.reason.split("\n\n");
+  assert.match(miss, /^sage: the owner reads your last message cold[\s\S]*\n- raw ids in the message: T12\./);
+  assert.ok(link.startsWith(`sage: a board link in your message does not work: http://127.0.0.1:${OWNER_PORT}/app/. The board has no config yet.`), link);
+  assert.deepEqual(rest, []);
+  assert.equal(s.stop(message, true), undefined, "never two stops in a row");
+  assert.equal(s.count().length, 2, "each stop that breaks a rule is counted");
 });
 
 test("T1093: a chief message with the labels from before the short labels is stopped once, and the reason names each short label", (t) => {

@@ -204,15 +204,9 @@ function handleEvent(input, state, slots) {
   if (event === "Stop" && main && Array.isArray(input.background_tasks)) slots.reconcile(input.background_tasks.map((t) => t?.id));
   if (event === "Stop" && main && state.sage) {
     let miss;
-    try { miss = typeof input.last_assistant_message === "string" && core.messageMiss(input.last_assistant_message); } catch {}
-    if (miss) {
-      try {
-        mkdirSync(stateDir(), { recursive: true });
-        appendFileSync(join(stateDir(), "shape-misses.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: miss.kind, problems: miss.names })}\n`);
-      } catch {}
-    }
+    try { miss = core.messageStop(input, stateDir()); } catch {}
     const gates = pickupNote(input, state) || (!input.stop_hook_active && gatesWaitNote(input, state));
-    const reason = [!input.stop_hook_active && miss?.note, gates].filter(Boolean).join("\n\n");
+    const reason = [miss?.reason, gates].filter(Boolean).join("\n\n");
     if (reason) return { decision: "block", reason };
   }
   if (event === "SubagentStop" && ours) keepRunText(input.cwd, "reports", () => slots.runOf(input.agent_id)?.run, input.last_assistant_message);

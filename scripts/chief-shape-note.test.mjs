@@ -32,7 +32,7 @@ function session(plugin = PLUGIN) {
   const prompt = (text) => send({ hook_event_name: "UserPromptSubmit", prompt: text })?.hookSpecificOutput?.additionalContext;
   const stop = (message, again = false) => send({ hook_event_name: "Stop", effort: {}, stop_hook_active: again, last_assistant_message: message, background_tasks: [], session_crons: [] });
   const misses = () => {
-    const file = join(dir, "state", "shape-misses.jsonl");
+    const file = join(dir, "state", "message-misses.jsonl");
     return existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)) : [];
   };
   return { dir, send, prompt, stop, misses };
@@ -57,7 +57,7 @@ test("a chief's message that names its kind and misses its shape is stopped once
   assert.ok(Math.abs(Date.parse(miss.at) - Date.now()) < 10 * 60_000, "the time of the miss");
   assert.equal(miss.kind, "question");
   assert.deepEqual(miss.problems, ["raw ids", "missing: Due"]);
-  const line = readFileSync(join(s.dir, "state", "shape-misses.jsonl"), "utf8");
+  const line = readFileSync(join(s.dir, "state", "message-misses.jsonl"), "utf8");
   assert.ok(!line.includes("T77") && !line.includes("Should"), "no id and no words of the message");
 });
 

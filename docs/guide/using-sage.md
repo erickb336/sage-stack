@@ -285,20 +285,25 @@ A picture is plain text first, at most 46 columns wide, so it reads the same in 
 - The message command refuses any message that holds `#pair=`, the mark of a board pairing link: a pairing link goes in the chat text only.
 - A design's page has a switch between the picture after the change and today's picture.
 
-In sage mode, the sage hook reads the chief's last message of each turn, in Claude Code and in Codex. It reads every such message, also one with no kind on its first line. The progress lines between the chief's steps are not read. Each message must keep these rules:
+In sage mode, the sage hook reads the chief's last message of each turn, in Claude Code and in Codex:
+
+- It reads every such message, also one with no kind on its first line. The progress lines between the chief's steps are not read.
+- It reads only the chief's own words. A reply can start with the chat board (with its start line) or with a task's view, which the chief prints as it is. Then the hook reads only the words after it, and their first line gives the kind.
+
+Each message must keep these rules:
 
 | Rule | A message breaks it when |
 | --- | --- |
-| No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:`. Code, a file path, a link and the chat board's own text do not count. |
+| No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:` (also in bold). Code, a file path, a link, and the text of the chat board and of a task's view do not count: a file path starts with `/`, `~/` or `./`, or ends in a file name with an extension or in `/`, so `sage-43265b/G7` is an id. |
 | No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the reply to your board phrase may hold one, right after the chat board. |
-| A visible ask | It has no kind, asks you something (a line of its own words ends with `?`), and has no "Needs you" part. A heading, a quote, a table row and code do not count as a question. |
+| A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line, as in a list of questions and answers, does not ask you. |
 | The kind's shape | Its first line names a kind, and it misses a part of that kind, or has a part out of order, a bold or inline label, a table of answers or no pick first. |
 
 A message that breaks a rule is stopped once:
 
 - The hook stops the end of the turn and gives the chief the problems: at most 20, and then the count of the rest. The chief writes the whole message again, so you see the first message and then the one that keeps the rules.
 - The stop after that one ends the turn as it is, also when the message still breaks a rule. So the chief never loops.
-- The hook counts each message that breaks a rule: in Claude Code in `shape-misses.jsonl`, in its state folder (`~/.claude/sage/.hooks/` by default); in Codex in `message-misses.jsonl` (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none) and the names of the problems, with no text of the message.
+- The hook counts each message that breaks a rule in `message-misses.jsonl`, in its state folder: `~/.claude/sage/.hooks/` in Claude Code by default, and `~/.codex/sage/.hooks/codex` in Codex (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none) and the names of the problems, with no text of the message.
 
 Known limits:
 

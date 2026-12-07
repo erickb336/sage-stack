@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { CHIEF } from "./chiefs.mjs";
 import { BATCH, KINDS, INCIDENT_STATUS, LONG_WIDTH, TREE, WIDTH, messageText, partsOf, pictureProblems, prepareMessage } from "./message.mjs";
 import { PAGE_POLICY, messagePage } from "./message-page.mjs";
@@ -18,14 +20,31 @@ const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const SHOWN = 20;
 const PICK = /\(my\s+pick\)/i;
 const PAIR_LINK = /#pair=/i;
-const BOARD_HEAD = /^(?:\*\*sage board\*\*|sage board · )/;
-const LINK_OR_PATH = /(?:[a-z][a-z+.-]*:\/\/|~?\/)[^\s)>\]]*/gi;
+const LINK_OR_PATH = /[a-z][a-z+.-]*:\/\/[^\s)>\]]*|(?<![\w.~\/-])(?:~|\.\.?)?\/[^\s)>\]?]*|(?<![\w.~\/-])(?:[\w.-]+\/)+(?:[\w-][\w.-]*\.[a-z\d]+)?(?![\w\/-])/gi;
 const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
 const ASKED = /\?[*_)\s]*$/;
 const ANSWERS_HEAD = /^(?:answer|option|choice)s?$/i;
+const REF_LINE = /^(?:\*\*)?Ref:/, REF_PART = /\s(?:\*\*)?Ref:(?:\*\*)? .*$/;
+const NEW_BLOCK = /^\s*(?:$|[-*+] |\d+[.)] |#|>|\|)/;
+
+const after = (lines, i, re) => lines.findIndex((l, j) => j > i && re.test(l));
+const VIEWS = [
+  { name: "chat board", pairs: true, head: /^(?:\*\*sage board\*\*|sage board · )/, last: (lines, i) => {
+    let end = after(lines, i, /^More: http/);
+    for (const next of [REF_LINE, /^Sage board /]) {
+      const k = end < 0 ? -1 : after(lines, end, /\S/);
+      if (k >= 0 && next.test(lines[k])) end = k;
+    }
+    return end;
+  } },
+  { name: "task view", head: /^\*\*(?:\\.|[^*\\])*\*\* T[1-9]\d*(?: · |$)/, last: (lines, i) => {
+    const end = after(lines, i, /^\*\*Latest decisions\*\*$/), blank = end < 0 ? -1 : after(lines, end, /^\s*$/);
+    return end < 0 ? undefined : blank < 0 ? -1 : blank;
+  } },
+];
 
 export function kindOf(text) {
-  const first = String(text).split("\n").find((l) => l.trim() && !RULE.test(l))?.trim().replace(/^#+\s*|\*\*/g, "") ?? "";
+  const first = (Array.isArray(text) ? text : String(text).split("\n")).find((l) => l.trim() && !RULE.test(l))?.trim().replace(/^#+\s*|\*\*/g, "") ?? "";
   const hit = HEADS.find(([, head]) => first === head || (head === "INCIDENT" && INCIDENT_STATUS.some((s) => first === `${head} · ${s}`)));
   return hit ? hit[0] : null;
 }
@@ -33,11 +52,11 @@ export function kindOf(text) {
 function partsOfText(text) {
   const lines = String(text).split("\n"), out = { lines: [], pictures: [], code: [], board: false };
   for (let i = 0; i < lines.length; i++) {
-    if (BOARD_HEAD.test(lines[i])) {
-      const more = lines.findIndex((l, j) => j > i && /^More: http/.test(l)), ref = more < 0 ? -1 : lines.findIndex((l, j) => j > more && l.trim());
-      out.board = true;
-      if (more < 0) break;
-      i = ref >= 0 && /^Ref:/.test(lines[ref]) ? ref : more;
+    const view = VIEWS.find((v) => v.head.test(lines[i])), last = view?.last(lines, i);
+    if (last !== undefined) {
+      out.board ||= !!view.pairs;
+      if (last < 0) break;
+      i = last;
       continue;
     }
     const open = FENCE.exec(lines[i]);
@@ -52,8 +71,8 @@ function partsOfText(text) {
 function ownWords(lines) {
   const out = [];
   for (let i = 0; i < lines.length; i++) {
-    if (/^Ref:/.test(lines[i])) continue;
-    if (/\sRef: /.test(lines[i])) { out.push(lines[i].replace(/\sRef: .*$/, "")); continue; }
+    if (REF_LINE.test(lines[i])) continue;
+    if (REF_PART.test(lines[i])) { out.push(lines[i].replace(REF_PART, "")); continue; }
     if (/^Page · /.test(lines[i])) {
       while (i + 1 < lines.length && lines[i + 1].trim()) i++;
       continue;
@@ -65,7 +84,7 @@ function ownWords(lines) {
 
 const labelAt = (line, label) => {
   if (/^\s/.test(line)) return false;
-  const l = line.trim().replace(/^#+\s*/, "").replace(/^- /, ""), bare = l.replace(/\*\*/g, "");
+  const l = line.trim().replace(/^#+\s*/, "").replace(/^- /, "").replace(/^[\p{Extended_Pictographic}\uFE0F]+\s*/u, ""), bare = l.replace(/\*\*/g, "");
   return bare === label || bare.startsWith(`${label}:`) || l.startsWith(`**${label}**`);
 };
 
@@ -93,19 +112,20 @@ function questions(lines) {
 
 export const textProblems = (text, options) => namedProblems(text, options).problems.map(([, problem]) => problem);
 
-const asks = (lines) => lines.some((l) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*\*\*[^*]*\*\*:?\s*$/.test(l)
-  && ASKED.test(l.replace(CODE_SPAN, "").replace(LINK_OR_PATH, "").replace(QUOTED, "").trimEnd()));
+const asks = (lines) => lines.some((l, i) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*\*\*[^*]*\*\*:?\s*$/.test(l)
+  && ASKED.test(l.replace(CODE_SPAN, "").replace(LINK_OR_PATH, "").replace(QUOTED, "").trimEnd()) && (i + 1 === lines.length || NEW_BLOCK.test(lines[i + 1])));
 
 function namedProblems(text, { width = WIDTH } = {}) {
-  const kind = kindOf(text), { lines, pictures, board } = partsOfText(text), problems = [];
+  const { lines, pictures, board } = partsOfText(text), kind = kindOf(lines), problems = [];
   if (PAIR_LINK.test(text) && !board) problems.push(["pairing link", "the message holds a board pairing link (#pair=): it pairs a browser with the board, so it goes only right after the chat board, in the reply to the owner's board phrase. Take it out"]);
   if (kind) pictures.forEach((pic, k) => { for (const p of pictureProblems(pic, width)) problems.push(["picture", `picture ${k + 1}: ${p}`]); });
   if (kind && lines.some((l) => TREE.test(l))) problems.push(["tree marks", "the message has tree marks (├ └ ┬ ┴ ┼ ┤ ┌ ┐ ┘): draw boxes inside boxes, or write a list"]);
-  const ids = [...new Set([ownWords(lines).join("\n").replace(CODE_SPAN, "").replace(LINK_OR_PATH, ""), ...(kind ? pictures.flat() : [])].flatMap((l) => [...l.matchAll(RAW_ID)].map((m) => m[0])))];
+  const own = ownWords(lines);
+  const ids = [...new Set([own.join("\n").replace(CODE_SPAN, "").replace(LINK_OR_PATH, ""), ...(kind ? pictures.flat() : [])].flatMap((l) => [...l.matchAll(RAW_ID)].map((m) => m[0])))];
   const some = ids.length > SHOWN ? `${ids.slice(0, SHOWN).join(", ")} and ${ids.length - SHOWN} more` : ids.join(", ");
   if (ids.length) problems.push(["raw ids", `raw ids in the message: ${some}. Name the work in words; put its ids in the Ref line`]);
   if (!kind) {
-    if (asks(ownWords(lines)) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
+    if (asks(own) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
     return { kind, problems };
   }
   if (lines.some((l) => /^Main point:/.test(l)) && lines.some((l) => /^Page · /.test(l))) return { kind, problems };
@@ -153,6 +173,16 @@ export function messageMiss(text) {
       ...(more > 0 ? [`- and ${more} more`] : []),
       "Write the whole message again now, with each problem fixed: the presentation skill gives each kind's parts, and sage's message command prints a message in its kind's shape. This check stops a message once: your next message ends the turn as it is."].join("\n"),
   };
+}
+
+export function messageStop(input, dir) {
+  const miss = typeof input?.last_assistant_message === "string" && messageMiss(input.last_assistant_message);
+  if (!miss) return undefined;
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    appendFileSync(join(dir, "message-misses.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: miss.kind, problems: miss.names })}\n`, { mode: 0o600 });
+  } catch {}
+  return input.stop_hook_active === true ? undefined : { decision: "block", reason: miss.note };
 }
 
 const unescape = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");

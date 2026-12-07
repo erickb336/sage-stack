@@ -143,3 +143,120 @@ Friday.
 ### Next
 
 The chief keeps them.
+
+==== task view, printed as it is | expect: none
+**Board names** T1216
+Sample source · sage-43265b · in progress · small · PR 702
+
+**Loop**
+✓ Plan › ⧗ Build › ○ Review 1 of 1 › ○ Merge
+Now: The build runs\.
+✓ Plan: done · Framed and briefed\.
+⧗ Build: running · R6690 builds it\.
+Recorded state: building · repair round 1 · last commit not recorded
+
+**Brief**
+Goal: Show the names on the board\.
+Acceptance: not recorded
+
+Full brief:
+GOAL        Show the names on the board\.
+
+REPORT      The sage:report fields\. Should the board wait?
+
+**Agent runs**
+R6690 C1 (claude) · implementer · running · 12 min · 40k tokens
+
+**Evidence**
+No verdicts recorded.
+
+**Findings**
+low · F-T1216-3 the label is long · open
+
+**Artifacts**
+No artifacts recorded.
+
+**Latest decisions**
+2026-12-07T10:00:00Z · build · the owner approved G434
+
+The build of the board names runs; its review starts when it is done.
+
+==== task view, then the chief's own words with an id | expect: raw ids
+**Board names** T1216
+Sample source · sage-43265b · in progress · small · PR 702
+
+**Loop**
+Now: The build runs\.
+
+**Latest decisions**
+No decisions recorded.
+
+R6690 runs the build.
+
+==== show board reply, then its question in the text form | expect: none
+sage board · 07:18 CET
+
+### 🔴 Needs you
+- Board pages: keep the old pages? Answer below.
+
+More: http://127.0.0.1:43123
+
+Ref: sage-43265b/T1216 sage-43265b/G434
+
+Sage board is running: http://127.0.0.1:43123/app/#pair=Zm9vYmFyYmF6&project=sage-43265b · only on this Mac.
+
+QUESTION
+
+Keep the old board pages?
+
+### Where
+
+The board's page cleanup.
+
+### Approve
+
+1. Keep them (my pick): no page breaks.
+2. Delete them.
+
+### Choice
+
+Keep or delete.
+
+### Default
+
+Keep them.
+
+### Due
+
+Friday.
+
+### Next
+
+The chief keeps them.
+
+Ref: G434
+
+==== list of questions and their answers | expect: none
+What I checked in the stop check:
+- Can the stop loop?
+  No: it stops a message once.
+- Does it stop an agent?
+  No, only the chief.
+
+==== Needs you heading with a mark | expect: none
+The design of the quiet waits is ready.
+
+### 🔴 Needs you
+
+Shall I start the build of the first option?
+
+==== bold Ref line | expect: none
+The board names merged at 15:02.
+
+**Ref:** T1216 · PR 702
+
+==== question key with its project | expect: raw ids
+The board question sage-43265b/G434 still waits for your answer on the board.
+
+==== question that ends in a path | expect: hidden ask
+The old research page is not used now. Shall I delete /Users/you/sage-worktrees/sage-43265b/pages/old/research.html?
