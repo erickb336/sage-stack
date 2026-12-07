@@ -110,6 +110,7 @@ function taskRow(task, chiefs, names) {
     chief, needsYou: row === "needs", waits: task.waitLine?.text ?? null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
     why: task.reasons.length || task.problems?.length ? taskWord(task).reason : null,
+    repairs: (task.problems ?? []).map(({ kind, text }) => ({ kind, text })),
     conflicts: task.mayConflict.map(other => ({ key: other.key, id: other.id, chief: other.chief })),
     step: step ? { label: step.label, status: step.status } : null, lastActivity: task.lastActivity, agents: task.agents.length,
     addedAt: iso(task.addedAt), doneAt: iso(task.completedAt),

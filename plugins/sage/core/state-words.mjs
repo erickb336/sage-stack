@@ -243,8 +243,8 @@ const PROBLEM = {
     more: read ? `${text.replace(/[^.!?]$/, "$&.")} The board still reads the logbooks again from time to time.` : text, action: SAW }),
   run: ({ name, task, run, chief, live }) => ({ say: `${name}: the ${roleWord(run.role)} agent of ${task.name} ${run.status === "failed" ? "failed" : "stopped without a report"}, and ${live === null ? "the board cannot tell if a chief starts it again" : "no live chief starts it again"}.`,
     more: `Its ${run.role} agent ${run.id} shows: ${run.flag?.text ?? run.status}. ${chiefLine(chief)}`, action: restartAction({ name, task, run }) }),
-  repair: ({ name, task, need, chief, live }) => ({ say: `${name}: ${task.name} waits for a repair, and ${live === null ? "the board cannot tell if a chief repairs it" : "no live chief repairs it"}.`,
-    more: [need.question, chiefLine(chief)].filter(Boolean).join(" "), action: restartAction({ name, task }) }),
+  repair: ({ name, task, repair, chief, live }) => ({ say: `${name}: ${task.name} waits for a repair, and ${live === null ? "the board cannot tell if a chief repairs it" : "no live chief repairs it"}.`,
+    more: [repair.text, chiefLine(chief)].filter(Boolean).join(" "), action: restartAction({ name, task }) }),
   need: ({ name, need, task, text }, own = said(need, task)) => ({ say: name ? `${name}: ${own ?? need.question}` : own ?? need.question, more: own ? need.question : text, action: { kind: "open", label: "Open", key: need.key } }),
 };
 const OLD_READ = {

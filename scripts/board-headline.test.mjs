@@ -142,27 +142,59 @@ test("T1374 C6, F-T1374-19: an agent that stops while its chief is quiet, stoppe
 });
 
 test("F-T1374-62: a repair whose chief is not live is a problem with the restart action, like a stopped agent; a repair whose chief is live stays the chief's", () => {
-  for (const kind of ["qa-fail", "checks-fail", "merge-refused"]) {
-    const repairIn = (session, holder = "C1") => {
-      const model = shown([book(quiet())], { chiefs: [chief(session)] }), task = model.tasks.find(item => item.id === "T3");
-      const need = { key: `${task.key}/${kind}/0`, kind, question: "QA failed.", more: [], project: "sample-app-abc123", task: { key: task.key, name: task.name }, askedAt: null, recommendation: null };
-      const held = { ...task, chief: holder && { id: holder, provider: "Claude", stopped: session === "stopped", waits: false } };
-      const repaired = { ...model, tasks: model.tasks.map(item => item === task ? held : item), needs: [need] };
-      return { headline: headlineOf(repaired), row: projectRows(repaired)[0] };
-    };
-    for (const kept of [repairIn("live"), repairIn("live", null)]) assert.deepEqual([kept.headline.rung, kept.headline.then, kept.row.problem], ["quiet", "Then: 1 task in repair by its chief", false], kind);
-    assert.deepEqual([repairIn("stopped", null).headline.rung, repairIn("stopped", null).headline.then], ["problem", "Then: nothing else needs you"], "with no holder, the chiefs of its logbook decide, as for a stopped agent");
-    const none = "no live chief repairs it", unknown = "the board cannot tell if a chief repairs it";
-    for (const [session, line, who] of [["stopped", "Its chief ended.", none], ["quiet", "Its chief is quiet.", none], [null, "The board has no record of its chief.", unknown]]) {
-      const { headline, row } = repairIn(session);
-      assert.equal(headline.rung, "problem", `${kind} with a ${session} chief, never all is quiet`);
-      assert.equal(headline.say, `sample app: Sample shared limits waits for a repair, and ${who}.`);
-      assert.equal(headline.more, `QA failed. ${line}`);
-      assert.equal(headline.action.label, "Copy a restart request for the chief");
-      assert.equal(headline.action.text, "In sample app, task T3 \"Sample shared limits\" waits for a repair, and its chief is not live. Look at the task, then repair it, or tell me why it cannot go on.");
-      for (const phrase of [...Object.keys(PHRASES), "sage mode", "autopilot"]) assert.ok(!headline.action.text.toLowerCase().includes(phrase), `the request names no phrase: ${phrase}`);
-      assert.equal(headline.then, "Then: nothing else needs you", "never the line that its chief repairs it");
-      assert.equal(row.problem, true, "the project row shows the same problem");
+  const repairIn = (session, holder = "C1") => {
+    const model = shown([book(quiet())], { chiefs: [chief(session)] }), task = model.tasks.find(item => item.id === "T3");
+    const held = { ...task, chief: holder && { id: holder, provider: "Claude", stopped: session === "stopped", waits: false }, repairs: [{ kind: "qa-fail", text: "QA failed." }] };
+    const repaired = { ...model, tasks: model.tasks.map(item => item === task ? held : item) };
+    return { headline: headlineOf(repaired), row: projectRows(repaired)[0] };
+  };
+  for (const kept of [repairIn("live"), repairIn("live", null)]) assert.deepEqual([kept.headline.rung, kept.headline.then, kept.row.problem], ["quiet", "Then: 1 task in repair by its chief", false]);
+  assert.deepEqual([repairIn("stopped", null).headline.rung, repairIn("stopped", null).headline.then], ["problem", "Then: nothing else needs you"], "with no holder, the chiefs of its logbook decide, as for a stopped agent");
+  const none = "no live chief repairs it", unknown = "the board cannot tell if a chief repairs it";
+  for (const [session, line, who] of [["stopped", "Its chief ended.", none], ["quiet", "Its chief is quiet.", none], [null, "The board has no record of its chief.", unknown]]) {
+    const { headline, row } = repairIn(session);
+    assert.equal(headline.rung, "problem", `a repair with a ${session} chief, never all is quiet`);
+    assert.equal(headline.say, `sample app: Sample shared limits waits for a repair, and ${who}.`);
+    assert.equal(headline.more, `QA failed. ${line}`);
+    assert.equal(headline.action.label, "Copy a restart request for the chief");
+    assert.equal(headline.action.text, "In sample app, task T3 \"Sample shared limits\" waits for a repair, and its chief is not live. Look at the task, then repair it, or tell me why it cannot go on.");
+    for (const phrase of [...Object.keys(PHRASES), "sage mode", "autopilot"]) assert.ok(!headline.action.text.toLowerCase().includes(phrase), `the request names no phrase: ${phrase}`);
+    assert.equal(headline.then, "Then: nothing else needs you", "never the line that its chief repairs it");
+    assert.equal(row.problem, true, "the project row shows the same problem");
+  }
+});
+
+const REPAIRS = {
+  "qa-fail": { state: "reviewing", ledger: ["checks-pass", "qa-fail"], text: "QA failed on the recorded PR head; the chief repairs it." },
+  "checks-fail": { state: "reviewing", ledger: ["checks-fail"], text: "Checks failed on the recorded PR head; the chief repairs it." },
+  "merge-refused": { state: "verified", ledger: ["checks-pass", "review-clean", "qa-pass"], text: "The merge check refuses 7777777. T1 refused.", landing: () => ({ ok: false, reason: "T1 refused." }) },
+};
+function repairBoard(kind, session, shared = true) {
+  const { state, ledger, landing } = REPAIRS[kind], head = "7".repeat(40), key = shared ? "shared/sample-app-abc123" : LOGBOOK;
+  const tables = { ...Object.fromEntries(Object.keys(TABLES).map(name => [name, []])),
+    tasks: [{ id: "T1", title: "Sample repair", size: "small", risk: "", route: "build,code-review,qa", state, branch: "", pr: "30", round: "0", keys: "", chief: "C1" }],
+    runs: [{ id: "R1", task: "T1", role: "qa", round: "0", status: "done", started: at(2), ended: at(1.5), chief: "C1" }],
+    ledger: ledger.map(verdict => ({ task: "T1", pr: "30", sha: head, kind: verdict, cycle: "1", run: verdict === "qa-fail" ? "R1" : "", at: at(1) })) };
+  const records = [{ id: "O1", task: "T1", kind: "pr", source: "sample recorder", basis: "observed", observedAt: NOW, recordedAt: NOW, data: { number: 30, head, state: "open" } }];
+  const project = { ...book(tables), observations: { version: 1, records }, ...shared && { key, source: "shared", shared: true, chiefs: [{ id: "C1", provider: "claude" }] } };
+  const raw = buildBoardModel([{ ...source([project]), ...shared && { id: "shared", label: "shared", shared: true } }], { now: NOW, landing });
+  raw.projects[0].chiefs = [{ ...chief(session), key: `${key}/C1` }];
+  const overview = boardOverview(raw), model = { ...overview, ...pageLists(overview) };
+  return { problems: raw.tasks[0].problems.map(problem => problem.kind), headline: headlineOf(model), row: projectRows(model)[0] };
+}
+
+test("F-T1374-76, F-T1374-77: a real ledger row of each repair kind, read by the board model, is a problem with the restart action when its chief ended, and the chief's repair when its chief is live", () => {
+  for (const [kind, { text }] of Object.entries(REPAIRS)) {
+    const ended = repairBoard(kind, "stopped");
+    assert.ok(ended.problems.includes(kind), `the board model keeps ${kind} as the chief's problem: ${ended.problems}`);
+    assert.deepEqual([ended.headline.rung, ended.headline.say, ended.headline.action?.label, ended.headline.then, ended.row.problem],
+      ["problem", "sample app: Sample repair waits for a repair, and no live chief repairs it.", "Copy a restart request for the chief", "Then: nothing else needs you", true], kind);
+    assert.ok(ended.headline.more.startsWith(text) && ended.headline.more.endsWith("Its chief ended."), ended.headline.more);
+    const loose = repairBoard(kind, "stopped", false);
+    assert.deepEqual([loose.headline.rung, loose.headline.action?.label, loose.row.problem], ["problem", "Copy a restart request for the chief", true], "in a logbook of one provider, where no chief holds the task, its chiefs decide");
+    for (const shared of [true, false]) {
+      const live = repairBoard(kind, "live", shared);
+      assert.deepEqual([live.headline.rung, live.headline.say, live.headline.then, live.row.problem], ["quiet", "Nothing moves and nothing needs you.", "Then: 1 task in repair by its chief", false], kind);
     }
   }
 });
@@ -366,8 +398,8 @@ test("F-T1374-24, F-T1374-34: a running agent with the red flag 'Stopped without
 test("F-T1374-25: an agent that works on a task that needs you (here a repair by its chief) counts as an agent that works", () => {
   const model = shown([book(calm())], { chiefs: [chief("live")] }), task = model.tasks.find(item => item.id === "T3");
   assert.deepEqual([task.row, task.agents, headlineOf(model).rung], ["work", 1, "moving"]);
-  const repair = { key: `${task.key}/checks-fail/0`, kind: "checks-fail", question: "Checks failed on the recorded PR head; the chief repairs it.", more: [], project: "sample-app-abc123", task: { key: task.key, name: task.name }, askedAt: null };
-  const repaired = edited(model, rest => ({ ...rest, tasks: rest.tasks.map(item => item.key === task.key ? { ...item, row: "needs" } : item), needs: [repair] }));
+  const repair = { kind: "checks-fail", text: "Checks failed on the recorded PR head; the chief repairs it." };
+  const repaired = edited(model, rest => ({ ...rest, tasks: rest.tasks.map(item => item.key === task.key ? { ...item, row: "needs", repairs: [repair] } : item) }));
   const headline = headlineOf(repaired);
   assert.deepEqual([headline.rung, headline.say], ["moving", "sample app: 1 agent works on Sample shared limits. Nothing needs you."]);
   assert.deepEqual(projectRows(repaired)[0].moves, { key: task.key, name: task.name, column: "Review", agents: 1 });

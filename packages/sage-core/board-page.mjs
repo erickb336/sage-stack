@@ -60,7 +60,7 @@ function chiefWorkOf(model, live) {
   };
   return [
     ...(model.agents ?? []).filter(book => live.has(book.project)).flatMap(book => book.runs.filter(stopped).map(run => work("run", book.project, run.task, run.chief, { run }))),
-    ...(model.needs ?? []).filter(need => needRow(need).rung === "chief" && need.task && live.has(need.project)).map(need => work("repair", need.project, tasks.get(need.task.key) ?? need.task, null, { need })),
+    ...model.tasks.filter(task => task.repairs?.length && !task.ended && live.has(task.project)).map(task => work("repair", task.project, task, null, { repair: task.repairs[0] })),
   ];
 }
 const movingOf = (level, working) => [...level.work, ...level.needs].filter(key => working.get(key) > 0);
@@ -103,7 +103,7 @@ export function projectRows(model) {
   return [...live.values()].map(project => {
     const level = levels.projects[project.key], moving = movingOf(level, agents), first = tasks.get(moving[0]), needs = new Map(), own = chiefWork.filter(item => item.project === project.key);
     const mine = (model.needs ?? []).filter(need => need.project === project.key);
-    for (const need of mine.filter(need => needRow(need).rung !== "chief")) needs.set(needWord(need), (needs.get(needWord(need)) ?? 0) + 1);
+    for (const need of mine) needs.set(needWord(need), (needs.get(needWord(need)) ?? 0) + 1);
     const chiefs = (model.chiefs ?? []).filter(chief => chief.project === project.key).map(chief => ({ key: chief.key, id: chief.id, provider: chief.provider ?? null, mark: chiefMark(chief), tasks: chief.tasks ?? 0 }));
     const shown = chiefs.filter(chief => ["live", "quiet"].includes(chief.mark) || chief.tasks > 0);
     return {

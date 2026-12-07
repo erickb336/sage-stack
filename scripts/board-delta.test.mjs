@@ -150,6 +150,23 @@ test("T1374: a task's board column reaches a page in a delta, and the page's cop
   assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the change came as a delta, not a second model");
 });
 
+test("F-T1374-76: a task's repair reaches a page in a delta, so the page's headline names the repair, as a new page's model does", async t => {
+  const f = await board(t), page = connect(f); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  const repairsOf = model => model.tasks.find(task => task.id === "T3")?.repairs.map(repair => repair.kind);
+  assert.deepEqual(repairsOf(page.page.model), []);
+  await f.change(tables => {
+    tables.gates = tables.gates.filter(gate => !["G4", "G5"].includes(gate.id));
+    for (const task of tables.tasks.filter(task => ["T10", "T30"].includes(task.id))) task.state = "building";
+    for (const run of tables.runs) Object.assign(run, { status: "done", ended: new Date().toISOString() });
+    tables.ledger.push({ task: "T3", pr: "12", sha: "a".repeat(40), kind: "qa-fail", cycle: "1", run: "R2", at: new Date().toISOString() });
+  }, model => repairsOf(model)?.includes("qa-fail"));
+  await same(f, page);
+  assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the repair came as a delta, not a second model");
+  const headline = headlineOf({ ...page.page.model, ...pageLists(page.page.model) });
+  assert.deepEqual([headline.rung, headline.say, headline.action.label], ["problem", "sample-app: Sample shared limits waits for a repair, and the board cannot tell if a chief repairs it.", "Copy a restart request for the chief"], "this logbook has no chiefs file");
+});
+
 test("T1296: a page that reconnects with its Last-Event-ID gets only the deltas it missed", async t => {
   const f = await board(t), first = connect(f);
   await first.until(frame => frame.event === "model", "the first model");
