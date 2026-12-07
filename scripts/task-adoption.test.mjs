@@ -102,12 +102,11 @@ test('T48: one explicit approval grants adopted round five, never round six', t 
   let before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);
-  const question = 'Approve one more repair round for T1 after 4 spent rounds and limit 3?';
-  s.ok('gate', 'add', '--message', QUESTION, 'T1', '--question', question, '--options', 'approve|decline', '--recommend', 'approve');
+  s.ok('gate', 'add', '--message', QUESTION, 'T1', '--hold', '--recommend', '2');
   before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building', 'approval=G1'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);
-  s.ok('gate', 'answer', 'G1', '--option', '1');
+  s.ok('gate', 'answer', 'G1', '--option', '2');
   s.ok('task', 'T1', 'set', 'state=building', 'approval=G1');
   assert.equal(s.task().extra, '2');
   assert.equal(s.task().round, '4');

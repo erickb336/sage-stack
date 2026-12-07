@@ -1647,7 +1647,7 @@ for (const [name, own, other] of pairs) {
     const w = world(t, own, other);
     autopilot(w, name, true);
     spent(w, 3);
-    assert.equal(w.owner("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 3 repair rounds (limit 3). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.", "an extra round needs a reason");
+    assert.equal(w.owner("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.", "an extra round needs a reason");
     assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · re-run qa on the repair's diff", "from the round hold");
     assert.equal(row(w.cells("tasks"), "T1").hold, "");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 4 given by C1 on autopilot\tthe fix is close: one test left"]);
@@ -1655,7 +1655,7 @@ for (const [name, own, other] of pairs) {
     assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · re-run qa on the repair's diff", "from reviewing");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 5 given by C1 on autopilot\ta new edge case"]);
     nextFix(w, 6);
-    assert.equal(w.owner("round", "T1", "--why", "one more"), "T1 held: 5 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 5 repair rounds (limit 5). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
+    assert.equal(w.owner("round", "T1", "--why", "one more"), "T1 held: 5 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
     assert.throws(() => w.owner("round", "T1", "--why", "one more"), { message: "T1 stays held: round 6 is past the 5 rounds that the chief may give, so only the owner's gate gives round 6. Nothing changed." });
     assert.equal(row(w.cells("tasks"), "T1").extra, "2");
     assert.equal(decisions(w).filter((d) => / on autopilot\t/.test(d)).length, 2, "no row for round 6");
@@ -1665,7 +1665,7 @@ for (const [name, own, other] of pairs) {
     const w = world(t, own, other);
     autopilot(w, name, false);
     spent(w, 3);
-    assert.equal(w.owner("round", "T1", "--why", "the fix is close"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 3 repair rounds (limit 3). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
+    assert.equal(w.owner("round", "T1", "--why", "the fix is close"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
     const before = w.tables();
     assert.throws(() => w.owner("round", "T1", "--why", "the fix is close"), { message: "T1 stays held: autopilot is off for this chief's session, so only the owner's gate gives round 4. Nothing changed." });
     assert.throws(() => w.owner("round", "T1"), /T1 is held\. A repair starts from reviewing, verifying or repairing, or from this round hold with round T1 --why "<reason>" while autopilot is on\./);

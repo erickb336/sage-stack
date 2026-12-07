@@ -224,8 +224,8 @@ test("T1268 test 8: a round hold with approval= moves one step only, and a walk 
   w.as("finding", "close", id, `F-${id}-1`);
   w.set(id, "state=reviewing");
   fix("two");
-  assert.match(w.as("round", id), new RegExp(`^${id} held: 1 repair rounds did not make it clean`));
-  const gate = w.as("gate", "add", "--message", QUESTION, id, "--question", `${id} is held after 1 repair rounds (limit 1). What next?`, "--options", "merge as it is|one more round|keep held", "--recommend", "2").split(" ")[0];
+  assert.match(w.as("round", id), new RegExp(`^${id} held: 1 repair round did not make it clean`));
+  const gate = w.as("gate", "add", "--message", QUESTION, id, "--hold", "--recommend", "2").split(" ")[0];
   w.as("gate", "answer", gate, "--option", "2");
   assert.equal(w.refused("task", id, "set", "state=reviewing", `approval=${gate}`), `${id} needs one approval=<G> with a move from a round hold to building or briefed. Nothing changed.`);
   assert.equal(w.refused("task", id, "set", "state=reviewing"), `${id} needs one approval=<G> with a move from a round hold to building or briefed. Nothing changed.`);

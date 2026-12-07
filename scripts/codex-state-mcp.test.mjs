@@ -904,8 +904,9 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
   assert.match(await s.call('finding_triage', { task: 'T1', key: 'F-T1-1', decision: 'fix' }), /open · fix/);
   assert.match(await s.call('round', { task: 'T1' }), /held: 4 repair rounds/);
   assert.match((await s.call('task_set', { task: 'T1', fields: { state: 'building' } })).error, /approval/);
-  await s.call('gate_add', { message: QUESTION, task: 'T1', question: 'Approve one more repair round for T1 after 4 spent rounds and limit 3?', options: 'approve|decline', recommend: 'approve' });
-  await s.call('gate_answer', { gate: 'G1', option: 1 });
+  await s.call('gate_add', { message: QUESTION, task: 'T1', hold: true, recommend: 'one more round' });
+  assert.equal(tool.read(dest, 'gates')[0].question, 'T1 is held after 4 repair rounds (limit 3). What next?');
+  await s.call('gate_answer', { gate: 'G1', option: 2 });
   assert.match(await s.call('task_set', { task: 'T1', fields: { state: 'building', approval: 'G1' } }), /T1 building.*round 4/);
   assert.equal(tool.read(dest, 'tasks')[0].extra, '2');
   await s.call('task_set', { task: 'T1', fields: { state: 'reviewing' } });

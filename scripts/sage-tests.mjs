@@ -238,7 +238,7 @@ test("repair rounds are bounded, and a round that fixes nothing re-plans the tas
   finding(b, "T1", "--source", "qa", "--severity", "medium", "--summary", "problem 4");
   b.ok("finding", "triage", "T1", "F-T1-4", "fix");
   b.ok("finding", "close", "T1", "F-T1-3");
-  assert.equal(b.ok("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 3 repair rounds (limit 3). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
+  assert.equal(b.ok("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
 });
 
 test("one writer per branch", () => {
@@ -5358,10 +5358,7 @@ test("F-T284-3 and F-T284-1: a held task takes no pr= or branch=; the sage may s
 });
 
 function approveRound(s) {
-  const task = rows(s.dir, "tasks")[0];
-  const max = Number(/max_rounds=(\d+)/.exec(s.ok("config"))[1]);
-  const question = `T1 is held after ${task.round} repair rounds (limit ${max + Number(task.extra || 0)}). What next?`;
-  const gate = s.ok("gate", "add", "--message", QUESTION, "T1", "--question", question, "--options", "merge as it is|one more round|keep held", "--recommend", "2").split(" ")[0];
+  const gate = s.ok("gate", "add", "--message", QUESTION, "T1", "--hold", "--recommend", "2").split(" ")[0];
   s.ok("gate", "answer", gate, "--option", "2");
   return `approval=${gate}`;
 }
@@ -5380,7 +5377,7 @@ test("F-T284-14: an approved move out of held gives the task exactly one more re
   s.ok("finding", "close", "T1", "F-T1-1");
   s.ok("task", "T1", "set", "state=reviewing");
   fix("two");
-  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair rounds did not make it clean/);
+  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair round did not make it clean/);
   s.ok("task", "T1", "set", "state=building", approveRound(s));
   assert.match(trail(s.dir).at(-1).decision, /^held → building: one more repair round \(G1\)$/);
   s.ok("task", "T1", "set", "state=reviewing");
@@ -5432,7 +5429,7 @@ test("F-T284-15: only a hold that round set gives one more round; a hold by task
   assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 1 /);
   s.ok("task", "T1", "set", "state=reviewing");
   s.fix("two");
-  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair rounds did not make it clean/, "the question's hold added no round");
+  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair round did not make it clean/, "the question's hold added no round");
   assert.equal(rows(s.dir, "tasks")[0].hold, "round");
   s.ok("task", "T1", "set", "state=building", approveRound(s));
   assert.deepEqual([rows(s.dir, "tasks")[0].hold, rows(s.dir, "tasks")[0].extra], ["", "1"], "the round's hold gave one round, once");

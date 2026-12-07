@@ -1884,11 +1884,11 @@ test("a moved repair approval gate names the new task, so the owner's approve an
   w.codex("init");
   setStates(claudeDir, { T1: "merged" });
   setCells(claudeDir, "T2", { state: "held", hold: "round", round: "3" });
-  w.claude("gate", "add", "--message", QUESTION, "T2", "--question", "Approve one more repair round for T2 after 3 spent rounds and limit 3?", "--options", "approve|decline", "--recommend", "approve");
+  w.claude("gate", "add", "--message", QUESTION, "T2", "--hold", "--recommend", "2");
   w.claude("move", "--gate", askPlain(w));
-  const dir = join(w.shared, w.folder()), moved = rowsIn(join(dir, "gates.tsv")).find((g) => g.options === "approve|decline");
-  assert.deepEqual([moved.id, moved.task, moved.question], ["G3", "T3", "Approve one more repair round for T3 after 3 spent rounds and limit 3?"]);
-  w.claude("gate", "answer", "G3", "--option", "1");
+  const dir = join(w.shared, w.folder()), moved = rowsIn(join(dir, "gates.tsv")).find((g) => g.kind === "hold");
+  assert.deepEqual([moved.id, moved.task, moved.question], ["G3", "T3", "T3 is held after 3 repair rounds (limit 3). What next?"]);
+  w.claude("gate", "answer", "G3", "--option", "2");
   w.claude("task", "T3", "set", "state=building", "approval=G3");
   assert.equal(rowsIn(join(dir, "tasks.tsv"))[0].state, "building");
 });
