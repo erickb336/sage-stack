@@ -1318,9 +1318,9 @@ const MOVED_HEADING = /\n(?=## From the [^\n]+ logbook \(moved [^\n;]+; the old 
 const keepColumns = (table, row) => Object.fromEntries(TABLES[table].filter((c) => Object.hasOwn(row, c) && !(SPARSE[table]?.includes(c) && !row[c])).map((c) => [c, row[c]]));
 
 function moveScope(project, env) {
-  const checkout = projectRoot(resolve(project)), shared = rootOf(env), folder = folderOf(checkout);
+  const { checkout, folder } = ownFolder(project, env), shared = rootOf(env);
   if (lstatSync(shared, NO)?.isSymbolicLink()) refuse(`refused: the shared root ${visible(shared)} is a link, and the board reads no project there. Nothing changed. Ask the owner to set SAGE_SHARED_HOME to the folder itself.`);
-  const rows = bindings(shared), { sources, checkouts, gone, forks } = repositoryLogbooks(checkout, env), key = checkouts[0].root;
+  const rows = bindings(shared), { sources, checkouts, gone, forks } = repositoryLogbooks(project, env), key = checkouts[0].root;
   for (const { file, plan } of movePlans(shared)) if (!plan || plan.folder === folder || plan.sources?.some((s) => sources.some((o) => sameDir(s?.dir, o.dir)))) refuse(stoppedText(plan, file));
   const linked = rows.find((r) => checkouts.some((c) => c.root === r.root));
   if (linked) refuse(linked.root === key ? `refused: this project already uses the shared logbook ${linked.folder}, so nothing moves. Nothing changed.` : `refused: the checkout ${visible(linked.root)} of this repository already uses the shared logbook ${linked.folder}, and a checkout has one logbook. Nothing changed. Ask the owner which project it belongs to.`);
@@ -1608,10 +1608,10 @@ const moveGateId = (sources) => `G${sources.reduce((m, s) => { const n = idNumbe
 
 function runMove(project, gateId, env) {
   if (!GATE_ID.test(gateId ?? "")) refuse("--gate takes the move gate's id, for example --gate G104. Nothing changed.");
-  const checkout = projectRoot(resolve(project)), shared = rootOf(env);
+  const shared = rootOf(env);
   notePlugin(env);
-  const [stoppedMove] = projectMoves(checkout, env);
-  if (stoppedMove) return finishMove(stoppedMove.file, gateId, checkout, env);
+  const [stoppedMove] = projectMoves(project, env);
+  if (stoppedMove) return finishMove(stoppedMove.file, gateId, project, env);
   let scope = moveScope(project, env);
   const holder = scope.sources.find((s) => read(s.dir, "gates").some((g) => g.id === gateId && moveOf(g)));
   if (holder && holder.checkout !== scope.key) scope = moveScope(holder.checkout, env);
@@ -1649,7 +1649,7 @@ function runMove(project, gateId, env) {
   });
 }
 
-function finishMove(file, gateId, checkout, env) {
+function finishMove(file, gateId, project, env) {
   const shared = dirname(dirname(file)), shown = shownPath(env);
   return withLock(shared, () => {
     let plan;
@@ -1657,7 +1657,7 @@ function finishMove(file, gateId, checkout, env) {
     if (plan === null) refuse("refused: the move of this project finished just now, in another session. Nothing changed. Run the command that you need again.");
     if (!plan?.gate?.id || !Number.isInteger(plan.step) || !Array.isArray(plan.sources) || !Array.isArray(plan.checkouts)) refuse(stoppedText(plan, file));
     if (plan.gate.id !== gateId) refuse(stoppedText(plan, file));
-    const { sources, checkouts, gone } = repositoryLogbooks(checkout, env, { moved: true });
+    const { sources, checkouts, gone } = repositoryLogbooks(project, env, { moved: true });
     const dirs = sources.map((s) => s.dir), roots = [...checkouts.map((c) => c.root), ...gone];
     const check = "Nothing changed. Ask the owner to check that file: sage never guesses a move.";
     if (plan.folder !== basename(file).slice(0, -5)) refuse(`refused: the plan ${file} names ${visible(String(plan.folder))}, which is not the folder of its file name. ${check}`);
@@ -4377,7 +4377,7 @@ function runCli(argv = process.argv.slice(2)) {
   console.log(text);
 }
 
-const { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pluginRows, projectMoves, refuseNewLogbook, repositoryLogbooks, rootOf, sameDir, waitingPlugins, writeBindings, writePlugin } = createSharedRoot({ Refusal, refuse, legacyRoots: rootsOf, makeLogbook, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, swap, visible, withLock,
+const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, pluginRows, projectMoves, refuseNewLogbook, repositoryLogbooks, rootOf, sameDir, waitingPlugins, writeBindings, writePlugin } = createSharedRoot({ Refusal, refuse, legacyRoots: rootsOf, makeLogbook, now, projectRoot, provider, raiseCounts, readRegular, rowsOf, sageRoot, sheetText, swap, visible, withLock,
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });

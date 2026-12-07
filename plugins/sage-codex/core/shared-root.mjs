@@ -210,10 +210,19 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
   function stopped(shared, folders, checkout, dirs) {
     for (const { file, plan } of movesOf(shared, folders, checkout, dirs)) refuse(stoppedText(plan, file));
   }
-  const projectMoves = (checkout, env = process.env) => movesOf(rootOf(env), [folderOf(checkout)], realOf(checkout), roots(env).map((root) => join(root.path, folderOf(checkout))));
+  // The logbook folder of a project: the folder of its real path, or the folder of the linked path that an older sage keyed it by, when only that one holds a logbook.
+  function ownFolder(project, env) {
+    const checkout = projectRoot(resolve(project)), all = roots(env);
+    const names = [checkout, ...(realOf(resolve(project)) === realOf(checkout) ? [resolve(project)] : [])].map(folderOf);
+    return { checkout, folder: names.find((name) => all.some((root) => seen(join(root.path, name, "tasks.tsv")))) ?? names[0] };
+  }
+  function projectMoves(project, env = process.env) {
+    const { checkout, folder } = ownFolder(project, env);
+    return movesOf(rootOf(env), [folder], realOf(checkout), roots(env).map((root) => join(root.path, folder)));
+  }
 
-  function repositoryLogbooks(checkout, env = process.env, { moved = false } = {}) {
-    const key = realOf(checkout), folder = folderOf(checkout), known = new Map();
+  function repositoryLogbooks(project, env = process.env, { moved = false } = {}) {
+    const { checkout, folder } = ownFolder(project, env), key = realOf(checkout), known = new Map();
     const commitsOf = (path) => {
       if (!known.has(path)) {
         try {
@@ -262,9 +271,8 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
   }
 
   function locate(project, env = process.env) {
-    const checkout = projectRoot(resolve(project)), shared = rootOf(env), rows = bindings(shared);
-    const row = rows.find((r) => r.root === realOf(checkout));
-    const all = roots(env), folder = [checkout, ...(realOf(resolve(project)) === realOf(checkout) ? [resolve(project)] : [])].map(folderOf).find((name) => all.some((root) => seen(join(root.path, name, "tasks.tsv")))) ?? folderOf(checkout);
+    const { checkout, folder } = ownFolder(project, env), shared = rootOf(env), rows = bindings(shared);
+    const row = rows.find((r) => r.root === realOf(checkout)), all = roots(env);
     stopped(shared, [row?.folder ?? folder], realOf(checkout), row ? [] : all.map((root) => join(root.path, folder)));
     if (row) return { dir: boundFolder(shared, rows, row), row, checkout, shared: true };
     const moved = all.map((root) => join(root.path, folder, "moved.json")).find(seen);
@@ -425,17 +433,17 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
     return true;
   }
 
-  function bind(shared, checkout, key, commits, { to }, env) {
-    const rows = bindings(shared), row = rows.find((r) => r.root === key), folder = to ?? folderOf(checkout), dir = join(shared, folder);
-    stopped(shared, [...new Set([folder, row?.folder, folderOf(checkout)].filter(Boolean))], key, roots(env).map((root) => join(root.path, folderOf(checkout))));
+  function bind(shared, checkout, own, key, commits, { to }, env) {
+    const rows = bindings(shared), row = rows.find((r) => r.root === key), folder = to ?? own, dir = join(shared, folder);
+    stopped(shared, [...new Set([folder, row?.folder, own].filter(Boolean))], key, roots(env).map((root) => join(root.path, own)));
     if (row && healthy(shared, rows, row)) {
       if (to !== undefined && row.folder !== to) refuse(`${visible(checkout)} is already linked to ${row.folder}, and a checkout has one logbook. Nothing changed. Keep using ${row.folder}: no command takes a linked checkout to another logbook.`);
       return `already linked: ${join(shared, row.folder)}. Nothing changed.`;
     }
-    const old = folderOf(checkout), all = roots(env).map((root) => root.path);
-    const moved = all.map((root) => join(root, old, "moved.json")).find(present);
+    const all = roots(env).map((root) => root.path);
+    const moved = all.map((root) => join(root, own, "moved.json")).find(present);
     if (moved) refuse(`this project's logbook moved to the shared root, but the move did not finish (${moved}). Nothing changed. Run the move again.`);
-    const legacy = !row && all.map((root) => join(root, old)).find((path) => present(join(path, "tasks.tsv")));
+    const legacy = !row && all.map((root) => join(root, own)).find((path) => present(join(path, "tasks.tsv")));
     if (legacy) refuse(`this project has a logbook at ${legacy}. A link would hide its tasks, so sage made no row. Nothing changed. Keep using that logbook, or ask the user for the move (sage move --preview): only the move takes an existing project to the shared root.`);
     const others = rows.filter((r) => r !== row);
     if (to !== undefined) {
@@ -458,18 +466,18 @@ export function createSharedRoot({ Refusal, refuse, listed, legacyRoots, makeLog
   function link(project, { to, separate }, env = process.env) {
     if ((to === undefined) === (separate === undefined) || (separate !== undefined && separate !== true)) refuse("link takes exactly one of --to <folder> or --separate; --separate takes no value. Nothing changed.");
     if (to !== undefined && !LOGBOOK_FOLDER.test(to)) refuse(`${JSON.stringify(visible(to))} is not a logbook folder: its name is <project>-<6 hex>, as sage link prints it. Nothing changed.`);
-    const checkout = projectRoot(resolve(project)), key = realOf(checkout), shared = rootOf(env);
+    const { checkout, folder: own } = ownFolder(project, env), key = realOf(checkout), shared = rootOf(env);
     if (!lstatSync(key, { throwIfNoEntry: false })?.isDirectory()) refuse(`${visible(key)} is not a folder, so it cannot be a row. Nothing changed.`);
     if (/\p{Cc}/u.test(key)) refuse(`the path of ${visible(key)} has control characters, so it cannot be a row. Rename the folder. Nothing changed.`);
     const commits = firstCommits(checkout);
     try {
       mkdirSync(shared, { recursive: true });
-      return withLock(shared, () => bind(shared, checkout, key, commits, { to }, env));
+      return withLock(shared, () => bind(shared, checkout, own, key, commits, { to }, env));
     } catch (e) {
       if (e instanceof Refusal || !/^E[A-Z]+$/.test(e.code ?? "")) throw e;
       refuse(`sage cannot use ${visible(e.path && !e.path.startsWith(`${shared}/`) ? e.path : shared)} (${e.code}), so it made no row. Ask the user to fix that path or its rights, then run the link again.`);
     }
   }
 
-  return { bindings, fillCommits, folderOf, link, locate, movePlans, notePlugin, pluginRows, projectMoves, refuseNewLogbook, repositoryLogbooks, rootOf, sameDir, waitingPlugins, writeBindings, writePlugin };
+  return { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, pluginRows, projectMoves, refuseNewLogbook, repositoryLogbooks, rootOf, sameDir, waitingPlugins, writeBindings, writePlugin };
 }
