@@ -5,6 +5,7 @@ disallowedTools: Edit, Write, MultiEdit, NotebookEdit, Skill, Agent, SendMessage
 skills:
   - sage:report
   - sage:principle-experience-first
+  - sage:principle-delusion-protocol
   - sage:principle-foundational-thinking
   - sage:principle-exhaust-the-design-space
   - sage:principle-boundary-discipline

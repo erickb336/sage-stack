@@ -14,8 +14,8 @@ Short working principles for coding agents. The plugin's principles are these fi
 
 ## Credit
 
-All principles here except one come from pstack, by Lauren Tan (MIT), at [github.com/cursor/plugins](https://github.com/cursor/plugins). The table on the [principles page](../docs/guide/principles.md) lists them. The licence is in [LICENSE-pstack](LICENSE-pstack). Each file's `source` names the original. The texts are shortened and rewritten, and some change the meaning on purpose, for example with a Stop rule. sage keeps its own text, and nothing syncs it with pstack. The [baseline](../docs/guide/principles.md#baseline-against-pstack) records how each text compares with pstack's latest text.
+All principles here except two come from pstack, by Lauren Tan (MIT), at [github.com/cursor/plugins](https://github.com/cursor/plugins). The table on the [principles page](../docs/guide/principles.md) lists them. The licence is in [LICENSE-pstack](LICENSE-pstack). Each file's `source` names the original. The texts are shortened and rewritten, and some change the meaning on purpose, for example with a Stop rule. sage keeps its own text, and nothing syncs it with pstack. The [baseline](../docs/guide/principles.md#baseline-against-pstack) records how each text compares with pstack's latest text.
 
-"Contextualize and write for the reader" is this kit's own.
+"Contextualize and write for the reader" and "Delusion protocol" are this kit's own. The delusion protocol comes from the owner's request, after Google X's moonshot idea (Astro Teller and Larry Page, in Wired, 2013).
 
 Thank you to Lauren Tan for pstack. Its principles inspired this collection.
