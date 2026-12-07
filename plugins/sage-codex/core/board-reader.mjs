@@ -489,7 +489,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
       const bindings = shared && entries.length ? bindingsOf(source.path) : null;
       for (const entry of entries) {
         if (!shared && moved.has(join(resolve(source.path), entry.name))) continue;
-        const base = { key: `${source.id}/${entry.name}`, source: source.id, name: entry.name, logbook: createHash("sha256").update(join(source.path, entry.name)).digest("hex"), ...(shared && { shared: true }) };
+        const base = { key: `${source.id}/${entry.name}`, source: source.id, name: entry.name, dir: join(source.path, entry.name), logbook: createHash("sha256").update(join(source.path, entry.name)).digest("hex"), ...(shared && { shared: true }) };
         if (!entry.isDirectory() || entry.isSymbolicLink()) { result.projects.push({ ...base, tables: {}, diagnostics: ["project is not a directory"], warnings: [] }); continue; }
         const directory = join(source.path, entry.name);
         const owner = shared ? ownerOf(bindings.rows, entry.name, goneRow) : undefined;
@@ -507,7 +507,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
           const folder = basename(old.path), key = `${old.root.id ?? `old-${old.provider}`}/${folder}`;
           if (moved.has(old.path) || result.projects.some(other => other.key === key)) { project.notes.push(`sources: ${folder} is named twice`); continue; }
           moved.add(old.path);
-          try { result.projects.push(consistentRead(old.path, { key, source: source.id, name: folder, logbook: createHash("sha256").update(old.path).digest("hex"), old: { provider: old.provider, of: base.key } }, { now, chiefs: false, duringRead })); }
+          try { result.projects.push(consistentRead(old.path, { key, source: source.id, name: folder, dir: old.path, logbook: createHash("sha256").update(old.path).digest("hex"), old: { provider: old.provider, of: base.key } }, { now, chiefs: false, duringRead })); }
           catch (error) { project.notes.push(`sources: ${folder} cannot be read (${error.code ?? error.message})`); }
         }
       }
