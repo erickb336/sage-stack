@@ -201,7 +201,7 @@ test("the README defines the on phrase and the update warning in words the reade
 
 test("the README has How sage works, no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521)", () => {
   const readme = realReadme();
-  assert.deepEqual(readme.match(/^## .*$/gm), ["## Why \"sage\"?", "## Quick start", "## The board", "## What to say", "## How sage works", "## Learn more", "## Credits and licence"]);
+  assert.deepEqual(readme.match(/^## .*$/gm), ["## The board", "## Why \"sage\"?", "## Quick start", "## What to say", "## How sage works", "## Learn more", "## Credits and licence"]);
   const learnMore = readme.slice(readme.indexOf("## Learn more"), readme.indexOf("## Credits"));
   assert.match(learnMore, /^- \[Rules held in code\]\(docs\/design\/rules-in-code\.md\)/m);
   assert.match(learnMore, /^- \[SECURITY\.md\]\(SECURITY\.md\)/m);

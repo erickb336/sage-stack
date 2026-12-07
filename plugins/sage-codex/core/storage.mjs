@@ -25,6 +25,7 @@ const human = (n) => {
   while (n >= 1000 && k < units.length - 1) { n /= 1000; k++; }
   return `${k ? n.toFixed(1) : n} ${units[k]}`;
 };
+export const logbookBytes = (dir) => entries(dir).reduce((n, name) => n + size(join(dir, name)), 0);
 const real = (path) => { try { return realpathSync(path); } catch { return undefined; } };
 const inside = (child, parent) => { const r = relative(parent, child); return Boolean(r) && !r.startsWith("..") && !isAbsolute(r); };
 const entries = (dir) => { try { return readdirSync(dir).sort(); } catch { return []; } };

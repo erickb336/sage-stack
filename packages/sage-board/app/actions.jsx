@@ -116,13 +116,12 @@ const stop = { at: null, listeners: new Set() };
 export const useStopped = () => useShared(stop.listeners, () => stop.at);
 const AGAIN = "To open it again, type show board in a chief's chat.";
 export function StopBoard() {
-  const writes = useAccess(), [asking, setAsking] = useState(false), [said, setSaid] = useState(null), cancel = useRef(null), opener = useRef(null);
+  const writes = useAccess(), [asking, setAsking] = useState(false), [said, setSaid] = useState(null), ask = useRef(null), cancel = useRef(null), opener = useRef(null);
   useEffect(() => {
     if (!asking) return;
-    cancel.current?.focus();
-    const key = event => { if (event.key === "Escape") setAsking(false); };
-    addEventListener("keydown", key);
-    return () => { removeEventListener("keydown", key); opener.current?.focus(); };
+    ask.current.showModal();
+    cancel.current.focus();
+    return () => opener.current?.focus();
   }, [asking]);
   if (writes !== "paired") return <p>Ask the chief to stop the board.</p>;
   const send = async () => {
@@ -133,11 +132,11 @@ export function StopBoard() {
   return <>
     <button type="button" className="btn" ref={opener} onClick={() => setAsking(true)}>Stop the board</button>
     {said && !said.ok && <p className="refused" role="alert">{said.text}</p>}
-    {asking && <div className="scrim"><div className="card stop-ask" role="dialog" aria-modal="true" aria-labelledby="stop-h">
+    {asking && <dialog className="card stop-ask" ref={ask} aria-labelledby="stop-h" onCancel={event => { event.preventDefault(); setAsking(false); }}>
       <h2 id="stop-h">Stop the board?</h2>
       <p>The board stops on this Mac for every browser. The chiefs and their agents keep working. {AGAIN}</p>
       <p className="row-btns"><button type="button" className="btn" ref={cancel} onClick={() => setAsking(false)}>Cancel</button><button type="button" className="btn primary" onClick={send}>Stop the board</button></p>
-    </div></div>}
+    </dialog>}
   </>;
 }
 export const Stopped = ({ at }) => (

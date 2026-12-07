@@ -635,8 +635,9 @@ p.waits.never { color: var(--fail); }
 .start li > * + * { margin-top: 6px; }
 .side .foot .lbl { margin: 6px 0 0; }
 .side .foot .btn { justify-self: start; }
-.scrim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .55); }
-.stop-ask { max-width: 420px; padding: 18px 20px; display: grid; gap: 10px; color: var(--text); font-size: 14px; }
+.stop-ask { max-width: min(420px, calc(100vw - 32px)); padding: 18px 20px; gap: 10px; color: var(--text); font-size: 14px; }
+.stop-ask[open] { display: grid; }
+.stop-ask::backdrop { background: rgb(0 0 0 / .55); }
 .stopped-page { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
 .stopped-page .card { max-width: 480px; padding: 22px 24px; display: grid; gap: 10px; }
 .stopped-page h1 { font-size: 18px; }
