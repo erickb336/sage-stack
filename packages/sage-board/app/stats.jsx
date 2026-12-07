@@ -8,7 +8,7 @@ const week = day => new Date(`${day}T00:00:00Z`).toLocaleDateString([], { day: "
 const tenths = n => Math.round(n * 10) / 10;
 const UNITS = ["B", "kB", "MB", "GB", "TB"];
 const disk = n => { let k = 0; while (n >= 1000 && k < UNITS.length - 1) { n /= 1000; k++; } return `${k ? n.toFixed(1) : n} ${UNITS[k]}`; };
-const ROUND = "A round is one repair of review or QA findings; a CI fix by the lead and a new cycle after a merge of main are not rounds.";
+const ROUND = "A round is one repair of review or QA findings, not a CI fix or a new cycle after a merge of main.";
 const NONE = "not recorded yet", WEEK_AXIS = "Week that starts on Monday (UTC)";
 
 function useStats(project, numbers) {
