@@ -883,3 +883,17 @@ test("T383 item 14: the printers' wait graph (status and the task line) is linea
   const [few, many] = [rules(400), rules(800)];
   assert.ok(many / few < 2.5, `the rules' work: ${few} units for 400 tasks, ${many} for 800`);
 });
+
+test("T1362 (F-T1362-15): a hold question that the end of its hold spent waits for no one; the question of a live hold does", () => {
+  const hold = { kind: "hold", question: "Held after 3 repair rounds (limit 3). What next?", options: "merge as it is|one more round|keep held", answer: "" };
+  const tables = { gates: [{ ...hold, id: "G1", task: "T1" }, { ...hold, id: "G2", task: "T1", answer: "merge as it is" }, { ...hold, id: "G3", task: "T2" }] };
+  const model = buildBoardModel([source("one", [task("T1", "reviewing", { approvals: "G1,G2" }), task("T2", "held", { hold: "round", round: "3" })], tables)], { now });
+  const [spent, live] = ["T1", "T2"].map(id => model.tasks.find(t => t.id === id));
+  assert.deepEqual(spent.gates, [], "the spent question is no open question of T1");
+  assert.equal(spent.loop.now.needs, false, "T1 waits for no answer of yours");
+  assert.equal(spent.loop.steps.some(step => step.status === "need"), false);
+  assert.deepEqual(model.needsOwner.map(t => t.id), ["T2"]);
+  assert.deepEqual(live.gates.map(g => g.id), ["G3"]);
+  assert.equal(live.loop.now.needs, true);
+  assert.match(live.loop.now.text, /Held after 3 repair rounds \(limit 3\)\. What next\?/);
+});
