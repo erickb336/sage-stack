@@ -64,7 +64,7 @@ function Numbers({ stats }) {
     [big(total.tokens), "weighted tokens", [total.measure.uncounted ? `${total.measure.uncounted} of ${total.runs} runs have no weighted count and are left out` : "last 8 weeks", otherCounts(total.measure)].filter(Boolean).join("; ")],
     total.rounds ? [`${total.rounds.share}%`, "needed a repair", `mean ${total.rounds.mean} rounds per merged pull request, last 8 weeks. ${ROUND}`]
       : ["none", "needed a repair", `no merged pull request in the last 8 weeks. ${ROUND}`],
-    [disk(total.disk), "logbook disk use", `${plural(stats.logbooks, "logbook")} on this Mac, with their kept briefs and reports, now`],
+    [disk(total.disk), "logbook disk use", `${plural(stats.logbooks, "logbook")} on this Mac, with the kept briefs and reports, now`],
     [NONE, "money spent", "the logbooks do not keep it"],
     [NONE, "your own time", "the logbooks do not keep it"],
   ];
