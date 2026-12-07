@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -16,7 +16,7 @@ import { renderMarkdown } from "../plugins/sage/board/markdown.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
-const CLAUDE_HOOK = at("../plugins/sage/hooks/sage-hook.mjs"), WAIT = at("../plugins/sage/hooks/wait.mjs");
+const CLAUDE_HOOK = at("../plugins/sage/hooks/sage-hook.mjs"), WAIT = at("../plugins/sage/hooks/wait.mjs"), FAST_CLOCK = at("./fixtures/fast-clock.mjs");
 const TOOLS = { claude: at("../plugins/sage/skills/sage/sage.mjs"), codex: at("../plugins/sage-codex/skills/sage/sage.mjs") };
 const DISPATCH = pathToFileURL(at("../plugins/sage-codex/hooks/dispatch.mjs")).href;
 const BRIEF_HOOK = pathToFileURL(at("../plugins/sage-codex/hooks/brief-hook.mjs")).href, REPORT_GATE = pathToFileURL(at("../plugins/sage-codex/hooks/report-gate.mjs")).href;
@@ -27,7 +27,7 @@ const REPORT = "STATUS done\nRESULT PASS\nEVIDENCE e\nFINDINGS none\nQUESTIONS n
 const brief = (run, task) => `Run ${run} · task ${task} (build)\nGOAL: a\nSCOPE: b\nCONTEXT: c\nDECISIONS: d\nACCEPTANCE: e\nVERIFY: f\nBUDGET: 1 hour of agent time\nFORBIDDEN: g\nREPORT: h\nSTANDING: i`;
 
 function scratch(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-gate-answers-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-gate-answers-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const fakes = join(base, "fakes");
   mkdirSync(fakes);
@@ -270,7 +270,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
     const receiver = w.chiefs[to];
     const opened = w.owner(from, "gate", "give", "T1", "--to", receiver);
-    assert.match(opened, new RegExp(`^G1 open · Hand T1 from ${w.chiefs[from]} \\(${from}\\) to ${receiver} \\(${to}\\)\\? Runs that end as failed: none\\.`));
+    assert.match(opened, new RegExp(`^G1 open · Hand the task "[^"]*" from .* chief to .* chief\\? No run ends as failed\\. .* Ref: T1 · ${w.chiefs[from]} \\(${from}\\) → ${receiver} \\(${to}\\) · runs none`));
     assert.match(w.owner(to, "gate", "give", "T1", "--to", receiver), /^G1 is open already · /, "the same open gate, not a second one");
     assert.deepEqual([w.gate("G1").kind, w.gate("G1").chief], ["replace", receiver]);
     assert.match(w.owner(to, "gate", "answer", "G1", "--option", "1", "--via", "board"), new RegExp(`It acts when ${receiver} \\(${to}\\) picks it up`));
@@ -279,7 +279,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     assert.match(contextOf(HOOKS[to].step(w)), new RegExp(`- G1 \\(T1\\): the owner answered "approve" on the board at ${STAMP}\\. Picked up at ${STAMP}, so it has no undo now: G1 answered · approve · T1 chief ${receiver}`));
     assert.equal(w.task("T1").chief, receiver);
     assert.equal(w.gate("G1").picked.chief, receiver);
-    assert.ok(w.decisions().some((d) => d.startsWith("Hand T1 from") && d.endsWith("→ approve")));
+    assert.ok(w.decisions().some((d) => d.startsWith("Hand the task ") && d.endsWith("→ approve")));
   });
 }
 
@@ -293,7 +293,7 @@ for (const provider of ["claude", "codex"]) {
     assert.equal(w.refused(provider, "gate", "give", "T1", "--to", "C3"), "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G1 first, then give T1 again (an answer on the board counts once the chief picks it up). Nothing changed.");
     assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "no second takeover question");
     w.owner(provider, "gate", "answer", "G1", "--option", "2", "--via", "chat");
-    assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C3"), /^G2 open · Hand T1 from C1 \(claude\) to C3 \(claude\)\?/);
+    assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T1 · C1 \(claude\) → C3 \(claude\) /);
   });
 }
 
@@ -308,7 +308,7 @@ for (const provider of ["claude", "codex"]) {
     assert.throws(() => third("gate", "replace", "T1", "--to", "C3"), { message: "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: ask the owner to answer G1 first, then ask for T1 again. Nothing changed." });
     assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "no second takeover question");
     w.owner(provider, "gate", "answer", "G1", "--option", "2", "--via", "chat");
-    assert.match(third("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand T1 from C1 \(claude\) to C3 \(claude\)\?/);
+    assert.match(third("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T1 · C1 \(claude\) → C3 \(claude\) /);
   });
 }
 
@@ -419,12 +419,26 @@ test("the Claude Stop hook asks an idle chief with open gates to start the gates
   assert.equal(w.gate("G2").picked.chief, "C1");
 });
 
-test("wait.mjs --gates ends when a board answer comes, names it, and times out with the step to run it again", async (t) => {
+test("F-T1378-7: a message that breaks a rule while a gate waits: one stop gives both reasons, and the stop that it started passes", (t) => {
+  const w = shared(t);
+  const stop = (message, active = false) => claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: active, last_assistant_message: message, background_tasks: [] });
+  w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
+  const told = stop("Nothing has changed: T1 waits for your answer.");
+  assert.equal(told.decision, "block");
+  const [miss, wait, ...rest] = told.reason.split("\n\n");
+  assert.match(miss, /^sage: the owner reads your last message cold[\s\S]*\n- raw ids in the message: T1\./);
+  assert.match(wait, /^sage: G1 waits for the owner, and no agent or command of yours runs/);
+  assert.deepEqual(rest, []);
+  assert.equal(stop("Nothing has changed: T1 waits for your answer.", true), undefined, "never two stops in a row");
+});
+
+test("wait.mjs --gates ends when a board answer comes, names it, and at its end with no change says to start again with no message to the owner", async (t) => {
   const w = shared(t);
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
   const wait = (ms, ...args) => spawnSync(process.execPath, [WAIT, "--gates", ...args], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: String(ms) }, encoding: "utf8", timeout: 60_000 });
-  assert.equal(wait(300, "C1").stdout, "No answer yet to G1 after 0 minutes: run this command again, in the background.\n");
+  assert.equal(wait(300, "C1").stdout, "No answer yet to G1: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n");
   assert.match(wait(300).stdout, /^usage: node wait\.mjs --gates \[C<n>\]/, "a shared logbook needs the chief id");
   assert.equal(wait(300, "C2").stdout, "No gate of yours waits for the owner, so there is nothing to wait for.\n");
   const child = spawn(process.execPath, [WAIT, "--gates", "C1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
@@ -437,6 +451,37 @@ test("wait.mjs --gates ends when a board answer comes, names it, and times out w
   assert.match(out, /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own: this hook applies the answer then, and tells you what it did\.\n$/);
   assert.equal(w.gate("G1").answer, "", "the wait applies nothing: the hook does");
 });
+
+test("T1379: the gates wait as the chief runs it has no 9-minute end, so no wake with nothing new: under a clock 600 times fast, with no change it still waits after 30 minutes (3 s), and a board answer ends it", async (t) => {
+  const w = shared(t);
+  w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
+  const child = spawn(process.execPath, ["--import", pathToFileURL(FAST_CLOCK).href, WAIT, "--gates", "C1"], { cwd: w.project, env: w.env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "", closed = false;
+  child.stdout.on("data", (d) => (out += d));
+  const ended = new Promise((done) => child.on("close", () => done((closed = true))));
+  try {
+    await new Promise((done) => setTimeout(done, 3000));
+    assert.equal(closed, false, `the wait ended with no change: ${out}`);
+  } finally {
+    w.owner("codex", "gate", "answer", "G1", "--option", "1", "--via", "board");
+  }
+  await ended;
+  assert.match(out, /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own: this hook applies the answer then, and tells you what it did\.\n$/);
+});
+
+for (const provider of ["claude", "codex"]) {
+  test(`T1379: a ${provider} chief that has nothing new to say ends its turn with no message, and no hook makes it write one while a question waits`, (t) => {
+    const w = shared(t);
+    w.as(provider, "task", "add", "--name", tname(), "--title", "a", ...ADD);
+    w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
+    const stop = (message) => (provider === "claude"
+      ? claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: message, background_tasks: [{ id: "b1", type: "shell", status: "running" }] })
+      : codexEvent(w, { hook_event_name: "Stop", turn_id: `turn-${++turns}`, stop_hook_active: false, last_assistant_message: message }));
+    assert.equal(stop("")?.decision, undefined, "an empty last message ends the turn");
+    assert.equal(stop("Nothing has changed: T1 waits for your answer.")?.decision, "block", "the check reads this stop: a message with a raw id is stopped");
+  });
+}
 
 test("the hooks keep each run's brief and report as briefs/R<n>.md and reports/R<n>.md, in Claude and in Codex", async (t) => {
   const w = shared(t);
@@ -516,7 +561,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     const w = shared(t);
     const giver = w.chiefs[from], taker = w.chiefs[to];
     const wait = (chief) => spawnSync(process.execPath, [WAIT, "--gates", chief], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
-    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1 after 0 minutes: run this command again, in the background.\n";
+    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n";
     w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
     w.as(from, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
     assert.deepEqual([wait(giver), wait(taker)], [WAITS, NONE]);
@@ -540,7 +585,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     const w = shared(t);
     const giver = w.chiefs[from], taker = w.chiefs[to];
     const wait = (chief) => spawnSync(process.execPath, [WAIT, "--gates", chief], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
-    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1 after 0 minutes: run this command again, in the background.\n";
+    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n";
     w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
     w.as(from, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
     w.owner(from, "gate", "give", "T1", "--to", taker);
@@ -631,9 +676,9 @@ test("T1177: in a logbook that is not shared, the Stop hook and the gates wait n
   assert.equal(stop("claude-a")?.decision, undefined, "another session's new gate does not tell session A again");
   assert.match(stop("claude-b")?.reason ?? "", /^sage: G3 waits for the owner/);
   const wait = (...args) => spawnSync(process.execPath, [WAIT, "--gates", ...args], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
-  assert.equal(wait("G2"), "No answer yet to G2 after 0 minutes: run this command again, in the background.\n", "the wait names only the asked gates");
+  assert.equal(wait("G2"), "No answer yet to G2: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n", "the wait names only the asked gates");
   run("gate", "answer", "G3", "--option", "1");
-  assert.equal(wait("G2"), "No answer yet to G2 after 0 minutes: run this command again, in the background.\n", "an answer to another session's gate does not end the wait");
+  assert.equal(wait("G2"), "No answer yet to G2: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n", "an answer to another session's gate does not end the wait");
   run("gate", "answer", "G2", "--option", "1");
   assert.equal(wait("G2"), "No gate of yours waits for the owner, so there is nothing to wait for.\n");
   assert.equal(stop("claude-a")?.decision, undefined, "an answered gate starts no wait");

@@ -31,7 +31,7 @@ const HOOK = fileURLToPath(new URL("../plugins/sage/hooks/sage-hook.mjs", import
 const LAUNCHER = [fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url)), "sage-hook.mjs"];
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const { slotsFor, handle: hookHandle } = await import(HOOK);
-const SIDE_DIR = realpathSync(mkdtempSync(join(tmpdir(), "sage-side-")));
+const SIDE_DIR = mkdtempSync(join(tmpdir(), "sage-side-"));
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 function appendRows(dir, table, rows) {
   const file = join(dir, `${table}.tsv`);
@@ -124,7 +124,7 @@ const edit = (extra) => tool("Edit", { file_path: "/x/a.js" }, extra);
 const fileToolsOf = (extra) => [edit(extra), tool("Write", { file_path: "/x/a.js", content: "x" }, extra),
   tool("MultiEdit", { file_path: "/x/a.js", edits: [] }, extra), tool("NotebookEdit", { notebook_path: "/x/a.ipynb", new_source: "x" }, extra)];
 const checkout = (branch) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-checkout-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-checkout-"));
   spawnSync("git", ["init", "-q", "-b", branch, dir]);
   spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]);
   spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/acme/project.git"]);
@@ -225,7 +225,7 @@ test("T398 F-R1517-1: when the hook cannot read or save its state, it refuses th
 });
 
 test("T398 F-R1515-1: a chief subagent never uses the file tools, in any mode; memory notes stay allowed", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-memory-")));
+  const root = mkdtempSync(join(tmpdir(), "sage-memory-"));
   mkdirSync(join(root, "config", "projects"), { recursive: true });
   const s = session({ CLAUDE_CONFIG_DIR: join(root, "config") });
   const chief = { agent_id: "c1", agent_type: "sage:chief-of-staff", cwd: root };
@@ -296,7 +296,7 @@ test("T398 R1532-2: the hook never writes through a link at its temporary name, 
 });
 
 test("T347: in sage mode the chief writes only Markdown files of its own memory folder", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-memory-")));
+  const root = mkdtempSync(join(tmpdir(), "sage-memory-"));
   const config = join(root, "config"), memory = join(config, "projects", "-x-workspace-app", "memory"), outside = join(root, "outside");
   mkdirSync(memory, { recursive: true });
   mkdirSync(join(memory, "sub.md"));
@@ -716,7 +716,7 @@ test("T536: no push reaches the default branch through a remote with another nam
 });
 
 const FAKE_GH = (() => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-fake-gh-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-fake-gh-"));
   writeFileSync(
     join(dir, "gh"),
     `#!/usr/bin/env node
@@ -782,7 +782,7 @@ test("the first creation of main on GitHub, in the one gh api form, asks the use
   const off = session({ PATH: `${FAKE_GH}:${process.env.PATH}` });
   assert.equal(off.send(bash(CREATE)), undefined, "outside sage mode the hook judges nothing");
   assert.equal(asked(s.send(bash(CREATE))), ASKED, "GH_HOST and GH_REPO in the session do not change where the hook looks");
-  const bare = realpathSync(mkdtempSync(join(tmpdir(), "sage-no-repo-")));
+  const bare = mkdtempSync(join(tmpdir(), "sage-no-repo-"));
   assert.equal(asked(s.send(bash(CREATE, bare))), ASKED, "the folder is not read: the same answer from a folder that is not a git repo (DASH-C-SHELL-EXPANSION)");
   for (const command of [
     `gh api repos/o/r/git/refs -f sha=${ROOT_SHA} -f ref=refs/heads/main --method POST --hostname github.com`,
@@ -1507,7 +1507,7 @@ test("the merge rule refuses a merge after a long command (F-R79-2); the 1 MB pa
 
 test("the merge check refuses a merge when it cannot run, the hook refuses a merge or a push when it fails, and it still answers nothing to other commands", () => {
   const s = autopilotSession();
-  const plugin = realpathSync(mkdtempSync(join(tmpdir(), "sage-plugin-")));
+  const plugin = mkdtempSync(join(tmpdir(), "sage-plugin-"));
   cpSync(dirname(dirname(HOOK)), plugin, { recursive: true });
   writeFileSync(join(plugin, "skills/sage/sage.mjs"), 'throw new Error("a broken state tool");\n');
   const send = (event, env = s.vars) => spawnSync("node", [join(plugin, "hooks/sage-hook.mjs")], { input: JSON.stringify({ session_id: "s1", ...event }), encoding: "utf8", env });
@@ -2088,7 +2088,7 @@ test("C4: a file tool's path to a sage root that does not exist yet is compared 
 });
 
 const READ_ONLY_ROLES = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "pe", "lead"];
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), "sage-scratch-")));
+const SCRATCH = mkdtempSync(join(tmpdir(), "sage-scratch-"));
 const CHIEF_SHELL = /^sage: sage mode is on, so the chief does not change files, also not from the shell: /;
 const expectPass = (answer, chiefWrite, message) => (chiefWrite ? assert.match(denied(answer) ?? "", CHIEF_SHELL, message) : assert.equal(denied(answer), undefined, message));
 const SHELL_WRITES = ["sed -i '' 's/a/b/' README.md", "sed -i.bak s/a/b/ src/app.js", "echo x > README.md", "printf x >> notes.txt",
@@ -2393,7 +2393,7 @@ test("T931: in sage mode a lead's state-tool command and a reviewer's reads pass
 const SYSTEM_PATH = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
 const STASHES = ["git stash", "git stash push -m wip", "git stash save wip", "git stash pop", "git stash apply stash@{0}", "git stash drop", "git stash clear", "git stash list", "git stash show -p", "git -C /x/repo stash", "git --git-dir=/x/repo/.git stash pop", "git --git-dir /x/repo/.git stash", "cd /x && git stash", "sh -c 'git stash'"];
 const FAKES = (() => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-fakes-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-fakes-"));
   writeFileSync(join(dir, "ps"), "#!/bin/sh\necho 'Sat Jan  1 00:00:00 2000'\n");
   for (const name of ["kill", "pgrep", "pkill", "launchctl"]) writeFileSync(join(dir, name), "#!/bin/sh\nexit 0\n");
   for (const name of ["ps", "kill", "pgrep", "pkill", "launchctl"]) chmodSync(join(dir, name), 0o755);
@@ -3068,7 +3068,7 @@ test("T229, T1059: the board config rule refuses the ordinary shapes, the board'
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
   const BOARD = fileURLToPath(new URL("../plugins/sage/board/cli.mjs", import.meta.url));
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-rule-"))), home = join(dir, "home"), folder = join(home, ".config", "sage-board"), config = join(folder, "board.json");
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-rule-")), home = join(dir, "home"), folder = join(home, ".config", "sage-board"), config = join(folder, "board.json");
   mkdirSync(folder, { recursive: true }); writeFileSync(config, "{}\n"); writeFileSync(join(folder, "board.log"), "log\n");
   mkdirSync(join(dir, "other", "sage-board"), { recursive: true }); writeFileSync(join(dir, "other", "sage-board", "board.json"), "{}\n");
   symlinkSync(config, join(dir, "plain-name.txt"));
@@ -3361,7 +3361,7 @@ test("T94: the chief's text, the cap refusal and the state tool's skill spell th
 });
 
 test("T94-Q-SPACEPATH: with the plugin in a folder with a space, the chief text and the cap hint give a note, then a quoted command that runs as pasted", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage space-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage space-"));
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "my plugins", "sage"), { recursive: true });
   const tool = join(dir, "my plugins", "sage", "skills", "sage", "sage.mjs");
   const note = "The plugin path has a space: when the sandbox is on, it needs a plugin path without spaces.";
@@ -3385,7 +3385,7 @@ test("T94-Q-SPACEPATH: with the plugin in a folder with a space, the chief text 
 });
 
 test("T72-C5-STATECMD: with the plugin in a folder with a space, the read-only board note quotes the plugin path and preserves source-qualified gates", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage space-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage space-"));
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "my plugins", "sage"), { recursive: true });
   const tool = join(dir, "my plugins", "sage", "skills", "sage", "sage.mjs");
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "root"), SAGE_HOOKS_STATE: undefined };
@@ -3419,7 +3419,7 @@ test("T72-C6-OTHER: in sage mode, the chief's gate answer commands pass the hook
 });
 
 test("T94: the hook keeps the mode and autopilot state under the sage root, never in the temp folder", () => {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "sage-temp-")));
+  const temp = mkdtempSync(join(tmpdir(), "sage-temp-"));
   const s = session({ SAGE_HOOKS_STATE: undefined, TMPDIR: temp });
   s.send(prompt("sage mode"));
   s.send(prompt("autopilot on"));
@@ -3430,7 +3430,7 @@ test("T94: the hook keeps the mode and autopilot state under the sage root, neve
 });
 
 test("T94: when the state tool does not load, the hook still keeps its state under the sage root, and still refuses merges and pushes to main", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-broken-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-broken-"));
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "sage"), { recursive: true });
   writeFileSync(join(dir, "sage", "skills", "sage", "sage.mjs"), 'throw new Error("the state tool is broken");\n');
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "root"), SAGE_HOOKS_STATE: undefined };
@@ -3452,7 +3452,7 @@ test("T94: when the state tool does not load, or its config throws, the hook ref
     ['throw new Error("the state tool is broken");\n', "the state tool is broken"],
     ['export const config = () => { throw new Error("config.json cannot be read"); };\nexport const projectName = () => "p";\n', "config.json cannot be read"],
   ]) {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-broken-")));
+    const dir = mkdtempSync(join(tmpdir(), "sage-broken-"));
     cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "sage"), { recursive: true });
     writeFileSync(join(dir, "sage", "skills", "sage", "sage.mjs"), body);
     const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "root"), SAGE_HOOKS_STATE: undefined };
@@ -3469,7 +3469,7 @@ test("T94: when the state tool does not load, or its config throws, the hook ref
 });
 
 test("T94: an old hook state file in the temp folder is ignored, not trusted", () => {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "sage-temp-")));
+  const temp = mkdtempSync(join(tmpdir(), "sage-temp-"));
   mkdirSync(join(temp, "sage-hooks"));
   writeFileSync(join(temp, "sage-hooks", "s1.json"), JSON.stringify({ sage: true, autopilot: true }));
   const s = session({ SAGE_HOOKS_STATE: undefined, TMPDIR: temp });
@@ -3562,7 +3562,7 @@ test("T670-SLICE: a jq slice (.headSha[0:8]) or a Python slice (s[i:j], sha[:8])
 test("T670-ROOTVAR, T815, F-T1210-17: SAGE_HOME set from a variable or to a scratch path passes: an assignment is no write, and the chief's write through a variable set to the scratch folder passes", () => {
   const s = session();
   s.send(prompt("sage mode"));
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sage-scratch-")));
+  const scratch = mkdtempSync(join(tmpdir(), "sage-scratch-"));
   for (const command of [`S=${scratch}; SAGE_HOME=$S/home/sage node --test a.test.mjs > $S/out.txt 2>&1`, `SAGE_HOME=${scratch}/home/sage node --test a.test.mjs > ${scratch}/out.txt 2>&1`]) {
     assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `agent: ${command}`);
     expectPass(s.send(bash(command)), false, `chief: ${command}`);
@@ -3617,7 +3617,7 @@ test("F-T815-17, F-T815-6: command -v and -V run nothing; gh api with a bundled 
 });
 
 function scratchSession(extra = () => ({})) {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "sage-claude-tmp-")));
+  const temp = mkdtempSync(join(tmpdir(), "sage-claude-tmp-"));
   const s = session({ CLAUDE_CODE_TMPDIR: temp, ...extra(temp) });
   s.sage("config", "max_agents=20");
   s.send(prompt("sage mode"));
@@ -3632,7 +3632,7 @@ function scratchSession(extra = () => ({})) {
 }
 
 test("T594, T815: the shared root is the sage root's equal: no agent and no chief changes it by its literal path, a link or a file tool", () => {
-  const root = join(realpathSync(mkdtempSync(join(tmpdir(), "sage-shared-"))), "shared");
+  const root = join(mkdtempSync(join(tmpdir(), "sage-shared-")), "shared");
   const s = session({ SAGE_SHARED_HOME: root });
   const scratch = mkdtempSync(join(tmpdir(), "sage-scratch-"));
   for (const command of [`cp x ${join(root, "bindings.tsv")}`, `echo x >> ${join(root, "proj-abc123", "ledger.tsv")}`, `ln -s ${root} ${scratch}/link`, `rm -rf ${root}`]) {
@@ -3649,7 +3649,7 @@ test("T594, T815: the shared root is the sage root's equal: no agent and no chie
 });
 
 test("T594, T815: a project's own .sage folder is free; the home's .sage, when it is the shared root, is refused by its path, from ~ and after a cd", () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-home-")));
+  const home = mkdtempSync(join(tmpdir(), "sage-home-"));
   const s = session({ HOME: home, SAGE_SHARED_HOME: join(home, ".sage") });
   for (const command of ["echo x > .sage/x", "rm -rf .sage/cache", "cp a sub/.sage/b"]) {
     assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `agent: ${command}`);
@@ -3771,7 +3771,7 @@ test("Q4-CASE, T815: the named word keeps the command's own capitals", () => {
 
 test("missing command modules refuse command tools before protected API writes", () => {
   for (const missing of ["hooks/command-reader.mjs", "hooks/command-policy.mjs", "core/command-reader.mjs", "core/command-policy.mjs"]) {
-    const plugin = realpathSync(mkdtempSync(join(tmpdir(), "sage-missing-command-")));
+    const plugin = mkdtempSync(join(tmpdir(), "sage-missing-command-"));
     cpSync(dirname(dirname(HOOK)), plugin, { recursive: true });
     rmSync(join(plugin, missing), { force: true });
     for (const on of [false, true]) {
@@ -3834,7 +3834,7 @@ test("T196: a first-upload prompt cannot approve another field's target", () => 
 });
 
 function ghAgentSession() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-t197-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-t197-"));
   const gh = join(dir, "gh"), linked = join(dir, "linked"), hard = join(dir, "hard");
   writeFileSync(gh, "#!/usr/bin/env node\nthrow Error('fake gh must never execute');\n", { mode: 0o755 });
   symlinkSync(gh, linked); linkSync(gh, hard);
@@ -3961,7 +3961,7 @@ const nested = (role = "sage:qa", id = "child-call", extra = {}) => spawnAgent(r
 const namedQa = (s, id) => tool("Agent", { subagent_type: "sage:qa", prompt: BRIEF, name: leadAdd(s, "qa") }, { tool_use_id: id, ...LEAD });
 const resultOf = (id, agentId, extra = {}, status = "async_launched") => ({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: id, tool_response: { status, agentId }, ...extra });
 const ended = (agent_id, agent_type = "sage:qa", extra = {}) => ({ hook_event_name: "SubagentStop", agent_id, agent_type, stop_hook_active: true, ...extra });
-const LEAD_DIR = realpathSync(mkdtempSync(join(tmpdir(), "sage-leads-")));
+const LEAD_DIR = mkdtempSync(join(tmpdir(), "sage-leads-"));
 const leadSpawn = (id, n = 1, extra = {}) => tool("Agent", { subagent_type: "sage:lead", prompt: BRIEF, name: `lead-T${n}`, description: `lead-T${n}`, run_in_background: true }, { tool_use_id: id, cwd: LEAD_DIR, ...extra });
 const desktopLead = (id, description, extra = {}) => tool("Agent", { subagent_type: "sage:lead", prompt: BRIEF, description }, { tool_use_id: id, cwd: LEAD_DIR, ...extra });
 function leadRuns(s) {
@@ -5389,7 +5389,7 @@ test("F-T273-15: a hook call that never ends fails within its bound instead of s
 
 test("F-T273-16: a session holds one lead of a name lead-T<n> in any logbook, and TaskStop by that name stops only it", () => {
   const s = leadSession();
-  const b = realpathSync(mkdtempSync(join(tmpdir(), "sage-project-b-")));
+  const b = mkdtempSync(join(tmpdir(), "sage-project-b-"));
   const inB = (...args) => spawnSync("node", [TOOL, ...args, "--project", b], { encoding: "utf8", env: s.vars });
   inB("init");
   inB("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small");
@@ -6432,8 +6432,8 @@ test("T1363: a hidden finding head under a low finding still makes the report un
   }
   assert.match(stopOf(leadSession(), "hidden", report("FINDINGS", `${R6578}\n    K3 high a crash`), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "K3 high a crash"\./);
 });
-test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key is a finding line at any indent: with a tag, an arrow or prose before its severity, the report is unreadable, never a lower finding", () => {
-  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks", "  1. K2 → see K1"]) {
+test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key and that has a severity word is a finding line at any indent: with a tag, an arrow or prose before its severity, the report is unreadable, never a lower finding", () => {
+  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks"]) {
     const message = report("FINDINGS", lines("", "- K1 low a typo", tail));
     assert.equal(readReport(message).unreadable, true, tail);
     assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
@@ -6442,7 +6442,22 @@ test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key is a f
     assert.deepEqual((({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", lines("", "- K1 low a typo", tail)))), { severities: ["low"], unreadable: false }, tail);
   }
   const s = leadSession();
-  assert.match(stopOf(s, "tagged", report("FINDINGS", lines("", "- K1 low a typo", "  - K2 [security] high SQL injection")), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "- K2 \[security\] high SQL injection"\. .*A list item whose first word is a key is a finding line, at any indent\./);
+  assert.match(stopOf(s, "tagged", report("FINDINGS", lines("", "- K1 low a typo", "  - K2 [security] high SQL injection")), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "- K2 \[security\] high SQL injection"\. .*A line whose first word after any marks is a key, and that has a severity word, is a finding line, at any indent\./);
+});
+
+test("T1362 (F-T1362-3, F-T1362-6): a detail line led by a key-like word and with no severity word is text, after any mark: a list mark, an arrow, a quote mark or a)", () => {
+  for (const tail of ["  - e2e tests fail on the page", "  - UTF-8 names break the row", "  - K8s pods restart", "  - sha256 differs", "    1. 2nd step", "  → K2 has the same cause", "  > K2 has the same cause", "  a) K2 has the same cause", "  1. K2 → see K1", "  - K2 is not a blocker"]) {
+    assert.deepEqual((({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", lines("", "- K1 low a typo", tail)))), { severities: ["low"], unreadable: false }, tail);
+  }
+  assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "  - e2e tests fail on the page"))), undefined, "it backs the verdict");
+});
+
+test("T1362 (F-T1362-4): a line whose first word after any marks is a key and that has a severity word is a finding head, also with no list mark, so the report is unreadable", () => {
+  for (const tail of ["    K3 → high a crash", "    K3 [security] high a crash", "  > - K2 → high a crash", "  -K2 → high a crash", "  → K2 high a crash", "  > K2 critical a crash", "  a) K2 the token leaks, a high risk"]) {
+    const message = report("FINDINGS", lines("", "- K1 low a typo", tail));
+    assert.equal(readReport(message).unreadable, true, tail);
+    assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
+  }
 });
 
 test("T964: the lines of the lost runs pass the stop gate, or stop it once with the line and the word named", () => {

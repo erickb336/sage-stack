@@ -4,7 +4,7 @@ import { QUESTION } from "./fixtures/question-message.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -16,7 +16,7 @@ const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", impor
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 const SHA = fixtureHead;
 const temps = [];
-const temp = (prefix) => (temps.push(realpathSync(mkdtempSync(join(tmpdir(), prefix)))), temps.at(-1));
+const temp = (prefix) => (temps.push(mkdtempSync(join(tmpdir(), prefix))), temps.at(-1));
 after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 const LARGE = [["review-clean", "code-reviewer"], ["security-clean", "security-reviewer"], ["ux-clean", "ux-reviewer"], ["qa-pass", "qa"]];

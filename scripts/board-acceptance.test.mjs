@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +36,7 @@ function snapshot(directory) {
   }));
 }
 function fixture(t) {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-board-acceptance-")), project = join(dir, "project"), sources = [];
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-acceptance-")), project = join(dir, "project"), sources = [];
   mkdirSync(project);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const add = (id = "sample", tasks = [task("T1", "framed")]) => {

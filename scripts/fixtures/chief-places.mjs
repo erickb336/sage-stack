@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const HOME = `/sage-t1240-not-created-${process.pid}/home`;
 
 export function chiefPlaces() {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1240-")));
+  const temp = mkdtempSync(join(tmpdir(), "sage-t1240-"));
   const project = join(temp, "project");
   mkdirSync(join(project, "src"), { recursive: true });
   execFileSync("git", ["init", "-q", project], { env: { ...process.env, HOME: temp } });

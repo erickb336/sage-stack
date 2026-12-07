@@ -5,6 +5,7 @@ Read this compact index at entry. Choose skills from the actual available catalo
 | Decision or problem | Relevant principle skills |
 | --- | --- |
 | Product cases or experience | experience-first, exhaust-the-design-space |
+| A design, plan, proposal or goal | delusion-protocol |
 | Data model and structure | foundational-thinking, model-the-domain, type-system-discipline |
 | Validation and provider boundaries | boundary-discipline |
 | Concurrent writes and retries | separate-before-serializing-shared-state, make-operations-idempotent |

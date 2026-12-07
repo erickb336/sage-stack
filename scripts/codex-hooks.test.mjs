@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import { appendSyntheticHistory } from "./fixtures/codex-history-padding.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,7 @@ const PLUGIN = join(ROOT, "plugins/sage-codex");
 const MERGE = `gh pr merge 41 --squash --match-head-commit ${"a".repeat(40)}`;
 
 function scratch(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-hooks-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-codex-hooks-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const codex = join(dir, ".codex");
   mkdirSync(codex);

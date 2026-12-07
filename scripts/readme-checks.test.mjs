@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -98,14 +98,14 @@ test("a repeated heading gets -1, -2, and a heading that already has that slug g
 });
 
 test("a link with a bad % escape is a problem, not a crash", (t) => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-links-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-links-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "README.md"), "[ok](README.md) [bad](docs/100%.md) [bad](a%zz.md)\n");
   assert.deepEqual(linkProblems(dir, ["README.md"]), ["README.md:1: docs/100%.md has a bad % escape", "README.md:1: a%zz.md has a bad % escape"]);
 });
 
 test("a relative link, or a link to the main branch on GitHub, to a missing file or a missing anchor is a problem; another web link, code and a present anchor are not", (t) => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-links-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-links-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "docs"));
   writeFileSync(join(dir, "docs/guide.md"), "# Guide\n\n## What's new\n\n<a id=\"decide\"></a>\n\n## Step\n\n## Step\n");
@@ -133,7 +133,7 @@ test("a relative link, or a link to the main branch on GitHub, to a missing file
 });
 
 test("a link to the repository root, a query and a link to a folder on GitHub pass as on GitHub; reference links are checked (R1430-2, R1430-3)", (t) => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-links-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-links-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "docs"));
   writeFileSync(join(dir, "docs/guide.md"), "# Guide\n\n[root](../) [root](..) [plain](guide.md?plain=1) [line](guide.md?plain=1#L3) [query](guide.md?x=1#guide)\n");

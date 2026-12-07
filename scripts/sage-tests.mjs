@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, uptime } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +43,7 @@ function testEnv(vars = {}) {
 }
 
 function store(home = mkdtempSync(join(tmpdir(), "sage-home-")), name = "sage-project-", extra = {}) {
-  const project = realpathSync(mkdtempSync(join(tmpdir(), name)));
+  const project = mkdtempSync(join(tmpdir(), name));
   const pids = {};
   let prepared = false;
   const env = () => testEnv({ SAGE_HOME: home, SAGE_TEST_PIDS: JSON.stringify(pids), ...extra });
@@ -238,7 +238,7 @@ test("repair rounds are bounded, and a round that fixes nothing re-plans the tas
   finding(b, "T1", "--source", "qa", "--severity", "medium", "--summary", "problem 4");
   b.ok("finding", "triage", "T1", "F-T1-4", "fix");
   b.ok("finding", "close", "T1", "F-T1-3");
-  assert.equal(b.ok("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 3 repair rounds (limit 3). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
+  assert.equal(b.ok("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
 });
 
 test("one writer per branch", () => {
@@ -1727,7 +1727,7 @@ test("stable lock identity applies to waiter cleanup", () => {
 
 test("stable machine identity is recorded only inside the test identity gates", async t => {
   const { withLock } = await import(LIB);
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-machine-lock-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-machine-lock-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   withLock(dir, () => {
     const lock = join(dir, ".lock"), names = readdirSync(lock);
@@ -1737,7 +1737,7 @@ test("stable machine identity is recorded only inside the test identity gates", 
     assert.equal(owner.host, hostname());
   });
   assert.equal(existsSync(join(dir, ".lock")), false);
-  const otherTmp = mkdtempSync(join(realpathSync(tmpdir()), "sage-identity-other-tmp-"));
+  const otherTmp = mkdtempSync(join(tmpdir(), "sage-identity-other-tmp-"));
   t.after(() => rmSync(otherTmp, { recursive: true, force: true }));
   const queried = join(dir, "hardware-query");
   const guard = `import fs from "node:fs"; import cp from "node:child_process";
@@ -1770,7 +1770,7 @@ test("stable machine identity is recorded only inside the test identity gates", 
 
 test("unavailable machine identity never downgrades new owners to the legacy host rule", async t => {
   const { withLock } = await import(LIB);
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-unknown-machine-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-unknown-machine-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const previous = process.env.SAGE_TEST_MACHINE_ID;
   let owner;
@@ -1814,7 +1814,7 @@ test("unavailable machine identity never downgrades new owners to the legacy hos
 });
 
 test("stable machine identity reads simulated platform sources and refuses invalid values", t => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-platform-identity-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-platform-identity-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const linuxId = "0123456789ABCDEF0123456789ABCDEF";
   const macId = "01234567-89AB-CDEF-0123-456789ABCDEF";
@@ -4768,7 +4768,7 @@ test("T40: each agent role gets its model by task size; run add prints it and re
 });
 
 function sandboxPrep(extra = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-t94-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-t94-"));
   const env = testEnv({ HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), SAGE_WORKTREES: undefined, ...extra });
   const repo = (name) => {
     const dir = join(base, name);
@@ -5358,10 +5358,7 @@ test("F-T284-3 and F-T284-1: a held task takes no pr= or branch=; the sage may s
 });
 
 function approveRound(s) {
-  const task = rows(s.dir, "tasks")[0];
-  const max = Number(/max_rounds=(\d+)/.exec(s.ok("config"))[1]);
-  const question = `T1 is held after ${task.round} repair rounds (limit ${max + Number(task.extra || 0)}). What next?`;
-  const gate = s.ok("gate", "add", "--message", QUESTION, "T1", "--question", question, "--options", "merge as it is|one more round|keep held", "--recommend", "2").split(" ")[0];
+  const gate = s.ok("gate", "add", "--message", QUESTION, "T1", "--hold", "--recommend", "2").split(" ")[0];
   s.ok("gate", "answer", gate, "--option", "2");
   return `approval=${gate}`;
 }
@@ -5380,7 +5377,7 @@ test("F-T284-14: an approved move out of held gives the task exactly one more re
   s.ok("finding", "close", "T1", "F-T1-1");
   s.ok("task", "T1", "set", "state=reviewing");
   fix("two");
-  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair rounds did not make it clean/);
+  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair round did not make it clean/);
   s.ok("task", "T1", "set", "state=building", approveRound(s));
   assert.match(trail(s.dir).at(-1).decision, /^held → building: one more repair round \(G1\)$/);
   s.ok("task", "T1", "set", "state=reviewing");
@@ -5432,7 +5429,7 @@ test("F-T284-15: only a hold that round set gives one more round; a hold by task
   assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 1 /);
   s.ok("task", "T1", "set", "state=reviewing");
   s.fix("two");
-  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair rounds did not make it clean/, "the question's hold added no round");
+  assert.match(s.ok("round", "T1"), /^T1 held: 1 repair round did not make it clean/, "the question's hold added no round");
   assert.equal(rows(s.dir, "tasks")[0].hold, "round");
   s.ok("task", "T1", "set", "state=building", approveRound(s));
   assert.deepEqual([rows(s.dir, "tasks")[0].hold, rows(s.dir, "tasks")[0].extra], ["", "1"], "the round's hold gave one round, once");

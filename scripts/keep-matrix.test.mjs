@@ -18,7 +18,7 @@ const SHA = "a".repeat(40);
 const FORM = `gh pr merge 12 --squash --delete-branch --match-head-commit ${SHA}`;
 const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 
-const BASE = realpathSync(mkdtempSync(join(tmpdir(), "sage-keep-matrix-")));
+const BASE = mkdtempSync(join(tmpdir(), "sage-keep-matrix-"));
 const FAKES = realpathSync(mkdtempSync(join(at(".."), ".keep-matrix-fakes-")));
 process.on("exit", () => { for (const dir of [BASE, FAKES]) rmSync(dir, { recursive: true, force: true }); });
 const CALLS = join(FAKES, "gh-calls.log");

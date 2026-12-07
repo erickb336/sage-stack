@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -21,7 +21,7 @@ function installRealHook(install) {
 }
 
 function home() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-launcher-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-launcher-"));
   const cache = join(dir, ".claude", "plugins", "cache", "sage", "sage");
   const version = (v, withHook = true, release) => {
     mkdirSync(join(cache, v, "hooks"), { recursive: true });
@@ -191,7 +191,7 @@ test("this tree's plugin.json has a release, so older installs without one are r
 
 test("the launcher's own plugins tree decides, not HOME: a record and a release-999 folder planted under HOME never run", () => {
   const h = home();
-  const planted = realpathSync(mkdtempSync(join(tmpdir(), "sage-planted-")));
+  const planted = mkdtempSync(join(tmpdir(), "sage-planted-"));
   const plantedCache = join(planted, ".claude", "plugins", "cache", "sage", "sage", "999");
   mkdirSync(join(plantedCache, "hooks"), { recursive: true });
   mkdirSync(join(plantedCache, ".claude-plugin"), { recursive: true });

@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,7 +17,7 @@ const brief = (skip = []) => FIELDS.filter((f) => !skip.includes(f)).map((f) => 
 const NO_BRIEF = "sage: no checked brief for this task.";
 
 function world(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-brief-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-codex-brief-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, "project");
   spawnSync("git", ["init", "-q", "-b", "sage/t1", project]);

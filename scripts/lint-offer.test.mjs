@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -19,7 +19,7 @@ const PY = { "app/main.py": "print(1)\n" };
 const DOCS = { "README.md": "# A\n", "data.json": "{}\n", ".env": "A=1\n", "vendor/lib.rb": "x = 1\n", ".gitattributes": "vendor/** linguist-vendored\n" };
 
 function project(files, { binary = "none" } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-lint-offer-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-lint-offer-"));
   const folder = join(dir, "project");
   mkdirSync(folder);
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage") };
@@ -159,7 +159,7 @@ test("the offer detects each project's own languages: a JavaScript project, a Py
 });
 
 test("each extension of languages.json is the language that ast-grep 0.51.1 gives it, and JSON, Markdown and a dotfile with no extension are not in it", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-lint-languages-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-lint-languages-"));
   try {
     mkdirSync(join(dir, "rules"));
     writeFileSync(join(dir, "sgconfig.yml"), "ruleDirs: [rules]\n");

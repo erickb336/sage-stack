@@ -11,7 +11,7 @@ import { gate } from "../plugins/sage-codex/hooks/gate-hook.mjs";
 import { checkoutContains, resolveCheckoutPath, verifiedCheckout } from "../plugins/sage-codex/core/index.mjs";
 
 function fixture(t, homeName = ".codex") {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-managed-admission-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-managed-admission-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const main = join(dir, "main"), home = join(dir, homeName);
   const linked = join(home, "worktrees", "id", "project");

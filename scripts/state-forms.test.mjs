@@ -31,7 +31,7 @@ const WRITE_SAMPLES = [
 ];
 
 function world(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-forms-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-forms-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const bin = join(base, "bin");
   mkdirSync(bin);

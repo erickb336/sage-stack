@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -24,7 +24,7 @@ const CLAUDE = "claude-chief-session", CODEX = "019a0000-0000-7000-8000-00000000
 const timeout = 60_000;
 
 function world(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-queue-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-queue-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_HOOKS_STATE: join(base, "hooks"), SAGE_TEST_PIDS: "{}" };
   delete env.SAGE_HOME;
@@ -102,17 +102,17 @@ test("T1057: a queued Claude chief is told once at its stop to wait in the backg
   w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
   const queued = w.claude("run", "add", "T1", "--role", "qa");
   w.hook({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: `node ${CLAUDE_TOOL} run add T1 --role qa --project ${w.project}` }, tool_response: { stdout: queued } });
-  const stop = w.hook({ hook_event_name: "Stop", last_assistant_message: "R4 waits." });
+  const stop = w.hook({ hook_event_name: "Stop", last_assistant_message: "The QA run waits for a slot." });
   assert.equal(stop?.decision, "block");
   assert.match(stop.reason, /^sage: R4 is queued \(place 1\)\. Before you stop, run node \S+\/hooks\/wait\.mjs --slot R4 in the project's folder, as a Bash command of its own in the background \(run_in_background true\)\. It ends when it is admitted, and its end wakes you to start the agent\.$/);
-  assert.equal(w.hook({ hook_event_name: "Stop", last_assistant_message: "R4 waits.", stop_hook_active: true }), undefined, "the stop is blocked once");
+  assert.equal(w.hook({ hook_event_name: "Stop", last_assistant_message: "The QA run waits for a slot.", stop_hook_active: true }), undefined, "the stop is blocked once");
   const wait = new Promise((done) => execFile("node", [WAIT, "--slot", "R4"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, timeout }, (error, stdout) => done({ error, stdout })));
   await new Promise((done) => setTimeout(done, 300));
   w.claude("run", "done", "R2", "--status", "failed", "--why", "stopped");
   const { error, stdout } = await wait;
   assert.equal(error, null);
   assert.match(stdout, /^R4 \(qa on T1\) is admitted: start its agent now, by \d\d:\d\d UTC, or the run ends as failed\.\n$/);
-  assert.match(w.hook({ hook_event_name: "Stop", last_assistant_message: "R4 starts." })?.reason ?? "", /^sage: R4 \(qa on T1\) is admitted from the queue: start its agent now/, "an untold admission blocks the stop, so the chief starts the agent");
+  assert.match(w.hook({ hook_event_name: "Stop", last_assistant_message: "The QA run starts." })?.reason ?? "", /^sage: R4 \(qa on T1\) is admitted from the queue: start its agent now/, "an untold admission blocks the stop, so the chief starts the agent");
 });
 
 test("T1057: an admitted run whose agent does not start within 10 minutes ends as failed, and the next queued run takes its place", (t) => {

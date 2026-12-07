@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,7 +16,7 @@ const SONAR = "| SonarQube | Judges new code only | Judge the change, not the pa
 const ODD = "| Betterer | Keeps a results file | Nothing: the opposite example | No file in the project | <https://example.org/betterer> | 2026-11-14 |";
 
 function scratchHomeWithSharedRootFromSageHome(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-prior-art-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-prior-art-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const env = { PATH: process.env.PATH, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), CODEX_HOME: join(dir, "codex-home"), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   mkdirSync(env.HOME);

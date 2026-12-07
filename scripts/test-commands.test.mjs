@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { testFiles, unrunTestFiles } from "./test-commands.mjs";
@@ -26,7 +26,7 @@ test("each scripts/*.test.mjs runs with no list to edit, a browser one in test:b
 
 const STAND_INS = ["a", "b", "c", "d", "e", "f", "g"].map((name) => `scripts/${name}.test.mjs`);
 function standIns(t) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sage-test-runner-"));
+  const root = mkdtempSync(join(tmpdir(), "sage-test-runner-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   t.after(() => rmSync(`${root}-link`, { force: true }));
   mkdirSync(join(root, "scripts"));

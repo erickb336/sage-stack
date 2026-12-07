@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { test } from "node:test";
@@ -56,7 +56,7 @@ test("the sage marketplace and the Codex manifest match the documented formats",
 });
 
 function installed(t, { trust = [], cliVersion, threads = "[agents]\nmax_concurrent_threads_per_session = 10\n", more = {} } = {}) {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-home-")));
+  const home = mkdtempSync(join(tmpdir(), "sage-codex-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = join(home, "plugins/cache/sage/sage/0.1.0");
   mkdirSync(root, { recursive: true });
@@ -84,7 +84,7 @@ const START = "To start sage mode, the user sends this message alone: sage mode"
 const RESET = /could not turn autopilot off in the saved mode of this session\. Autopilot still merges nothing until the owner sends "autopilot on" again in this session\./;
 
 test("T677 lifecycle: startup and resume turn autopilot off in the mode file; a failed reset says that merges still wait", async (t) => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-t115-reset-")));
+  const home = mkdtempSync(join(tmpdir(), "sage-t115-reset-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const env = { HOME: home, CODEX_HOME: home, SAGE_HOME: join(home, "mode-root") };
   const dir = modeDirectory(env);

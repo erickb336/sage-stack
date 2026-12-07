@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -159,26 +159,27 @@ test("F-T984-2: a picture of arrows alone, with no box mark, is a picture: its i
   assert.deepEqual(textProblems(flow.text), []);
 });
 
-test("the raw-id check has none of the false hits that the PE found: the Ref line, the Page block, code, the board, a message with no kind", () => {
+test("the raw-id check has none of the false hits that the PE found: the Ref line, the Page block, code, the board, a path or a link", () => {
   const out = render(fixture("10-catch-up.json"));
   assert.match(out.text, /Ref: T984 · T995 to T997/);
   assert.deepEqual(textProblems(out.text), [], "the Ref line and the Page block's path may name ids");
   assert.deepEqual(textProblems(out.text.replace("18:00 today.", "18:00 today, on the Mac with the `M4` chip.")), [], "a word in code is not an id");
   assert.deepEqual(textProblems(out.text.replace("18:00 today.", "18:00 today. R2-D2, MT5, T-10 and 4K are words.")), []);
   assert.deepEqual(textProblems(`${out.text}\n\n**sage board** · built 2026-11-11 20:00 UTC\n### 🔴 Needs you\n**1 · T10 a task** · G7`), [], "the board's text is not the message's own");
-  assert.deepEqual(textProblems("The board: T10 waits for G7 in M4, and ├─ marks a tree."), [], "a message that names no kind is not checked");
+  assert.deepEqual(textProblems(out.text.replace("18:00 today.", "18:00 today: /Users/you/pages/T10/a.html and http://127.0.0.1:4/pages/T10/b.html.")), [], "a path and a link");
+  assert.deepEqual(textProblems("The board: T10 waits for G7 in M4, and ├─ marks a tree."), [textProblems(out.text.replace("18:00 today.", "T10, G7, M4.")).find((p) => /raw ids/.test(p))], "a message that names no kind: its raw ids only, not its tree marks");
 });
 
 test("T1005: messageMiss gives the note of a hand-written message that misses its kind's shape, with each problem, and names with no word of the message", () => {
   const out = render(fixture("02-question.json")).text;
   assert.equal(messageMiss(out), undefined, "a message that fits");
-  assert.equal(messageMiss("Done: T10 merged.\n├─ next"), undefined, "a message with no kind");
+  assert.deepEqual(messageMiss("Done: T10 merged.\n├─ next").names, ["raw ids"], "a message with no kind: the rules for every message only");
   const hand = out.replace(/\n\n### Due\n\n[\s\S]*?(?=\n\n)/, "").replace(/\(my\s+pick\)/, "").replace("### Where\n\n", "### Where\n\nT4242, and\n├─ a tree.\n");
   const miss = messageMiss(hand);
   assert.equal(miss.kind, "question");
   assert.deepEqual(miss.names, ["tree marks", "raw ids", "missing: Due", "no pick"]);
   assert.deepEqual(miss.note.split("\n").slice(1, -1), textProblems(hand).map((p) => `- ${p}`), "the note lists each problem of the text check");
-  assert.match(miss.note, /^sage: your last message names the kind "question"/);
+  assert.match(miss.note, /^sage: the owner reads your last message cold, and it names the kind "question"/);
   const needed = /\n\n### Due\n\n[\s\S]*?(?=\n\n)/.exec(out)[0];
   assert.deepEqual(messageMiss(out.replace(needed, "").replace("\n\n### Default", `${needed}\n\n### Default`)).names, ["out of order: Due"]);
   const chart = render(fixture("09-state-chart.json")).text.replace(/```[\s\S]*?```/g, "");
@@ -587,7 +588,7 @@ test("T1023: the presentation skill's before and after example: the check notes 
 });
 
 function sandbox() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-t984-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-t984-"));
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"),
     NODE_OPTIONS: `--import=${JSON.stringify(join(HERE, "kill-spy.mjs"))}`, [LOG]: join(base, "owner-port.log") };
   delete env.SAGE_WORKTREES;

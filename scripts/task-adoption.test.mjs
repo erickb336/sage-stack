@@ -1,7 +1,7 @@
 import './test-env.mjs';
 import { tname } from "./task-names.mjs";
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, realpathSync, rmSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, chmodSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -17,7 +17,7 @@ const tool = createStateTool({ defaultRoot: env => env.SAGE_HOME });
 const snapshot = dir => Object.fromEntries(readdirSync(dir, { withFileTypes: true }).map(entry => [entry.name,
   entry.isDirectory() ? snapshot(join(dir, entry.name)) : readFileSync(join(dir, entry.name), 'utf8')]));
 function fixture(t, sourceTask = 'T536', branch = BRANCH) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'sage-adoption-')));
+  const root = mkdtempSync(join(tmpdir(), 'sage-adoption-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const project = join(root, 'project'); mkdirSync(project);
   installMergeHead(project);
@@ -102,12 +102,11 @@ test('T48: one explicit approval grants adopted round five, never round six', t 
   let before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);
-  const question = 'Approve one more repair round for T1 after 4 spent rounds and limit 3?';
-  s.ok('gate', 'add', '--message', QUESTION, 'T1', '--question', question, '--options', 'approve|decline', '--recommend', 'approve');
+  s.ok('gate', 'add', '--message', QUESTION, 'T1', '--hold', '--recommend', '2');
   before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building', 'approval=G1'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);
-  s.ok('gate', 'answer', 'G1', '--option', '1');
+  s.ok('gate', 'answer', 'G1', '--option', '2');
   s.ok('task', 'T1', 'set', 'state=building', 'approval=G1');
   assert.equal(s.task().extra, '2');
   assert.equal(s.task().round, '4');

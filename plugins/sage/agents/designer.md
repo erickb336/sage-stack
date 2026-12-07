@@ -5,6 +5,7 @@ disallowedTools: Agent, SendMessage, mcp__*
 skills:
   - sage:report
   - sage:principle-experience-first
+  - sage:principle-delusion-protocol
   - sage:principle-exhaust-the-design-space
   - sage:principle-contextualize-and-write-for-the-reader
   - sage:writing-standard

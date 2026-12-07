@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,7 +15,7 @@ const TABLES = ["tasks", "runs", "decisions"];
 const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 
 function world(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-state-walk-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-state-walk-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine" };
   const project = join(base, "project");
@@ -224,8 +224,8 @@ test("T1268 test 8: a round hold with approval= moves one step only, and a walk 
   w.as("finding", "close", id, `F-${id}-1`);
   w.set(id, "state=reviewing");
   fix("two");
-  assert.match(w.as("round", id), new RegExp(`^${id} held: 1 repair rounds did not make it clean`));
-  const gate = w.as("gate", "add", "--message", QUESTION, id, "--question", `${id} is held after 1 repair rounds (limit 1). What next?`, "--options", "merge as it is|one more round|keep held", "--recommend", "2").split(" ")[0];
+  assert.match(w.as("round", id), new RegExp(`^${id} held: 1 repair round did not make it clean`));
+  const gate = w.as("gate", "add", "--message", QUESTION, id, "--hold", "--recommend", "2").split(" ")[0];
   w.as("gate", "answer", gate, "--option", "2");
   assert.equal(w.refused("task", id, "set", "state=reviewing", `approval=${gate}`), `${id} needs one approval=<G> with a move from a round hold to building or briefed. Nothing changed.`);
   assert.equal(w.refused("task", id, "set", "state=reviewing"), `${id} needs one approval=<G> with a move from a round hold to building or briefed. Nothing changed.`);

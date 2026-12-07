@@ -4,17 +4,17 @@
 
 A round hold needs an explicit answer from the owner. A default answer does not lift the hold.
 
-When `round` says held, it prints the one hold question of that hold. Open that gate on the task, with the question and the options exactly as printed. For a task with four spent rounds and a current limit of three:
+When `round` says held, it prints the command that asks the one hold question of that hold. Open that gate on the task with `--hold`: the state tool writes the question and its three answers, and records the gate as a hold question. For a task with four spent rounds and a current limit of three:
 
 ```text
-sage gate add T1 --question "T1 is held after 4 repair rounds (limit 3). What next?" --options "merge as it is|one more round|keep held" --recommend <n> --message <the question message file>
+sage gate add T1 --hold --recommend <n> --message <the question message file>
 ```
 
-The state tool fixes the question and its three answers. Recommend one answer, and never answer for the owner. Record the owner's answer with `sage gate answer G1 --option <n> --project <folder>`. Use the actual gate ID.
+The gate asks "T1 is held after 4 repair rounds (limit 3). What next?". Each hold question counts only for the hold in which you asked it: when the hold ends, every hold question of the task is spent, also an open one. A task that is not held by its repair rounds gets no hold question. Recommend one answer, and never answer for the owner. Record the owner's answer with `sage gate answer G1 --option <n> --project <folder>`. Use the actual gate ID.
 
 | Answer | What the state tool does | Your next step |
 | --- | --- | --- |
-| 1 merge as it is | The answer moves the task out of the hold, with no repair round: to verifying when no medium or high finding is open and the branch tip has a full clean cycle, else to reviewing. | Move or dismiss each open fix finding as the owner said (a medium fix of the round moves only after the owner answers move to a question that names it, and the move names that question: `--gate G<n>`). Then the lead runs the clean cycles. A later `round` holds the task again and needs a new hold question. |
+| 1 merge as it is | The answer moves the task out of the hold, with no repair round: to verifying when no medium or high finding is open and the branch tip has one clean cycle (the merge check still needs all the clean cycles of the task), else to reviewing. | Move or dismiss each open fix finding as the owner said (a medium fix of the round moves only after the owner answers move to a question that names it, and the move names that question: `--gate G<n>`). Then the lead runs the clean cycles. A later `round` holds the task again and needs a new hold question. |
 | 2 one more round | Nothing yet. | Run `sage task T1 set state=building approval=G1`, or `state=briefed` when a new brief is needed. |
 | 3 keep held | Nothing: the task stays held. | Wait for the owner. Ask the hold question again only when something changed. |
 
@@ -22,7 +22,7 @@ The state tool fixes the question and its three answers. Recommend one answer, a
 
 The limit is `max_rounds + extra`. One "one more round" answer permits the next round above the greater of spent rounds and that limit. This example permits round five; round six holds again. The task keeps its cumulative rounds, PR, branch, earlier allowances and review minimum.
 
-Missing, other, wrong-task, stale, malformed or used answers refuse before any changes. A repeated `sage task T1 set` call after success refuses and adds nothing. After an uncertain result, read the task before a new request. The allowance and used gate IDs share one task-row write. A gate in the earlier form ("Approve one more repair round for T1 after 4 spent rounds and limit 3?", options `approve|decline`), answered approve, works as "one more round".
+Missing, other, wrong-task, stale, malformed or used answers refuse before any changes. A repeated `sage task T1 set` call after success refuses and adds nothing. After an uncertain result, read the task before a new request. The allowance and used gate IDs share one task-row write. A question asked without `--hold`, also in the earlier form with the options `approve|decline`, is no hold question.
 
 ## An extra round in autopilot
 

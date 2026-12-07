@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const BUILT = fileURLToPath(new URL("../plugins/sage-codex", import.meta.url));
 const RECORDS = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/codex-owner-records.json", import.meta.url)), "utf8"));
-const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), "sage-autopilot-gate-")));
+const SCRATCH = mkdtempSync(join(tmpdir(), "sage-autopilot-gate-"));
 process.on("exit", () => rmSync(SCRATCH, { recursive: true, force: true }));
 process.env.HOME = SCRATCH;
 process.env.SAGE_HOME = join(SCRATCH, "sage");
