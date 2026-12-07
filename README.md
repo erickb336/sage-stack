@@ -3,20 +3,18 @@
 **sage-stack is a multi-agent development stack for Claude Code and Codex: a team of agents builds, reviews and proves your work, and you review results instead of code.**
 You turn on sage mode in a session, and the session becomes your chief of staff. You say what you want; agents design, build, review and test it, and you get a pull request with evidence.
 
-<p align="center">
-  <a href="https://github.com/erickb336/sage-stack/actions/workflows/check.yml"><img alt="checks" src="https://github.com/erickb336/sage-stack/actions/workflows/check.yml/badge.svg"></a> <a href="LICENSE"><img alt="licence" src="https://img.shields.io/github/license/erickb336/sage-stack"></a>
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
+  <img alt="The board in a browser, with SAMPLE DATA: every task, question and project is made up. Needs you comes first, with two questions, each with its choices and the chief's pick. Under it are the agents at work, the progress of each milestone, and the tasks done in the last 7 days." src="docs/assets/board-light.png" width="100%">
+</picture>
+
+*The board, with sample data: what needs you, what moves, and what was done, on one page. See [The board](#the-board).*
+
+<p align="center"><a href="https://github.com/erickb336/sage-stack/actions/workflows/check.yml"><img alt="checks" src="https://github.com/erickb336/sage-stack/actions/workflows/check.yml/badge.svg"></a> <a href="LICENSE"><img alt="licence" src="https://img.shields.io/github/license/erickb336/sage-stack"></a></p>
 
 **Status:** early, used every day by its author to build sage-stack itself. Claude Code is supported; in Codex (the CLI and the desktop app), sage mode, autopilot, the shared logbook and the board phrases work through the sage plugin ([sage in Codex](docs/guide/codex.md)). Tested on macOS, and in CI on Ubuntu (Linux); Windows is not supported.
 
 Start with the [Quick start](#quick-start). Then follow one task from start to merge in [Learn sage in 5 minutes](docs/guide/learn-sage.md).
-
-<a href="docs/assets/hero-light.svg">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img alt="sage: your chief of staff for Claude Code and Codex. To start, send the words sage mode as a message of its own, with no quote marks. A hooded toad sage, the chief of staff, meditates in a misty mountain world. Around it, its team on a loop: designer, PE (principal engineer), implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
-</picture>
-</a>
 
 ## The board
 
@@ -26,16 +24,18 @@ The board is your view of the work, in the chat and in a browser on your Mac. Se
 - **see what moves and what was done:** the tasks and agents at work, the progress of each milestone, and the tasks merged since you last looked;
 - **open a task:** its state, its next step, its agents and its pull request.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
-  <img alt="All projects, the first screen of the board, with SAMPLE DATA: every task, question and project is made up. The tree of projects is at the left. Needs you is full width, oldest first, with the choices of each question on its row. Under it are At work and Milestones." src="docs/assets/board-light.png" width="100%">
-</picture>
-
 <img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the sessions and the milestones. The view zooms in on Needs you, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-dark.gif" width="100%">
 
-*The first screen of the board, then a 9-second loop, both with sample data. Watch the [full tour of 9 pages](docs/assets/board-tour.mp4) (MP4, 53 seconds), or read the [board guide](docs/guide/board.md).*
+*A 9-second loop of the board, with sample data. Watch the [full tour of 9 pages](docs/assets/board-tour.mp4) (MP4, 53 seconds), or read the [board guide](docs/guide/board.md).*
 
 ## Why "sage"?
+
+<a href="docs/assets/hero-light.svg">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <img alt="sage: your chief of staff for Claude Code and Codex. To start, send the words sage mode as a message of its own, with no quote marks. A hooded toad sage, the chief of staff, meditates in a misty mountain world. Around it, its team on a loop: designer, PE (principal engineer), implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
+</picture>
+</a>
 
 In *Naruto*, a sage stays still to gather natural energy, and sees more than in normal combat. sage mode works the same way (a mode that you turn on by name comes from pstack's **poteto mode**):
 
