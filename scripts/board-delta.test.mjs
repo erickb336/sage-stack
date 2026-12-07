@@ -139,6 +139,17 @@ test("T1296: after the first model a page gets each change as a delta, and the d
   assert.ok(!("levels" in first.data) && !("search" in first.data), "the page sorts its levels and search rows itself");
 });
 
+test("T1374: a task's board column reaches a page in a delta, and the page's copy matches a new page's model", async t => {
+  const f = await board(t), page = connect(f); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  const columnOf = model => model.tasks.find(task => task.id === "T4")?.column;
+  assert.equal(columnOf(page.page.model), "backlog");
+  await f.change(tables => { tables.tasks.find(task => task.id === "T4").state = "building"; }, model => columnOf(model) === "building");
+  await same(f, page);
+  assert.equal(columnOf(page.page.model), "building");
+  assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the change came as a delta, not a second model");
+});
+
 test("T1296: a page that reconnects with its Last-Event-ID gets only the deltas it missed", async t => {
   const f = await board(t), first = connect(f);
   await first.until(frame => frame.event === "model", "the first model");

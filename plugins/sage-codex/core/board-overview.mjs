@@ -99,7 +99,7 @@ function taskRow(task, chiefs, names) {
   if (kept && JSON.stringify(chief) === kept.chief && kept.names.every(([id, name]) => nameOf(id) === name)) return kept.row;
   const read = [], step = stepOf(task), row = rowState(task);
   const value = {
-    ...named(task), project: task.group, state: task.state, row, word: task.word ?? null, ended: !isOpen(task), ...taskSentence(task, id => { const name = nameOf(id); read.push([id, name]); return name; }, row === "needs"),
+    ...named(task), project: task.group, state: task.state, column: task.column, row, word: task.word ?? null, ended: !isOpen(task), ...taskSentence(task, id => { const name = nameOf(id); read.push([id, name]); return name; }, row === "needs"),
     priority: task.priority || null, kind: task.kind || null, size: task.size || null, pr: task.pr || null,
     chief, needsYou: row === "needs", waits: task.waitLine?.text ?? null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
