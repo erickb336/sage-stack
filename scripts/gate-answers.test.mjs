@@ -408,6 +408,7 @@ test("the Claude Stop hook asks an idle chief with open gates to start the gates
   assert.equal(told.decision, "block");
   assert.ok(told.reason.startsWith("sage: G1 waits for the owner, and no agent or command of yours runs"));
   assert.ok(told.reason.includes(`${WAIT} --gates C1`) || told.reason.includes(`"${WAIT}" --gates C1`), told.reason);
+  assert.match(told.reason, /with run_in_background true and the timeout 7200000,/, "F-T1386-13: the longest background time limit, 2 hours, so an unattended session wakes 4 times less often than with the 30-minute default");
   assert.equal(stop([])?.decision, undefined, "told once for the same open gates");
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Name?", "--options", "a|b", "--recommend", "a");
   assert.equal(stop([], true)?.decision, undefined, "never blocks a stop that a block started");
@@ -463,10 +464,11 @@ test("T1379: the gates wait as the chief runs it has no 9-minute end, so no wake
   try {
     await new Promise((done) => setTimeout(done, 3000));
     assert.equal(closed, false, `the wait ended with no change: ${out}`);
-  } finally {
     w.owner("codex", "gate", "answer", "G1", "--option", "1", "--via", "board");
+    await ended;
+  } finally {
+    if (!closed) child.kill("SIGKILL");
   }
-  await ended;
   assert.match(out, /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own: this hook applies the answer then, and tells you what it did\.\n$/);
 });
 
@@ -682,6 +684,27 @@ test("T1177: in a logbook that is not shared, the Stop hook and the gates wait n
   run("gate", "answer", "G2", "--option", "1");
   assert.equal(wait("G2"), "No gate of yours waits for the owner, so there is nothing to wait for.\n");
   assert.equal(stop("claude-a")?.decision, undefined, "an answered gate starts no wait");
+});
+
+test("F-T1386-12: in a logbook that is not shared, a question that opens while the gates wait runs ends the wait at once, so the chief starts it again with that question too", async (t) => {
+  const w = scratch(t);
+  const run = (...args) => claude.sage([...args, "--project", w.project], w.env);
+  run("init");
+  run("task", "add", "--name", tname(), "--title", "a", ...ADD);
+  run("gate", "add", "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
+  const child = spawn(process.execPath, [WAIT, "--gates", "G1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "", closed = false;
+  child.stdout.on("data", (d) => (out += d));
+  const ended = new Promise((done) => child.on("close", () => done((closed = true))));
+  try {
+    await new Promise((done) => setTimeout(done, 500));
+    assert.equal(closed, false, `the wait ended before a change: ${out}`);
+    run("gate", "add", "T1", "--question", "Name?", "--options", "a|b", "--recommend", "a", "--message", QUESTION);
+    await Promise.race([ended, new Promise((done) => setTimeout(done, 20_000))]);
+  } finally {
+    if (!closed) child.kill("SIGKILL");
+  }
+  assert.equal(out, "G2 opened while this wait ran, and it watches only G1. Start it again now, in the background with the timeout 7200000, and send the owner no message: add each new question that you asked, for example --gates G1,G2, and leave out a question of another session.\n");
 });
 
 test("T1177: in a logbook that is not shared, a milestone's breakdown gate and the move gate start the gates wait of the session that asked them", (t) => {
