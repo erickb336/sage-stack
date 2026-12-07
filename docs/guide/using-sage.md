@@ -264,7 +264,10 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 
 - **Who picks up a board answer.** The chief that owns the question's task now, also after a takeover; the chief that opened a question with no task, such as the lint offer; or the receiving chief of a takeover gate. Its hook reads your answer at its next step, applies it, records the pickup and tells the chief what it did.
 - **A Claude chief** that is idle, with open questions and nothing else running, starts a wait in the background first (`wait.mjs --gates`), so that your board answer wakes it.
-- **A Codex chief** sees a board answer at its next turn: your next message in its chat, or its next tool call. Send any message there to make it act now.
+- **The wait is quiet.** It ends when you answer, and it does not end every few minutes to say that nothing changed. So you get a message only when something changed: an answer, a report, a failed or stopped run, a CI result or a new question.
+  - **With no answer**, the wait ends only after a day (so that a wait that a crashed session left behind stops), or when Claude Code stops it. Then the chief starts it again and sends you no message.
+  - **Limit:** in a session that runs unattended, such as a `claude -p` run or a cloud session, Claude Code stops a background command after 30 minutes. The chief then starts the wait again; it sends you no message, but only its instructions keep it quiet then, not a check.
+- **A Codex chief** sees a board answer at its next turn: your next message in its chat, or its next tool call. Send any message there to make it act now. It has no wait, so nothing wakes it to say that nothing changed.
 - **An answer that cannot act** at the pickup, for example a takeover gate that a new run made out of date, goes away. The question is open again, and the chief tells you why.
 
 ## Sage's messages
