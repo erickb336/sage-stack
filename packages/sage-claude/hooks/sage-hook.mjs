@@ -169,8 +169,6 @@ function handleEvent(input, state, slots) {
       const others = main ? sessionsNote(input) : "";
       if (others) notes.push(others);
     }
-    if (state.sage && state.shapeNote) notes.push(state.shapeNote);
-    delete state.shapeNote;
     const picked = main ? pickupNote(input, state) : "";
     if (picked) notes.push(picked);
     return notes.length ? context(event, notes.join("\n\n---\n\n")) : undefined;
@@ -206,17 +204,16 @@ function handleEvent(input, state, slots) {
   if (event === "Stop" && main && Array.isArray(input.background_tasks)) slots.reconcile(input.background_tasks.map((t) => t?.id));
   if (event === "Stop" && main && state.sage) {
     let miss;
-    delete state.shapeNote;
     try { miss = typeof input.last_assistant_message === "string" && core.messageMiss(input.last_assistant_message); } catch {}
     if (miss) {
-      state.shapeNote = miss.note;
       try {
         mkdirSync(stateDir(), { recursive: true });
         appendFileSync(join(stateDir(), "shape-misses.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: miss.kind, problems: miss.names })}\n`);
       } catch {}
     }
     const gates = pickupNote(input, state) || (!input.stop_hook_active && gatesWaitNote(input, state));
-    if (gates) return { decision: "block", reason: gates };
+    const reason = [!input.stop_hook_active && miss?.note, gates].filter(Boolean).join("\n\n");
+    if (reason) return { decision: "block", reason };
   }
   if (event === "SubagentStop" && ours) keepRunText(input.cwd, "reports", () => slots.runOf(input.agent_id)?.run, input.last_assistant_message);
   if (event === "SubagentStop" && input.agent_type === "sage:lead" && typeof input.last_assistant_message === "string" && core.missingFields(REPORT_FIELDS, input.last_assistant_message).length) return undefined;

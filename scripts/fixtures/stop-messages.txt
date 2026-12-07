@@ -1,0 +1,145 @@
+Sample chief stop messages for the message check (T1378). Written by hand in the shape of real
+messages, with no private text. Each sample starts with a line "==== <name> | expect: <problem
+names, or none>". scripts/stop-messages.test.mjs runs each sample through the check.
+
+==== waiting note with ids | expect: raw ids
+Nothing has changed: T1345 still waits for G434, and R6666 runs its QA. The wait runs again.
+
+==== waiting note, rewritten | expect: none
+Nothing has changed since 14:10. The question about the board's link check still waits for your answer, and QA of the security texts runs.
+
+### Needs you
+
+Nothing new: the board question stays open until you answer it.
+
+Ref: T1345 · G434 · R6666
+
+==== merge report with a hidden ask | expect: raw ids, hidden ask
+PR 79 merged at 15:02: imports now keep the pieces that a person left out, and T262 can start.
+
+Should the pieces a person left out be deleted with their import, or kept?
+
+==== merge report, rewritten | expect: none
+The import change merged at 15:02: imports now keep the pieces that a person left out, and the next import task can start.
+
+### Needs you
+
+Answer: when a person deletes an import, should the pieces that they left out go too?
+1. Keep them (my pick): nothing is lost, and you delete them by hand.
+2. Delete them with the import.
+Default: keep them.
+
+Ref: PR 79 · T262
+
+==== show board reply with the pairing link | expect: none
+sage board · 07:18 CET
+
+### 🔴 Needs you
+- The board's link check: approve the design? Answer on the board.
+
+### Moving now
+- 🟡 Real project paths: in the build, look at it.
+
+More: http://127.0.0.1:43123
+
+Ref: T1345 T1362
+
+Sage board started: http://127.0.0.1:43123/app/#pair=Zm9vYmFyYmF6&project=sage-43265b
+
+==== pairing link sent by hand | expect: pairing link
+The board runs again after the restart. Open http://127.0.0.1:43123/app/#pair=Zm9vYmFyYmF6&project=sage-43265b to pair this browser.
+
+==== reply with a file path | expect: none
+The research page is ready: /Users/you/sage-worktrees/sage-43265b/pages/T1375/research.html. It ranks six patterns, and the first fix is to check every message.
+
+==== reply with ids in code | expect: none
+The check runs in the Stop hook. To run its tests alone:
+
+```
+node --test scripts/chief-shape-note.test.mjs   # T1378, R6690
+```
+
+==== plain progress line | expect: none
+Starting the lead for the new words now.
+
+==== reply that quotes your question | expect: none
+You asked: "Can the board show what each task cost?" Yes: each task's page shows its agent time and tokens, and the board's Overview shows the week's total.
+
+==== rhetorical question inside a line | expect: none
+Why did the build stop? The CI runner ran out of disk, so the build ran again on a fresh runner and passed.
+
+==== catch-up with ids and no kind | expect: raw ids
+Since this morning: T1301 merged (PR 695), T1303 merged (PR 697), and C2 picked up T1310.
+
+Needs you: nothing.
+
+==== offer at the end, no Needs you | expect: hidden ask
+The design of the quiet waits is ready, with two options for the wait.
+
+Want me to start the build of the first option?
+
+==== offer at the end, with Needs you | expect: none
+The design of the quiet waits is ready, with two options for the wait.
+
+**Needs you**
+Want me to start the build of the first option?
+
+==== question that names its kind | expect: none
+QUESTION
+
+Keep the old board pages?
+
+### Where
+
+The board's page cleanup.
+
+### Approve
+
+1. Keep them (my pick): no page breaks.
+2. Delete them.
+
+### Choice
+
+Keep or delete.
+
+### Default
+
+Keep them.
+
+### Due
+
+Friday.
+
+### Next
+
+The chief keeps them.
+
+==== question that names its kind, with an id | expect: raw ids
+QUESTION
+
+Keep the old board pages of T1216?
+
+### Where
+
+The board's page cleanup.
+
+### Approve
+
+1. Keep them (my pick): no page breaks.
+2. Delete them.
+
+### Choice
+
+Keep or delete.
+
+### Default
+
+Keep them.
+
+### Due
+
+Friday.
+
+### Next
+
+The chief keeps them.

@@ -17,6 +17,11 @@ const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const SHOWN = 20;
 const PICK = /\(my\s+pick\)/i;
+const PAIR_LINK = /#pair=/i;
+const BOARD_HEAD = /^(?:\*\*sage board\*\*|sage board · )/;
+const LINK_OR_PATH = /(?:[a-z][a-z+.-]*:\/\/|~?\/)[^\s)>\]]*/gi;
+const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
+const ASKED = /\?[*_)\s]*$/;
 const ANSWERS_HEAD = /^(?:answer|option|choice)s?$/i;
 
 export function kindOf(text) {
@@ -26,9 +31,15 @@ export function kindOf(text) {
 }
 
 function partsOfText(text) {
-  const lines = String(text).split("\n"), out = { lines: [], pictures: [], code: [] };
+  const lines = String(text).split("\n"), out = { lines: [], pictures: [], code: [], board: false };
   for (let i = 0; i < lines.length; i++) {
-    if (/^\*\*sage board\*\*/.test(lines[i])) break;
+    if (BOARD_HEAD.test(lines[i])) {
+      const more = lines.findIndex((l, j) => j > i && /^More: http/.test(l)), ref = more < 0 ? -1 : lines.findIndex((l, j) => j > more && l.trim());
+      out.board = true;
+      if (more < 0) break;
+      i = ref >= 0 && /^Ref:/.test(lines[ref]) ? ref : more;
+      continue;
+    }
     const open = FENCE.exec(lines[i]);
     if (!open) { out.lines.push(lines[i]); continue; }
     const body = [], titled = i > 0 && lines[i - 1].trim() !== "";
@@ -42,6 +53,7 @@ function ownWords(lines) {
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     if (/^Ref:/.test(lines[i])) continue;
+    if (/\sRef: /.test(lines[i])) { out.push(lines[i].replace(/\sRef: .*$/, "")); continue; }
     if (/^Page · /.test(lines[i])) {
       while (i + 1 < lines.length && lines[i + 1].trim()) i++;
       continue;
@@ -81,15 +93,21 @@ function questions(lines) {
 
 export const textProblems = (text, options) => namedProblems(text, options).problems.map(([, problem]) => problem);
 
+const asks = (lines) => lines.some((l) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*\*\*[^*]*\*\*:?\s*$/.test(l)
+  && ASKED.test(l.replace(CODE_SPAN, "").replace(LINK_OR_PATH, "").replace(QUOTED, "").trimEnd()));
+
 function namedProblems(text, { width = WIDTH } = {}) {
-  const kind = kindOf(text);
-  if (!kind) return { kind, problems: [] };
-  const { lines, pictures } = partsOfText(text), problems = [];
-  pictures.forEach((pic, k) => { for (const p of pictureProblems(pic, width)) problems.push(["picture", `picture ${k + 1}: ${p}`]); });
-  if (lines.some((l) => TREE.test(l))) problems.push(["tree marks", "the message has tree marks (├ └ ┬ ┴ ┼ ┤ ┌ ┐ ┘): draw boxes inside boxes, or write a list"]);
-  const ids = [...new Set([ownWords(lines).join("\n").replace(CODE_SPAN, ""), ...pictures.flat()].flatMap((l) => [...l.matchAll(RAW_ID)].map((m) => m[0])))];
+  const kind = kindOf(text), { lines, pictures, board } = partsOfText(text), problems = [];
+  if (PAIR_LINK.test(text) && !board) problems.push(["pairing link", "the message holds a board pairing link (#pair=): it pairs a browser with the board, so it goes only right after the chat board, in the reply to the owner's board phrase. Take it out"]);
+  if (kind) pictures.forEach((pic, k) => { for (const p of pictureProblems(pic, width)) problems.push(["picture", `picture ${k + 1}: ${p}`]); });
+  if (kind && lines.some((l) => TREE.test(l))) problems.push(["tree marks", "the message has tree marks (├ └ ┬ ┴ ┼ ┤ ┌ ┐ ┘): draw boxes inside boxes, or write a list"]);
+  const ids = [...new Set([ownWords(lines).join("\n").replace(CODE_SPAN, "").replace(LINK_OR_PATH, ""), ...(kind ? pictures.flat() : [])].flatMap((l) => [...l.matchAll(RAW_ID)].map((m) => m[0])))];
   const some = ids.length > SHOWN ? `${ids.slice(0, SHOWN).join(", ")} and ${ids.length - SHOWN} more` : ids.join(", ");
   if (ids.length) problems.push(["raw ids", `raw ids in the message: ${some}. Name the work in words; put its ids in the Ref line`]);
+  if (!kind) {
+    if (asks(ownWords(lines)) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
+    return { kind, problems };
+  }
   if (lines.some((l) => /^Main point:/.test(l)) && lines.some((l) => /^Page · /.test(l))) return { kind, problems };
   let at = 0;
   for (const part of partsOf(kind).filter((p) => p.need)) {
@@ -130,10 +148,10 @@ export function messageMiss(text) {
   return {
     kind,
     names: [...new Set(problems.map(([name]) => name))],
-    note: [`sage: your last message names the kind "${kind}" on its first line, but it misses the shape of that kind:`,
+    note: [`sage: the owner reads your last message cold, and it ${kind ? `names the kind "${kind}" on its first line, but misses the shape of that kind` : "breaks sage's rules for a message to the owner"}:`,
       ...problems.slice(0, SHOWN).map(([, problem]) => `- ${problem}`),
       ...(more > 0 ? [`- and ${more} more`] : []),
-      "Fix this in your next message of that kind: the presentation skill gives each kind's parts, and sage's message command prints a message in its kind's shape."].join("\n"),
+      "Write the whole message again now, with each problem fixed: the presentation skill gives each kind's parts, and sage's message command prints a message in its kind's shape. This check stops a message once: your next message ends the turn as it is."].join("\n"),
   };
 }
 

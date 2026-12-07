@@ -14,7 +14,10 @@ import { TIMEOUTS } from "./launch.mjs";
 const mode = (input) => answer(input, process.env);
 const stop = (input) => reportGate(input, process.env);
 const BOARD_LINK_WAIT_MS = TIMEOUTS.Stop * 600;
-const check = (input) => { messageCheck(input, process.env); return boardLinkStop(input, { budgetMs: BOARD_LINK_WAIT_MS }); };
+const check = async (input) => {
+  const reasons = [messageCheck(input, process.env), await boardLinkStop(input, { budgetMs: BOARD_LINK_WAIT_MS })].map((out) => out?.reason).filter(Boolean);
+  return reasons.length ? { decision: "block", reason: reasons.join("\n\n") } : undefined;
+};
 const pushed = (input) => { try { tool.observePush(input.tool_input?.command, input.cwd, process.env); } catch {} };
 export const ROUTES = {
   SessionStart: [["source", /^(?:startup|resume|clear)$/, startStatus], ["source", /^(?:compact|fork)$/, mode]],
