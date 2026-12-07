@@ -138,7 +138,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     hold(6);
     const key = JSON.stringify([diagnostics, changing, own, stats]);
     if (shown?.built !== built || shown.key !== key) {
-      const next = diagnostics.length ? { ...built, stale: true, diagnostics, changing }
+      const next = diagnostics.length ? { ...built, stale: true, oldRead: !own, diagnostics, changing }
         : changing.length && !own ? { ...built, stale: false, changing: changing.map(item => ({ project: item.project, at: built.at })) }
         : { ...built, stale: false };
       const overview = { ...boardOverview(next), stats };

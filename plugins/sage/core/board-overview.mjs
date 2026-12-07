@@ -224,6 +224,7 @@ export function boardOverview(model) {
     stale: !!model.stale,
     problems: (model.diagnostics ?? []).map(item => item.message),
     boardProblems: (model.diagnostics ?? []).filter(item => item.source === "board").map(item => item.message),
+    oldRead: model.oldRead ? { projects: (model.projects ?? []).filter(project => model.diagnostics.some(item => project.books?.includes(item.project))).map(project => names.get(project.key)) } : null,
     projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
       agents: project.agents, open: openOf.get(project.key)?.length ?? 0, lastActivity: project.lastActivity, archived: project.archived, mixed: project.mixed ?? null, problem: project.problem ?? null, unread: project.unread ?? [],
       kept: { tasks: project.tasks, ...project.kept }, archives: project.archives ?? 0, archivedAt: project.archivedAt ?? null, welcome: !project.archived && !project.workSinceRestore && project.restoredAt || null })),

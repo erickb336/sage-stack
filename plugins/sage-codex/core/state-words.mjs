@@ -41,14 +41,14 @@ export const NEEDS = {
   gate: { rung: "question", word: "question", ask: r => r.breakdown ? "Needs your approval of the breakdown." : r.design ? "Needs your approval of the design." : r.replace ? "Needs your answer: hand it to another chief?" : "Needs your answer." },
   design: { rung: "question", word: "design", ask: () => "Needs your answer on the design." },
   merge: { rung: "question", word: "merge", ask: r => r.mode ? "Needs you to merge it: autopilot is off." : "Needs you to merge it: the board cannot tell if autopilot is on." },
-  "merge-check": { rung: "question", word: "merge", ask: () => "Needs you: the merge check is not checked." },
-  "review-wait": { rung: "question", word: "review", ask: () => "Needs your review of its pull request." },
+  "merge-check": { rung: "question", word: "merge", waits: "its merge check", ask: () => "Needs you: the merge check is not checked." },
+  "review-wait": { rung: "question", word: "review", waits: "your review of its pull request", ask: () => "Needs your review of its pull request." },
   move: { rung: "question", word: "question" },
   "chief-unknown": { rung: "problem", word: "problem", ask: () => "Needs you: its chief may have stopped." },
   lost: { rung: "problem", word: "problem" }, stuck: { rung: "problem", word: "problem" }, missing: { rung: "problem", word: "problem" },
   milestones: { rung: "problem", word: "problem" }, releases: { rung: "problem", word: "problem" },
   unread: { rung: "problem", word: "problem", unread: true }, logbook: { rung: "problem", word: "problem", unread: true },
-  limit: { rung: "problem", word: "problem", unread: true }, source: { rung: "problem", word: "problem", unread: true },
+  limit: { rung: "problem", word: "problem", unread: true, request: { label: "Copy the request for the chief", text: project => `The logbook of ${project} is larger than the board's read limit, so the board shows only a part of it. Open a task that raises the limit, then tell me what you changed.` } }, source: { rung: "problem", word: "problem", unread: true },
   "merge-refused": { rung: "chief", word: "repair" }, "checks-fail": { rung: "chief", word: "repair" }, "qa-fail": { rung: "chief", word: "repair" },
 };
 const OTHER_NEED = { rung: "question", word: "need" };
@@ -203,6 +203,12 @@ export const WHAT_IS_THIS = "sage runs AI agents on code projects. In each proje
 export const COLUMN_WORDS = { backlog: "Plan", design: "Plan", building: "Build", review: "Review", ready: "Ready", done: "Done" };
 export const restartRequest = ({ project, task, run }) => `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id} "${task.name}" stopped. Look at the run, then start the task again, or tell me why it cannot go on.`;
 export const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
+const START_PHRASE = "sage mode";
+const START_STEPS = [
+  { title: "Type it as the whole message", text: "in a Claude Code or Codex session, in your project folder." },
+  { title: "Ask for a change in your words", text: "For example: \"Add a share button to a list.\"" },
+  { title: "Come back here", text: "The project shows in a few seconds. A question for you shows first, in large text." },
+];
 
 const thenLine = parts => (parts = parts.filter(Boolean)).length ? `Then: ${parts.join(" · ")}` : null;
 const verb = (count, one, many) => count === 1 ? one : many;
@@ -218,37 +224,49 @@ const askOf = ({ need, name, task }) => {
 };
 const answerAction = need => {
   if (isDesign(need)) return { kind: "open-design", label: "Open the design", key: need.key };
-  const option = need.recommendation ? (need.options ?? []).indexOf(need.recommendation) : -1;
-  return option >= 0 ? { kind: "answer", label: need.options[option], option, key: need.key }
+  const option = need.question && need.recommendation ? (need.options ?? []).indexOf(need.recommendation) : -1;
+  return option >= 0 ? { kind: "answer", label: need.options[option], option: option + 1, key: need.key }
     : { kind: "open", label: needWord(need) === "question" ? "Open the question" : "Open", key: need.key };
 };
 const roleWord = role => String(role).replace(/-/g, " ").replace(/\b(qa|pe|ux)\b/g, word => word.toUpperCase());
 const chiefLine = chief => !chief || chiefMark(chief) === UNKNOWN ? "The board has no record of its chief." : chiefMark(chief) === "quiet" ? "Its chief is quiet." : `Its chief ${chiefMark(chief)}.`;
+const SAW = { kind: "problems", label: "What the board saw" }, REPAIR = { label: "Copy the repair request", text: repairRequest };
+const names = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0];
 const PROBLEM = {
-  unread: ({ name, need, text }) => ({ say: name ? `The board cannot read ${name}, so it cannot say if ${name} needs you.` : `${need.question}, so the board cannot say what needs you.`,
-    more: text, action: name ? { kind: "copy", label: "Copy the repair request", text: repairRequest(name) } : null }),
-  board: ({ text }) => ({ say: "The board cannot read the logbooks, so it cannot say what needs you.", more: text, action: { kind: "problems", label: "What the board saw" } }),
-  run: ({ name, task, run, chief }) => ({ say: `${name}: the ${roleWord(run.role)} agent of ${task.name} ${run.status === "failed" ? "failed" : "stopped without a report"}, and no live chief starts it again.`,
+  unread: ({ name, need, text }, request = needRow(need).request ?? REPAIR) => ({ say: name ? `The board cannot read ${name}, so it cannot say if ${name} needs you.` : `${need.question}, so the board cannot say what needs you.`,
+    more: text, action: name ? { kind: "copy", label: request.label, text: request.text(name) } : SAW }),
+  board: ({ text, read }) => ({ say: read ? "The board may be out of date, so it cannot say for sure what needs you." : "The board cannot read the logbooks, so it cannot say what needs you.",
+    more: read ? `${text} The board still reads the logbooks again from time to time.` : text, action: SAW }),
+  run: ({ name, task, run, chief, live }) => ({ say: `${name}: the ${roleWord(run.role)} agent of ${task.name} ${run.status === "failed" ? "failed" : "stopped without a report"}, and ${live === null ? "the board cannot tell if a chief starts it again" : "no live chief starts it again"}.`,
     more: `Its ${run.role} agent ${run.id} shows: ${run.flag?.text ?? run.status}. ${chiefLine(chief)}`, action: { kind: "copy", label: "Copy a restart request for the chief", text: restartRequest({ project: name, task, run }) } }),
   need: ({ name, need, text }) => ({ say: name ? `${name}: ${need.question}` : need.question, more: text, action: { kind: "open", label: "Open", key: need.key } }),
 };
 export const HEADLINE = {
-  behind: f => ({ label: "Not updated", mark: MARKS.unknown, say: f.since ? `Not updated since ${f.clock(f.since)}.` : "The board cannot reach its server.",
-    more: f.lost ? "The board lost its link to the server on this Mac. It tries again by itself." : "This is the read that the board saved. It reads the logbooks again now.", action: null, then: null }),
+  behind: f => {
+    const old = !f.lost && !f.model?.saved && f.model?.oldRead || null, where = old?.projects.length ? names(old.projects) : "the logbooks";
+    return { label: "Not updated", mark: MARKS.unknown, say: f.since ? `Not updated since ${f.clock(f.since)}.` : "The board cannot reach its server.",
+      more: f.lost ? "The board lost its link to the server on this Mac. It tries again by itself."
+        : old ? `The board cannot read ${where} now, so it shows its last good read, and a new question may wait. It tries again by itself.`
+        : "This is the read that the board saved. It reads the logbooks again now.", action: old ? SAW : null, then: null };
+  },
   reading: () => ({ label: "Reading", mark: MARKS.unknown, say: "The board reads your projects.", more: "This takes a few seconds after the board starts. The answer shows here by itself.", action: null, then: null }),
-  start: () => ({ label: "Start", mark: MARKS["not started"], say: "No project yet. Start a chief in a project, and its work shows here.",
-    more: "A chief runs in Claude Code or Codex. It turns your requests into tasks and runs agents on them. This board only reads what the chiefs record on this Mac.", action: { kind: "start", label: "Start a chief" }, then: null }),
+  start: f => {
+    const archived = f.model.projects.length;
+    return { label: "Start", mark: MARKS["not started"], say: archived ? "Every project is archived. Start a chief in a project, and its work shows here." : "No project yet. Start a chief in a project, and its work shows here.",
+      more: "A chief runs in Claude Code or Codex. It turns your requests into tasks and runs agents on them. This board only reads what the chiefs record on this Mac.",
+      action: { kind: "copy", label: "Copy", text: START_PHRASE }, steps: START_STEPS, then: thenLine([archived && `${counted(archived, "archived project")} in the Archived list of projects, where you can restore ${verb(archived, "it", "them")}`]) };
+  },
   question: f => {
     const [first, ...others] = f.questions, { need, task } = first, own = need.kind === "merge" || isDesign(need);
-    return { label: `Needs you · 1 of ${f.questions.length}`, mark: MARKS["needs you"], say: askOf(first), at: need.askedAt ?? null,
-      more: [own ? need.question : task && `The task ${task} waits for this answer.`, need.recommendation && `The chief recommends ${need.recommendation}.`].filter(Boolean).join(" ") || null,
+    return { label: f.questions.length > 1 ? `Needs you · 1 of ${f.questions.length}` : "Needs you", mark: MARKS["needs you"], say: askOf(first), at: need.askedAt ?? null,
+      more: [own ? need.question : task && `The task ${task} waits for ${needRow(need).waits ?? "this answer"}.`, need.recommendation && `The chief recommends ${need.recommendation}.`].filter(Boolean).join(" ") || null,
       action: answerAction(need), then: thenLine([others.length && `${others.length} more`, f.problems.length && counted(f.problems.length, "problem"), restarts(f.restarts), repairs(f.repairs)]) };
   },
   problem: f => ({ label: "Problem", mark: MARKS.problem, ...PROBLEM[f.problems[0].kind](f.problems[0]),
     then: thenLine([f.problems.length > 1 ? `${f.problems.length - 1} more ${verb(f.problems.length - 1, "problem", "problems")}` : "nothing else needs you",
       f.agents && `${counted(f.agents, "agent")} ${verb(f.agents, "works", "work")} in ${counted(f.working.length, "project")}`, restarts(f.restarts), repairs(f.repairs)]) }),
   moving: f => {
-    const [one] = f.working, more = one && one.more ? ` and ${counted(one.more, "more task")}` : "";
+    const [one] = f.working, more = one?.tasks > 1 ? ` and ${counted(one.tasks - 1, "more task")}` : "";
     return { label: "All is well", mark: MARKS["in progress"], say: f.working.length === 1 ? `${one.name}: ${counted(one.agents, "agent")} ${verb(one.agents, "works", "work")} on ${one.task}${more}. Nothing needs you.`
       : `Nothing needs you. ${counted(f.agents, "agent")} ${verb(f.agents, "works", "work")} on ${counted(f.tasks, "task")} in ${counted(f.working.length, "project")}.`,
       more: doneLine(f.done), action: f.working.length === 1 ? { kind: "open-project", label: `Open ${one.name}`, key: one.key } : doneAction(f.done), then: thenLine([restarts(f.restarts), repairs(f.repairs)]) };
