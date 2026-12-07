@@ -109,7 +109,7 @@ export { logbookBytes } from "./storage.mjs";
 export { logbookWrite } from "./command-runs.mjs";
 export { markKept } from "./state-words.mjs";
 export { mentionsMerge } from "./command-policy.mjs";
-export { messageMiss } from "./message-checks.mjs";
+export { messageStop } from "./message-checks.mjs";
 export { milestoneWord } from "./state-words.mjs";
 export { missingBriefFields } from "./brief.mjs";
 export { missingFields } from "./report-reader.mjs";

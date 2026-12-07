@@ -270,7 +270,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
     const receiver = w.chiefs[to];
     const opened = w.owner(from, "gate", "give", "T1", "--to", receiver);
-    assert.match(opened, new RegExp(`^G1 open · Hand T1 from ${w.chiefs[from]} \\(${from}\\) to ${receiver} \\(${to}\\)\\? Runs that end as failed: none\\.`));
+    assert.match(opened, new RegExp(`^G1 open · Hand the task "[^"]*" from .* chief to .* chief\\? No run ends as failed\\. .* Ref: T1 · ${w.chiefs[from]} \\(${from}\\) → ${receiver} \\(${to}\\) · runs none`));
     assert.match(w.owner(to, "gate", "give", "T1", "--to", receiver), /^G1 is open already · /, "the same open gate, not a second one");
     assert.deepEqual([w.gate("G1").kind, w.gate("G1").chief], ["replace", receiver]);
     assert.match(w.owner(to, "gate", "answer", "G1", "--option", "1", "--via", "board"), new RegExp(`It acts when ${receiver} \\(${to}\\) picks it up`));
@@ -279,7 +279,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     assert.match(contextOf(HOOKS[to].step(w)), new RegExp(`- G1 \\(T1\\): the owner answered "approve" on the board at ${STAMP}\\. Picked up at ${STAMP}, so it has no undo now: G1 answered · approve · T1 chief ${receiver}`));
     assert.equal(w.task("T1").chief, receiver);
     assert.equal(w.gate("G1").picked.chief, receiver);
-    assert.ok(w.decisions().some((d) => d.startsWith("Hand T1 from") && d.endsWith("→ approve")));
+    assert.ok(w.decisions().some((d) => d.startsWith("Hand the task ") && d.endsWith("→ approve")));
   });
 }
 
@@ -293,7 +293,7 @@ for (const provider of ["claude", "codex"]) {
     assert.equal(w.refused(provider, "gate", "give", "T1", "--to", "C3"), "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G1 first, then give T1 again (an answer on the board counts once the chief picks it up). Nothing changed.");
     assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "no second takeover question");
     w.owner(provider, "gate", "answer", "G1", "--option", "2", "--via", "chat");
-    assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C3"), /^G2 open · Hand T1 from C1 \(claude\) to C3 \(claude\)\?/);
+    assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T1 · C1 \(claude\) → C3 \(claude\) /);
   });
 }
 
@@ -308,7 +308,7 @@ for (const provider of ["claude", "codex"]) {
     assert.throws(() => third("gate", "replace", "T1", "--to", "C3"), { message: "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: ask the owner to answer G1 first, then ask for T1 again. Nothing changed." });
     assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "no second takeover question");
     w.owner(provider, "gate", "answer", "G1", "--option", "2", "--via", "chat");
-    assert.match(third("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand T1 from C1 \(claude\) to C3 \(claude\)\?/);
+    assert.match(third("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T1 · C1 \(claude\) → C3 \(claude\) /);
   });
 }
 
@@ -417,6 +417,20 @@ test("the Claude Stop hook asks an idle chief with open gates to start the gates
   assert.equal(handed.decision, "block");
   assert.match(handed.reason, /- G2 \(T1\): the owner answered "b" on the board at .*: G2 answered · b$/);
   assert.equal(w.gate("G2").picked.chief, "C1");
+});
+
+test("F-T1378-7: a message that breaks a rule while a gate waits: one stop gives both reasons, and the stop that it started passes", (t) => {
+  const w = shared(t);
+  const stop = (message, active = false) => claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: active, last_assistant_message: message, background_tasks: [] });
+  w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
+  const told = stop("Nothing has changed: T1 waits for your answer.");
+  assert.equal(told.decision, "block");
+  const [miss, wait, ...rest] = told.reason.split("\n\n");
+  assert.match(miss, /^sage: the owner reads your last message cold[\s\S]*\n- raw ids in the message: T1\./);
+  assert.match(wait, /^sage: G1 waits for the owner, and no agent or command of yours runs/);
+  assert.deepEqual(rest, []);
+  assert.equal(stop("Nothing has changed: T1 waits for your answer.", true), undefined, "never two stops in a row");
 });
 
 test("wait.mjs --gates ends when a board answer comes, names it, and times out with the step to run it again", async (t) => {

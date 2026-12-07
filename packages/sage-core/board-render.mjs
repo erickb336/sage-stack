@@ -99,11 +99,12 @@ function problemLine(model, need, ref) {
     unread: () => `${name}: its state cannot be read. ${plain(need.text)}`,
   }[milestone && need.kind]?.() ?? sentence(cut(need.title), plain(need.text))}`;
 }
-function movingLine(task, tasks) {
+function movingLine(task, tasks, ref) {
   const run = task.runs.filter(run => run.status === "running").sort((a, b) => flagRank(a.flag) - flagRank(b.flag))[0];
   const { says, mark } = taskSentence(task, id => tasks.get(`${task.project}/${id}`)?.name ?? id, false);
   const problem = task.problems?.length ? ownText(task, task.problems[0].text).split(/(?<=\.)\s/)[0].replace(/\.$/, "") : null;
-  const clock = !run ? "" : needsLook(run.flag) ? `${run.flag.text} (run ${run.id})` : run.flag ? run.flag.why : task.runClocks?.[run.id]?.text;
+  if (run && needsLook(run.flag)) ref([`${task.key}/${run.id}`, run.id]);
+  const clock = !run ? "" : needsLook(run.flag) ? run.flag.text : run.flag ? run.flag.why : task.runClocks?.[run.id]?.text;
   return `- ${mark} ${cut(task.name)}: ${plain(says)}${clock ? `, ${clock}` : ""}.${problem ? ` ${title(/the chief repairs it/.test(problem) ? problem : `${problem}; the chief repairs it`)}.` : ""}`;
 }
 function doneText(task, today) {
@@ -149,7 +150,7 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
     const milestones = (model.milestones ?? []).filter(milestone => mine(milestone) && !milestone.archived && milestone.state !== "done" && !(milestone.state === "dropped" && !milestone.open));
     const lines = {
       needs,
-      moving: capped(moving, task => (ref([task.key, task.id], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : [])), [movingLine(task, tasks)])),
+      moving: capped(moving, task => (ref([task.key, task.id], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : [])), [movingLine(task, tasks, ref)])),
       done: capped(done, task => (ref([task.key, task.id], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : [])), [`- ${doneText(task, now.date)}`])),
       milestones: [...releases.map(release => `- ${MARKS.release} Release ${cut(release.name)}: ${release.done} of ${plural(release.total, "task")} done.${release.missing ? " It is not in the logbook. Ask the chief to add it." : ""}`),
         ...milestones.map(milestone => (ref([milestone.key, milestone.id]), milestoneText(milestone, tasks)))],

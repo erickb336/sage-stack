@@ -3,7 +3,6 @@ import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, exactPhrase, MODE_DAMAGED, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "sage-core";
-import { takeNote } from "./message-check.mjs";
 import { hookOn, NEW_ON, onAgain, readRecord } from "./owner-record.mjs";
 import { markFile, modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
@@ -177,10 +176,7 @@ function threadAnswer(input, env) {
     const before = JSON.stringify(state);
     const output = handle(input, state, env);
     if (JSON.stringify(state) !== before) saveState(file, state);
-    const note = known(input) && input.hook_event_name === "UserPromptSubmit" && !("agent_id" in input) ? takeNote(dir, key) : undefined;
-    if (!note || !state.sage) return output;
-    const given = output?.hookSpecificOutput?.additionalContext;
-    return { ...output, ...context("UserPromptSubmit", given ? `${given}\n\n---\n\n${note}` : note) };
+    return output;
   } catch {
     return { systemMessage: `sage: the sage hook could not read or save the sage mode of this session, so it switched no mode. Check the folder ${dir}.` };
   }
