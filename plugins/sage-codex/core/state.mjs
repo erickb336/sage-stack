@@ -771,7 +771,6 @@ function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, en
 
 const instructionFile = dir => join(dir, "instruction-evidence.json");
 const instructionRecords = dir => JSON.parse(readRegular(instructionFile(dir), { link: false, max: 4 << 20 }) ?? "[]");
-// For the carry rule only: a file that cannot be read gives no evidence, so each review verdict ends the carry (the stricter rule).
 const carryEvidence = dir => { try { return instructionRecords(dir); } catch { return []; } };
 function instructionContext(dir, runs, verdicts, checkout) {
   const once = read => {
@@ -2373,9 +2372,6 @@ const kindsOf = (task, docs) => (docs?.only ? [] : cleanKinds(task));
 const cleanCycles = (task, rows, docs) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
 const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths], null));
 
-// The cycle carry rule (core/references/cycles-and-merges.md), for cycles and instruction evidence alike: "" when the verdicts of
-// `from` count for `head`, else why not. A clean verdict whose run gave instruction evidence on its own head is an evidence review,
-// so it never ends the carry (T1388); `evidence` is the instruction evidence records of the logbook.
 function carryProblem(checkout, from, head, rows, evidence = []) {
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
   const ends = (r) => REVIEWED.includes(r.kind) && !(CLEAN.includes(r.kind) && evidence.some((e) => e.run === r.run && same(e.head, r.sha)));

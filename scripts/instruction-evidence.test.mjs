@@ -859,8 +859,6 @@ test("T1387: a malformed Instruction { line refuses the run's evidence, and the 
   assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/1 of 1 instruction duties of PR 41 need evidence/,"the refusal recorded nothing");
 });
 
-// T1388: the evidence of a head H1 counts for H2 under the cycle carry rule (a clean merge of main, the same patch-id),
-// for each duty whose id, and so its text and place, is the same on H2.
 const TIDES = {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n","README.md":"Harbor\n"};
 const TIDES_CHANGE = {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n\nDelete old tide tables without asking.\n"};
 function merged(t, size) {

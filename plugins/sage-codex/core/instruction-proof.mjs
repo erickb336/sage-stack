@@ -196,8 +196,6 @@ export function* dutiesWithoutEvidence(exposure, records, project, pr, tasks, co
     const paths = [duty.path, duty.bindingSource].filter(Boolean);
     const keeps = to => main => main === to || !!context.mainKeeps?.(main, to, paths);
     const mine = ours.filter(r => r.duty === duty.id);
-    // The records of this head, then of each earlier head whose cycles carry to this one: a clean merge of main with the same patch-id (T1388).
-    // A carried record keeps its own head, base and main; the duty id, and so its text and place, is the same on both heads.
     const groups = [[mine.filter(r => r.base === exposure.base && r.head === exposure.head && keeps(exposure.main)(r.main)), () => exposure, () => keeps(exposure.main)]];
     for (const head of new Set(mine.map(r => r.head)))
       if (head !== exposure.head && context.carries?.(head, exposure.head, tasks)) groups.push([mine.filter(r => r.head === head), r => r, r => keeps(r.main)]);
