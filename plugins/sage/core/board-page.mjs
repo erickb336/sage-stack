@@ -1,4 +1,4 @@
-import { COLUMN_WORDS, HEADLINE, PRIORITIES, STOP_STATES, UNKNOWN, chiefMark, needRow, needWord } from "./state-words.mjs";
+import { COLUMN_WORDS, HEADLINE, PRIORITIES, UNKNOWN, chiefMark, needRow, needWord } from "./state-words.mjs";
 
 export const DAY = 86_400_000, DONE_MS = 7 * DAY;
 const ROW_STATES = ["needs", "work", "waits", "done"];
@@ -12,7 +12,7 @@ const number = id => Number(String(id).replace(/^\D+/, "")) || 0;
 const stopped = run => run.look && (run.status !== "running" || run.flag?.level === "red");
 function workingOf({ tasks, agents = [] }) {
   const off = new Map();
-  for (const run of agents.flatMap(book => book.runs)) if (run.status === "running" && run.look && (stopped(run) || STOP_STATES.includes(tasks.find(task => task.key === run.task.key)?.state))) off.set(run.task.key, (off.get(run.task.key) ?? 0) + 1);
+  for (const run of agents.flatMap(book => book.runs)) if (run.status === "running" && run.look && (stopped(run) || !tasks.find(task => task.key === run.task.key)?.chiefMayAct)) off.set(run.task.key, (off.get(run.task.key) ?? 0) + 1);
   return new Map(tasks.map(task => [task.key, Math.max(0, (task.agents ?? 0) - (off.get(task.key) ?? 0))]));
 }
 
@@ -61,7 +61,7 @@ function chiefWorkOf(model, live) {
   return [
     ...(model.agents ?? []).filter(book => live.has(book.project)).flatMap(book => book.runs.filter(stopped).map(run => work("run", book.project, run.task, run.chief, { run }))),
     ...model.tasks.filter(task => task.repairs?.length && live.has(task.project)).map(task => work("repair", task.project, task, null, { repair: task.repairs[0] })),
-  ].filter(item => !STOP_STATES.includes(tasks.get(item.task.key)?.state));
+  ].filter(item => tasks.get(item.task.key)?.chiefMayAct);
 }
 const movingOf = (level, working) => [...level.work, ...level.needs].filter(key => working.get(key) > 0);
 const unread = project => project.unread?.length > 0;

@@ -1,18 +1,20 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { WATCH_ERROR, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { liveRecord } from "../packages/sage-core/chief-live.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
-import { HEADLINE_RULES, headlineOf, pageLists, projectRows } from "../packages/sage-core/board-page.mjs";
+import { HEADLINE_RULES, applyDelta, headlineOf, modelDelta, modelParts, pageLists, projectRows } from "../packages/sage-core/board-page.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { PHRASES } from "../packages/sage-core/mode-policy.mjs";
+import { NEXT } from "../packages/sage-core/state.mjs";
 import { COLUMN_WORDS, NEEDS, needRow } from "../packages/sage-core/state-words.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
@@ -218,9 +220,9 @@ test("F-T1374-81: a held task or a task in replan, with a real repair on its hea
   }
 });
 
-const TASK_STATES = ["framed", "designing", "awaiting-you", "briefed", "building", "held", "reviewing", "repairing", "replan", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned"];
+const TASK_STATES = Object.keys(NEXT);
 const CHIEF_MAY_NOT_ACT = ["held", "replan", "merged", "concluded", "abandoned"];
-const MATRIX_LOGBOOK = "f".repeat(64), MATRIX_HEAD = "7".repeat(40);
+const MATRIX_FOLDER = "sample-app-abc123", MATRIX_HEAD = "7".repeat(40);
 const matrixRun = (id, task, role, status, chief = "C1") => ({ id, task, role, round: "0", status, started: at(2), ended: status === "running" ? "" : at(1), chief });
 const ITEMS = {
   "qa-fail": { repair: true, ledger: ["checks-pass", "qa-fail"], runs: [matrixRun("R1", "T1", "qa", "done")] },
@@ -231,50 +233,91 @@ const ITEMS = {
   "flagged run": { runs: [matrixRun("R1", "T1", "implementer", "running")] },
   none: {},
 };
-function matrixBoard(state, kind, session) {
-  const { ledger = [], runs = [], landing, lead, stopped } = ITEMS[kind];
-  const task = (id, title, taskState) => ({ id, title, size: "small", risk: "", route: "build,code-review,qa", state: taskState, branch: "", pr: id === "T1" ? "30" : "", round: "0", keys: "", chief: "C1" });
-  const tables = { ...Object.fromEntries(Object.keys(TABLES).map(name => [name, []])), tasks: [task("T1", "Sample repair", state), task("T2", "Other work", "building")], runs,
-    ledger: ledger.map(verdict => ({ task: "T1", pr: "30", sha: MATRIX_HEAD, kind: verdict, cycle: "1", run: verdict === "qa-fail" ? "R1" : "", at: at(1) })) };
-  const records = [{ id: "O1", task: "T1", kind: "pr", source: "sample recorder", basis: "observed", observedAt: NOW, recordedAt: NOW, data: { number: 30, head: MATRIX_HEAD, state: "open" } }];
-  const live = liveRecord({ at: session === "live" ? at(0.05) : at(1), ...session === "ended" && { ended: { reason: "other", at: at(0.5) } } });
-  const project = { ...book(tables), key: "shared/sample-app-abc123", source: "shared", shared: true, logbook: MATRIX_LOGBOOK, observations: { version: 1, records },
-    chiefs: [{ id: "C1", provider: "claude", at: at(5) }, { id: "C2", provider: "claude", at: at(5) }], chiefLive: { C1: live }, chiefNames: {} };
-  const leadKey = lead && createHash("sha256").update(`${MATRIX_LOGBOOK}:${lead}`).digest("hex");
-  const hooks = { present: true, problem: null, helpers: stopped ? [{ lead: leadKey, run: stopped, stopped: true, at: Date.parse(at(0.5)) }] : [],
-    slots: lead ? [{ name: "slot-1", marks: ["ok", "project-sample-app", `run-${lead}`, "role-sage_lead"], at: Date.parse(at(0.02)) }] : [] };
-  const raw = buildBoardModel([{ ...source([project]), id: "shared", label: "shared", shared: true }, { ...source([]), provider: "claude", hooks }], { now: NOW, landing });
-  const overview = boardOverview(raw), model = { ...overview, ...pageLists(overview) }, card = model.tasks.find(item => item.id === "T1");
-  const shows = ITEMS[kind].repair ? card.repairs.some(item => item.kind === kind) : model.agents.flatMap(item => item.runs).some(run => run.task.id === "T1" && run.id === "R1" && run.look);
-  return { model, shows, headline: headlineOf(model), row: projectRows(model)[0] };
+const hashOf = text => createHash("sha256").update(text).digest("hex");
+function matrixLogbook(dir, tables, files = {}) {
+  mkdirSync(join(dir, "live"), { recursive: true });
+  for (const name of Object.keys(TABLES)) {
+    const rows = tables[name] ?? [], cols = [...new Set([...TABLES[name], ...rows.flatMap(Object.keys)])];
+    writeFileSync(join(dir, `${name}.tsv`), `${[cols, ...rows.map(row => cols.map(col => row[col] ?? ""))].map(cells => cells.join("\t")).join("\n")}\n`);
+  }
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+}
+function matrixBoard(state, kind, session, copy = "own") {
+  const { ledger = [], runs = [], landing, lead, stopped } = ITEMS[kind], base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-matrix-")));
+  try {
+    const claude = join(base, "claude"), shared = join(base, "shared"), checkout = join(base, "sample-app"), own = join(shared, MATRIX_FOLDER), old = join(claude, MATRIX_FOLDER), items = copy === "moved" ? old : own;
+    const task = (id, title, taskState) => ({ id, title, size: "small", risk: "", route: "build,code-review,qa", state: taskState, branch: "", pr: id === "T1" ? "30" : "", round: "0", keys: "", chief: "C1" });
+    const tables = { tasks: [task("T1", "Sample repair", state), task("T2", "Other work", "building")], runs,
+      ledger: ledger.map(verdict => ({ task: "T1", pr: "30", sha: MATRIX_HEAD, kind: verdict, cycle: "1", run: verdict === "qa-fail" ? "R1" : "", at: at(1) })) };
+    const observations = `${JSON.stringify({ version: 1, records: [{ id: "O1", task: "T1", kind: "pr", source: "sample recorder", basis: "observed", observedAt: NOW, recordedAt: NOW, data: { repository: "https://github.com/sample-owner/sample-app", number: 30, head: MATRIX_HEAD, state: "open" } }] })}\n`;
+    mkdirSync(join(checkout, ".git"), { recursive: true });
+    writeFileSync(join(checkout, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:sample-owner/sample-app.git\n');
+    mkdirSync(shared, { recursive: true });
+    writeFileSync(join(shared, "bindings.tsv"), `root\tfolder\tcommits\tat\n${checkout}\t${MATRIX_FOLDER}\t${"a".repeat(40)}\t${at(48)}\n`);
+    const moved = { ...task("T1", "Sample repair", "building"), pr: "", adoption: JSON.stringify({ version: 2, provider: "claude", task: "T1" }) };
+    matrixLogbook(own, copy === "moved" ? { tasks: [moved, task("T2", "Other work", "building")] } : tables, {
+      "chiefs.tsv": `id\tprovider\tnative\tat\nC1\tclaude\tsession-a\t${at(5)}\nC2\tclaude\tsession-b\t${at(5)}\n`,
+      [join("live", "C1.json")]: JSON.stringify({ at: session === "live" ? at(0.05) : at(1), ...session === "ended" && { ended: { reason: "other", at: at(0.5) } } }),
+      ...copy === "moved" ? { "sources.tsv": `provider\tpath\tat\nclaude\t${old}\t${at(24)}\n` } : { "observations.json": observations },
+    });
+    if (copy === "moved") matrixLogbook(old, tables, { "observations.json": observations, "moved.json": "{}\n", "checkout.txt": `${checkout}\n` });
+    const hooks = join(claude, ".hooks"), slot = join(hooks, "slots", "slot-1");
+    mkdirSync(slot, { recursive: true });
+    mkdirSync(join(hooks, "helpers"), { recursive: true });
+    if (lead) {
+      for (const mark of ["ok", "project-sample-app", `run-${lead}`, "role-sage_lead"]) writeFileSync(join(slot, mark), "");
+      utimesSync(slot, new Date(at(0.02)), new Date(at(0.02)));
+    }
+    if (stopped) {
+      const note = join(hooks, "helpers", `stopped-${hashOf(`${hashOf(items)}:${lead}`)}.${stopped}`);
+      writeFileSync(note, "");
+      utimesSync(note, new Date(at(0.5)), new Date(at(0.5)));
+    }
+    const read = readBoardSources([{ id: "claude", label: "claude", provider: "claude", path: claude }, { id: "shared", label: "shared", path: shared }], { now: Date.parse(NOW) });
+    const overview = boardOverview(buildBoardModel(read, { now: NOW, landing })), model = { ...overview, ...pageLists(overview) };
+    const card = model.tasks.find(item => item.key === `${copy === "moved" ? `claude/${MATRIX_FOLDER}` : `shared/${MATRIX_FOLDER}`}/T1`);
+    const shows = ITEMS[kind].repair ? card.repairs.some(item => item.kind === kind) : model.agents.flatMap(item => item.runs).some(run => run.task.key === card.key && run.id === "R1" && run.look);
+    return { model, card, shows, headline: headlineOf(model), row: projectRows(model)[0] };
+  } finally { rmSync(base, { recursive: true, force: true }); }
 }
 
-test("F-T1374-84, F-T1374-83, owner G438: every task state, kind of item and chief session: an item reaches the headline, its Then line or a restart action only when the chief may act on its task", () => {
+const ENDED_STATES = ["merged", "concluded", "abandoned"];
+const SHOWN = {
+  "qa-fail": state => state !== "repairing", "checks-fail": state => state !== "repairing", "merge-refused": state => ["verified", "pr-ready"].includes(state),
+  "failed run": (state, copy) => copy === "own" && !ENDED_STATES.includes(state), "stopped run": (state, copy) => copy === "own", "flagged run": (state, copy) => copy === "own",
+};
+
+test("F-T1374-84, F-T1374-88, owner G438, G439: every task state, kind of item, chief session and copy (its own task, or the old copy of a moved task), each written to disk and read by the board's reader: the card shows the item where the board's rules say (an old logbook has no agent list, so a moved copy shows its repairs only), and the item reaches the headline, its Then line or a restart action only when the chief may act on its task", () => {
   const failures = [];
-  for (const state of TASK_STATES) for (const session of ["live", "ended"]) {
-    const clean = matrixBoard(state, "none", session).headline;
+  let cases = 0;
+  for (const copy of ["own", "moved"]) for (const state of TASK_STATES) for (const session of ["live", "ended"]) {
+    const clean = matrixBoard(state, "none", session, copy).headline;
     for (const kind of Object.keys(ITEMS).filter(name => name !== "none")) {
-      const { model, shows, headline, row } = matrixBoard(state, kind, session), acts = !CHIEF_MAY_NOT_ACT.includes(state), counted = shows && acts;
+      cases++;
+      const { model, card, shows, headline, row } = matrixBoard(state, kind, session, copy), acts = copy === "own" && !CHIEF_MAY_NOT_ACT.includes(state), counted = SHOWN[kind](state, copy) && acts;
       const amber = kind === "flagged run" && session === "live", works = kind === "stopped run" || (amber && counted) ? 1 : 0;
       const kept = counted && session === "live" && (ITEMS[kind].repair ? "1 task in repair by its chief" : !amber && "1 agent stopped; its chief starts it again");
       const asked = model.needs.some(need => needRow(need).rung === "question"), problem = counted && session === "ended" && !amber;
       const [rung, action, then] = asked ? ["question", clean.action?.label ?? null, [problem && "1 problem", kept]]
         : problem ? ["problem", "Copy a restart request for the chief", ["nothing else needs you", works && "1 agent works in 1 project"]]
-        : [works ? "moving" : "quiet", works ? "Open sample app" : null, [kept]];
+        : [works ? "moving" : "quiet", works ? "Open sample-app" : null, [kept]];
       const expected = { rung, action, then: then.some(Boolean) ? `Then: ${then.filter(Boolean).join(" · ")}` : null };
       const got = { rung: headline.rung, action: headline.action?.label ?? null, then: headline.then };
-      if (["held", "replan"].includes(state) && kind !== "merge-refused" && !shows) failures.push(`${state} x ${kind} x ${session}: the card no longer shows the item`);
-      if (JSON.stringify(got) !== JSON.stringify(expected) || row.problem !== problem) failures.push(`${state} x ${kind} x ${session}: got ${JSON.stringify({ ...got, rowProblem: row.problem })}, want ${JSON.stringify({ ...expected, rowProblem: problem })}`);
+      const name = `${copy} x ${state} x ${kind} x ${session}`;
+      if (shows !== SHOWN[kind](state, copy)) failures.push(`${name}: the card ${shows ? "shows" : "does not show"} the item`);
+      if (card.chiefMayAct !== acts) failures.push(`${name}: chiefMayAct is ${card.chiefMayAct}`);
+      if (JSON.stringify(got) !== JSON.stringify(expected) || row.problem !== problem) failures.push(`${name}: got ${JSON.stringify({ ...got, rowProblem: row.problem })}, want ${JSON.stringify({ ...expected, rowProblem: problem })}`);
     }
   }
-  assert.deepEqual(failures, [], `${failures.length} of ${TASK_STATES.length * 6 * 2} cases:\n${failures.join("\n")}`);
+  assert.equal(cases, TASK_STATES.length * 6 * 2 * 2);
+  assert.deepEqual(failures, [], `${failures.length} of ${cases} cases:\n${failures.join("\n")}`);
 });
 
-test("F-T1374-84: the matrix is not empty: each kind of item shows in the card of a task that the chief may act on, and reaches its headline", () => {
-  for (const kind of Object.keys(ITEMS).filter(name => name !== "none")) {
-    const { shows, headline } = matrixBoard(kind === "merge-refused" ? "verified" : "building", kind, "ended");
-    assert.deepEqual([shows, headline.rung, headline.action?.label], [true, "problem", "Copy a restart request for the chief"], kind);
-  }
+test("F-T1374-88, owner G439: a delta carries the task row's flag, so the page that applies it gives the same headline as a full read", () => {
+  const before = matrixBoard("building", "checks-fail", "ended").model, after = matrixBoard("held", "checks-fail", "ended").model;
+  const content = ({ levels: _levels, ...rest }) => rest, delta = modelDelta(modelParts(content(before)), modelParts(content(after)), { from: 1, at: after.at });
+  const applied = applyDelta(content(before), JSON.parse(delta.text)), page = { ...applied, ...pageLists(applied) };
+  assert.deepEqual([headlineOf(before).rung, page.tasks.find(task => task.id === "T1").chiefMayAct, headlineOf(page)], ["problem", false, headlineOf(after)]);
 });
 
 test("T1374 C2: no current read is never all is well: a lost link, a saved read, a stale read and an unread logbook each say what the board does not know", () => {

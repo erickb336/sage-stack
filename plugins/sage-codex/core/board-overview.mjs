@@ -3,7 +3,7 @@ import { milestoneName } from "./milestone-rules.mjs";
 import { isOpen, rowState } from "./board-model.mjs";
 import { needsLook } from "./agent-flag.mjs";
 import { TEAM } from "./role-policy.mjs";
-import { milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
+import { STOP_STATES, milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, DONE_MS, time } from "./board-page.mjs";
 
@@ -105,7 +105,7 @@ function taskRow(task, chiefs, names) {
   if (kept && JSON.stringify(chief) === kept.chief && kept.names.every(([id, name]) => nameOf(id) === name)) return kept.row;
   const read = [], step = stepOf(task), row = rowState(task);
   const value = {
-    ...named(task), project: task.group, state: task.state, column: task.column, row, word: task.word ?? null, ended: !isOpen(task), ...taskSentence(task, id => { const name = nameOf(id); read.push([id, name]); return name; }, row === "needs"),
+    ...named(task), project: task.group, state: task.state, column: task.column, row, word: task.word ?? null, ended: !isOpen(task), chiefMayAct: isOpen(task) && !STOP_STATES.includes(task.state), ...taskSentence(task, id => { const name = nameOf(id); read.push([id, name]); return name; }, row === "needs"),
     priority: task.priority || null, kind: task.kind || null, size: task.size || null, pr: task.pr || null,
     chief, needsYou: row === "needs", waits: task.waitLine?.text ?? null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
