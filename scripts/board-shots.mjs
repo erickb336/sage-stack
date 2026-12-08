@@ -24,13 +24,14 @@ const PAGES = {
   design: [`/read/${b64("shared/sample-app-abc123/T10")}/design`, "dark"],
   agents: ["/app/#agents", "dark"],
   prs: ["/app/#pull-requests", "dark"],
-  "pr-graph": ["/app/#pull-requests", "dark", undefined, { storage: { "board-pr-view": "graph" }, ready: ".react-flow__node" }],
+  "pr-graph": ["/app/#pull-requests", "dark", { width: 1280, height: 1040 }, { storage: { "board-pr-view": "graph" }, ready: ".react-flow__node" }],
   question: [`/app/#question?key=${KEY("G4")}`, "dark"],
   reader: [`/read/${b64("shared/sample-app-abc123/T10")}/question/G4`, "dark"],
   narrow: [`/app/#question?key=${KEY("G4")}`, "dark", { width: 390, height: 844 }],
   overview: ["/app/#overview", "dark"],
   phone: ["/app/", "dark", { width: 390, height: 844 }],
 };
+for (const name of ["question", "tasks", "pr-graph", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0], "light", ...PAGES[name].slice(2)];
 export const SHOTS = {
   ...Object.fromEntries(Object.keys(PAGES).map(name => [name, `docs/assets/board-${name}.png`])),
   ...Object.fromEntries(Object.keys(STAGES).map(stage => [stage, `docs/assets/learn-${stage}.png`])),

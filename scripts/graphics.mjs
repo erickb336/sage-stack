@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
+import { NEXT, SIZES } from "../packages/sage-core/routes.mjs";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "../docs/assets");
 
@@ -439,40 +440,40 @@ function hero(t, id) {
 }
 
 function loop(t, id) {
-  const W = 1100, H = 864;
-  const defs = [worldDefs(id), markers(id, t), `<clipPath id="${id}-chiefclip"><rect x="402" y="26" width="296" height="276" rx="7"/></clipPath>`].join("\n");
+  const W = 1100, H = 830;
+  const defs = [worldDefs(id), markers(id, t), `<clipPath id="${id}-chiefclip"><rect x="402" y="26" width="296" height="246" rx="7"/></clipPath>`].join("\n");
   const line = (d, color, marker, o) => flow(id, d, color, marker, o);
   const label = (x, y, s, o = {}) => text(x, y, s, { size: SMALL, fill: o.fill ?? t.muted, anchor: o.anchor ?? "middle", weight: o.weight, lh: 1.2, ls: o.ls });
 
   let sx = 60;
-  const S = [["Design", ["designer", "PE"], 140, "scroll"], ["Build", "implementer", 160, "anvil"], ["Review", ["code", "security · UX"], 180, "lens"], ["QA", "the real app", 160, "orb"]].map(([title, sub, w, tool]) => {
+  const S = [["Design", ["designer", "PE"], 140, "scroll"], ["Build", ["implementer", "tests · CI"], 160, "anvil"], ["Review", ["code", "security · UX"], 180, "lens"], ["QA", "the real app", 160, "orb"]].map(([title, sub, w, tool]) => {
     const st = { title, sub, w, tool, x: sx, c: sx + w / 2 };
     sx += w + 30;
     return st;
   });
   const [, build, review, qa] = S;
-  const ty = 514, th = 140, mr = 25, panelR = qa.x + qa.w + 20;
+  const ty = 484, th = 140, mr = 25, panelR = qa.x + qa.w + 20;
   const body = [
-    backdrop(t, id, W, H, { moon: [550, 164, 186], seeds: [12, 77, 8], far: [700, 60, 200, 70, 140], near: [864, 90, 260, 80, 170], pagodas: [[964, 774, 0.95, 1.8], [100, 840, 0.8, 1.6]], falls: [[176, 772, 856, 5], [1040, 690, 772, 5]], mist: [140, 280, 700], embersTo: 800 }),
+    backdrop(t, id, W, H, { moon: [550, 164, 186], seeds: [12, 77, 8], far: [700, 60, 200, 70, 140], near: [864, 90, 260, 80, 170], pagodas: [[964, 774, 0.95, 1.8], [100, 840, 0.8, 1.6]], mist: [140, 280, 700], embersTo: 800 }),
     tile(t, id, 40, 100, 200, 112, "You", "phone · desktop", false, { titleY: 46 }),
     line("M248 128 L 390 128", t.edge, "hot"), label(318, 114, "request"),
     line("M390 176 L 248 176", t.line, "muted"), label(318, 206, ["questions,", "results"]),
-    `<rect x="402" y="26" width="296" height="276" rx="8" fill="${t.edge}" opacity="${t.glowOp}" filter="url(#${id}-glow)"/>`,
-    rect(402, 26, 296, 276, { rx: 8, fill: "#0A0604", stroke: t.edge, sw: 2 }),
-    `<g clip-path="url(#${id}-chiefclip)">${toadSage(550, 104, 0.36, id, { bust: true })}</g>`,
-    text(550, 226, "Chief of staff", { size: 32, weight: 800, fill: EMBER.ink, anchor: "middle" }),
-    text(550, 258, ["routes · briefs", "ledger · gates"], { size: SMALL, fill: "#CDB6A0", anchor: "middle", lh: 1.2 }),
+    `<rect x="402" y="26" width="296" height="246" rx="8" fill="${t.edge}" opacity="${t.glowOp}" filter="url(#${id}-glow)"/>`,
+    rect(402, 26, 296, 246, { rx: 8, fill: "#0A0604", stroke: t.edge, sw: 2 }),
+    `<g clip-path="url(#${id}-chiefclip)">${toadSage(550, 96, 0.34, id, { bust: true })}</g>`,
+    text(550, 206, "Chief of staff", { size: 32, weight: 800, fill: EMBER.ink, anchor: "middle" }),
+    text(550, 238, ["frames · briefs", "product questions"], { size: SMALL, fill: "#CDB6A0", anchor: "middle", lh: 1.2 }),
     line("M706 164 L 758 164", t.line, "muted"),
     `<path d="M766 104 L766 216 A148 18 0 0 0 1062 216 L1062 104" fill="${t.tile}" stroke="${t.line}" stroke-width="1.5"/>`,
     ellipse(914, 104, 148, 18, { fill: t.tile, stroke: t.line, sw: 1.5 }),
     text(914, 166, "Logbook", { size: 26, weight: 800, fill: t.ink, anchor: "middle" }),
-    label(914, 200, "tasks · ledger · trail"),
-    line("M520 310 L 520 356", t.edge, "hot"), label(506, 342, "brief", { anchor: "end" }),
-    line("M580 356 L 580 310", t.line, "muted"), label(594, 342, "report + evidence", { anchor: "start" }),
-    rect(40, 362, panelR - 40, 386, { rx: 10, fill: t.panel, stroke: t.edge, sw: 1.5, opacity: 0.92 }),
-    label(64, 400, "THE TEAM", { anchor: "start", fill: t.edge, weight: 800, ls: 2 }),
-    label(qa.x + qa.w, 400, "ONE LEAD PER PULL REQUEST", { anchor: "end", fill: t.edge, weight: 800, ls: 2 }),
-    rect(build.x - 14, 414, qa.x + qa.w - build.x + 28, 322, { rx: 10, stroke: t.edge, sw: 1.5, dash: "8 6" }),
+    label(914, 200, "tasks · verdicts · trail"),
+    line("M520 280 L 520 326", t.edge, "hot"), label(506, 312, "brief", { anchor: "end" }),
+    line("M580 326 L 580 280", t.line, "muted"), label(594, 312, "report + evidence", { anchor: "start" }),
+    rect(40, 332, panelR - 40, 386, { rx: 10, fill: t.panel, stroke: t.edge, sw: 1.5, opacity: 0.92 }),
+    label(64, 370, "THE TEAM", { anchor: "start", fill: t.edge, weight: 800, ls: 2 }),
+    label(qa.x + qa.w, 370, "ONE LEAD PER PULL REQUEST", { anchor: "end", fill: t.edge, weight: 800, ls: 2 }),
+    rect(build.x - 14, 384, qa.x + qa.w - build.x + 28, 322, { rx: 10, stroke: t.edge, sw: 1.5, dash: "8 6" }),
     line(`M${review.c} ${ty - mr - 4} C ${review.c} ${ty - mr - 44}, ${build.c} ${ty - mr - 44}, ${build.c} ${ty - mr - 6}`, t.bad, "bad"),
     label((review.c + build.c) / 2, ty - mr - 46, "findings", { fill: t.bad }),
     ...S.map((st, i) => tile(t, id, st.x, ty, st.w, th, st.title, st.sub, true, { titleY: 64 }) + (i < S.length - 1 ? line(`M${st.x + st.w + 5} ${ty + th / 2} L ${st.x + st.w + 28} ${ty + th / 2}`, t.edge, "hot") : "")),
@@ -480,93 +481,124 @@ function loop(t, id) {
     line(`M${qa.c} ${ty + th + 4} C ${qa.c} ${ty + th + 48}, ${build.c} ${ty + th + 48}, ${build.c} ${ty + th + 6}`, t.bad, "bad"),
     label((qa.c + build.c) / 2, ty + th + 62, "QA fail", { fill: t.bad }),
     line(`M${qa.x + qa.w + 5} ${ty + th / 2} L ${panelR + 30} ${ty + th / 2}`, t.edge, "hot"),
-    tile(t, id, panelR + 36, ty - 20, W - 40 - panelR - 36, th + 40, "Pull request", ["you merge, or", "autopilot after", "its clean cycles"], true),
-    line(`M1064 160 L 1072 160 Q 1080 160 1080 170 L 1080 770 Q 1080 780 1070 780 L 340 780 Q 330 780 330 770 L 330 756`, t.loop, "loop", { dash: "8 8", sw: 2.5 }),
-    label(W / 2, 828, "a mistake that comes back twice → seal the lesson", { fill: t.loop, weight: 700 }),
+    tile(t, id, panelR + 36, ty - 20, W - 40 - panelR - 36, th + 40, "Pull request", ["you merge, or", "autopilot after", "its clean cycles", "(docs only: CI)"], true),
+    line(`M1064 160 L 1072 160 Q 1080 160 1080 170 L 1080 740 Q 1080 750 1070 750 L 340 750 Q 330 750 330 740 L 330 726`, t.loop, "loop", { dash: "8 8", sw: 2.5 }),
+    label(W / 2, 798, "a mistake that comes back twice → seal the lesson", { fill: t.loop, weight: 700 }),
   ].join("\n");
-  return worldSvg(W, H, id, defs, body, "How sage works: you send a request to the chief of staff, the hooded toad sage, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build, the reviews and QA, and findings and QA failures go back to the build. A clean result becomes a pull request. In the outer loop, the chief seals the lesson: a mistake that comes back twice gets a lasting fix at the highest level that works, from the architecture down to a test, and a written rule last.", { rx: 24, bg: t.bg, border: t.border });
+  return worldSvg(W, H, id, defs, body, "How sage works: you send a request to the chief of staff, the hooded toad sage, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build with its tests and CI, the reviews and QA, and findings and QA failures go back to the build. A clean result becomes a pull request, which you merge, or autopilot merges after its clean cycles; a docs-only pull request needs only CI. In the outer loop, the chief seals the lesson: a mistake that comes back twice gets a lasting fix at the highest level that works, from the architecture down to a test, and a written rule last.", { rx: 24, bg: t.bg, border: t.border });
 }
 
 const panel = (t, id, W, H, body, label) => worldSvg(W, H, id, [worldDefs(id), markers(id, t)].join("\n"), body, label, { rx: 24, bg: t.bg, border: t.border });
 
+const STEP = { design: "Design", pe: "PE check", build: "Build", "code-review": "Code review", "security-review": "Security review", "ux-review": "UX review", qa: "QA", investigate: "Gather evidence", "evidence-review": "Evidence review" };
+const YOU_AFTER = { pe: "You approve", "evidence-review": "A proposal to you" };
+const SIZE_NOTE = { tiny: ["one obvious edit"], small: ["one bounded change"], large: ["new screens,", "flows or data"], investigate: ["the cause", "is unknown"] };
+const drawn = (table, key, what) => table[key] ?? (() => { throw new Error(`scripts/graphics.mjs draws no ${what} "${key}" of packages/sage-core/routes.mjs: add it to the graphic`); })();
+
 function routes(t, id) {
-  const W = 1100, size = SMALL, ph = 48, gap = 26, x0 = 272;
-  const STEP = { design: "Design", pe: "PE check", approve: "Your answer", build: "Build", code: "Code review", security: "Security review", ux: "UX review", qa: "QA", evidence: "Gather evidence", review: "Evidence review", propose: "A proposal to you" };
-  const rows = [
-    ["tiny", ["one obvious edit"], [["build"]]],
-    ["small", ["one bounded change"], [["build", "code", "qa"]]],
-    ["large", ["new screens,", "flows or data"], [["design", "pe", "approve", "build"], ["code", "security", "ux", "qa"]]],
-    ["investigate", ["the cause", "is unknown"], [["evidence", "review", "propose"]]],
-  ];
+  const W = 1100, size = SMALL, ph = 48, gap = 26, x0 = 260, lineH = 70;
   const out = [heading(t, 36, 62, "THE LEAST ROUTE FOR EACH SIZE")];
-  let y = 96;
-  for (const [name, sub, lines] of rows) {
-    out.push(text(36, y + 32, name, { size: 28, weight: 800, fill: t.ink }), text(36, y + 64, sub, { size, fill: t.muted, lh: 1.25 }));
-    let end;
-    lines.forEach((steps, li) => {
-      const ly = y + li * 88;
-      let x = x0;
-      steps.forEach((k, j) => {
-        const label = STEP[k], w = tw(label, size, true) + 28;
-        if (li > 0 && j === 0) out.push(flow(id, `M${end.cx} ${end.y + ph + 4} L ${end.cx} ${end.y + ph + 20} L ${x + w / 2} ${end.y + ph + 20} L ${x + w / 2} ${ly - 6}`, t.edge, "hot", { sw: 2 }));
-        out.push(pill(t, id, x, ly, w, ph, label, k === "approve" || k === "propose" ? "you" : "plain", size));
-        if (j < steps.length - 1) out.push(flow(id, `M${x + w + 4} ${ly + ph / 2} L ${x + w + gap - 6} ${ly + ph / 2}`, t.edge, "hot", { sw: 2 }));
-        else end = { cx: x + w / 2, y: ly };
-        x += w + gap;
-      });
-    });
-    y += Math.max(lines.length * 88 - 8, 40 + sub.length * size * 1.25) + 22;
+  let y = 100;
+  for (const [name, steps] of Object.entries(SIZES)) {
+    const sub = drawn(SIZE_NOTE, name, "size");
+    const pills = steps.flatMap((k) => [[drawn(STEP, k, "step"), "plain"], ...(YOU_AFTER[k] ? [[YOU_AFTER[k], "you"]] : [])]);
+    out.push(text(36, y + 32, name, { size: 30, weight: 800, fill: t.ink }), text(36, y + 64, sub, { size, fill: t.muted, lh: 1.25 }));
+    let x = x0, ly = y, prev = null;
+    for (const [label, kind] of pills) {
+      const w = tw(label, size, true) + 28;
+      if (x + w > W - 36) {
+        out.push(flow(id, `M${prev.cx} ${ly + ph + 4} L ${prev.cx} ${ly + ph + 14} L ${x0 + w / 2} ${ly + ph + 14} L ${x0 + w / 2} ${ly + lineH - 6}`, t.edge, "hot", { sw: 2 }));
+        x = x0; ly += lineH;
+      } else if (prev) out.push(flow(id, `M${prev.x + prev.w + 4} ${ly + ph / 2} L ${x - 6} ${ly + ph / 2}`, t.edge, "hot", { sw: 2 }));
+      out.push(pill(t, id, x, ly, w, ph, label, kind, size));
+      prev = { x, w, cx: x + w / 2 };
+      x += w + gap;
+    }
+    y = Math.max(ly + ph, y + 40 + sub.length * size * 1.25) + 34;
   }
-  const ny = y + 10, nh = 3 * size * 1.4 + 34, H = Math.round(ny + nh + 30);
-  out.push(
-    rect(36, ny, W - 72, nh, { rx: 8, fill: t.tile, stroke: t.edge, sw: 1.5 }),
-    medallion(100, ny + nh / 2, 38, "shield", false, id),
-    text(160, ny + 42, ["A risk flag (auth, personal data, schema, money, secrets or outside", "input) adds the security review to every size except investigate,", "which changes no code. The chief may add steps, never remove these."], { size, fill: t.ink, lh: 1.4 }),
-  );
+  const extras = [
+    ["+ Security review", "a risk flag adds it, on every size but investigate"],
+    ["+ Code review", "an arena on a tiny task adds it"],
+    ["Checks only", "a docs-only pull request: no review and no QA"],
+    ["− UX review", "a large task that is not a screen or a design may drop it"],
+  ];
+  const ny = y + 6, rowH = 50, nh = extras.length * rowH + 26, H = Math.round(ny + nh + 30);
+  out.push(rect(36, ny, W - 72, nh, { rx: 8, fill: t.tile, stroke: t.line, sw: 1.5 }));
+  extras.forEach(([label, note], i) => {
+    const ry = ny + 18 + i * rowH;
+    out.push(pill(t, id, 60, ry, 256, 38, label, i === 2 ? "hot" : "plain", size), text(340, ry + 27, note, { size, fill: t.ink }));
+  });
   out.unshift(backdrop(t, id, W, H, { moon: [930, 150, 120], seeds: [23, 41, 6], far: [H - 120, 60, 200, 70, 140], near: [H + 20, 90, 240, 80, 170], mist: [140, 280, H - 160], mistK: 0.6 }));
-  return panel(t, id, W, H, out.join("\n"), "Routes by size. Tiny: build. Small: build, code review, QA. Large: design, PE check, your answer, build, code review, security review, UX review, QA. Investigate: gather evidence, evidence review, a proposal to you. A risk flag adds the security review to every size except investigate, which changes no code.");
+  const said = Object.entries(SIZES).map(([name, steps]) => `${name[0].toUpperCase()}${name.slice(1)}: ${steps.flatMap((k) => [STEP[k], YOU_AFTER[k]]).filter(Boolean).join(", ").toLowerCase().replace("pe check", "PE check").replace("ux review", "UX review").replace("qa", "QA")}.`).join(" ");
+  return panel(t, id, W, H, out.join("\n"), `Routes by size. ${said} A risk flag adds the security review to every size except investigate. An arena on a tiny task adds the code review. A docs-only pull request needs only its checks. The chief may drop the UX review of a large task that is not a screen or a design, with a reason.`);
 }
 
+const MAIN = ["framed", "briefed", "building", "reviewing", "verifying", "verified", "merged"];
+const BACK = ["awaiting-you>designing", "held>briefed", "verifying>reviewing", "verified>reviewing", "pr-ready>reviewing"];
+const word = (state) => state === "awaiting-you" ? "awaiting you" : state;
+
 function lifecycle(t, id) {
-  const W = 1100, size = SMALL, ph = 50, y = 104, by = 256;
-  const names = ["framed", "briefed", "building", "reviewing", "verifying", "verified", "merged"];
-  const ws = names.map((n) => tw(n, size, true) + 16);
-  const gap = (W - 72 - ws.reduce((a, b) => a + b)) / (names.length - 1);
+  const W = 1100, size = SMALL, ph = 50, uy = 96, y = 214, ly = 336;
+  const box = (n, x, row, kind = "plain") => ({ n, x: f1(x), y: row, w: tw(word(n), size, true) + 20, kind });
+  const ws = MAIN.map((n) => tw(n, size, true) + 20), gap = (W - 72 - ws.reduce((a, b) => a + b)) / (MAIN.length - 1);
+  const S = {};
   let x = 36;
-  const S = Object.fromEntries(names.map((n, i) => { const s = { x: f1(x), w: ws[i], cx: f1(x + ws[i] / 2) }; x += ws[i] + gap; return [n, s]; }));
-  const { building: bu, reviewing: re, verifying: ve } = S;
-  const held = { w: tw("held", size, true) + 64 }, rep = { w: tw("repairing", size, true) + 64 };
-  held.x = f1(bu.cx - held.w / 2);
-  rep.x = f1((re.cx + ve.cx) / 2 - rep.w / 2);
-  const fy = 384, fh = 8 * size * 1.4 + 32, H = Math.round(fy + fh + 36);
+  MAIN.forEach((n, i) => { S[n] = box(n, x, y, n === "verified" || n === "merged" ? "hot" : "plain"); x += ws[i] + gap; });
+  const cx = (n) => f1(S[n].x + S[n].w / 2), right = (n) => f1(S[n].x + S[n].w);
+  S.designing = box("designing", 36, uy);
+  S["awaiting-you"] = box("awaiting-you", right("designing") + 34, uy, "wait");
+  S["pr-ready"] = box("pr-ready", 0, uy, "wait");
+  S["pr-ready"].x = f1(W - 36 - S["pr-ready"].w);
+  S.held = box("held", 0, ly, "wait");
+  S.held.x = f1(cx("building") - S.held.w / 2);
+  S.replan = box("replan", 0, ly);
+  S.replan.x = f1(Math.min(cx("briefed") - S.replan.w / 2, S.held.x - S.replan.w - 24));
+  S.repairing = box("repairing", 0, ly, "bad");
+  S.repairing.x = f1((cx("reviewing") + cx("verifying")) / 2 - S.repairing.w / 2);
+  S.concluded = box("concluded", 0, ly, "hot");
+  S.concluded.x = f1(W - 36 - S.concluded.w);
+  const edges = [], line = (from, to, d, color = t.edge, marker = "hot") => { edges.push(`${from}>${to}`); return flow(id, d, color, marker, { sw: 2 }); };
+  const mid = (n) => y + ph / 2, top = (n) => S[n].y, bottom = (n) => S[n].y + ph;
   const body = [
-    backdrop(t, id, W, H, { moon: [990, 250, 100], seeds: [17, 52, 4], far: [H - 60, 60, 180, 70, 140], near: [H + 60, 90, 220, 80, 170], mist: [140, 280, H - 130], mistK: 0.6 }),
-    heading(t, 36, 62, "THE STATES OF A TASK"),
-    ...names.map((n, i) => pill(t, id, S[n].x, y, S[n].w, ph, n, n === "verified" || n === "merged" ? "hot" : "plain", size) +
-      (i < names.length - 1 ? flow(id, `M${f1(S[n].x + S[n].w + 4)} ${y + ph / 2} L ${f1(S[names[i + 1]].x - 6)} ${y + ph / 2}`, t.edge, "hot", { sw: 2 }) : "")),
-    flow(id, `M${bu.cx - 14} ${y + ph + 4} L ${bu.cx - 14} ${by - 6}`, t.line, "muted", { sw: 2 }),
-    flow(id, `M${bu.cx + 14} ${by - 4} L ${bu.cx + 14} ${y + ph + 6}`, t.line, "muted", { sw: 2 }),
-    text(bu.cx - 28, 196, ["a product", "question"], { size, fill: t.muted, anchor: "end", lh: 1.25 }),
-    text(bu.cx + 28, 196, ["your", "answer"], { size, fill: t.muted, lh: 1.25 }),
-    pill(t, id, held.x, by, held.w, ph, "held", "wait", size),
-    flow(id, `M${re.cx + 24} ${y + ph + 4} L ${re.cx + 24} ${by - 6}`, t.bad, "bad", { sw: 2 }),
-    text(re.cx + 36, 196, ["findings", "to fix"], { size, fill: t.bad, lh: 1.25 }),
-    flow(id, `M${ve.cx + 20} ${y + ph + 4} C ${ve.cx + 40} ${by - 30}, ${ve.cx + 40} ${by + ph / 2}, ${f1(rep.x + rep.w + 6)} ${by + ph / 2}`, t.bad, "bad", { sw: 2 }),
-    text(ve.cx + 52, 210, "QA fail", { size, fill: t.bad, lh: 1.25 }),
-    flow(id, `M${f1(rep.x - 4)} ${by + ph / 2} C ${re.cx - 40} ${by + ph / 2}, ${re.cx - 30} ${by - 40}, ${re.cx - 30} ${y + ph + 6}`, t.line, "muted", { sw: 2 }),
-    pill(t, id, rep.x, by, rep.w, ph, "repairing", "bad", size),
-    text(f1(rep.x + rep.w / 2), by + ph + 34, "3 rounds by default, then held", { size, fill: t.muted, anchor: "middle" }),
+    heading(t, 36, 56, "THE STATES OF A TASK"),
+    ...MAIN.slice(0, -1).map((n, i) => line(n, MAIN[i + 1], `M${right(n) + 4} ${mid(n)} L ${f1(S[MAIN[i + 1]].x - 6)} ${mid(n)}`)),
+    line("framed", "designing", `M${cx("framed")} ${top("framed") - 4} L ${cx("framed")} ${bottom("designing") + 6}`),
+    line("designing", "awaiting-you", `M${right("designing") + 4} ${uy + ph / 2} L ${f1(S["awaiting-you"].x - 6)} ${uy + ph / 2}`),
+    line("awaiting-you", "briefed", `M${cx("briefed")} ${bottom("awaiting-you") + 4} L ${cx("briefed")} ${top("briefed") - 6}`),
+    text(f1(cx("briefed") + 14), uy + ph + 34, "your design answer", { size, fill: t.muted }),
+    line("verified", "pr-ready", `M${cx("verified")} ${top("verified") - 4} L ${cx("verified")} ${uy + ph / 2} L ${f1(S["pr-ready"].x - 6)} ${uy + ph / 2}`),
+    line("pr-ready", "merged", `M${cx("merged")} ${bottom("pr-ready") + 4} L ${cx("merged")} ${top("merged") - 6}`),
+    text(f1(cx("merged") - 14), uy + ph + 34, "your merge", { size, fill: t.muted, anchor: "end" }),
+    line("building", "held", `M${cx("building") - 12} ${bottom("building") + 4} L ${cx("building") - 12} ${ly - 6}`, t.line, "muted"),
+    line("held", "building", `M${cx("building") + 12} ${ly - 4} L ${cx("building") + 12} ${bottom("building") + 6}`, t.line, "muted"),
+    line("replan", "briefed", `M${cx("replan")} ${ly - 4} L ${cx("replan")} ${f1(bottom("briefed") + 20)} L ${cx("briefed")} ${f1(bottom("briefed") + 20)} L ${cx("briefed")} ${bottom("briefed") + 6}`, t.line, "muted"),
+    line("reviewing", "repairing", `M${cx("reviewing")} ${bottom("reviewing") + 4} L ${cx("reviewing")} ${ly + ph / 2} L ${f1(S.repairing.x - 6)} ${ly + ph / 2}`, t.bad, "bad"),
+    line("verifying", "repairing", `M${cx("verifying")} ${bottom("verifying") + 4} L ${cx("verifying")} ${ly + ph / 2} L ${f1(right("repairing") + 6)} ${ly + ph / 2}`, t.bad, "bad"),
+    line("repairing", "reviewing", `M${f1(cx("repairing"))} ${ly - 4} L ${f1(cx("repairing"))} ${f1(bottom("reviewing") + 22)} L ${f1(cx("reviewing") + 20)} ${f1(bottom("reviewing") + 22)} L ${f1(cx("reviewing") + 20)} ${bottom("reviewing") + 6}`, t.line, "muted"),
+    line("verifying", "concluded", `M${right("verifying") - 10} ${bottom("verifying") + 4} C ${right("verifying") + 20} ${ly + ph / 2}, ${f1(S.concluded.x - 60)} ${ly + ph / 2}, ${f1(S.concluded.x - 6)} ${ly + ph / 2}`),
+    ...Object.values(S).map((b) => pill(t, id, b.x, b.y, b.w, ph, word(b.n), b.kind, size)),
+    text(f1(S.held.x + S.held.w / 2), ly + ph + 30, "a product question", { size, fill: t.muted, anchor: "middle" }),
+    text(f1(cx("reviewing") - 14), ly + ph + 30, "findings · QA fail", { size, fill: t.bad, anchor: "start" }),
+    text(f1(cx("reviewing") - 14), ly + ph + 58, "3 rounds, then held", { size, fill: t.muted, anchor: "start" }),
+    text(W - 36, ly + ph + 30, "an investigation", { size, fill: t.muted, anchor: "end" }),
+  ];
+  const states = Object.keys(S).concat("abandoned").sort(), table = Object.entries(NEXT).flatMap(([from, tos]) => tos.map((to) => `${from}>${to}`));
+  if (states.join() !== Object.keys(NEXT).sort().join()) throw new Error(`scripts/graphics.mjs draws the states ${states.join(", ")}, but packages/sage-core/routes.mjs has ${Object.keys(NEXT).sort().join(", ")}: draw each state`);
+  const missed = table.filter((e) => !edges.includes(e) && !BACK.includes(e)), extra = edges.filter((e) => !table.includes(e) && !e.endsWith(">repairing"));
+  if (missed.length || extra.length) throw new Error(`scripts/graphics.mjs and the table of moves in packages/sage-core/routes.mjs differ: not drawn ${missed.join(", ") || "none"}; drawn but not in the table ${extra.join(", ") || "none"}`);
+  const fy = ly + ph + 86, fh = 4 * size * 1.4 + 30, H = Math.round(fy + fh + 30);
+  body.unshift(backdrop(t, id, W, H, { moon: [110, 420, 60], seeds: [17, 52, 4], far: [H - 60, 60, 180, 70, 140], near: [H + 60, 90, 220, 80, 170], mist: [140, 280, H - 130], mistK: 0.6 }));
+  body.push(
     rect(36, fy, W - 72, fh, { rx: 8, fill: t.tile, stroke: t.edge, sw: 1.5 }),
-    text(64, fy + 40, ["Verified needs 1 clean cycle. Autopilot merges after the task's clean cycles:", "1 for a tiny or small task, 2 for a large task or a task with a risk flag."], { size, weight: 700, fill: t.ink, lh: 1.4 }),
-    text(64, f1(fy + 40 + 2 * size * 1.4), ["A tiny task has no review and no QA: it is clean when its checks pass.", "A tiny arena has the code review.", "The state tool checks each move. A new commit voids the verdicts.",
-      "Other states: designing and awaiting you (a large task's design), pr-ready", "(it waits for your merge), replan (a new plan), concluded (an investigation),", "and abandoned (from any state)."], { size, fill: t.muted, lh: 1.4 }),
-  ].join("\n");
-  return panel(t, id, W, H, body, "A task's life: framed, briefed, building, reviewing, verifying, verified, merged. A product question holds the task until your answer. Findings to fix in review, or a QA failure, send it to repairing, then to review again: 3 rounds by default, then the task is held. Verified needs one clean cycle; autopilot merges after one for a tiny or small task, two for a large or risky one. A tiny task has no review and no QA: it is clean when its checks pass. A tiny arena has the code review. Other states: designing, awaiting you, pr-ready, replan, concluded and abandoned.");
+    text(60, fy + 40, ["Verified: 1 clean cycle on the head.", "Autopilot merges after 1 (tiny, small) or 2 (large, risk flag)."], { size, weight: 700, fill: t.ink, lh: 1.4 }),
+    text(60, f1(fy + 40 + 2 * size * 1.4), ["Checks only: a tiny task or a docs-only pull request.", "A new commit voids the verdicts. Not drawn: moves back, abandoned."], { size, fill: t.muted, lh: 1.4 }),
+  );
+  return panel(t, id, W, H, body.join("\n"), "A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes from framed to designing, then awaiting you, until your design answer, then briefed. A product question moves a building task to held until your answer; replan goes back to briefed. Findings or a QA fail move it to repairing, then back to reviewing: 3 rounds, then the task is held. An investigation ends concluded. A verified task can wait in pr-ready for your merge. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny or small task, 2 for a large task or a task with a risk flag. A tiny task or a docs-only pull request needs only its checks. Any task can be abandoned.");
 }
 
 function arena(t, id) {
   const W = 1100, H = 740, size = SMALL, my = 236, mr = 44, jx = 550, jy = 506, jr = 56;
-  const cands = [["Candidate 1", "Opus · fewest taps", 190], ["Candidate 2", "Sonnet · most control", 550], ["Candidate 3", "Sonnet · reuse screens", 910]];
+  const cands = [["Candidate 1", "angle: fewest taps", 190], ["Candidate 2", "angle: most control", 550], ["Candidate 3", "angle: reuse screens", 910]];
   const body = [
     backdrop(t, id, W, H, { moon: [jx, jy, 150], seeds: [29, 58, 7], far: [H - 110, 60, 200, 70, 140], near: [H + 30, 90, 240, 80, 170], pagodas: [[1040, H - 130, 0.85, 1.6], [92, H - 120, 0.75, 1.6]], mist: [140, 280, H - 160], mistK: 0.6 }),
     tile(t, id, 330, 36, 440, 100, "One brief", "+ a rubric the candidates don't see", true, { titleY: 42, ...chiefTile(id) }),
@@ -578,28 +610,29 @@ function arena(t, id) {
     flow(id, `M${jx + jr + 12} ${jy} L 660 ${jy}`, t.edge, "hot", { sw: 2 }),
     tile(t, id, 666, jy - 46, 220, 92, "Final version", "one design", true, { titleY: 36, size: 24 }),
     flow(id, `M892 ${jy} L 936 ${jy}`, t.edge, "hot", { sw: 2 }),
-    text(946, jy - 6, ["reviews", "and QA"], { size, fill: t.muted, lh: 1.25 }),
+    text(942, jy - 14, ["design:", "PE, you"], { size, fill: t.muted, lh: 1.2 }),
+    text(942, jy + 48, ["build:", "reviews, QA"], { size, fill: t.muted, lh: 1.2 }),
     rect(36, 616, W - 72, 2 * size * 1.4 + 34, { rx: 8, fill: t.tile, stroke: t.line, sw: 1.5 }),
     text(W / 2, 656, ["All converge → keep the shared shape.", "Diverge on the product → the judge gives you both choices."], { size, fill: t.ink, anchor: "middle", lh: 1.4 }),
   ].join("\n");
-  return panel(t, id, W, H, body, "The arena: one brief and a hidden rubric go to three candidates on a mix of Claude models, each with a different angle. The arena judge scores them, picks a base and grafts the best parts into one final version, which then goes through reviews and QA.");
+  return panel(t, id, W, H, body, "The arena: one brief and a hidden rubric go to three candidates, each with a different angle. The arena judge scores them, picks a base and grafts the best parts into one final version. A final design goes to the PE check, then to you; a final build goes through the reviews and QA.");
 }
 
 function shared(t, id) {
-  const W = 1100, H = 640, size = SMALL, aw = 480, ay = 96, ah = 112, cy = 280, ch = 150, ly = 500, lh = 100;
-  const adapters = [["Claude Code", ["plugin sage: hooks (with some", "Claude-only rules), agents, launcher"], 36], ["Codex", ["plugin sage: hooks,", "MCP tools, launcher"], W - 36 - aw]];
+  const W = 1100, H = 640, size = SMALL, aw = 480, ay = 96, ah = 92, cy = 280, ch = 150, ly = 500, lh = 100;
+  const adapters = [["Claude Code", "plugin: hooks, agents, skills", 36], ["Codex", "plugin: hooks, MCP tools, skills", W - 36 - aw]];
   const body = [
     backdrop(t, id, W, H, { moon: [W / 2, 360, 130], seeds: [37, 61, 8], far: [H - 100, 60, 190, 70, 140], near: [H + 40, 90, 230, 80, 170], mist: [140, 280, H - 150], mistK: 0.6 }),
     heading(t, 36, 62, "ONE SHARED CORE, TWO THIN ADAPTERS"),
     ...adapters.map(([name, sub, x]) => tile(t, id, x, ay, aw, ah, name, sub, false, { titleY: 38, gap: 32 }) + flow(id, `M${x + aw / 2} ${ay + ah + 4} L ${x + aw / 2} ${cy - 18}`, t.edge, "hot", { sw: 2.5 })),
     rect(36, cy - 10, W - 72, ch + 20, { rx: 12, fill: t.panel, stroke: t.edge, sw: 1.5, dash: "8 6" }),
     text(W / 2, cy + 22, "shared code, the same in both plugins", { size, weight: 700, fill: t.loop, anchor: "middle" }),
-    tile(t, id, 60, cy + 40, 600, 92, "sage-core", "routes, shared rules, logbook, merge check", true, { titleY: 36, gap: 32 }),
+    tile(t, id, 60, cy + 40, 600, 92, "sage-core", "routes, roles, rules, merge check", true, { titleY: 36, gap: 32 }),
     tile(t, id, 690, cy + 40, 350, 92, "the board", "one view for both", true, { titleY: 36, gap: 32 }),
     flow(id, `M${W / 2} ${cy + ch + 14} L ${W / 2} ${ly - 8}`, t.edge, "hot", { sw: 2.5 }),
-    tile(t, id, 220, ly, W - 440, lh, "One shared logbook for each project", "after link or move: tasks, runs, verdicts, gates", true, { titleY: 40, gap: 34, ...chiefTile(id) }),
+    tile(t, id, 220, ly, W - 440, lh, "One shared logbook for each project", "tasks, runs, verdicts, questions", true, { titleY: 40, gap: 34, ...chiefTile(id) }),
   ].join("\n");
-  return panel(t, id, W, H, body, "One shared core, two thin adapters: the Claude Code plugin and the Codex plugin each add their own hooks, agents or tools and a launcher; the Claude hook also holds some rules that only Claude has. Both use the same shared code, sage-core (routes, the shared rules, the logbook and the merge check) and the board. After a link or a move, both write one shared logbook for each project, so either chief and the board see the same tasks, runs, verdicts and gates.");
+  return panel(t, id, W, H, body, "One shared core, two thin adapters: the Claude Code plugin adds its hooks, agents and skills, and the Codex plugin its hooks, MCP tools and skills. Both use the same shared code, sage-core (the routes, the roles, the shared rules and the merge check) and the board. After a link or a move, both write one shared logbook for each project, so either chief and the board see the same tasks, runs, verdicts and questions.");
 }
 
 const tip = (lines, label) => (t, id) => {
@@ -631,8 +664,8 @@ const GRAPHICS = {
 export const files = () => Object.entries(GRAPHICS).flatMap(([name, draw]) => Object.entries(THEMES).map(([theme, t]) => [`${name}-${theme}.svg`, draw(t, `${name}-${theme[0]}`)]));
 
 if (isMain(import.meta.url)) {
-  mkdirSync(OUT, { recursive: true });
   const all = files();
+  mkdirSync(OUT, { recursive: true });
   for (const [file, svg] of all) writeFileSync(join(OUT, file), svg);
   console.log(`drew ${all.length} files in docs/assets`);
 }
