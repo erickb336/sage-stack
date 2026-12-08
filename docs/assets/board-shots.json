@@ -1,5 +1,5 @@
 {
-  "sample": "2315e3f9740c5daefc6e78352b3ccfdf2dc006e34b9be4110922b920fe1c6b7f",
+  "sample": "b07fd927944402d8979fe3ccc8fe27cc94630b0a18700a31f74aa74b75906bef",
   "sources": [
     "scripts/board-shots.mjs",
     "scripts/fixtures/board-app.mjs",
