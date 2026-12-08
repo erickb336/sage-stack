@@ -44,7 +44,7 @@ More: http://127.0.0.1:43123
 
 Ref: T1345 T1362
 
-Sage board started: http://127.0.0.1:43123/app/#pair=Zm9vYmFyYmF6&project=sage-43265b
+Sage board started: http://127.0.0.1:43123/app/#pair=Zm9vYmFyYmF6&project=sage-43265b · only on this Mac. The link pairs the first browser that opens it, once, within 10 minutes.
 
 ==== pairing link sent by hand | expect: pairing link
 The board runs again after the restart. Open http://127.0.0.1:43123/app/#pair=Zm9vYmFyYmF6&project=sage-43265b to pair this browser.

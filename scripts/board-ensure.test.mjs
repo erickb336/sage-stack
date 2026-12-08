@@ -201,6 +201,8 @@ test("F-T1386-15: each line that ensure --link prints, also when this shell cann
     for (const line of [started.stderr, listens.stderr, ready.stdout].map((out) => out.trimEnd())) {
       assert.equal(messageMiss(`${chat}\n\n${line}`), undefined, line);
       assert.ok(messageMiss(`${chat}\n\nOpen ${line.slice(line.indexOf("http"))}`)?.names.includes("pairing link"), "the link copied into own words");
+      assert.deepEqual(messageMiss(`${chat}\n\n${line} T12 waits for G7. Shall I merge it?`)?.names, ["pairing link", "raw ids", "hidden ask"], "F-T1386-21: words added to the printed line");
+      assert.deepEqual(messageMiss(`${chat}\n\n${line.replace("#pair=", "#pair=x or http://evil.example/#pair=")}`)?.names, ["pairing link"], "F-T1386-21: a link added to the printed line");
     }
   } finally { await stop(dir, port); }
 });

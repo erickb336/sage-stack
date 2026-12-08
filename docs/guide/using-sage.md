@@ -313,7 +313,7 @@ Each message must keep these rules:
 | Rule | A message breaks it when |
 | --- | --- |
 | No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:` (also in bold). Code, a file path, a link, and the text of the chat board and of a task's view do not count: a file path starts with `/`, `~/` or `./`, or ends in a file name with an extension or in `/`, so `sage-43265b/G7` is an id. |
-| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the line of the board's start command, printed as it is right after the chat board in the reply to your board phrase, may hold one: the board's address, or why this shell cannot reach the board. |
+| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the line of the board's start command may hold one: the board's address, or why this shell cannot reach the board, in the exact words that the command prints, right after the chat board in the reply to your board phrase. Any other line that starts like it, and any word, link or id added to it, is checked as the chief's own words. |
 | A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line or a tick or cross after it (such as ✅ or ❌), as in a list of questions and answers or a checklist, does not ask you, but a code block after a question ends its paragraph. |
 | The kind's shape | Its first line names a kind, and it misses a part of that kind, or has a part out of order, a bold or inline label, a table of answers or no pick first. |
 
@@ -325,6 +325,10 @@ A message that breaks a rule is stopped once:
 
 Known limits:
 
+- The hook does not read whether a line answers a question. Any line right under a question, in the same paragraph, counts as its answer.
+- A question that the chief answers only in the next paragraph (a rhetorical question) still counts as a question for you: the chief puts the answer on the next line, or writes a statement.
+- A name in the shape of an id, such as G20 in "the G20 summit", counts as a raw id, so the hook stops the message once. The chief rewords it, or sends the message again: the next stop ends the turn as it is.
+- The hook does not read the `Ref:` line. Ids, a question or other words in it are not checked.
 - A page loads nothing and runs only its own switch, but a page that you open can still send its own content out, for example through a link in it. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address.
 - A terminal with an East Asian wide setting draws the box marks two columns wide, so a picture there can look broken.
 

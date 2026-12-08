@@ -30,7 +30,12 @@ const REF_LINE = /^(?:\*\*)?Ref:/, REF_PART = /\s(?:\*\*)?Ref:(?:\*\*)? .*$/;
 const NEW_BLOCK = /^\s*(?:$|[-*+] |\d+[.)] |#|>|\|)/;
 
 const after = (lines, i, re) => lines.findIndex((l, j) => j > i && re.test(l));
-const startLine = (line) => Object.values(BOARD_LINE).some((start) => line.startsWith(start));
+const PORT = String.raw`[1-9]\d{0,4}`, PATH = String.raw`(?:/[\w@%+=,./-]*|'/[^'#:\n]*')`;
+const SLOT = { A: String.raw`http://127\.0\.0\.1:${PORT}/app/#pair=[\w-]+(?:&project=[\w.%/-]+)?`, P: PORT, C: String.raw`node ${PATH} board --port ${PORT}(?: --config ${PATH})?` };
+const { started, running, problem, ready, unreachable, listens } = BOARD_LINE;
+const START_LINE = new RegExp(`^(?:${[true, false].flatMap((link) => [ready(started, "\0A", link), ready(running, "\0A", link), problem + unreachable("\0A", link), problem + listens("\0P", "\0A", link, "\0C")])
+  .map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\0([APC])/g, (_, slot) => SLOT[slot])).join("|")})$`);
+const startLine = (line) => START_LINE.test(line.trimEnd());
 const VIEWS = [
   { name: "chat board", head: /^sage board · /, last: (lines, i) => {
     let end = after(lines, i, /^More: http/);

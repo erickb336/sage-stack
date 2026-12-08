@@ -124,3 +124,37 @@ test("F-T1386-11: the reply to an unknown task, printed as it is, passes; the ch
   assert.equal(messageMiss(`${unknown}\n\nThe nearest tasks are the login fix and the board names.`), undefined);
   assert.deepEqual(messageMiss(`${unknown}\n\nDo you mean T8?`)?.names, ["raw ids", "hidden ask"]);
 });
+
+test("F-T1386-21: after the chat board, only the exact lines of the board's start command pass; any other text, link or id on such a line is checked", () => {
+  const port = "43123", pair = "http://127.0.0.1:43123/app/#pair=Q2xhdWRlIG5ldmVyIHBhc3RlcyB0aGlzIGxpbmsgYnkgaGFuZA&project=sage-43265b";
+  const pairs = " The link pairs the first browser that opens it, once, within 10 minutes.";
+  const exact = [`Sage board started: ${pair} · only on this Mac.${pairs}`, `Sage board is running: ${pair} · only on this Mac.${pairs}`,
+    `sage board: the board started, but this shell cannot reach 127.0.0.1 (for example a sandbox); open ${pair} in a browser.${pairs}`,
+    `sage board: a program listens on 127.0.0.1:${port}, but this shell cannot connect to it (for example a sandbox), so ensure starts no second board. If it is the board, open ${pair} in a browser.${pairs} If it is another program: Stop that program, or move the board to a free port: run node '/Users/o b/.claude/plugins/sage/board/cli.mjs' board --port 43124 --config /Users/ob/.config/sage-board/board.json (any free port from 1024 to 65535 works).`];
+  for (const line of exact) assert.equal(messageMiss(`${BOARD}\n\n${line}`), undefined, line);
+  for (const line of ["sage board: T12 waits for G7. Shall I merge it?", "Sage board started: T12 waits for G7. Shall I merge it?"])
+    assert.deepEqual(messageMiss(`${BOARD}\n\n${line}`)?.names, ["raw ids", "hidden ask"], line);
+  assert.deepEqual(messageMiss(`${BOARD}\n\n${exact[0]} T12 waits for G7. Shall I merge it?`)?.names, ["pairing link", "raw ids", "hidden ask"], "words added to an exact line");
+  for (const line of [exact[2].replace(pair, `${pair} or http://evil.example/#pair=q`), exact[0].replace(pair, `${pair}&next=http://evil.example`), `sage board: open ${pair} now.`, exact[3].replace("node '/Users/o b", "node 'http://evil.example/#pair=q")])
+    assert.deepEqual(messageMiss(`${BOARD}\n\n${line}`)?.names, ["pairing link"], line);
+});
+
+test("F-T1386-2 (kept as today): a question with another line right under it, in the same paragraph, counts as answered and passes", () => {
+  for (const text of ["Should I merge it?\nIt merges at noon.", "- Can the stop loop?\n  No: it stops once."]) assert.equal(messageMiss(text), undefined, text);
+  assert.deepEqual(messageMiss("Should I merge it?\n\nIt merges at noon.")?.names, ["hidden ask"], "a blank line ends the paragraph");
+});
+
+test("F-T1386-6 (kept as today): a question that the chief answers only in the next paragraph still asks the owner", () => {
+  assert.deepEqual(messageMiss("Why did the build fail?\n\nThe disk was full, so I cleaned it.")?.names, ["hidden ask"]);
+  assert.equal(messageMiss("Why did the build fail?\nThe disk was full, so I cleaned it."), undefined, "the same answer on the next line passes");
+});
+
+test("F-T1386-1 (kept as today): a name in the shape of an id, such as G20, is stopped once as a raw id", () => {
+  assert.deepEqual(messageMiss("The G20 summit moved the release to Friday.")?.names, ["raw ids"]);
+  assert.equal(messageMiss("The summit moved the release to Friday."), undefined, "the same words without the id-shaped name pass");
+});
+
+test("F-T1386-10 (kept as today): the Ref line is not read, so ids and a question in its prose pass", () => {
+  assert.equal(messageMiss("Done.\n\nRef: T901 and also T902 waits for G5. Shall I merge it?"), undefined);
+  assert.deepEqual(messageMiss("Done. T902 waits for G5.\n\nRef: T901")?.names, ["raw ids"], "the same ids above the Ref line are read");
+});
