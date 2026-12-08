@@ -780,7 +780,7 @@ function gatesWaitNote(input, state) {
   if (!key) delete state.gatesTold;
   if (!key || state.gatesTold === key) return "";
   state.gatesTold = key;
-  return `sage: ${open.join(", ")} ${open.length === 1 ? "waits" : "wait"} for the owner, and no agent or command of yours runs, so nothing wakes you when the owner answers on the board. Before you end the turn, start the gates wait, as a Bash command of its own with run_in_background true and the timeout 7200000, in the project's folder: ${nodeCommand(WAIT, `--gates ${legacy ? key : own.me}`)}. It ends when an answer comes, and then this hook applies a board answer at your next step. It does not end every few minutes: it ends with no answer only after a day, or when Claude Code stops it. Then start it again, with no message to the owner.`;
+  return `sage: ${open.join(", ")} ${open.length === 1 ? "waits" : "wait"} for the owner, and no agent or command of yours runs, so nothing wakes you when the owner answers on the board. Before you end the turn, start the gates wait, as a Bash command of its own with run_in_background true and the timeout 7200000, in the project's folder: ${nodeCommand(WAIT, `--gates ${legacy ? key : own.me}`)}. It ends when an answer comes, and then this hook applies a board answer at your next step. It does not end every few minutes: it ends with no answer only after a day, or when Claude Code stops it. Then start it again, in the background with the timeout 7200000, and send the owner no message.`;
 }
 export async function waitForGates(chief, cwd, { ms = GATES_WAIT_MS, every = 5_000 } = {}) {
   const usage = "usage: node wait.mjs --gates [C<n>], in the project's folder; a shared logbook needs your chief id, for example node wait.mjs --gates C1; a logbook that is not shared takes the ids of the gates that you asked, for example node wait.mjs --gates G3,G4";
@@ -792,13 +792,13 @@ export async function waitForGates(chief, cwd, { ms = GATES_WAIT_MS, every = 5_0
   const known = all(), first = mine(known), started = Date.now();
   if (first.me === undefined) return usage;
   for (;;) {
-    const every = all(), now = mine(every), gone = first.open.filter((id) => !now.open.includes(id) && !now.pending.some((p) => p.id === id));
-    const fresh = ids ? gateIds(every).filter((id) => !gateIds(known).includes(id)) : [];
+    const seen = all(), now = mine(seen), gone = first.open.filter((id) => !now.open.includes(id) && !now.pending.some((p) => p.id === id));
+    const fresh = ids ? gateIds(seen).filter((id) => !gateIds(known).includes(id)) : [];
     if (now.pending.length) return [...now.pending.map((p) => `${p.id}${p.task ? ` (${p.task})` : ""} has the owner's answer "${p.answer}" from the board, at ${p.at}.`), `Run ${stateCommand("status")} now, as a command of its own: this hook applies the answer then, and tells you what it did.`].join("\n");
     if (gone.length) return `${gone.join(", ")} ${gone.length === 1 ? "has" : "have"} an answer now. Go on with your work.`;
     if (fresh.length) return `${fresh.join(", ")} opened while this wait ran, and it watches only ${ids.join(", ")}. Start it again now, in the background with the timeout 7200000, and send the owner no message: add each new question that you asked, for example --gates ${[...ids, ...fresh].join(",")}, and leave out a question of another session.`;
     if (!now.open.length) return "No gate of yours waits for the owner, so there is nothing to wait for.";
-    if (Date.now() - started >= ms) return `No answer yet to ${now.open.join(", ")}: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.`;
+    if (Date.now() - started >= ms) return `No answer yet to ${now.open.join(", ")}: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.`;
     await new Promise((done) => setTimeout(done, Math.min(every, Math.max(0, ms - (Date.now() - started)))));
   }
 }

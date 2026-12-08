@@ -16,7 +16,7 @@ import { renderMarkdown } from "../plugins/sage/board/markdown.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
-const CLAUDE_HOOK = at("../plugins/sage/hooks/sage-hook.mjs"), WAIT = at("../plugins/sage/hooks/wait.mjs"), FAST_CLOCK = at("./fixtures/fast-clock.mjs");
+const CLAUDE_HOOK = at("../plugins/sage/hooks/sage-hook.mjs"), WAIT = at("../plugins/sage/hooks/wait.mjs"), FAST_CLOCK = at("./fixtures/fast-clock.mjs"), COUNT_READS = at("./fixtures/count-reads.mjs");
 const TOOLS = { claude: at("../plugins/sage/skills/sage/sage.mjs"), codex: at("../plugins/sage-codex/skills/sage/sage.mjs") };
 const DISPATCH = pathToFileURL(at("../plugins/sage-codex/hooks/dispatch.mjs")).href;
 const BRIEF_HOOK = pathToFileURL(at("../plugins/sage-codex/hooks/brief-hook.mjs")).href, REPORT_GATE = pathToFileURL(at("../plugins/sage-codex/hooks/report-gate.mjs")).href;
@@ -409,6 +409,7 @@ test("the Claude Stop hook asks an idle chief with open gates to start the gates
   assert.ok(told.reason.startsWith("sage: G1 waits for the owner, and no agent or command of yours runs"));
   assert.ok(told.reason.includes(`${WAIT} --gates C1`) || told.reason.includes(`"${WAIT}" --gates C1`), told.reason);
   assert.match(told.reason, /with run_in_background true and the timeout 7200000,/, "F-T1386-13: the longest background time limit, 2 hours, so an unattended session wakes 4 times less often than with the 30-minute default");
+  assert.match(told.reason, /Then start it again, in the background with the timeout 7200000, and send the owner no message\.$/, "F-T1386-17: also the start after a stop");
   assert.equal(stop([])?.decision, undefined, "told once for the same open gates");
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Name?", "--options", "a|b", "--recommend", "a");
   assert.equal(stop([], true)?.decision, undefined, "never blocks a stop that a block started");
@@ -439,7 +440,7 @@ test("wait.mjs --gates ends when a board answer comes, names it, and at its end 
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
   const wait = (ms, ...args) => spawnSync(process.execPath, [WAIT, "--gates", ...args], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: String(ms) }, encoding: "utf8", timeout: 60_000 });
-  assert.equal(wait(300, "C1").stdout, "No answer yet to G1: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n");
+  assert.equal(wait(300, "C1").stdout, "No answer yet to G1: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.\n");
   assert.match(wait(300).stdout, /^usage: node wait\.mjs --gates \[C<n>\]/, "a shared logbook needs the chief id");
   assert.equal(wait(300, "C2").stdout, "No gate of yours waits for the owner, so there is nothing to wait for.\n");
   const child = spawn(process.execPath, [WAIT, "--gates", "C1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
@@ -451,6 +452,27 @@ test("wait.mjs --gates ends when a board answer comes, names it, and at its end 
   await ended;
   assert.match(out, /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own: this hook applies the answer then, and tells you what it did\.\n$/);
   assert.equal(w.gate("G1").answer, "", "the wait applies nothing: the hook does");
+});
+
+test("F-T1386-18: the gates wait reads the logbook once in each 5 s while a gate waits, not in a tight loop", (t) => {
+  const w = shared(t);
+  w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
+  const reads = (ms) => {
+    const r = spawnSync(process.execPath, ["--import", pathToFileURL(COUNT_READS).href, WAIT, "--gates", "C1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: String(ms) }, encoding: "utf8", timeout: 60_000 });
+    assert.match(r.stdout, /^No answer yet to G1: this wait saw no change\./);
+    return { count: Number(/^file reads: (\d+)$/m.exec(r.stderr)[1]), stderr: r.stderr };
+  };
+  const once = reads(1).count, { count: waited, stderr } = reads(2000);
+  assert.ok(waited < 2 * once, `the 2-second wait made ${waited} file reads; a 1-ms wait made ${once}. No clock bound: a 1-ms wait reads the logbook two or three times, a 2-second wait three times (start, first look, end), so it stays under twice the first count on any load; a tight loop reads it hundreds of times`);
+  assert.doesNotMatch(stderr, /TimeoutNaNWarning/);
+});
+
+test("F-T1386-17: each instruction that starts the gates wait again names the 2-hour background limit, so an unattended session keeps the long limit after its first stop", () => {
+  const chief = readFileSync(at("../plugins/sage/agents/chief-of-staff.md"), "utf8");
+  const again = chief.split(/(?<=\.) /).filter((sentence) => /gates wait/.test(sentence) && /start it again/.test(sentence));
+  assert.ok(again.length, "the chief's text tells it to start the wait again");
+  for (const sentence of again) assert.match(sentence, /in the background with the timeout 7200000/, sentence);
 });
 
 test("T1379: the gates wait as the chief runs it has no 9-minute end, so no wake with nothing new: under a clock 600 times fast, with no change it still waits after 30 minutes (3 s), and a board answer ends it", async (t) => {
@@ -563,7 +585,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     const w = shared(t);
     const giver = w.chiefs[from], taker = w.chiefs[to];
     const wait = (chief) => spawnSync(process.execPath, [WAIT, "--gates", chief], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
-    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n";
+    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.\n";
     w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
     w.as(from, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
     assert.deepEqual([wait(giver), wait(taker)], [WAITS, NONE]);
@@ -587,7 +609,7 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     const w = shared(t);
     const giver = w.chiefs[from], taker = w.chiefs[to];
     const wait = (chief) => spawnSync(process.execPath, [WAIT, "--gates", chief], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
-    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n";
+    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.\n";
     w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
     w.as(from, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
     w.owner(from, "gate", "give", "T1", "--to", taker);
@@ -678,9 +700,9 @@ test("T1177: in a logbook that is not shared, the Stop hook and the gates wait n
   assert.equal(stop("claude-a")?.decision, undefined, "another session's new gate does not tell session A again");
   assert.match(stop("claude-b")?.reason ?? "", /^sage: G3 waits for the owner/);
   const wait = (...args) => spawnSync(process.execPath, [WAIT, "--gates", ...args], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
-  assert.equal(wait("G2"), "No answer yet to G2: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n", "the wait names only the asked gates");
+  assert.equal(wait("G2"), "No answer yet to G2: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.\n", "the wait names only the asked gates");
   run("gate", "answer", "G3", "--option", "1");
-  assert.equal(wait("G2"), "No answer yet to G2: this wait saw no change. Run this command again, in the background, and send the owner no message about it: the owner gets a message only when something changed.\n", "an answer to another session's gate does not end the wait");
+  assert.equal(wait("G2"), "No answer yet to G2: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.\n", "an answer to another session's gate does not end the wait");
   run("gate", "answer", "G2", "--option", "1");
   assert.equal(wait("G2"), "No gate of yours waits for the owner, so there is nothing to wait for.\n");
   assert.equal(stop("claude-a")?.decision, undefined, "an answered gate starts no wait");
