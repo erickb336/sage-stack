@@ -33,7 +33,6 @@ Read `skills/sage/references/commands.md` for the full row of a command before y
 | `task add --title "<t>" --name "<name>" --size tiny\|small\|large\|investigate [--risk auth,data,schema,money,secrets,input] [--add <blocks> --why "<reason>"] --priority P0\|P1\|P2\|P3 [--kind <kind>] [--waits <T,T>] [--milestone <M>]` | Frames a task and its route. |
 | `task <T> set priority=P0\|P1\|P2\|P3` · `kind=<kind>\|none` · `name="<name>"` · `task names --file <file>` | Sets the priority, the kind (`none` clears it) or the name, by the rules of `task add`. |
 | `task <T> set waits=<T,T>` · `waits=` (or `waits=none`) | Sets or clears the tasks that this task waits for. |
-| `config name="<name>"` · `config archived=yes\|no` · `config start=sage-mode\|normal` · `config lint_offer=never\|ask` · `config commit_email=<email> commit_name="<name>"` | Sets a key of this project's own logbook, only when the owner asks; `archived` only for this chat's own project. Read its row in `skills/sage/references/commands.md` before you set a key. |
 | `task <T> set state=<state> [branch=<b>] [pr=<n>]` | Moves the task. |
 | `task <T> set drop=ux-review --why "<reason>"` | Takes ux-review out of a large task whose kind is not ui or design. The size, its clean cycles and every other step stay. |
 | `round <T> [--why "<reason>"]` | Starts a repair round on the open findings marked fix, also on low findings only, and names the roles to re-run on the repair's diff. |
@@ -55,27 +54,13 @@ Read `skills/sage/references/commands.md` for the full row of a command before y
 
 Read `core/references/logbook-recovery.md` before any `logbook repair`, and when a command refuses for a table of the logbook or for a saved change that cannot finish.
 
-| Command | Does |
-| --- | --- |
-| `logbook` · `logbook repair --accept-loss <table>[,<table>...]` · `logbook repair --accept-change-loss yes` | Prints the logbook's folder. |
-
 ### Milestones and releases
 
 Read `skills/sage/references/milestones.md` before you propose a milestone, put a task in one or take it out, add a release or put a milestone or a single task in one, and when a milestone or a release refuses a step.
 
-| Command | Does |
-| --- | --- |
-| `milestone propose --name "<name>" --goal "<goal>" --pilot <T> --tasks <T,T>` · `milestone propose <M> [--name "<name>"] [--goal "<goal>"] [--pilot <T>] [--tasks <T,T>\|none]` | Writes a milestone (`M1`, `M2`, …) for a request of two or more tasks with one goal. |
-| `task <T> set milestone=<M>` · `milestone=none` (or `milestone=`) | Puts the task in a milestone, or takes it out, for a task that joins later. |
-
 ### The merge check and the config
 
 Read `skills/sage/references/merge-check-and-config.md` before a merge check of a shared pull request, a takeover or a clean merge of main, before you set a config key, and when the merge check refuses.
-
-| Command | Does |
-| --- | --- |
-| `merge-check --sha <sha> [--pr <n> [--head <branch>]] [--cycles <n>] [--chief C<n>]` | Says if the full SHA may merge. |
-| `config [key=n ...]` | Prints or sets max_agents, max_leads, cycles.small, cycles.large, cycles.risk, max_rounds, arena and cap_total for all projects, and `cap.<project>=n` for one project's agent cap. |
 
 ### A shared logbook
 

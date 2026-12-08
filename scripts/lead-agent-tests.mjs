@@ -24,6 +24,7 @@ const LEAD_FILE = at("../plugins/sage/agents/lead.md");
 const TEXT = readFileSync(LEAD_FILE, "utf8");
 const CI_REPAIR = readFileSync(at("../plugins/sage/core/references/ci-repair.md"), "utf8");
 const BLOCKED_EXAMPLE = readFileSync(at("../plugins/sage/skills/sage/references/lead-blocked-example.md"), "utf8");
+const WORKED_EXAMPLE = readFileSync(at("../plugins/sage/skills/sage/references/lead-example.md"), "utf8");
 const spawnSync = (command, args, options) => rawSpawnSync(command, args, { timeout: 60_000, killSignal: "SIGKILL", encoding: "utf8", ...options });
 const BRIEF = ["GOAL build the form", "SCOPE src/", "CONTEXT none", "DECISIONS none", "ACCEPTANCE it works", "VERIFY npm test", "BUDGET 1 hour of agent time",
   "FORBIDDEN no merge", "REPORT the report of the sage:report skill", "STANDING The standing orders apply in full: read them with `sage standing` before you start, and put the same pointer in every helper brief."].join("\n");
@@ -62,9 +63,9 @@ const LEAD_RESULTS = [.../\*\*RESULT\*\*: first line ((?:`\w+`(?:, | or )?)+)/.e
 const DISPATCH = JSON.parse(readFileSync(at("../plugins/sage/chief-bindings.json"), "utf8")).DISPATCH;
 const BLOCKED_STEP = (/^ {3}6\. \*\*A blocked report:\*\*[\s\S]*?(?=^ {3}7\. )/m.exec(DISPATCH)?.[0] ?? assert.fail("the chief bindings have step 6, a blocked report"))
   + (DISPATCH.includes("`skills/sage/references/blocked-report.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/blocked-report.md"), "utf8") : assert.fail("step 6 points to its reference"));
-const SAGE_MOVES = [...BLOCKED_STEP.matchAll(/^ {3}- (\w+) to (\w+) \(`sage task <T> set state=\2`\)/gm)].map((m) => `${m[1]}>${m[2]}`);
-const READY_STEP = /^ {3}5\. \*\*A ready report\*\*[\s\S]*?(?=^ {3}6\. )/m.exec(DISPATCH)?.[0]
-  ?? assert.fail("the chief bindings have step 5, a ready report");
+const SAGE_MOVES = [...BLOCKED_STEP.matchAll(/^(?: {3})?- (\w+) to (\w+) \(`sage task <T> set state=\2`\)/gm)].map((m) => `${m[1]}>${m[2]}`);
+const READY_STEP = (/^ {3}5\. \*\*A ready report\*\*[\s\S]*?(?=^ {3}6\. )/m.exec(DISPATCH)?.[0] ?? assert.fail("the chief bindings have step 5, a ready report"))
+  + (DISPATCH.includes("`skills/sage/references/moved-head.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/moved-head.md"), "utf8") : assert.fail("step 5 points to its reference for a moved head"));
 function sageSays(start, values = {}, within = "") {
   const line = BLOCKED_STEP.split("\n").find((l) => l.includes(within) && l.includes(`\`${start}`)) ?? assert.fail(`the chief bindings' step 6 has no \`${start} ...\` in a line with "${within}"`);
   const span = [...line.matchAll(/`(sage [^`]+)`/g)].map((m) => m[1]).find((s) => s.startsWith(start));
@@ -250,7 +251,7 @@ function play(lines, p) {
   return { ran, sage, moves, printed: last };
 }
 
-const EXAMPLES = [["A worked example", { framed: true, file: "CLAUDE.md", contents: "Use the name the customer recognizes.\n" }], ["An example that ends blocked", { config: ["max_agents=2"] }, BLOCKED_EXAMPLE], ["An example in Claude Code", { checks: ["fail"], origin: "https://github.com/o/r.git" }, CI_REPAIR]];
+const EXAMPLES = [["A worked example", { framed: true, file: "CLAUDE.md", contents: "Use the name the customer recognizes.\n" }, WORKED_EXAMPLE], ["An example that ends blocked", { config: ["max_agents=2"] }, BLOCKED_EXAMPLE], ["An example in Claude Code", { checks: ["fail"], origin: "https://github.com/o/r.git" }, CI_REPAIR]];
 
 test("T301: each example of the lead file runs through the hook, from lead-T1's start to a passing merge check, and the examples run every command that the file teaches", () => {
   const ran = [];

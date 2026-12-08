@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
 
 const PLUGIN = join(ROOT, "plugins/sage");
-export const START_LIMITS = Object.freeze({ "chief-of-staff": 50_500, lead: 47_000 });
+export const START_LIMITS = Object.freeze({ "chief-of-staff": 48_000, lead: 45_000 });
 const MEASURED_PLUGIN_FOLDER = "<plugin>";
 export const REFERENCE_FOLDERS = Object.freeze(["skills/sage/references", "core/references"]);
 
