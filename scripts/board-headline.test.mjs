@@ -169,12 +169,12 @@ const REPAIRS = {
   "checks-fail": { state: "reviewing", ledger: ["checks-fail"], text: "Checks failed on the recorded PR head; the chief repairs it." },
   "merge-refused": { state: "verified", ledger: ["checks-pass", "review-clean", "qa-pass"], text: "The merge check refuses 7777777. T1 refused.", landing: () => ({ ok: false, reason: "T1 refused." }) },
 };
-function repairBoard(kind, session, shared = true) {
+function repairBoard(kind, session, shared = true, { gates = [], ...task } = {}) {
   const { state, ledger, landing } = REPAIRS[kind], head = "7".repeat(40), key = shared ? "shared/sample-app-abc123" : LOGBOOK;
   const tables = { ...Object.fromEntries(Object.keys(TABLES).map(name => [name, []])),
-    tasks: [{ id: "T1", title: "Sample repair", size: "small", risk: "", route: "build,code-review,qa", state, branch: "", pr: "30", round: "0", keys: "", chief: "C1" }],
+    tasks: [{ id: "T1", title: "Sample repair", size: "small", risk: "", route: "build,code-review,qa", state, branch: "", pr: "30", round: "0", keys: "", chief: "C1", ...task }],
     runs: [{ id: "R1", task: "T1", role: "qa", round: "0", status: "done", started: at(2), ended: at(1.5), chief: "C1" }],
-    ledger: ledger.map(verdict => ({ task: "T1", pr: "30", sha: head, kind: verdict, cycle: "1", run: verdict === "qa-fail" ? "R1" : "", at: at(1) })) };
+    ledger: ledger.map(verdict => ({ task: "T1", pr: "30", sha: head, kind: verdict, cycle: "1", run: verdict === "qa-fail" ? "R1" : "", at: at(1) })), gates };
   const records = [{ id: "O1", task: "T1", kind: "pr", source: "sample recorder", basis: "observed", observedAt: NOW, recordedAt: NOW, data: { number: 30, head, state: "open" } }];
   const project = { ...book(tables), observations: { version: 1, records }, ...shared && { key, source: "shared", shared: true, chiefs: [{ id: "C1", provider: "claude" }] } };
   const raw = buildBoardModel([{ ...source([project]), ...shared && { id: "shared", label: "shared", shared: true } }], { now: NOW, landing });
@@ -196,6 +196,23 @@ test("F-T1374-76, F-T1374-77: a real ledger row of each repair kind, read by the
       const live = repairBoard(kind, "live", shared);
       assert.deepEqual([live.headline.rung, live.headline.say, live.headline.then, live.row.problem], ["quiet", "Nothing moves and nothing needs you.", "Then: 1 task in repair by its chief", false], kind);
     }
+  }
+});
+
+test("F-T1374-81: a held task or a task in replan, with a real repair on its head, is never a repair in the headline: the owner or its chief decides first", () => {
+  const hold = answer => ({ id: "G1", task: "T1", question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", recommendation: "keep held", default: "", answer, at: at(0.5) });
+  const kept = { state: "held", round: "3", hold: "round", gates: [hold("keep held")] }, asked = { ...kept, gates: [hold("")] }, replan = { state: "replan", round: "3", keys: "F1" };
+  for (const kind of ["qa-fail", "checks-fail"]) for (const session of ["stopped", "live"]) for (const shared of [true, false]) {
+    const why = `${kind}, chief ${session}, ${shared ? "shared" : "one provider"}`;
+    for (const [name, task] of [["kept held by the owner", kept], ["in replan", replan]]) {
+      const board = repairBoard(kind, session, shared, task);
+      assert.ok(board.problems.includes(kind), `the card still shows ${kind}: ${board.problems}`);
+      assert.deepEqual([board.headline.rung, board.headline.say, board.headline.action, board.headline.then, board.row.problem],
+        ["quiet", "Nothing moves and nothing needs you.", null, null, false], `${name}, ${why}`);
+    }
+    const open = repairBoard(kind, session, shared, asked);
+    assert.deepEqual([open.headline.rung, open.headline.say, open.headline.action?.label, open.headline.then, open.row.problem],
+      ["question", "sample app asks: T1 is held after 3 rounds. What now?", "keep held", null, false], `held before the owner answers, ${why}: the gate is the one item`);
   }
 });
 

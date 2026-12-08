@@ -50,6 +50,7 @@ export const HEADLINE_RULES = [
 ];
 const utcClock = at => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
+const repairable = task => !task.ended && !["held", "replan"].includes(task.state);
 const liveOf = chiefs => chiefs.some(chief => chief.session === "live") ? true : chiefs.length && chiefs.every(chief => chiefMark(chief) !== UNKNOWN) ? false : null;
 function chiefWorkOf(model, live) {
   const tasks = new Map(model.tasks.map(task => [task.key, task]));
@@ -60,7 +61,7 @@ function chiefWorkOf(model, live) {
   };
   return [
     ...(model.agents ?? []).filter(book => live.has(book.project)).flatMap(book => book.runs.filter(stopped).map(run => work("run", book.project, run.task, run.chief, { run }))),
-    ...model.tasks.filter(task => task.repairs?.length && !task.ended && live.has(task.project)).map(task => work("repair", task.project, task, null, { repair: task.repairs[0] })),
+    ...model.tasks.filter(task => task.repairs?.length && repairable(task) && live.has(task.project)).map(task => work("repair", task.project, task, null, { repair: task.repairs[0] })),
   ];
 }
 const movingOf = (level, working) => [...level.work, ...level.needs].filter(key => working.get(key) > 0);
