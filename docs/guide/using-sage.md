@@ -135,13 +135,15 @@ You answer in your own words, or pick an option. When you do not answer, the wor
 
 At a quiet moment (no lead of the chief runs, and no question waits for you), the chief can ask you about one big goal, by the delusion protocol ([Principles](principles.md)). It reads the logbook's data (tasks, findings, runs and tokens) and proposes one goal about 100x better for you.
 
-- **The question:** the goal, the data behind it, its cost and a first step that we can measure this week.
-- **Approve:** the chief frames the first step as a task.
-- **Reject:** the chief logs your reason.
+- **The question:** the goal, the data behind it, its cost and a first step that we can measure this week. The chief frames that first step as a task and asks you on it.
+- **Approve:** the chief briefs the task.
+- **Reject:** the chief logs your reason on the task and abandons it.
 
 At most one big goal waits for you at a time.
 
-The chief, the lead, the designer, the PE, the investigate agent and the arena judge start with the delusion protocol. Every agent's report names the 100x option beside the practical one when it proposes a follow-up or a next step.
+The chief, the lead, the designer, the PE, the investigate agent and the arena judge start with the delusion protocol.
+
+Every other agent gets it through the report: when an agent proposes a task, a follow-up or a next step, its report names the 100x option beside the practical one, in RESULT, or under QUESTIONS when it is a product question. You pick the product direction. An agent makes an engineering choice itself and names it in its report, and the chief logs it.
 
 ### A design page
 
