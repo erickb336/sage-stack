@@ -1,6 +1,7 @@
 export { AGENT_GH } from "./command-runs.mjs";
 export { AGENT_QUIET_MS } from "./agent-flag.mjs";
 export { BOARD_CONFIG } from "./board-probe.mjs";
+export { BOARD_LINE } from "./board-intent.mjs";
 export { BOARD_PHRASES } from "./board-intent.mjs";
 export { BOARD_PORT } from "./message.mjs";
 export { BRIEF_FIELDS } from "./brief.mjs";
@@ -109,7 +110,7 @@ export { logbookBytes } from "./storage.mjs";
 export { logbookWrite } from "./command-runs.mjs";
 export { markKept } from "./state-words.mjs";
 export { mentionsMerge } from "./command-policy.mjs";
-export { messageMiss } from "./message-checks.mjs";
+export { messageStop } from "./message-checks.mjs";
 export { milestoneWord } from "./state-words.mjs";
 export { missingBriefFields } from "./brief.mjs";
 export { missingFields } from "./report-reader.mjs";

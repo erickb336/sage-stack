@@ -1,9 +1,11 @@
 {
-  "sample": "4dff3d971f845b73bf554da16709624dd267233faf3f4c723cd461afcae9f91b",
+  "sample": "59d37ad7608f1ef24b7eafe5d6d2282676e49fa6127b2c377cb7054d70f84bcb",
   "sources": [
+    "scripts/board-shots.mjs",
     "scripts/fixtures/board-app.mjs",
-    "scripts/fixtures/board-walkthrough.mjs",
     "scripts/fixtures/board-pr-checkout.mjs",
+    "scripts/fixtures/board-walkthrough.mjs",
+    "scripts/fixtures/logbook-edit.mjs",
     "scripts/fixtures/merge-head.mjs"
   ]
 }

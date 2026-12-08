@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -39,7 +39,7 @@ async function newPage(t, width) {
 const shot = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true }); } };
 
 async function answering(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-levels-"))), saved = { ...process.env }, fakes = join(base, "fakes");
+  const base = mkdtempSync(join(tmpdir(), "sage-board-levels-")), saved = { ...process.env }, fakes = join(base, "fakes");
   mkdirSync(fakes);
   for (const name of ["gh", "ps", "kill"]) { writeFileSync(join(fakes, name), `#!/bin/sh\necho fake-${name} >&2\nexit 1\n`); chmodSync(join(fakes, name), 0o755); }
   const env = { PATH: `${fakes}:/usr/bin:/bin`, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"),
@@ -267,7 +267,7 @@ test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the run
 });
 
 async function sample(t, { archivedGate = false } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-levels-sample-"))), now = new Date().toISOString();
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-levels-sample-")), now = new Date().toISOString();
   const sources = writeSampleLogbooks(join(dir, "sample"), { now }).map(({ id, label, path }) => ({ id, label, path }));
   if (archivedGate) {
     const book = join(dir, "sample", "codex", readdirSync(join(dir, "sample", "codex")).find(name => name.startsWith("old-site-")));

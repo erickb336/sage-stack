@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -171,7 +171,8 @@ test("T1224 (F-T1224-2, F-T1224-4): the step line, the task page steps, the chat
     assert.ok(taskText.includes(`Now: ${now}`), `${id}: the chat task card's Now line`);
     assert.match(taskText, new RegExp(`\\n! Build: in progress · ${text} · `), `${id}: the chat task card's step`);
     assert.match(taskText, new RegExp(`\\n${runId} .* · in progress · ${text} · `), `${id}: the chat task card's run`);
-    assert.ok(new RegExp(`\\n- ▶ Sample task ${id}: in the build, \\d agents? at work, ${text} \\(run ${runId}\\)\\.\\n`).test(chat), `${id}: the chat board's line`);
+    assert.ok(new RegExp(`\\n- ▶ Sample task ${id}: in the build, \\d agents? at work, ${text}\\.\\n`).test(chat), `${id}: the chat board's line, with no run id`);
+    assert.match(chat, new RegExp(`\\nRef: .*\\b${id} ${runId}\\b`), `${id}: the run id is in the Ref line`);
   }
 });
 
@@ -208,7 +209,7 @@ test("T308: the caps are the hook's: cap.<project>, else max_agents, and cap_tot
 });
 
 test("T308: the reader takes slot marks and times, helper notes by name only, and refuses a link", t => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-board-agents-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-board-agents-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.deepEqual(readHookNotes(dir), { present: false, slots: [], helpers: [], problem: null });
   const slotDir = join(dir, ".hooks", "slots", "slot-1"), helpers = join(dir, ".hooks", "helpers"), lead = "a".repeat(64);
@@ -222,7 +223,7 @@ test("T308: the reader takes slot marks and times, helper notes by name only, an
   assert.deepEqual(notes.slots, [{ name: "slot-1", marks: ["ok", "project-sample", "run-R3"], at: ago(7) }]);
   assert.deepEqual(notes.helpers.sort((a, b) => a.stopped - b.stopped), [{ lead, run: "R4", stopped: false, at: null }, { lead, run: "R4", stopped: true, at: ago(3) }]);
   assert.ok(!JSON.stringify(notes).includes("secret"), "no note's content is read");
-  const linked = mkdtempSync(join(realpathSync(tmpdir()), "sage-board-agents-link-"));
+  const linked = mkdtempSync(join(tmpdir(), "sage-board-agents-link-"));
   t.after(() => rmSync(linked, { recursive: true, force: true }));
   mkdirSync(join(linked, ".hooks")); symlinkSync(join(dir, ".hooks", "slots"), join(linked, ".hooks", "slots"));
   assert.deepEqual(readHookNotes(linked), { present: false, slots: [], helpers: [], problem: "ELOOP" });

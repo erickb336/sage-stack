@@ -1,8 +1,9 @@
+import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { tname } from "./task-names.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -65,7 +66,7 @@ test("a task name with a run, or a sage_ name in another letter case, gets the r
 });
 
 test("T483: the chief's review child keeps its report with the head that the gate saw, and only that report backs the run's verdict in the Codex state tool", () => {
-  const project = realpathSync(mkdtempSync(join(dir, "project-")));
+  const project = mkdtempSync(join(dir, "project-"));
   const git = (...args) => spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
   git("init", "-q", "-b", "codex/t12-a");
   git("commit", "-q", "--allow-empty", "-m", "work");
@@ -144,7 +145,7 @@ test("T483: the chief's review child keeps its report with the head that the gat
 
 test("T585: an arena keeps the reports of its candidates and its judge, and a candidate's SHA comes from its own branch", async () => {
   const { tool } = await import(pathToFileURL(TOOL));
-  const project = realpathSync(mkdtempSync(join(dir, "arena-")));
+  const project = mkdtempSync(join(dir, "arena-"));
   const git = (...args) => spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
   const commit = (message) => { git("commit", "-q", "--allow-empty", "-m", message); return git("rev-parse", "HEAD"); };
   git("init", "-q", "-b", "codex/t1");
@@ -210,7 +211,7 @@ test("T585: an arena keeps the reports of its candidates and its judge, and a ca
     git("branch", "-q", "-f", "codex/t1", before);
     ok("run", "done", id, "--status", "failed", "--why", "stopped");
   }
-  const real = realpathSync(dir), here = { ...ENV, HOME: join(real, "home"), CODEX_HOME: join(real, "codex-home") };
+  const here = { ...ENV, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home") };
   const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex");
   for (const id of [a, b, judgeRun]) {
     assert.deepEqual(tool.compareRetainedReport({ project, task: "T1", run: id, sha256: digest(report(id)) }, here), { status: "match" }, id);
@@ -261,7 +262,7 @@ test("T552: a team child of its task's lead names its run; any other path under 
 });
 
 test("T552: a reviewer under a lead has its report bound and kept, so that it backs a verdict; its first unreadable report gets one fix chance", () => {
-  const project = realpathSync(mkdtempSync(join(dir, "lead-project-")));
+  const project = mkdtempSync(join(dir, "lead-project-"));
   const git = (...args) => spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
   git("init", "-q", "-b", "sage/t1-a");
   git("commit", "-q", "--allow-empty", "-m", "work");
@@ -303,7 +304,7 @@ test("T552: a reviewer under a lead has its report bound and kept, so that it ba
 });
 
 test("F-T551-7: after a spawn with no checked brief, a lead gets the steps that it can take: no message, a fresh agent on a new run", () => {
-  const project = realpathSync(mkdtempSync(join(dir, "warn-project-")));
+  const project = mkdtempSync(join(dir, "warn-project-"));
   spawnSync("git", ["init", "-q", project]);
   assert.equal(spawnSync("node", [TOOL, "init", "--project", project], { encoding: "utf8", env: ENV }).status, 0);
   const warn = (extra) => {
@@ -482,7 +483,7 @@ test("T925, T946: role.mjs gives each role, and the mode hook gives the chief, t
     }
   }
   const paths = (text) => [...text.matchAll(/`(\/[^`]+\/principle-[a-z-]+\/SKILL\.md)`/g)].map(([, path]) => path);
-  assert.equal(paths(chiefText()).length, 5, "the chief's five principles");
+  assert.equal(paths(chiefText()).length, 6, "the chief's six principles");
   assert.match(chiefText(), /\n\nThe principles of your role: read `\/[^`]+\/skills\/principle-experience-first\/SKILL\.md` and `/);
   for (const path of [...paths(chiefText()), ...paths(role("lead"))]) assert.ok(existsSync(path), path);
   for (const name of ["pe", "designer", "investigate", "ux-reviewer", "arena-judge"]) assert.match(role(name), /\n## Experience first\n\n"Start with the customer/, name);
@@ -582,7 +583,7 @@ test("T83 public role allowlist rejects aliases and file paths without reading t
 for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
   const taskNumber = ["pe", "designer"].includes(role) ? "T85" : "T83";
   test(`${taskNumber} ${role}: exact hook retention without SHA, identity refusals and honest outcomes`, t => {
-    const project = realpathSync(mkdtempSync(join(tmpdir(), "sage-investigation-")));
+    const project = mkdtempSync(join(tmpdir(), "sage-investigation-"));
     t.after(() => rmSync(project, { recursive: true, force: true }));
     const fixtureEnv = { ...ENV, SAGE_HOME: join(project, "sample-logbook") };
     assert.equal(spawnSync("git", ["init", "-q", project]).status, 0);
@@ -656,7 +657,7 @@ for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
 const RECORD = join(ROOT, "scripts/fixtures/codex-token-usage.jsonl");
 const recordLines = () => readFileSync(RECORD, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
 test("T954: at its stop, a Codex run's own token total from its session record becomes the run's tokens, on the board too; a record with no total leaves the usage unavailable, with the reason", async () => {
-  const project = realpathSync(mkdtempSync(join(dir, "tokens-")));
+  const project = mkdtempSync(join(dir, "tokens-"));
   spawnSync("git", ["-C", project, "init", "-q", "-b", "codex/t12-a"]);
   const sage = (...args) => spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV });
   const ok = (...args) => { const r = sage(...args); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
@@ -733,7 +734,7 @@ test("T954: at its stop, a Codex run's own token total from its session record b
 });
 
 test("T969: a later stop whose record ends in a half-written line keeps the count of the earlier stop", () => {
-  const project = realpathSync(mkdtempSync(join(dir, "tokens-later-")));
+  const project = mkdtempSync(join(dir, "tokens-later-"));
   spawnSync("git", ["-C", project, "init", "-q", "-b", "codex/t1-a"]);
   const ok = (...args) => { const r = spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
   ok("init");

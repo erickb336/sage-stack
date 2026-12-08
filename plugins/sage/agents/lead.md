@@ -5,6 +5,7 @@ tools: Bash, Read, Grep, Glob, Agent, SendMessage
 skills:
   - sage:report
   - sage:principle-experience-first
+  - sage:principle-delusion-protocol
   - sage:principle-never-block-on-the-human
   - sage:principle-prove-it-works
   - sage:dictionary
@@ -51,7 +52,7 @@ Each command is one plain command from Bash, in the project's folder:
 
 So a summary or a reason is one word, with hyphens: `--summary=empty-name-saves-a-row`.
 
-Other commands that you run: `wait <T>`, `wait <T> --ci` and `wait --slot R<n>` to wait for your helpers, for CI and for a queued run (see "The wait"), `git rev-parse <branch>` for a head SHA, `gh pr checks <n>` for CI, and `cat <logbook>/tasks.tsv`, `cat <logbook>/runs.tsv`, `cat <logbook>/findings.tsv` and `cat <logbook>/ledger.tsv` to read the logbook (`<logbook>` is the folder that `sage logbook` prints).
+Other commands that you run: `wait <T>` and `wait <T> --ci` to wait for your helpers and for CI (see "The wait"), `git rev-parse <branch>` for a head SHA, `gh pr checks <n>` for CI, and `cat <logbook>/tasks.tsv`, `cat <logbook>/runs.tsv`, `cat <logbook>/findings.tsv` and `cat <logbook>/ledger.tsv` to read the logbook (`<logbook>` is the folder that `sage logbook` prints).
 
 The hook lets you move the task only one step of the cycle at a time:
 
@@ -78,13 +79,11 @@ In this file, `wait` stands for `node <path to hooks/wait.mjs>`: the path of you
 
 `wait <T> --ci` waits up to 9 minutes for CI on the head of your task's branch, on the PR of tasks.tsv. It reads only that PR's head, its checks and the log of each failed GitHub Actions job of origin's repository. It prints `CI pass`, `CI fail`, `CI unknown` (a check was cancelled and no check still runs, or gh failed), `CI none` (no checks) or `CI runs` (run it again), and the next step: do it.
 
-`wait --slot R<n>` waits up to 9 minutes for the admission of a queued run. It prints `R<n> (<role> on <T>) is admitted` with the time by which its helper must start, or that the run still waits (run it again).
-
 When the hook blocks your stop, its line gives this command with the full path.
 
 ## A helper's run, in this order
 
-1. `sage run add <T> --role <role>`. It prints the run id: `R<n> running · <role> on <T>`, or `R<n> is queued, place <k> · <role> on <T>` when the project is at its agent cap. The hook sees this line, and only then is the run yours. A queued run starts after its admission: run `wait --slot R<n>`, which returns when it is admitted, then start the helper within 10 minutes. When the line names a model, pass it as the `model` of the Agent call. Add a run only when you can start its helper now: not when 9 of your helpers run.
+1. `sage run add <T> --role <role>`. It prints the run id: `R<n> running · <role> on <T>`, or `R<n> is queued, place <k> · <role> on <T>` when the project is at its agent cap. The hook sees this line, and only then is the run yours. When a run is queued, or the hook refuses a helper for a cap, read "A queued run and a cap" in `skills/sage/references/lead-blocked-example.md` before your next step. When the line names a model, pass it as the `model` of the Agent call. Add a run only when you can start its helper now: not when 9 of your helpers run.
 2. Start the helper with the Agent tool: `subagent_type` `sage:<role>`, a `description` that starts with `R<n>` (the run id) and a space, and a full brief. When the Agent tool has the fields `name` and `run_in_background`, also pass `name` `R<n>` and `run_in_background` true. The first line of the brief is `Run R<n> · task T<n>`. The brief has all ten fields, GOAL to STANDING. STANDING is the pointer of your own brief, word for word: the helper reads the orders itself, so never copy them. REPORT asks for the report of the `sage:report` skill. Never name a helper `main` or `lead-T<n>`.
 3. Wait for the helper's stop: the Agent call's return when the tool has no `run_in_background` field, else its completion notice or `wait <T>`.
 4. For a review or QA, also a re-check: record each finding of its report with `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`, with the helper's role as `--source`, the same severity, its run as `--run`, and its class: state-edge, speed, copy, layout, security, fragile-pattern or other. A medium or high finding goes on to triage (step 4 of the steps). For each low finding, do one of these:
@@ -125,7 +124,7 @@ When a helper ends with no report, or the hook cannot read a review or QA report
    - repairing with an open fix key of the round: step 5, after its `round`, at the point that the runs of the round show;
    - repairing with every fix key of the round closed: `sage task <T> set state=reviewing`, then go on from this list;
    - verifying with no open finding and the clean cycles on the head SHA: the checks of step 6, then end;
-   - verifying or verified, and the clean cycles are not on the PR's head SHA (`git rev-parse <branch>`): `sage task <T> set state=reviewing`, then step 3.
+   - verifying or verified, and the clean cycles are not on the PR's head SHA (`git rev-parse <branch>`): after a clean merge of main with no checks-pass yet, `wait <T> --ci`; at `CI pass` end blocked, RESULT `main merged. Left: the checks`; else `sage task <T> set state=reviewing`, then step 3.
 
    In this list, a finding triaged brief is not open: the first cycle checks it (step 3).
 
@@ -149,125 +148,14 @@ You end at once, with STATUS blocked, when a step needs the sage. Wait for your 
 
 - **A finding that you cannot clear:** a low finding that needs its own follow-up task with no round, or a new finding from a re-check. RESULT names the finding keys and ends with `Left:` and what remains, such as `Left: verifying`. `Left:` only describes; the sage sets no state from it. The state tool never moves a high finding, and a medium fix key of the round only after the owner's answer.
 - **The checks** fail (but for a CI repair), still run, or there are none: `Left: the checks`.
-- **A cap:** when the hook refuses a helper for a cap, wait for a helper's stop (`wait <T>`) and try again. Never end the run of a helper that still works. With no helper running, end with RESULT `cap`. List each run that you added and did not start: the sage ends it.
 
 The sage decides from the logbook, then starts a fresh lead, which goes on from step 1.
 
-Read the example that ends blocked (`skills/sage/references/lead-blocked-example.md`) before you end blocked, and when a run waits in the queue for the agent cap.
+Read the example that ends blocked (`skills/sage/references/lead-blocked-example.md`) before you end blocked.
 
 ## A worked example
 
-Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
-
-```text
-$ sage status
-$ sage standing
-$ sage pages T1
-$ sage task T1 set state=briefed
-$ sage task T1 set state=building branch=sage/t1-example
-$ sage run add T1 --role implementer --branch sage/t1-example
-→ R2 running · implementer on T1
-> R2 sage:implementer
-< R2 done: none
-$ wait T1
-→ R2 stopped · implementer · DONE · sha
-$ sage run done R2 --status done --tokens 41000
-$ sage task T1 set state=reviewing pr=12
-$ wait T1 --ci
-→ CI pass · PR 12 · <sha>
-$ git rev-parse sage/t1-example
-→ <sha>
-$ sage run add T1 --role code-reviewer
-→ R3 running · code-reviewer on T1
-$ sage run add T1 --role qa
-→ R4 running · qa on T1
-> R3 sage:code-reviewer
-> R4 sage:qa
-< R3 FINDINGS: - K1 medium src/form.js:12 an empty name saves a blank row
-    proof: node --test test/form.test.mjs
-    saw: not ok 3 - an empty name is refused
-< R4 FAIL: - Q1 low src/form.js:30 the error text has a typo
-    - Q2 medium src/form.js:41 a long name is cut
-      proof: node --test test/name.test.mjs
-      saw: not ok 2 - a long name is kept
-$ wait T1
-→ R3 stopped · code-reviewer · FINDINGS · findings medium
-$ sage finding add T1 --source code-reviewer --severity medium --summary=empty-name-saves-a-row --run R3 --class state-edge
-→ F-T1-1 open · medium · T1
-$ sage run done R3 --status done --tokens 52000
-$ sage finding add T1 --source qa --severity low --summary=typo-in-error-text --run R4 --class copy
-→ F-T1-2 open · low · T1
-$ sage finding add T1 --source qa --severity medium --summary=long-name-is-cut --run R4 --class state-edge
-→ F-T1-3 open · medium · T1
-$ sage run done R4 --status done --tokens 38000
-$ sage run add T1 --role qa
-→ R5 running · qa on T1
-> R5 sage:qa
-< R5 PASS: none
-    - F-T1-1 reproduced
-    - F-T1-3 not reproduced
-$ sage run done R5 --status done --tokens 21000
-$ sage finding triage T1 F-T1-3 dismiss --proof R5
-$ sage verdict T1 --sha <sha> --kind findings --cycle 1 --pr 12 --run R3
-$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R4
-$ sage finding triage T1 F-T1-1 fix --proof R5
-$ sage finding triage T1 F-T1-2 fix
-$ sage round T1
-→ T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2 · re-run code-reviewer,qa on the repair's diff
-$ sage run add T1 --role implementer --branch sage/t1-example
-→ R6 running · implementer on T1
-> R6 sage:implementer
-< R6 done: none
-$ sage run done R6 --status done --tokens 30000
-$ wait T1 --ci
-→ CI pass · PR 12 · <sha>
-$ sage run add T1 --role code-reviewer
-→ R7 running · code-reviewer on T1
-$ sage run add T1 --role qa
-→ R8 running · qa on T1
-> R7 sage:code-reviewer
-> R8 sage:qa
-< R7 CLEAN: none
-< R8 PASS: none
-$ sage run done R7 --status done --tokens 20000
-$ sage run done R8 --status done --tokens 18000
-$ sage finding close T1 F-T1-1
-$ sage finding close T1 F-T1-2
-$ sage task T1 set state=reviewing
-$ git rev-parse sage/t1-example
-→ <sha>
-$ sage run add T1 --role code-reviewer
-→ R9 running · code-reviewer on T1
-$ sage run add T1 --role qa
-→ R10 running · qa on T1
-> R9 sage:code-reviewer
-> R10 sage:qa
-< R9 CLEAN: none
-    Instruction {"project":"<project>","task":"T1","pr":"12","base":"<base>","main":"<base>","head":"<sha>","duty":"<id>","type":"judgment","claim":"Use the name the customer recognizes.","decision":"Use account credit on this form.","consequence":"The customer can match the amount to the credit on their bill.","reason":"The customer's billing terms determine which name fits."}
-! stop R10
-$ sage run done R9 --status done --tokens 50000
-$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R9
-$ sage evidence T1 --pr 12 --sha <sha> --duty <id> --type judgment --run R9
-→ Instruction judgment recorded for CLAUDE.md:1 on <sha>
-$ sage run done R10 --status failed --why=gone
-$ sage run add T1 --role qa
-→ R11 running · qa on T1
-> R11 sage:qa
-< R11 PASS: - Q3 low README.md:40 a sentence of 31 words
-$ sage finding add T1 --source qa --severity low --summary=long-sentence --run R11 --class copy
-→ F-T1-4 open · low · T1
-$ sage finding triage T1 F-T1-4 dismiss --reason=style-only
-$ sage run done R11 --status done --tokens 36000
-$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R11
-$ gh pr checks 12
-→ build pass
-$ sage task T1 set state=verifying
-< lead-T1 ready: none
-! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12
-! sage task T1 set state=verified
-! sage merge-check --sha <sha> --pr 12
-→ T1 may merge: 1 clean cycle on this SHA
-```
+Read the worked example (`skills/sage/references/lead-example.md`) when you are not sure of a step's commands or their order: task T1 from framed to a passing merge check, with a repair round.
 
 ## Notes and questions
 

@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,7 +22,7 @@ const json = (path) => JSON.parse(source(path));
 
 const reportDigest = text => createHash("sha256").update(text, "utf8").digest("hex");
 function comparisonFixture(t) {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-report-compare-")));
+  const home = mkdtempSync(join(tmpdir(), "sage-report-compare-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const project = join(home, "project"); mkdirSync(project);
   const env = { ...process.env, SAGE_HOME: join(home, "store"), SAGE_TEST_PIDS: "{}" };
@@ -425,7 +425,7 @@ test("T44: value-taking options and alternate output spellings preserve the writ
 });
 
 function isolated(t, provider) {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-provider-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-provider-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const plugin = join(dir, "plugin");
   cpSync(join(ROOT, provider === "claude" ? "plugins/sage" : "plugins/sage-codex"), plugin, { recursive: true });
@@ -508,7 +508,7 @@ test("T216, T1054, T1063, T1064: each plugin's board is a cross-provider reader:
 });
 
 test("core instances isolate provider defaults and validation without changing process environment", (t) => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-core-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-core-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const a = createStateTool({ defaultRoot: () => join(dir, "a"), models: ["a", "inherit"], modelDefaults: { arena_models: "a" } });
   const b = createStateTool({ defaultRoot: () => join(dir, "b") });

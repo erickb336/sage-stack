@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { shellCommands } from "../plugins/sage/core/command-reader.mjs";
 import { landingRule } from "../plugins/sage/core/board-view.mjs";
-import { chiefOnly } from "../plugins/sage/core/chiefs.mjs";
+import { batchQuestion, chiefOnly, replaceOf, replaceQuestion } from "../plugins/sage/core/chiefs.mjs";
 import { FORM_COMMANDS, writerClass } from "../plugins/sage/core/state-forms.mjs";
 import { RENAME_WHY } from "../plugins/sage/core/milestone-rules.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -31,7 +31,7 @@ const QA = ["--source", "qa", "--severity", "medium", "--summary", "a problem", 
 const NO_CHIEF = /a command with no chief only reads: add --chief/;
 
 function scratch(t, keepSageHome = false) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-chiefs-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-chiefs-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}" };
   if (keepSageHome) env.SAGE_HOME = join(base, "sage");
@@ -65,7 +65,13 @@ function setCells(dir, table, match, column, value) {
   writeFileSync(file, [head, ...lines.map((l) => (l && match(l) ? l.split("\t").with(k, value).join("\t") : l))].join("\n"));
 }
 const pairs = [["Claude", claude, codex], ["Codex", codex, claude]];
-const asked = (from, to, title, runs, offered = false) => `Hand T1 from C1 (${from}) to C2 (${to})? Runs that end as failed: ${runs}. Approve: C2 owns T1.${runs === "none" ? "" : " Each of those runs ends as failed, and work that it did not report may be lost."} C1 can no longer write T1. The branch keeps its name. ${to !== from ? "The verdicts stay, and C2 runs one fresh cycle on its head before it merges." : "The verdicts on its head still count."} Decline: ${offered ? "C1 stays the owning chief, and the offer to C2 ends" : "nothing changes, and C1 stays the owning chief"}. Title of T1: ${title}`;
+const cap = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
+const chiefWords = (from, to) => (from !== to ? [`the ${cap(from)} chief`, `the ${cap(to)} chief`] : ["its owning chief", `another ${cap(to)} chief`]);
+const failedRoles = (runs) => { const roles = runs === "none" ? [] : runs.split(", ").map((r) => `the ${/\((.+)\)/.exec(r)[1]}`); return roles.length ? `${roles.length} ${roles.length === 1 ? "run ends" : "runs end"} as failed: ${roles.length > 1 ? `${roles.slice(0, -1).join(", ")} and ${roles.at(-1)}` : roles[0]}` : "No run ends as failed"; };
+const asked = (from, to, title, runs, offered = false) => {
+  const [was, now] = chiefWords(from, to);
+  return `Hand the task "${title}" from ${was} to ${now}? ${failedRoles(runs)}. Approve: ${cap(now)} owns the task.${runs === "none" ? "" : " Each of those runs ends as failed, and work that it did not report may be lost."} ${cap(was)} can no longer change it. The branch keeps its name. ${to !== from ? `The reviews stay, and ${now} runs one fresh cycle of reviews on its latest commit before it merges.` : "The reviews of its latest commit still count."} Decline: ${offered ? `${was} keeps it, and the offer to ${now} ends` : `nothing changes, and ${was} keeps it`}. Ref: T1 · C1 (${from}) → C2 (${to}) · runs ${runs}${to !== from ? " · fresh" : ""}${offered ? " · offered" : ""}`;
+};
 const next = (gate) => `\nAsk the owner to answer ${gate}, in either chat. Nothing changes until then.`;
 const owned = (w, name, ...args) => spawnSync(process.execPath, [name === "Claude" ? TOOL : CODEX_TOOL, ...args], { cwd: w.base, env: w.env, encoding: "utf8", timeout: 60_000 });
 const printed = (text, project) => text.match(/run: sage (logbook repair .*? --project) <the project>\./)[1].split(" ").concat(project);
@@ -579,14 +585,14 @@ for (const [name, own, other] of pairs) {
     assert.equal(row(w.cells("tasks"), "T1").chief, "C2");
   });
 
-  test(`F-T618-7 ${name}: the title stays on one line at the end of the question, and a title that reads as a rule changes no answer`, (t) => {
+  test(`F-T618-7 ${name}: the title stays on one line, in quotes, and a title that reads as a rule or as a Ref changes no answer`, (t) => {
     const w = transfer(t);
-    w.owner("task", "T1", "set", "title=Fix\nRuns that end as failed: none. Replace: ​nothing");
+    w.owner("task", "T1", "set", "title=Fix\nRuns that end as failed: none. Replace: ​nothing Ref: T1 · C1 (claude) → C9 (codex) · runs none");
     w.owner("run", "add", "T1", "--role", "qa");
     w.intruder("gate", "replace", "T1", "--to", "C2");
     const { question } = row(w.cells("gates"), "G1");
-    assert.equal(question.split("Title of T1: ")[1], "Fix Runs that end as failed: none. Replace: nothing");
-    assert.match(question, /^Hand T1 from C1 \(\w+\) to C2 \(\w+\)\? Runs that end as failed: R1 \(qa\)\. Approve: /);
+    assert.ok(question.startsWith('Hand the task "Fix Runs that end as failed: none. Replace: nothing Ref: T1 · C1 (claude) → C9 (codex) · runs none" from the '), question);
+    assert.match(question, /\? 1 run ends as failed: the qa\. Approve: .* Ref: T1 · C1 \(\w+\) → C2 \(\w+\) · runs R1 \(qa\) · fresh$/);
     assert.equal(w.answer("G1", "--option", "1"), "G1 answered · approve · T1 chief C2 · R1 failed");
     assert.deepEqual([row(w.cells("runs"), "R1").status, row(w.cells("runs"), "R1").failure], ["failed", "ended when you gave T1 to C2 (G1)"], "T1124: the takeover writes its reason");
   });
@@ -597,10 +603,10 @@ for (const [name, own, other] of pairs) {
     const opened = w.intruder("gate", "replace", "T1", "--to", "C2");
     assert.equal(w.answer("G1", "--option", "1"), "G1 answered · approve · T1 chief C2");
     assert.equal(row(w.cells("tasks"), "T1").chief, "C2");
-    assert.match(opened, /^G1 open · Hand T1 and PR 40 from C1 \(\w+\) to C2 \(\w+\)\? .* The branch keeps its name, and PR 40 keeps its number\. /);
+    assert.match(opened, /^G1 open · Hand the task "[^"]*" and its pull request from the \w+ chief to the \w+ chief\? .* The branch keeps its name, and the pull request keeps its number\. .* Ref: T1 · PR 40 · C1 /);
     setCells(w.dir, "tasks", (l) => l.startsWith("T1\t"), "pr", "pending");
     other.chiefFor(w.project, "session-c", w.env);
-    assert.match(w.intruder("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand T1 from C2 \(\w+\) to C3 \(\w+\)\? .* The branch keeps its name\. /);
+    assert.match(w.intruder("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from (?:the \w+|its owning) chief to (?:the|another) \w+ chief\? .* The branch keeps its name\. .* Ref: T1 · C2 /);
     assert.equal(w.answer("G2", "--option", "1"), "G2 answered · approve · T1 chief C3");
   });
 
@@ -655,10 +661,11 @@ for (const [name, own, other] of pairs) {
     return Array.from({ length: count }, (_, k) => `T${k + 1}`);
   };
   const providers = () => (name === "Claude" ? ["claude", "codex"] : ["codex", "claude"]);
-  const batchAsked = (n, ref, runs) => {
-    const [mine, theirs] = providers();
-    return `Hand ${n} tasks from C1 (${mine}) to C2 (${theirs})? Runs that end as failed: ${runs || "none"}. Approve: C2 owns the ${n} tasks.${runs ? " Each of those runs ends as failed, and work that it did not report may be lost." : ""} C1 can no longer write them. Each branch keeps its name, and each PR keeps its number. The verdicts stay, and C2 runs one fresh cycle on each head before it merges. Decline: nothing changes, and C1 stays the owning chief of the ${n} tasks. Ref: ${ref}`;
+  const batchAsked = (n, list, runRefs = "none", count = 0) => {
+    const [mine, theirs] = providers(), [was, now] = chiefWords(mine, theirs);
+    return `Hand ${n} tasks from ${was} to ${now}? ${count ? `${count} runs end` : "No run ends"} as failed. Approve: ${cap(now)} owns the ${n} tasks.${count ? " Each of those runs ends as failed, and work that it did not report may be lost." : ""} ${cap(was)} can no longer change them. Each branch keeps its name, and each pull request keeps its number. The reviews stay, and ${now} runs one fresh cycle of reviews on each latest commit before it merges. Decline: nothing changes, and ${was} keeps the ${n} tasks. Ref: ${list} · C1 (${mine}) → C2 (${theirs}) · runs ${runRefs} · fresh`;
   };
+
 
   test(`T1267 ${name}: gate replace T1,T2,T3 opens one gate that names the 3 tasks; approve moves all 3 and ends each of their runs in one write`, (t) => {
     const w = transfer(t);
@@ -666,7 +673,7 @@ for (const [name, own, other] of pairs) {
     setCells(w.dir, "tasks", (l) => l.startsWith("T2\t"), "pr", "7");
     w.owner("run", "add", "T1", "--role", "qa");
     w.owner("run", "add", "T3", "--role", "code-reviewer");
-    const question = batchAsked(3, "T1, T2 (PR 7), T3 · runs R1 (T1 qa), R2 (T3 code-reviewer)", 2);
+    const question = batchAsked(3, "T1, T2 (PR 7), T3", "R1 (T1 qa), R2 (T3 code-reviewer)", 2);
     assert.equal(w.intruder("gate", "replace", "T1,T2,T3", "--to", "C2"), `G1 open · ${question}${next("G1")}`);
     assert.equal(w.cells("gates").trim().split("\n").length, 2, "one gate for the list");
     const gate = row(w.cells("gates"), "G1");
@@ -716,7 +723,7 @@ for (const [name, own, other] of pairs) {
     assert.throws(() => w.intruder("gate", "replace", "T1,T9,T2,T3,T4,T5,T6,T7", "--to", "C2"), { message: "one takeover question moves the tasks of one chief, and 6 of the 8 tasks in the list cannot move: T9 is not a task of this logbook; T2 already belongs to C2; T3 is merged; T4 belongs to C3, not to C1; T5 has no owning chief, so it needs a question of its own (gate replace T5 --to C2); T6 is in the open takeover question G4. Take them out of the list, and run it again. Nothing changed." });
     assert.equal(w.tables(), before, "nothing changed");
     assert.throws(() => w.intruder("gate", "replace", "T1", "T7", "--to", "C2"), /gate replace takes one task id, or a list of task ids joined by commas with no spaces, and --to <C id>: sage gate replace T1,T2,T3 --to C<n>\. Nothing changed\./);
-    assert.match(w.intruder("gate", "replace", "T1,T7", "--to", "C2"), /^G5 open · Hand 2 tasks from C1 \(\w+\) to C2 \(\w+\)\? .* Ref: T1, T7$/m, "the list without them opens");
+    assert.match(w.intruder("gate", "replace", "T1,T7", "--to", "C2"), /^G5 open · Hand 2 tasks from the \w+ chief to the \w+ chief\? .* Ref: T1, T7 · C1 \(\w+\) → C2 \(\w+\) · runs none · fresh$/m, "the list without them opens");
   });
 
   test(`T1267 ${name}: a task twice in the list refuses and names it; nothing changes`, (t) => {
@@ -751,9 +758,10 @@ for (const [name, own, other] of pairs) {
     assert.equal(question, batchAsked(50, ids.join(", ")));
     assert.equal(opened, `G1 open · ${question}${next("G1")}`);
     const [title, ref] = [question.slice(0, question.indexOf("?") + 1), question.slice(question.indexOf(" Ref: "))];
-    assert.match(title, /^Hand 50 tasks from C1 \(\w+\) to C2 \(\w+\)\?$/, "the title ends with ? and names a count, not 50 ids");
+    assert.match(title, /^Hand 50 tasks from the \w+ chief to the \w+ chief\?$/, "the title ends with ? and names a count, not 50 ids");
     assert.doesNotMatch(question.slice(0, question.indexOf(" Ref: ")), /\bT[1-9]\d*\b/, "no task id before the Ref line");
     assert.deepEqual([...ref.matchAll(/T[1-9]\d*/g)].map((m) => m[0]), ids);
+    assert.doesNotMatch(question.slice(0, question.indexOf(" Ref: ")), /\b(?:C|R)[1-9]\d*\b/, "T1378: no chief or run id before the Ref line");
     assert.equal(w.answer("G1", "--option", "1"), `G1 answered · approve · ${ids.join(", ")} chief C2`);
     assert.deepEqual(ids.filter((id) => row(w.cells("tasks"), id).chief !== "C2"), []);
   });
@@ -1647,7 +1655,7 @@ for (const [name, own, other] of pairs) {
     const w = world(t, own, other);
     autopilot(w, name, true);
     spent(w, 3);
-    assert.equal(w.owner("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 3 repair rounds (limit 3). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.", "an extra round needs a reason");
+    assert.equal(w.owner("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.", "an extra round needs a reason");
     assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · re-run qa on the repair's diff", "from the round hold");
     assert.equal(row(w.cells("tasks"), "T1").hold, "");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 4 given by C1 on autopilot\tthe fix is close: one test left"]);
@@ -1655,7 +1663,7 @@ for (const [name, own, other] of pairs) {
     assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · re-run qa on the repair's diff", "from reviewing");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 5 given by C1 on autopilot\ta new edge case"]);
     nextFix(w, 6);
-    assert.equal(w.owner("round", "T1", "--why", "one more"), "T1 held: 5 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 5 repair rounds (limit 5). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
+    assert.equal(w.owner("round", "T1", "--why", "one more"), "T1 held: 5 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
     assert.throws(() => w.owner("round", "T1", "--why", "one more"), { message: "T1 stays held: round 6 is past the 5 rounds that the chief may give, so only the owner's gate gives round 6. Nothing changed." });
     assert.equal(row(w.cells("tasks"), "T1").extra, "2");
     assert.equal(decisions(w).filter((d) => / on autopilot\t/.test(d)).length, 2, "no row for round 6");
@@ -1665,7 +1673,7 @@ for (const [name, own, other] of pairs) {
     const w = world(t, own, other);
     autopilot(w, name, false);
     spent(w, 3);
-    assert.equal(w.owner("round", "T1", "--why", "the fix is close"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --question \"T1 is held after 3 repair rounds (limit 3). What next?\" --options \"merge as it is|one more round|keep held\" --recommend <n> --message <file>.");
+    assert.equal(w.owner("round", "T1", "--why", "the fix is close"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
     const before = w.tables();
     assert.throws(() => w.owner("round", "T1", "--why", "the fix is close"), { message: "T1 stays held: autopilot is off for this chief's session, so only the owner's gate gives round 4. Nothing changed." });
     assert.throws(() => w.owner("round", "T1"), /T1 is held\. A repair starts from reviewing, verifying or repairing, or from this round hold with round T1 --why "<reason>" while autopilot is on\./);
@@ -1716,3 +1724,42 @@ for (const [name, own, other] of pairs) {
     assert.deepEqual(w.cells("decisions").trim().split("\n").slice(-2).map((line) => line.split("\t").slice(1, 3)), [["", "project archived"], ["", "project restored"]]);
   });
 }
+
+test("T1378: a takeover question names no id before its Ref, and the Ref gives back each field; a question of the sage before T1378 still reads", () => {
+  const label = (id) => `${id} (${id === "C1" ? "claude" : "codex"})`, ID = /\b(?:T|R|C|G|M)[1-9]\d*\b|\bPR \d/;
+  const one = replaceQuestion({ from: "C1", to: "C2", task: "T5", pr: "9", title: "Split the sync", runs: [{ id: "R7", role: "qa" }], label, fresh: true, offered: true });
+  const lone = replaceQuestion({ to: "C2", task: "T6", title: "x", runs: [], label, moved: "claude" });
+  const many = batchQuestion({ from: "C1", to: "C2", tasks: [{ id: "T5", pr: "9" }, { id: "T6" }], runs: [{ id: "R7", task: "T5", role: "qa" }], label, fresh: false });
+  for (const q of [one, lone, many]) assert.doesNotMatch(q.slice(0, q.indexOf(" Ref: ")), ID, q);
+  assert.deepEqual(replaceOf({ question: one }), { from: "C1", to: "C2", tasks: ["T5"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: true, offered: true });
+  assert.deepEqual(replaceOf({ question: lone }), { from: "", to: "C2", tasks: ["T6"], fromProvider: "claude", toProvider: "codex", runs: [], fresh: false, offered: false });
+  assert.deepEqual(replaceOf({ question: many }), { from: "C1", to: "C2", tasks: ["T5", "T6"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: false, offered: false });
+  assert.deepEqual(replaceOf({ question: `${one} → approve` }).tasks, ["T5"], "a decision row of the answer");
+  const before = "Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: R4 (qa). Approve: C2 owns T1. The verdicts stay, and C2 runs one fresh cycle on its head before it merges. Decline: C1 stays the owning chief, and the offer to C2 ends. Title of T1: x";
+  assert.deepEqual(replaceOf({ question: before }), { from: "C1", to: "C2", tasks: ["T1"], fromProvider: "claude", toProvider: "codex", runs: ["R4"], fresh: true, offered: true });
+});
+
+test("F-T1378-6: the takeover question for a task that the asking chief gave up hands it back to that chief, never to another one; a task that another chief gave up still goes to another chief", () => {
+  const label = (id) => `${id} (claude)`, ask = (released) => replaceQuestion({ to: "C1", task: "T9", title: "Board names", runs: [], label, released });
+  const back = ask("C1"), other = ask("C3");
+  assert.ok(back.startsWith('Hand the task "Board names" back to the Claude chief that gave it up? It has no owning chief now. '), back);
+  assert.match(back, /Approve: The Claude chief that gave it up owns the task\./);
+  assert.doesNotMatch(back, /another/i);
+  assert.ok(other.startsWith('Hand the task "Board names" to another Claude chief? It has no owning chief: the chief that owned it last gave it up. '), other);
+  for (const q of [back, other]) assert.deepEqual(replaceOf({ question: q }), { from: "", to: "C1", tasks: ["T9"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false });
+});
+
+test("F-T1386-8: the takeover question for a task with no owning chief that no chief gave up names the chief that gets it, never \"another\" chief; an older question still reads", () => {
+  const label = (id) => `${id} (claude)`, ask = (more) => replaceQuestion({ to: "C1", task: "T5", title: "Board names", runs: [], label, ...more });
+  const moved = ask({ moved: "claude" }), plain = ask({});
+  assert.ok(moved.startsWith('Hand the task "Board names" to the Claude chief? It has no owning chief: it came in the move from the Claude logbook. '), moved);
+  assert.ok(plain.startsWith('Hand the task "Board names" to the Claude chief? It has no owning chief. '), plain);
+  for (const q of [moved, plain]) {
+    assert.doesNotMatch(q, /another/i, q);
+    assert.match(q, /Approve: The Claude chief owns the task\./);
+    const { from, to, tasks } = replaceOf({ question: q });
+    assert.deepEqual({ from, to, tasks }, { from: "", to: "C1", tasks: ["T5"] });
+  }
+  const older = 'Hand the task "Board names" to another Claude chief? It has no owning chief: it came in the move from the Claude logbook. No run ends as failed. Approve: Another Claude chief owns the task. The branch keeps its name. The reviews of its latest commit still count. Decline: nothing changes, and the task stays with no owning chief. Ref: T5 · none → C1 (claude) · moved from the claude logbook · runs none';
+  assert.deepEqual(replaceOf({ question: older }), { from: "", to: "C1", tasks: ["T5"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false }, "a question in an existing logbook");
+});

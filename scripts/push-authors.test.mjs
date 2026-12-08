@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,7 +14,7 @@ const policy = createPushPolicy({ readGh: fakeGh });
 const identity = () => IDENTITY;
 
 function repository(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-push-authors-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-push-authors-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, "home"), repo = join(dir, "repo");
   mkdirSync(home);
@@ -456,7 +456,7 @@ test("T1314 F-T1314-17: a push that recurses into submodules (push.recurseSubmod
 });
 
 test("T1314 F-T1314-30: of push.recurseSubmodules and submodule.recurse, the key that comes last in git's config order decides, also across the global and local files, as in git", (t) => {
-  const global = join(realpathSync(mkdtempSync(join(tmpdir(), "sage-push-global-"))), "gitconfig");
+  const global = join(mkdtempSync(join(tmpdir(), "sage-push-global-")), "gitconfig");
   writeFileSync(global, "");
   const saved = process.env.GIT_CONFIG_GLOBAL;
   process.env.GIT_CONFIG_GLOBAL = global;
@@ -617,7 +617,7 @@ test("T1314 F-T1314-3: the rewrite line names a worktree whose path has a line b
 });
 
 test("T1314 F-T1314-22: a git read that ignores SIGTERM still ends at its cap, so the push is refused in time", (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-push-sigterm-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-push-sigterm-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fakes = join(dir, "bin");
   mkdirSync(fakes);

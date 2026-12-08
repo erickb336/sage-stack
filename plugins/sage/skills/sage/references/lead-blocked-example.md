@@ -1,6 +1,16 @@
-# A lead that ends blocked: an example
+# A lead at the agent cap, and a lead that ends blocked: an example
 
-This example goes with the lead's file (`agents/lead.md`): its marks and its task T1 are those of the lead's worked example there.
+This page goes with the lead's file (`agents/lead.md`): its words `sage` and `wait`, its marks and its task T1 are those of the lead's file and its worked example (`skills/sage/references/lead-example.md`).
+
+## A queued run and a cap
+
+A lead reads this part when `run add` prints `R<n> is queued, place <k> · <role> on <T>`, or when the hook refuses a helper for a cap.
+
+A queued run starts after its admission: run `wait --slot R<n>`, which returns when it is admitted, then start the helper within 10 minutes.
+
+`wait --slot R<n>` waits up to 9 minutes for the admission of a queued run. It prints `R<n> (<role> on <T>) is admitted` with the time by which its helper must start, or that the run still waits (run it again).
+
+- **A cap:** when the hook refuses a helper for a cap, wait for a helper's stop (`wait <T>`) and try again. Never end the run of a helper that still works. With no helper running, end with RESULT `cap`. List each run that you added and did not start: the sage ends it.
 
 ## An example that ends blocked
 

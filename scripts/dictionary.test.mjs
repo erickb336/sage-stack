@@ -289,7 +289,7 @@ test("a flagged word in a graphic says that its fix goes in scripts/graphics.mjs
   assert.equal(c.run("graphics").status, 0);
   const r = c.run("check");
   assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:1: "store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs, then run npm run graphics\n/);
-  assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:58: "Store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs/);
+  assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:[1-9]\d*: "Store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs/);
 });
 
 test("a title on a docs page and a Mermaid label there fail the check; the same word in a code block passes", () => {

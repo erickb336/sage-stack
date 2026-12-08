@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,10 +19,11 @@ for (const script of ["graphics.mjs", "board-shots.mjs"]) {
 }
 
 test("a run of graphics.mjs through a linked folder still draws every graphic", (t) => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "sage-is-main-"));
+  const dir = mkdtempSync(join(tmpdir(), "sage-is-main-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "real/scripts"), { recursive: true });
   for (const file of ["graphics.mjs", "is-main.mjs"]) cpSync(join(ROOT, "scripts", file), join(dir, "real/scripts", file));
+  cpSync(join(ROOT, "packages/sage-core/routes.mjs"), join(dir, "real/packages/sage-core/routes.mjs"));
   symlinkSync(join(dir, "real"), join(dir, "link"), "dir");
   const r = spawnSync("node", [join(dir, "link/scripts/graphics.mjs")], { encoding: "utf8" });
   assert.equal(r.stderr, "");

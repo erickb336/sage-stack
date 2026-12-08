@@ -131,6 +131,20 @@ Engineering choices, such as file formats and names, are the chief's. It decides
 
 You answer in your own words, or pick an option. When you do not answer, the work behind the question waits; the rest goes on.
 
+### A big goal
+
+At a quiet moment (no lead of the chief runs, and no question waits for you), the chief can ask you about one big goal, by the delusion protocol ([Principles](principles.md)). It reads the logbook's data (tasks, findings, runs and tokens) and proposes one goal about 100x better for you.
+
+- **The question:** the goal, the data behind it, its cost and a first step that we can measure this week. The chief frames that first step as a task and asks you on it.
+- **Approve:** the chief briefs the task.
+- **Reject:** the chief logs your reason on the task and abandons it.
+
+At most one big goal waits for you at a time.
+
+The chief, the lead, the designer, the PE, the investigate agent and the arena judge start with the delusion protocol.
+
+Every other agent gets it through the report: when an agent proposes a task, a follow-up or a next step, its report names the 100x option beside the practical one, in RESULT, or under QUESTIONS when it is a product question. You pick the product direction. An agent makes an engineering choice itself and names it in its report, and the chief logs it.
+
 ### A design page
 
 Every design that the agents make for you is one page in the same format, in Claude and in Codex. You read it in one scroll, with no tabs and nothing behind a click. It has ten parts, in this order:
@@ -177,14 +191,14 @@ A task is held when its repair rounds are spent (3 by default) and its findings 
 
 | Answer | What happens |
 | --- | --- |
-| merge as it is | The task leaves the hold with no repair round: back to review, or to verifying when no medium or high finding is open and its last commit has a clean cycle. It still needs its clean cycles to merge, so the chief moves or dismisses the open findings as you say. A later repair holds the task again, with a new question. |
+| merge as it is | The task leaves the hold with no repair round: back to review, or to verifying when no medium or high finding is open and its last commit has one clean cycle. It still needs its clean cycles to merge, so the chief moves or dismisses the open findings as you say. A later repair holds the task again, with a new question. |
 | one more round | The task gets one more repair round, as before. |
 | keep held | Nothing changes. The task waits for you. |
 
 - **Only your answer counts.** No chief and no lead can lift a hold by itself. One exception stays: with autopilot on, the chief can give itself a round, up to round 5 in all, with a reason in the decision trail.
 - **Findings of the round.** A medium finding of the last round moves to a follow-up task only after your answer that names it.
-- **One answer for one hold.** Each answer counts once. An answer to an older question, for an earlier round count, moves nothing.
-- **Older questions.** A hold question from before this change has the answers approve and decline. An approve answer to it still gives one more round.
+- **One answer for one hold.** Each answer counts once. When a hold ends, each question of that hold is spent, also one that you did not answer yet: an answer to it later moves nothing, and a later hold gets a new question.
+- **Older questions.** A hold question from before this change, also one with the answers approve and decline, counts no more. The chief asks it again.
 
 ### Prior art
 
@@ -247,11 +261,16 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 | `sage gate add <T> ... --message <file>` | The chief, when it parks a question: every gate that the chief opens needs it. The file is the JSON of the question's message. When the task's pages folder holds a page, the message names the main page with a Page block (`{ "t": "page", "title", "task", "file" }`), which may name another task's page. | The gate keeps the whole message as `gates/G<n>.json` in the logbook, after the message check, so that the board can show the full question and link the page. A gate without a message, or without a Page block on a task with pages, is refused with the fix. |
 | `sage gate add <T> --design <page or folder> ... --message <file>` | The chief, when a design waits for your approval. The design is a page or a folder of pages in the task's pages folder. | A design question with three fixed choices: Approve, Approve with your words and New version ([A design question](#a-design-question)). It is refused when sage cannot copy the design. |
 | `sage gate answer <G> --option 2 --other-hex <hex>` | The chief, after you pick Approve with your words and give the words in the chat; or the board, with the words that you type under the choice. | The answer is `Approve with your words: <your words>`. Choice 2 with no words, or words with another choice, is refused. Words have at most 1,000 characters. |
+| `sage gate add <T> --hold --recommend <n> --message <file>` | The chief, when a task is held because its repair rounds are spent. Give no `--question`, `--options` or `--design`: the state tool writes them. | The hold question with three fixed answers: merge as it is, one more round and keep held ([A hold question](#a-hold-question)). It is refused when the task is not held by its repair rounds. |
 | `sage gate add <T> ... --run R<n>` | The chief, when a run of the task asked the question, for example a designer or PE run. | The gate keeps the run, so that the board can show the question beside that run's report. A run of another task is refused. With no `--run`, the board takes the newest designer, PE or investigate run of the task. |
 
 - **Who picks up a board answer.** The chief that owns the question's task now, also after a takeover; the chief that opened a question with no task, such as the lint offer; or the receiving chief of a takeover gate. Its hook reads your answer at its next step, applies it, records the pickup and tells the chief what it did.
 - **A Claude chief** that is idle, with open questions and nothing else running, starts a wait in the background first (`wait.mjs --gates`), so that your board answer wakes it.
-- **A Codex chief** sees a board answer at its next turn: your next message in its chat, or its next tool call. Send any message there to make it act now.
+- **The wait is quiet.** It ends when you answer, and it does not end every few minutes to say that nothing changed. So you get a message only when something changed: an answer, a report, a failed or stopped run, a CI result or a new question.
+  - **With no answer**, the wait ends only after a day (so that a wait that a crashed session left behind stops), or when Claude Code stops it. Then the chief starts it again and sends you no message.
+  - **In a session that runs unattended,** such as a `claude -p` run or a cloud session, Claude Code stops a background command at its time limit. The chief starts the wait with the longest limit, 2 hours, and starts it again with the same limit. It sends you no message, but only its instructions keep it quiet then, not a check.
+  - **In a logbook that is not shared,** the wait watches the questions that the chief named. When a new question opens while it runs, the wait ends, and the chief starts it again with its own new questions.
+- **A Codex chief** sees a board answer at its next turn: your next message in its chat, or its next tool call. Send any message there to make it act now. It has no wait, so nothing wakes it to say that nothing changed.
 - **An answer that cannot act** at the pickup, for example a takeover gate that a new run made out of date, goes away. The question is open again, and the chief tells you why.
 
 ## Sage's messages
@@ -285,15 +304,33 @@ A picture is plain text first, at most 46 columns wide, so it reads the same in 
 - The message command refuses any message that holds `#pair=`, the mark of a board pairing link: a pairing link goes in the chat text only.
 - A design's page has a switch between the picture after the change and today's picture.
 
-In Claude Code, the sage hook reads each message of the chief when it ends. A message whose first line names a kind, and that does not fit that kind's shape, gets the chief a short note at its next turn:
+In sage mode, the sage hook reads the chief's last message of each turn, in Claude Code and in Codex:
 
-- The note names the kind and each problem, at most 20 of them, and then the count of the rest. The chief gives the next message of that kind its shape.
-- The note is about the chief's last message before your next message only. When that message fits, or names no kind, there is no note.
-- The hook never stops or changes the message, because you already see it.
-- The hook counts each miss in `shape-misses.jsonl`, in its state folder (`~/.claude/sage/.hooks/` by default): the time, the kind and the names of the problems, with no text of the message.
+- It reads every such message, also one with no kind on its first line. The progress lines between the chief's steps are not read.
+- It reads only the chief's own words. A reply can start with the chat board (with its start line), a task's view or the answer for an unknown task, which the chief prints as it is. Then the hook reads only the words after it, and their first line gives the kind.
+- A line that only looks like the start of the chat board or of a task's view, with no end line of that view, is read as the chief's own words. A task's view ends at its last decision row, which starts with the decision's time.
+
+Each message must keep these rules:
+
+| Rule | A message breaks it when |
+| --- | --- |
+| No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:` (also in bold). Code, a file path, a link, and the text of the chat board and of a task's view do not count: a file path starts with `/`, `~/` or `./`, or ends in a file name with an extension or in `/`, so `sage-43265b/G7` is an id. |
+| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the line of the board's start command may hold one: the board's address, or why this shell cannot reach the board, in the exact words that the command prints, right after the chat board in the reply to your board phrase. Any other line that starts like it, and any word, link or id added to it, is checked as the chief's own words. |
+| A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line or a tick or cross after it (such as ✅ or ❌), as in a list of questions and answers or a checklist, does not ask you, but a code block after a question ends its paragraph. |
+| The kind's shape | Its first line names a kind, and it misses a part of that kind, or has a part out of order, a bold or inline label, a table of answers or no pick first. |
+
+A message that breaks a rule is stopped once:
+
+- The hook stops the end of the turn and gives the chief the problems: at most 20, and then the count of the rest. The chief writes the whole message again, so you see the first message and then the one that keeps the rules.
+- The stop after that one ends the turn as it is, also when the message still breaks a rule. So the chief never loops.
+- The hook counts each message that breaks a rule in `message-misses.jsonl`, in its state folder: `~/.claude/sage/.hooks/` in Claude Code by default, and `~/.codex/sage/.hooks/codex` in Codex (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none), the names of the problems and whether the hook stopped the message (`stopped`: false for the message after a stop), with no text of the message.
 
 Known limits:
 
+- The hook does not read whether a line answers a question. Any line right under a question, in the same paragraph, counts as its answer.
+- A question that the chief answers only in the next paragraph (a rhetorical question) still counts as a question for you: the chief puts the answer on the next line, or writes a statement.
+- A name in the shape of an id, such as G20 in "the G20 summit", counts as a raw id, so the hook stops the message once. The chief rewords it, or sends the message again: the next stop ends the turn as it is.
+- The hook does not read the `Ref:` line. Ids, a question or other words in it are not checked.
 - A page loads nothing and runs only its own switch, but a page that you open can still send its own content out, for example through a link in it. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address.
 - A terminal with an East Asian wide setting draws the box marks two columns wide, so a picture there can look broken.
 
@@ -343,6 +380,18 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 The lead repairs every failure on its head, also one that its pull request did not cause: a flaky test is a bug. A checks-fail blocks its commit for good, and the state tool refuses a review or QA run on that commit. A lead never records `checks-pass`: that verdict and the merge stay the chief's.
 
 The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fails on a repair's head (the task is at repairing), the wait cannot read the result (for example, a check was cancelled and no check still runs), or the task is held. The chief then records the checks verdict.
+
+**Test evidence.** QA and the security review do not run a test file again that the implementer ran on the same head, as the code review already did. The rule comes from [superpowers](https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/SKILL.md).
+
+- They read the implementer's report and the CI result, and run only the checks and tests that this evidence does not cover.
+- When the evidence names another head, or there is none, they run them all.
+- Their own probes, break tests and proof reruns stay, and CI still runs every test on every head.
+
+**A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
+
+1. When CI passes, the lead ends blocked, with RESULT `main merged. Left: the checks`. When CI fails, the CI repair above holds.
+2. The chief records `checks-pass` on the new head and runs the merge check. When the merge keeps the pull request's own change the same, the clean cycles carry to the new head.
+3. When they do not carry, the chief starts a fresh lead. The new head now has `checks-pass`, so that lead runs a new cycle.
 
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
 
@@ -646,7 +695,12 @@ To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`
 
 For each duty that still needs evidence, it prints the duty ID, the file and line, the readers and the full text. It also prints the values that each `Instruction {…}` line repeats, and the digest of each kept report on that head.
 
-A new head needs a fresh check. A new tip of main keeps a record when the commits of main since the record do not change the duty's file. When they change it, the duty needs a fresh review.
+A new head needs a fresh check. Two cases keep a record:
+
+- **A new tip of main** keeps a record when the commits of main since the record do not change the duty's file. When they change it, the duty needs a fresh review.
+- **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same file, place, readers and text. A duty that the merge moves or changes gets a new ID and needs a fresh review.
+
+The clean verdict of a review that gives instruction evidence on a merged head does not stop the carry of the clean cycles. So after a merge of main, the review of the new duties alone does not make the head need a new QA run.
 
 Sage compares the head with one main branch in each part of the merge check (instruction evidence, docs-only, lint and the carry of cycles): `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
 
@@ -667,6 +721,8 @@ Sage checks the rules that a change adds or expands. Each paragraph, list item o
 A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
 
 Give the independent reviewer the duty from the merge check. In EVIDENCE the reviewer's retained report includes one line that starts with `Instruction {`: the word, one space and a JSON object on the same line, for example `Instruction {"type":"judgment",…}`.
+
+Sage reads only the EVIDENCE lines that start with `Instruction {`. Another line, such as a sentence that starts with the word "Instruction", is text. A line that starts with `Instruction {` but is not one JSON object stops all evidence from that report, and the refusal names the line.
 
 A review gives the project logbook name, task, PR number as text, merge base, tip of main, reviewed head, duty ID and type. Use the JSON keys `project`, `task`, `pr`, `base`, `main`, `head`, `duty` and `type`. For `project`, the absolute path of a checkout of the project works too.
 
@@ -1028,8 +1084,8 @@ A Claude chief adds `--chief C<n>` to each command below. A Codex chief calls th
 | --- | --- | --- |
 | `sage unclaim <T>` | The owning chief. The task has no active or unknown run. | The task has no owning chief, and the next pick-up of another chief takes it. The chief that unclaimed it gets it back only through a takeover gate. Its work and reports stay. |
 | `sage gate give <T> --to C<n>` | You, or the chief when you ask: your act, so it names no chief. | The same takeover gate as `gate replace`, to the one chief that you name. The receiving chief applies your answer. In Codex, the `gate_give` tool. |
-| `sage gate replace <T> --to C<n>` | Any chief: for a task of another, live chief, or for a task that it unclaimed itself. | The takeover gate for you, with the options approve and decline, or the gate that is open already for the same task and chiefs. It asks "Hand T331 and PR 92 from C2 (codex) to C1 (claude)?", names each run that will end as failed, with its role, and the task's title. It says what each answer does, and that the branch keeps its name, the PR its number and the verdicts stay. |
-| `sage gate replace T4,T7,T9 --to C<n>` | Any chief: for the tasks of one other, live chief. | One takeover gate for the whole list. It asks "Hand 3 tasks from C2 (codex) to C1 (claude)?", and its Ref line names the tasks, their PRs and each run that will end as failed, so it reads the same with 3 tasks or 50. Approve moves every task of the list in one write; decline moves none. |
+| `sage gate replace <T> --to C<n>` | Any chief: for a task of another, live chief, or for a task that it unclaimed itself. | The takeover gate for you, with the options approve and decline, or the gate that is open already for the same task and chiefs. It asks `Hand the task "Board names" and its pull request from the Codex chief to the Claude chief?`, and names the role of each run that will end as failed. It says what each answer does, and that the branch keeps its name, the PR its number and the verdicts stay; its last part, `Ref:`, has the ids of the task, the PR, the two chiefs and the runs. |
+| `sage gate replace T4,T7,T9 --to C<n>` | Any chief: for the tasks of one other, live chief. | One takeover gate for the whole list. It asks "Hand 3 tasks from the Codex chief to the Claude chief?", and its Ref line names the tasks, their PRs, the two chiefs and each run that will end as failed, so it reads the same with 3 tasks or 50. Approve moves every task of the list in one write; decline moves none. |
 
 - An unclaim that waits for a run names the takeover gate too: a run of unknown status may never end, and only a takeover ends it.
 - A list opens no gate when one of its tasks cannot move. The refusal names each one: a task that is not in the logbook, is merged, concluded or abandoned, belongs to the new chief already or to another chief, has no owning chief (it gets a gate of its own), is in another open takeover gate, or is in the list twice. Nothing changes: take them out of the list and run it again.

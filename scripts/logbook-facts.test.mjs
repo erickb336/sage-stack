@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,7 @@ const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const BODY = "Adds the question view.\n\n## What changes for users\n\nThe board shows each question with its pages.\n\n```sh\n# not a heading\n```\n\n### Details\n\nOne more line.\n\n## Tests\n\nnpm test passed.\n";
 
 function world(t, { remote } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1124-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-t1124-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const fakes = join(base, "fakes"), calls = join(base, "gh-calls"), bodies = join(base, "bodies");
   mkdirSync(fakes);

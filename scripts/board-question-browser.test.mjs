@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -46,7 +46,7 @@ show();
 `;
 
 async function openBoard(t, viewport = { width: 1440, height: 1000 }, { refuse, before, setup } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-question-browser-")));
+  const base = mkdtempSync(join(tmpdir(), "sage-board-question-browser-"));
   const saved = { ...process.env }, fakes = join(base, "fakes");
   mkdirSync(fakes);
   for (const name of ["gh", "ps", "kill"]) { writeFileSync(join(fakes, name), `#!/bin/sh\necho fake-${name} >&2\nexit 1\n`); chmodSync(join(fakes, name), 0o755); }

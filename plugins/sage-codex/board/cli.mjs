@@ -7,7 +7,7 @@ import { createServer as createNetServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BOARD_CONFIG, BOARD_PORT, boardFolder, boardProjectKey, boardView, configId, PORT_FILE, probeBoard as probe, sharedRoot } from "../core/index.mjs";
+import { BOARD_CONFIG, BOARD_LINE, BOARD_PORT, boardFolder, boardProjectKey, boardView, configId, PORT_FILE, probeBoard as probe, sharedRoot } from "../core/index.mjs";
 import { installBoard, stableNodePath, writeLoginFile } from "./install.mjs";
 import { createBoardServer } from "./server.mjs";
 import { startLink, startPairing, stateFolder } from "./access.mjs";
@@ -95,7 +95,8 @@ function boardCommand(option, configPath, env, explicit = false) {
 
 const UNREACHABLE_EXIT = 3;
 const ESCALATE = "In Codex, run it escalated (outside the sandbox), or in Terminal on the Mac.";
-const moveHint = (configPath, config, env) => `Stop that program, or move the board to a free port: run ${boardCommand(`--port ${config.port < 65535 ? config.port + 1 : 1024}`, configPath, env)} (any free port from 1024 to 65535 works).`;
+const moveCommand = (configPath, config, env) => boardCommand(`--port ${config.port < 65535 ? config.port + 1 : 1024}`, configPath, env);
+const moveHint = (configPath, config, env) => BOARD_LINE.move(moveCommand(configPath, config, env));
 function notOurs(found, configPath, config, env) {
   const at = `127.0.0.1:${config.port}`, elsewhere = moveHint(configPath, config, env);
   if (found.kind === "none") return null;
@@ -140,20 +141,19 @@ async function ensureBoard(configPath, config, ...rest) {
 async function ensureAlone(configPath, config, env, link = false, project = null) {
   const url = `http://127.0.0.1:${config.port}/`, opens = project && `project=${project}`;
   const address = () => link ? `${url}app/#pair=${startLink(stateFolder(configPath))}${opens ? `&${opens}` : ""}` : `${url}${opens ? `app/#${opens}` : ""}`;
-  const pairs = link ? " The link pairs the first browser that opens it, once, within 10 minutes." : "";
-  const ready = how => `Sage board ${how}: ${address()} · only on this Mac.${pairs}`;
+  const ready = start => BOARD_LINE.ready(start, address(), link);
   const found = await probe(config), refused = notOurs(found, configPath, config, env);
   if (refused) throw new Error(refused);
   if (found.kind === "board") {
     const code = Math.max(...["cli.mjs", "server.mjs"].map(name => statSync(fileURLToPath(new URL(name, import.meta.url))).mtimeMs));
     const changed = lstatSync(configPath).mtimeMs > found.started ? `${configPath} changed` : code > found.started ? "the board command was updated" : null;
-    return changed ? `Sage board is running: ${url}, but ${changed} after it started. Restart needed: run ${boardCommand("--stop", configPath, env)} then ask for the board again.` : ready("is running");
+    return changed ? `${BOARD_LINE.running}${url}, but ${changed} after it started. Restart needed: run ${boardCommand("--stop", configPath, env)} then ask for the board again.` : ready(BOARD_LINE.running);
   }
   if (await bind(config.port) === "EADDRINUSE") {
     const now = await probe(config), problem = notOurs(now, configPath, config, env);
-    if (now.kind === "board" && !problem) return ready("is running");
+    if (now.kind === "board" && !problem) return ready(BOARD_LINE.running);
     if (problem) throw new Error(problem);
-    throw Object.assign(new Error(`a program listens on 127.0.0.1:${config.port}, but this shell cannot connect to it (for example a sandbox), so ensure starts no second board. If it is the board, open ${address()} in a browser.${pairs} If it is another program: ${moveHint(configPath, config, env)}`), { exitCode: UNREACHABLE_EXIT });
+    throw Object.assign(new Error(BOARD_LINE.listens(config.port, address(), link, moveCommand(configPath, config, env))), { exitCode: UNREACHABLE_EXIT });
   }
   const log = join(dirname(configPath), "board.log");
   const out = openSync(log, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_APPEND, 0o600), from = fstatSync(out).size;
@@ -164,12 +164,12 @@ async function ensureAlone(configPath, config, env, link = false, project = null
   child.once("exit", () => { exited = true; }).once("error", () => { exited = true; }).unref();
   for (const end = Date.now() + 10_000; Date.now() < end;) {
     const done = exited, listening = served(), now = await probe(config), problem = notOurs(now, configPath, config, env);
-    if (now.kind === "board" && !problem) return ready("started");
+    if (now.kind === "board" && !problem) return ready(BOARD_LINE.started);
     if (problem && now.kind !== "timeout") throw new Error(problem);
     if (done || listening && now.kind === "none") break;
     await new Promise(wake => setTimeout(wake, 100));
   }
-  if (!exited && served()) throw Object.assign(new Error(`the board started, but this shell cannot reach 127.0.0.1 (for example a sandbox); open ${address()} in a browser.${pairs}`), { exitCode: UNREACHABLE_EXIT });
+  if (!exited && served()) throw Object.assign(new Error(BOARD_LINE.unreachable(address(), link)), { exitCode: UNREACHABLE_EXIT });
   throw new Error(`the board server ${exited ? "did not start" : "did not answer within 10 s"}. See its log: ${log}`);
 }
 const linkAnswer = (url, port, timeout, hops = 2) => new Promise(done => {
@@ -391,6 +391,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (server) { const stop = () => { server.close().then(() => { process.exitCode = 0; }).catch(() => { process.exitCode = 1; }); }; process.once("SIGINT", stop); process.once("SIGTERM", stop); }
   } catch (error) {
     const line = error.code === "EPERM" && error.path ? `this command cannot write ${error.path}: a sandbox or the system blocks writes there (EPERM). ${ESCALATE}` : error.message;
-    process.stderr.write(`sage board: ${line}\n`); process.exitCode = error.exitCode ?? 1;
+    process.stderr.write(`${BOARD_LINE.problem}${line}\n`); process.exitCode = error.exitCode ?? 1;
   }
 }

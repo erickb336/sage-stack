@@ -3,7 +3,7 @@ import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -15,7 +15,7 @@ const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", impor
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 const SHA = fixtureHead;
 const temps = [];
-const temp = (prefix) => (temps.push(realpathSync(mkdtempSync(join(tmpdir(), prefix)))), temps.at(-1));
+const temp = (prefix) => (temps.push(mkdtempSync(join(tmpdir(), prefix))), temps.at(-1));
 after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function reviewed(findings) {
@@ -126,6 +126,12 @@ test("T1364 (F-T1364-3): a move row that names the top severity holds no report 
 test("T1364: a move row in the old form, with the reason first, still holds its report finding", () => {
   const s = reviewed("\n- K1 medium a.js:1 a bad value");
   s.ok("log", "T1", "F-T1-1 moved to T2 as F-T2-1: a bad value", "--why", `the owner chose a follow-up · the follow-up task (from ${s.run}, medium): Later`);
+  assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/);
+});
+
+test("T1362 (F-T1362-5): a move row in the old form whose reason starts with a move phrase still holds its report finding", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value");
+  s.ok("log", "T1", "F-T1-1 moved to T2 as F-T2-1: a bad value", "--why", `the open task: see T2 · the follow-up task (from ${s.run}, medium): Later`);
   assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/);
 });
 

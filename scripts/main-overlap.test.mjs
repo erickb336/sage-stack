@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -87,7 +87,7 @@ test("F-T1197-6: a merge with no merge time, no number or no file list refuses w
 });
 
 function mainLine(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-main-line-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-main-line-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(dir, "repo"), env = { ...process.env, HOME: join(dir, "home"), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   mkdirSync(repo);
@@ -166,7 +166,7 @@ test("T1214 F-T1214-17: a git read that fails for another reason than a missing 
 test("T1214 F-T1214-16: when the deadline runs out before the read of the PR's head, the merge answer gives the same text as the other deadline refusals", async (t) => {
   const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
   t.after(() => core.endDeadline());
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-late-head-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-late-head-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   core.startDeadline("claude", Date.now() - 9000);
   const { ok, reason } = tool.mergeAnswer("a".repeat(40), { ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, { pr: "41", project: dir, session: "s1" });
@@ -177,7 +177,7 @@ test("T1214 F-T1214-16: when the deadline runs out before the read of the PR's h
 test("T1314 F-T1314-1: when the deadline runs out inside the merge check's own logbook reads, the answer gives the same next step as the other deadline refusals", async (t) => {
   const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
   t.after(() => core.endDeadline());
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-late-logbook-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-late-logbook-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   core.startDeadline("claude", Date.now() - 9000);
   const { ok, reason } = tool.mergeCheck("a".repeat(40), { ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, { project: dir });
@@ -186,7 +186,7 @@ test("T1314 F-T1314-1: when the deadline runs out inside the merge check's own l
 });
 
 test("T1214 F-T1214-24 F-T1214-27: a GitHub read of the merge check that runs out says that nothing merged and to merge again in a minute, not to check the gh login", async (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-slow-merge-gh-")));
+  const dir = mkdtempSync(join(tmpdir(), "sage-slow-merge-gh-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fakes = join(dir, "bin");
   mkdirSync(fakes);
