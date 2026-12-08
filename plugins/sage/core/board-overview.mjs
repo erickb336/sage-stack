@@ -3,7 +3,7 @@ import { milestoneName } from "./milestone-rules.mjs";
 import { isOpen, rowState } from "./board-model.mjs";
 import { needsLook } from "./agent-flag.mjs";
 import { TEAM } from "./role-policy.mjs";
-import { milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
+import { STOP_STATES, milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, DONE_MS, time } from "./board-page.mjs";
 
@@ -77,6 +77,12 @@ function findingsOf(task) {
 
 const groupBy = (list, keyOf) => { const groups = new Map(); for (const item of list) (groups.get(keyOf(item)) ?? groups.set(keyOf(item), []).get(keyOf(item))).push(item); return groups; };
 const namesOf = model => new Map(model.tasks.map(task => [task.key, task.name]));
+function oldReadOf({ oldRead, projects = [], diagnostics = [], changing = [] }, names) {
+  const why = oldRead === "changing" ? "changing" : diagnostics.length && diagnostics.every(item => item.watch) ? "watch" : "read";
+  const shown = projects.filter(project => why === "changing" ? changing.some(item => item.project === project.name) : diagnostics.some(item => project.books?.includes(item.project)));
+  return { projects: shown.map(project => names.get(project.key)), why };
+}
+
 export function projectNames(model) {
   const projects = model.projects ?? [], count = name => projects.filter(project => project.name === name).length;
   return new Map(projects.map(project => [project.key, count(project.name) > 1 ? `${project.name} (${project.key})` : project.name]));
@@ -99,11 +105,12 @@ function taskRow(task, chiefs, names) {
   if (kept && JSON.stringify(chief) === kept.chief && kept.names.every(([id, name]) => nameOf(id) === name)) return kept.row;
   const read = [], step = stepOf(task), row = rowState(task);
   const value = {
-    ...named(task), project: task.group, state: task.state, row, word: task.word ?? null, ended: !isOpen(task), ...taskSentence(task, id => { const name = nameOf(id); read.push([id, name]); return name; }, row === "needs"),
+    ...named(task), project: task.group, state: task.state, column: task.column, row, word: task.word ?? null, ended: !isOpen(task), chiefMayAct: isOpen(task) && !STOP_STATES.includes(task.state), ...taskSentence(task, id => { const name = nameOf(id); read.push([id, name]); return name; }, row === "needs"),
     priority: task.priority || null, kind: task.kind || null, size: task.size || null, pr: task.pr || null,
     chief, needsYou: row === "needs", waits: task.waitLine?.text ?? null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
     why: task.reasons.length || task.problems?.length ? taskWord(task).reason : null,
+    repairs: (task.problems ?? []).map(({ kind, text }) => ({ kind, text })),
     conflicts: task.mayConflict.map(other => ({ key: other.key, id: other.id, chief: other.chief })),
     step: step ? { label: step.label, status: step.status } : null, lastActivity: task.lastActivity, agents: task.agents.length,
     addedAt: iso(task.addedAt), doneAt: iso(task.completedAt),
@@ -223,6 +230,8 @@ export function boardOverview(model) {
     at: model.at,
     stale: !!model.stale,
     problems: (model.diagnostics ?? []).map(item => item.message),
+    boardProblems: (model.diagnostics ?? []).filter(item => item.source === "board").map(item => item.message),
+    oldRead: model.oldRead ? oldReadOf(model, names) : null,
     projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
       agents: project.agents, open: openOf.get(project.key)?.length ?? 0, lastActivity: project.lastActivity, archived: project.archived, mixed: project.mixed ?? null, problem: project.problem ?? null, unread: project.unread ?? [],
       kept: { tasks: project.tasks, ...project.kept }, archives: project.archives ?? 0, archivedAt: project.archivedAt ?? null, welcome: !project.archived && !project.workSinceRestore && project.restoredAt || null })),

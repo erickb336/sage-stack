@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import { loadBoardApp } from "../plugins/sage/board/server.mjs";
 import { serve } from "../plugins/sage/board/thread.mjs";
-import { applyDelta, applyParts, modelDelta, modelParts, modelText } from "../packages/sage-core/board-page.mjs";
+import { applyDelta, applyParts, headlineOf, modelDelta, modelParts, modelText, pageLists } from "../packages/sage-core/board-page.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
@@ -137,6 +137,34 @@ test("T1296: after the first model a page gets each change as a delta, and the d
   const deltas = page.frames.filter(frame => frame.event === "delta");
   assert.ok(Math.max(...deltas.map(frame => frame.bytes)) * 4 < first.bytes, `each delta is a small part of the model: ${deltas.map(frame => frame.bytes)} of ${first.bytes} bytes`);
   assert.ok(!("levels" in first.data) && !("search" in first.data), "the page sorts its levels and search rows itself");
+});
+
+test("T1374: a task's board column reaches a page in a delta, and the page's copy matches a new page's model", async t => {
+  const f = await board(t), page = connect(f); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  const columnOf = model => model.tasks.find(task => task.id === "T4")?.column;
+  assert.equal(columnOf(page.page.model), "backlog");
+  await f.change(tables => { tables.tasks.find(task => task.id === "T4").state = "building"; }, model => columnOf(model) === "building");
+  await same(f, page);
+  assert.equal(columnOf(page.page.model), "building");
+  assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the change came as a delta, not a second model");
+});
+
+test("F-T1374-76: a task's repair reaches a page in a delta, so the page's headline names the repair, as a new page's model does", async t => {
+  const f = await board(t), page = connect(f); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  const repairsOf = model => model.tasks.find(task => task.id === "T3")?.repairs.map(repair => repair.kind);
+  assert.deepEqual(repairsOf(page.page.model), []);
+  await f.change(tables => {
+    tables.gates = tables.gates.filter(gate => !["G4", "G5"].includes(gate.id));
+    for (const task of tables.tasks.filter(task => ["T10", "T30"].includes(task.id))) task.state = "building";
+    for (const run of tables.runs) Object.assign(run, { status: "done", ended: new Date().toISOString() });
+    tables.ledger.push({ task: "T3", pr: "12", sha: "a".repeat(40), kind: "qa-fail", cycle: "1", run: "R2", at: new Date().toISOString() });
+  }, model => repairsOf(model)?.includes("qa-fail"));
+  await same(f, page);
+  assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the repair came as a delta, not a second model");
+  const headline = headlineOf({ ...page.page.model, ...pageLists(page.page.model) });
+  assert.deepEqual([headline.rung, headline.say, headline.action.label], ["problem", "sample-app: Sample shared limits waits for a repair, and the board cannot tell if a chief repairs it.", "Copy a restart request for the chief"], "this logbook has no chiefs file");
 });
 
 test("T1296: a page that reconnects with its Last-Event-ID gets only the deltas it missed", async t => {
@@ -290,6 +318,29 @@ test("F-T1310-1: a board thread makes its next change from the model that the bo
   port1.postMessage({ type: "sent", seq: 5, delta: second.delta });
   const whole = await publish(6);
   assert.deepEqual([whole.kind, whole.from], ["full", null], "a change from model 1 while the thread holds model 3: the thread no longer knows the sent model, so it sends the whole model");
+});
+
+test("F-T1374-41: a board thread that keeps its old read because each new read changed publishes an old read, so the headline says Not updated", async t => {
+  const book = logbook(), { port1, port2 } = new MessageChannel(), inbox = [], waiters = [];
+  t.after(() => { port1.close(); port2.close(); rmSync(book.dir, { recursive: true, force: true }); });
+  port1.on("message", message => { inbox.push(message); for (const waiter of waiters.splice(0)) waiter(); });
+  serve(port2, { configured: book.sources, walks: new Int32Array(new SharedArrayBuffer(4)) });
+  const reply = async (message, type) => {
+    const from = inbox.length;
+    port1.postMessage(message);
+    for (let found; !(found = inbox.slice(from).find(item => item.type === type));) await new Promise(wake => waiters.push(wake));
+    return inbox.slice(from).find(item => item.type === type);
+  };
+  const modelOf = message => { const model = JSON.parse(new TextDecoder().decode(message.event)); return { ...model, ...pageLists(model) }; };
+  await reply({ type: "build" }, "plan"); await reply({ type: "read", now: null }, "built");
+  const own = modelOf(await reply({ type: "publish", seq: 1, diagnostics: [], changing: [], own: true, stats: "" }, "published"));
+  assert.equal(own.oldRead, null, "the thread's own read is current");
+  const name = own.projects[0].name;
+  const kept = modelOf(await reply({ type: "publish", seq: 2, diagnostics: [], changing: [{ project: name, at: new Date().toISOString() }], own: false, stats: "" }, "published"));
+  assert.deepEqual([kept.stale, kept.oldRead], [false, { projects: [name], why: "changing" }]);
+  const headline = headlineOf(kept);
+  assert.equal(headline.rung, "behind", headline.say);
+  assert.equal(headline.more, `The board saw ${name} change during each new read, so it shows its last good read, and a new question may wait. It tries again by itself.`);
 });
 
 test("F-T1310-1: a change that a board thread made from a model that the board replaced meanwhile never reaches a page; the thread makes it again from the new model", async t => {
