@@ -1,11 +1,11 @@
 # sage-stack
 
-**sage-stack is a multi-agent development stack for Claude Code and Codex: a team of agents builds, reviews and proves your work, and you review results instead of code.** What you get: each change as a pull request with its evidence (tests, reviews and QA), questions only about the product, and one board for all the work.
+**sage-stack is a multi-agent development stack for Claude Code and Codex: a team of agents builds, reviews and proves your work, and you review results instead of code.** What you get: each change as a pull request with its evidence (tests, reviews and QA), questions only about the product, and [one board](#the-board) for all the work.
 
 <a href="docs/assets/loop-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.svg">
-  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build with its tests and CI, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request; a docs-only pull request needs only CI. The outer loop seals each lesson." src="docs/assets/loop-light.svg" width="100%">
+  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. For each pull request, one lead runs the build with its tests and CI, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request. The outer loop seals each lesson." src="docs/assets/loop-light.svg" width="100%">
 </picture>
 </a>
 
@@ -28,18 +28,18 @@ The board shows the work of every chief, in the chat and in a browser on your Ma
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
-  <img alt="The board in a paired browser, with SAMPLE DATA: every task, question and project is made up. Needs you comes first, with two questions, each with its answer buttons and the chief's pick. Under it are the agents at work, the progress of each milestone, and the tasks done in the last 7 days." src="docs/assets/board-light.png" width="100%">
+  <img alt="The board in a paired browser, with SAMPLE DATA: Needs you first, with two questions, their answer buttons and the chief's pick; then the agents at work, the progress of each milestone and the tasks done in 7 days." src="docs/assets/board-light.png" width="100%">
 </picture>
 
 <table><tr>
-<td width="50%" valign="top"><b>Questions</b><br>Each question that holds a task shows its answers, the cost of each and the chief's pick. In a paired browser, you answer on the board.<br><img alt="The question view, with SAMPLE DATA: a question of the chief, its two answers with the next step and the cost of each, the chief's pick, and the Send answer button." src="docs/assets/board-question.png" width="100%"></td>
-<td width="50%" valign="top"><b>Milestones</b><br>The Tasks page groups every task by milestone, priority, chief or state, with the progress of each milestone and the next step of each task.<br><img alt="The Tasks page, with SAMPLE DATA: the tasks grouped by milestone, each row with its priority, title, state word, chief and next step." src="docs/assets/board-tasks.png" width="100%"></td>
+<td width="50%" valign="top"><b>Questions</b><br>Each question that holds a task shows its answers, the cost of each and the chief's pick. In a paired browser, you answer on the board.<br><a href="docs/assets/board-question-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-question.png"><img alt="The question view, with SAMPLE DATA: the chief's question, two answers with the next step and cost of each, the chief's pick and the Send answer button." src="docs/assets/board-question-light.png" width="100%"></picture></a></td>
+<td width="50%" valign="top"><b>Milestones</b><br>The Tasks page groups every task by milestone, priority, chief or state, with the progress of each milestone and the next step of each task.<br><a href="docs/assets/board-tasks-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-tasks.png"><img alt="The Tasks page, with SAMPLE DATA: the tasks by milestone, each with its priority, title, state, chief and next step." src="docs/assets/board-tasks-light.png" width="100%"></picture></a></td>
 </tr><tr>
-<td width="50%" valign="top"><b>Pull requests</b><br>The graph shows which pull request waits for which, and which two may conflict. The list groups them by what happens next.<br><img alt="The graph of the Pull requests page, with SAMPLE DATA: each pull request or task as a box with its state and chief, and an arrow to each task that waits for it." src="docs/assets/board-pr-graph.png" width="100%"></td>
-<td width="50%" valign="top"><b>Task pages</b><br>The board opens what the agents made in its reader: the design versions side by side, the arena, pages, briefs and reports.<br><img alt="The design of a task in the reader, with SAMPLE DATA: the versions v1 and v2, the Compare two switch, and v2 with its notes and two screens." src="docs/assets/board-design.png" width="100%"></td>
+<td width="50%" valign="top"><b>Pull requests</b><br>The graph shows which pull request waits for which, and which two may conflict. The list groups them by what happens next.<br><a href="docs/assets/board-pr-graph-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-pr-graph.png"><img alt="The Pull requests graph, with SAMPLE DATA: a box for each pull request or task, an arrow to each task that waits for it, and a dashed line between two that may conflict." src="docs/assets/board-pr-graph-light.png" width="100%"></picture></a></td>
+<td width="50%" valign="top"><b>Reader</b><br>The board opens what the agents made in its reader: the design versions side by side, the arena, pages, briefs and reports.<br><a href="docs/assets/board-design-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-design.png"><img alt="The reader, with SAMPLE DATA: the design versions v1 and v2, the Compare two switch, and v2 with its notes and screens." src="docs/assets/board-design-light.png" width="100%"></picture></a></td>
 </tr><tr>
-<td width="50%" valign="top"><b>Agents</b><br>The Agents page shows each chief, its leads and their helpers at work, against the agent limit of the project.<br><img alt="The Agents page, with SAMPLE DATA: the seats of each chief against the limit, then each lead as a card with its helpers and their state." src="docs/assets/board-agents.png" width="100%"></td>
-<td width="50%" valign="top"><b>Tour</b><br>A 9-second loop of the board. Watch the <a href="docs/assets/board-tour.mp4">full tour in 9 parts</a> (MP4, 53 seconds), or read the <a href="docs/guide/board.md">board guide</a>.<br><img alt="A short loop of the board in the browser, with SAMPLE DATA: every task, milestone and session is made up. The Overview shows Needs you, the sessions and the milestones. The view zooms in on Needs you, then a click opens one task with its state, its next step and its agents." src="docs/assets/board-walkthrough-dark.gif" width="100%"></td>
+<td width="50%" valign="top"><b>Agents</b><br>The Agents page shows each chief, its leads and their helpers at work, against the agent limit of the project.<br><a href="docs/assets/board-agents-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-agents.png"><img alt="The Agents page, with SAMPLE DATA: the seats of each chief against the limit, and each lead as a card with its helpers." src="docs/assets/board-agents-light.png" width="100%"></picture></a></td>
+<td width="50%" valign="top"><b>Tour</b><br>A 9-second loop of the board. Watch the <a href="docs/assets/board-tour.mp4">full tour in 9 parts</a> (MP4, 53 seconds), or read the <a href="docs/guide/board.md">board guide</a>.<br><img alt="A short loop of the board, with SAMPLE DATA: every task, milestone and session is made up. The Overview zooms in on Needs you, then a click opens one task." src="docs/assets/board-walkthrough-dark.gif" width="100%"></td>
 </tr></table>
 
 ## Quick start
@@ -110,7 +110,7 @@ Send `sage mode`, `autopilot on`, `autopilot off`, `sage mode off` and `sage hel
 <a href="docs/assets/hero-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img alt="sage: your chief of staff for Claude Code and Codex. To start, send the words sage mode as a message of its own, with no quote marks. A hooded toad sage, the chief of staff, meditates in a misty mountain world. Around it, its team on a loop: designer, PE (principal engineer), implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
+  <img alt="sage: your chief of staff for Claude Code and Codex. A hooded toad sage, the chief of staff, meditates in a misty mountain world, with its team on a loop: designer, PE, implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
 </picture>
 </a>
 
