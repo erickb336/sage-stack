@@ -49,11 +49,9 @@ function sampleSources(files, seen = new Set()) {
 const SOURCES = ["scripts/board-shots.mjs", ...sampleSources(SAMPLE_WRITERS)].sort();
 export const sampleHash = () => createHash("sha256").update(SOURCES.map(file => readFileSync(join(ROOT, file), "utf8")).join("\0")).digest("hex");
 
-const LABEL = `const b = document.createElement("div"); b.textContent = "SAMPLE DATA";
-const bars = [...document.body.querySelectorAll("*")].filter(e => getComputedStyle(e).position === "fixed" && e.getBoundingClientRect().bottom >= innerHeight - 24 && e.getBoundingClientRect().height < innerHeight / 3);
-const bottom = 12 + Math.max(0, ...bars.map(e => innerHeight - e.getBoundingClientRect().top));
-b.style.cssText = "position:fixed;right:12px;bottom:" + bottom + "px;z-index:9999;padding:6px 10px;border-radius:8px;font:600 13px system-ui,sans-serif;background:#b3261e;color:#fff";
-document.body.append(b);`;
+const LABEL = `const b = document.createElement("div"); b.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented.";
+b.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:center;background:#b3261e;color:#fff";
+document.body.prepend(b);`;
 const LAPTOP = { width: 1280, height: 800 };
 
 function writeWalkthrough(root, stage, now) {
@@ -92,15 +90,16 @@ async function shoot(browser, { base, pair }, path, theme, size, file, { storage
     await page.getByText(/^This browser is paired\./).waitFor();
     await page.goto(`${base}${path}`);
     await page.locator("main h1, h1").first().waitFor();
+    await page.locator("main [data-level=all] [data-rung=reading]").waitFor({ state: "detached" });
     if (ready) await page.locator(ready).first().waitFor();
     await page.waitForTimeout(500);
-    if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await page.evaluate(LABEL);
+    if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await page.screenshot({ path: join(ROOT, file) });
   } finally { await context.close(); }
 }
 
-async function main() {
+async function main(only = process.argv.slice(2)) {
   const { chromium } = createRequire(import.meta.url)("playwright");
   const dir = mkdtempSync(join(tmpdir(), "sage-board-shots-")), saved = process.env.SAGE_WORKTREES, now = new Date().toISOString();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
@@ -109,9 +108,9 @@ async function main() {
     writeShowcaseLogbook(dir, now);
     const sample = await serve(dir, join(dir, "logbooks"));
     try {
-      for (const [name, [path, theme, size = LAPTOP, options]] of Object.entries(PAGES)) await shoot(browser, sample, path, theme, size, SHOTS[name], options);
+      for (const [name, [path, theme, size = LAPTOP, options]] of Object.entries(PAGES)) if (!only.length || only.includes(name)) await shoot(browser, sample, path, theme, size, SHOTS[name], options);
     } finally { await sample.close(); }
-    for (const stage of Object.keys(STAGES)) {
+    for (const stage of Object.keys(STAGES).filter(stage => !only.length || only.includes(stage))) {
       writeWalkthrough(join(dir, stage), stage, now);
       const walk = await serve(dir, join(dir, stage));
       try { await shoot(browser, walk, `/app/#task?key=${encodeURIComponent("shared/ramen-finder-a1b2c3/T1")}`, "light", LAPTOP, SHOTS[stage]); }
@@ -122,8 +121,10 @@ async function main() {
     if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved;
     rmSync(dir, { recursive: true, force: true });
   }
+  const taken = Object.entries(SHOTS).filter(([name]) => !only.length || only.includes(name)).map(([, file]) => file).join(", ");
+  if (only.length) return console.log(`✓ ${taken}. A run of some pictures keeps ${SHOTS_RECORD}: only a run of every picture records the sample.`);
   writeFileSync(join(ROOT, SHOTS_RECORD), `${JSON.stringify({ sample: sampleHash(), sources: SOURCES }, null, 2)}\n`);
-  console.log(`✓ ${Object.values(SHOTS).join(", ")} and ${SHOTS_RECORD}`);
+  console.log(`✓ ${taken} and ${SHOTS_RECORD}`);
 }
 
 if (isMain(import.meta.url)) await main();

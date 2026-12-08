@@ -338,9 +338,9 @@ test("T1125: one click on the chief's link pairs a fresh browser, takes the key 
   assert.equal(page.url(), "about:blank", "no history entry keeps the key: the entry before the board is the new tab's blank page");
   await page.goForward();
   assert.match(page.url(), new RegExp(`^${w.origin}/app/(#\\?project=[a-z0-9-]+)?$`), "the board's own entry has no key");
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  await page.locator("main [data-level=all] [data-rung]").waitFor();
   assert.equal(await page.getByRole("heading", { name: "Pair this browser to act from the board" }).count(), 0, "the pairing card is gone");
-  await page.locator('[data-need$="/G1"]').getByRole("link", { name: "Open", exact: true }).click();
+  await page.locator('[data-need$="/G1"]').getByRole("link", { name: "Open the question", exact: true }).click();
   await page.getByRole("button", { name: "Send answer" }).waitFor();
   assert.equal(w.posts("pair"), 1, "the link is sent once");
 
@@ -436,7 +436,7 @@ test("F-T1125-9: after a newer link exists, the owner still finds Unpair every b
   if (SHOTS) await replaced.screenshot({ path: join(SHOTS, "t1125-replaced.png") });
   await replaced.getByRole("button", { name: "Unpair every browser" }).click();
   await replaced.getByText(/^Every browser is unpaired: each one reads only now\./).waitFor();
-  await unknown.locator('[data-need$="/G1"]').getByRole("link", { name: "Open", exact: true }).click();
+  await unknown.locator('[data-need$="/G1"]').getByRole("link", { name: "Open the question", exact: true }).click();
   await unknown.getByRole("radio", { name: /^no/ }).check();
   await unknown.getByRole("button", { name: "Send answer" }).click();
   await unknown.getByRole("heading", { name: "Pair this browser to act from the board" }).waitFor();

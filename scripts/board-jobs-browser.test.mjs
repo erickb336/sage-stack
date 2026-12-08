@@ -42,7 +42,7 @@ async function walk(t, job, width, steps, start = "", most = 2) {
   const click = async locator => { clicks++; await locator.click(); };
   await page.goto(`${base}/${start}`);
   if (!start) assert.equal(new URL(page.url()).pathname, "/app/", "the board's address opens the app");
-  await page.locator("main h1", { hasText: start ? /./ : "All projects" }).first().waitFor();
+  await page.locator(start ? "main h1" : "main [data-level=all] [data-rung]").first().waitFor();
   await steps(page, click);
   assert.ok(clicks <= most, `${job} at ${width} px took ${clicks} clicks from All projects`);
   assert.deepEqual(problems, []);
@@ -52,25 +52,25 @@ async function walk(t, job, width, steps, start = "", most = 2) {
 const part = (page, name) => page.locator(`[data-part="${name}"]`);
 
 for (const width of WIDTHS) {
-  test(`J1 at ${width} px: Needs you comes first, full width, oldest first, and Open on a row shows the question with its full context`, async t => {
+  const row = page => part(page, "projects").locator("a.lv-prow[data-project-row=sample-app-abc123]");
+  test(`J1, T1395 at ${width} px: the oldest need comes first as the big sentence, full width, and its action opens its page with its full context`, async t => {
     const clicks = await walk(t, "J1", width, async (page, click) => {
       const first = await page.locator("main [data-part]").first().getAttribute("data-part");
-      assert.ok(["since", "needs"].includes(first), `the first part is the since line, then Needs you: ${first}`);
+      assert.equal(first, "needs", "the first part is what needs you");
       const needs = part(page, "needs");
-      assert.ok((await needs.boundingBox()).width > width * (width < 1000 ? .85 : .6), "Needs you takes the full width");
-      await click(needs.locator(`[data-need="${decodeURIComponent(KEY("G4"))}"]`).getByRole("link", { name: "Open", exact: true }));
-      await page.locator("main h1", { hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
-      await page.locator("main h2", { hasText: "Answers" }).waitFor();
+      assert.ok((await needs.boundingBox()).width > width * (width < 1000 ? .85 : .6), "it takes the full width");
+      assert.match(await needs.locator(".lbl2").textContent(), /^\?Needs you · 1 of \d+$/, "the oldest of the waiting needs, with their count");
+      await click(needs.locator(".lv-acts a").first());
+      await page.locator(".taskpage h1, main h2", { hasText: /\S/ }).first().waitFor();
+      assert.notEqual(new URL(page.url()).hash, "", "its action opens its page, with the full context");
     });
     assert.equal(clicks, 1);
   });
 
-  test(`J2 at ${width} px: At work shows one line for each project with no click; the line opens its tasks in place, and a task opens in a second click`, async t => {
+  test(`J2, T1395 at ${width} px: Moves now names each project's moving task, its stage and its agents with no click; the row opens At work, and a task opens in a second click`, async t => {
     const clicks = await walk(t, "J2", width, async (page, click) => {
-      const line = part(page, "work").locator("button[data-work]").first();
-      assert.match(await line.textContent(), /^sample-app\d+ tasks · \d+ agents · /);
-      await click(line);
-      assert.equal(await line.getAttribute("aria-expanded"), "true");
+      assert.match(await row(page).locator(".mv").innerText(), /^(MOVES\n)?Sample [^:]+: (Plan|Build|Review|Ready), \d+ agents?/);
+      await click(row(page));
       await click(part(page, "work").locator(`a[data-row][data-task="${decodeURIComponent(KEY("T2"))}"]`));
       await page.locator(".taskpage h1", { hasText: "Sample chief records" }).waitFor();
     });
@@ -79,8 +79,8 @@ for (const width of WIDTHS) {
 
   const project = async (page, click) => {
     if (width < 760) await click(page.locator(".pbar").getByRole("button", { name: "Find a project" }));
-    await click(width < 760 ? page.getByRole("menuitem").filter({ hasText: "sample-app" }) : page.locator(".tree a[data-project]").first());
-    await page.locator("main h1", { hasText: "sample-app" }).waitFor();
+    await click(width < 760 ? page.getByRole("menuitem").filter({ hasText: "sample-app" }) : row(page));
+    await page.locator("main [data-level=project] h1", { hasText: "sample-app" }).waitFor();
   };
   test(`J3 at ${width} px: a task opens through its project in ${width < 760 ? "three" : "two"} clicks`, async t => {
     const clicks = await walk(t, "J3", width, async (page, click) => {
@@ -91,19 +91,22 @@ for (const width of WIDTHS) {
     assert.equal(clicks, width < 760 ? 3 : 2);
   });
 
-  test(`J4 at ${width} px: Progress shows each milestone with no click, and one click opens it`, async t => {
+  test(`J4, T1395 at ${width} px: the moving task's milestone shows its progress with no click; its project lists each milestone, and a second click opens one`, async t => {
     const clicks = await walk(t, "J4", width, async (page, click) => {
+      assert.match(await row(page).locator(".mv").innerText(), /\d+ of \d+ tasks merged/);
+      await click(row(page));
+      await part(page, "progress").locator("a[data-milestone]").first().waitFor();
       const rows = await part(page, "progress").locator("a[data-milestone]").allTextContents();
-      assert.ok(rows.length >= 2 && rows.every(row => /: (\d+ of \d+ tasks merged|done, all \d+ tasks merged|\d+ open tasks?)/.test(row)), rows.join(" | "));
+      assert.ok(rows.length >= 2 && rows.every(item => /: (\d+ of \d+ tasks merged|done, all \d+ tasks merged|\d+ open tasks?)/.test(item)), rows.join(" | "));
       await click(part(page, "progress").locator(`a[data-milestone="${decodeURIComponent(KEY("M1"))}"]`));
       await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
       assert.match(await page.locator("main .lede").textContent(), /^\d+ of \d+ tasks merged/);
       assert.ok(await part(page, "lines").locator("a[data-task]").count() >= 2, "the milestone page lists its tasks");
     });
-    assert.equal(clicks, 1);
+    assert.equal(clicks, 2);
   });
 
-  test(`J6 at ${width} px: ${width < 760 ? "Find on the phone bar" : "the tree"} switches to a project in ${width < 760 ? "two clicks" : "one click"}`, async t => {
+  test(`J6 at ${width} px: ${width < 760 ? "Find on the phone bar" : "a row of the project table"} switches to a project in ${width < 760 ? "two clicks" : "one click"}`, async t => {
     const clicks = await walk(t, "J6", width, async (page, click) => {
       await project(page, click);
       assert.match(await page.locator("header .lv-crumb").textContent(), /^All projects›sample-app$/);
@@ -111,23 +114,23 @@ for (const width of WIDTHS) {
     assert.equal(clicks, width < 760 ? 2 : 1);
   });
 
-  test(`J7 at ${width} px: the since line and Done in the last 7 days say what was done, with no click`, async t => {
+  test(`J7, T1395 at ${width} px: the Done column says how many tasks were done in 7 days and names the last, with no click`, async t => {
     const clicks = await walk(t, "J7", width, async page => {
-      assert.match(await part(page, "since").textContent(), /^(Since you looked at .+|In the last 24 hours): \d+ merged · \d+ new questions? · \d+ with a flag now/);
-      assert.ok(await part(page, "done").locator("a[data-task]").count() > 0);
+      assert.match(await row(page).locator(":scope > :nth-child(4)").innerText(), /\d+ done\s+last: Sample \S+/);
     });
     assert.equal(clicks, 0);
   });
 
-  test(`J8 at ${width} px: a flagged agent has its own row under its project, and one click opens its run with what happened first`, async t => {
+  test(`J8, T1395 at ${width} px: a flagged agent shows on its project's row; the row opens the project, where the agent has its own row, and a second click opens its run with what happened first`, async t => {
     const clicks = await walk(t, "J8", width, async (page, click) => {
-      const flagged = part(page, "work").locator("a[data-run]").first();
-      await click(flagged);
+      assert.match(await row(page).locator(".mv").innerText(), /\d+ agents? stopped/);
+      await click(row(page));
+      await click(part(page, "work").locator("a[data-run]").first());
       await page.locator("main .kind", { hasText: "Run" }).waitFor();
       assert.equal(await page.locator("main [data-part]").first().getAttribute("data-part"), "facts", "What happened comes first");
       await page.locator("[data-part=facts]").getByText("What next").waitFor();
     });
-    assert.equal(clicks, 1);
+    assert.equal(clicks, 2);
   });
 
   test(`More at ${width} px: the Agents and Pull requests pages stay one click away under More`, async t => {

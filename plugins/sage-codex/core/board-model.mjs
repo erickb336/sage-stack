@@ -439,7 +439,7 @@ function approvedDesigns(sources, byKey) {
   return found;
 }
 const DAY_MS = 86400000, ACTIVE_DAYS = 14, OLDER_DAYS = 30;
-const PROBLEM_NEEDS = ["logbook", "limit", "milestones", "releases", "missing", "source", "unread"];
+const PROBLEM_NEEDS = ["logbook", "limit", "milestones", "releases", "missing", "source", "unread", "orphan"];
 const bookLast = memo((decisions, gates) => [...decisions.map(row => row.at), ...gates.flatMap(gate => [gate.at, boardAnswer(gate)?.at])].map(time).reduce((last, at) => at === null ? last : Math.max(last, at), 0));
 const pickupsIn = memo(pickupsOf);
 const ARCHIVE_ROWS = ["project archived", "project restored"];
@@ -749,7 +749,15 @@ function logbookNeeds(source, project, group) {
   const codes = new Set(why.map(message => TABLE_FILE.exec(message)?.[2]));
   const folder = TABLE_NAMES.every(name => why.some(message => message.startsWith(`${name}: `))) && codes.size === 1 && /^E[A-Z]+$/.test([...codes][0]) ? `Its folder ${PLAIN[[...codes][0]] ?? "cannot be read"}` : null;
   const moves = project.old ? [] : (project.tables.gates ?? []).filter(gate => !gate.answer && !gate.task && /^move · plan [0-9a-f]{8}$/.test(String(gate.question ?? "").split(LINE)[0]));
+  const ids = new Set((project.tables.tasks ?? NONE).map(task => task.id)), orphan = row => !project.old && !noTasks && row.task && !ids.has(row.task);
+  const orphans = [
+    ...(project.tables.gates ?? NONE).filter(gate => orphan(gate) && !gate.answer && !boardAnswer(gate)).map(gate => ({ ...item("orphan", `The question ${gate.id} is on ${gate.task}, which is not in the logbook`,
+      `${title(String(gate.question ?? "").split(LINE)[0]).replace(/[^.?!]$/, "$&.")} The board cannot show it with its task. Answer it in the chief's chat, and ask the chief to repair the logbook.`), key: `${project.key}/${gate.id}` })),
+    ...(project.tables.runs ?? NONE).filter(run => orphan(run) && run.status === "running").map(run => ({ ...item("orphan", `The agent run ${run.id} works on ${run.task}, which is not in the logbook`,
+      "The board cannot show the run with its task, so it counts no agent for it. Ask the chief to repair the logbook."), key: `${project.key}/${run.id}` })),
+  ];
   return [
+    ...orphans,
     ...moves.map(gate => ({ ...item("move", `The move gate ${gate.id} waits for your answer`, `${String(gate.question).split(LINE)[1] ?? "Move the project into one shared logbook?"} Answer the gate in the chat: the chief puts it to you word for word, with its options and its recommendation.`), key: `${project.key}/${gate.id}` })),
     ...(milestones.length && !noTasks ? [item("milestones", "The milestones table cannot be read", `${milestones.map(reasonOf).join(". ")}. The board shows the tasks without their milestones. Ask the chief to repair the logbook.`, hides)] : []),
     ...(releases && !noTasks ? [item("releases", "The releases table cannot be read", `${reasonOf(releases)}. The board shows the tasks without their releases. Ask the chief to repair the logbook.`, hides)] : []),

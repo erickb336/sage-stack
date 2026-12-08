@@ -8,10 +8,11 @@ import { FLAGGED, LOOK_AT_IT, OBJECTS, STOPPED_NO_REPORT, UNKNOWN, chiefName, pi
 
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+export const JUST_NOW = "just now";
 export function ago(from, to) {
   const minutes = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
   if (!Number.isFinite(minutes)) return null;
-  if (minutes < 1) return "just now";
+  if (minutes < 1) return JUST_NOW;
   if (minutes < 60) return `${minutes} min ago`;
   if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h ago`;
   return `${Math.round(minutes / 1440)} days ago`;

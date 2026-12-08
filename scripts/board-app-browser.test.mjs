@@ -73,7 +73,7 @@ test("T1054: the Overview updates live, keeps its data when the link breaks, and
   assert.match(await page.getByRole("status").textContent(), /^Live · read \d\d:\d\d/);
   await server.close();
   await page.getByText("The board lost its link to the server on this Mac.").waitFor();
-  assert.match(await page.getByRole("status").textContent(), /^Not updated since .*\d\d:\d\d, just now · trying again$/);
+  assert.match(await page.getByRole("status").textContent(), /^Not updated since .*\d\d:\d\d · trying again$/, "F-T1395-30: a link lost under a minute ago shows only its clock, never \"just now\"");
   assert.equal(await page.locator(".needs li").count(), 2, "the last data stays");
   assert.ok(problems.every(text => /Failed to load resource|ERR_CONNECTION_REFUSED|EventSource/.test(text)), problems.join("\n"));
 });
@@ -348,7 +348,7 @@ test("T1135 R2: the board link keeps a valid project in the address and drops th
   await page.goto("about:blank");
   await page.goto(`${base}/app/#pair=sample-code&project=../evil`);
   await until(() => hash(page), "");
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  await page.locator("main [data-level=all] [data-rung]").waitFor();
   await page.locator("a[href='#tasks']").click();
   await until(() => picker(page).textContent(), "old-notes ▾");
 });

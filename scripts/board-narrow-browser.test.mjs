@@ -43,7 +43,7 @@ const PAGES = [
   ["agents", "/app/#agents", ".chief-box", ".acard .ttl, .queue .ttl, .lane-l > span:last-child"],
   ["stats", "/app/#stats", ".chart", ".chart h2, .stat-tiles .l"],
   ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".about-card", ".taskpage h1"],
-  ["all projects", "/app/#", "[data-part=needs]", ".lv-need .tt, .lv-row .tt, .lv .meta"],
+  ["all projects", "/app/#", "[data-part=projects]", ".lv-front h1, .lv-prow .pn b, .lv-prow .mv"],
   ["project", "/app/#project?key=sample-app-abc123", "[data-part=work]", ".lv-row .tt, .lv .meta"],
   ["run", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, "[data-part=facts]", ".lv h1, .lv-facts p"],
 ];

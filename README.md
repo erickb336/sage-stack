@@ -114,7 +114,7 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png"><img alt="The board in a paired browser, with SAMPLE DATA: Needs you first, with two questions, their answer buttons and the chief's pick; then the agents at work, the progress of each milestone and the tasks done in 7 days." src="docs/assets/board-light.png" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png"><img alt="The board in a paired browser, with SAMPLE DATA: a line that says what sage is, then one big sentence with the oldest question and its answer buttons, then one row for each project: what moves, what needs you and what was done in 7 days." src="docs/assets/board-light.png" width="100%"></picture>
 
 **Questions**\
 Each question shows its answers, the cost of each and the chief's pick, and in a paired browser you answer it on the board.

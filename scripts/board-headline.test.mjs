@@ -64,14 +64,14 @@ test("T1374 start, F-T1374-27: with no project the board says how to start: its 
   assert.equal(headline.then, null);
 });
 
-test("T1374 question: the oldest question takes the big sentence, its one action is the recommended choice, and the Then line counts the rest and the problems (Q2)", () => {
+test("T1374 question: the oldest question takes the big sentence, its one action is the recommended choice, and the Then line counts the rest, names the next and counts the problems (Q2)", () => {
   const headline = headlineOf(shown([book(appTables(NOW))]));
   assert.equal(headline.rung, "question");
   assert.equal(headline.label, "Needs you · 1 of 2");
   assert.equal(headline.say, "sample app asks: Can a viewer copy a shared list into their own lists?");
   assert.deepEqual(headline.action, { kind: "answer", label: "A: yes, as a new private list", option: 1, key: `${LOGBOOK}/G4` }, "F-T1374-21: option counts from 1, as POST /api answer does");
   assert.equal(headline.at, at(3), "the page writes 'asked 3 h ago' from this time");
-  assert.equal(headline.then, "Then: 1 more · 1 problem", "R1 failed with no chief on record: a problem, but the question keeps the big sentence");
+  assert.equal(headline.then, "Then: 1 more · sample app asks: Crash reports: send them on their own, or ask each time? · 1 problem", "R1 failed with no chief on record: a problem, but the question keeps the big sentence");
 });
 
 test("T1374 question: a design approval opens the design, and a merge asks to merge the task by name", () => {
@@ -474,12 +474,12 @@ test("F-T1374-3: the one-click answer is the option that equals the recommendati
   assert.deepEqual(headlineOf({ ...model, needs: [gateNeed(["A: red", "B: blue"], "B: blue")] }).action, { kind: "answer", label: "B: blue", option: 2, key: `${LOGBOOK}/G9` });
 });
 
-test("F-T1374-10: the Then line of a question counts the other questions and names none of them", () => {
+test("F-T1374-10, F-T1395-25: the Then line of a question counts the other questions and names only the next one", () => {
   const tables = appTables(NOW);
   tables.gates.push({ ...tables.gates.find(gate => gate.id === "G4"), id: "G9", question: "A third question?", at: at(1) });
   const headline = headlineOf(shown([book(tables)]));
   assert.equal(headline.label, "Needs you · 1 of 3");
-  assert.equal(headline.then, "Then: 2 more · 1 problem");
+  assert.equal(headline.then, "Then: 2 more · sample app asks: A third question? · 1 problem", "the next question by age, G9, and not G5 after it");
 });
 
 test("F-T1374-16: a model with no needs and no levels gives a headline and project rows", () => {
@@ -556,14 +556,15 @@ test("F-T1374-28, F-T1374-29: a problem with no project shows what the board saw
   assert.ok(!/Repair the logbook/.test(big.action.text), big.action.text);
 });
 
-test("F-T1374-32, F-T1374-37: when every project is archived, the board says so, gives the first step, and points to the archived projects", () => {
+test("F-T1374-32, F-T1374-37, F-T1395-20: when every project is archived, the board says so, gives the first step, and points to the archived projects in the list under it", () => {
   const model = shown([{ ...book(quiet()), archived: true }]);
   assert.deepEqual(model.projects.map(project => project.archived), [true]);
   const headline = headlineOf(model);
   assert.deepEqual([headline.rung, headline.say], ["start", "Every project is archived. Start a chief in a project, and its work shows here."]);
   assert.equal(PHRASES[headline.action.text]?.sage, true);
   assert.equal(headline.steps.length, 3);
-  assert.equal(headline.then, "Then: 1 archived project in the Archived list of projects, where you can restore it");
+  assert.equal(headline.then, "Then: 1 archived project in the list below; open it to restore it");
+  assert.deepEqual(projectRows(model), [], "no row: the page shows the archived projects in their fold");
 });
 
 test("F-T1374-36, F-T1374-30: a merge check or a review that waits says what the task waits for, never 'this answer'; one question has no '1 of 1'", () => {
@@ -638,10 +639,11 @@ test("F-T1374-46: when the board cannot see a project or the logbooks, the Then 
   assert.equal(seenAll.then, "Then: nothing else needs you · 1 agent works in 1 project", "a problem that the board sees in full keeps the clause");
 });
 
-test("F-T1374-42: an old read whose only new problem is the file watch says that the board cannot watch, never that it cannot read", () => {
+test("F-T1374-42, F-T1395-16: an old read whose only new problem is the file watch says that the board cannot watch, never that it cannot read, and says when the board tries again", () => {
   const raw = buildBoardModel([source([book(calm())])], { now: NOW }), old = diagnostics => headlineOf(seen({ ...raw, stale: true, oldRead: true, diagnostics }));
   const watch = old([WATCH_ERROR]);
-  assert.deepEqual([watch.rung, watch.more], ["behind", "The board cannot watch the logbooks for changes now, so it shows its last good read, and a new question may wait. It tries again by itself."]);
+  assert.deepEqual([watch.rung, watch.more], ["behind", "The board cannot watch the logbooks for changes now, so it shows its last good read, and a new question may wait. It tries again when a logbook folder that it still watches changes. If this stays, stop the board and type show board in a chief's chat."],
+    "the server keeps a watch error until a folder that it still watches changes (board-server.test.mjs: 'board watcher errors publish a stale diagnostic and recover on an observed root change'), so the words never say that it tries again by itself");
   assert.match(old([{ source: "board", message: "The board snapshot is unavailable." }]).more, /^The board cannot read the logbooks now, so/);
   assert.match(old([WATCH_ERROR, { source: "claude", project: LOGBOOK, message: "runs: line 3 has 2 cells, not 9" }]).more, /^The board cannot read sample app now, so/);
 });
@@ -653,7 +655,7 @@ test("F-T1374-41: an old read that the server keeps because each new read change
   assert.equal(headline.more, "The board saw sample app change during each new read, so it shows its last good read, and a new question may wait. It tries again by itself.");
 });
 
-test("F-T1374-43: a running agent with the red flag is not in the level counts of agents that work", () => {
+test("F-T1374-43, F-T1395-6: a running agent with the red flag is not in the level counts of agents that work, which the At work header of a project shows", () => {
   const base = seen(readAt(later(), "2026-11-14T13:00:00.000Z"), [chief("live")]), only = edited(base, model => redFlag(model, ["R2"]));
   assert.deepEqual([base.levels.all.agents, base.levels.projects["sample-app-abc123"].agents], [1, 1], "the same run without the red flag works");
   assert.deepEqual([only.levels.all.agents, only.levels.projects["sample-app-abc123"].agents], [0, 0]);
@@ -697,4 +699,35 @@ test("F-T1374-53: a read time or a lost time that is not a valid time gives a se
     [() => headlineOf(model, { link: "lost", lostAt: Number.NaN }), "lost link, NaN"],
   ]) assert.deepEqual([headline().rung, headline().say], ["behind", "Not updated."], label);
   assert.equal(headlineOf(null, { link: "lost" }).say, "The board cannot reach its server.");
+});
+
+test("F-T1395-7: a question or a running agent on a task id that tasks.tsv does not have is a problem of its project, never dropped", () => {
+  const orphans = calm(tables => {
+    tables.gates.push({ id: "G77", task: "T99", question: "Sample: keep the old list?", options: "A: yes|B: no", recommendation: "A: yes", default: "", answer: "", at: at(1) });
+    tables.runs.push(running("R77", "T99"));
+  });
+  const model = shown([book(orphans)]), problems = model.needs.filter(need => needRow(need).rung === "problem");
+  assert.deepEqual(problems.map(need => need.question), ["The question G77 is on T99, which is not in the logbook", "The agent run R77 works on T99, which is not in the logbook"]);
+  assert.deepEqual(projectRows(model)[0].needs, [{ word: "problem", count: 2 }], "the project row counts them in Needs you");
+  const headline = headlineOf(model);
+  assert.deepEqual([headline.rung, headline.say], ["problem", "sample app: The question G77 is on T99, which is not in the logbook"], "never 'Nothing needs you'");
+  assert.equal(headline.more, "Sample: keep the old list? The board cannot show it with its task. Answer it in the chief's chat, and ask the chief to repair the logbook.");
+  const calmModel = shown([book(calm())]);
+  assert.deepEqual([calmModel.needs.filter(need => needRow(need).rung === "problem").length, headlineOf(calmModel).rung], [0, "moving"], "the same logbook without the two rows has no problem");
+  const answered = shown([book(calm(tables => { tables.gates.push({ id: "G77", task: "T99", question: "Sample: keep the old list?", options: "A: yes|B: no", recommendation: "A: yes", default: "", answer: "A: yes", at: at(1) }); }))]);
+  assert.equal(answered.needs.filter(need => needRow(need).rung === "problem").length, 0, "an answered question on an unknown task needs nothing");
+});
+
+test("F-T1395-26: a stopped agent's row names its task, stage and end time, a quiet chief has the time of its last action, and the big sentence also opens the task", () => {
+  const raw = buildBoardModel([source([book(stoppedRun())])], { now: NOW });
+  raw.projects[0].chiefs = [{ ...chief("quiet"), heartbeat: at(0.5) }];
+  const overview = boardOverview(raw), model = { ...overview, ...pageLists(overview) }, [row] = projectRows(model), task = model.tasks.find(item => item.id === "T2");
+  assert.deepEqual(row.halt, { key: task.key, name: "Sample chief records", column: "Build", failed: true, at: at(1) }, "R1 of T2 failed one hour ago");
+  assert.deepEqual(row.chiefs.map(item => [item.mark, item.quietSince]), [["quiet", at(0.5)]]);
+  const headline = headlineOf(model);
+  assert.deepEqual([headline.rung, headline.action.kind, headline.open], ["problem", "copy", { label: "Open Sample chief records", key: task.key }]);
+  const live = buildBoardModel([source([book(calm())])], { now: NOW });
+  live.projects[0].chiefs = [chief("live")];
+  const calmOverview = boardOverview(live), [calmRow] = projectRows({ ...calmOverview, ...pageLists(calmOverview) });
+  assert.deepEqual([calmRow.halt, calmRow.chiefs.map(item => item.quietSince)], [null, [null]], "no stopped agent and a live chief: no halt and no quiet time");
 });
