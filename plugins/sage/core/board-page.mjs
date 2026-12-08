@@ -104,12 +104,14 @@ export function projectRows(model) {
     const level = levels.projects[project.key], moving = movingOf(level, agents), first = tasks.get(moving[0]), needs = new Map(), own = chiefWork.filter(item => item.project === project.key);
     const mine = (model.needs ?? []).filter(need => need.project === project.key);
     for (const need of mine) needs.set(needWord(need), (needs.get(needWord(need)) ?? 0) + 1);
-    const chiefs = (model.chiefs ?? []).filter(chief => chief.project === project.key).map(chief => ({ key: chief.key, id: chief.id, provider: chief.provider ?? null, mark: chiefMark(chief), tasks: chief.tasks ?? 0 }));
+    const chiefs = (model.chiefs ?? []).filter(chief => chief.project === project.key).map(chief => ({ key: chief.key, id: chief.id, provider: chief.provider ?? null, mark: chiefMark(chief), tasks: chief.tasks ?? 0, quietSince: chiefMark(chief) === "quiet" ? chief.heartbeat ?? null : null }));
+    const halted = (model.agents ?? []).flatMap(book => book.project === project.key ? book.runs.filter(stopped) : []), [halt] = halted;
     const shown = chiefs.filter(chief => ["live", "quiet"].includes(chief.mark) || chief.tasks > 0);
     return {
       key: project.key, name: project.name, chiefs: shown, folded: chiefs.length - shown.length,
       moves: first ? { key: first.key, name: first.name, column: COLUMN_WORDS[first.column] ?? null, agents: agents.get(first.key) } : null, more: Math.max(0, moving.length - 1),
-      needs: [...needs].map(([word, count]) => ({ word, count })), stopped: (model.agents ?? []).flatMap(book => book.project === project.key ? book.runs.filter(stopped) : []).length,
+      needs: [...needs].map(([word, count]) => ({ word, count })), stopped: halted.length,
+      halt: halt ? { key: halt.task.key, name: halt.task.name, column: COLUMN_WORDS[tasks.get(halt.task.key)?.column] ?? null, failed: halt.status === "failed", at: halt.ended ?? null } : null,
       problem: unread(project) || mine.some(need => needRow(need).rung === "problem") || own.some(item => item.live !== true),
       done: doneOf(level.done, tasks), lastActivity: project.lastActivity ?? null,
     };

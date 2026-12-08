@@ -757,6 +757,8 @@ kbd { font: 12px var(--mono); padding: 0 6px; margin-right: 4px; border: 1px sol
 .lv-need .more, .lv-decide .more { color: var(--muted); font-size: var(--t4); }
 .lv-acts { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s1); }
 .lv-open { color: var(--muted); text-underline-offset: 3px; }
+.lv-acts .btn { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.lv-acts .lv-open { display: inline-flex; align-items: center; min-height: 44px; }
 .lv-ans { color: var(--muted); display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .lv-ans b { color: var(--text); }
 .lv-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 var(--s5); }
@@ -864,8 +866,8 @@ a.chipa:hover { background: var(--hover); }
   .lv-front h1 { font-size: 27px; }
   .lv-head .ctx { font-size: 16px; }
   .lv-head .lv-acts { flex-direction: column; align-items: stretch; }
-  .lv-head .lv-acts .btn { justify-content: center; }
-  .lv-head .lv-acts .lv-open { text-align: center; }
+  .lv-head .lv-acts .btn { justify-content: center; text-align: center; }
+  .lv-head .lv-acts .lv-open { justify-content: center; }
   .lv-th span:not(:first-child) { display: none; }
   .lv-th { display: block; padding-left: 0; }
   .lv-prow { grid-template-columns: minmax(0, 1fr) 14px; gap: var(--s1) var(--s2); padding: var(--s3) 0; }

@@ -130,9 +130,9 @@ export const Mark = ({ row, state }) => { const { mark, tone } = rowMark(row ===
 const Dot = () => <span className="new" title="New since you looked"><span className="sr">new: </span></span>;
 const ref = (...parts) => <span className="ref">{parts.filter(Boolean).join(" · ")}</span>;
 
-const TaskRow = memo(function TaskRow({ row, project, fresh, indent, inMilestone }) {
+const TaskRow = memo(function TaskRow({ row, project, fresh, inMilestone }) {
   return (
-    <a className={`lv-row${indent ? " ind" : ""}`} href={taskLink(row.key)} data-task={row.key} data-row={row.row} data-nav>
+    <a className="lv-row" href={taskLink(row.key)} data-task={row.key} data-row={row.row} data-nav>
       <span className={`mk ${row.tone}`} data-m={row.mark} aria-hidden="true" />
       <span className="tt">{fresh && <Dot />}<Name item={row} />: {controlsShown(row.says)}.{!inMilestone && row.milestone && <> <Tag milestone={row.milestone} /></>}</span>
       {ref(row.id, row.pr && prName(row.pr), project)}
@@ -162,12 +162,13 @@ export function Answer({ need, writes, archived }) {
     setSaid({ ...await post("answer", { logbook: need.logbook, gate: need.gate, option: i + 1, digest: need.digest }), option: need.options[i] });
     setBusy(false);
   };
+  const recommendedFirst = need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
   if (said?.ok) return <p className="lv-ans" role="status">You chose <b>{said.option}</b>. Recorded in the logbook. It waits for the chief to pick it up. <UndoButton logbook={need.logbook} gate={need.gate} onDone={done => done.ok && setSaid(null)} /></p>;
   return <>
     <div className="lv-acts">
-      {need.options.map((option, i) => <button type="button" key={option} className={`btn${option === need.recommendation ? " primary" : ""}`} disabled={!can} onClick={() => answer(i)} data-option={i + 1}>{option}{option === need.recommendation && " (recommended)"}</button>)}
-      <a className="lv-open" href={questionLink(need.key)}>Open</a>
-      {archived ? <span className="faint">Restore the project to answer.</span> : writes === "unpaired" ? <span className="faint">Pair this browser to answer here, or answer in the chief's chat.</span> : writes === "off" ? <span className="faint">Answer in the chief's chat.</span> : null}
+      {recommendedFirst.map(([option, i]) => <button type="button" key={option} className={`btn${option === need.recommendation ? " primary" : ""}`} disabled={!can} onClick={() => answer(i)} data-option={i + 1}>{option}{option === need.recommendation && " (recommended)"}</button>)}
+      <a className="lv-open" href={questionLink(need.key)}>Open the question</a>
+      {archived && <span className="faint">Restore the project to answer.</span>}
     </div>
     {said && <p className="refused" role="alert">Not recorded. {said.text}</p>}
   </>;
@@ -258,7 +259,7 @@ function NeedsPart({ all, needs, answered, since, archived, now, here }) {
         {needs.map(need => <NeedRow key={need.key} need={need} archived={need.project !== null && archived} fresh={fresh(need)} now={now} here={here} />)}
         {answered.map(item => <AnsweredRow key={item.key} item={item} chief={chiefLabel(all.chiefs, item.logbook, item.owner)} now={now} here={here} />)}
       </div>
-      {writes === "unpaired" && needs.some(need => need.gate && need.options?.length && !need.design) && <PairBox id="lv-pair" />}
+      {["unpaired", "off"].includes(writes) && needs.some(need => need.gate && need.options?.length && !need.design) && <PairBox id="lv-pair" />}
     </section>
   );
 }

@@ -110,13 +110,13 @@ function useTheme() {
 const dataAt = (model, link, lostAt) => link === "lost" && !model.stale && !model.saved ? lostAt : model.at;
 const age = (at, now) => `${when(at)}, ${ago(at, now)}`;
 
-function Status({ model, link, lostAt, now, notice }) {
+function Status({ model, link, lostAt, now, notice, behind }) {
   if (notice && !model) return <span className="live bad" role="status"><span className="dot" />No read to show</span>;
   if (link === "connecting" && !model) return <span className="live" role="status"><span className="dot" />Reading the logbooks</span>;
   if (!model) return <span className="live bad" role="status"><span className="dot" />Cannot reach the board</span>;
   if (link === "lost") return <span className="live bad" role="status"><span className="dot" />Not updated since {age(dataAt(model, link, lostAt), now)} · trying again</span>;
   if (model.saved) return <span className="live" role="status"><span className="dot" /><span>Saved read<span className="at"> from {when(model.at)}</span> · reading<span className="at"> the logbooks</span></span></span>;
-  if (model.stale) return <span className="live bad" role="status"><span className="dot" />Not updated since {age(model.at, now)}</span>;
+  if (behind) return <span className="live bad" role="status"><span className="dot" />Not updated since {age(model.at, now)}</span>;
   return <span className="live ok" role="status"><span className="dot" /><span>Live<span className="at"> · read {clock(model.at)}</span></span></span>;
 }
 
@@ -187,6 +187,7 @@ export function App() {
   const shown = (logbook, id) => !filter || `${logbook}/${id}` === filter;
   const next = theme === "dark" ? "light" : "dark";
   const level = LEVELS.includes(page.hash), old = !level && page.hash !== "question", front = page.hash === "" && !page.params.get("project");
+  const counts = !!model && !front;
   const open = model ? model.tasks.filter(task => !task.ended).length : 0;
   const prs = model ? model.tasks.filter(task => task.pr && !task.ended).length : 0;
   const running = model ? model.agents.reduce((n, book) => n + book.running, 0) : 0;
@@ -220,10 +221,10 @@ export function App() {
               <li key={item.hash}>
                 <a href={`#${item.hash}`} aria-current={item.hash === page.hash ? "page" : undefined}>
                   <item.Icon />{item.name}
-                  {item.hash === "overview" && model && model.needs.length > 0 && <span className={model.archived ? "count" : "count need"} aria-label={`${model.needs.length} need you`}>{model.needs.length}</span>}
-                  {item.hash === "tasks" && model && <span className="count" aria-label={`${open} open`}>{open}</span>}
-                  {item.hash === "pull-requests" && model && <span className="count" aria-label={`${prs} open`}>{prs}</span>}
-                  {item.hash === "agents" && model && <span className="count" aria-label={`${running} ${runWord("running").text}`}>{running}</span>}
+                  {item.hash === "overview" && counts && model.needs.length > 0 && <span className={model.archived ? "count" : "count need"} aria-label={`${model.needs.length} need you`}>{model.needs.length}</span>}
+                  {item.hash === "tasks" && counts && <span className="count" aria-label={`${open} open`}>{open}</span>}
+                  {item.hash === "pull-requests" && counts && <span className="count" aria-label={`${prs} open`}>{prs}</span>}
+                  {item.hash === "agents" && counts && <span className="count" aria-label={`${running} ${runWord("running").text}`}>{running}</span>}
                 </a>
               </li>
             ))}
@@ -239,7 +240,7 @@ export function App() {
           <span className="grow" />
           {model && !level && !page.own && <LimitCounts agents={model.agents} all={all.agents} />}
           <Keys up={upHref} />
-          <Status model={model} link={link} lostAt={lostAt} now={now} notice={notice} />
+          <Status model={model} link={link} lostAt={lostAt} now={now} notice={notice} behind={front ? !!model?.oldRead : model?.stale} />
           <button type="button" className="theme" onClick={flip} aria-label={`Switch to the ${next} theme`} title={`Switch to the ${next} theme`}>
             {theme === "dark" ? <SunIcon /> : <MoonIcon />}
           </button>

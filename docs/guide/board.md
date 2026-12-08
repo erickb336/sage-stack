@@ -152,7 +152,7 @@ All projects answers four questions in about 10 seconds, with no click: which pr
 
 1. **What is this?** One line says what sage is: sage runs AI agents on code projects, a chief plans the tasks in each project, and you answer and approve. It always shows, so that a newcomer and a screenshot explain themselves.
 2. **The big sentence.** One sentence in large text says the most important thing now, with a small label above it and one main action under it.
-3. **The Then line.** "Then:" counts what comes after the big sentence, for example "Then: 2 more · 1 problem".
+3. **The Then line.** "Then:" counts what comes after the big sentence and names the next question, for example "Then: 2 more · sample-api asks: merge Rate limits into main? · 1 problem".
 4. **The project table.** One row for each project that is not archived, in four columns.
 5. **The key line.** The marks (`?` needs you, `▶` moves, `!` problem, `○` quiet) and the path of a task: "Each task goes Plan → Build → Review → Ready → Done".
 
@@ -163,27 +163,30 @@ All projects answers four questions in about 10 seconds, with no click: which pr
 | The board is behind: its link to the server is lost, or it shows a saved or an old read | Not updated | "Not updated since 09:12." | "What the board saw", when the board can name a cause |
 | No read yet | Reading | "The board reads your projects." No name and no count shows yet. | none |
 | No project | Start | "No project yet. Start a chief in a project, and its work shows here." Three steps follow. | Copy the phrase that turns sage mode on |
-| A question waits | Needs you · 1 of 3 | The oldest question, for example "sample-shop asks: send the receipt by email or by text message?" | Its choices, the recommended one first; a design question: "Open the design"; a merge: "Open" |
-| A problem | Problem | An unread logbook, or an agent or a repair that no live chief takes up | Copy a repair request or a restart request for the chief |
+| A question waits | Needs you · 1 of 3 | The oldest question, for example "sample-shop asks: send the receipt by email or by text message?" | Its choices, the recommended one first, and "Open the question"; a design question: "Open the design"; a merge: "Open" |
+| A problem | Problem | An unread logbook, an agent or a repair that no live chief takes up, or a row of the logbook on a task that is not in it | Copy a repair request or a restart request for the chief; for an agent or a repair, also "Open" its task |
 | An agent works | All is well | "Nothing needs you. 6 agents work on 4 tasks in 3 projects." With one project, it names the project and its task. | "See the N done tasks" (one project: "Open" the project) |
 | Otherwise | All is quiet | "Nothing moves and nothing needs you." | "See the N done tasks" |
 
 - **A question and a problem together:** the question takes the big sentence, because you can act on it now. The problem shows in the Then line and in red on its project's row.
 - **An agent that stops while its chief is live:** it shows only on its project's row ("1 agent stopped") and in the Then line ("its chief starts it again"). The live chief starts it again, so you act only when no live chief can.
 - **The board never says "All is well"** while it cannot read a logbook, or while its own data is old.
+- **A question or a running agent on a task that is not in the logbook** is a problem of its project, for example "sample-shop: The question G77 is on T99, which is not in the logbook". The board cannot show it with a task, so it asks you to answer in the chief's chat and to ask the chief to repair the logbook.
+- **The board cannot watch the logbooks:** the big sentence says "Not updated since 09:12.", and the board shows its last good read. It tries again when a logbook folder that it still watches changes. If this stays, stop the board, and type `show board` in a chief's chat to open it again.
+- **The top bar** says "Live · read 09:12" while the read is current, also when the big sentence names a problem of one project. It says "Not updated" only when the big sentence says it too.
 - **After an answer,** a green line keeps it, with Undo, until the chief picks it up: "✓ You chose Email for Receipt mail. It waits for Claude · C1 to pick it up." The next question takes the big sentence.
-- **A browser that is not paired** shows the choices but cannot click them, with the pairing box under them.
+- **A browser that is not paired** shows the choices but cannot click them, with the pairing box under them. A long choice wraps onto more lines, so that its whole text shows, also at 390 px.
 
 **The project table.** A click on a row opens its project.
 
 | Column | What it shows |
 | --- | --- |
-| Projects | A mark, the name, and each chief with its state: "Claude · live", "Codex · quiet", "stopped" or "ended". Chiefs that ended with no open task fold into "N ended". |
-| Moves now | The first task at work, with its place on the path and its agents, for example "Checkout: **Build**, 3 agents, and 2 more tasks", and its milestone's bar ("5 of 9 tasks merged") or "no milestone". With nothing at work, it says that nothing moves, and the time of the last work. A stopped agent adds a red "1 agent stopped". |
+| Projects | A mark, the name, and each chief with its state: "Claude · live", "Codex · quiet 25 min ago" (the time of its last action), "stopped" or "ended". Chiefs that ended with no open task fold into "N ended". |
+| Moves now | The first task at work, with its place on the path and its agents, for example "Checkout: **Build**, 3 agents, and 2 more tasks", and its milestone's bar ("5 of 9 tasks merged") or "no milestone". A stopped agent adds a red "1 agent stopped"; with nothing at work, the stopped task shows in red, for example "Push alerts: stopped in Build" with "no report", or "failed in Review" with its end time. With nothing at work and no stopped agent, it says that nothing moves, and the time of the last work. |
 | Needs you | What waits for you, by kind: "1 question", "1 merge", "1 design", or "nothing". |
 | Done · 7 days | The count of tasks merged or concluded in the last 7 days, and the newest one: "4 done, last: Cart page", or "none". |
 
-- **Order:** problem rows first, then the rows that need you, then the rows that move, then the others. Quiet projects fold into "N quiet projects", and archived projects into "N archived projects"; a click opens the fold.
+- **Order:** problem rows first, then the rows that need you, then the rows that move, then the others. Quiet projects fold into "N quiet projects", and archived projects into "N archived projects"; a click opens the fold. When every project is archived, the table has only the archived fold.
 - **A logbook that the board cannot read:** its row says "Not read" with the reason, and its Needs you cell says "unknown", or what it knows with "maybe more". The other rows stay current.
 - **Long names** end after two lines; the tooltip gives the full name.
 - **Done since you looked:** under the table, for example "Done since you looked at 07:10: 3 tasks", with "Mark seen". The time stays in this browser.
@@ -191,7 +194,7 @@ All projects answers four questions in about 10 seconds, with no click: which pr
 
 **The frame:**
 
-- **The side bar** on All projects shows the More pages and "Stop the board", and no list of projects: the table is the list.
+- **The side bar** on All projects shows the More pages, with no counts, and "Stop the board", and no list of projects: the table is the list and has the counts.
 - **The tree,** at the left of the other levels, lists the projects that need you or have work, with "2 need you" or "3 at work". The open project shows its milestones under it, each with "merged of all", and "No milestone".
 - **Quiet and Archived:** projects with no work for 14 days fold into "Quiet", and archived projects into "Archived".
 - **The breadcrumb,** at the top, names where you are, for example "All projects › sample-app › Board redesign › Agent queue". A click on a part goes up to that level.
@@ -242,7 +245,7 @@ A part with nothing in it is not a card: the parts fold into one line, for examp
 
 **The states of a level.** Each level shows what it can:
 
-- **Loading on All projects:** "The board reads your projects.", with the shape of the table and no name in it.
+- **Loading on All projects:** "The board reads your projects.", with the four column names and the shape of the rows, and no project name.
 - **Loading on another level:** "The board is reading the logbooks" while the board does its first read; a task or a run says "Reading the task" or "Reading the run". A page shows nothing for up to 1 s while its data comes, so that it fills in at once and nothing on it moves.
 - **A slow checkout:** the board does not wait for a checkout's files. When a checkout is slow to read, for example while macOS asks for access to your Documents folder, the board starts as usual. Until the read ends, also after the board's 10 s limit for it, the project's line says "GitHub remote not read yet", and a task that is ready to merge says that the merge check is not checked yet.
 - **No checkout:** a task with a pull request says that the merge check is not checked, because "the board knows no checkout of this project, so it cannot read the commits that the check needs". The board takes the checkout from the logbook: from its `checkout.txt` (a Claude or Codex logbook), or from the project's row in `bindings.tsv` (a shared logbook).
@@ -267,7 +270,7 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 | `Enter`, `o` | Opens the selected row. |
 | `u` | Goes up one level, back to your place. |
 | `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in a paired browser. A design question takes no key: its key opens its task, where you look at the design first. |
-| `g` then `i` | Opens All projects with the question of the big sentence selected. |
+| `g` then `i` | Opens All projects with the big sentence selected, when it is a question or a problem. |
 | `g` then `p` | Opens the list of projects. |
 | `?` | Shows the list of keys. |
 | `Esc` | Closes a menu or the list of keys. |
@@ -277,7 +280,7 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 Below 760 px, the five levels have a bar at the bottom of the screen, and the tree leaves the page:
 
 - **Up** goes up one level and keeps your place, as `u` does.
-- **"2 need you"** opens All projects at the question of the big sentence.
+- **"2 need you"** opens All projects at the big sentence: the question, or the problem when no question waits.
 - **Find** lists the projects, with their counts. Until the "/" search comes, Find gives the projects only.
 
 ## The eight jobs of the board

@@ -25,10 +25,11 @@ export const FRONT_STATES = {
   "stopped-live": [["sample-mobile-8d3e4f", "stopped", "live"], ["sample-api-6b1c2d", "quiet", "live"]],
   failure: [["sample-api-6b1c2d", "calm", "live", { damaged: true }], ["sample-shop-5a0b1c", "calm", "live"], ["sample-mobile-8d3e4f", "calm", "live"]],
   quiet: [["sample-shop-5a0b1c", "quiet", "none"], ["sample-docs-7c2d3e", "quiet", "none"]],
+  archived: [["sample-shop-5a0b1c", "quiet", "none", { archived: true }]],
   empty: [],
 };
 
-export function writeFrontBook(root, now, [name, edit, chief, { damaged = false } = {}]) {
+export function writeFrontBook(root, now, [name, edit, chief, { damaged = false, archived = false } = {}]) {
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString(), tables = appTables(now), dir = join(root, name);
   EDITS[edit](tables, at);
   tables.tasks = tables.tasks.map(task => ({ ...task, chief: "C1" }));
@@ -43,6 +44,7 @@ export function writeFrontBook(root, now, [name, edit, chief, { damaged = false 
     writeFileSync(join(dir, "live", "C1.json"), JSON.stringify({ at: at(CHIEF_AGE[chief]).slice(0, 19) + "Z", sageMode: true, autopilot: false }));
   }
   if (damaged) writeFileSync(join(dir, "runs.tsv"), "not a header\n");
+  if (archived) writeFileSync(join(dir, "config.json"), JSON.stringify({ archived: true }));
   return dir;
 }
 

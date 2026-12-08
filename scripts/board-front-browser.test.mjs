@@ -71,7 +71,11 @@ async function shots(t, origin, state, now, ready = async () => {}) {
     await ready(page);
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(pageWidth <= width, `${state} at ${width} px in ${theme}: nothing is wider than the screen (${pageWidth} px)`);
-    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${state}-${theme}-${width}.png`), fullPage: true }); }
+    if (SHOTS) {
+      mkdirSync(SHOTS, { recursive: true });
+      await page.evaluate(() => { const label = document.createElement("div"); label.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented."; label.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:center;background:#b3261e;color:#fff"; document.body.prepend(label); });
+      await page.screenshot({ path: join(SHOTS, `${state}-${theme}-${width}.png`), fullPage: true });
+    }
     await page.context().close();
   }
 }
@@ -84,7 +88,10 @@ test("T1395 question: the oldest question takes the big sentence with its choice
   assert.deepEqual(await front(page).locator("[data-part=needs] button[data-option]").allTextContents(), ["A: yes, as a new private list (recommended)", "B: no"], "the recommended choice first, as the one main button");
   assert.equal(await front(page).locator("[data-part=needs] .btn.primary").textContent(), "A: yes, as a new private list (recommended)");
   assert.equal(await front(page).locator("[data-part=needs] button[data-option]").first().isDisabled(), true, "an unpaired browser cannot answer");
-  assert.match(await then(page), /^Then: 1 more · 1 agent stopped/, "the second question and the stopped agent of a live chief wait in the Then line (Q6)");
+  const question = front(page).getByRole("link", { name: "Open the question", exact: true });
+  assert.ok((await question.boundingBox()).height >= 44, `F-T1395-24: the link that opens the question is a finger's height: ${JSON.stringify(await question.boundingBox())}`);
+  assert.equal(await front(page).getByText(/answer in the chief's chat/i).count(), 1, "F-T1395-24: this board only reads, and the note under the choices says it once");
+  assert.equal(await then(page), "Then: 1 more · sample-shop asks: Crash reports: send them on their own, or ask each time? · 1 agent stopped; its chief starts it again", "F-T1395-25: the Then line names the next question; the stopped agent of a live chief waits there too (Q6)");
   assert.deepEqual(await front(page).locator(".lv-th").innerText().then(text => text.split(/\s*\n\s*/)), ["PROJECTS", "MOVES NOW", "NEEDS YOU", "DONE · 7 DAYS"]);
   const rows = await table(page);
   assert.deepEqual(rows.map(row => row[0].split(" ")[0]), ["sample-shop", "sample-api", "sample-docs"], "the project with a question first, then the one that moves, then the quiet one");
@@ -127,10 +134,12 @@ test("T1395 stopped agent: an agent that stopped while its chief is quiet takes 
   assert.deepEqual([head.rung, head.label], ["problem", "!Problem"]);
   assert.match(head.say, /^sample-mobile: the code reviewer agent of Sample shared limits failed, and no live chief starts it again\.$/);
   assert.equal(await front(page).getByRole("button", { name: "Copy a restart request for the chief" }).count(), 1);
+  assert.match(await front(page).getByRole("link", { name: "Open Sample shared limits" }).getAttribute("href"), /^#task\?key=.*sample-mobile-8d3e4f.*T3$/, "F-T1395-26: the task of the stopped agent opens beside the copy action");
   assert.match(await then(page), /^Then: nothing else needs you · 2 agents work in 2 projects$/);
   const [first] = await table(page);
-  assert.match(first[0], /^sample-mobile Claude · quiet/, "the problem row comes first, with its quiet chief");
-  assert.match(first[1], /1 agent stopped/);
+  assert.equal(first[0], "sample-mobile Claude · quiet 2 h ago", "the problem row comes first, with its quiet chief and the time of its last action (F-T1395-26)");
+  assert.match(first[1], /^Sample shared limits: failed in Review ended \d\d:\d\d$/, "F-T1395-26: with nothing at work, Moves now names the stopped task in red, its stage and its end");
+  assert.equal(await front(page).locator("[data-project-row=sample-mobile-8d3e4f] .mv b.bad").count(), 1);
   await shots(t, origin, "stopped", now);
 });
 
@@ -138,7 +147,7 @@ test("T1395 Q6: an agent that stopped while its chief is live shows only in its 
   const { origin, now } = await board(t, "stopped-live"), page = await open(t, origin, { now });
   assert.notEqual((await said(page)).rung, "problem");
   assert.match(await then(page), /1 agent stopped; its chief starts it again/);
-  assert.match((await table(page)).find(row => row[0].startsWith("sample-mobile"))[1], /1 agent stopped/);
+  assert.match((await table(page)).find(row => row[0].startsWith("sample-mobile"))[1], /^Sample shared limits: failed in Review/, "its row names the stopped task in red (F-T1395-26)");
 });
 
 test("T1395 failure: an unread logbook takes the big sentence, its row says that more may wait, and the other projects stay current", async t => {
@@ -151,6 +160,8 @@ test("T1395 failure: an unread logbook takes the big sentence, its row says that
   assert.equal(rows[0][2], "1 problem maybe more", "never 'nothing' for a logbook that the board cannot read: the unread logbook is the problem, and more may hide in it");
   assert.match(rows[0][3], /^3 done/, "its tasks table reads, so its done tasks still count");
   assert.deepEqual(rows.slice(1).map(row => row[2]), ["nothing", "nothing"]);
+  assert.match(await page.locator("header.top [role=status]").textContent(), /^Live · read \d\d:\d\d$/, "F-T1395-19, F-T1395-28: the read is current, so the top bar never says 'Not updated' beside a problem about one project");
+  assert.equal(await page.locator(".side nav .count").count(), 0, "F-T1395-19: the side bar of All projects counts nothing for one project of many");
   await shots(t, origin, "failure", now);
 });
 
@@ -159,6 +170,7 @@ test("T1395 loading: before the first read the board says that it reads, and nam
   assert.deepEqual(await said(page), { rung: "reading", label: "◌Reading", say: "The board reads your projects." });
   assert.equal(await front(page).locator(".lv-what").textContent(), WHAT);
   assert.equal(await front(page).locator("[aria-busy=true] .skel").count() > 0, true, "the table shows its shape, with no name in it");
+  assert.deepEqual(await front(page).locator("[aria-busy=true] .lv-th").innerText().then(text => text.split(/\s*\n\s*/)), ["PROJECTS", "MOVES NOW", "NEEDS YOU", "DONE · 7 DAYS"], "F-T1395-27: the skeleton has the four column names");
   assert.equal(await page.getByText("sample-shop").count(), 0);
   await shots(t, origin, "loading", now);
 });
@@ -221,4 +233,45 @@ test("T1395 delta path: a read with no change and a delta that changes no shown 
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.deepEqual(await page.evaluate(n => window.boardCommits.slice(n).flatMap(commit => commit.rendered).filter(id => id.startsWith("project-row ")), before), [], "no project row drew again");
   assert.deepEqual(await page.evaluate(() => [...window.boardRecords].filter(([id, record]) => window.recordsBefore.get(id) === record).map(([id]) => id).filter(id => id.startsWith("project-row "))).then(ids => ids.sort()), rows.sort(), "each row keeps its record object");
+});
+
+test("F-T1395-21: the recommended choice comes first and is the main button, also when it is not the first option, and it keeps its option number", async t => {
+  const { origin, now, books } = await board(t, "question");
+  editTable(books[0], "gates", list => list.map(gate => gate.id === "G4" ? { ...gate, recommendation: "B: no" } : gate));
+  const page = await open(t, origin, { now });
+  const choices = front(page).locator("[data-part=needs] button[data-option]");
+  await front(page).locator("[data-part=needs] button[data-option].primary", { hasText: "B: no" }).waitFor();
+  assert.deepEqual(await choices.allTextContents(), ["B: no (recommended)", "A: yes, as a new private list"]);
+  assert.deepEqual(await choices.evaluateAll(items => items.map(item => item.dataset.option)), ["2", "1"], "each button keeps the number of its option in the logbook");
+});
+
+test("F-T1395-17: at 390 px a long choice wraps inside the screen, and each button shows its whole text", async t => {
+  const { origin, now, books } = await board(t, "question");
+  const A = "A: ship the narrow fix now and file the rest as follow-ups", B = "B: wait for the full design review first";
+  editTable(books[0], "gates", list => list.map(gate => gate.id === "G4" ? { ...gate, options: `${A}|${B}`, recommendation: A } : gate));
+  for (const width of [390, 1440]) {
+    const page = await open(t, origin, { width, now });
+    await front(page).locator("[data-part=needs] button[data-option]", { hasText: B }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `nothing is wider than the screen at ${width} px`);
+    const buttons = await front(page).locator("[data-part=needs] button[data-option]").evaluateAll(items => items.map(item => ({ text: item.innerText, fits: item.scrollWidth <= item.clientWidth && item.getBoundingClientRect().right <= innerWidth })));
+    assert.deepEqual(buttons, [{ text: `${A} (recommended)`, fits: true }, { text: B, fits: true }], `at ${width} px`);
+    await page.context().close();
+  }
+});
+
+test("F-T1395-20: when every project is archived, the page lists them in their fold, as its Then line says", async t => {
+  const { origin, now } = await board(t, "archived"), page = await open(t, origin, { now });
+  assert.deepEqual(await said(page), { rung: "start", label: "○Start", say: "Every project is archived. Start a chief in a project, and its work shows here." });
+  assert.equal(await then(page), "Then: 1 archived project in the list below; open it to restore it");
+  assert.deepEqual([await front(page).locator("[data-part=projects] .lv-th").count(), await front(page).locator("[data-part=projects] a.lv-prow").count()], [0, 0], "no column names over no row");
+  await front(page).locator("[data-part=projects] summary", { hasText: "1 archived project" }).click();
+  assert.equal(await front(page).locator("[data-part=projects] a[data-project=sample-shop-5a0b1c]").getAttribute("href"), "#project?key=sample-shop-5a0b1c");
+  await shots(t, origin, "archived", now);
+});
+
+test("F-T1395-23: on a phone, the phone bar's need button selects a problem in the big sentence", async t => {
+  const { origin, now } = await board(t, "failure"), page = await open(t, origin, { width: 390, now });
+  assert.equal((await said(page)).rung, "problem");
+  await page.locator(".pbar button.need").click();
+  assert.equal(await page.evaluate(() => document.activeElement?.matches("[data-part=needs][data-rung=problem] .lv-hd")), true, "the focus moves to the problem");
 });
