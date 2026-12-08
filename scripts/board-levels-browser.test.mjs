@@ -38,7 +38,7 @@ async function newPage(t, width) {
 }
 const shot = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true }); } };
 
-async function answering(t) {
+async function answering(t, { crashRecommend = "yes" } = {}) {
   const base = mkdtempSync(join(tmpdir(), "sage-board-levels-")), saved = { ...process.env }, fakes = join(base, "fakes");
   mkdirSync(fakes);
   for (const name of ["gh", "ps", "kill"]) { writeFileSync(join(fakes, name), `#!/bin/sh\necho fake-${name} >&2\nexit 1\n`); chmodSync(join(fakes, name), 0o755); }
@@ -60,7 +60,7 @@ async function answering(t) {
   writeFileSync(join(pages, "designs", "final", "index.html"), "<h1>Receipt mail, SAMPLE</h1>\n");
   as("task", "T2", "set", "state=awaiting-you");
   as("gate", "add", "T2", "--design", "designs/final", "--question", "Approve design v1 of the receipt mail?", "--recommend", "1", "--message", pageQuestion("T2", "designs/final/index.html"));
-  as("gate", "add", "--message", QUESTION, "T3", "--question", "Send crash reports on their own?", "--options", "yes|no", "--recommend", "yes");
+  as("gate", "add", "--message", QUESTION, "T3", "--question", "Send crash reports on their own?", "--options", "yes|no", "--recommend", crashRecommend);
   const config = join(base, "home", ".config", "sage-board", "board.json"), stateDir = join(base, "home", ".config", "sage-board", "state");
   const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
   const { port } = await server.start();
@@ -443,6 +443,27 @@ test("T1250 keys: j and k move the selection, 1 to 3 answer the selected questio
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes", "1 answers the selected decision on a task page");
   await shot(page, "keys-answered-1440");
+});
+
+test("F-T1395-29 keys: when the recommended choice is not first in the logbook, it shows first on the project page and on the task page, key 1 records it and key 2 the other choice", async t => {
+  const w = await answering(t, { crashRecommend: "no" }), { page } = await newPage(t, 1440);
+  await page.goto(`${w.origin}/app/${w.project}`);
+  await w.pair(page);
+  const row = page.locator(w.need("G3"));
+  assert.deepEqual(await row.locator("button[data-key]").allTextContents(), ["no (recommended)", "yes"], "the project page: the recommended choice first");
+  await row.focus();
+  await page.keyboard.press("1");
+  assert.equal((await until(page, () => w.answered("G3")))?.answer, "no", "1 records the first button that shows: the recommended choice, option 2 in the logbook");
+  await row.getByRole("button", { name: "Undo" }).click();
+  assert.equal(await until(page, () => w.answered("G3") === null), true, "Undo takes the answer back");
+
+  await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T3"))}`);
+  const decide = page.locator(".lv-decide", { hasText: "Send crash reports on their own?" });
+  await decide.locator("button[data-key]").first().waitFor();
+  assert.deepEqual(await decide.locator("button[data-key]").allTextContents(), ["no (recommended)", "yes"], "the task page shows the same order");
+  await page.keyboard.press("j");
+  await page.keyboard.press("2");
+  assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes", "2 records the second button that shows: option 1 in the logbook");
 });
 
 test("T1250 keys: ? lists the keys and Esc closes the list; Enter and o open the row; u goes up and marks the row; g then i selects what needs you; g then p opens the projects", async t => {

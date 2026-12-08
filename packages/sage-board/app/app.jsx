@@ -3,7 +3,7 @@ import { TaskPage, taskLink } from "./task.jsx";
 import { ChiefChips, QuestionView, StopBoard, Stopped, useStopped } from "./actions.jsx";
 import { Agents, LimitCounts } from "./agents.jsx";
 import { AgentsIcon, AlertIcon, LeafIcon, MoonIcon, OverviewIcon, PullsIcon, StatsIcon, SunIcon, TasksIcon } from "./icons.jsx";
-import { Overview, ago } from "./overview.jsx";
+import { JUST_NOW, Overview, ago } from "./overview.jsx";
 import { Pulls } from "./pulls.jsx";
 import { Stats } from "./stats.jsx";
 import { Tasks } from "./tasks.jsx";
@@ -108,7 +108,7 @@ function useTheme() {
 }
 
 const dataAt = (model, link, lostAt) => link === "lost" && !model.stale && !model.saved ? lostAt : model.at;
-const age = (at, now) => `${when(at)}, ${ago(at, now)}`;
+const age = (at, now) => [when(at), ago(at, now)].filter(part => part && part !== JUST_NOW).join(", ");
 
 function Status({ model, link, lostAt, now, notice, behind }) {
   if (notice && !model) return <span className="live bad" role="status"><span className="dot" />No read to show</span>;

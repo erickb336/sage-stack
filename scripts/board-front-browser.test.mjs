@@ -85,9 +85,9 @@ test("T1395 question: the oldest question takes the big sentence with its choice
   assert.equal(await front(page).locator(".lv-what").textContent(), WHAT, "Q3: the What is this? line always shows");
   assert.deepEqual(await said(page), { rung: "question", label: "?Needs you · 1 of 2", say: "sample-shop asks: Can a viewer copy a shared list into their own lists?" });
   assert.match(await front(page).locator(".ctx").textContent(), /^The task Sample sync design waits for this answer\. The chief recommends A: yes, as a new private list\. Asked 3 h ago\.$/);
-  assert.deepEqual(await front(page).locator("[data-part=needs] button[data-option]").allTextContents(), ["A: yes, as a new private list (recommended)", "B: no"], "the recommended choice first, as the one main button");
+  assert.deepEqual(await front(page).locator("[data-part=needs] button[data-key]").allTextContents(), ["A: yes, as a new private list (recommended)", "B: no"], "the recommended choice first, as the one main button");
   assert.equal(await front(page).locator("[data-part=needs] .btn.primary").textContent(), "A: yes, as a new private list (recommended)");
-  assert.equal(await front(page).locator("[data-part=needs] button[data-option]").first().isDisabled(), true, "an unpaired browser cannot answer");
+  assert.equal(await front(page).locator("[data-part=needs] button[data-key]").first().isDisabled(), true, "an unpaired browser cannot answer");
   const question = front(page).getByRole("link", { name: "Open the question", exact: true });
   assert.ok((await question.boundingBox()).height >= 44, `F-T1395-24: the link that opens the question is a finger's height: ${JSON.stringify(await question.boundingBox())}`);
   assert.equal(await front(page).getByText(/answer in the chief's chat/i).count(), 1, "F-T1395-24: this board only reads, and the note under the choices says it once");
@@ -235,14 +235,15 @@ test("T1395 delta path: a read with no change and a delta that changes no shown 
   assert.deepEqual(await page.evaluate(() => [...window.boardRecords].filter(([id, record]) => window.recordsBefore.get(id) === record).map(([id]) => id).filter(id => id.startsWith("project-row "))).then(ids => ids.sort()), rows.sort(), "each row keeps its record object");
 });
 
-test("F-T1395-21: the recommended choice comes first and is the main button, also when it is not the first option, and it keeps its option number", async t => {
+test("F-T1395-21, F-T1395-29: the recommended choice comes first and is the main button, also when it is not the first option, and the keys number the buttons as they show", async t => {
   const { origin, now, books } = await board(t, "question");
   editTable(books[0], "gates", list => list.map(gate => gate.id === "G4" ? { ...gate, recommendation: "B: no" } : gate));
   const page = await open(t, origin, { now });
-  const choices = front(page).locator("[data-part=needs] button[data-option]");
-  await front(page).locator("[data-part=needs] button[data-option].primary", { hasText: "B: no" }).waitFor();
+  const choices = front(page).locator("[data-part=needs] button[data-key]");
+  await front(page).locator("[data-part=needs] button[data-key].primary", { hasText: "B: no" }).waitFor();
   assert.deepEqual(await choices.allTextContents(), ["B: no (recommended)", "A: yes, as a new private list"]);
-  assert.deepEqual(await choices.evaluateAll(items => items.map(item => item.dataset.option)), ["2", "1"], "each button keeps the number of its option in the logbook");
+  assert.deepEqual(await choices.evaluateAll(items => items.map(item => item.dataset.key)), ["1", "2"], "key 1 is the first button that the owner sees");
+  assert.deepEqual(await choices.evaluateAll(items => items.map(item => getComputedStyle(item, "::before").display)), ["block", "block"], "each button shows its key number at 1440 px");
 });
 
 test("F-T1395-17: at 390 px a long choice wraps inside the screen, and each button shows its whole text", async t => {
@@ -251,9 +252,9 @@ test("F-T1395-17: at 390 px a long choice wraps inside the screen, and each butt
   editTable(books[0], "gates", list => list.map(gate => gate.id === "G4" ? { ...gate, options: `${A}|${B}`, recommendation: A } : gate));
   for (const width of [390, 1440]) {
     const page = await open(t, origin, { width, now });
-    await front(page).locator("[data-part=needs] button[data-option]", { hasText: B }).waitFor();
+    await front(page).locator("[data-part=needs] button[data-key]", { hasText: B }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `nothing is wider than the screen at ${width} px`);
-    const buttons = await front(page).locator("[data-part=needs] button[data-option]").evaluateAll(items => items.map(item => ({ text: item.innerText, fits: item.scrollWidth <= item.clientWidth && item.getBoundingClientRect().right <= innerWidth })));
+    const buttons = await front(page).locator("[data-part=needs] button[data-key]").evaluateAll(items => items.map(item => ({ text: item.innerText, fits: item.scrollWidth <= item.clientWidth && item.getBoundingClientRect().right <= innerWidth })));
     assert.deepEqual(buttons, [{ text: `${A} (recommended)`, fits: true }, { text: B, fits: true }], `at ${width} px`);
     await page.context().close();
   }
@@ -274,4 +275,36 @@ test("F-T1395-23: on a phone, the phone bar's need button selects a problem in t
   assert.equal((await said(page)).rung, "problem");
   await page.locator(".pbar button.need").click();
   assert.equal(await page.evaluate(() => document.activeElement?.matches("[data-part=needs][data-rung=problem] .lv-hd")), true, "the focus moves to the problem");
+});
+
+test("F-T1395-29: on a phone the choice buttons show no key number, as no key list shows there", async t => {
+  const { origin, now } = await board(t, "question"), page = await open(t, origin, { width: 390, now });
+  assert.deepEqual(await front(page).locator("[data-part=needs] button[data-key]").evaluateAll(items => items.map(item => getComputedStyle(item, "::before").display)), ["none", "none"]);
+});
+
+test("F-T1395-31: at 390 px the Copy button of the start phrase, the archived fold and the archived project in it are each at least 44 px tall and wide", async t => {
+  for (const state of ["archived", "empty"]) {
+    const { origin, now } = await board(t, state), page = await open(t, origin, { width: 390, now });
+    const fold = front(page).locator("[data-part=projects] summary", { hasText: "1 archived project" });
+    if (state === "archived") await fold.click();
+    const targets = [front(page).getByRole("button", { name: "Copy", exact: true }), ...state === "archived" ? [fold, front(page).locator("[data-part=projects] a[data-project]")] : []];
+    assert.equal(targets.length, state === "archived" ? 3 : 1);
+    for (const target of targets) {
+      const box = await target.boundingBox();
+      assert.ok(box.height >= 44 && box.width >= 44, `${state}: ${await target.textContent()} is ${box.width}x${box.height} px`);
+    }
+    await page.context().close();
+  }
+});
+
+test("F-T1395-32: on a phone the phone bar agrees with the big sentence: it names a problem, and says that nothing needs you only when nothing does", async t => {
+  const stopped = await board(t, "stopped"), page = await open(t, stopped.origin, { width: 390, now: stopped.now });
+  assert.deepEqual(await said(page).then(({ rung, label }) => [rung, label]), ["problem", "!Problem"]);
+  const bar = page.locator(".pbar > button:not([disabled])").first();
+  assert.equal(await bar.textContent(), "!Problem", "the bar uses the big sentence's own label and mark");
+  await bar.click();
+  assert.equal(await page.evaluate(() => document.activeElement?.matches("[data-part=needs][data-rung=problem] .lv-hd")), true, "the bar's button selects the problem");
+  const quiet = await board(t, "quiet"), calm = await open(t, quiet.origin, { width: 390, now: quiet.now });
+  assert.equal((await said(calm)).rung, "quiet");
+  assert.equal(await calm.locator(".pbar > button:not([disabled])").first().textContent(), "Nothing needs you");
 });

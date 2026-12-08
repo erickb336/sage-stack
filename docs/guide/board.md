@@ -269,7 +269,7 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 | `j`, `k` | Selects the next row or the previous row. |
 | `Enter`, `o` | Opens the selected row. |
 | `u` | Goes up one level, back to your place. |
-| `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in a paired browser. A design question takes no key: its key opens its task, where you look at the design first. |
+| `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in the order on the screen (the recommended one first), in a paired browser. On a wide screen, each choice shows its key. A design question takes no key: its key opens its task, where you look at the design first. |
 | `g` then `i` | Opens All projects with the big sentence selected, when it is a question or a problem. |
 | `g` then `p` | Opens the list of projects. |
 | `?` | Shows the list of keys. |
@@ -280,7 +280,7 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 Below 760 px, the five levels have a bar at the bottom of the screen, and the tree leaves the page:
 
 - **Up** goes up one level and keeps your place, as `u` does.
-- **"2 need you"** opens All projects at the big sentence: the question, or the problem when no question waits.
+- **"2 need you"** opens All projects at the big sentence: the question, or the problem when no question waits. Then the button says "! Problem", and "Nothing needs you" only when nothing does.
 - **Find** lists the projects, with their counts. Until the "/" search comes, Find gives the projects only.
 
 ## The eight jobs of the board

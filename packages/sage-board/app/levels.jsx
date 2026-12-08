@@ -5,6 +5,7 @@ import { ago, plural } from "./overview.jsx";
 import { projectNamed, useMenu } from "./projects.jsx";
 import { Name, Tag, controlsShown, milestoneLevelLink, questionLink, runLink, taskLink } from "./task.jsx";
 import { DESIGN_OPTIONS, MARKS, WORDS_MAX, prName, rowMark } from "../../sage-core/state-words.mjs";
+import { headlineOf } from "../../sage-core/board-page.mjs";
 
 const q = encodeURIComponent;
 export { milestoneLevelLink };
@@ -88,10 +89,11 @@ export function Crumb({ all, page }) {
 
 export function PhoneBar({ all, up }) {
   const n = all ? liveNeeds(all).length : 0;
+  const head = all && !n ? headlineOf(all) : null, problem = head?.rung === "problem" && head;
   return (
     <nav className="pbar" aria-label="Phone bar">
       {up ? <a href={up} aria-label="Up one level">↑ Up</a> : <button type="button" disabled aria-label="Up one level">↑ Up</button>}
-      <button type="button" className={n ? "need" : ""} onClick={goNeeds}>{n ? <Mark row="needs" /> : null}{n ? needText(n) : "Nothing needs you"}</button>
+      <button type="button" className={n ? "need" : problem ? "fail" : ""} onClick={goNeeds}>{n ? <><Mark row="needs" />{needText(n)}</> : problem ? <><span aria-hidden="true">{problem.mark}</span>{problem.label}</> : "Nothing needs you"}</button>
       {all && <Menu kind="projects" label="Find a project" items={projectItems(all)}>Find</Menu>}
     </nav>
   );
@@ -154,6 +156,13 @@ const RunRow = memo(function RunRow({ run }) {
   );
 });
 
+const shownChoices = need => need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
+const Choice = ({ need, option, place, disabled, onClick }) => (
+  <button type="button" className={`btn${option === need.recommendation ? " primary" : ""}`} disabled={disabled} onClick={onClick} data-key={place !== null && place < 3 ? place + 1 : undefined}>
+    {option}{option === need.recommendation && " (recommended)"}
+  </button>
+);
+
 export function Answer({ need, writes, archived }) {
   const [said, setSaid] = useState(null), [busy, setBusy] = useState(false);
   const can = writes === "paired" && !archived && !busy && !said?.ok;
@@ -162,11 +171,10 @@ export function Answer({ need, writes, archived }) {
     setSaid({ ...await post("answer", { logbook: need.logbook, gate: need.gate, option: i + 1, digest: need.digest }), option: need.options[i] });
     setBusy(false);
   };
-  const recommendedFirst = need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
   if (said?.ok) return <p className="lv-ans" role="status">You chose <b>{said.option}</b>. Recorded in the logbook. It waits for the chief to pick it up. <UndoButton logbook={need.logbook} gate={need.gate} onDone={done => done.ok && setSaid(null)} /></p>;
   return <>
     <div className="lv-acts">
-      {recommendedFirst.map(([option, i]) => <button type="button" key={option} className={`btn${option === need.recommendation ? " primary" : ""}`} disabled={!can} onClick={() => answer(i)} data-option={i + 1}>{option}{option === need.recommendation && " (recommended)"}</button>)}
+      {shownChoices(need).map(([option, i], place) => <Choice key={option} need={need} option={option} place={place} disabled={!can} onClick={() => answer(i)} />)}
       <a className="lv-open" href={questionLink(need.key)}>Open the question</a>
       {archived && <span className="faint">Restore the project to answer.</span>}
     </div>
@@ -200,7 +208,7 @@ export function Decide({ need, answered, archived = false, now, theme }) {
       <div className="lv-acts"><button type="button" className="btn primary" disabled={!can || !words.trim()} onClick={() => send(need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="btn" onClick={() => setWords(null)}>Cancel</button></div>
     </div>
     : <div className="lv-acts">
-      {need.options.map((option, i) => <button type="button" key={option} className={`btn${option === need.recommendation ? " primary" : ""}`} disabled={!can} onClick={() => need.design && option === DESIGN_OPTIONS[1] ? setWords("") : send(i)} data-option={need.design ? undefined : i + 1}>{option}{option === need.recommendation && " (recommended)"}</button>)}
+      {shownChoices(need).map(([option, i], place) => <Choice key={option} need={need} option={option} place={need.design ? null : place} disabled={!can} onClick={() => need.design && option === DESIGN_OPTIONS[1] ? setWords("") : send(i)} />)}
       {archived && <span className="faint">Restore the project to answer.</span>}
     </div>;
   return (
