@@ -44,6 +44,7 @@ import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lint
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
+import { NEXT, SIZES } from "./routes.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
 
@@ -66,12 +67,6 @@ const legacyRoots = (env) => rootsOf(env).map((root) => root.path);
 const MODELS = [...models];
 const USAGE_INTERFACES = usageRegistry(usageInterfaces);
 
-const SIZES = {
-  tiny: ["build"],
-  small: ["build", "code-review", "qa"],
-  large: ["design", "pe", "build", "code-review", "security-review", "ux-review", "qa"],
-  investigate: ["investigate", "evidence-review"],
-};
 const BLOCKS = ["design", "arena", "pe", "build", "code-review", "security-review", "ux-review", "qa", "investigate", "evidence-review"];
 const ARENA_KINDS = ["ui", "design"];
 const RISKS = ["auth", "data", "schema", "money", "secrets", "input"];
@@ -85,23 +80,6 @@ const CANDIDATES = ["implementer", "designer"];
 const WRITERS = [...CANDIDATES, "arena-judge"];
 const RUN_ROLES = [...ROLES];
 const CHECKERS = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review"];
-const NEXT = {
-  framed: ["designing", "briefed"],
-  designing: ["awaiting-you"],
-  "awaiting-you": ["briefed", "designing"],
-  briefed: ["building"],
-  building: ["held", "reviewing"],
-  held: ["building", "briefed"],
-  reviewing: ["verifying"],
-  repairing: ["reviewing"],
-  replan: ["briefed"],
-  verifying: ["verified", "concluded", "reviewing"],
-  verified: ["merged", "pr-ready", "reviewing"],
-  "pr-ready": ["merged", "reviewing"],
-  merged: [],
-  concluded: [],
-  abandoned: [],
-};
 const STATES = Object.keys(NEXT);
 const SIDE = ["held", "repairing", "replan"];
 const earlier = (a, b) => STATES.indexOf(a) < STATES.indexOf(b);
