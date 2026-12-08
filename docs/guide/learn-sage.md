@@ -11,7 +11,7 @@ Before you start, install sage with the README's [Quick start](../../README.md#q
 <a href="../assets/loop-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/loop-dark.svg">
-  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request. The outer loop seals each lesson." src="../assets/loop-light.svg" width="100%">
+  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build with its tests and CI, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request; a docs-only pull request needs only CI. The outer loop seals each lesson." src="../assets/loop-light.svg" width="100%">
 </picture>
 </a>
 
@@ -84,7 +84,7 @@ PR 41 waits for your merge. You look at the result, not the code. Autopilot is o
 
 You merge PR 41 on GitHub. The chief does not watch GitHub, so tell it in the chat that you merged the pull request. The chief then records the merge in the logbook, and the board shows T1 as done:
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 done, with PR 41 merged." src="../assets/learn-merged.png" width="100%">
+<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 done, with PR 41 merged. What changed for you shows the part of the PR's description for users: an empty search no longer crashes the app." src="../assets/learn-merged.png" width="100%">
 
 To let verified pull requests merge by themselves, send `autopilot on` alone while sage mode is on. The chief then merges each task after its clean cycles, and tells you in one line.
 

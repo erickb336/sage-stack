@@ -23,6 +23,7 @@ test("a run of graphics.mjs through a linked folder still draws every graphic", 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "real/scripts"), { recursive: true });
   for (const file of ["graphics.mjs", "is-main.mjs"]) cpSync(join(ROOT, "scripts", file), join(dir, "real/scripts", file));
+  cpSync(join(ROOT, "packages/sage-core/routes.mjs"), join(dir, "real/packages/sage-core/routes.mjs"));
   symlinkSync(join(dir, "real"), join(dir, "link"), "dir");
   const r = spawnSync("node", [join(dir, "link/scripts/graphics.mjs")], { encoding: "utf8" });
   assert.equal(r.stderr, "");

@@ -1,6 +1,6 @@
 # A lead at the agent cap, and a lead that ends blocked: an example
 
-This page goes with the lead's file (`agents/lead.md`): its words `sage` and `wait`, its marks and its task T1 are those of the lead's file and its worked example there.
+This page goes with the lead's file (`agents/lead.md`): its words `sage` and `wait`, its marks and its task T1 are those of the lead's file and its worked example (`skills/sage/references/lead-example.md`).
 
 ## A queued run and a cap
 

@@ -5,7 +5,7 @@ This page shows the parts of sage and how a request becomes a verified pull requ
 <a href="../assets/loop-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/loop-dark.svg">
-  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request. The outer loop seals each lesson." src="../assets/loop-light.svg" width="100%">
+  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build with its tests and CI, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request; a docs-only pull request needs only CI. The outer loop seals each lesson." src="../assets/loop-light.svg" width="100%">
 </picture>
 </a>
 
@@ -22,6 +22,19 @@ There are two loops:
 </a>
 
 The state lives in the logbook: plain files in `~/.claude/sage/<project>-<hash>/`. It holds the tasks, the agent runs, the findings, the verdicts, your answers and the decision trail. So you can leave, and a new session on the same Mac continues the work; from a phone, follow it with Remote Control.
+
+## One core for Claude and Codex
+
+sage is one shared core with two thin adapters. The routes, the shared rules, the logbook, the merge check and the board are shared code, the same in both plugins. Each plugin adds what its app needs: its hooks (Claude's hook also holds some rules of its own), and agents (Claude Code) or tools (Codex).
+
+So a Claude chief and a Codex chief can work on one project, and one board shows them both. Until you link or move the project to a shared logbook, each provider keeps its own logbook for it.
+
+<a href="../assets/shared-light.svg">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/shared-dark.svg">
+  <img alt="One shared core, two thin adapters: the Claude Code plugin adds its hooks, agents and skills, and the Codex plugin its hooks, MCP tools and skills. Both use the same shared code, sage-core (the routes, the roles, the shared rules and the merge check) and the board. After a link or a move, both write one shared logbook for each project." src="../assets/shared-light.svg" width="100%">
+</picture>
+</a>
 
 ## The team
 
@@ -60,7 +73,7 @@ Each task gets the least route for its size. The chief can add steps, and remove
 <a href="../assets/routes-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/routes-dark.svg">
-  <img alt="Routes by size. Tiny: build. Small: build, code review, QA. Large: design, PE check, your answer, build, code review, security review, UX review, QA. Investigate: gather evidence, evidence review, a proposal to you. A risk flag adds the security review to every size except investigate, which changes no code." src="../assets/routes-light.svg" width="100%">
+  <img alt="Routes by size. Tiny: build. Small: build, code review, QA. Large: design, PE check, your approval, build, code review, security review, UX review, QA. Investigate: gather evidence, evidence review, a proposal to you. A risk flag adds the security review to every size except investigate. An arena on a tiny task adds the code review. A docs-only pull request needs only its checks. The chief may drop the UX review of a large task that is not a screen or a design." src="../assets/routes-light.svg" width="100%">
 </picture>
 </a>
 
@@ -71,7 +84,7 @@ A large task's design goes to you after the PE check. It waits for your approval
 <a href="../assets/lifecycle-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/lifecycle-dark.svg">
-  <img alt="A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A product question moves a building task to held until your answer. Findings to fix, or a QA fail, move it to repairing, and the next round goes back to reviewing: 3 rounds by default, then the task is held. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny or small task, 2 for a large or risky one. A tiny task has no review and no QA: it is clean when its checks pass. A tiny arena has the code review. Other states: designing, awaiting you, pr-ready, replan, concluded and abandoned." src="../assets/lifecycle-light.svg" width="100%">
+  <img alt="A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes from framed to designing and awaiting you, then to briefed after your answer. A product question moves a building task to held until your answer; replan goes back to briefed. Findings or a QA fail move it to repairing, then back to reviewing: 3 rounds by default, then the task is held. An investigation ends concluded; a verified task can wait in pr-ready for your merge. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny or small task, 2 for a large task or a task with a risk flag. A tiny task or a docs-only pull request needs only its checks. Any task can be abandoned." src="../assets/lifecycle-light.svg" width="100%">
 </picture>
 </a>
 
@@ -86,7 +99,7 @@ A cycle whose findings you moved or dismissed, by your answer to the question th
 - A finding that the proof check did not reproduce keeps its cycle fully clean.
 - A task with a risk flag needs 2 fully clean cycles.
 
-**The table of moves.** The state tool keeps one table of the moves that a task can make in one step. The picture above shows most of them; the table adds designing and awaiting you.
+**The table of moves.** The state tool keeps one table of the moves that a task can make in one step. The picture above is drawn from that table, so it changes with it; it leaves out five moves back: awaiting you to designing, held to briefed, and verifying, verified or pr-ready to reviewing.
 
 | From | One step to |
 | --- | --- |
@@ -169,7 +182,7 @@ An arena costs more than one designer. The estimate: about 1 to 1.5 M tokens and
 <a href="../assets/arena-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/arena-dark.svg">
-  <img alt="The arena: one brief and a hidden rubric, three candidates on a mix of Claude models, an arena judge, one final version." src="../assets/arena-light.svg" width="100%">
+  <img alt="The arena: one brief and a hidden rubric, three candidates each with a different angle, an arena judge, one final version. A final design goes to the PE check, then to you; a final build goes through the reviews and QA." src="../assets/arena-light.svg" width="100%">
 </picture>
 </a>
 

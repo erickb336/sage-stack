@@ -4,9 +4,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
-import { anchors, linkProblems, paragraphProblems, readmeProblems, RELEASES, slug } from "./readme-checks.mjs";
+import { anchors, firstScreen, linkProblems, paragraphProblems, readmeProblems, RELEASES, slug } from "./readme-checks.mjs";
 import { copyRepo } from "./repo-copy.mjs";
 
 const README = (lines = {}) => [
@@ -169,6 +170,18 @@ test("npm run check fails on a README with no link to the releases page, a missi
   assert.match(r.stderr, /^✗ docs\/assets\/board-shots\.json: the sample logbook changed after the board screenshots; run node scripts\/board-shots\.mjs/m);
 });
 
+test("F-T1381-3, F-T1381-15: an edit to a file that writes the board sample, such as the logbook editor, makes the board screenshots stale; an edit to a shared test helper, such as the port finder, does not", async (t) => {
+  const dir = copyRepo("sage-shots-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { sampleHash } = await import(pathToFileURL(join(dir, "scripts/board-shots.mjs")).href);
+  const edit = file => writeFileSync(join(dir, file), `${readFileSync(join(dir, file), "utf8")}\n`);
+  const before = sampleHash();
+  edit("scripts/fixtures/board-port.mjs");
+  assert.equal(sampleHash(), before, "the port finder writes no sample");
+  edit("scripts/fixtures/logbook-edit.mjs");
+  assert.notEqual(sampleHash(), before, "the logbook editor writes the sample");
+});
+
 const realReadme = () => readFileSync(join(ROOT, "README.md"), "utf8");
 
 test("the README names the system and Node version that CI runs, and the minimum in package.json (T467-1)", () => {
@@ -187,10 +200,13 @@ test("the Codex install line names a GitHub remote, as docs/guide/codex.md does 
   assert.match(readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8"), /a GitHub remote for the project/);
 });
 
-test("the board walkthrough's alt text says sample data and names the three scenes of its captions (T467-3, G226)", () => {
-  const alt = realReadme().match(/<img alt="([^"]*)" src="docs\/assets\/board-walkthrough-dark\.gif"/)[1];
-  assert.match(alt, /SAMPLE DATA: every task, milestone and session is made up/);
-  for (const scene of ["The Overview", "Needs you", "opens one task"]) assert.ok(alt.includes(scene), scene);
+test("each board picture of the README says SAMPLE DATA in its alt text, and the tour link says sample data (T467-3, G226, T1392)", () => {
+  const readme = realReadme();
+  const board = readme.slice(readme.indexOf("## The board"), readme.indexOf("## Learn more"));
+  const alts = [...readme.matchAll(/<img alt="([^"]*)" src="docs\/assets\/board[^"]*"/g)].map((m) => m[1]);
+  assert.ok(alts.length >= 2, "the README shows board pictures");
+  for (const alt of alts) assert.match(alt, /with SAMPLE DATA/, alt);
+  assert.match(board, /\[full tour of the board\]\(docs\/assets\/board-tour\.mp4\) \(MP4, \d+ seconds, sample data\)/);
 });
 
 test("the README defines the on phrase and the update warning in words the reader has met (R1661)", () => {
@@ -199,9 +215,10 @@ test("the README defines the on phrase and the update warning in words the reade
   assert.match(readme, /> \*\*Warning:\*\* before you use milestones \(tasks of one goal\) or tasks that wait for other tasks, update sage/);
 });
 
-test("the README has How sage works, no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521)", () => {
+test("the README tells how sage works first, shows the board just before Learn more, has no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521, T1381, T1392)", () => {
   const readme = realReadme();
-  assert.deepEqual(readme.match(/^## .*$/gm), ["## The board", "## Why \"sage\"?", "## Quick start", "## What to say", "## How sage works", "## Learn more", "## Credits and licence"]);
+  assert.deepEqual(readme.match(/^## .*$/gm), ["## How sage works", "## Quick start", "## What to say", "## Why \"sage\"?", "## Under the hood", "## The board", "## Learn more", "## Credits and licence"]);
+  assert.match(firstScreen(readme).join("\n"), /\]\(#the-board\)/, "the first screen links the board");
   const learnMore = readme.slice(readme.indexOf("## Learn more"), readme.indexOf("## Credits"));
   assert.match(learnMore, /^- \[Rules held in code\]\(docs\/design\/rules-in-code\.md\)/m);
   assert.match(learnMore, /^- \[SECURITY\.md\]\(SECURITY\.md\)/m);

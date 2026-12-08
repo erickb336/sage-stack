@@ -15,7 +15,7 @@ There are 26 principles: 24 come from pstack, by Lauren Tan (MIT), and 2 are sag
 | boundary-discipline<br>*from pstack* | reviewing or writing validation, error handling or framework adapters |
 | build-the-lever<br>*from pstack* | the work is not trivial: edits, migrations, analyses or checks |
 | contextualize-and-write-for-the-reader<br>*sage's own* | writing anything someone else will read later: a design, a handoff, findings, a report, a verification, a brief, a reply |
-| delusion-protocol<br>*sage's own* | you write a design, a plan, an investigation or a proposal, or you set a goal |
+| delusion-protocol<br>*sage's own* | you make a recommendation of any kind (a design, a plan, an investigation, a proposal, a task, a follow-up or a next step), or you set a goal |
 | encode-lessons-in-structure<br>*from pstack* | writing the same instruction a second time, or noticing a correction that keeps recurring |
 | exhaust-the-design-space<br>*from pstack* | a new interaction or an architectural choice has no precedent in the code |
 | experience-first<br>*from pstack* | you make a decision or a recommendation of any kind: product, UX, scope, technical, process or cost |

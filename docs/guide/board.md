@@ -201,6 +201,8 @@ A part with nothing in it is not a card: the parts fold into one line, for examp
 
 - **Loading:** "The board is reading the logbooks" while the board does its first read; a task or a run says "Reading the task" or "Reading the run". A page shows nothing for up to 1 s while its data comes, so that it fills in at once and nothing on it moves.
 - **A slow checkout:** the board does not wait for a checkout's files. When a checkout is slow to read, for example while macOS asks for access to your Documents folder, the board starts as usual. Until the read ends, also after the board's 10 s limit for it, the project's line says "GitHub remote not read yet", and a task that is ready to merge says that the merge check is not checked yet.
+- **No checkout:** a task with a pull request says that the merge check is not checked, because "the board knows no checkout of this project, so it cannot read the commits that the check needs". The board takes the checkout from the logbook: from its `checkout.txt` (a Claude or Codex logbook), or from the project's row in `bindings.tsv` (a shared logbook).
+- **Bind a checkout:** start a session in the checkout. The chief's next write to the logbook, such as `task add`, writes `checkout.txt`. A shared logbook gets its row when you link or move the project ([Shared logbooks](using-sage.md#shared-logbooks)).
 - **A read again:** after the 10 s limit, the board tries a slow checkout again every 30 s, and shows the result when a read ends. A slow checkout holds the reads of the other projects at most once, for up to 10 s.
 - **Saved read:** after a restart, the board shows its last saved read at once, and the top bar says "Saved read from <day and time> · reading the logbooks" (on a phone, "Saved read · reading"), with the day and time of that read. This data is old: until the first read ends and replaces it, the board takes no answer or other change, and a task page says "Reading the task" and fills in when the read ends. When the link drops, the top bar says "Not updated since" with the time of the saved read.
 - **Empty:** All projects with no project shows the first steps. A level with nothing open shows its one fold line.
@@ -328,7 +330,7 @@ Every task has a priority (P0 to P3). An older open task with none shows "no pri
 
 ## The task page
 
-<img alt="The task page of T3, with SAMPLE DATA: the title, the state word and the facts line, the agents at work now, then About this task with the milestone, goal and criteria." src="../assets/board-task.png" width="100%">
+<img alt="The task page of T3, with SAMPLE DATA: the title, the state word and the facts line, the steps, the agents at work now, then the About tab with two may-conflict warnings, the milestone and its progress." src="../assets/board-task.png" width="100%">
 
 Each task has one page, at `/app/#task?key=<task key>`. The Overview, Tasks, Agents and Pull requests pages open it. The browser's Back returns to the same place on the page that you came from, and a click with Cmd (Ctrl on Windows and Linux) opens it in a new tab. From the top, the page shows:
 
@@ -395,6 +397,8 @@ The Pull requests page (`/app/#pull-requests`) groups the tasks with a PR by the
 
 **Graph** draws each PR and each task that waits for another one in columns: an arrow from A to B means that B waits for A. A dashed link joins two tasks that may conflict, and a loop of waits shows one link that goes back, marked "loop". The page keeps the List or Graph choice in this browser.
 
+<img alt="The Graph of the Pull requests page, with SAMPLE DATA: each PR or task as a box with its state, its chief and its clean cycles, an arrow to each task that waits for it, and a dashed link between two PRs that may conflict." src="../assets/board-pr-graph.png" width="100%">
+
 ## Stats
 
 Stats (`/app/#stats`) is the last link in the left column. It shows numbers and charts from the logbooks on this Mac, and never a task list.
@@ -452,6 +456,8 @@ The report of the run that asked shows "This became G4." at its top, with a link
 <img alt="The reader with a question of the sample data, with SAMPLE DATA: Where, Approve and Choice, each under its short label, then the answers." src="../assets/board-reader.png" width="100%">
 
 The reader (`/read/...`) shows what the agents made as plain pages of the board, each with a back link to where you came from: a brief, a report, a Markdown page with its contents list and its pictures, a design (one version, or two side by side), an arena (the candidates, the scores and the judge's final), and a question. It runs no script. Its question page says "Answer on the board or in the chat", with a link to the question view.
+
+<img alt="The design of task T10 in the reader, with SAMPLE DATA: the versions v1 and v2, the Today and Compare two switch, and version v2 with its notes, its prototype link and two screens." src="../assets/board-design.png" width="100%">
 
 A page says "not written yet" while its run runs or waits, "not kept" for a run older than the kept briefs, "gone" for a recorded page that is no longer in the pages folder, "not text" for a file that is not text, and "empty" for a page with no text. An address that names nothing on the board gives a page that says so, with a link to the board. The [board service guide](../../packages/sage-board/README.md#the-reader-for-agent-documents-t1064) gives its routes and its safety rules.
 

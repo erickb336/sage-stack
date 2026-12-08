@@ -13,11 +13,11 @@ export function landingRule(sources, logbookKey = null) {
   return (id, sha, pr, book) => {
     const checkout = isAbsolute(book?.checkout ?? "") && { logbook: book.key.slice(id.length + 1), root: book.checkout };
     const scope = logbookKey === null ? "all" : "project";
-    if (pr && book && !checkout) return { ok: false, scope, unread: true, reason: "" };
+    if (pr && book && !checkout) return { ok: false, scope, unread: true, reason: "the board knows no checkout of this project, so it cannot read the commits that the check needs" };
     const root = roots.get(id), missed = outsideCounts().misses, result = logbookKey === null
       ? mergeCheck(sha, { SAGE_HOME: root }, { pr, readOnly: true, checkout })
       : boardLandingCheck(sha, { SAGE_HOME: root }, logbookKey.slice(id.length + 1), pr, checkout);
-    return outsideCounts().misses > missed ? { ok: false, scope, unread: true, reason: "" } : { ok: result.ok, scope, reason: result.reason.split(`${root}${sep}`).join("") };
+    return outsideCounts().misses > missed ? { ok: false, scope, unread: true, reason: "the board is still reading the project's checkout" } : { ok: result.ok, scope, reason: result.reason.split(`${root}${sep}`).join("") };
   };
 }
 

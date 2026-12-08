@@ -337,7 +337,7 @@ function card(source, project, group, task, now, graph, landing, waits) {
   const checkName = projectCheck ? "The project check" : "The merge check";
   const merge = !verified ? null : !head ? { ok: false, text: `The merge check is not checked, because the board does not know ${task.pr ? `the last commit of PR ${task.pr}` : "the task's PR"}.` }
     : !checked ? { ok: false, text: `The merge check is not checked on ${head.slice(0, 7)}, because this board cannot run it.` }
-    : checked.unread ? { ok: false, text: `${checkName} is not checked yet on ${head.slice(0, 7)}: the board is still reading the project's checkout.` }
+    : checked.unread ? { ok: false, text: `${checkName} is not checked yet on ${head.slice(0, 7)}: ${checked.reason}.` }
     : checked.ok ? { ok: !projectCheck, text: `${checkName} passes on ${head.slice(0, 7)}. ${projectCheck ? "The global merge check is not checked. " : ""}The board does not check the PR's head branch.` }
     : { ok: false, text: `${checkName} refuses ${head.slice(0, 7)}. ${cap(checked.reason.trim()).replace(/[^.!?]$/, "$&.")}` };
   if (merge && !merge.ok) reasons.push({ kind: checked && !checked.ok && !checked.unread ? "merge-refused" : "merge-check", text: merge.text });
