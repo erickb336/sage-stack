@@ -81,14 +81,15 @@ async function answering(t) {
   };
   const answered = id => JSON.parse(claude.read(dir, "gates").find(row => row.id === id).answered || "null");
   const key = id => `shared/${basename(dir)}/${id}`;
-  return { origin: `http://127.0.0.1:${port}`, pair, answered, key, need: id => `[data-need="${key(id)}"]` };
+  return { origin: `http://127.0.0.1:${port}`, pair, answered, key, project: `#project?key=${basename(dir)}`, need: id => `[data-need="${key(id)}"]` };
 }
 
 for (const width of WIDTHS) {
-  test(`T1216 J1 at ${width} px: one click on a choice of a Needs you row answers it, with Undo, and records the same answer as the question page`, async t => {
+  test(`T1216 J1, T1395 at ${width} px: one click on a choice of the oldest question in the big sentence answers it, with Undo, the next question takes the sentence, and the answer is the same as on the question page`, async t => {
     const w = await answering(t), { page } = await newPage(t, width);
     await page.goto(`${w.origin}/app/`);
-    await page.locator("main h1", { hasText: "All projects" }).waitFor();
+    await page.locator("main [data-level=all] [data-rung]").waitFor();
+    assert.equal(await page.locator("main h1").textContent(), "sample-app asks: Can a viewer copy a shared list?", "the oldest question takes the big sentence");
     const row = page.locator(w.need("G1"));
     assert.equal(await row.getByRole("button", { name: "yes (recommended)" }).isDisabled(), true, "an unpaired browser cannot answer");
     await w.pair(page);
@@ -99,6 +100,14 @@ for (const width of WIDTHS) {
     assert.equal(clicks, 1, "J1: one click answers a question with fixed choices");
     const onRow = w.answered("G1");
     assert.deepEqual([onRow.via, onRow.answer], ["board", "yes"]);
+    await page.locator("main h1", { hasText: "approve the design of" }).waitFor();
+    assert.match(await page.locator(`[data-answered="${w.key("G1")}"]`).textContent(), /^✓ You chose yes for .+\. It waits for .+ to pick it up\.\s*Undo$/, "the answer stays above the next question, with Undo, until the chief picks it up");
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(value => localStorage.setItem("board-theme", value), theme);
+      await page.reload();
+      await page.locator(`[data-answered="${w.key("G1")}"]`).waitFor();
+      await shot(page, `answered-${theme}-${width}`);
+    }
     await answeredRow.getByRole("button", { name: "Undo" }).click();
     for (let i = 0; i < 50 && w.answered("G1"); i++) await page.waitForTimeout(100);
     assert.equal(w.answered("G1"), null, "Undo on the row takes the answer back");
@@ -115,7 +124,7 @@ for (const width of WIDTHS) {
 
   test(`T1216 J1 at ${width} px: a design question has no choice on its row; its row opens the task, where the decision comes first and one more click approves`, async t => {
     const w = await answering(t), { page } = await newPage(t, width);
-    await page.goto(`${w.origin}/app/`);
+    await page.goto(`${w.origin}/app/${w.project}`);
     await w.pair(page);
     const row = page.locator(w.need("G2"));
     assert.equal(await row.getByRole("button").count(), 0, "no answer on the row of a design question");
@@ -172,7 +181,7 @@ test("T1216: each level shows its loading state while the board reads", async t 
   await context.route(`${origin}/app/task/**`, () => {});
   for (const [level, hash] of Object.entries(LEVELS)) {
     await page.goto(`${origin}/app/${hash}`);
-    const text = { l3: "Reading the task", l4: "Reading the run" }[level] ?? "The board is reading the logbooks";
+    const text = { l0: "The board reads your projects.", l3: "Reading the task", l4: "Reading the run" }[level] ?? "The board is reading the logbooks";
     await page.locator("main h1", { hasText: text }).waitFor();
     await shot(page, `${level}-loading-1440`);
   }
@@ -181,7 +190,7 @@ test("T1216: each level shows its loading state while the board reads", async t 
 test("T1216: each level shows its empty state in one line, not empty cards", async t => {
   const none = await fixture(t, { empty: true }), { page } = await newPage(t, 1440);
   await page.goto(`${none}/app/`);
-  await page.getByRole("heading", { name: "Start your first task" }).waitFor();
+  await page.locator("main [data-rung=start] h1", { hasText: "No project yet." }).waitFor();
   await shot(page, "l0-empty-1440");
   const origin = await fixture(t);
   await page.goto(`${origin}/app/#project?key=quiet-app-def456`);
@@ -205,7 +214,13 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
 
 test("T1216: each level shows its failure and keeps the rest of the page", async t => {
   const origin = await fixture(t, { damaged: true }), { page, context } = await newPage(t, 1440);
-  for (const level of ["l0", "l1", "l2"]) {
+  await page.goto(`${origin}/app/`);
+  await page.locator("main [data-rung=question]").waitFor();
+  assert.match(await page.locator("main .lv-then").textContent(), /1 problem/, "Q2: the question keeps the big sentence, and the unread logbook waits in the Then line");
+  assert.match(await page.locator("[data-part=projects] [data-project-row=sample-app-abc123]").innerText(), /Not read/, "its row says that the board cannot read it");
+  assert.equal(await page.locator("[data-part=projects] [data-project-row=quiet-app-def456]").count(), 1, "All projects keeps the row of the project that it reads");
+  await shot(page, "l0-failure-1440");
+  for (const level of ["l1", "l2"]) {
     await page.goto(`${origin}/app/${LEVELS[level]}`);
     await page.locator("[data-part=failure]").filter({ hasText: "the board cannot read the runs table of its Shared logbook" }).waitFor();
     assert.ok(await page.locator("[data-part=needs], [data-part=work], [data-part=progress], [data-part=lines]").count() > 0, `${level} keeps its parts`);
@@ -298,27 +313,41 @@ test("F-T1216-21: a stopped or failed run with no report says that it stopped; o
 });
 
 test("F-T1216-17, F-T1216-22: a failed run shows the flag words of the model; a merge row names its next step and no ask time", async t => {
-  const { origin, key } = await sample(t), { page } = await newPage(t, 1440);
-  await page.goto(`${origin}/app/`);
+  const { origin, key, view } = await sample(t), { page } = await newPage(t, 1440);
+  const projectOf = task => `${origin}/app/#project?key=${encodeURIComponent(view.tasks.find(item => item.key === task).project)}`;
+  await page.goto(projectOf(key("T210")));
   const failed = page.locator(`[data-part=work] a[data-run="R254"][data-task="${key("T210")}"]`);
   await failed.waitFor();
   assert.deepEqual([await failed.locator(".fl").textContent(), await failed.locator(".fl").getAttribute("class")], ["failed", "fl red"]);
+  await page.goto(projectOf(key("T12", "claude/order-chaser-")));
   const merge = page.locator(`[data-part=needs] .lv-need`).filter({ has: page.locator(`a[href="#task?key=${encodeURIComponent(key("T12", "claude/order-chaser-"))}"]`) });
   assert.match(await merge.locator(".q").textContent(), /PR 41/);
   assert.equal(await merge.locator(".body .more").last().textContent(), "Next: merge it in the chief's chat. The chief runs the merge check first.");
-  assert.equal(await merge.locator(".meta").textContent(), "T12 · order-chaser", "no ask time for a row that is not a question");
+  assert.equal(await merge.locator(".meta").textContent(), "T12", "no ask time for a row that is not a question");
   await shot(page, "merge-row-1440");
 });
 
-test("F-T1216-18: the since line counts the questions and the flags of the rows below it, so an archived project counts in neither", async t => {
-  const { origin, view, now } = await sample(t, { archivedGate: true }), { page } = await newPage(t, 1440);
-  const archived = new Set(view.projects.filter(project => project.archived).map(project => project.key)), from = Date.parse(now) - 86_400_000;
-  assert.ok(view.needs.some(need => archived.has(need.project) && Date.parse(need.askedAt) > from), "the archived project has a new question, so the test can tell");
-  const asked = view.needs.filter(need => !archived.has(need.project) && Date.parse(need.askedAt) > from).length, flags = view.agents.filter(book => !archived.has(book.project)).reduce((n, book) => n + book.look, 0);
+test("F-T1216-18, F-T1395-9: All projects leaves out an archived project's question: not in the big sentence, its count or the table; the project waits in the archived fold", async t => {
+  const { origin, view } = await sample(t, { archivedGate: true }), { page } = await newPage(t, 1440);
+  const archived = view.projects.filter(project => project.archived);
+  assert.ok(view.needs.some(need => archived.some(project => project.key === need.project) && need.question === "Sample: keep the old site up?"), "the archived project has a question, so the test can tell");
+  const front = async at => {
+    await page.goto(`${at}/app/`);
+    await page.locator("main [data-level=all] [data-rung]").waitFor();
+    const unhashed = text => text.replace(/-[0-9a-f]{6}\)/g, ")");
+    const head = await page.locator("main [data-level=all] :is(.lbl2, h1)").allInnerTexts();
+    const rows = await page.locator("[data-part=projects] a.lv-prow").evaluateAll(list => list.map(row => `${row.children[0].innerText} | ${row.children[2].innerText}`));
+    return [...head, ...rows.map(unhashed).sort()];
+  };
+  const without = await sample(t), shown = await front(origin);
+  assert.deepEqual(shown, await front(without.origin), "the question of an archived project changes no word of the big sentence, its count, or a row's project and needs");
   await page.goto(`${origin}/app/`);
-  await page.locator("[data-part=since]").waitFor();
-  assert.match(await page.locator("[data-part=since]").textContent(), new RegExp(` · ${asked} new questions? · ${flags} with a flag now`));
-  await shot(page, "since-1440");
+  await page.locator("main [data-level=all] [data-rung]").waitFor();
+  assert.equal(await page.locator(`[data-part=projects] a.lv-prow[data-project-row="${archived[0].key}"]`).count(), 0, "no table row for an archived project");
+  assert.equal(await page.getByText("keep the old site up?").count(), 0, "no line of the page names the archived question");
+  await page.locator("[data-part=projects] summary", { hasText: `${archived.length} archived project` }).click();
+  assert.equal(await page.locator(`[data-part=projects] a[data-project="${archived[0].key}"]`).count(), 1, "the archived fold opens the project");
+  await shot(page, "archived-1440");
 });
 
 async function named(t) {
@@ -369,8 +398,8 @@ const until = async (page, check) => { for (let i = 0; i < 50 && !check(); i++) 
 
 test("T1250 keys: j and k move the selection, 1 to 3 answer the selected question, a design question opens its page and never takes a key, and no key acts in a text field or with Ctrl, Cmd or Alt held", async t => {
   const w = await answering(t), { page } = await newPage(t, 1440);
-  await page.goto(`${w.origin}/app/`);
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  await page.goto(`${w.origin}/app/${w.project}`);
+  await page.locator("main [data-level=project] h1").waitFor();
   const code = page.getByPlaceholder("ABCD-EFGH").first();
   await code.focus();
   await page.keyboard.type("jk1");
@@ -381,9 +410,13 @@ test("T1250 keys: j and k move the selection, 1 to 3 answer the selected questio
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("j");
   assert.equal(await selected(page), w.key("G1"), "j selects the first row: the oldest question");
-  for (const key of ["j", "j", "j"]) await page.keyboard.press(key);
-  assert.equal(await selected(page), w.key("G3"), "j stops at the last row");
-  await page.keyboard.press("k"); await page.keyboard.press("k");
+  for (const key of ["j", "j"]) await page.keyboard.press(key);
+  assert.equal(await selected(page), w.key("G3"), "j moves down one row each time");
+  const rows = await page.locator(".main [data-nav]").count();
+  for (let i = 0; i < rows + 2; i++) await page.keyboard.press("j");
+  assert.equal(await page.evaluate(() => document.activeElement?.closest(".main [data-nav]") === [...document.querySelectorAll(".main [data-nav]")].filter(row => row.getClientRects().length).at(-1)), true, "j stops at the last row");
+  for (let i = 0; i < rows + 2; i++) await page.keyboard.press("k");
+  await page.keyboard.press("j"); await page.keyboard.press("k");
   assert.equal(await selected(page), w.key("G1"), "k moves up");
   for (const key of ["Control+2", "Meta+2", "Alt+2", "Control+j", "Meta+j", "Alt+j"]) await page.keyboard.press(key);
   assert.equal(await selected(page), w.key("G1"), "no key acts with Ctrl, Cmd or Alt held");
@@ -445,8 +478,8 @@ test("T1250 keys: ? lists the keys and Esc closes the list; Enter and o open the
   assert.equal(await m1.evaluate(row => row.classList.contains("came")), true, "and marks it");
 
   await page.keyboard.press("g"); await page.keyboard.press("i");
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
-  assert.equal(await page.evaluate(() => !!document.activeElement.closest("[data-part=needs] [data-need]")), true, "g then i selects the first row of Needs you");
+  await page.locator("main [data-level=all] [data-rung=question]").waitFor();
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest("[data-part=needs] [data-need]")), true, "g then i selects the question of the big sentence");
   assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true);
 
   await page.keyboard.press("g"); await page.keyboard.press("p");
@@ -543,13 +576,13 @@ test("T1250 phone bar at 390 px: Up, N need you and Find sit at the bottom of th
   const origin = await fixture(t), { page } = await newPage(t, 390);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${origin}/app/`);
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  await page.locator("main [data-level=all] [data-rung=question]").waitFor();
   const bar = page.getByRole("navigation", { name: "Phone bar" });
-  const needs = await page.locator("[data-part=needs] [data-need]").count();
+  const needs = (await page.locator("[data-part=projects] a.lv-prow").evaluateAll(rows => rows.map(row => row.children[2].innerText))).reduce((n, text) => n + [...text.matchAll(/(\d+) [a-z]+/g)].reduce((m, [, count]) => m + Number(count), 0), 0);
   assert.ok(needs > 1, "the sample has questions");
   assert.deepEqual(await bar.locator(":scope > a, :scope > button, .lv-mbtn").evaluateAll(list => list.map(item => [item.textContent, item.getAttribute("aria-label"), item.disabled ?? null])),
     [["↑ Up", "Up one level", true], [`${needs} need you`, null, false], ["Find", "Find a project", false]]);
-  assert.equal(await page.locator(".side .tree").boundingBox(), null, "the tree leaves at 390 px");
+  assert.equal(await page.locator(".side .tree").count(), 0, "the tree leaves: on All projects the table is the list of projects (Q5)");
   const find = await bar.getByRole("button", { name: "Find a project" }).boundingBox();
   assert.ok(find.y + find.height <= 844 && find.y > 700, `Find, the project switch, is at the bottom of the first screen, not 2400 px down: ${JSON.stringify(find)}`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "no sideways scroll");
@@ -564,7 +597,7 @@ test("T1250 phone bar at 390 px: Up, N need you and Find sit at the bottom of th
   await page.locator("main h1", { hasText: "sample-app" }).waitFor();
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
   await bar.getByRole("button", { name: `${needs} need you` }).click();
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  await page.locator("main [data-level=all] [data-rung=question]").waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "N need you opens All projects on its first question");
   await page.goto(`${origin}/app/${LEVELS.l2}`);
   await page.locator("main h1", { hasText: "Board redesign" }).waitFor();

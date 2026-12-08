@@ -47,7 +47,7 @@ async function openPage(t, origin, now, { renders = false, hash = "" } = {}) {
   t.after(() => assert.deepEqual(problems, [], "no script error on the page"));
   await page.clock.setFixedTime(now);
   await page.goto(`${origin}/app/${hash}`);
-  if (!hash) await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  if (!hash) await page.locator("main [data-level=all] [data-rung]").waitFor();
   return page;
 }
 
@@ -78,7 +78,7 @@ async function sampleBoard(t, { port = 0, app = APP } = {}) {
   return { origin: `http://127.0.0.1:${address.port}`, port: address.port, now, project: join(logbooks, "sample-app-abc123"), server, close };
 }
 
-const shownProjects = page => page.locator("main h1", { hasText: "All projects" }).waitFor();
+const shownProjects = page => page.locator("main [data-level=all] [data-rung]").waitFor();
 
 test("F-T1310-7, F-T1310-1: a delta that fails after queued deltas leaves the page on its screen, and the page then gets the whole model; no blank page", async t => {
   const board = await sampleBoard(t), page = await openPage(t, board.origin, board.now);
@@ -129,7 +129,7 @@ test("T1296: a page that applies the board's deltas ends with the same screen as
   const changes = [
     ["Sample chief records, renamed", "#tasks", () => editTable(project, "tasks", rows => rows.map(row => row.id === "T2" ? { ...row, title: "Sample chief records, renamed" } : row))],
     ["Sample task added later", "#tasks", () => editTable(project, "tasks", rows => [...rows, { ...rows.find(row => row.id === "T30"), id: "T77", title: "Sample task added later", priority: "P0" }])],
-    ["Sample question asked later?", "", () => editTable(project, "gates", rows => [...rows, { ...rows.find(row => row.id === "G5"), id: "G77", task: "T77", question: "Sample question asked later?", answer: "", at: new Date(now - 60_000).toISOString() }])],
+    ["Sample question asked later?", "#project?key=sample-app-abc123", () => editTable(project, "gates", rows => [...rows, { ...rows.find(row => row.id === "G5"), id: "G77", task: "T77", question: "Sample question asked later?", answer: "", at: new Date(now - 60_000).toISOString() }])],
     [null, "#tasks", () => editTable(project, "tasks", rows => rows.map(row => row.id === "T40" ? { ...row, state: "merged" } : row))],
   ];
   for (const [text, view, change] of changes) {
@@ -155,8 +155,8 @@ const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimati
 
 test("T1298: a change of one task draws again only that task's row, and every other row keeps its record object", async t => {
   const { origin, now, project, server } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true });
-  for (const [view, id, title] of [["", "T1", "Renamed bundle one"], ["#project?key=sample-app-abc123", "T4", "Renamed queue two"], ["#tasks", "T4", "Renamed queue three"]]) {
-    const where = view || "all projects", changed = `task shared/sample-app-abc123/${id}`;
+  for (const [view, id, title] of [["#project?key=sample-app-abc123", "T4", "Renamed queue two"], ["#tasks", "T4", "Renamed queue three"]]) {
+    const where = view, changed = `task shared/sample-app-abc123/${id}`;
     await page.evaluate(hash => { location.hash = hash; }, view);
     await page.locator(`[data-task="shared/sample-app-abc123/${id}"]`).first().waitFor();
     await server.idle(); await nextFrame(page);
@@ -173,7 +173,7 @@ test("T1298: a change of one task draws again only that task's row, and every ot
 });
 
 test("T1298: a read with no change, a delta that changes no shown record, and a whole model after a bad delta draw no row again, and each row keeps its record object", async t => {
-  const { origin, now } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true });
+  const { origin, now } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true, hash: "#project?key=sample-app-abc123" });
   await page.waitForFunction(() => window.boardId);
   await nextFrame(page);
   const before = await commits(page), rows = await page.evaluate(() => [...window.boardRecords.keys()]);
@@ -189,7 +189,7 @@ test("T1298: a read with no change, a delta that changes no shown record, and a 
   }, now.getTime());
   await page.waitForFunction(() => window.boardFrames.filter(type => type === "model").length === 2);
   await page.waitForFunction(() => window.boardCommits.length > window.boardFrameCommits.at(-1));
-  await shownProjects(page); await nextFrame(page);
+  await page.locator("main [data-level=project]").waitFor(); await nextFrame(page);
   assert.equal(await page.evaluate(() => window.boardStreams.length), 2, "the bad delta made the page open a new stream, which sent the whole model");
   assert.deepEqual(await renderedSince(page, before), [], "no row drew again");
   assert.deepEqual(await keptRecords(page), rows, "each row shows the same record object, also after the whole model");

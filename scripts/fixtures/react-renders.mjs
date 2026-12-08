@@ -1,5 +1,5 @@
 export function countRowRenders() {
-  const FUNCTION = 0, SIMPLE_MEMO = 15, HOST = 5, IDS = ["data-run", "data-need", "data-answered", "data-milestone", "data-task"];
+  const FUNCTION = 0, SIMPLE_MEMO = 15, HOST = 5, IDS = ["data-run", "data-need", "data-answered", "data-milestone", "data-task", "data-project-row"];
   const last = new WeakMap();
   window.boardCommits = [];
   window.boardRecords = new Map();

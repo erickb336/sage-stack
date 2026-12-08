@@ -348,7 +348,7 @@ test("T1135 R2: the board link keeps a valid project in the address and drops th
   await page.goto("about:blank");
   await page.goto(`${base}/app/#pair=sample-code&project=../evil`);
   await until(() => hash(page), "");
-  await page.locator("main h1", { hasText: "All projects" }).waitFor();
+  await page.locator("main [data-level=all] [data-rung]").waitFor();
   await page.locator("a[href='#tasks']").click();
   await until(() => picker(page).textContent(), "old-notes ▾");
 });

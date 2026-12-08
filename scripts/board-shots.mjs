@@ -92,6 +92,7 @@ async function shoot(browser, { base, pair }, path, theme, size, file, { storage
     await page.getByText(/^This browser is paired\./).waitFor();
     await page.goto(`${base}${path}`);
     await page.locator("main h1, h1").first().waitFor();
+    await page.locator("main [data-level=all] [data-rung=reading]").waitFor({ state: "detached" });
     if (ready) await page.locator(ready).first().waitFor();
     await page.waitForTimeout(500);
     if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
@@ -100,7 +101,7 @@ async function shoot(browser, { base, pair }, path, theme, size, file, { storage
   } finally { await context.close(); }
 }
 
-async function main() {
+async function main(only = process.argv.slice(2)) {
   const { chromium } = createRequire(import.meta.url)("playwright");
   const dir = mkdtempSync(join(tmpdir(), "sage-board-shots-")), saved = process.env.SAGE_WORKTREES, now = new Date().toISOString();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
@@ -109,9 +110,9 @@ async function main() {
     writeShowcaseLogbook(dir, now);
     const sample = await serve(dir, join(dir, "logbooks"));
     try {
-      for (const [name, [path, theme, size = LAPTOP, options]] of Object.entries(PAGES)) await shoot(browser, sample, path, theme, size, SHOTS[name], options);
+      for (const [name, [path, theme, size = LAPTOP, options]] of Object.entries(PAGES)) if (!only.length || only.includes(name)) await shoot(browser, sample, path, theme, size, SHOTS[name], options);
     } finally { await sample.close(); }
-    for (const stage of Object.keys(STAGES)) {
+    for (const stage of Object.keys(STAGES).filter(stage => !only.length || only.includes(stage))) {
       writeWalkthrough(join(dir, stage), stage, now);
       const walk = await serve(dir, join(dir, stage));
       try { await shoot(browser, walk, `/app/#task?key=${encodeURIComponent("shared/ramen-finder-a1b2c3/T1")}`, "light", LAPTOP, SHOTS[stage]); }
@@ -123,7 +124,7 @@ async function main() {
     rmSync(dir, { recursive: true, force: true });
   }
   writeFileSync(join(ROOT, SHOTS_RECORD), `${JSON.stringify({ sample: sampleHash(), sources: SOURCES }, null, 2)}\n`);
-  console.log(`✓ ${Object.values(SHOTS).join(", ")} and ${SHOTS_RECORD}`);
+  console.log(`✓ ${Object.entries(SHOTS).filter(([name]) => !only.length || only.includes(name)).map(([, file]) => file).join(", ")} and ${SHOTS_RECORD}`);
 }
 
 if (isMain(import.meta.url)) await main();
