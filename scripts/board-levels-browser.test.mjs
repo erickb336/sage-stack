@@ -454,7 +454,8 @@ test("F-T1395-29 keys: when the recommended choice is not first in the logbook, 
   await row.focus();
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G3")))?.answer, "no", "1 records the first button that shows: the recommended choice, option 2 in the logbook");
-  await row.getByRole("button", { name: "Undo" }).click();
+  const questionOrAnsweredRow = page.locator(`${w.need("G3")}, [data-answered="${w.key("G3")}"]`);
+  await questionOrAnsweredRow.getByRole("button", { name: "Undo" }).click();
   assert.equal(await until(page, () => w.answered("G3") === null), true, "Undo takes the answer back");
 
   await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T3"))}`);
