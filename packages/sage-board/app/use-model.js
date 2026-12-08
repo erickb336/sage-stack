@@ -1,5 +1,5 @@
 import { startTransition, useEffect, useState } from "react";
-import { applyDelta, pageLists } from "../../sage-core/board-page.mjs";
+import { applyDelta, pageLists, projectRows } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
@@ -20,7 +20,10 @@ export const answerOf = async response => response.ok ? response.json() : Promis
 let liveRead = false;
 export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
 
-const shownOf = held => ({ ...held, chiefs: (held.chiefs ?? []).map(localName), ...pageLists(held) });
+const shownOf = held => {
+  const lists = pageLists(held);
+  return { ...held, chiefs: (held.chiefs ?? []).map(localName), ...lists, projectRows: projectRows({ ...held, ...lists }) };
+};
 const keyOf = item => typeof item?.key === "string" ? item.key : null;
 function reuseUnchanged(was, now) {
   if (was === now || Object(was) !== was || Object(now) !== now || Array.isArray(was) !== Array.isArray(now)) return now;

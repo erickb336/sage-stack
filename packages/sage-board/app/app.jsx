@@ -13,6 +13,7 @@ import { useModel, useNow, when } from "./use-model.js";
 import { Crumb, Decide, LEVELS, LevelPage, Loading, PhoneBar, Tree, crumbParts, milestoneLevelLink, placeOf, projectLink, upLink } from "./levels.jsx";
 import { Keys, rowOf, selectNeeds, selectRow } from "./keys.jsx";
 import { RunPage } from "./run.jsx";
+import { Front } from "./front.jsx";
 import { OBJECTS, runWord } from "../../sage-core/state-words.mjs";
 
 const THEME_KEY = "board-theme";
@@ -185,7 +186,7 @@ export function App() {
   const picked = model?.chiefs.find(chief => chief.key === filter);
   const shown = (logbook, id) => !filter || `${logbook}/${id}` === filter;
   const next = theme === "dark" ? "light" : "dark";
-  const level = LEVELS.includes(page.hash), old = !level && page.hash !== "question";
+  const level = LEVELS.includes(page.hash), old = !level && page.hash !== "question", front = page.hash === "" && !page.params.get("project");
   const open = model ? model.tasks.filter(task => !task.ended).length : 0;
   const prs = model ? model.tasks.filter(task => task.pr && !task.ended).length : 0;
   const running = model ? model.agents.reduce((n, book) => n + book.running, 0) : 0;
@@ -203,6 +204,7 @@ export function App() {
       {all?.answered.filter(item => item.task.key === key).map(item => <Decide key={item.key} answered={item} now={all.at} theme={theme} />)}
     </TaskPage>
     : page.hash === "run" ? <RunPage key={`${key} ${page.params.get("run")}`} taskKey={key} runId={page.params.get("run") ?? ""} all={all} />
+    : front ? <Front all={all} link={link} lostAt={lostAt} now={now} />
     : <LevelPage all={all} page={page} now={now} />;
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
@@ -210,7 +212,7 @@ export function App() {
     <div className={level ? "app levels" : "app"}>
       <aside className="side">
         <div className="brand"><span className="mark"><LeafIcon /></span>sage board</div>
-        <Tree all={all} page={page} />
+        {!front && <Tree all={all} page={page} />}
         <nav aria-label="More pages">
           <p className="lbl more-h">More</p>
           <ul className="nav">
@@ -245,11 +247,11 @@ export function App() {
         {model && old && !page.own && <ChiefChips chiefs={model.chiefs} filter={filter} setFilter={setFilter} />}
         <main className="main">
           {notice && <div className="banner fail" role="alert" data-part="too-big"><AlertIcon /><div>{notice}</div></div>}
-          {model && <Banner model={model} link={link} lostAt={lostAt} now={now} own={page.own} />}
+          {model && !front && <Banner model={model} link={link} lostAt={lostAt} now={now} own={page.own} />}
           {model && unknown && old && !page.own && <p className="banner" role="status">This board shows no project {unknown}, so it opened {current.name}.</p>}
           {model && <ArchiveLayer all={all} current={page.own || page.hash === "question" ? null : level ? place?.project ?? null : current} now={now} />}
           {model && welcome && <WelcomeBack key={`${welcome.key} ${welcome.welcome}`} project={welcome} model={projectView(all, welcome.key)} now={now} />}
-          {model || ["task", "run"].includes(page.hash) ? body : notice ? null : level && link === "connecting" ? <Loading hash={page.hash} /> : <NoData link={link} />}
+          {model || ["task", "run"].includes(page.hash) ? body : notice ? null : level && link === "connecting" ? front ? body : <Loading hash={page.hash} /> : <NoData link={link} />}
           {model && page.hash === "overview" && <ArchiveFoot project={current} />}
         </main>
         {level && <PhoneBar all={all} up={upHref} />}
