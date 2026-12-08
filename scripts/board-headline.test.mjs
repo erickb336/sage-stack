@@ -14,7 +14,7 @@ import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { HEADLINE_RULES, applyDelta, headlineOf, modelDelta, modelParts, pageLists, projectRows } from "../packages/sage-core/board-page.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { PHRASES } from "../packages/sage-core/mode-policy.mjs";
-import { NEXT } from "../packages/sage-core/state.mjs";
+import { NEXT } from "../packages/sage-core/routes.mjs";
 import { COLUMN_WORDS, NEEDS, needRow } from "../packages/sage-core/state-words.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
