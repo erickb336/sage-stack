@@ -93,6 +93,11 @@ test("F-T1386-3: the board's start line ends the chat board only in its printed 
   assert.match(view, /\*\*Latest decisions\*\*\n2026-10-08T19\\:00\\:00Z · held · /, "the view ends with a decision row");
   assert.equal(messageMiss(view), undefined);
   assert.deepEqual(messageMiss(`${view}\nT1 waits for its build.`)?.names, ["raw ids"], "own words straight after the last row");
+  assert.deepEqual(messageMiss(`${view}\nNext · build · then QA, T1 goes on.`)?.names, ["raw ids"], "F-T1386-16: own words in the shape a · b · c are no decision row: a row starts with its time");
+  const empty = renderTaskText({ ...model.tasks[0], decisions: [] });
+  assert.match(empty, /\*\*Latest decisions\*\*\nNo decisions recorded\.$/);
+  assert.equal(messageMiss(empty), undefined);
+  assert.deepEqual(messageMiss(`${empty}\nNote · T12 waits · merge it?`)?.names, ["raw ids", "hidden ask"], "F-T1386-20: after a view with no decisions too");
 });
 
 test("F-T1386-4: a line that only looks like the start of a view, with no end line, is read as the chief's own words", () => {
@@ -101,8 +106,16 @@ test("F-T1386-4: a line that only looks like the start of a view, with no end li
 });
 
 test("F-T1386-7: a question with an emoji after its mark asks the owner", () => {
-  for (const text of ["The build is ready. Merge it now? 🚀", "Shall I go on? 👍🏽", "Keep it? ✅️"]) assert.deepEqual(messageMiss(text)?.names, ["hidden ask"], text);
+  for (const text of ["The build is ready. Merge it now? 🚀", "Shall I go on? 👍🏽", "Keep it? 🙂️"]) assert.deepEqual(messageMiss(text)?.names, ["hidden ask"], text);
   assert.equal(messageMiss("The build is ready 🚀"), undefined);
+});
+
+test("F-T1386-19: a tick or a cross after a question answers it on its line, so a status checklist asks nothing", () => {
+  for (const mark of ["✅", "✔", "✔️", "☑️", "✓", "❌", "✖", "✗", "❎"]) {
+    const text = `Status:\n\n- Tests pass? ${mark}\n- Docs updated? ${mark}\n- CI green? ✅`;
+    assert.equal(messageMiss(text), undefined, text);
+  }
+  assert.deepEqual(messageMiss("Status:\n\n- Tests pass? ✅\n- Merge it now? 🚀")?.names, ["hidden ask"], "a question with no tick on its line still asks");
 });
 
 test("F-T1386-11: the reply to an unknown task, printed as it is, passes; the chief's own words after it are checked", () => {

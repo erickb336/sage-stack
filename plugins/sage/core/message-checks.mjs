@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { BOARD_LINE } from "./board-intent.mjs";
+import { DECISION_ROW } from "./board-render.mjs";
 import { CHIEF } from "./chiefs.mjs";
 import { BATCH, KINDS, INCIDENT_STATUS, LONG_WIDTH, TREE, WIDTH, messageText, partsOf, pictureProblems, prepareMessage } from "./message.mjs";
 import { PAGE_POLICY, messagePage } from "./message-page.mjs";
@@ -22,26 +24,27 @@ const PICK = /\(my\s+pick\)/i;
 const PAIR_LINK = /#pair=/i;
 const LINK_OR_PATH = /[a-z][a-z+.-]*:\/\/[^\s)>\]]*|(?<![\w.~\/-])(?:~|\.\.?)?\/[^\s)>\]?]*|(?<![\w.~\/-])(?:[\w.-]+\/)+(?:[\w-][\w.-]*\.[a-z\d]+)?(?![\w\/-])/gi;
 const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
-const ASKED = /\?[*_)\s\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]*$/u;
+const ASKED = /\?(?!.*[✓✔✅☑✗✘✖❌❎])[*_)\s\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]*$/u;
 const ANSWERS_HEAD = /^(?:answer|option|choice)s?$/i;
 const REF_LINE = /^(?:\*\*)?Ref:/, REF_PART = /\s(?:\*\*)?Ref:(?:\*\*)? .*$/;
 const NEW_BLOCK = /^\s*(?:$|[-*+] |\d+[.)] |#|>|\|)/;
 
 const after = (lines, i, re) => lines.findIndex((l, j) => j > i && re.test(l));
+const startLine = (line) => Object.values(BOARD_LINE).some((start) => line.startsWith(start));
 const VIEWS = [
   { name: "chat board", head: /^sage board · /, last: (lines, i) => {
     let end = after(lines, i, /^More: http/);
     if (end < 0) return undefined;
-    for (const next of [REF_LINE, /^Sage board (?:is running|started): http:\/\/127\.0\.0\.1:\d+\//]) {
+    for (const next of [(line) => REF_LINE.test(line), startLine]) {
       const k = after(lines, end, /\S/);
-      if (k >= 0 && next.test(lines[k])) end = k;
+      if (k >= 0 && next(lines[k])) end = k;
     }
     return end;
   } },
   { name: "task view", head: /^\*\*(?:\\.|[^*\\])*\*\* T[1-9]\d*(?: · |$)/, last: (lines, i) => {
     let end = after(lines, i, /^\*\*Latest decisions\*\*$/);
     if (end < 0) return undefined;
-    while (end + 1 < lines.length && /^(?:\S* · .* · |No decisions recorded\.$)/.test(lines[end + 1])) end++;
+    while (end + 1 < lines.length && DECISION_ROW.test(lines[end + 1])) end++;
     return end;
   } },
   { name: "unknown task", head: /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/, last: (lines, i) => i },

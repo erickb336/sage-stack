@@ -7,6 +7,8 @@ const BOARD = new RegExp(`${START}(?:show|sage)${SP}+board(?:${SP}+for${SP}+(${W
 const STATUS = new RegExp(`${START}(?:show|sage)${SP}+status${END}`, "iu");
 const FRAME = /<\/?(?:task-notification|agent-message|system-reminder)(?:\s|>)|\[Subagent hand-back\]|\[SYSTEM NOTIFICATION|Another Claude session sent a message:/i;
 
+export const BOARD_LINE = Object.freeze({ started: "Sage board started: ", running: "Sage board is running: ", problem: "sage board: " });
+
 export const BOARD_PHRASES = [
   ["show board", "sage board", "the board of this project, and the address of the local board server"],
   ["show board for all", "sage board for all projects", "the board of every project"],

@@ -266,7 +266,7 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 - **A Claude chief** that is idle, with open questions and nothing else running, starts a wait in the background first (`wait.mjs --gates`), so that your board answer wakes it.
 - **The wait is quiet.** It ends when you answer, and it does not end every few minutes to say that nothing changed. So you get a message only when something changed: an answer, a report, a failed or stopped run, a CI result or a new question.
   - **With no answer**, the wait ends only after a day (so that a wait that a crashed session left behind stops), or when Claude Code stops it. Then the chief starts it again and sends you no message.
-  - **In a session that runs unattended,** such as a `claude -p` run or a cloud session, Claude Code stops a background command at its time limit. The chief starts the wait with the longest limit, 2 hours, and then starts it again. It sends you no message, but only its instructions keep it quiet then, not a check.
+  - **In a session that runs unattended,** such as a `claude -p` run or a cloud session, Claude Code stops a background command at its time limit. The chief starts the wait with the longest limit, 2 hours, and starts it again with the same limit. It sends you no message, but only its instructions keep it quiet then, not a check.
   - **In a logbook that is not shared,** the wait watches the questions that the chief named. When a new question opens while it runs, the wait ends, and the chief starts it again with its own new questions.
 - **A Codex chief** sees a board answer at its next turn: your next message in its chat, or its next tool call. Send any message there to make it act now. It has no wait, so nothing wakes it to say that nothing changed.
 - **An answer that cannot act** at the pickup, for example a takeover gate that a new run made out of date, goes away. The question is open again, and the chief tells you why.
@@ -306,15 +306,15 @@ In sage mode, the sage hook reads the chief's last message of each turn, in Clau
 
 - It reads every such message, also one with no kind on its first line. The progress lines between the chief's steps are not read.
 - It reads only the chief's own words. A reply can start with the chat board (with its start line), a task's view or the answer for an unknown task, which the chief prints as it is. Then the hook reads only the words after it, and their first line gives the kind.
-- A line that only looks like the start of the chat board or of a task's view, with no end line of that view, is read as the chief's own words.
+- A line that only looks like the start of the chat board or of a task's view, with no end line of that view, is read as the chief's own words. A task's view ends at its last decision row, which starts with the decision's time.
 
 Each message must keep these rules:
 
 | Rule | A message breaks it when |
 | --- | --- |
 | No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:` (also in bold). Code, a file path, a link, and the text of the chat board and of a task's view do not count: a file path starts with `/`, `~/` or `./`, or ends in a file name with an extension or in `/`, so `sage-43265b/G7` is an id. |
-| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the board's start line, printed as it is right after the chat board in the reply to your board phrase, may hold one. |
-| A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line, as in a list of questions and answers, does not ask you, but a code block after a question ends its paragraph. |
+| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the line of the board's start command, printed as it is right after the chat board in the reply to your board phrase, may hold one: the board's address, or why this shell cannot reach the board. |
+| A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line or a tick or cross after it (such as ✅ or ❌), as in a list of questions and answers or a checklist, does not ask you, but a code block after a question ends its paragraph. |
 | The kind's shape | Its first line names a kind, and it misses a part of that kind, or has a part out of order, a bold or inline label, a table of answers or no pick first. |
 
 A message that breaks a rule is stopped once:
