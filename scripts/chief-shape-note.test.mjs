@@ -52,8 +52,9 @@ test("a chief's message that names its kind and misses its shape is stopped once
   assert.equal(s.stop(MISSED, true), undefined, "the stop after the block goes through: never twice in a row");
   assert.equal(s.prompt("go on"), undefined, "no note at the next prompt");
   const [miss, ...more] = s.misses();
-  assert.equal(more.length, 1, "each stop that misses is counted");
-  assert.deepEqual(Object.keys(miss), ["at", "kind", "problems"]);
+  assert.deepEqual(more.map((m) => m.stopped), [false], "F-T1386-11: each message that misses is counted, and only the first one says that it was stopped");
+  assert.deepEqual(Object.keys(miss), ["at", "kind", "problems", "stopped"]);
+  assert.equal(miss.stopped, true);
   assert.ok(Math.abs(Date.parse(miss.at) - Date.now()) < 10 * 60_000, "the time of the miss");
   assert.equal(miss.kind, "question");
   assert.deepEqual(miss.problems, ["raw ids", "missing: Due"]);
@@ -72,7 +73,7 @@ test("T1378: a chief's message with no kind line is checked: a raw id, a pairing
     assert.match(out.reason, /breaks sage's rules for a message to the owner/);
     assert.equal(problemLines(out.reason).length, names.length, message);
     assert.equal(s.stop(message, true), undefined, `once: ${message}`);
-    assert.deepEqual(s.misses().at(-1), { at: s.misses().at(-1).at, kind: null, problems: names });
+    assert.deepEqual(s.misses().at(-1), { at: s.misses().at(-1).at, kind: null, problems: names, stopped: false });
   }
   assert.equal(s.stop("The design is ready.\n\n### Needs you\n\nWant me to start the build?\n\nRef: T12"), undefined, "the rewrite passes");
 });
@@ -94,6 +95,15 @@ test("a chief's message that fits its shape, or a plain message that breaks no r
     assert.equal(s.prompt("go on"), undefined);
   }
   assert.deepEqual(s.misses(), []);
+});
+
+test("F-T1386-11: an agent's message is not the chief's: SubagentStop with a message that breaks every rule is not stopped by the message check and not counted", () => {
+  const s = session();
+  s.prompt("sage mode");
+  const out = s.send({ hook_event_name: "SubagentStop", agent_id: "a1", agent_type: "general-purpose", agent_transcript_path: join(s.dir, "a1.jsonl"), stop_hook_active: false, last_assistant_message: "T12 waits for G7. Shall I merge it? http://127.0.0.1:4/app/#pair=abc" });
+  assert.doesNotMatch(JSON.stringify(out ?? {}), /owner reads your last message cold/);
+  assert.deepEqual(s.misses(), []);
+  assert.equal(s.stop("T12 waits for G7.")?.decision, "block", "the chief's own Stop is still checked");
 });
 
 test("out of sage mode, a message that misses its shape is not stopped: only the chief's messages are checked", () => {

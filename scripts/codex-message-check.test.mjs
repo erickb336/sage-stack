@@ -1,9 +1,9 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
 import { renderMessage } from "../plugins/sage-codex/core/index.mjs";
@@ -61,10 +61,10 @@ test("a chief message that names its kind and misses its shape is stopped once, 
   assert.equal(s.stop(MISSED, true), undefined, "the stop after the block goes through: never twice in a row");
   assert.equal(s.note(s.prompt("ok, go on")), undefined, "no note at the next prompt");
   const lines = s.count();
-  assert.equal(lines.length, 2);
-  assert.deepEqual(Object.keys(lines[0]), ["at", "kind", "problems"]);
+  assert.deepEqual(lines.map((l) => l.stopped), [true, false], "F-T1386-11: each message that misses is one line, and only the stopped one says so");
+  assert.deepEqual(Object.keys(lines[0]), ["at", "kind", "problems", "stopped"]);
   assert.ok(Date.parse(lines[0].at) >= start && Date.parse(lines[0].at) <= Date.now(), "the time of the miss");
-  assert.deepEqual(lines[0], { at: lines[0].at, kind: "question", problems: ["raw ids", "missing: Due"] });
+  assert.deepEqual(lines[0], { at: lines[0].at, kind: "question", problems: ["raw ids", "missing: Due"], stopped: true });
   assert.doesNotMatch(readFileSync(s.misses, "utf8"), /T4242|waits/, "no word of the message");
 });
 
@@ -129,4 +129,15 @@ test("a count that cannot be written still stops the message once, and a message
   mkdirSync(s.misses);
   assert.equal(s.stop(MISSED)?.decision, "block", "a count that cannot be written still stops the message");
   assert.equal(s.stop({ not: "text" }), undefined);
+});
+
+test("F-T1386-5: the count goes only into a private folder: a hooks folder that others can write gets no line, and the message is still stopped once", (t) => {
+  const s = setup(t);
+  s.prompt("sage mode");
+  chmodSync(dirname(s.misses), 0o777);
+  assert.equal(s.stop(MISSED)?.decision, "block");
+  assert.equal(existsSync(s.misses), false, "no line in a folder that others can write");
+  chmodSync(dirname(s.misses), 0o700);
+  assert.equal(s.stop(MISSED)?.decision, "block");
+  assert.equal(s.count().length, 1, "a private folder gets its line");
 });

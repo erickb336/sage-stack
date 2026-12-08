@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { BOARD_LINE } from "./board-intent.mjs";
+import { DECISION_ROW } from "./board-render.mjs";
 import { CHIEF } from "./chiefs.mjs";
 import { BATCH, KINDS, INCIDENT_STATUS, LONG_WIDTH, TREE, WIDTH, messageText, partsOf, pictureProblems, prepareMessage } from "./message.mjs";
 import { PAGE_POLICY, messagePage } from "./message-page.mjs";
@@ -22,25 +24,35 @@ const PICK = /\(my\s+pick\)/i;
 const PAIR_LINK = /#pair=/i;
 const LINK_OR_PATH = /[a-z][a-z+.-]*:\/\/[^\s)>\]]*|(?<![\w.~\/-])(?:~|\.\.?)?\/[^\s)>\]?]*|(?<![\w.~\/-])(?:[\w.-]+\/)+(?:[\w-][\w.-]*\.[a-z\d]+)?(?![\w\/-])/gi;
 const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
-const ASKED = /\?[*_)\s]*$/;
+const ASKED = /\?(?!.*[✓✔✅☑✗✘✖❌❎])[*_)\s\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]*$/u;
 const ANSWERS_HEAD = /^(?:answer|option|choice)s?$/i;
 const REF_LINE = /^(?:\*\*)?Ref:/, REF_PART = /\s(?:\*\*)?Ref:(?:\*\*)? .*$/;
 const NEW_BLOCK = /^\s*(?:$|[-*+] |\d+[.)] |#|>|\|)/;
 
 const after = (lines, i, re) => lines.findIndex((l, j) => j > i && re.test(l));
+const PORT = String.raw`[1-9]\d{0,4}`, PATH = String.raw`(?:/[\w@%+=,./-]*|'/[^'#:\n]*')`;
+const SLOT = { A: String.raw`http://127\.0\.0\.1:${PORT}/app/#pair=[\w-]+(?:&project=[\w.%/-]+)?`, P: PORT, C: String.raw`node ${PATH} board --port ${PORT}(?: --config ${PATH})?` };
+const { started, running, problem, ready, unreachable, listens } = BOARD_LINE;
+const START_LINE = new RegExp(`^(?:${[true, false].flatMap((link) => [ready(started, "\0A", link), ready(running, "\0A", link), problem + unreachable("\0A", link), problem + listens("\0P", "\0A", link, "\0C")])
+  .map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\0([APC])/g, (_, slot) => SLOT[slot])).join("|")})$`);
+const startLine = (line) => START_LINE.test(line.trimEnd());
 const VIEWS = [
-  { name: "chat board", pairs: true, head: /^(?:\*\*sage board\*\*|sage board · )/, last: (lines, i) => {
+  { name: "chat board", head: /^sage board · /, last: (lines, i) => {
     let end = after(lines, i, /^More: http/);
-    for (const next of [REF_LINE, /^Sage board /]) {
-      const k = end < 0 ? -1 : after(lines, end, /\S/);
-      if (k >= 0 && next.test(lines[k])) end = k;
+    if (end < 0) return undefined;
+    for (const next of [(line) => REF_LINE.test(line), startLine]) {
+      const k = after(lines, end, /\S/);
+      if (k >= 0 && next(lines[k])) end = k;
     }
     return end;
   } },
   { name: "task view", head: /^\*\*(?:\\.|[^*\\])*\*\* T[1-9]\d*(?: · |$)/, last: (lines, i) => {
-    const end = after(lines, i, /^\*\*Latest decisions\*\*$/), blank = end < 0 ? -1 : after(lines, end, /^\s*$/);
-    return end < 0 ? undefined : blank < 0 ? -1 : blank;
+    let end = after(lines, i, /^\*\*Latest decisions\*\*$/);
+    if (end < 0) return undefined;
+    while (end + 1 < lines.length && DECISION_ROW.test(lines[end + 1])) end++;
+    return end;
   } },
+  { name: "unknown task", head: /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/, last: (lines, i) => i },
 ];
 
 export function kindOf(text) {
@@ -50,12 +62,11 @@ export function kindOf(text) {
 }
 
 function partsOfText(text) {
-  const lines = String(text).split("\n"), out = { lines: [], pictures: [], code: [], board: false };
+  const lines = String(text).split("\n"), out = { lines: [], pictures: [], code: [] };
   for (let i = 0; i < lines.length; i++) {
-    const view = VIEWS.find((v) => v.head.test(lines[i])), last = view?.last(lines, i);
+    const last = VIEWS.find((v) => v.head.test(lines[i]))?.last(lines, i);
     if (last !== undefined) {
-      out.board ||= !!view.pairs;
-      if (last < 0) break;
+      out.lines.push("");
       i = last;
       continue;
     }
@@ -64,6 +75,7 @@ function partsOfText(text) {
     const body = [], titled = i > 0 && lines[i - 1].trim() !== "";
     for (i++; i < lines.length && !lines[i].trim().startsWith(open[1]); i++) body.push(lines[i]);
     (titled || body.some((l) => BOX_MARK.test(l)) ? out.pictures : out.code).push(body);
+    out.lines.push("");
   }
   return out;
 }
@@ -116,8 +128,8 @@ const asks = (lines) => lines.some((l, i) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*
   && ASKED.test(l.replace(CODE_SPAN, "").replace(LINK_OR_PATH, "").replace(QUOTED, "").trimEnd()) && (i + 1 === lines.length || NEW_BLOCK.test(lines[i + 1])));
 
 function namedProblems(text, { width = WIDTH } = {}) {
-  const { lines, pictures, board } = partsOfText(text), kind = kindOf(lines), problems = [];
-  if (PAIR_LINK.test(text) && !board) problems.push(["pairing link", "the message holds a board pairing link (#pair=): it pairs a browser with the board, so it goes only right after the chat board, in the reply to the owner's board phrase. Take it out"]);
+  const { lines, pictures, code } = partsOfText(text), kind = kindOf(lines), problems = [];
+  if ([...lines, ...pictures.flat(), ...code.flat()].some((l) => PAIR_LINK.test(l))) problems.push(["pairing link", "the message holds a board pairing link (#pair=): it pairs a browser with the board, so it goes only right after the chat board, in the reply to the owner's board phrase. Take it out"]);
   if (kind) pictures.forEach((pic, k) => { for (const p of pictureProblems(pic, width)) problems.push(["picture", `picture ${k + 1}: ${p}`]); });
   if (kind && lines.some((l) => TREE.test(l))) problems.push(["tree marks", "the message has tree marks (├ └ ┬ ┴ ┼ ┤ ┌ ┐ ┘): draw boxes inside boxes, or write a list"]);
   const own = ownWords(lines);
@@ -175,14 +187,15 @@ export function messageMiss(text) {
   };
 }
 
-export function messageStop(input, dir) {
+export function messageStop(input, dir, privateFolder = (path) => mkdirSync(path, { recursive: true, mode: 0o700 })) {
   const miss = typeof input?.last_assistant_message === "string" && messageMiss(input.last_assistant_message);
   if (!miss) return undefined;
+  const stopped = input.stop_hook_active !== true;
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    appendFileSync(join(dir, "message-misses.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: miss.kind, problems: miss.names })}\n`, { mode: 0o600 });
+    privateFolder(dir);
+    appendFileSync(join(dir, "message-misses.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: miss.kind, problems: miss.names, stopped })}\n`, { mode: 0o600 });
   } catch {}
-  return input.stop_hook_active === true ? undefined : { decision: "block", reason: miss.note };
+  return stopped ? { decision: "block", reason: miss.note } : undefined;
 }
 
 const unescape = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");

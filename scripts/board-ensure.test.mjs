@@ -13,6 +13,9 @@ import { fileURLToPath } from "node:url";
 import { createBoardConfig, readBoardConfig, runBoardCli } from "../packages/sage-board/cli.mjs";
 import { createBoardServer } from "../packages/sage-board/server.mjs";
 import { boardPort, configId } from "../packages/sage-core/index.mjs";
+import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { renderBoardText } from "../packages/sage-core/board-render.mjs";
+import { messageMiss } from "../packages/sage-core/message-checks.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const CLI = fileURLToPath(new URL("../packages/sage-board/cli.mjs", import.meta.url));
@@ -182,6 +185,26 @@ test("T1218 F-T1218-2: when another program holds the port and this shell cannot
     assert.equal(readFileSync(log, "utf8"), earlier, "no server started");
     assert.equal(existsSync(join(dirname(config), "board.pid")), false);
   } finally { await new Promise((done) => holder.close(done)); await stop(dir, port); }
+});
+
+test("F-T1386-15: each line that ensure --link prints, also when this shell cannot reach the board, passes the message check right after the chat board, as the board note asks; the same link in the chief's own words is stopped", async (t) => {
+  const { dir, env } = scratch(t);
+  const port = await boardCommandPort();
+  const chat = renderBoardText(buildBoardModel([], { now: "2026-10-08T20:00:00Z" }), { port });
+  try {
+    const started = await board(CLI, ["--ensure", "--link", "--port", String(port)], { ...env, NODE_OPTIONS: UNREACHABLE });
+    assert.match(started.stderr, /^sage board: the board started, but this shell cannot reach 127\.0\.0\.1 .*#pair=/);
+    const listens = await board(CLI, ["--ensure", "--link"], { ...env, NODE_OPTIONS: UNREACHABLE });
+    assert.match(listens.stderr, /^sage board: a program listens on 127\.0\.0\.1:\d+, .*#pair=/);
+    const ready = await board(CLI, ["--ensure", "--link"], env);
+    assert.match(ready.stdout, /^Sage board is running: .*#pair=/);
+    for (const line of [started.stderr, listens.stderr, ready.stdout].map((out) => out.trimEnd())) {
+      assert.equal(messageMiss(`${chat}\n\n${line}`), undefined, line);
+      assert.ok(messageMiss(`${chat}\n\nOpen ${line.slice(line.indexOf("http"))}`)?.names.includes("pairing link"), "the link copied into own words");
+      assert.deepEqual(messageMiss(`${chat}\n\n${line} T12 waits for G7. Shall I merge it?`)?.names, ["pairing link", "raw ids", "hidden ask"], "F-T1386-21: words added to the printed line");
+      assert.deepEqual(messageMiss(`${chat}\n\n${line.replace("#pair=", "#pair=x or http://evil.example/#pair=")}`)?.names, ["pairing link"], "F-T1386-21: a link added to the printed line");
+    }
+  } finally { await stop(dir, port); }
 });
 
 const pairWith = (port, link) => new Promise((done, fail) => {

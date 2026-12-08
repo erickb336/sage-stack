@@ -7,6 +7,15 @@ const BOARD = new RegExp(`${START}(?:show|sage)${SP}+board(?:${SP}+for${SP}+(${W
 const STATUS = new RegExp(`${START}(?:show|sage)${SP}+status${END}`, "iu");
 const FRAME = /<\/?(?:task-notification|agent-message|system-reminder)(?:\s|>)|\[Subagent hand-back\]|\[SYSTEM NOTIFICATION|Another Claude session sent a message:/i;
 
+const PAIRS = " The link pairs the first browser that opens it, once, within 10 minutes.";
+const move = (command) => `Stop that program, or move the board to a free port: run ${command} (any free port from 1024 to 65535 works).`;
+export const BOARD_LINE = Object.freeze({
+  started: "Sage board started: ", running: "Sage board is running: ", problem: "sage board: ", move,
+  ready: (start, address, link) => `${start}${address} · only on this Mac.${link ? PAIRS : ""}`,
+  unreachable: (address, link) => `the board started, but this shell cannot reach 127.0.0.1 (for example a sandbox); open ${address} in a browser.${link ? PAIRS : ""}`,
+  listens: (port, address, link, command) => `a program listens on 127.0.0.1:${port}, but this shell cannot connect to it (for example a sandbox), so ensure starts no second board. If it is the board, open ${address} in a browser.${link ? PAIRS : ""} If it is another program: ${move(command)}`,
+});
+
 export const BOARD_PHRASES = [
   ["show board", "sage board", "the board of this project, and the address of the local board server"],
   ["show board for all", "sage board for all projects", "the board of every project"],
