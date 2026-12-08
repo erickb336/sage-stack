@@ -54,6 +54,23 @@ export const balancedModels = (strong, light) => ({
   "model.implementer.tiny": light, "model.code-reviewer.tiny": light, "model.qa.tiny": light, "model.qa.small": light,
 });
 
+export const NEXT = {
+  framed: ["designing", "briefed"],
+  designing: ["awaiting-you"],
+  "awaiting-you": ["briefed", "designing"],
+  briefed: ["building"],
+  building: ["held", "reviewing"],
+  held: ["building", "briefed"],
+  reviewing: ["verifying"],
+  repairing: ["reviewing"],
+  replan: ["briefed"],
+  verifying: ["verified", "concluded", "reviewing"],
+  verified: ["merged", "pr-ready", "reviewing"],
+  "pr-ready": ["merged", "reviewing"],
+  merged: [],
+  concluded: [],
+  abandoned: [],
+};
 export function createStateTool({ defaultRoot, legacyRoots: namedRoots = () => [], provider, models = ["inherit"], modelDefaults = {}, spawnFields = (model) => (model ? { model } : {}), usageInterfaces = [], replaceStep = (task, chief) => `run sage gate replace ${task} --to ${chief} --chief ${chief}`, takeoverCycle, queueWait = () => "", autopilot = () => false, sandboxPlaces, sandboxPlugin }) {
 if (typeof defaultRoot !== "function") throw new TypeError("defaultRoot must be a function");
 if (typeof namedRoots !== "function") throw new TypeError("legacyRoots must be a function");
@@ -85,23 +102,6 @@ const CANDIDATES = ["implementer", "designer"];
 const WRITERS = [...CANDIDATES, "arena-judge"];
 const RUN_ROLES = [...ROLES];
 const CHECKERS = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review"];
-const NEXT = {
-  framed: ["designing", "briefed"],
-  designing: ["awaiting-you"],
-  "awaiting-you": ["briefed", "designing"],
-  briefed: ["building"],
-  building: ["held", "reviewing"],
-  held: ["building", "briefed"],
-  reviewing: ["verifying"],
-  repairing: ["reviewing"],
-  replan: ["briefed"],
-  verifying: ["verified", "concluded", "reviewing"],
-  verified: ["merged", "pr-ready", "reviewing"],
-  "pr-ready": ["merged", "reviewing"],
-  merged: [],
-  concluded: [],
-  abandoned: [],
-};
 const STATES = Object.keys(NEXT);
 const SIDE = ["held", "repairing", "replan"];
 const earlier = (a, b) => STATES.indexOf(a) < STATES.indexOf(b);
