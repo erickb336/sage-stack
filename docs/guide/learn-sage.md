@@ -84,7 +84,7 @@ PR 41 waits for your merge. You look at the result, not the code. Autopilot is o
 
 You merge PR 41 on GitHub. The chief does not watch GitHub, so tell it in the chat that you merged the pull request. The chief then records the merge in the logbook, and the board shows T1 as done:
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 done, with PR 41 merged." src="../assets/learn-merged.png" width="100%">
+<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 done, with PR 41 merged. What changed for you shows the part of the PR's description for users: an empty search no longer crashes the app." src="../assets/learn-merged.png" width="100%">
 
 To let verified pull requests merge by themselves, send `autopilot on` alone while sage mode is on. The chief then merges each task after its clean cycles, and tells you in one line.
 

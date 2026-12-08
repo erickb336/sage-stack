@@ -13,6 +13,8 @@ const LEDGER = [verdict("review-clean", 15), verdict("qa-pass", 12), verdict("ch
 const framed = { at: at(52), task: "T1", decision: "framed small", why: "the request" };
 const answered = { at: at(45), task: "T1", decision: `${QUESTION} → a hint to type a name`, why: "the user's answer" };
 
+export const KEPT_USERS_TEXT_OF_PR_41 = "An empty search no longer crashes Ramen Finder. It shows a hint to type a shop name.";
+
 export const STAGES = {
   asks: { tasks: [task("framed")], gates: [gate()], runs: [], ledger: [], decisions: [framed] },
   building: { tasks: [task("building", { branch: "sage/t1-empty-search" })], gates: [gate("a hint to type a name")], runs: [run("R1", "lead", "running", 40), run("R2", "implementer", "running", 38)], ledger: [], decisions: [framed, answered] },

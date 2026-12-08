@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
 import { anchors, linkProblems, paragraphProblems, readmeProblems, RELEASES, slug } from "./readme-checks.mjs";
@@ -169,6 +170,18 @@ test("npm run check fails on a README with no link to the releases page, a missi
   assert.match(r.stderr, /^✗ docs\/assets\/board-shots\.json: the sample logbook changed after the board screenshots; run node scripts\/board-shots\.mjs/m);
 });
 
+test("F-T1381-3, F-T1381-15: an edit to a file that writes the board sample, such as the logbook editor, makes the board screenshots stale; an edit to a shared test helper, such as the port finder, does not", async (t) => {
+  const dir = copyRepo("sage-shots-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { sampleHash } = await import(pathToFileURL(join(dir, "scripts/board-shots.mjs")).href);
+  const edit = file => writeFileSync(join(dir, file), `${readFileSync(join(dir, file), "utf8")}\n`);
+  const before = sampleHash();
+  edit("scripts/fixtures/board-port.mjs");
+  assert.equal(sampleHash(), before, "the port finder writes no sample");
+  edit("scripts/fixtures/logbook-edit.mjs");
+  assert.notEqual(sampleHash(), before, "the logbook editor writes the sample");
+});
+
 const realReadme = () => readFileSync(join(ROOT, "README.md"), "utf8");
 
 test("the README names the system and Node version that CI runs, and the minimum in package.json (T467-1)", () => {
@@ -199,9 +212,9 @@ test("the README defines the on phrase and the update warning in words the reade
   assert.match(readme, /> \*\*Warning:\*\* before you use milestones \(tasks of one goal\) or tasks that wait for other tasks, update sage/);
 });
 
-test("the README has How sage works, no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521)", () => {
+test("the README tells how sage works first, then shows the board, has no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521, T1381)", () => {
   const readme = realReadme();
-  assert.deepEqual(readme.match(/^## .*$/gm), ["## The board", "## Why \"sage\"?", "## Quick start", "## What to say", "## How sage works", "## Learn more", "## Credits and licence"]);
+  assert.deepEqual(readme.match(/^## .*$/gm), ["## How sage works", "## The board", "## Quick start", "## What to say", "## Why \"sage\"?", "## Under the hood", "## Learn more", "## Credits and licence"]);
   const learnMore = readme.slice(readme.indexOf("## Learn more"), readme.indexOf("## Credits"));
   assert.match(learnMore, /^- \[Rules held in code\]\(docs\/design\/rules-in-code\.md\)/m);
   assert.match(learnMore, /^- \[SECURITY\.md\]\(SECURITY\.md\)/m);

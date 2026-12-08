@@ -23,6 +23,19 @@ There are two loops:
 
 The state lives in the logbook: plain files in `~/.claude/sage/<project>-<hash>/`. It holds the tasks, the agent runs, the findings, the verdicts, your answers and the decision trail. So you can leave, and a new session on the same Mac continues the work; from a phone, follow it with Remote Control.
 
+## One core for Claude and Codex
+
+sage is one shared core with two thin adapters. The routes, the shared rules, the logbook, the merge check and the board are shared code, the same in both plugins. Each plugin adds what its app needs: its hooks (Claude's hook also holds some rules of its own), and agents (Claude Code) or tools (Codex).
+
+So a Claude chief and a Codex chief can work on one project, and one board shows them both. Until you link or move the project to a shared logbook, each provider keeps its own logbook for it.
+
+<a href="../assets/shared-light.svg">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/shared-dark.svg">
+  <img alt="One shared core, two thin adapters: the Claude Code plugin and the Codex plugin each add their own hooks, agents or tools and a launcher. The Claude hook also holds some rules that only Claude has. Both use the same shared code, sage-core (routes, the shared rules, the logbook and the merge check) and the board. After a link or a move, both write one shared logbook for each project." src="../assets/shared-light.svg" width="100%">
+</picture>
+</a>
+
 ## The team
 
 | Agent | What it does |
