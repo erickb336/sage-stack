@@ -22,26 +22,6 @@ Start with the [Quick start](#quick-start). Then follow one task from start to m
 3. **Agents do the work.** They design, build, review and test each task, each agent in its own git worktree. The routes, the states and the limits: [How sage works](docs/guide/how-it-works.md).
 4. **You get the result:** a pull request with its evidence. You merge it, or autopilot merges it after its clean cycles.
 
-## The board
-
-The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png">
-  <img alt="The board in a paired browser, with SAMPLE DATA: Needs you first, with two questions, their answer buttons and the chief's pick; then the agents at work, the progress of each milestone and the tasks done in 7 days." src="docs/assets/board-light.png" width="100%">
-</picture>
-
-<table><tr>
-<td width="50%" valign="top"><b>Questions</b><br>Each question that holds a task shows its answers, the cost of each and the chief's pick. In a paired browser, you answer on the board.<br><a href="docs/assets/board-question-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-question.png"><img alt="The question view, with SAMPLE DATA: the chief's question, two answers with the next step and cost of each, the chief's pick and the Send answer button." src="docs/assets/board-question-light.png" width="100%"></picture></a></td>
-<td width="50%" valign="top"><b>Milestones</b><br>The Tasks page groups every task by milestone, priority, chief or state, with the progress of each milestone and the next step of each task.<br><a href="docs/assets/board-tasks-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-tasks.png"><img alt="The Tasks page, with SAMPLE DATA: the tasks by milestone, each with its priority, title, state, chief and next step." src="docs/assets/board-tasks-light.png" width="100%"></picture></a></td>
-</tr><tr>
-<td width="50%" valign="top"><b>Pull requests</b><br>The graph shows which pull request waits for which, and which two may conflict. The list groups them by what happens next.<br><a href="docs/assets/board-pr-graph-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-pr-graph.png"><img alt="The Pull requests graph, with SAMPLE DATA: a box for each pull request or task, an arrow to each task that waits for it, and a dashed line between two that may conflict." src="docs/assets/board-pr-graph-light.png" width="100%"></picture></a></td>
-<td width="50%" valign="top"><b>Reader</b><br>The board opens what the agents made in its reader: the design versions side by side, the arena, pages, briefs and reports.<br><a href="docs/assets/board-design-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-design.png"><img alt="The reader, with SAMPLE DATA: the design versions v1 and v2, the Compare two switch, and v2 with its notes and screens." src="docs/assets/board-design-light.png" width="100%"></picture></a></td>
-</tr><tr>
-<td width="50%" valign="top"><b>Agents</b><br>The Agents page shows each chief, its leads and their helpers at work, against the agent limit of the project.<br><a href="docs/assets/board-agents-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-agents.png"><img alt="The Agents page, with SAMPLE DATA: the seats of each chief against the limit, and each lead as a card with its helpers." src="docs/assets/board-agents-light.png" width="100%"></picture></a></td>
-<td width="50%" valign="top"><b>Tour</b><br>A 9-second loop of the board. Watch the <a href="docs/assets/board-tour.mp4">full tour in 9 parts</a> (MP4, 53 seconds), or read the <a href="docs/guide/board.md">board guide</a>.<br><img alt="A short loop of the board, with SAMPLE DATA: every task, milestone and session is made up. The Overview zooms in on Needs you, then a click opens one task." src="docs/assets/board-walkthrough-dark.gif" width="100%"></td>
-</tr></table>
-
 ## Quick start
 
 For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
@@ -129,6 +109,32 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 - **Findings.** A medium or high finding goes to a repair round. A low finding never blocks a merge.
 - **One core.** Claude Code and Codex share the routes, the rules, the logbook and the board, so a Claude chief and a Codex chief can work on one project ([One core for Claude and Codex](docs/guide/how-it-works.md#one-core-for-claude-and-codex)).
 - **Rules in code.** The hooks and the state tool hold the rules, and the merge check reads the verdicts ([Rules held in code](docs/design/rules-in-code.md)).
+
+## The board
+
+The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png"><img alt="The board in a paired browser, with SAMPLE DATA: Needs you first, with two questions, their answer buttons and the chief's pick; then the agents at work, the progress of each milestone and the tasks done in 7 days." src="docs/assets/board-light.png" width="100%"></picture>
+
+**Questions**\
+Each question shows its answers, the cost of each and the chief's pick, and in a paired browser you answer it on the board.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-question.png"><img alt="The question view, with SAMPLE DATA: the chief's question, two answers with the next step and cost of each, the chief's pick and the Send answer button." src="docs/assets/board-question-light.png" width="100%"></picture>
+
+**Pull requests**\
+The graph shows which pull request waits for which, and which two may conflict.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-pr-graph.png"><img alt="The Pull requests graph, with SAMPLE DATA: a box for each pull request or task, an arrow to each task that waits for it, and a dashed line between two that may conflict." src="docs/assets/board-pr-graph-light.png" width="100%"></picture>
+
+**Reader**\
+The board opens what the agents made: the design versions side by side, the arena, pages, briefs and reports.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-design.png"><img alt="The reader, with SAMPLE DATA: the design versions v1 and v2, the Compare two switch, and v2 with its notes and screens." src="docs/assets/board-design-light.png" width="100%"></picture>
+
+Also on the board:
+- **Milestones:** the Tasks page groups every task by milestone, priority, chief or state.
+- **Agents:** the Agents page shows each chief, its leads and their helpers at work.
+- **Tour:** watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 53 seconds, sample data), or read the [board guide](docs/guide/board.md).
 
 ## Learn more
 
