@@ -133,7 +133,7 @@ Each kind tag (for example `◇ Design` or `⋈ Orchestration`) has a mark of it
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/board-dark.png">
-  <img alt="All projects, the first level of the board, with SAMPLE DATA: the tree of projects at the left, the line of the last 24 hours, Needs you full width with two questions and the choices of each on its row, then At work and Milestones, and Done in the last 7 days." src="../assets/board-light.png" width="100%">
+  <img alt="All projects, the first screen of the board, with SAMPLE DATA: the What is this? line, one big sentence with the oldest question and its choices, the Then line, and a table with one row for each project: Projects, Moves now, Needs you and Done in 7 days." src="../assets/board-light.png" width="100%">
 </picture>
 
 The address of the board opens **All projects**. The board has five levels, and each level has the same layout, so you zoom in and out without learning a new page:
@@ -146,9 +146,53 @@ The address of the board opens **All projects**. The board has five levels, and 
 | Task | One task, with the decision first | `/app/#task?key=<task>` |
 | Run | One agent's run on one step | `/app/#run?key=<task>&run=R<n>` |
 
+### All projects: the first screen
+
+All projects answers four questions in about 10 seconds, with no click: which projects there are, what moves, what needs you, and what was done. From the top:
+
+1. **What is this?** One line says what sage is: sage runs AI agents on code projects, a chief plans the tasks in each project, and you answer and approve. It always shows, so that a newcomer and a screenshot explain themselves.
+2. **The big sentence.** One sentence in large text says the most important thing now, with a small label above it and one main action under it.
+3. **The Then line.** "Then:" counts what comes after the big sentence, for example "Then: 2 more · 1 problem".
+4. **The project table.** One row for each project that is not archived, in four columns.
+5. **The key line.** The marks (`?` needs you, `▶` moves, `!` problem, `○` quiet) and the path of a task: "Each task goes Plan → Build → Review → Ready → Done".
+
+**The big sentence.** The board reads its rules from the top, and the first rule that matches gives the sentence:
+
+| Rule | Label | The big sentence | Its one action |
+| --- | --- | --- | --- |
+| The board is behind: its link to the server is lost, or it shows a saved or an old read | Not updated | "Not updated since 09:12." | "What the board saw", when the board can name a cause |
+| No read yet | Reading | "The board reads your projects." No name and no count shows yet. | none |
+| No project | Start | "No project yet. Start a chief in a project, and its work shows here." Three steps follow. | Copy the phrase that turns sage mode on |
+| A question waits | Needs you · 1 of 3 | The oldest question, for example "sample-shop asks: send the receipt by email or by text message?" | Its choices, the recommended one first; a design question: "Open the design"; a merge: "Open" |
+| A problem | Problem | An unread logbook, or an agent or a repair that no live chief takes up | Copy a repair request or a restart request for the chief |
+| An agent works | All is well | "Nothing needs you. 6 agents work on 4 tasks in 3 projects." With one project, it names the project and its task. | "See the N done tasks" (one project: "Open" the project) |
+| Otherwise | All is quiet | "Nothing moves and nothing needs you." | "See the N done tasks" |
+
+- **A question and a problem together:** the question takes the big sentence, because you can act on it now. The problem shows in the Then line and in red on its project's row.
+- **An agent that stops while its chief is live:** it shows only on its project's row ("1 agent stopped") and in the Then line ("its chief starts it again"). The live chief starts it again, so you act only when no live chief can.
+- **The board never says "All is well"** while it cannot read a logbook, or while its own data is old.
+- **After an answer,** a green line keeps it, with Undo, until the chief picks it up: "✓ You chose Email for Receipt mail. It waits for Claude · C1 to pick it up." The next question takes the big sentence.
+- **A browser that is not paired** shows the choices but cannot click them, with the pairing box under them.
+
+**The project table.** A click on a row opens its project.
+
+| Column | What it shows |
+| --- | --- |
+| Projects | A mark, the name, and each chief with its state: "Claude · live", "Codex · quiet", "stopped" or "ended". Chiefs that ended with no open task fold into "N ended". |
+| Moves now | The first task at work, with its place on the path and its agents, for example "Checkout: **Build**, 3 agents, and 2 more tasks", and its milestone's bar ("5 of 9 tasks merged") or "no milestone". With nothing at work, it says that nothing moves, and the time of the last work. A stopped agent adds a red "1 agent stopped". |
+| Needs you | What waits for you, by kind: "1 question", "1 merge", "1 design", or "nothing". |
+| Done · 7 days | The count of tasks merged or concluded in the last 7 days, and the newest one: "4 done, last: Cart page", or "none". |
+
+- **Order:** problem rows first, then the rows that need you, then the rows that move, then the others. Quiet projects fold into "N quiet projects", and archived projects into "N archived projects"; a click opens the fold.
+- **A logbook that the board cannot read:** its row says "Not read" with the reason, and its Needs you cell says "unknown", or what it knows with "maybe more". The other rows stay current.
+- **Long names** end after two lines; the tooltip gives the full name.
+- **Done since you looked:** under the table, for example "Done since you looked at 07:10: 3 tasks", with "Mark seen". The time stays in this browser.
+- **On a phone,** each row stacks: the project, then MOVES, NEEDS YOU and DONE, each on its own line.
+
 **The frame:**
 
-- **The tree,** at the left, lists the projects that need you or have work, with "2 need you" or "3 at work". The open project shows its milestones under it, each with "merged of all", and "No milestone".
+- **The side bar** on All projects shows the More pages and "Stop the board", and no list of projects: the table is the list.
+- **The tree,** at the left of the other levels, lists the projects that need you or have work, with "2 need you" or "3 at work". The open project shows its milestones under it, each with "merged of all", and "No milestone".
 - **Quiet and Archived:** projects with no work for 14 days fold into "Quiet", and archived projects into "Archived".
 - **The breadcrumb,** at the top, names where you are, for example "All projects › sample-app › Board redesign › Agent queue". A click on a part goes up to that level.
 - **Breadcrumb menus:** the `▾` after "All projects" and after a project lists the projects that are not archived, each with "2 need you", "3 at work" or "quiet". The `▾` after a milestone lists the milestones of its project, each with "merged of all", and "No milestone" with its open tasks. A click on a name opens it.
@@ -167,13 +211,12 @@ The phrase comes from one table of the board, so a task with no build step never
 
 A milestone row has the `◫` mark, a sentence such as "**Board redesign**: 1 of 5 tasks merged, 2 at work, 2 waiting." ("at work" counts the tasks that an agent works on now), an amber line that names its tasks that need you, and a bar with one part for each task.
 
-**The parts of a level, from the top:**
+**The parts of a project or a milestone, from the top:**
 
-- **Since you looked** (All projects only): for example "Since you looked at 07:10: 2 merged · 1 new question · 1 with a flag now", and "Mark seen". A new question or a new done task has a small dot. The counts leave out archived projects, as the rows under them do; the time stays in this browser, and before your first visit the line counts the last 24 hours.
 - **Needs you**, full width, oldest first. A question with fixed choices shows its choices on its row: [in a paired browser](#act-from-the-board), one click answers it, through the same write as the question view. Undo takes it back until the chief picks it up.
 - **A design question** has no choice on its row: "Open the design to answer" opens its task, where its three choices are. Each row also has Open, which opens the question view with its full message.
 - **A merge** that waits for you names its next step, for example "Next: merge it in the chief's chat. The chief runs the merge check first." It has no button: the board does not merge.
-- **At work.** On All projects, one line for each project with its tasks, its agents and its flags, or "no flag"; a click opens the project's tasks in place. On a project, one line for each task at work.
+- **At work:** one line for each task at work. Its count names only the agents that work: an agent that stopped has its own flagged row.
 - **A flag:** an agent with a flag, such as "Look at it", "Stopped without a report" or a failed run, gets its own row under At work, and a click opens its run.
 - **Milestones:** one row for each milestone. On a project, "No milestone" counts its open tasks in no milestone.
 - **Waits** (a project): the tasks that wait or have not started, each with what it waits for.
@@ -199,14 +242,16 @@ A part with nothing in it is not a card: the parts fold into one line, for examp
 
 **The states of a level.** Each level shows what it can:
 
-- **Loading:** "The board is reading the logbooks" while the board does its first read; a task or a run says "Reading the task" or "Reading the run". A page shows nothing for up to 1 s while its data comes, so that it fills in at once and nothing on it moves.
+- **Loading on All projects:** "The board reads your projects.", with the shape of the table and no name in it.
+- **Loading on another level:** "The board is reading the logbooks" while the board does its first read; a task or a run says "Reading the task" or "Reading the run". A page shows nothing for up to 1 s while its data comes, so that it fills in at once and nothing on it moves.
 - **A slow checkout:** the board does not wait for a checkout's files. When a checkout is slow to read, for example while macOS asks for access to your Documents folder, the board starts as usual. Until the read ends, also after the board's 10 s limit for it, the project's line says "GitHub remote not read yet", and a task that is ready to merge says that the merge check is not checked yet.
 - **No checkout:** a task with a pull request says that the merge check is not checked, because "the board knows no checkout of this project, so it cannot read the commits that the check needs". The board takes the checkout from the logbook: from its `checkout.txt` (a Claude or Codex logbook), or from the project's row in `bindings.tsv` (a shared logbook).
 - **Bind a checkout:** start a session in the checkout. The chief's next write to the logbook, such as `task add`, writes `checkout.txt`. A shared logbook gets its row when you link or move the project ([Shared logbooks](using-sage.md#shared-logbooks)).
 - **A read again:** after the 10 s limit, the board tries a slow checkout again every 30 s, and shows the result when a read ends. A slow checkout holds the reads of the other projects at most once, for up to 10 s.
 - **Saved read:** after a restart, the board shows its last saved read at once, and the top bar says "Saved read from <day and time> · reading the logbooks" (on a phone, "Saved read · reading"), with the day and time of that read. This data is old: until the first read ends and replaces it, the board takes no answer or other change, and a task page says "Reading the task" and fills in when the read ends. When the link drops, the top bar says "Not updated since" with the time of the saved read.
-- **Empty:** All projects with no project shows the first steps. A level with nothing open shows its one fold line.
-- **Failure:** a red note names the project and the table that the board cannot read, and the rest of the page stays current. A task or a run that the board cannot read says so, and a run whose log cannot be read still shows what happened. When the board cannot read a project's runs table, a run link says that, not that the run is missing.
+- **Empty:** All projects with no project shows the phrase that turns sage mode on, with Copy, and the first three steps. A level with nothing open shows its one fold line.
+- **Failure on All projects:** the big sentence names the project that the board cannot read (unless a question waits), and its row says "Not read".
+- **Failure on another level:** on a project or a milestone, a red note names the project and the table that the board cannot read, and the rest of the page stays current. A task or a run that the board cannot read says so, and a run whose log cannot be read still shows what happened. When the board cannot read a project's runs table, a run link says that, not that the run is missing.
 - **Over the read limit:** the board reads at most 16 MiB of each logbook, and it reads each logbook once (a moved provider logbook only as an old logbook of its shared project). A logbook that is larger shows the part that fits. A red note and a Needs you item name the project, the tables that do not show and what to do; the other projects stay current.
 - **Too big:** when the board's data is over its limit, a red note gives the size and the limit, and the page keeps the last data that fit. A page that opened while no read fit says that it has nothing to show yet, and the top bar says "No read to show".
 
@@ -222,7 +267,7 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 | `Enter`, `o` | Opens the selected row. |
 | `u` | Goes up one level, back to your place. |
 | `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in a paired browser. A design question takes no key: its key opens its task, where you look at the design first. |
-| `g` then `i` | Opens All projects with the first question of Needs you selected. |
+| `g` then `i` | Opens All projects with the question of the big sentence selected. |
 | `g` then `p` | Opens the list of projects. |
 | `?` | Shows the list of keys. |
 | `Esc` | Closes a menu or the list of keys. |
@@ -232,7 +277,7 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 Below 760 px, the five levels have a bar at the bottom of the screen, and the tree leaves the page:
 
 - **Up** goes up one level and keeps your place, as `u` does.
-- **"2 need you"** opens All projects at the first question of Needs you.
+- **"2 need you"** opens All projects at the question of the big sentence.
 - **Find** lists the projects, with their counts. Until the "/" search comes, Find gives the projects only.
 
 ## The eight jobs of the board
@@ -241,14 +286,14 @@ Each job is at most two clicks from All projects, at 1440 px and at 390 px, exce
 
 | Job | Clicks from All projects | Where |
 | --- | --- | --- |
-| Answer what needs you | 1; a design question 2 | A choice on its Needs you row; a design question: its row, then the choice on the task. |
-| See what moves now | 0, then 2 for one task | At work: a project's line, then a task. |
-| Find one task | 2; 3 on a phone | The project in the tree (on a phone: Find, then the project), then the task. Search by words comes with the "/" search. |
-| See a goal's progress | 0, then 1 | Milestones, then a milestone. |
-| See the important designs | 1 or 2 | A design question on Needs you. The Designs cards come in a later version. |
-| Switch projects | 1; 2 on a phone | The tree; on a phone, Find on the phone bar, then the project. The breadcrumb menus also switch, in 2. |
-| See what was done | 0 | The since line and Done in the last 7 days. |
-| Look at a stuck agent | 1 | Its flagged row under At work opens its run. |
+| Answer what needs you | 1; a design question 2 | A choice under the big sentence; a design question: "Open the design", then the choice on the task. The other questions wait on their project's page. |
+| See what moves now | 0, then 2 for one task | Moves now in the table: a project's row, then a task under At work. |
+| Find one task | 2; 3 on a phone | A project's row (on a phone: Find, then the project), then the task. Search by words comes with the "/" search. |
+| See a goal's progress | 0, then 2 | The bar under Moves now; the project's row, then a milestone. |
+| See the important designs | 1 or 2 | A design question in the big sentence, or on its project's Needs you. The Designs cards come in a later version. |
+| Switch projects | 1; 2 on a phone | A row of the table; on a phone, Find on the phone bar, then the project. The breadcrumb menus also switch, in 2. |
+| See what was done | 0 | Done · 7 days in the table, with the newest done task. |
+| Look at a stuck agent | 0, then 2 | The big sentence or its project's row says that it stopped; the row, then its flagged row under At work, opens its run. |
 
 ## One project at a time
 
@@ -465,9 +510,11 @@ A page says "not written yet" while its run runs or waits, "not kept" for a run 
 
 <img alt="The question view at the width of a phone, 390 pixels, with SAMPLE DATA: the menu moves above the page, and the answers stack in one column." src="../assets/board-narrow.png" width="40%">
 
-<img alt="All projects at the width of a phone, 390 pixels, with SAMPLE DATA: Needs you first, each question in one column with its choices, and the phone bar at the bottom." src="../assets/board-phone.png" width="40%">
+<img alt="All projects at the width of a phone, 390 pixels, with SAMPLE DATA: the What is this? line, the big sentence with its choices in one column, the project table with each row stacked, and the phone bar at the bottom." src="../assets/board-phone.png" width="40%">
 
 The board works from a desktop window down to a phone width of 390 px. Below 900 px, the menu moves above the page, and the cards and the answers stack in one column. On the five levels below 760 px, each row takes two lines, the choices are large enough for a finger, and [the phone bar](#the-phone-bar) takes the place of the tree of projects.
+
+On All projects at a phone width, each row of the project table stacks its four columns.
 
 In the question view below 900 px, the material goes under the answers; while an item is open, a bar at the bottom of the window keeps "‹ Question", a button for each answer and Send. The bar also shows the result of Send: the answer that the logbook recorded, or the reason that the board refused it.
 
