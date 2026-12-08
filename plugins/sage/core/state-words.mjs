@@ -113,6 +113,7 @@ export const URGENCY = ["needs you", "in progress", "waiting", "not started", "d
 export const LOOK_AT_IT = "Look at it", STOPPED_NO_REPORT = "Stopped without a report", ACTIVITY_UNKNOWN = "activity unknown";
 export const FLAGS = ["failed", "blocked", LOOK_AT_IT, STOPPED_NO_REPORT];
 export const UNKNOWN = "unknown";
+export const STOP_STATES = ["held", "replan", "merged", "concluded", "abandoned"];
 export const MARKS = { "not started": "○", waiting: "⧗", "needs you": "?", "in progress": "▶", done: "✓", stopped: "■", problem: "!", unknown: "◌", milestone: "◫", release: "◎", "cannot start": "⊘" };
 export const FLAGGED = "with a problem flag";
 export const KINDS = { design: ["◇", "Design"], ui: ["▢", "UI"], orchestration: ["⋈", "Orchestration"], optimization: ["↗", "Optimization"], "bug-fix": ["✱", "Bug fix"], logbook: ["≡", "Logbook"], docs: ["¶", "Docs"], security: ["▲", "Security"], providers: ["⊞", "Providers"], checks: ["⊨", "Checks"] };

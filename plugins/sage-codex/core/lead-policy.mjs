@@ -1,11 +1,11 @@
 import { TEAM, article } from "./role-policy.mjs";
 import { LEAD_COMMANDS } from "./state-forms.mjs";
+import { STOP_STATES } from "./state-words.mjs";
 
 export { LEAD_COMMANDS };
 const LEAD_KINDS = { "review-clean": "run", "security-clean": "run", "ux-clean": "run", "qa-pass": "run", "qa-fail": "run", findings: "run", "checks-fail": "head" };
 const LEAD_FIELDS = ["state", "branch", "pr"];
 const LEAD_MOVES = { framed: ["briefed"], briefed: ["building"], building: ["reviewing"], reviewing: ["verifying"], repairing: ["reviewing"], verifying: ["verified", "reviewing"], verified: ["reviewing"] };
-const LEAD_STOPS = ["held", "replan", "merged", "concluded", "abandoned"];
 const WORDS = { "run add": 2, "run done": 2, "finding add": 2, "finding close": 3, "finding triage": 4, evidence: 1, verdict: 1, lint: 1, round: 1 };
 const LIST = `A lead records only its own task, with ${LEAD_COMMANDS.slice(0, -1).filter((c) => c !== "task set").join(", ")}, pages, and task set of ${LEAD_FIELDS.join(", ")}. Put what else the logbook needs in your report.`;
 const TEAM_TEXT = [...TEAM].join(", ");
@@ -26,7 +26,7 @@ export function leadRequest(cmd, pos, opt) {
 
 export function leadStopped(own, task) {
   if (!task) return `the logbook has no task ${own}, so its lead records nothing and starts no agent. Report to your chief.`;
-  return LEAD_STOPS.includes(task.state) ? `${own} is ${task.state}, so its lead records nothing and starts no agent. Report to your chief.` : undefined;
+  return STOP_STATES.includes(task.state) ? `${own} is ${task.state}, so its lead records nothing and starts no agent. Report to your chief.` : undefined;
 }
 
 export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, proof }) {

@@ -1,5 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,11 +8,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { WATCH_ERROR, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { liveRecord } from "../packages/sage-core/chief-live.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { HEADLINE_RULES, headlineOf, pageLists, projectRows } from "../packages/sage-core/board-page.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { PHRASES } from "../packages/sage-core/mode-policy.mjs";
-import { COLUMN_WORDS, NEEDS } from "../packages/sage-core/state-words.mjs";
+import { COLUMN_WORDS, NEEDS, needRow } from "../packages/sage-core/state-words.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
@@ -213,6 +215,65 @@ test("F-T1374-81: a held task or a task in replan, with a real repair on its hea
     const open = repairBoard(kind, session, shared, asked);
     assert.deepEqual([open.headline.rung, open.headline.say, open.headline.action?.label, open.headline.then, open.row.problem],
       ["question", "sample app asks: T1 is held after 3 rounds. What now?", "keep held", null, false], `held before the owner answers, ${why}: the gate is the one item`);
+  }
+});
+
+const TASK_STATES = ["framed", "designing", "awaiting-you", "briefed", "building", "held", "reviewing", "repairing", "replan", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned"];
+const CHIEF_MAY_NOT_ACT = ["held", "replan", "merged", "concluded", "abandoned"];
+const MATRIX_LOGBOOK = "f".repeat(64), MATRIX_HEAD = "7".repeat(40);
+const matrixRun = (id, task, role, status, chief = "C1") => ({ id, task, role, round: "0", status, started: at(2), ended: status === "running" ? "" : at(1), chief });
+const ITEMS = {
+  "qa-fail": { repair: true, ledger: ["checks-pass", "qa-fail"], runs: [matrixRun("R1", "T1", "qa", "done")] },
+  "checks-fail": { repair: true, ledger: ["checks-fail"] },
+  "merge-refused": { repair: true, ledger: ["checks-pass", "review-clean", "qa-pass"], landing: () => ({ ok: false, reason: "T1 refused." }) },
+  "failed run": { runs: [matrixRun("R1", "T1", "implementer", "failed")] },
+  "stopped run": { runs: [matrixRun("R2", "T2", "lead", "running", "C2"), matrixRun("R1", "T1", "implementer", "running")], lead: "R2", stopped: "R1" },
+  "flagged run": { runs: [matrixRun("R1", "T1", "implementer", "running")] },
+  none: {},
+};
+function matrixBoard(state, kind, session) {
+  const { ledger = [], runs = [], landing, lead, stopped } = ITEMS[kind];
+  const task = (id, title, taskState) => ({ id, title, size: "small", risk: "", route: "build,code-review,qa", state: taskState, branch: "", pr: id === "T1" ? "30" : "", round: "0", keys: "", chief: "C1" });
+  const tables = { ...Object.fromEntries(Object.keys(TABLES).map(name => [name, []])), tasks: [task("T1", "Sample repair", state), task("T2", "Other work", "building")], runs,
+    ledger: ledger.map(verdict => ({ task: "T1", pr: "30", sha: MATRIX_HEAD, kind: verdict, cycle: "1", run: verdict === "qa-fail" ? "R1" : "", at: at(1) })) };
+  const records = [{ id: "O1", task: "T1", kind: "pr", source: "sample recorder", basis: "observed", observedAt: NOW, recordedAt: NOW, data: { number: 30, head: MATRIX_HEAD, state: "open" } }];
+  const live = liveRecord({ at: session === "live" ? at(0.05) : at(1), ...session === "ended" && { ended: { reason: "other", at: at(0.5) } } });
+  const project = { ...book(tables), key: "shared/sample-app-abc123", source: "shared", shared: true, logbook: MATRIX_LOGBOOK, observations: { version: 1, records },
+    chiefs: [{ id: "C1", provider: "claude", at: at(5) }, { id: "C2", provider: "claude", at: at(5) }], chiefLive: { C1: live }, chiefNames: {} };
+  const leadKey = lead && createHash("sha256").update(`${MATRIX_LOGBOOK}:${lead}`).digest("hex");
+  const hooks = { present: true, problem: null, helpers: stopped ? [{ lead: leadKey, run: stopped, stopped: true, at: Date.parse(at(0.5)) }] : [],
+    slots: lead ? [{ name: "slot-1", marks: ["ok", "project-sample-app", `run-${lead}`, "role-sage_lead"], at: Date.parse(at(0.02)) }] : [] };
+  const raw = buildBoardModel([{ ...source([project]), id: "shared", label: "shared", shared: true }, { ...source([]), provider: "claude", hooks }], { now: NOW, landing });
+  const overview = boardOverview(raw), model = { ...overview, ...pageLists(overview) }, card = model.tasks.find(item => item.id === "T1");
+  const shows = ITEMS[kind].repair ? card.repairs.some(item => item.kind === kind) : model.agents.flatMap(item => item.runs).some(run => run.task.id === "T1" && run.id === "R1" && run.look);
+  return { model, shows, headline: headlineOf(model), row: projectRows(model)[0] };
+}
+
+test("F-T1374-84, F-T1374-83, owner G438: every task state, kind of item and chief session: an item reaches the headline, its Then line or a restart action only when the chief may act on its task", () => {
+  const failures = [];
+  for (const state of TASK_STATES) for (const session of ["live", "ended"]) {
+    const clean = matrixBoard(state, "none", session).headline;
+    for (const kind of Object.keys(ITEMS).filter(name => name !== "none")) {
+      const { model, shows, headline, row } = matrixBoard(state, kind, session), acts = !CHIEF_MAY_NOT_ACT.includes(state), counted = shows && acts;
+      const amber = kind === "flagged run" && session === "live", works = kind === "stopped run" || (amber && counted) ? 1 : 0;
+      const kept = counted && session === "live" && (ITEMS[kind].repair ? "1 task in repair by its chief" : !amber && "1 agent stopped; its chief starts it again");
+      const asked = model.needs.some(need => needRow(need).rung === "question"), problem = counted && session === "ended" && !amber;
+      const [rung, action, then] = asked ? ["question", clean.action?.label ?? null, [problem && "1 problem", kept]]
+        : problem ? ["problem", "Copy a restart request for the chief", ["nothing else needs you", works && "1 agent works in 1 project"]]
+        : [works ? "moving" : "quiet", works ? "Open sample app" : null, [kept]];
+      const expected = { rung, action, then: then.some(Boolean) ? `Then: ${then.filter(Boolean).join(" · ")}` : null };
+      const got = { rung: headline.rung, action: headline.action?.label ?? null, then: headline.then };
+      if (["held", "replan"].includes(state) && kind !== "merge-refused" && !shows) failures.push(`${state} x ${kind} x ${session}: the card no longer shows the item`);
+      if (JSON.stringify(got) !== JSON.stringify(expected) || row.problem !== problem) failures.push(`${state} x ${kind} x ${session}: got ${JSON.stringify({ ...got, rowProblem: row.problem })}, want ${JSON.stringify({ ...expected, rowProblem: problem })}`);
+    }
+  }
+  assert.deepEqual(failures, [], `${failures.length} of ${TASK_STATES.length * 6 * 2} cases:\n${failures.join("\n")}`);
+});
+
+test("F-T1374-84: the matrix is not empty: each kind of item shows in the card of a task that the chief may act on, and reaches its headline", () => {
+  for (const kind of Object.keys(ITEMS).filter(name => name !== "none")) {
+    const { shows, headline } = matrixBoard(kind === "merge-refused" ? "verified" : "building", kind, "ended");
+    assert.deepEqual([shows, headline.rung, headline.action?.label], [true, "problem", "Copy a restart request for the chief"], kind);
   }
 });
 

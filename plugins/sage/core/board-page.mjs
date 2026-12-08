@@ -1,4 +1,4 @@
-import { COLUMN_WORDS, HEADLINE, PRIORITIES, UNKNOWN, chiefMark, needRow, needWord } from "./state-words.mjs";
+import { COLUMN_WORDS, HEADLINE, PRIORITIES, STOP_STATES, UNKNOWN, chiefMark, needRow, needWord } from "./state-words.mjs";
 
 export const DAY = 86_400_000, DONE_MS = 7 * DAY;
 const ROW_STATES = ["needs", "work", "waits", "done"];
@@ -12,7 +12,7 @@ const number = id => Number(String(id).replace(/^\D+/, "")) || 0;
 const stopped = run => run.look && (run.status !== "running" || run.flag?.level === "red");
 function workingOf({ tasks, agents = [] }) {
   const off = new Map();
-  for (const run of agents.flatMap(book => book.runs)) if (run.status === "running" && stopped(run)) off.set(run.task.key, (off.get(run.task.key) ?? 0) + 1);
+  for (const run of agents.flatMap(book => book.runs)) if (run.status === "running" && run.look && (stopped(run) || STOP_STATES.includes(tasks.find(task => task.key === run.task.key)?.state))) off.set(run.task.key, (off.get(run.task.key) ?? 0) + 1);
   return new Map(tasks.map(task => [task.key, Math.max(0, (task.agents ?? 0) - (off.get(task.key) ?? 0))]));
 }
 
@@ -50,7 +50,6 @@ export const HEADLINE_RULES = [
 ];
 const utcClock = at => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
-const repairable = task => !task.ended && !["held", "replan"].includes(task.state);
 const liveOf = chiefs => chiefs.some(chief => chief.session === "live") ? true : chiefs.length && chiefs.every(chief => chiefMark(chief) !== UNKNOWN) ? false : null;
 function chiefWorkOf(model, live) {
   const tasks = new Map(model.tasks.map(task => [task.key, task]));
@@ -61,8 +60,8 @@ function chiefWorkOf(model, live) {
   };
   return [
     ...(model.agents ?? []).filter(book => live.has(book.project)).flatMap(book => book.runs.filter(stopped).map(run => work("run", book.project, run.task, run.chief, { run }))),
-    ...model.tasks.filter(task => task.repairs?.length && repairable(task) && live.has(task.project)).map(task => work("repair", task.project, task, null, { repair: task.repairs[0] })),
-  ];
+    ...model.tasks.filter(task => task.repairs?.length && live.has(task.project)).map(task => work("repair", task.project, task, null, { repair: task.repairs[0] })),
+  ].filter(item => !STOP_STATES.includes(tasks.get(item.task.key)?.state));
 }
 const movingOf = (level, working) => [...level.work, ...level.needs].filter(key => working.get(key) > 0);
 const unread = project => project.unread?.length > 0;
@@ -110,7 +109,7 @@ export function projectRows(model) {
     return {
       key: project.key, name: project.name, chiefs: shown, folded: chiefs.length - shown.length,
       moves: first ? { key: first.key, name: first.name, column: COLUMN_WORDS[first.column] ?? null, agents: agents.get(first.key) } : null, more: Math.max(0, moving.length - 1),
-      needs: [...needs].map(([word, count]) => ({ word, count })), stopped: own.filter(item => item.kind === "run").length,
+      needs: [...needs].map(([word, count]) => ({ word, count })), stopped: (model.agents ?? []).flatMap(book => book.project === project.key ? book.runs.filter(stopped) : []).length,
       problem: unread(project) || mine.some(need => needRow(need).rung === "problem") || own.some(item => item.live !== true),
       done: doneOf(level.done, tasks), lastActivity: project.lastActivity ?? null,
     };
