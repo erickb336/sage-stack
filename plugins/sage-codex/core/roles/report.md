@@ -18,4 +18,4 @@ In a review or QA, each medium or high finding carries its proof, on indented li
 
 Every claim has its evidence in the same report: the command and what it printed, or a screenshot. "It works" without a command or a screenshot is not evidence.
 
-When you propose a follow-up or a next step, name the 100x option beside the practical one, with its cost and a first step that we can measure this week. Put it in RESULT, or under QUESTIONS when it is a product question; never under FINDINGS, where a word such as high in its cost can make the report unreadable.
+When you propose a task, a follow-up or a next step, name the 100x option beside the practical one, with its cost and a first step that we can measure this week. Put it in RESULT, or under QUESTIONS when it is a product question; never under FINDINGS, where a word such as high in its cost can make the report unreadable.

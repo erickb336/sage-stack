@@ -61,8 +61,9 @@ const DEFAULT_CAP = (() => {
 })();
 const LEAD_RESULTS = [.../\*\*RESULT\*\*: first line ((?:`\w+`(?:, | or )?)+)/.exec(TEXT)?.[1].matchAll(/`(\w+)`/g) ?? assert.fail("agents/lead.md lists the RESULT words")].map((m) => m[1]);
 const DISPATCH = JSON.parse(readFileSync(at("../plugins/sage/chief-bindings.json"), "utf8")).DISPATCH;
-const BLOCKED_STEP = (/^ {3}6\. \*\*A blocked report:\*\*[\s\S]*?(?=^ {3}7\. )/m.exec(DISPATCH)?.[0] ?? assert.fail("the chief bindings have step 6, a blocked report"))
-  + (DISPATCH.includes("`skills/sage/references/blocked-report.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/blocked-report.md"), "utf8") : assert.fail("step 6 points to its reference"));
+const STEP_6 = /^ {3}6\. \*\*A blocked report:\*\*[\s\S]*?(?=^ {3}7\. )/m.exec(DISPATCH)?.[0] ?? assert.fail("the chief bindings have step 6, a blocked report");
+const BLOCKED_STEP = STEP_6
+  + (STEP_6.includes("`skills/sage/references/blocked-report.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/blocked-report.md"), "utf8") : assert.fail("step 6 points to its reference"));
 const SAGE_MOVES = [...BLOCKED_STEP.matchAll(/^(?: {3})?- (\w+) to (\w+) \(`sage task <T> set state=\2`\)/gm)].map((m) => `${m[1]}>${m[2]}`);
 const READY_STEP = (/^ {3}5\. \*\*A ready report\*\*[\s\S]*?(?=^ {3}6\. )/m.exec(DISPATCH)?.[0] ?? assert.fail("the chief bindings have step 5, a ready report"))
   + (DISPATCH.includes("`skills/sage/references/moved-head.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/moved-head.md"), "utf8") : assert.fail("step 5 points to its reference for a moved head"));

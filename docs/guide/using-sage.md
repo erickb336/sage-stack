@@ -143,7 +143,7 @@ At most one big goal waits for you at a time.
 
 The chief, the lead, the designer, the PE, the investigate agent and the arena judge start with the delusion protocol.
 
-Every agent applies it to each recommendation, also a task, a follow-up or a next step. Its report names the 100x option beside the practical one, in RESULT, or under QUESTIONS when it is a product question. You pick the product direction; an agent makes an engineering choice itself and logs it.
+Every other agent gets it through the report: when an agent proposes a task, a follow-up or a next step, its report names the 100x option beside the practical one, in RESULT, or under QUESTIONS when it is a product question. You pick the product direction. An agent makes an engineering choice itself and names it in its report, and the chief logs it.
 
 ### A design page
 
