@@ -38,7 +38,7 @@ async function newPage(t, width) {
 }
 const shot = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true }); } };
 
-async function answering(t, { crashRecommend = "yes" } = {}) {
+async function answering(t, { crashRecommend = "yes", design = true, more = 0 } = {}) {
   const base = mkdtempSync(join(tmpdir(), "sage-board-levels-")), saved = { ...process.env }, fakes = join(base, "fakes");
   mkdirSync(fakes);
   for (const name of ["gh", "ps", "kill"]) { writeFileSync(join(fakes, name), `#!/bin/sh\necho fake-${name} >&2\nexit 1\n`); chmodSync(join(fakes, name), 0o755); }
@@ -54,13 +54,16 @@ async function answering(t, { crashRecommend = "yes" } = {}) {
   const as = (...args) => claude.sage([...args, "--project", project, "--chief", chief], env);
   for (const title of ["Sample shared list permissions", "Receipt mail", "Sample crash report screen"]) as("task", "add", "--name", tname(), "--title", title, "--size", "small", "--priority", "P1");
   as("gate", "add", "--message", QUESTION, "T1", "--question", "Can a viewer copy a shared list?", "--options", "yes|no", "--recommend", "yes");
-  as("task", "T2", "set", "state=designing");
-  const pages = as("pages", "T2");
-  mkdirSync(join(pages, "designs", "final"), { recursive: true });
-  writeFileSync(join(pages, "designs", "final", "index.html"), "<h1>Receipt mail, SAMPLE</h1>\n");
-  as("task", "T2", "set", "state=awaiting-you");
-  as("gate", "add", "T2", "--design", "designs/final", "--question", "Approve design v1 of the receipt mail?", "--recommend", "1", "--message", pageQuestion("T2", "designs/final/index.html"));
+  if (design) {
+    as("task", "T2", "set", "state=designing");
+    const pages = as("pages", "T2");
+    mkdirSync(join(pages, "designs", "final"), { recursive: true });
+    writeFileSync(join(pages, "designs", "final", "index.html"), "<h1>Receipt mail, SAMPLE</h1>\n");
+    as("task", "T2", "set", "state=awaiting-you");
+    as("gate", "add", "T2", "--design", "designs/final", "--question", "Approve design v1 of the receipt mail?", "--recommend", "1", "--message", pageQuestion("T2", "designs/final/index.html"));
+  }
   as("gate", "add", "--message", QUESTION, "T3", "--question", "Send crash reports on their own?", "--options", "yes|no", "--recommend", crashRecommend);
+  for (let i = 1; i <= more; i++) as("gate", "add", "--message", QUESTION, "T1", "--question", `Sample question number ${i}?`, "--options", "yes|no", "--recommend", "yes");
   const config = join(base, "home", ".config", "sage-board", "board.json"), stateDir = join(base, "home", ".config", "sage-board", "state");
   const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
   const { port } = await server.start();
@@ -452,6 +455,7 @@ test("T1250 keys: j and k move the selection, 1 to 3 answer the selected questio
   assert.equal(await selected(page), w.key("G1"), "no key acts with Ctrl, Cmd or Alt held");
   await page.waitForTimeout(300);
   assert.equal(w.answered("G1"), null, "Ctrl, Cmd or Alt with a number answers nothing");
+  await page.locator(`${w.need("G1")} button[data-key]:not([disabled])`).first().waitFor();
   await page.keyboard.press("2");
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "no", "2 answers the selected question with its second choice");
   await page.locator(`${w.need("G1")}, [data-answered="${w.key("G1")}"]`).getByText("You chose no").waitFor();
@@ -475,11 +479,68 @@ test("T1250 keys: j and k move the selection, 1 to 3 answer the selected questio
   await shot(page, "keys-answered-1440");
 });
 
+test("T1397: a double click or a double press of 1 on the big sentence answers only the question on screen at the first press, on All projects and on the project page, also when the next question takes its place before the second press (the page clock stands still, so the gap is exact in the page's time); a held 1 answers once; one click answers at once and Undo takes it back", async t => {
+  const PRESSES = [["click", 60], ["click", 150], ["click", 300], ["key", 60], ["key", 150], ["key", 300]], LONGER_THAN_ANY_SETTLE = 2000, seen = [], wanted = [];
+  for (const level of ["all", "project"]) {
+    const w = await answering(t, { design: false, more: 2 * PRESSES.length + 2 }), { page } = await newPage(t, 1440), gates = Array.from({ length: 2 * PRESSES.length + 4 }, (_, i) => `G${i + 1}`);
+    await page.addInitScript(() => {
+      const send = window.fetch;
+      window.answersWithoutReply = 0;
+      window.fetch = (url, ...rest) => String(url).endsWith("/api/answer") ? (window.answersWithoutReply++, send(url, ...rest).finally(() => window.answersWithoutReply--)) : send(url, ...rest);
+    });
+    const replied = async () => { for (let i = 0; i < 50 && await page.evaluate(() => window.answersWithoutReply); i++) await page.waitForTimeout(100); return page.evaluate(() => window.answersWithoutReply === 0); };
+    const ids = () => gates.filter(id => w.answered(id)), added = before => ids().filter(id => !before.includes(id)).join(" and ");
+    await page.clock.install();
+    await page.goto(`${w.origin}/app/${level === "project" ? w.project : ""}`);
+    await w.pair(page);
+    await page.clock.pauseAt(Date.now() + LONGER_THAN_ANY_SETTLE);
+    const head = page.locator(`main [data-level=${level}] .lv-head`), question = head.locator(".lv-hd"), choice = head.locator("button[data-key]:not([disabled])").first();
+    const next = shown => head.locator(`.lv-hd[data-need]:not([data-need="${shown}"])`).waitFor();
+    const settle = async () => { for (let i = 0; i < 50 && !await choice.count(); i++) { await page.clock.runFor(LONGER_THAN_ANY_SETTLE); await page.waitForTimeout(100); } await choice.waitFor(); };
+    for (const [how, gap] of PRESSES) {
+      await settle();
+      const shown = await question.getAttribute("data-need"), before = ids(), box = await choice.boundingBox();
+      if (how === "key") await question.focus();
+      const press = () => how === "click" ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2) : page.keyboard.press("1");
+      await press();
+      await next(shown);
+      if (how === "click" && gap === 60) await shot(page, `double-press-settling-${level}-1440`);
+      await page.clock.runFor(gap);
+      await press();
+      assert.equal(await until(page, () => ids().length > before.length), true, `${how} at ${level}: the first press answers`);
+      assert.equal(await replied(), true, "every answer that the page sent has its reply");
+      seen.push(`${level}: double ${how} ${gap} ms apart answers ${added(before)}`);
+      wanted.push(`${level}: double ${how} ${gap} ms apart answers ${shown.split("/").pop()}`);
+    }
+    await settle();
+    const held = await question.getAttribute("data-need"), before = ids();
+    await question.focus();
+    await page.keyboard.down("1");
+    await next(held);
+    await settle();
+    await page.keyboard.down("1");
+    await page.keyboard.up("1");
+    assert.equal(await replied(), true, "every answer that the page sent has its reply");
+    seen.push(`${level}: a held 1 that repeats after the next question settled answers ${added(before)}`);
+    wanted.push(`${level}: a held 1 that repeats after the next question settled answers ${held.split("/").pop()}`);
+
+    await settle();
+    await shot(page, `double-press-settled-${level}-1440`);
+    const shown = await question.getAttribute("data-need"), id = shown.split("/").pop();
+    await choice.click();
+    assert.equal((await until(page, () => w.answered(id)))?.answer, "yes", "one click on a question that has settled answers it");
+    await page.locator(`main [data-answered="${shown}"]`).getByRole("button", { name: "Undo" }).click();
+    assert.equal(await until(page, () => w.answered(id) === null), true, "Undo takes the answer back");
+  }
+  assert.deepEqual(seen, wanted, "each double press answers only the question on screen at its first press");
+});
+
 test("F-T1395-29 keys: when the recommended choice is not first in the logbook, it shows first on the project page and on the task page, key 1 records it and key 2 the other choice", async t => {
   const w = await answering(t, { crashRecommend: "no" }), { page } = await newPage(t, 1440);
   await page.goto(`${w.origin}/app/${w.project}`);
   await w.pair(page);
   const row = page.locator(w.need("G3"));
+  await row.locator("button[data-key]:not([disabled])").first().waitFor();
   assert.deepEqual(await row.locator("button[data-key]").allTextContents(), ["no (recommended)", "yes"], "the project page: the recommended choice first");
   assert.deepEqual(await row.locator("button[data-key]").evaluateAll(items => items.map(item => getComputedStyle(item, "::before").display)), ["block", "block"], "F-T1396-3: in a paired browser each button shows its key number");
   await row.focus();
