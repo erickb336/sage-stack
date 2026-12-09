@@ -760,6 +760,7 @@ kbd { font: 12px var(--mono); padding: 0 6px; margin-right: 4px; border: 1px sol
 .lv-acts .lv-open { display: inline-flex; align-items: center; min-height: 44px; }
 .lv-acts [data-key]::before { content: attr(data-key) / ""; font: 11.5px var(--mono); padding: 0 5px; border: 1px solid; border-radius: 4px; opacity: .65; }
 .lv-acts [data-key]:disabled::before { display: none; }
+@keyframes settle { from { opacity: .2; } }
 .lv-ans { color: var(--muted); display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .lv-ans b { color: var(--text); }
 .lv-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 var(--s5); }
