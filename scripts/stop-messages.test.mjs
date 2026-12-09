@@ -48,6 +48,16 @@ test("F-T1386-9: a pairing link passes only in the board's start line after the 
   assert.ok(messageMiss(`PROGRESS\n\n${link}`).names.includes("pairing link"), "a message that names a kind");
 });
 
+test("F-T1396-11: the line before a pasted chat board is the board's only when it is the board's headline, with its label; the chief's own line there is still checked", () => {
+  const own = "Open http://127.0.0.1:4/app/#pair=abc to pair. Shall I merge T12?", board = "sage board · 07:18 CET\n\n### Needs you\nNothing waits for you.\n\nMore: http://127.0.0.1:4";
+  const names = ["pairing link", "raw ids", "hidden ask"];
+  assert.deepEqual(messageMiss(`${board}\n\n${own}`)?.names, names, "after the board");
+  assert.deepEqual(messageMiss(`${own}\n\n${board}`)?.names, names, "right before the board");
+  assert.deepEqual(messageMiss(`Needs you soon: T12. ${own}\n\n${board}`)?.names, names, "a line that only starts like a label");
+  for (const line of ["All is quiet: Nothing moves and nothing needs you.", "Needs you · 1 of 3: sample app asks: Keep the old pages?", "Needs you: sample app asks: Keep the old pages?", "Not updated: Not updated since 07:10 CET."])
+    assert.equal(messageMiss(`${line}\n\n${board}`), undefined, line);
+});
+
 test("F-T1378-4: the owner's task view, printed as it is at the start of the reply, passes; the chief's own words after it are checked", () => {
   const model = buildBoardModel([{ id: "sample", label: "Sample source", diagnostics: [], projects: [{ key: "sample/p", name: "p", diagnostics: [], tables: { tasks: [{ id: "T1", title: "Board names", size: "small", risk: "", route: "build,code-review,qa", state: "held", branch: "", pr: "7", round: "1", keys: "" }], gates: [] } }] }], { now: "2026-10-08T20:00:00Z" });
   const view = renderTaskText(model.tasks[0]);

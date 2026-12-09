@@ -760,6 +760,7 @@ test("T1396: the chat board's first line is the page's headline, from the one co
     assert.equal(line, `${page.label}: ${page.say}`, `${rung}: the page and the chat board say the same`);
     assert.deepEqual(textProblems(text), [], `${rung}: the message check reads the whole chat board as the board's, not the chief's`);
     assert.deepEqual(textProblems(`${text}\n\nShall I merge it?`).length, 1, `${rung}: the chief's own words after the board are still checked`);
+    assert.deepEqual(textProblems(`Shall I merge it?\n\n${text}`).length, 1, `${rung}: F-T1396-11: the chief's own line right before the board is still checked`);
   }
 });
 

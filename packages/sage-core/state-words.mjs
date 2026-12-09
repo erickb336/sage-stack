@@ -259,35 +259,38 @@ const OLD_READ = {
   watch: () => "The board cannot watch the logbooks for changes now",
   changing: where => `The board saw ${where ?? "a logbook"} change during each new read`,
 };
+export const HEADLINE_LABELS = { behind: "Not updated", reading: "Reading", start: "Start", question: "Needs you", problem: "Problem", moving: "All is well", quiet: "All is quiet" };
+export const oneOf = count => ` · 1 of ${count}`;
+const L = HEADLINE_LABELS;
 export const HEADLINE = {
   behind: f => {
     const old = !f.lost && !f.model?.saved && f.model?.oldRead || null, where = old?.projects.length ? names(old.projects) : null;
-    return { label: "Not updated", mark: MARKS.unknown, say: f.since !== null ? `Not updated since ${f.clock(f.since)}.` : f.model ? "Not updated." : "The board cannot reach its server.",
+    return { label: L.behind, mark: MARKS.unknown, say: f.since !== null ? `Not updated since ${f.clock(f.since)}.` : f.model ? "Not updated." : "The board cannot reach its server.",
       more: f.lost ? "The board lost its link to the server on this Mac. It tries again by itself."
         : old ? `${OLD_READ[old.why](where)}, so it shows its last good read, and a new question may wait. ${OLD_READ_AGAIN[old.why]}`
         : "This is the read that the board saved. It reads the logbooks again now.", action: old && old.why !== "changing" ? SAW : null, then: null };
   },
-  reading: () => ({ label: "Reading", mark: MARKS.unknown, say: "The board reads your projects.", more: "This takes a few seconds after the board starts. The answer shows here by itself.", action: null, then: null }),
+  reading: () => ({ label: L.reading, mark: MARKS.unknown, say: "The board reads your projects.", more: "This takes a few seconds after the board starts. The answer shows here by itself.", action: null, then: null }),
   start: f => {
     const archived = f.model.projects.length;
-    return { label: "Start", mark: MARKS["not started"], say: archived ? "Every project is archived. Start a chief in a project, and its work shows here." : "No project yet. Start a chief in a project, and its work shows here.",
+    return { label: L.start, mark: MARKS["not started"], say: archived ? "Every project is archived. Start a chief in a project, and its work shows here." : "No project yet. Start a chief in a project, and its work shows here.",
       more: "A chief runs in Claude Code or Codex. It turns your requests into tasks and runs agents on them. This board only reads what the chiefs record on this Mac.",
       action: { kind: "copy", label: "Copy", text: START_PHRASE }, steps: START_STEPS, then: thenLine([archived && `${counted(archived, "archived project")} in the list below; open ${verb(archived, "it", "one")} to restore it`]) };
   },
   question: f => {
     const [first, ...others] = f.questions, { need, task } = first, own = need.kind === "merge" || isDesign(need);
-    return { label: f.questions.length > 1 ? `Needs you · 1 of ${f.questions.length}` : "Needs you", mark: MARKS["needs you"], say: askOf(first), key: need.key, at: need.askedAt ?? null,
+    return { label: f.questions.length > 1 ? L.question + oneOf(f.questions.length) : L.question, mark: MARKS["needs you"], say: askOf(first), key: need.key, at: need.askedAt ?? null,
       more: [own ? need.question : task ? `The task ${task} waits for ${needRow(need).waits ?? "this answer"}.` : first.text, need.recommendation && `The chief recommends ${need.recommendation}.`].filter(Boolean).join(" ") || null,
       action: answerAction(need), then: thenLine([others.length && `${others.length} more`, others.length && askOf(others[0]), f.problems.length && counted(f.problems.length, "problem"), restarts(f.restarts), repairs(f.repairs)]) };
   },
-  problem: f => ({ label: "Problem", mark: MARKS.problem, ...PROBLEM[f.problems[0].kind](f.problems[0]),
+  problem: f => ({ label: L.problem, mark: MARKS.problem, ...PROBLEM[f.problems[0].kind](f.problems[0]),
     then: thenLine([f.problems.length > 1 ? `${f.problems.length - 1} more ${verb(f.problems.length - 1, "problem", "problems")}` : !CANNOT_SEE.includes(f.problems[0].kind) && "nothing else needs you",
       f.agents && `${counted(f.agents, "agent")} ${verb(f.agents, "works", "work")} in ${counted(f.working.length, "project")}`, restarts(f.restarts), repairs(f.repairs)]) }),
   moving: f => {
     const [one] = f.working, more = one?.tasks > 1 ? ` and ${counted(one.tasks - 1, "more task")}` : "";
-    return { label: "All is well", mark: MARKS["in progress"], say: f.working.length === 1 ? `${one.name}: ${counted(one.agents, "agent")} ${verb(one.agents, "works", "work")} on ${one.task}${more}. Nothing needs you.`
+    return { label: L.moving, mark: MARKS["in progress"], say: f.working.length === 1 ? `${one.name}: ${counted(one.agents, "agent")} ${verb(one.agents, "works", "work")} on ${one.task}${more}. Nothing needs you.`
       : `Nothing needs you. ${counted(f.agents, "agent")} ${verb(f.agents, "works", "work")} on ${counted(f.tasks, "task")} in ${counted(f.working.length, "project")}.`,
       more: doneLine(f.done), action: f.working.length === 1 && !f.project ? { kind: "open-project", label: `Open ${one.name}`, key: one.key } : doneAction(f.done), then: thenLine([restarts(f.restarts), repairs(f.repairs)]) };
   },
-  quiet: f => ({ label: "All is quiet", mark: MARKS["not started"], say: "Nothing moves and nothing needs you.", more: doneLine(f.done), action: doneAction(f.done), then: thenLine([restarts(f.restarts), repairs(f.repairs)]) }),
+  quiet: f => ({ label: L.quiet, mark: MARKS["not started"], say: "Nothing moves and nothing needs you.", more: doneLine(f.done), action: doneAction(f.done), then: thenLine([restarts(f.restarts), repairs(f.repairs)]) }),
 };
