@@ -309,7 +309,7 @@ test("F-T1374-84, F-T1374-88, owner G438, G439: every task state, kind of item, 
       const name = `${copy} x ${state} x ${kind} x ${session}`;
       if (shows !== SHOWN[kind](state, copy)) failures.push(`${name}: the card ${shows ? "shows" : "does not show"} the item`);
       if (card.chiefMayAct !== acts) failures.push(`${name}: chiefMayAct is ${card.chiefMayAct}`);
-      if ((copy === "moved" || ENDED_STATES.includes(state)) && model.needs.length) failures.push(`${name}: a task that is not open asks ${model.needs.map(need => need.question).join(" · ")}`);
+      if (copy === "moved" && model.needs.length) failures.push(`${name}: the old copy of a moved task asks ${model.needs.map(need => need.question).join(" · ")}`);
       if (JSON.stringify(got) !== JSON.stringify(expected) || row.problem !== problem) failures.push(`${name}: got ${JSON.stringify({ ...got, rowProblem: row.problem })}, want ${JSON.stringify({ ...expected, rowProblem: problem })}`);
     }
   }
@@ -329,10 +329,10 @@ test("T1393: the read-only old copy of a moved task asks the owner nothing: no n
   assert.deepEqual(failures, [], `${failures.length} of 12 cases:\n${failures.join("\n")}`);
 });
 
-test("T1393: an ended task asks the owner nothing, also with an open question in a live logbook; the same question on an open task asks", () => {
+test("T1393, R1077: an open question on a task of a live logbook asks the owner as on main, also when the task is merged or concluded; an abandoned task's row is done, so it does not ask", () => {
   const gates = [{ id: "G1", task: "T1", question: "Ship the sample change?", options: "ship|wait", recommendation: "ship", default: "", answer: "", at: at(1) }];
   for (const state of [...ENDED_STATES, "building"]) {
-    const { model, raw, headline, card } = matrixBoard(state, { gates, decisions: [{ at: at(0.5), task: "T1", decision: `state ${state}`, why: "" }] }, "live"), asks = state === "building";
+    const { model, raw, headline, card } = matrixBoard(state, { gates, decisions: [{ at: at(0.5), task: "T1", decision: `state ${state}`, why: "" }] }, "live"), asks = state !== "abandoned";
     assert.ok(raw.tasks.find(task => task.key === card.key).visible, `${state}: the board shows the task, so a need on it would show too`);
     assert.deepEqual([model.needs.map(need => need.question), raw.counts.needsOwner, headline.rung === "question"], [asks ? ["Ship the sample change?"] : [], asks ? 1 : 0, asks], state);
   }
