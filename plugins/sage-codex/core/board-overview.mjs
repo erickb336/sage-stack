@@ -279,6 +279,7 @@ export function taskPanel(model, key) {
   const steps = task.loop.steps.map(step => ({ key: step.key, label: step.label, status: step.status, detail: step.detail, parts: (step.parts ?? []).map(([name, status]) => ({ name, status })) }));
   return {
     ...taskRow(task, chiefs, namesOf(model)),
+    moved: !!task.moved,
     at: model.at,
     route: task.route ? task.route.split(",") : [], risk: task.risk || null, branch: task.branch || null,
     logbook: task.project.slice(task.project.indexOf("/") + 1),

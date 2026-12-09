@@ -25,7 +25,8 @@ const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${l
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
   clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length });
-const phraseOf = card => PHRASE[card.state](factsOf(card));
+export const MOVED_COPY = "the task moved to the shared logbook, and its work goes on there. This old copy is read-only";
+const phraseOf = card => card.moved ? MOVED_COPY : PHRASE[card.state](factsOf(card));
 
 export function taskWord(card) {
   const { state, waitLine = null } = card ?? {}, reasons = card?.reasons ?? [], problems = card?.problems ?? [];

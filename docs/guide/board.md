@@ -386,7 +386,7 @@ When the merge check refuses a PR's head, or the checks or QA failed on it, the 
 
 The old, read-only copy of a task that moved to the shared logbook asks you nothing. Its open question or its merge is not in Needs you, in the big sentence, in a count or on the chat board. The moved task's live copy in the shared logbook asks you instead.
 
-The old copy's state word is not "needs you", and its step line says that the task moved.
+The old copy's state word is not "needs you". Its row on the Tasks page, its task page and its step line say that the task moved to the shared logbook and that this copy is read-only.
 
 An open question on a task of a live logbook still asks you, also when the task is merged or concluded.
 
