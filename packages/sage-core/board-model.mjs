@@ -304,7 +304,7 @@ function card(source, project, group, task, now, graph, landing, waits) {
   const label = id => chiefOf(id) ? chiefName(id, chiefOf(id).provider) : id;
   const allGates = rows(project, "gates", task), gates = allGates.filter(gate => openGate(gate, task));
   const gateOwner = gate => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
-  const reasons = (project.old && ENDED.includes(task.state) ? NONE : gates).map(gate => {
+  const reasons = gates.map(gate => {
     const { breakdown, name, lost } = gateGraph(gate, graph);
     const replace = gate.kind === "replace" && replaceOf(gate), options = optionsOf(gate);
     const more = replace ? replace.tasks.length - 1 : 0, what = more ? `this task and ${more} more` : `this task${task.pr ? " and its pull request" : ""}`;
@@ -880,7 +880,8 @@ function cardsOf(sources, at, landing, cache) {
   const movedOut = new Set(bases.filter(task => task.movedFrom).map(task => `${task.group} ${task.movedFrom}`));
   const conflicts = conflictsOf(bases), designs = approvedDesigns(sources, baseOf), release = new Map();
   const releases = sources.flatMap(source => source.projects.map(project => releasesOfBook(project, groupOf.get(project.key), graphs.get(project.key), baseOf, release)).filter(Boolean));
-  const tasks = entries.map((entry, i) => { const task = entry.base; return withValues(entry, { name: names[i].name, named: names[i].given, moved: task.old && movedOut.has(`${task.group} ${task.old.provider} ${task.id}`) || undefined, ...namedWaits(task, baseOf), mayConflict: conflicts.get(task.key) ?? task.mayConflict, design: designs.get(task.key), release: release.get(task.key) }); });
+  const tasks = entries.map((entry, i) => { const task = entry.base, moved = task.old && movedOut.has(`${task.group} ${task.old.provider} ${task.id}`) || undefined;
+    return withValues(entry, { name: names[i].name, named: names[i].given, moved, reasons: isOpen({ state: task.state, moved }) ? task.reasons : NONE, ...namedWaits(task, baseOf), mayConflict: conflicts.get(task.key) ?? task.mayConflict, design: designs.get(task.key), release: release.get(task.key) }); });
   const byKey = new Map(tasks.map(task => [task.key, task]));
   const milestones = sources.flatMap(source => source.projects.flatMap(project => milestonesOf(source, project, groupOf.get(project.key), graphs.get(project.key), byKey)));
   const milestoneNeeds = [...milestones.filter(milestone => milestone.need).map(milestone => milestone.need),

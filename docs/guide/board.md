@@ -384,6 +384,8 @@ Needs you also has items that no task holds: a stuck milestone, a breakdown gate
 
 When the merge check refuses a PR's head, or the checks or QA failed on it, the chief must fix it: the task stays "in progress" with the reason (for example "Checks failed on the recorded PR head; the chief repairs it."), and it is not in Needs you.
 
+A task that is not open asks you nothing: a merged, concluded or abandoned task, and the old copy of a task that moved to the shared logbook. Its open question or its merge is not in Needs you, in the big sentence, in a count or on the chat board. The moved task's live copy in the shared logbook asks you instead.
+
 ## Tasks
 
 <img alt="The Tasks page of the board, with SAMPLE DATA: the Group by switch, then the tasks of each milestone, one row for each task with its priority, title, kind, state word, chief and step." src="../assets/board-tasks.png" width="100%">
