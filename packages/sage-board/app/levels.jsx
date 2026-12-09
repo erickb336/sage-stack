@@ -161,9 +161,11 @@ const Choice = ({ need, option, place, disabled, onClick }) => (
   </button>
 );
 
+const DOUBLE_CLICK_TIME = 500;
 export function Answer({ need, writes, archived }) {
-  const [said, setSaid] = useState(null), [busy, setBusy] = useState(false);
-  const can = writes === "paired" && !archived && !busy && !said?.ok;
+  const [said, setSaid] = useState(null), [busy, setBusy] = useState(false), [settled, setSettled] = useState(false);
+  useEffect(() => { const timer = setTimeout(setSettled, DOUBLE_CLICK_TIME, true); return () => clearTimeout(timer); }, []);
+  const can = writes === "paired" && !archived && !busy && !said?.ok && settled;
   const answer = async i => {
     setBusy(true);
     setSaid({ ...await post("answer", { logbook: need.logbook, gate: need.gate, option: i + 1, digest: need.digest }), option: need.options[i] });
@@ -171,7 +173,7 @@ export function Answer({ need, writes, archived }) {
   };
   if (said?.ok) return <p className="lv-ans" role="status">You chose <b>{said.option}</b>. Recorded in the logbook. It waits for the chief to pick it up. <UndoButton logbook={need.logbook} gate={need.gate} onDone={done => done.ok && setSaid(null)} /></p>;
   return <>
-    <div className="lv-acts">
+    <div className="lv-acts" style={settled ? undefined : { animation: `settle ${DOUBLE_CLICK_TIME}ms ease-in` }}>
       {shownChoices(need).map(([option, i], place) => <Choice key={option} need={need} option={option} place={place} disabled={!can} onClick={() => answer(i)} />)}
       <a className="lv-open" href={questionLink(need.key)} data-open>Open the question</a>
       {archived && <span className="faint">Restore the project to answer.</span>}

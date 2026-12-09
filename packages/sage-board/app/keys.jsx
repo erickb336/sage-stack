@@ -62,7 +62,7 @@ export function Keys({ up }) {
       if (key === "u" && now.current.up) { location.hash = now.current.up; return; }
       if (!row) return;
       if (key === "o" || (key === "Enter" && !document.activeElement.matches("a, button"))) { event.preventDefault(); return openRow(row); }
-      if (/^[1-3]$/.test(key)) {
+      if (/^[1-3]$/.test(key) && !event.repeat) {
         const option = row.querySelector(`[data-key="${key}"]`);
         if (option) option.click();
         else if (row.dataset.design !== undefined) openRow(row);

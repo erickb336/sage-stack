@@ -183,6 +183,7 @@ All projects answers four questions in about 10 seconds, with no click: which pr
 - **While the board is behind,** a red line over the project table says that its rows show the last read.
 - **The top bar** says "Live · read 09:12" while the read is current, also when the big sentence names a problem of one project. It says "Not updated" only when the big sentence says it too.
 - **After an answer,** a green line keeps it, with Undo, until the chief picks it up: "✓ You chose Email for Receipt mail. It waits for Claude · C1 to pick it up." The next question takes the big sentence.
+- **A new question's choices** fade in, and take no click or key for half a second after they show: the usual double-click time. So the second click of a double click, or a second press of `1`, never answers the next question, which you did not read. A number key that you hold down answers once.
 - **A browser that is not paired** shows the choices but cannot click them, with the pairing box under them. A long choice wraps onto more lines, so that its whole text shows, also at 390 px.
 
 **The project table.** A click on a row opens its project.
