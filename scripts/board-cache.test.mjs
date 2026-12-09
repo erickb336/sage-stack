@@ -371,3 +371,21 @@ test("T1303 (F-T1303-7): the card cache keeps nothing of a logbook that left the
   buildBoardModel(sources(["second-abcdef"]), { now: iso(T0), cards });
   assert.deepEqual({ contexts: [...cards.contexts.keys()], cards: [...cards.entries.keys()] }, { contexts: ["sample/second-abcdef"], cards: ["sample/second-abcdef/T1"] }, "after the first logbook left, the cache keeps only the second logbook");
 });
+
+test("T1393 (F-T1393-5): when a task moves to the shared logbook, or its adoption row goes away, the kept cards give a full build's model, and the old copy's word and step line follow the move", t => {
+  const w = world(); w.now = T0;
+  t.after(() => rmSync(w.base, { recursive: true, force: true }));
+  logbook(w.old, { tasks: [task("T7", "Sample old task", "merged"), task("T12", "Sample moving task", "awaiting-you")], decisions: [{ at: iso(T0 - 2 * DAY), task: "T7", decision: "state merged", why: "sample" }],
+    gates: [{ id: "G9", task: "T12", question: "Sample old question?", options: "yes|no", recommendation: "yes", default: "yes", at: iso(T0 - DAY) }] }, { "moved.json": "{}\n" });
+  const file = join(w.book, "tasks.tsv"), [head, ...body] = readFileSync(file, "utf8").trimEnd().split("\n");
+  const stay = `${[`${head}\tadoption`, ...body.map(row => `${row}\t`)].join("\n")}\n`;
+  const moved = `${stay}${line(COLS.tasks, task("T12", "Sample moving task", "building", { chief: "C1" }))}\t${JSON.stringify({ version: 2, provider: "claude", task: "T12" })}\n`;
+  writeFileSync(file, stay);
+  let on = false;
+  const step = { name: "an adoption row in the shared logbook", expect: "cards", change: () => { on = !on; writeFileSync(file, on ? moved : stay); } }, seen = [];
+  replay(w, [step, step], (_, { model }) => {
+    const old = model.tasks.find(card => card.old && card.id === "T12");
+    seen.push({ moved: !!old.moved, word: old.word, asks: old.reasons.length, need: old.loop.now.needs || old.loop.steps.some(item => item.status === "need") });
+  });
+  assert.deepEqual(seen, [{ moved: true, word: "in progress", asks: 0, need: false }, { moved: false, word: "needs you", asks: 1, need: true }]);
+});

@@ -126,7 +126,7 @@ function stepLine(task, runs) {
   if (["verified", "pr-ready"].includes(state) && (autopilot || !build) && !reasons.length) who = "chief";
   if (state === "awaiting-you" && answered) who = "chief";
   if (gate && who !== "done") who = "owner";
-  else if (problems.length && who === "owner") who = "chief";
+  else if ((problems.length || task.moved) && who === "owner") who = "chief";
 
   const reviewName = i => build ? `review cycle ${i} of ${required}` : required > 1 ? `evidence review ${i} of ${required}` : "the evidence review";
   const NAME = { plan: task.state === "designing" ? "the design" : "the plan", build: build ? "the build" : "the investigation", review: reviewName(at + 1), repair: `repair round ${round} of ${rounds}`, merge: build ? "the merge" : "the conclusion" };
@@ -135,7 +135,7 @@ function stepLine(task, runs) {
   const runText = run => needsLook(run.flag) ? `For the ${AGENT_WORD[run.role] ?? run.role} (run ${run.id}), ${run.flag.why}${/[.?!]$/.test(run.flag.why) ? "" : "."}`
     : `The ${AGENT_WORD[run.role] ?? run.role} (${run.evidence?.data.provider ? `${run.evidence.data.provider}, ` : ""}run ${run.id}) is at work. It started ${ago(run)}.${run.flag ? ` ${cap(run.flag.why)}.` : ""}`;
   const queueText = run => `The ${AGENT_WORD[run.role] ?? run.role} (run ${run.id}) waits for an agent slot: place ${run.place} in the project's queue. It starts when a running agent ends.`;
-  const heldAt = gate ? `Held at gate ${gate.id} (the question above).` : null;
+  const heldAt = gate ? `Held at gate ${gate.id} (the question above).` : task.moved ? MOVED : null;
   const status = who === "owner" ? "need" : problems.length ? "blocked" : failed.length ? "fail" : who === "agent" ? flagged.length ? partOfRun(flagged[0]) : live.length ? "run" : started ? "idle" : "wait" : who === "chief" ? "idle" : "done";
   const agentDetail = idle => flagged.length ? runText(flagged[0]) : live.length ? runText(live[0]) : queued.length ? queueText(queued[0]) : idle;
 
@@ -201,6 +201,7 @@ function stepLine(task, runs) {
   const noHead = build && reviewing && !head ? " The board does not know the PR's last commit." : "";
   const nowText = who === "done" ? { merged: build ? "Merged." : "Done.", concluded: build ? "Closed with no merge." : "Concluded. The report went to you.", abandoned: "Abandoned." }[state]
     : problems.length ? problems.map(problem => problem.text).join(" ")
+    : task.moved ? MOVED
     : allClean ? build ? `The reviews are done, with ${plural(required, "clean cycle")} on ${sha}.` : "The evidence review is done."
     : failed.length ? `${cap(and(failed))} failed${sha ? ` on ${sha}` : ""}.`
     : who === "chief" ? CHIEF[state]()
@@ -229,12 +230,13 @@ function stepLine(task, runs) {
   };
   NEXT["pr-ready"] = NEXT.verified;
   const AFTER = { replan: "The chief briefs it again after your answer.", "awaiting-you": `${cap(NAME.build)} is briefed after your answer.` };
-  const next = who === "done" ? null : gate ? AFTER[state] ?? `${cap(name)} ${started ? "goes on" : "starts"} after your answer.` : NEXT[state];
+  const next = who === "done" || task.moved ? null : gate ? AFTER[state] ?? `${cap(name)} ${started ? "goes on" : "starts"} after your answer.` : NEXT[state];
   const made = { build, investigate: route.includes("investigate") };
   if (!route.length) return { steps: [], current: null, name: null, ...made, cycles: null, now: needs ? { needs: true, text: needs } : { needs: false, stale: false, text: NO_ROUTE }, next: null };
   return { steps, current: step, name: name || null, ...made, cycles: { clean: judged ? cycles.filter(clean).length : null, required }, now: needs ? { needs: true, text: needs } : { needs: false, stale: ["stale", "lost"].includes(status), text: nowText }, next };
 }
 const NO_ROUTE = "The logbook records no route for this task, so the board shows no steps.";
+const MOVED = "The task moved to the shared logbook, and its work goes on there. This old copy is read-only.";
 
 
 const taskRows = memo(tasks => tasks.filter(task => /^T[1-9]\d*$/.test(task.id)));
@@ -242,6 +244,7 @@ const namesOf = memo(tasks => taskNames(taskRows(tasks)));
 const graphIn = memo((tasks, milestones, gates, decisions) => shownGraph(waitGraph(taskRows(tasks), milestones, gates, decisions), gates));
 const graphOf = ({ tables }) => graphIn(tables.tasks ?? NONE, tables.milestones ?? NONE, tables.gates ?? NONE, tables.decisions ?? NONE);
 const waitsIn = memo(() => new Map());
+const movedFroms = memo(tasks => taskRows(tasks).map(task => movedIn({ shared: true }, task).movedFrom).filter(Boolean));
 const cardWaits = (task, graph) => { const kept = waitsIn(graph); if (!kept.has(task.id)) kept.set(task.id, waitsFor(task, graph)); return kept.get(task.id); };
 const LOST_FIX = id => `ask the chief to repair the logbook, or to propose ${id} again.`;
 const gateGraph = (gate, graph) => {
@@ -284,7 +287,7 @@ function carryOver(checkout, task, head, rows) {
   return result;
 }
 
-function card(source, project, group, task, now, graph, landing, waits) {
+function card(source, project, group, task, now, graph, landing, waits, moved) {
   let until = Infinity, outside = false;
   const used = outsideCounts().uses;
   const soon = at => { if (at > now && at < until) until = at; };
@@ -304,7 +307,7 @@ function card(source, project, group, task, now, graph, landing, waits) {
   const label = id => chiefOf(id) ? chiefName(id, chiefOf(id).provider) : id;
   const allGates = rows(project, "gates", task), gates = allGates.filter(gate => openGate(gate, task));
   const gateOwner = gate => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
-  const reasons = (project.old && ENDED.includes(task.state) ? NONE : gates).map(gate => {
+  const reasons = gates.map(gate => {
     const { breakdown, name, lost } = gateGraph(gate, graph);
     const replace = gate.kind === "replace" && replaceOf(gate), options = optionsOf(gate);
     const more = replace ? replace.tasks.length - 1 : 0, what = more ? `this task and ${more} more` : `this task${task.pr ? " and its pull request" : ""}`;
@@ -367,7 +370,7 @@ function card(source, project, group, task, now, graph, landing, waits) {
   const inferred = pr?.data.state === "open" && worker && !agents.length;
   if (inferred && !["merged", "concluded", "abandoned"].includes(task.state)) reasons.push({ kind: "review-wait", text: "The PR has inferred provider work and waits for review." });
   const problems = reasons.filter(reason => CHIEF_FIXES.includes(reason.kind));
-  if (problems.length) reasons.splice(0, reasons.length, ...reasons.filter(reason => !problems.includes(reason)));
+  const oldCopyAsksNothing = moved || !!project.old && ENDED.includes(task.state), asks = oldCopyAsksNothing ? NONE : reasons.filter(reason => !problems.includes(reason));
   const column = merge && !merge.ok ? "review" : COLUMNS.find(([, , states]) => states.includes(task.state))?.[0] ?? null;
   const milestone = task.milestone ? graph.milestones.get(task.milestone) : null;
   const completionDecision = rows(project, "decisions", task).filter(row => row.decision === `state ${task.state}`).at(-1);
@@ -379,7 +382,7 @@ function card(source, project, group, task, now, graph, landing, waits) {
     ...rows(project, "findings", task).map(row => ({ ...row, movedFrom: (moves.to.get(task.id) ?? NONE).find(({ move }) => move.key === row.key)?.row.task ?? null })),
     ...(moves.from.get(task.id) ?? NONE).map(({ row, move }) => ({ severity: move.severity ?? "", summary: row.decision.slice(row.decision.indexOf(":") + 1).trim(), ...found(move.to, move.key), run: move.from ?? "", task: task.id, key: move.was, status: "moved", reason: "", movedTo: move.to })),
   ];
-  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: waitLine(task, waits, column), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), column, prEvidence: pr, currentHead: head, modeEvidence: mode, completedAt, addedAt: rows(project, "decisions", task).find(row => row.decision === TASK_ADDED)?.at ?? null, boardAnswers, visible: column !== "done" || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons, problems, runs, ledger, gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task) };
+  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: waitLine(task, waits, column), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), column, prEvidence: pr, currentHead: head, modeEvidence: mode, completedAt, addedAt: rows(project, "decisions", task).find(row => row.decision === TASK_ADDED)?.at ?? null, boardAnswers, visible: column !== "done" || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons: asks, problems, runs, ledger, gates: oldCopyAsksNothing ? NONE : gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task), ...(moved && { moved }) };
   if (column === "done" && completedAt !== null) { soon(completedAt); soon(completedAt + DONE_MS + 1); }
   result.word = taskWord(result).word;
   return { base: result, until: outsideCounts().uses > used ? now : outside ? Math.min(until, now + OUTSIDE_MS) : until };
@@ -827,12 +830,12 @@ function same(a, b) {
 }
 const contextOf = (source, project, group) => JSON.stringify([source.id, source.label, source.provider, source.config, project.key, project.shared, project.old, project.checkout, project.repository, project.chiefs, project.goneCheckouts, project.uncheckedCheckouts, project.checkouts, project.diagnostics, project.instructionEvidenceVersion, group.key, group.name, group.archived]);
 const TASK_TABLES = ["runs", "ledger", "decisions", "gates", "findings"];
-function inputsOf(project, task, graph, waits, context) {
+function inputsOf(project, task, graph, waits, context, moved) {
   const records = byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE, moves = movesOf(project.tables.decisions ?? NONE), from = moves.from.get(task.id) ?? NONE;
   const milestone = task.milestone ? graph.milestones.get(task.milestone) : null, open = rows(project, "gates", task).filter(gate => openGate(gate, task));
   return [context, task, ...TASK_TABLES.map(name => rows(project, name, task)), records,
     placesOf(project.tables.runs ?? NONE).get(task.id) ?? NONE, moves.to.get(task.id) ?? NONE, from, from.length ? from.map(({ move }) => rows(project, "findings", { id: move.to }).find(row => row.key === move.key)) : NONE,
-    waits, milestone?.name, milestone?.pilot, open.length ? open.map(gate => gateGraph(gate, graph)) : NONE];
+    waits, moved, milestone?.name, milestone?.pilot, open.length ? open.map(gate => gateGraph(gate, graph)) : NONE];
 }
 function withValues(entry, values) {
   if (!(entry.mid && entry.midOf === entry.base && Object.keys(values).every(key => same(entry.mid[key], values[key])))) [entry.mid, entry.midOf] = [{ ...entry.base, ...values }, entry.base];
@@ -853,6 +856,7 @@ function cardsOf(sources, at, landing, cache) {
     ...source.projects.flatMap(project => (project.notes ?? NONE).map(message => ({ source: source.id, project: groupOf.get(project.key)?.name ?? project.name, message })))])];
   const graphs = new Map(sources.flatMap(source => source.projects.map(project => [project.key, graphOf(project)])));
   const kept = cache?.entries, contexts = new Map(), entries = [], names = [];
+  const movedOut = new Set(sources.flatMap(source => source.projects.filter(project => project.shared).flatMap(project => movedFroms(project.tables.tasks ?? NONE).map(from => `${groupOf.get(project.key)?.key} ${from}`))));
   let built = 0;
   for (const source of sources) for (const project of source.projects) {
     const group = groupOf.get(project.key), graph = graphs.get(project.key), named = namesOf(project.tables.tasks ?? NONE);
@@ -865,11 +869,12 @@ function cardsOf(sources, at, landing, cache) {
     let context = kept && contextOf(source, project, group);
     if (kept) contexts.set(project.key, context = cache.contexts.get(project.key) === context ? cache.contexts.get(project.key) : context);
     for (const task of taskRows(project.tables.tasks ?? NONE)) {
-      const waits = cardWaits(task, graph), inputs = kept && inputsOf(project, task, graph, waits, context), old = kept?.get(`${project.key}/${task.id}`);
+      const waits = cardWaits(task, graph), moved = !!project.old && movedOut.has(`${group?.key} ${project.old.provider} ${task.id}`);
+      const inputs = kept && inputsOf(project, task, graph, waits, context, moved), old = kept?.get(`${project.key}/${task.id}`);
       let entry = old && old.at <= at && at < old.until && same(old.inputs, inputs) ? Object.assign(old, { inputs }) : null;
       if (!entry) {
         built++;
-        const made = card(source, project, group, task, at, graph, forPr, waits);
+        const made = card(source, project, group, task, at, graph, forPr, waits, moved);
         entry = old && same(old.base, made.base) ? { ...old, inputs, at, until: made.until } : { ...made, inputs, at };
       }
       entries.push(entry); names.push(named.get(task.id));
@@ -877,11 +882,9 @@ function cardsOf(sources, at, landing, cache) {
   }
   if (cache) Object.assign(cache, { entries: new Map(entries.map(entry => [entry.base.key, entry])), contexts, built });
   const bases = entries.map(entry => entry.base), baseOf = new Map(bases.map(task => [task.key, task]));
-  const movedOut = new Set(bases.filter(task => task.movedFrom).map(task => `${task.group} ${task.movedFrom}`));
   const conflicts = conflictsOf(bases), designs = approvedDesigns(sources, baseOf), release = new Map();
   const releases = sources.flatMap(source => source.projects.map(project => releasesOfBook(project, groupOf.get(project.key), graphs.get(project.key), baseOf, release)).filter(Boolean));
-  const tasks = entries.map((entry, i) => { const task = entry.base, moved = task.old && movedOut.has(`${task.group} ${task.old.provider} ${task.id}`) || undefined;
-    return withValues(entry, { name: names[i].name, named: names[i].given, moved, reasons: moved ? NONE : task.reasons, ...namedWaits(task, baseOf), mayConflict: conflicts.get(task.key) ?? task.mayConflict, design: designs.get(task.key), release: release.get(task.key) }); });
+  const tasks = entries.map((entry, i) => { const task = entry.base; return withValues(entry, { name: names[i].name, named: names[i].given, ...namedWaits(task, baseOf), mayConflict: conflicts.get(task.key) ?? task.mayConflict, design: designs.get(task.key), release: release.get(task.key) }); });
   const byKey = new Map(tasks.map(task => [task.key, task]));
   const milestones = sources.flatMap(source => source.projects.flatMap(project => milestonesOf(source, project, groupOf.get(project.key), graphs.get(project.key), byKey)));
   const milestoneNeeds = [...milestones.filter(milestone => milestone.need).map(milestone => milestone.need),

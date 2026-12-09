@@ -317,16 +317,21 @@ test("F-T1374-84, F-T1374-88, owner G438, G439: every task state, kind of item, 
   assert.deepEqual(failures, [], `${failures.length} of ${cases} cases:\n${failures.join("\n")}`);
 });
 
-test("T1393: the read-only old copy of a moved task asks the owner nothing: no need, no Needs you row or count, no headline ask and no chat board line, with or without a live chief; its live copy's real ask still shows", () => {
-  const cycle = { ledger: ["checks-pass", "review-clean", "qa-pass"] }, OLD = `claude/${MATRIX_FOLDER}/T1`, LIVE = `shared/${MATRIX_FOLDER}/T1`, failures = [];
-  for (const state of ["awaiting-you", "verified", "pr-ready"]) for (const session of ["live", "ended"]) for (const liveState of ["building", "awaiting-you"]) {
+test("T1393, F-T1393-2, F-T1393-4: the read-only old copy of a moved task asks the owner nothing, also with an open question: no need, no Needs you row or count, no headline ask, no chat board line, no \"needs you\" word and no ask in its step line, with or without a live chief; its live copy's real ask still shows", () => {
+  const gates = [{ id: "G1", task: "T1", question: "Old copy question?", options: "ship|wait", recommendation: "ship", default: "", answer: "", at: at(1) }];
+  const cycle = { ledger: ["checks-pass", "review-clean", "qa-pass"], gates }, OLD = `claude/${MATRIX_FOLDER}/T1`, LIVE = `shared/${MATRIX_FOLDER}/T1`, STATES = ["awaiting-you", "building", "held", "verified", "pr-ready"], failures = [];
+  for (const state of STATES) for (const session of ["live", "ended"]) for (const liveState of ["building", "awaiting-you"]) {
     const asks = liveState === "awaiting-you" ? 1 : 0, { model, raw, headline, row } = matrixBoard(state, cycle, session, "moved", liveState), chat = renderBoardText(raw);
+    const old = raw.tasks.find(task => task.key === OLD), loop = [old.loop.now.text, old.loop.next, ...old.loop.steps.map(step => step.detail)].join(" ");
     const got = { needs: model.needs.map(need => need.task?.key), rows: raw.needsOwner.map(task => task.key), counts: [raw.counts.needsOwner, raw.projects[0].needsOwner, model.projects[0].needs], project: row.needs.map(need => need.count),
-      oldRow: model.tasks.find(task => task.key === OLD).needsYou, asked: headline.rung === "question", merge: /merge check is not checked/.test(chat), design: chat.match(/design waits for your answer/g)?.length ?? 0 };
-    const want = { needs: asks ? [LIVE] : [], rows: asks ? [LIVE] : [], counts: [asks, asks, asks], project: asks ? [1] : [], oldRow: false, asked: !!asks, merge: false, design: asks };
+      oldRow: model.tasks.find(task => task.key === OLD).needsYou, asked: headline.rung === "question", merge: /merge check is not checked/.test(chat), design: chat.match(/design waits for your answer/g)?.length ?? 0,
+      oldReasons: old.reasons.length, oldWord: model.tasks.find(task => task.key === OLD).word, oldNeedStep: old.loop.now.needs || old.loop.steps.some(step => step.status === "need"), oldAsksInLoop: /your answer|waits for you|question above/i.test(loop),
+      liveWord: model.tasks.find(task => task.key === LIVE).word };
+    const want = { needs: asks ? [LIVE] : [], rows: asks ? [LIVE] : [], counts: [asks, asks, asks], project: asks ? [1] : [], oldRow: false, asked: !!asks, merge: false, design: asks,
+      oldReasons: 0, oldWord: "in progress", oldNeedStep: false, oldAsksInLoop: false, liveWord: asks ? "needs you" : "in progress" };
     if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`old copy ${state}, chief ${session}, live copy ${liveState}: got ${JSON.stringify(got)}`);
   }
-  assert.deepEqual(failures, [], `${failures.length} of 12 cases:\n${failures.join("\n")}`);
+  assert.deepEqual(failures, [], `${failures.length} of ${STATES.length * 4} cases:\n${failures.join("\n")}`);
 });
 
 test("T1393, R1077: an open question on a task of a live logbook asks the owner as on main, also when the task is merged or concluded; an abandoned task's row is done, so it does not ask", () => {
