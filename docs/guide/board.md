@@ -157,7 +157,7 @@ The address of the board opens **All projects**. The board has five levels, and 
 
 All projects answers four questions in about 10 seconds, with no click: which projects there are, what moves, what needs you, and what was done. From the top:
 
-1. **What is this?** One line says what sage is: sage runs AI agents on code projects, a chief plans the tasks in each project, and you answer and approve. It always shows, so that a newcomer and a screenshot explain themselves.
+1. **What is this?** One line says what sage is: sage runs AI agents on code projects, a chief plans the tasks in each project, and you answer and approve. It always shows, also on a project's page, so that a newcomer and a screenshot explain themselves.
 2. **The big sentence.** One sentence in large text says the most important thing now, with a small label above it and one main action under it.
 3. **The Then line.** "Then:" counts what comes after the big sentence and names the next question, for example "Then: 2 more · sample-api asks: merge Rate limits into main? · 1 problem".
 4. **The project table.** One row for each project that is not archived, in four columns.
@@ -222,10 +222,11 @@ The phrase comes from one table of the board, so a task with no build step never
 
 A milestone row has the `◫` mark, a sentence such as "**Board redesign**: 1 of 5 tasks merged, 2 at work, 2 waiting." ("at work" counts the tasks that an agent works on now), an amber line that names its tasks that need you, and a bar with one part for each task.
 
-**The project** opens with its name, its count of open tasks and its last work. Under them is the big sentence of that project, with the same rules, words and one action as on All projects, and its Then line.
+**The project** opens with the "What is this?" line, then its name, its count of open tasks and its last work. Under them is the big sentence of that project, with the same rules, words and one action as on All projects, and its Then line.
 
 - **Only this project:** a question or a problem of another project never shows there. An archived project's page reads its own work too.
 - **Its one action:** for "All is well" or "All is quiet", it goes down to the project's done tasks, because the page is already the project's.
+- **Pairing:** when a question on the page has choices, the page shows one box to pair the browser, under the big sentence or under Needs you. A board that only reads shows its note there, which says to answer in the chief's chat.
 
 **The parts of a project or a milestone, from the top:**
 
@@ -284,7 +285,7 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 | `j`, `k` | Selects the next row or the previous row. |
 | `Enter`, `o` | Opens the selected row. On a selected big sentence, it does its one action: it opens the question, the design or the task. |
 | `u` | Goes up one level, back to your place. |
-| `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in the order on the screen (the recommended one first), in a paired browser. On a wide screen in a paired browser, each choice shows its key; a browser that only reads shows no key. A design question takes no key: its key opens its task, where you look at the design first. |
+| `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in the order on the screen (the recommended one first). They work only in a paired browser, where each choice shows its key on a wide screen; a browser that only reads shows no key, and its list of keys says that they answer nothing there. A design question takes no key: its key opens its task, where you look at the design first. |
 | `g` then `i` | Opens All projects with the big sentence selected, when it is a question or a problem. |
 | `g` then `p` | Opens the list of projects. |
 | `?` | Shows the list of keys. |
@@ -295,8 +296,10 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 Below 760 px, the five levels have a bar at the bottom of the screen, and the tree leaves the page:
 
 - **Up** goes up one level and keeps your place, as `u` does.
-- **"2 need you"** opens All projects at the big sentence: the question, or the problem when no question waits.
-- **With no question,** the button uses the label of the big sentence of All projects: "! Problem", or "◌ Not updated" while the board cannot read. It says "Nothing needs you" only when nothing does.
+- **The middle button says the answer of the big sentence of the page:** a project's page uses the project's big sentence, and every other page uses that of All projects. So the bar and the big sentence never disagree.
+  - **"2 need you"** counts the questions of that big sentence.
+  - **With no question,** the button uses the label of the big sentence: "! Problem", or "◌ Not updated" while the board cannot read, also when a question waited at the last read. It says "Nothing needs you" only when that big sentence does.
+  - **A click** on a project's page selects what needs you on that page: first its big sentence. On every other page, it opens All projects at its big sentence.
 - **Find** lists the projects, with their counts. Until the "/" search comes, Find gives the projects only.
 
 ## The eight jobs of the board

@@ -19,11 +19,11 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function board(t, state) {
+async function board(t, state, { writes = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-front-")), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const books = writeFrontState(logbooks, now.toISOString(), state);
-  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP }, { create: createBoardServer });
+  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, ...writes && { stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" } }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
   t.after(async () => { await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; rmSync(dir, { recursive: true, force: true }); });
@@ -273,7 +273,8 @@ test("F-T1395-20: when every project is archived, the page lists them in their f
 test("F-T1395-23: on a phone, the phone bar's need button selects a problem in the big sentence", async t => {
   const { origin, now } = await board(t, "failure"), page = await open(t, origin, { width: 390, now });
   assert.equal((await said(page)).rung, "problem");
-  await page.locator(".pbar button.need").click();
+  assert.equal(await page.locator(".pbar button.fail").textContent(), "!Problem", "F-T1396-18: the bar says the big sentence's answer");
+  await page.locator(".pbar button.fail").click();
   assert.equal(await page.evaluate(() => document.activeElement?.matches("[data-part=needs][data-rung=problem] .lv-hd")), true, "the focus moves to the problem");
 });
 
@@ -416,4 +417,60 @@ test("F-T1396-7: an archived project on the start screen shows that its row open
   const { origin, now } = await board(t, "archived"), page = await open(t, origin, { now });
   await front(page).locator("[data-part=projects] summary", { hasText: "1 archived project" }).click();
   assert.equal(await front(page).locator("[data-part=projects] a[data-project] .chev").textContent(), "›");
+});
+
+const bar = page => page.locator(".pbar > button:not([disabled])").first();
+
+test("F-T1396-18: on a project's page the phone bar says that project's answer, the same as its big sentence; a click selects it on the page", async t => {
+  const asks = await board(t, "question"), calm = await open(t, asks.origin, { width: 390, now: asks.now, at: PROJECT("sample-api-6b1c2d") });
+  assert.deepEqual([(await headOf(calm)).rung, await bar(calm).textContent()], ["moving", "Nothing needs you"], "the questions of sample-shop are not sample-api's");
+  const shop = await open(t, asks.origin, { width: 390, now: asks.now, at: PROJECT("sample-shop-5a0b1c") });
+  assert.deepEqual([(await headOf(shop)).label, await bar(shop).textContent()], ["?Needs you · 1 of 2", "2 need you"]);
+  await bar(shop).click();
+  assert.equal(await shop.evaluate(() => [location.hash, document.activeElement?.matches("[data-level=project] [data-part=needs][data-rung=question] .lv-hd")].join(" ")), "#project?key=sample-shop-5a0b1c true", "it stays on the project and selects its question");
+  const stopped = await board(t, "stopped"), fine = await open(t, stopped.origin, { width: 390, now: stopped.now, at: PROJECT("sample-shop-5a0b1c") });
+  assert.deepEqual([(await headOf(fine)).rung, await bar(fine).textContent()], ["moving", "Nothing needs you"], "another project's stopped agent is not this project's problem");
+  const mobile = await open(t, stopped.origin, { width: 390, now: stopped.now, at: PROJECT("sample-mobile-8d3e4f") });
+  assert.deepEqual([(await headOf(mobile)).rung, await bar(mobile).textContent()], ["problem", "!Problem"]);
+});
+
+test("F-T1396-19: with a question open and the link lost, the phone bar says Not updated, as the big sentence does, on All projects and on a project's page", async t => {
+  const { origin, now, server } = await board(t, "question"), page = await open(t, origin, { width: 390, now }), shop = await open(t, origin, { width: 390, now, at: PROJECT("sample-shop-5a0b1c") });
+  assert.deepEqual([await bar(page).textContent(), await bar(shop).textContent()], ["2 need you", "2 need you"]);
+  await server.close();
+  await front(page).locator("[data-rung=behind]").waitFor();
+  await level(shop).locator("[data-rung=behind]").waitFor();
+  assert.deepEqual([await bar(page).textContent(), await bar(shop).textContent()], ["◌Not updated", "◌Not updated"], "never the count of the last read");
+});
+
+test("F-T1396-20: the What is this? line shows on a project's page too, first, as on All projects", async t => {
+  const { origin, now } = await board(t, "question");
+  for (const width of [1440, 390]) {
+    const page = await open(t, origin, { width, now, at: PROJECT("sample-shop-5a0b1c") });
+    assert.equal(await level(page).locator(":scope > :first-child").evaluate(item => [item.className, item.textContent].join(" | ")), `lv-what | ${WHAT}`, `${width} px`);
+  }
+});
+
+test("F-T1396-12: a design question in a project's big sentence and a question with choices under Needs you: the page shows one pair box, or the note of a board that only reads", async t => {
+  for (const writes of [false, true]) {
+    const { origin, now, books } = await board(t, "question", { writes });
+    editTable(books[0], "gates", list => list.filter(gate => gate.id !== "G5"));
+    const page = await open(t, origin, { now, at: PROJECT("sample-shop-5a0b1c") });
+    await level(page).locator(".lv-hd[data-design]").waitFor();
+    assert.equal(await level(page).locator(".lv-part[data-part=needs] button[data-key]").count() > 0, true, "Needs you lists a question with choices");
+    if (writes) assert.equal(await level(page).locator("form.pair").count(), 1, "an unpaired browser: one pair box");
+    else assert.equal(await level(page).getByText("This board only reads. Answer in the chief's chat.").count(), 1, "a board that only reads: one note");
+  }
+});
+
+test("F-T1396-14: the list of keys says that 1, 2 and 3 answer only in a paired browser, when this browser only reads", async t => {
+  const keys = async page => { await page.keyboard.press("?"); const list = page.getByRole("dialog", { name: "Keys" }); await list.waitFor(); return list.locator("div:has(> dt kbd:text-is('1')) > dd").textContent(); };
+  const off = await board(t, "question"), reads = await open(t, off.origin, { now: off.now });
+  assert.match(await keys(reads), /^They answer a question only in a paired browser\. This browser only reads/, "a board that only reads");
+  const on = await board(t, "question", { writes: true }), unpaired = await open(t, on.origin, { now: on.now });
+  assert.match(await keys(unpaired), /^They answer a question only in a paired browser\./, "a browser that is not paired");
+  await unpaired.evaluate(() => localStorage.setItem("board-token", "sample-token"));
+  await unpaired.reload();
+  await front(unpaired).locator("[data-rung=question]").waitFor();
+  assert.equal(await keys(unpaired), "Answer the selected question with that choice. A design question opens its page.", "a paired browser");
 });

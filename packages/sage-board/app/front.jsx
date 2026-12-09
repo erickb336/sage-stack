@@ -1,9 +1,9 @@
 import { memo, useState } from "react";
 import { CopyCommand, PairBox, PairNote, UndoButton, chiefLabel, markSeen, useAccess, useSeen } from "./actions.jsx";
 import { ago, plural } from "./overview.jsx";
-import { Answer, ListPart, MERGE_NEXT, Unread, clock, projectLink } from "./levels.jsx";
+import { Answer, ListPart, MERGE_NEXT, Unread, What, answerable, clock, projectLink } from "./levels.jsx";
 import { controlsShown, milestoneLevelLink, questionLink, taskLink } from "./task.jsx";
-import { COLUMN_WORDS, MARKS, WHAT_IS_THIS, chiefName } from "../../sage-core/state-words.mjs";
+import { COLUMN_WORDS, MARKS, chiefName } from "../../sage-core/state-words.mjs";
 
 const TONE = { question: "need", problem: "fail", behind: "fail", moving: "run" };
 const ROW = [["problem", "fail"], ["needs you", "need"], ["in progress", "run"], ["not started", ""]];
@@ -28,7 +28,6 @@ function CopyButton({ label, text, open }) {
   </>;
 }
 
-const answerable = need => !!need?.gate && need.options?.length > 0 && !need.design;
 function Action({ head, all, asked, done, setDone, archived }) {
   const writes = useAccess(), { action } = head, need = action?.key ? all?.needs.find(item => item.key === action.key) : null;
   if (answerable(asked)) return <Answer key={asked.key} need={asked} writes={writes} archived={archived} />;
@@ -152,7 +151,7 @@ const SKELETON = [0, 1, 2];
 export function Front({ all, head, now }) {
   return (
     <div className="lv lv-front" data-level="all">
-      <p className="lv-what"><b>What is this?</b> {WHAT_IS_THIS}</p>
+      <What />
       <PairNote />
       <Headline head={head} all={all} now={now} />
       {all?.projects.length > 0 && <ProjectTable all={all} now={now} behind={head.rung === "behind" ? head.say : null} />}

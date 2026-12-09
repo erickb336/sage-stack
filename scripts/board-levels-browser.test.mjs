@@ -650,8 +650,13 @@ test("T1250 phone bar at 390 px: Up, N need you and Find sit at the bottom of th
   await page.locator("main h1", { hasText: "sample-app" }).waitFor();
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
   await bar.getByRole("button", { name: `${needs} need you` }).click();
+  await page.locator("main [data-level=project] [data-rung=question]").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "F-T1396-18: on a project's page, N need you counts and selects the project's own first question, in its big sentence");
+  await page.goto(`${origin}/app/${LEVELS.l2}`);
+  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
+  await bar.getByRole("button", { name: `${needs} need you` }).click();
   await page.locator("main [data-level=all] [data-rung=question]").waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "N need you opens All projects on its first question");
+  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "on a page with no big sentence, N need you opens All projects on its first question");
   await page.goto(`${origin}/app/${LEVELS.l2}`);
   await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
   await bar.getByRole("link", { name: "Up one level" }).click();

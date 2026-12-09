@@ -279,7 +279,7 @@ export const HEADLINE = {
   },
   question: f => {
     const [first, ...others] = f.questions, { need, task } = first, own = need.kind === "merge" || isDesign(need);
-    return { label: f.questions.length > 1 ? L.question + oneOf(f.questions.length) : L.question, mark: MARKS["needs you"], say: askOf(first), key: need.key, at: need.askedAt ?? null,
+    return { label: f.questions.length > 1 ? L.question + oneOf(f.questions.length) : L.question, mark: MARKS["needs you"], say: askOf(first), count: f.questions.length, key: need.key, at: need.askedAt ?? null,
       more: [own ? need.question : task ? `The task ${task} waits for ${needRow(need).waits ?? "this answer"}.` : first.text, need.recommendation && `The chief recommends ${need.recommendation}.`].filter(Boolean).join(" ") || null,
       action: answerAction(need), then: thenLine([others.length && `${others.length} more`, others.length && askOf(others[0]), f.problems.length && counted(f.problems.length, "problem"), restarts(f.restarts), repairs(f.repairs)]) };
   },

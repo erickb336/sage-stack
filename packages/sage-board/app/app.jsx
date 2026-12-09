@@ -259,7 +259,7 @@ export function App() {
           {model || ["task", "run"].includes(page.hash) ? body : notice ? null : level && link === "connecting" ? front ? body : <Loading hash={page.hash} /> : <NoData link={link} />}
           {model && page.hash === "overview" && <ArchiveFoot project={current} />}
         </main>
-        {level && <PhoneBar all={all} head={head} up={upHref} />}
+        {level && <PhoneBar all={all} head={own ?? head} here={!!own} up={upHref} />}
       </div>
     </div>
   );
