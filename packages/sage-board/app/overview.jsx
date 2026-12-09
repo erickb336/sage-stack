@@ -4,7 +4,7 @@ import { useNow, when } from "./use-model.js";
 import { StateIcon } from "./icons.jsx";
 import { Sessions } from "./sessions.jsx";
 import { Name, chiefSub, milestoneLink, ofChief, questionLink, taskLink } from "./task.jsx";
-import { FLAGGED, LOOK_AT_IT, OBJECTS, STOPPED_NO_REPORT, UNKNOWN, chiefName, pickupLine } from "../../sage-core/state-words.mjs";
+import { FLAGGED, LOOK_AT_IT, OBJECTS, START_PHRASE, STOPPED_NO_REPORT, UNKNOWN, chiefName, pickupLine } from "../../sage-core/state-words.mjs";
 
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
@@ -205,7 +205,6 @@ function Milestones({ milestones, hiddenDone }) {
   );
 }
 
-const MODE = "sage mode";
 export function Start({ started }) {
   return (
     <section className="card start" aria-labelledby="start-h">
@@ -214,7 +213,7 @@ export function Start({ started }) {
       <ol>
         <li><b>Start a chief in the project</b>
           {started ? <p className="hint">Done: a chief works in this project.</p> : <>
-            <CopyCommand text={MODE} />
+            <CopyCommand text={START_PHRASE} />
             <p className="hint">Type it as the whole message, in a Claude Code or Codex session in the project folder.</p></>}</li>
         <li><b>Ask for a change in your words</b><p className="hint">For example: "Add a share button to a list." The chief frames it as a task and starts its agents.</p></li>
         <li><b>Come back here</b><p className="hint">The task shows on this page within a few seconds. Questions for you show first, under Needs you.</p></li>
