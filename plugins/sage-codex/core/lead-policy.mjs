@@ -1,6 +1,6 @@
 import { TEAM, article } from "./role-policy.mjs";
 import { LEAD_COMMANDS } from "./state-forms.mjs";
-import { STOP_STATES } from "./state-words.mjs";
+import { STOP_STATES } from "./routes.mjs";
 
 export { LEAD_COMMANDS };
 const LEAD_KINDS = { "review-clean": "run", "security-clean": "run", "ux-clean": "run", "qa-pass": "run", "qa-fail": "run", findings: "run", "checks-fail": "head" };

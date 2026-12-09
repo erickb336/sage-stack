@@ -1,7 +1,8 @@
 import { LINE } from "./logbook-fields.mjs";
 import { ENDED } from "./milestone-rules.mjs";
 import { rowState } from "./board-model.mjs";
-import { isMoving, milestoneSays } from "./board-overview.mjs";
+import { boardOverview, isMoving, milestoneSays } from "./board-overview.mjs";
+import { headlineOf, pageLists } from "./board-page.mjs";
 import { BOARD_PORT } from "./message.mjs";
 import { localTime } from "./move-text.mjs";
 import { KINDS as KIND, MARKS, STEPS, UNKNOWN, chiefName, runWord, shown, stoppedAt, taskSentence } from "./state-words.mjs";
@@ -129,6 +130,11 @@ const part = (label, groups, empty, grouped, extra = "") => {
 };
 const capped = (items, render) => [...items.slice(0, SHOWN).flatMap(render), ...(items.length > SHOWN ? [`- And ${items.length - SHOWN} more on the board.`] : [])];
 
+export function headlineText(model) {
+  const overview = boardOverview(model), { label, say } = headlineOf({ ...overview, ...pageLists(overview) }, { clock: at => localTime(at).clock });
+  return plain(`${label}: ${say}`);
+}
+
 export function renderBoardText(model, { port = BOARD_PORT } = {}) {
   const now = localTime(model.at), [y, m, d] = now.date.split("-").map(Number);
   const yesterday = localTime(new Date(y, m - 1, d - 1).toISOString()).date;
@@ -163,7 +169,7 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
   const shownGroups = groups.filter(group => group.any), grouped = shownGroups.length > 1;
   const pick = key => shownGroups.map(group => ({ name: group.name, lines: group.lines[key] }));
   const quiet = live.length - shownGroups.filter(group => group.key !== null).length;
-  const head = [`sage board · ${now.time} ${now.zone}`,
+  const head = [headlineText(model), `sage board · ${now.time} ${now.zone}`,
     ...(model.changing ?? []).map(item => `The logbook of ${plain(item.project)} is changing: the board shows its read at ${localTime(item.at).time}${item.dropped ? `, without what changed during it (${plain(item.dropped.join("; "))})` : ""}. Ask for the board again for a newer read.`),
     ...(model.moved ?? []).map(item => plain(`${item.project} moved to one shared logbook on ${localTime(item.at).day}. ${movedText(item)}`))];
   const needsCount = shownGroups.reduce((n, group) => n + group.lines.needs.length, 0);

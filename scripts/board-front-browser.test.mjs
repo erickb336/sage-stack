@@ -30,7 +30,7 @@ async function board(t, state) {
   return { origin: `http://127.0.0.1:${port}`, now, books, server };
 }
 
-async function open(t, origin, { width = 1440, theme = "dark", now, renders = false, hold = false } = {}) {
+async function open(t, origin, { width = 1440, theme = "dark", now, renders = false, hold = false, at = "" } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme, reducedMotion: "reduce" });
   t.after(() => context.close());
   await context.route("**/*", route => /^http:\/\/127\.0\.0\.1:\d+\//.test(route.request().url()) ? route.continue() : route.abort());
@@ -55,8 +55,8 @@ async function open(t, origin, { width = 1440, theme = "dark", now, renders = fa
   page.on("pageerror", error => problems.push(String(error)));
   t.after(() => assert.deepEqual(problems, [], "no script error on the page"));
   if (now) await page.clock.setFixedTime(now);
-  await page.goto(`${origin}/app/`);
-  await page.locator(`main [data-level=all] [data-rung${hold ? "=reading" : ""}]`).waitFor();
+  await page.goto(`${origin}/app/${at}`);
+  await page.locator(at ? hold ? "main [aria-busy=true]" : "main [data-level=project] h1" : `main [data-level=all] [data-rung${hold ? "=reading" : ""}]`).waitFor();
   return page;
 }
 
@@ -65,9 +65,9 @@ const said = async page => ({ rung: await front(page).locator("[data-rung]").get
 const table = page => front(page).locator("[data-part=projects] > a.lv-prow").evaluateAll(rows => rows.map(row => [...row.children].slice(0, 4).map(cell => cell.innerText.replace(/\s+/g, " ").trim())));
 const then = page => front(page).locator(".lv-then").textContent();
 
-async function shots(t, origin, state, now, ready = async () => {}) {
+async function shots(t, origin, state, now, ready = async () => {}, at = "") {
   for (const theme of ["light", "dark"]) for (const width of [1440, 390]) {
-    const page = await open(t, origin, { width, theme, now, hold: state === "loading" });
+    const page = await open(t, origin, { width, theme, now, hold: state.endsWith("loading"), at });
     await ready(page);
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(pageWidth <= width, `${state} at ${width} px in ${theme}: nothing is wider than the screen (${pageWidth} px)`);
@@ -91,7 +91,7 @@ test("T1395 question: the oldest question takes the big sentence with its choice
   const question = front(page).getByRole("link", { name: "Open the question", exact: true });
   assert.ok((await question.boundingBox()).height >= 44, `F-T1395-24: the link that opens the question is a finger's height: ${JSON.stringify(await question.boundingBox())}`);
   assert.equal(await front(page).getByText(/answer in the chief's chat/i).count(), 1, "F-T1395-24: this board only reads, and the note under the choices says it once");
-  assert.equal(await then(page), "Then: 1 more · sample-shop asks: Crash reports: send them on their own, or ask each time? · 1 agent stopped; its chief starts it again", "F-T1395-25: the Then line names the next question; the stopped agent of a live chief waits there too (Q6)");
+  assert.equal(await then(page), "Then: 1 more · sample-shop asks: Crash reports: send them on their own, or ask each time? · 1 agent stopped, and its chief starts it again", "F-T1395-25: the Then line names the next question; the stopped agent of a live chief waits there too (Q6)");
   assert.deepEqual(await front(page).locator(".lv-th").innerText().then(text => text.split(/\s*\n\s*/)), ["PROJECTS", "MOVES NOW", "NEEDS YOU", "DONE · 7 DAYS"]);
   const rows = await table(page);
   assert.deepEqual(rows.map(row => row[0].split(" ")[0]), ["sample-shop", "sample-api", "sample-docs"], "the project with a question first, then the one that moves, then the quiet one");
@@ -146,7 +146,7 @@ test("T1395 stopped agent: an agent that stopped while its chief is quiet takes 
 test("T1395 Q6: an agent that stopped while its chief is live shows only in its row and in the Then line, never in the big sentence", async t => {
   const { origin, now } = await board(t, "stopped-live"), page = await open(t, origin, { now });
   assert.notEqual((await said(page)).rung, "problem");
-  assert.match(await then(page), /1 agent stopped; its chief starts it again/);
+  assert.match(await then(page), /1 agent stopped, and its chief starts it again/);
   assert.match((await table(page)).find(row => row[0].startsWith("sample-mobile"))[1], /^Sample shared limits: failed in Review/, "its row names the stopped task in red (F-T1395-26)");
 });
 
@@ -243,7 +243,7 @@ test("F-T1395-21, F-T1395-29: the recommended choice comes first and is the main
   await front(page).locator("[data-part=needs] button[data-key].primary", { hasText: "B: no" }).waitFor();
   assert.deepEqual(await choices.allTextContents(), ["B: no (recommended)", "A: yes, as a new private list"]);
   assert.deepEqual(await choices.evaluateAll(items => items.map(item => item.dataset.key)), ["1", "2"], "key 1 is the first button that the owner sees");
-  assert.deepEqual(await choices.evaluateAll(items => items.map(item => getComputedStyle(item, "::before").display)), ["block", "block"], "each button shows its key number at 1440 px");
+  assert.deepEqual(await choices.evaluateAll(items => items.map(item => [item.disabled, getComputedStyle(item, "::before").display])), [[true, "none"], [true, "none"]], "F-T1396-3: this browser is not paired, so no key answers, and no button shows a key number (a paired browser shows them: board-levels-browser.test.mjs)");
 });
 
 test("F-T1395-17: at 390 px a long choice wraps inside the screen, and each button shows its whole text", async t => {
@@ -307,4 +307,113 @@ test("F-T1395-32: on a phone the phone bar agrees with the big sentence: it name
   const quiet = await board(t, "quiet"), calm = await open(t, quiet.origin, { width: 390, now: quiet.now });
   assert.equal((await said(calm)).rung, "quiet");
   assert.equal(await calm.locator(".pbar > button:not([disabled])").first().textContent(), "Nothing needs you");
+});
+
+const PROJECT = key => `#project?key=${key}`;
+const level = page => page.locator("main [data-level=project]");
+const headOf = async page => ({ rung: await level(page).locator("[data-rung]").getAttribute("data-rung"), label: await level(page).locator(".lv-head .lbl2").textContent(), say: await level(page).locator(".lv-head h2").textContent() });
+const pageHead = async page => { const head = await said(page); return { rung: head.rung, label: head.label, say: head.say }; };
+
+test("T1396 project level, question: the project's oldest question takes its big sentence with the same words and choices as All projects; Needs you lists only the rest", async t => {
+  const { origin, now } = await board(t, "question"), all = await pageHead(await open(t, origin, { now }));
+  const page = await open(t, origin, { now, at: PROJECT("sample-shop-5a0b1c") });
+  assert.equal(await level(page).locator("h1").textContent(), "sample-shop", "the project's name stays the page's title");
+  assert.deepEqual(await headOf(page), all, "the same answer as All projects gives, for the project whose question it is");
+  assert.deepEqual(await level(page).locator(".lv-head button[data-key]").allTextContents(), ["A: yes, as a new private list (recommended)", "B: no"]);
+  assert.match(await level(page).locator(".lv-then").textContent(), /^Then: 1 more · sample-shop asks: Crash reports/);
+  const listed = await level(page).locator(".lv-part[data-part=needs] [data-need]").evaluateAll(rows => rows.map(row => row.dataset.need));
+  assert.equal(listed.length, 1, `Needs you lists the one other question, not the one in the big sentence: ${listed}`);
+  assert.equal(await level(page).locator("[data-part=work]").count(), 1, "the project's work follows");
+  assert.equal(await page.locator("main h1").count(), 1, "one page title: the big sentence is its heading under it");
+  await shots(t, origin, "project-question", now, async () => {}, PROJECT("sample-shop-5a0b1c"));
+});
+
+test("T1396 project level, all is well, quiet and empty: the big sentence says the project's own state, and its one action goes to the project's done tasks", async t => {
+  const well = await board(t, "well"), page = await open(t, well.origin, { now: well.now, at: PROJECT("sample-shop-5a0b1c") });
+  assert.deepEqual(await headOf(page), { rung: "moving", label: "▶All is well", say: "sample-shop: 1 agent works on Sample shared limits. Nothing needs you." });
+  assert.equal(await level(page).locator(".lv-head .ctx").textContent(), "3 tasks done in the last 7 days. The last one is Sample pinned bundle.", "its own done tasks, not those of every project");
+  assert.equal(await level(page).getByRole("link", { name: "Open sample-shop" }).count(), 0, "a project's page never offers to open itself");
+  await level(page).getByRole("button", { name: "See the 3 done tasks" }).click();
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest("[data-part=done]")), true, "the action selects the first of the project's done tasks");
+  assert.equal(await level(page).locator("[data-part=done]").count(), 1, "one list of done tasks");
+  await shots(t, well.origin, "project-well", well.now, async () => {}, PROJECT("sample-shop-5a0b1c"));
+  const quiet = await board(t, "quiet"), calm = await open(t, quiet.origin, { now: quiet.now, at: PROJECT("sample-docs-7c2d3e") });
+  assert.deepEqual(await headOf(calm), { rung: "quiet", label: "○All is quiet", say: "Nothing moves and nothing needs you." });
+  await shots(t, quiet.origin, "project-quiet", quiet.now, async () => {}, PROJECT("sample-docs-7c2d3e"));
+});
+
+test("T1396 project level, stopped agent and failure: a problem of the project takes its big sentence with its one action; another project's problem stays out", async t => {
+  const stopped = await board(t, "stopped"), page = await open(t, stopped.origin, { now: stopped.now, at: PROJECT("sample-mobile-8d3e4f") });
+  const head = await headOf(page);
+  assert.deepEqual([head.rung, head.say], ["problem", "sample-mobile: the code reviewer agent of Sample shared limits failed, and no live chief starts it again."]);
+  assert.match(await level(page).locator(".lv-head .ctx").textContent(), /^Its code reviewer agent R2 shows/, "F-T1396-8: one spelling of the role");
+  assert.equal(await level(page).getByRole("button", { name: "Copy a restart request for the chief" }).count(), 1);
+  await shots(t, stopped.origin, "project-stopped", stopped.now, async () => {}, PROJECT("sample-mobile-8d3e4f"));
+  const other = await open(t, stopped.origin, { now: stopped.now, at: PROJECT("sample-shop-5a0b1c") });
+  assert.equal((await headOf(other)).rung, "moving", "the stopped agent of sample-mobile is not sample-shop's problem");
+  const failure = await board(t, "failure"), bad = await open(t, failure.origin, { now: failure.now, at: PROJECT("sample-api-6b1c2d") });
+  assert.deepEqual(await headOf(bad), { rung: "problem", label: "!Problem", say: "The board cannot read sample-api, so it cannot say if sample-api needs you." });
+  assert.equal(await level(bad).getByRole("button", { name: "Copy the repair request" }).count(), 1);
+  await shots(t, failure.origin, "project-failure", failure.now, async () => {}, PROJECT("sample-api-6b1c2d"));
+});
+
+test("T1396 project level, empty: a project with no task yet says that nothing moves and nothing needs you, with no action, and its page says what it does not have", async t => {
+  const { origin, now } = await board(t, "fresh"), page = await open(t, origin, { now, at: PROJECT("sample-new-9e4f5a") });
+  assert.deepEqual(await headOf(page), { rung: "quiet", label: "○All is quiet", say: "Nothing moves and nothing needs you." });
+  assert.equal(await level(page).locator(".lv-head .ctx").textContent(), "No task is done in the last 7 days.");
+  assert.equal(await level(page).locator(".lv-head .lv-acts").count(), 0, "no action when there is nothing to show");
+  assert.match(await level(page).locator("[data-part=fold]").textContent(), /^Here: no agent at work · no milestone · nothing waits · nothing done in the last 7 days\.$/);
+  await shots(t, origin, "project-empty", now, async () => {}, PROJECT("sample-new-9e4f5a"));
+});
+
+test("T1396 project level, loading: before the first read the project page names nothing", async t => {
+  const { origin, now } = await board(t, "one"), page = await open(t, origin, { now, hold: true, at: PROJECT("sample-shop-5a0b1c") });
+  assert.equal(await page.locator("main h1").textContent(), "The board is reading the logbooks");
+  assert.equal(await page.getByText("sample-shop").count(), 0);
+  await shots(t, origin, "project-loading", now, async () => {}, PROJECT("sample-shop-5a0b1c"));
+});
+
+test("F-T1396-6: Enter and o on the selected big sentence open its one action; a key on a selected design question opens the design", async t => {
+  const { origin, now } = await board(t, "stopped"), page = await open(t, origin, { now });
+  await front(page).locator(".lv-hd").focus();
+  await page.keyboard.press("o");
+  await page.waitForURL(url => /^#task\?key=.*T3$/.test(new URL(url).hash));
+  const asks = await board(t, "question"), shop = await open(t, asks.origin, { now: asks.now });
+  await front(shop).locator(".lv-hd").focus();
+  await shop.keyboard.press("Enter");
+  await shop.waitForURL(url => new URL(url).hash.startsWith("#question?key="));
+  const design = await board(t, "one");
+  editTable(design.books[0], "tasks", list => list.map(task => task.id === "T30" ? { ...task, state: "awaiting-you" } : task));
+  const asked = await open(t, design.origin, { now: design.now });
+  await front(asked).locator(".lv-hd[data-design]").waitFor();
+  assert.equal(await front(asked).locator("h1").textContent(), "sample-shop asks: approve the design of Sample crash reports?");
+  await front(asked).locator(".lv-hd").focus();
+  await asked.keyboard.press("1");
+  await asked.waitForURL(url => /^#task\?key=.*T30$/.test(new URL(url).hash));
+});
+
+test("F-T1396-2, F-T1396-9: when the board loses its server, the phone bar says Not updated as the big sentence does, and the table says that its rows are old", async t => {
+  const { origin, now, server } = await board(t, "quiet"), page = await open(t, origin, { width: 390, now });
+  assert.equal(await page.locator(".pbar > button:not([disabled])").first().textContent(), "Nothing needs you");
+  assert.equal(await page.locator(".pbar > button:not([disabled])").first().evaluate(button => button.getClientRects().length === 1 && button.scrollHeight <= 48), true, "F-T1396-4: one line at 390 px");
+  await server.close();
+  await front(page).locator("[data-rung=behind]").waitFor();
+  assert.equal(await page.locator(".pbar > button:not([disabled])").first().textContent(), "◌Not updated", "the bar never says that nothing needs you while the board cannot read");
+  assert.match(await front(page).locator(".lv-stale").textContent(), /^Not updated since .+ These rows show the board's last read\.$/);
+  const mark = await front(page).locator(".lv-head .m").evaluate(item => { const style = getComputedStyle(item), label = getComputedStyle(item.parentElement); return { ring: [style.borderTopStyle, style.borderTopWidth, style.borderTopColor === label.color], width: item.getBoundingClientRect().width }; });
+  assert.deepEqual(mark, { ring: ["dotted", "2px", true], width: 20 }, "the mark is a 20 px dotted ring in the label's colour, never a faint glyph on a dark fill");
+  for (const theme of ["light", "dark"]) for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    if (SHOTS) {
+      await page.evaluate(() => { if (!document.querySelector("#sample-label")) { const label = document.createElement("div"); label.id = "sample-label"; label.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented."; label.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:center;background:#b3261e;color:#fff"; document.body.prepend(label); } });
+      await page.screenshot({ path: join(SHOTS, `lost-${theme}-${width}.png`), fullPage: true });
+    }
+  }
+});
+
+test("F-T1396-7: an archived project on the start screen shows that its row opens", async t => {
+  const { origin, now } = await board(t, "archived"), page = await open(t, origin, { now });
+  await front(page).locator("[data-part=projects] summary", { hasText: "1 archived project" }).click();
+  assert.equal(await front(page).locator("[data-part=projects] a[data-project] .chev").textContent(), "›");
 });

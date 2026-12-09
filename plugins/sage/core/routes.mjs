@@ -21,3 +21,4 @@ export const NEXT = {
   concluded: [],
   abandoned: [],
 };
+export const STOP_STATES = ["held", "replan", "merged", "concluded", "abandoned"];

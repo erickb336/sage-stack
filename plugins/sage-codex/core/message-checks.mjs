@@ -36,8 +36,10 @@ const { started, running, problem, ready, unreachable, listens } = BOARD_LINE;
 const START_LINE = new RegExp(`^(?:${[true, false].flatMap((link) => [ready(started, "\0A", link), ready(running, "\0A", link), problem + unreachable("\0A", link), problem + listens("\0P", "\0A", link, "\0C")])
   .map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\0([APC])/g, (_, slot) => SLOT[slot])).join("|")})$`);
 const startLine = (line) => START_LINE.test(line.trimEnd());
+const CHAT_BOARD = /^sage board · /;
+const boardHead = (lines, i) => CHAT_BOARD.test(lines[i]) || !!lines[i].trim() && lines[i + 1]?.trim() === "" && CHAT_BOARD.test(lines[i + 2] ?? "");
 const VIEWS = [
-  { name: "chat board", head: /^sage board · /, last: (lines, i) => {
+  { name: "chat board", head: boardHead, last: (lines, i) => {
     let end = after(lines, i, /^More: http/);
     if (end < 0) return undefined;
     for (const next of [(line) => REF_LINE.test(line), startLine]) {
@@ -46,13 +48,13 @@ const VIEWS = [
     }
     return end;
   } },
-  { name: "task view", head: /^\*\*(?:\\.|[^*\\])*\*\* T[1-9]\d*(?: · |$)/, last: (lines, i) => {
+  { name: "task view", head: (lines, i) => /^\*\*(?:\\.|[^*\\])*\*\* T[1-9]\d*(?: · |$)/.test(lines[i]), last: (lines, i) => {
     let end = after(lines, i, /^\*\*Latest decisions\*\*$/);
     if (end < 0) return undefined;
     while (end + 1 < lines.length && DECISION_ROW.test(lines[end + 1])) end++;
     return end;
   } },
-  { name: "unknown task", head: /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/, last: (lines, i) => i },
+  { name: "unknown task", head: (lines, i) => /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/.test(lines[i]), last: (lines, i) => i },
 ];
 
 export function kindOf(text) {
@@ -64,7 +66,7 @@ export function kindOf(text) {
 function partsOfText(text) {
   const lines = String(text).split("\n"), out = { lines: [], pictures: [], code: [] };
   for (let i = 0; i < lines.length; i++) {
-    const last = VIEWS.find((v) => v.head.test(lines[i]))?.last(lines, i);
+    const last = VIEWS.find((v) => v.head(lines, i))?.last(lines, i);
     if (last !== undefined) {
       out.lines.push("");
       i = last;

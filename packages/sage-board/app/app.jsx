@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TaskPage, taskLink } from "./task.jsx";
 import { ChiefChips, QuestionView, StopBoard, Stopped, useStopped } from "./actions.jsx";
 import { Agents, LimitCounts } from "./agents.jsx";
@@ -10,10 +10,11 @@ import { Tasks } from "./tasks.jsx";
 import { Picker, Signal, projectNamed, projectOfKey, projectView } from "./projects.jsx";
 import { ArchiveFoot, ArchiveLayer, WelcomeBack } from "./archive.jsx";
 import { useModel, useNow, when } from "./use-model.js";
-import { Crumb, Decide, LEVELS, LevelPage, Loading, PhoneBar, Tree, crumbParts, milestoneLevelLink, placeOf, projectLink, upLink } from "./levels.jsx";
+import { Crumb, Decide, LEVELS, LevelPage, Loading, PhoneBar, Tree, clock as dayClock, crumbParts, milestoneLevelLink, placeOf, projectLink, upLink } from "./levels.jsx";
 import { Keys, rowOf, selectNeeds, selectRow } from "./keys.jsx";
 import { RunPage } from "./run.jsx";
-import { Front } from "./front.jsx";
+import { Front, Headline } from "./front.jsx";
+import { headlineOf } from "../../sage-core/board-page.mjs";
 import { OBJECTS, runWord } from "../../sage-core/state-words.mjs";
 
 const THEME_KEY = "board-theme";
@@ -194,6 +195,9 @@ export function App() {
   const key = page.params.get("key") ?? "", place = all && level ? placeOf(all, page) : null;
   const welcome = page.hash === "overview" ? current : place?.level === "project" ? place.project : null;
   const parts = level && crumbParts(all, page).parts, upHref = parts && upLink(parts);
+  const scope = place?.level === "project" ? place.project?.key ?? null : null;
+  const head = useMemo(() => headlineOf(all, { link, lostAt, clock: at => dayClock(at, now) }), [all, link, lostAt, now]);
+  const own = useMemo(() => scope && headlineOf(all, { link, lostAt, clock: at => dayClock(at, now), project: scope }), [all, link, lostAt, now, scope]);
   const up = place?.milestone ? { name: place.milestone.name, href: milestoneLevelLink(place.milestone.key) } : place?.project ? { name: place.project.name, href: projectLink(place.project.key) } : null;
   const body = page.hash === "overview" ? <Overview model={model} shown={shown} chief={picked} /> : page.hash === "tasks" ? <Tasks model={model} params={page.params} chief={picked} />
     : page.hash === "pull-requests" ? <Pulls model={model} chief={picked} />
@@ -205,8 +209,8 @@ export function App() {
       {all?.answered.filter(item => item.task.key === key).map(item => <Decide key={item.key} answered={item} now={all.at} theme={theme} />)}
     </TaskPage>
     : page.hash === "run" ? <RunPage key={`${key} ${page.params.get("run")}`} taskKey={key} runId={page.params.get("run") ?? ""} all={all} />
-    : front ? <Front all={all} link={link} lostAt={lostAt} now={now} />
-    : <LevelPage all={all} page={page} now={now} />;
+    : front ? <Front all={all} head={head} now={now} />
+    : <LevelPage all={all} page={page} now={now} asked={own?.key ?? null} headline={own && <Headline head={own} all={all} now={now} project={scope} />} />;
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
   return (
@@ -255,7 +259,7 @@ export function App() {
           {model || ["task", "run"].includes(page.hash) ? body : notice ? null : level && link === "connecting" ? front ? body : <Loading hash={page.hash} /> : <NoData link={link} />}
           {model && page.hash === "overview" && <ArchiveFoot project={current} />}
         </main>
-        {level && <PhoneBar all={all} up={upHref} />}
+        {level && <PhoneBar all={all} head={head} up={upHref} />}
       </div>
     </div>
   );

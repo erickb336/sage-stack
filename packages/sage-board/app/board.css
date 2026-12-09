@@ -759,6 +759,7 @@ kbd { font: 12px var(--mono); padding: 0 6px; margin-right: 4px; border: 1px sol
 .lv-acts .btn { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .lv-acts .lv-open { display: inline-flex; align-items: center; min-height: 44px; }
 .lv-acts [data-key]::before { content: attr(data-key) / ""; font: 11.5px var(--mono); padding: 0 5px; border: 1px solid; border-radius: 4px; opacity: .65; }
+.lv-acts [data-key]:disabled::before { display: none; }
 .lv-ans { color: var(--muted); display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .lv-ans b { color: var(--text); }
 .lv-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 var(--s5); }
@@ -798,7 +799,7 @@ a.chipa:hover { background: var(--hover); }
   .app.levels { padding-bottom: 76px; }
   .app.levels .side .tree, .keyhint, .lv-acts [data-key]::before { display: none; }
   .pbar { display: flex; position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 25; gap: 6px; padding: 6px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
-  .pbar > :is(a, button), .pbar .lv-mb, .pbar .lv-mbtn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 0; border-radius: 10px; background: none; text-decoration: none; color: var(--text); }
+  .pbar > :is(a, button), .pbar .lv-mb, .pbar .lv-mbtn { flex: 1; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 0; border-radius: 10px; background: none; text-decoration: none; color: var(--text); }
   .pbar > .need { background: var(--need-fill); }
   .pbar > .fail { background: var(--fail-fill); color: var(--fail); }
   .pbar > button:disabled { opacity: .4; }
@@ -819,6 +820,12 @@ a.chipa:hover { background: var(--hover); }
 .lv-head.need .lbl2 { color: var(--need); } .lv-head.need .m { background: var(--need-fill); }
 .lv-head.fail .lbl2 { color: var(--fail); } .lv-head.fail .m { background: var(--fail-fill); }
 .lv-head.run .lbl2 { color: var(--run); }
+.lv-head:is([data-rung=behind], [data-rung=reading]) .m { background: none; border: 2px dotted; font-size: 0; }
+.lv-head h2.lv-say { font-size: 24px; line-height: 1.25; margin: var(--s2) 0 var(--s3); max-width: 40ch; overflow-wrap: anywhere; }
+.lv[data-level=project] .lv-head { margin: var(--s4) 0 var(--s5); }
+.lv-stale { color: var(--fail); font-size: 13.5px; margin-bottom: var(--s3); }
+.lv-table.old { border-left: 3px solid var(--fail); padding-left: var(--s3); }
+.lv-row .chev { color: var(--faint); }
 .lv-front h1 { font-size: 34px; line-height: 1.18; letter-spacing: -.01em; margin: var(--s3) 0; max-width: 30ch; overflow-wrap: anywhere; }
 .lv-head .ctx { color: var(--muted); font-size: 17px; max-width: 62ch; margin-bottom: var(--s5); }
 .lv-head .lv-acts .btn { font-size: 15px; padding: 10px 16px; }

@@ -13,6 +13,7 @@ const EDITS = {
   asks: () => {},
   calm,
   quiet: (tables, at) => { calm(tables); tables.runs = tables.runs.map(run => ({ ...run, status: "done", ended: at(0.2) })); },
+  empty: tables => { for (const name of Object.keys(tables)) tables[name] = []; },
   stopped: (tables, at) => { calm(tables); tables.runs = tables.runs.map(run => run.id === "R2" ? { ...run, status: "failed", ended: at(0.4) } : run); },
 };
 const CHIEF_AGE = { live: 0.02, quiet: 2, none: null };
@@ -26,6 +27,7 @@ export const FRONT_STATES = {
   failure: [["sample-api-6b1c2d", "calm", "live", { damaged: true }], ["sample-shop-5a0b1c", "calm", "live"], ["sample-mobile-8d3e4f", "calm", "live"]],
   quiet: [["sample-shop-5a0b1c", "quiet", "none"], ["sample-docs-7c2d3e", "quiet", "none"]],
   archived: [["sample-shop-5a0b1c", "quiet", "none", { archived: true }]],
+  fresh: [["sample-shop-5a0b1c", "quiet", "none"], ["sample-new-9e4f5a", "empty", "live"]],
   empty: [],
 };
 

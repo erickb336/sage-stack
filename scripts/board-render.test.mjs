@@ -356,8 +356,8 @@ test("T1257: the digest names each task by its short name, never its long title;
 
 test("T1217: times are in the local zone, named once in the head line", () => {
   const york = digest(), tokyo = digest(undefined, "Asia/Tokyo");
-  assert.equal(york.split("\n")[0], "sage board · 10:43 UTC-05:00");
-  assert.equal(tokyo.split("\n")[0], "sage board · 00:43 UTC+09:00");
+  assert.equal(york.split("\n")[2], "sage board · 10:43 UTC-05:00");
+  assert.equal(tokyo.split("\n")[2], "sage board · 00:43 UTC+09:00");
   assert.ok(york.includes("- ✓ Read-only roles: merged at 09:40.\n"), york);
   assert.ok(york.includes("- ✓ Two prior-art links: merged yesterday at 11:43.\n"), york);
   assert.ok(tokyo.includes("- ✓ Read-only roles: merged yesterday at 23:40.\n"), "in Tokyo the board is past midnight, so the same merge was yesterday");
