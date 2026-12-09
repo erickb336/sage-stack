@@ -167,6 +167,24 @@ test("F-T1374-76: a task's repair reaches a page in a delta, so the page's headl
   assert.deepEqual([headline.rung, headline.say, headline.action.label], ["problem", "sample-app: Sample shared limits waits for a repair, and the board cannot tell if a chief repairs it.", "Copy a restart request for the chief"], "this logbook has no chiefs file");
 });
 
+test("T1396: a new question reaches a page in a delta, and the project's headline turns into it, as All projects' does and as a new page's model gives", async t => {
+  const f = await board(t), page = connect(f); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  const project = page.page.model.projects[0].key, heads = model => { const shown = { ...model, ...pageLists(model) }; return [headlineOf(shown, { project }), headlineOf(shown)]; };
+  await f.change(tables => {
+    tables.gates = tables.gates.filter(gate => !["G4", "G5"].includes(gate.id));
+    for (const task of tables.tasks.filter(task => ["T10", "T30"].includes(task.id))) task.state = "building";
+  }, model => !model.needs.some(need => need.question.startsWith("Can a viewer copy")));
+  await same(f, page);
+  assert.deepEqual(heads(page.page.model).map(head => head.rung), ["problem", "problem"], "R1 failed with no chief on record: the project's problem, on both levels");
+  await f.change(tables => { tables.gates.push({ id: "G9", task: "T3", question: "Sample: one limit for both providers?", options: "A: yes|B: no", recommendation: "A: yes", answer: "", at: new Date().toISOString() }); }, model => model.needs.some(need => need.question === "Sample: one limit for both providers?"));
+  await same(f, page);
+  assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "each change came as a delta, not a second model");
+  const [own, all] = heads(page.page.model);
+  assert.deepEqual([own.rung, own.say, own.action.label], ["question", "sample-app asks: Sample: one limit for both providers?", "A: yes"]);
+  assert.deepEqual([all.rung, all.say], [own.rung, own.say], "the project's page and All projects say the same");
+});
+
 test("T1296: a page that reconnects with its Last-Event-ID gets only the deltas it missed", async t => {
   const f = await board(t), first = connect(f);
   await first.until(frame => frame.event === "model", "the first model");

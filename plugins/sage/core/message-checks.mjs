@@ -9,6 +9,7 @@ import { PAGE_POLICY, messagePage } from "./message-page.mjs";
 import { GATE_ID, MILESTONE_ID, TASK_ID } from "./milestone-rules.mjs";
 import { PR } from "./pull-request.mjs";
 import { pictureSvg } from "./picture.mjs";
+import { HEADLINE_LABELS, oneOf } from "./state-words.mjs";
 
 const bare = (re) => re.source.replace(/^\^|\$$/g, "");
 const PRODUCT = String.raw`(?!\s+(?:Mac|MacBook|iMac|chips?|Pro|Max|Ultra|servers?|chords?)\b)`;
@@ -33,11 +34,17 @@ const after = (lines, i, re) => lines.findIndex((l, j) => j > i && re.test(l));
 const PORT = String.raw`[1-9]\d{0,4}`, PATH = String.raw`(?:/[\w@%+=,./-]*|'/[^'#:\n]*')`;
 const SLOT = { A: String.raw`http://127\.0\.0\.1:${PORT}/app/#pair=[\w-]+(?:&project=[\w.%/-]+)?`, P: PORT, C: String.raw`node ${PATH} board --port ${PORT}(?: --config ${PATH})?` };
 const { started, running, problem, ready, unreachable, listens } = BOARD_LINE;
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const START_LINE = new RegExp(`^(?:${[true, false].flatMap((link) => [ready(started, "\0A", link), ready(running, "\0A", link), problem + unreachable("\0A", link), problem + listens("\0P", "\0A", link, "\0C")])
-  .map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\0([APC])/g, (_, slot) => SLOT[slot])).join("|")})$`);
+  .map((line) => escaped(line).replace(/\0([APC])/g, (_, slot) => SLOT[slot])).join("|")})$`);
 const startLine = (line) => START_LINE.test(line.trimEnd());
+const CHAT_BOARD = /^sage board · /;
+const LABEL = Object.entries(HEADLINE_LABELS).filter(([rung]) => rung !== "reading")
+  .map(([rung, label]) => escaped(label) + (rung === "question" ? `(?:${escaped(oneOf("\0")).replace("\0", "(?:[2-9]|[1-9]\\d+)")})?` : "")).join("|");
+const HEADLINE_LINE = new RegExp(`^(?:${LABEL}): \\S`);
+const boardHead = (lines, i) => CHAT_BOARD.test(lines[i]) || HEADLINE_LINE.test(lines[i]) && lines[i + 1]?.trim() === "" && CHAT_BOARD.test(lines[i + 2] ?? "");
 const VIEWS = [
-  { name: "chat board", head: /^sage board · /, last: (lines, i) => {
+  { name: "chat board", head: boardHead, last: (lines, i) => {
     let end = after(lines, i, /^More: http/);
     if (end < 0) return undefined;
     for (const next of [(line) => REF_LINE.test(line), startLine]) {
@@ -46,13 +53,13 @@ const VIEWS = [
     }
     return end;
   } },
-  { name: "task view", head: /^\*\*(?:\\.|[^*\\])*\*\* T[1-9]\d*(?: · |$)/, last: (lines, i) => {
+  { name: "task view", head: (lines, i) => /^\*\*(?:\\.|[^*\\])*\*\* T[1-9]\d*(?: · |$)/.test(lines[i]), last: (lines, i) => {
     let end = after(lines, i, /^\*\*Latest decisions\*\*$/);
     if (end < 0) return undefined;
     while (end + 1 < lines.length && DECISION_ROW.test(lines[end + 1])) end++;
     return end;
   } },
-  { name: "unknown task", head: /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/, last: (lines, i) => i },
+  { name: "unknown task", head: (lines, i) => /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/.test(lines[i]), last: (lines, i) => i },
 ];
 
 export function kindOf(text) {
@@ -64,7 +71,7 @@ export function kindOf(text) {
 function partsOfText(text) {
   const lines = String(text).split("\n"), out = { lines: [], pictures: [], code: [] };
   for (let i = 0; i < lines.length; i++) {
-    const last = VIEWS.find((v) => v.head.test(lines[i]))?.last(lines, i);
+    const last = VIEWS.find((v) => v.head(lines, i))?.last(lines, i);
     if (last !== undefined) {
       out.lines.push("");
       i = last;

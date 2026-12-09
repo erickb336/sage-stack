@@ -1,15 +1,20 @@
 import { useEffect, useRef } from "react";
+import { useAccess } from "./actions.jsx";
 
 export const KEYS = [
   ["j k", "Next row, previous row"],
   ["Enter o", "Open the row"],
   ["u", "Up one level, back to your place"],
-  ["1 2 3", "Answer the selected question with that choice. A design question opens its page."],
+  ["1 2 3", null],
   ["g then i", "What needs you, on All projects"],
   ["g then p", "The list of projects"],
   ["?", "This list"],
   ["Esc", "Close a menu or this list"],
 ];
+const ANSWER_KEYS = {
+  paired: "Answer the selected question with that choice. A design question opens its page.",
+  reads: "They answer a question only in a paired browser. This browser only reads, so they only open the page of a selected design question.",
+};
 const NEEDS = "[data-part=needs]", G_WAIT = 1500;
 const typing = el => !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 const shown = el => el.getClientRects().length > 0;
@@ -40,7 +45,7 @@ export const selectNeeds = () => {
 const openProjects = () => [...document.querySelectorAll("[data-menu=projects], header button.picker")].find(shown)?.click();
 
 export function Keys({ up }) {
-  const list = useRef(null), now = useRef({ up, g: 0 });
+  const list = useRef(null), now = useRef({ up, g: 0 }), writes = useAccess();
   now.current.up = up;
   useEffect(() => {
     const press = event => {
@@ -71,7 +76,7 @@ export function Keys({ up }) {
     <dialog className="keys" ref={list} aria-labelledby="keys-h" onClick={event => event.target === list.current && list.current.close()}><div>
       <h2 id="keys-h">Keys</h2>
       <p className="faint">They work when no text field has the focus.</p>
-      <dl>{KEYS.map(([keys, what]) => <div key={keys}><dt>{keys.split(" ").map(one => one === "then" ? " then " : <kbd key={one}>{one}</kbd>)}</dt><dd>{what}</dd></div>)}</dl>
+      <dl>{KEYS.map(([keys, what]) => <div key={keys}><dt>{keys.split(" ").map(one => one === "then" ? " then " : <kbd key={one}>{one}</kbd>)}</dt><dd>{what ?? ANSWER_KEYS[writes === "paired" ? "paired" : "reads"]}</dd></div>)}</dl>
       <button type="button" className="btn" onClick={() => list.current.close()}>Close</button>
     </div></dialog>
   </>;

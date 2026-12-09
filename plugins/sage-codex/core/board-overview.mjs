@@ -3,7 +3,8 @@ import { milestoneName } from "./milestone-rules.mjs";
 import { isOpen, rowState } from "./board-model.mjs";
 import { needsLook } from "./agent-flag.mjs";
 import { TEAM } from "./role-policy.mjs";
-import { STOP_STATES, milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
+import { STOP_STATES } from "./routes.mjs";
+import { milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, DONE_MS, time } from "./board-page.mjs";
 
@@ -230,7 +231,7 @@ export function boardOverview(model) {
     at: model.at,
     stale: !!model.stale,
     problems: (model.diagnostics ?? []).map(item => item.message),
-    boardProblems: (model.diagnostics ?? []).filter(item => item.source === "board").map(item => item.message),
+    boardProblems: (model.diagnostics ?? []).filter(item => item.board === true).map(item => item.message),
     oldRead: model.oldRead ? oldReadOf(model, names) : null,
     projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
       agents: project.agents, open: openOf.get(project.key)?.length ?? 0, lastActivity: project.lastActivity, archived: project.archived, mixed: project.mixed ?? null, problem: project.problem ?? null, unread: project.unread ?? [],

@@ -11,7 +11,7 @@ import { briefAbout, changeText, designSummary, gateTitle, logbookDir, notFoundP
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 export const GATE = /^G[1-9]\d*$/, LOGBOOK = /^([A-Za-z0-9_-]{1,80})\/([a-z0-9-]+-[0-9a-f]{6})$/;
-const UNAVAILABLE = [{ source: "board", message: "The board snapshot is unavailable." }];
+const UNAVAILABLE = [{ source: "board", board: true, message: "The board snapshot is unavailable." }];
 const JSON_TYPE = "application/json; charset=utf-8", PLAIN = "text/plain; charset=utf-8";
 const digest = text => createHash("sha256").update(text).digest("base64");
 const bytes = text => new TextEncoder().encode(text).buffer;

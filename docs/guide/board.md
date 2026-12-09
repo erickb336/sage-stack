@@ -37,7 +37,12 @@ Codex recognizes the same phrases by the same rules. There, the board in the bro
 
 The chat board is a digest that you read at once. It answers one question: "Do I need to do something, and is the work moving?" The board in the browser is the place to look around.
 
-It has four parts, always in this order:
+Its first line is the big sentence of the board in the browser, with its label, for example "Needs you · 1 of 2: sample-shop asks: send the receipt by email or by text message?" or "All is quiet: Nothing moves and nothing needs you." The same rules give both, from one function in sage's code (see [All projects: the first screen](#all-projects-the-first-screen)), so the chat and the browser never say different things.
+
+- The chat board always prints a read, so it never says "Reading".
+- The next line names the board and the time.
+
+Then it has four parts, always in this order:
 
 1. **Needs you:** each open question, with its options and the chief's recommendation; each problem of a milestone or a logbook; and each chief that stopped with open tasks. 🔴 marks the part only when something waits for you.
 2. **Moving now:** each task past the backlog that does not wait for you, or that an agent works on. It reads as its row on the board, with `▶` only while an agent works on it, then how long its agent has run. A task that the chief must repair (for example, the merge check refuses its last commit) says so here.
@@ -54,7 +59,7 @@ Other rules of the digest:
 
 - It leaves out the backlog, the sessions, the pick-ups, the step lines, the priorities and the kinds. The browser shows them.
 - When two or more projects have work, each part groups its lines under the project's name, and the Ref line names the project too.
-- The head line gives the time in your local zone, and names the zone once.
+- The line after the big sentence gives the time in your local zone, and names the zone once.
 - Each task shows by its short name. A task that the chief has not named yet shows a name from its title: the words before its colon, or its first words, with "…" when they are cut.
 - Names longer than 60 characters end at a word, with "…".
 - Agent text shows as plain text: it makes no link, no image and no HTML in the chat.
@@ -62,6 +67,8 @@ Other rules of the digest:
 A sample, with SAMPLE DATA:
 
 ```text
+Needs you · 1 of 3: sage-stack asks: merge Board-only links into main?
+
 sage board · 10:43 UTC-05:00
 
 ### 🔴 Needs you
@@ -150,7 +157,7 @@ The address of the board opens **All projects**. The board has five levels, and 
 
 All projects answers four questions in about 10 seconds, with no click: which projects there are, what moves, what needs you, and what was done. From the top:
 
-1. **What is this?** One line says what sage is: sage runs AI agents on code projects, a chief plans the tasks in each project, and you answer and approve. It always shows, so that a newcomer and a screenshot explain themselves.
+1. **What is this?** One line says what sage is: sage runs AI agents on code projects, a chief plans the tasks in each project, and you answer and approve. It always shows, also on a project's page, so that a newcomer and a screenshot explain themselves.
 2. **The big sentence.** One sentence in large text says the most important thing now, with a small label above it and one main action under it.
 3. **The Then line.** "Then:" counts what comes after the big sentence and names the next question, for example "Then: 2 more · sample-api asks: merge Rate limits into main? · 1 problem".
 4. **The project table.** One row for each project that is not archived, in four columns.
@@ -173,6 +180,7 @@ All projects answers four questions in about 10 seconds, with no click: which pr
 - **The board never says "All is well"** while it cannot read a logbook, or while its own data is old.
 - **A question or a running agent on a task that is not in the logbook** is a problem of its project, for example "sample-shop: The question G77 is on T99, which is not in the logbook". The board cannot show it with a task, so it asks you to answer in the chief's chat and to ask the chief to repair the logbook.
 - **The board cannot watch the logbooks:** the big sentence says "Not updated since 09:12.", and the board shows its last good read. It tries again when a logbook folder that it still watches changes. If this stays, stop the board, and type `show board` in a chief's chat to open it again.
+- **While the board is behind,** a red line over the project table says that its rows show the last read.
 - **The top bar** says "Live · read 09:12" while the read is current, also when the big sentence names a problem of one project. It says "Not updated" only when the big sentence says it too.
 - **After an answer,** a green line keeps it, with Undo, until the chief picks it up: "✓ You chose Email for Receipt mail. It waits for Claude · C1 to pick it up." The next question takes the big sentence.
 - **A browser that is not paired** shows the choices but cannot click them, with the pairing box under them. A long choice wraps onto more lines, so that its whole text shows, also at 390 px.
@@ -214,11 +222,19 @@ The phrase comes from one table of the board, so a task with no build step never
 
 A milestone row has the `◫` mark, a sentence such as "**Board redesign**: 1 of 5 tasks merged, 2 at work, 2 waiting." ("at work" counts the tasks that an agent works on now), an amber line that names its tasks that need you, and a bar with one part for each task.
 
+**The project** opens with the "What is this?" line, then its name, its count of open tasks and its last work. Under them is the big sentence of that project, with the same rules, words and one action as on All projects, and its Then line.
+
+- **Only this project:** a question or a problem of another project never shows there. An archived project's page reads its own work too.
+- **Its one action:** for "All is well" or "All is quiet", it goes down to the project's done tasks, because the page is already the project's.
+- **Pairing:** when a question on the page has choices, the page shows one box to pair the browser, under the big sentence or under Needs you. A board that only reads shows its note there, which says to answer in the chief's chat.
+
 **The parts of a project or a milestone, from the top:**
 
+- **Needs you on a project:** the question in the big sentence is not listed again. This part lists the other questions, and the answers that wait for the chief, with Undo. With nothing in it, the part does not show.
 - **Needs you**, full width, oldest first. A question with fixed choices shows its choices on its row: [in a paired browser](#act-from-the-board), one click answers it, through the same write as the question view. Undo takes it back until the chief picks it up.
 - **A design question** has no choice on its row: "Open the design to answer" opens its task, where its three choices are. Each row also has Open, which opens the question view with its full message.
-- **A merge** that waits for you names its next step, for example "Next: merge it in the chief's chat. The chief runs the merge check first." It has no button: the board does not merge.
+- **A merge** that waits for you names its next step, for example "Next: merge it in the chief's chat. The chief runs the merge check first.", also in the big sentence. It has no merge button: the board does not merge.
+- **A question with no page,** such as a move of the project into a shared logbook, says in the big sentence where to answer: "Answer the gate in the chat". It has no button.
 - **At work:** one line for each task at work. Its count names only the agents that work: an agent that stopped has its own flagged row.
 - **A flag:** an agent with a flag, such as "Look at it", "Stopped without a report" or a failed run, gets its own row under At work, and a click opens its run.
 - **Milestones:** one row for each milestone. On a project, "No milestone" counts its open tasks in no milestone.
@@ -267,9 +283,9 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 | Key | What it does |
 | --- | --- |
 | `j`, `k` | Selects the next row or the previous row. |
-| `Enter`, `o` | Opens the selected row. |
+| `Enter`, `o` | Opens the selected row. On a selected big sentence, it does its one action: it opens the question, the design or the task. |
 | `u` | Goes up one level, back to your place. |
-| `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in the order on the screen (the recommended one first), in a paired browser. On a wide screen, each choice shows its key. A design question takes no key: its key opens its task, where you look at the design first. |
+| `1`, `2`, `3` | Answers the selected question with its first, second or third choice, in the order on the screen (the recommended one first). They work only in a paired browser, where each choice shows its key on a wide screen; a browser that only reads shows no key, and its list of keys says that they answer nothing there. A design question takes no key: its key opens its task, where you look at the design first. |
 | `g` then `i` | Opens All projects with the big sentence selected, when it is a question or a problem. |
 | `g` then `p` | Opens the list of projects. |
 | `?` | Shows the list of keys. |
@@ -280,7 +296,10 @@ Press `?`, or click "? Keys" at the top, for this list. No key acts while a text
 Below 760 px, the five levels have a bar at the bottom of the screen, and the tree leaves the page:
 
 - **Up** goes up one level and keeps your place, as `u` does.
-- **"2 need you"** opens All projects at the big sentence: the question, or the problem when no question waits. Then the button says "! Problem", and "Nothing needs you" only when nothing does.
+- **The middle button says the answer of the big sentence of the page:** a project's page uses the project's big sentence, and every other page uses that of All projects. So the bar and the big sentence never disagree.
+  - **"2 need you"** counts the questions of that big sentence.
+  - **With no question,** the button uses the label of the big sentence: "! Problem", or "◌ Not updated" while the board cannot read, also when a question waited at the last read. It says "Nothing needs you" only when that big sentence does.
+  - **A click** on a project's page selects what needs you on that page: first its big sentence. On every other page, it opens All projects at its big sentence.
 - **Find** lists the projects, with their counts. Until the "/" search comes, Find gives the projects only.
 
 ## The eight jobs of the board

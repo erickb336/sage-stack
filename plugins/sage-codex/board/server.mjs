@@ -77,7 +77,7 @@ function appPolicy(origin) {
   return `default-src 'none'; script-src ${origin}/app/; style-src ${origin}/app/; connect-src 'self'; img-src 'self'; frame-src ${origin}/read/ ${origin}/pages/; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'`;
 }
 
-export const WATCH_ERROR = { source: "board", watch: true, message: "File watching is unavailable; the displayed board may be stale." };
+export const WATCH_ERROR = { source: "board", board: true, watch: true, message: "File watching is unavailable; the displayed board may be stale." };
 const RETIRED_STREAM = `retry: 86400000\nevent: board\ndata: ${JSON.stringify({ stale: true, html: '<div id="board-content" data-at="before the board\'s update"><p><b>The board was updated, and this old page no longer updates.</b> <a href="/app/">Open the new board</a>.</p></div>' })}\n\n`;
 
 const forwarded = name => name === "forwarded" || name.startsWith("x-forwarded-");

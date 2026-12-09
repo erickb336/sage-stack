@@ -1,11 +1,10 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { goNeeds } from "./keys.jsx";
+import { goNeeds, selectNeeds } from "./keys.jsx";
 import { DesignPreview, PairBox, PairNote, UndoButton, chiefLabel, post, useAccess, useSeen } from "./actions.jsx";
 import { ago, plural } from "./overview.jsx";
 import { projectNamed, useMenu } from "./projects.jsx";
 import { Name, Tag, controlsShown, milestoneLevelLink, questionLink, runLink, taskLink } from "./task.jsx";
-import { DESIGN_OPTIONS, MARKS, WORDS_MAX, prName, rowMark } from "../../sage-core/state-words.mjs";
-import { headlineOf } from "../../sage-core/board-page.mjs";
+import { DESIGN_OPTIONS, MARKS, WHAT_IS_THIS, WORDS_MAX, prName, rowMark } from "../../sage-core/state-words.mjs";
 
 const q = encodeURIComponent;
 export { milestoneLevelLink };
@@ -55,7 +54,6 @@ const milestoneItems = (all, key) => [
   { key: "loose", name: "No milestone", href: looseLink(key), n: `${openCount(all.levels.loose[key])} open` },
 ];
 const projectItems = all => all.projects.filter(project => !project.archived).map(project => ({ key: project.key, name: controlsShown(project.name), href: projectLink(project.key), n: projectCount(all, project) || (["quiet", "older"].includes(project.list) ? "quiet" : ""), need: project.needs > 0 }));
-export const liveNeeds = all => all.needs.filter(need => need.project === null || !all.projects.find(project => project.key === need.project)?.archived);
 
 function Menu({ label, items, current, kind, children }) {
   const [open, setOpen, box] = useMenu(), list = useRef(null);
@@ -87,13 +85,13 @@ export function Crumb({ all, page }) {
   );
 }
 
-export function PhoneBar({ all, up }) {
-  const n = all ? liveNeeds(all).length : 0;
-  const head = all && !n ? headlineOf(all) : null, problem = head?.rung === "problem" && head;
+const TONE = { question: "need", problem: "fail", behind: "fail", reading: "" };
+export function PhoneBar({ all, head, up, here }) {
+  const tone = TONE[head.rung];
   return (
     <nav className="pbar" aria-label="Phone bar">
       {up ? <a href={up} aria-label="Up one level">↑ Up</a> : <button type="button" disabled aria-label="Up one level">↑ Up</button>}
-      <button type="button" className={n ? "need" : problem ? "fail" : ""} onClick={goNeeds}>{n ? <><Mark row="needs" />{needText(n)}</> : problem ? <><span aria-hidden="true">{problem.mark}</span>{problem.label}</> : "Nothing needs you"}</button>
+      <button type="button" className={tone ?? ""} onClick={here ? selectNeeds : goNeeds}>{head.rung === "question" ? <><Mark row="needs" />{needText(head.count)}</> : tone !== undefined ? <><span aria-hidden="true">{head.mark}</span>{head.label}</> : "Nothing needs you"}</button>
       {all && <Menu kind="projects" label="Find a project" items={projectItems(all)}>Find</Menu>}
     </nav>
   );
@@ -175,14 +173,14 @@ export function Answer({ need, writes, archived }) {
   return <>
     <div className="lv-acts">
       {shownChoices(need).map(([option, i], place) => <Choice key={option} need={need} option={option} place={place} disabled={!can} onClick={() => answer(i)} />)}
-      <a className="lv-open" href={questionLink(need.key)}>Open the question</a>
+      <a className="lv-open" href={questionLink(need.key)} data-open>Open the question</a>
       {archived && <span className="faint">Restore the project to answer.</span>}
     </div>
     {said && <p className="refused" role="alert">Not recorded. {said.text}</p>}
   </>;
 }
 
-const MERGE_NEXT = { merge: "Next: merge it in the chief's chat.", "merge-check": "Next: merge it in the chief's chat. The chief runs the merge check first.", "merge-refused": "Next: ask the chief in its chat to repair it." };
+export const MERGE_NEXT = { merge: "Next: merge it in the chief's chat.", "merge-check": "Next: merge it in the chief's chat. The chief runs the merge check first.", "merge-refused": "Next: ask the chief in its chat to repair it." };
 const asked = (need, now) => need.askedAt ? `asked ${clock(need.askedAt, now)}` : need.gate ? "time not recorded" : null;
 const WithDesign = ({ need, at, theme, children }) => need.design ? <div className="two"><DesignPreview needKey={need.key} at={at} theme={theme} />{children}</div> : children;
 
@@ -256,7 +254,8 @@ const AnsweredRow = memo(function AnsweredRow({ item, chief, now, here }) {
   );
 });
 
-function NeedsPart({ all, needs, answered, since, archived, now, here }) {
+export const answerable = need => !!need?.gate && need.options?.length > 0 && !need.design;
+function NeedsPart({ all, needs, answered, since, archived, now, here, pair }) {
   const writes = useAccess();
   if (!needs.length && !answered.length) return <p className="lv-fold" data-part="needs">Nothing needs you here.</p>;
   const fresh = need => since !== null && time(need.askedAt) > since;
@@ -267,7 +266,7 @@ function NeedsPart({ all, needs, answered, since, archived, now, here }) {
         {needs.map(need => <NeedRow key={need.key} need={need} archived={need.project !== null && archived} fresh={fresh(need)} now={now} here={here} />)}
         {answered.map(item => <AnsweredRow key={item.key} item={item} chief={chiefLabel(all.chiefs, item.logbook, item.owner)} now={now} here={here} />)}
       </div>
-      {["unpaired", "off"].includes(writes) && needs.some(need => need.gate && need.options?.length && !need.design) && <PairBox id="lv-pair" />}
+      {pair && ["unpaired", "off"].includes(writes) && needs.some(answerable) && <PairBox id="lv-pair" />}
     </section>
   );
 }
@@ -362,7 +361,8 @@ export function Loading({ hash }) {
 const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const Missing = ({ kind, text }) => <div className="lv"><p className="kind">{kind}</p><h1>{text}</h1><p className="sub">It may have moved or been removed. <a href="#">All projects</a></p></div>;
 
-export function LevelPage({ all, page, now }) {
+export const What = () => <p className="lv-what"><b>What is this?</b> {WHAT_IS_THIS}</p>;
+export function LevelPage({ all, page, now, headline = null, asked = null }) {
   const previous = useSeen(), place = placeOf(all, page);
   const names = new Map(all.projects.map(project => [project.key, project.name])), rows = new Map(all.tasks.map(row => [row.key, row]));
   const since = previous && time(previous);
@@ -372,7 +372,7 @@ export function LevelPage({ all, page, now }) {
   const scope = place.loose ? all.levels.loose[project.key] : place.milestone ? all.levels.milestones[place.milestone.key] : all.levels.projects[project.key];
   const inScope = new Set([...scope.needs, ...scope.work, ...scope.waits, ...scope.done]);
   const inPlace = (key, task, milestone) => place.level === "project" ? key === project.key : task ? inScope.has(task) : !!place.milestone && milestone === place.milestone.key;
-  const needs = all.needs.filter(need => inPlace(need.project, need.task?.key, need.milestone));
+  const needs = all.needs.filter(need => need.key !== asked && inPlace(need.project, need.task?.key, need.milestone));
   const answered = all.answered.filter(item => inPlace(item.project, item.task.key));
   const books = all.agents.filter(book => book.project === project.key).map(book => ({ ...book, runs: book.runs.filter(run => place.level === "project" || inScope.has(run.task.key)) }));
   const shownMilestones = place.level === "project" ? all.levels.projects[project.key].milestones.map(key => all.milestones.find(item => item.key === key)).filter(Boolean) : [];
@@ -392,10 +392,12 @@ export function LevelPage({ all, page, now }) {
       <Segs milestone={place.milestone} tones={tonesOf(place.milestone, rows)} /></>;
   return (
     <div className="lv" data-level={place.level}>
+      {place.level === "project" && <What />}
       {head}
       <PairNote />
+      {headline}
       <Unread projects={[project]} names={names} />
-      {(!place.milestone || needs.length + answered.length > 0) && <NeedsPart all={all} needs={needs} answered={answered} archived={!!project.archived} since={since} now={now} here={place.milestone?.key} />}
+      {(needs.length + answered.length > 0 || !place.milestone && !headline) && <NeedsPart all={all} needs={needs} answered={answered} archived={!!project.archived} since={since} now={now} here={place.milestone?.key} pair={!headline || !answerable(all.needs.find(need => need.key === asked))} />}
       {place.milestone ? <>
         <WorkPart keys={[]} agents={0} rows={rows} books={books} />
         <Lines milestone={place.milestone} rows={rows} />

@@ -70,11 +70,11 @@ const doneOf = (keys, tasks) => {
   return { count: done.length, last: done[0] ? { key: done[0].key, name: done[0].name, at: done[0].doneAt } : null };
 };
 
-function factsOf(model, { link = "live", lostAt = null, clock = utcClock } = {}) {
+function factsOf(model, { link = "live", lostAt = null, clock = utcClock, project = null } = {}) {
   const lost = link === "lost", since = !model ? null : lost && !model.stale && !model.saved ? lostAt ?? model.at : model.at;
-  const facts = { model, lost, clock, since: time(since) === null ? null : since };
+  const facts = { model, lost, clock, project, since: time(since) === null ? null : since };
   if (!model) return facts;
-  const live = new Map(model.projects.filter(project => !project.archived).map(project => [project.key, project]));
+  const live = new Map(model.projects.filter(item => project ? item.key === project : !item.archived).map(item => [item.key, item]));
   const levels = model.levels ?? levelsOf(model), tasks = new Map(model.tasks.map(task => [task.key, task])), agents = workingOf(model);
   const needs = (model.needs ?? []).filter(need => need.project == null || live.has(need.project)), on = rung => needs.filter(need => needRow(need).rung === rung);
   const item = need => ({ need, name: live.get(need.project)?.name ?? null, task: need.task?.name ?? need.task?.title ?? null, text: need.more?.[0] ?? null });
@@ -89,7 +89,7 @@ function factsOf(model, { link = "live", lostAt = null, clock = utcClock } = {})
     return { key: project.key, name: project.name, agents: keys.reduce((n, key) => n + agents.get(key), 0), task: tasks.get(keys[0])?.name, tasks: keys.length };
   }).filter(project => project.agents > 0);
   return { ...facts, live, questions: on("question").map(item), problems, restarts: kept("run"), repairs: kept("repair"),
-    agents: working.reduce((n, project) => n + project.agents, 0), tasks: working.reduce((n, project) => n + project.tasks, 0), working, done: doneOf(levels.all.done, tasks) };
+    agents: working.reduce((n, project) => n + project.agents, 0), tasks: working.reduce((n, project) => n + project.tasks, 0), working, done: doneOf(project ? levels.projects[project]?.done ?? [] : levels.all.done, tasks) };
 }
 
 export function headlineOf(model, page) {

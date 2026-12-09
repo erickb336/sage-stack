@@ -155,6 +155,33 @@ for (const width of WIDTHS) {
   });
 }
 
+for (const width of WIDTHS) {
+  test(`T1396 project level at ${width} px: one click on the recommended choice in the project's big sentence answers it; the answer waits in Needs you with Undo, and the next question takes the sentence`, async t => {
+    const w = await answering(t), { page } = await newPage(t, width);
+    await page.goto(`${w.origin}/app/${w.project}`);
+    const head = page.locator("main [data-level=project] .lv-head");
+    await head.locator("h2", { hasText: "sample-app asks: Can a viewer copy a shared list?" }).waitFor();
+    await w.pair(page);
+    await head.getByRole("button", { name: "yes (recommended)" }).click();
+    assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
+    await head.locator("h2", { hasText: "approve the design of" }).waitFor();
+    const answered = page.locator(`[data-part=needs] [data-answered="${w.key("G1")}"]`);
+    assert.match(await answered.textContent(), /You chose yes\. It waits for .+ to pick it up\.\s*Undo$/, "the answer waits in the project's Needs you, with Undo");
+    assert.equal(await page.locator(`.lv-part[data-part=needs] ${w.need("G2")}`).count(), 0, "the question in the big sentence is not listed twice");
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(value => localStorage.setItem("board-theme", value), theme);
+      await page.reload();
+      await answered.waitFor();
+      if (SHOTS) {
+        await page.evaluate(() => { const label = document.createElement("div"); label.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented."; label.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:center;background:#b3261e;color:#fff"; document.body.prepend(label); });
+        await shot(page, `project-answered-${theme}-${width}`);
+      }
+    }
+    await answered.getByRole("button", { name: "Undo" }).click();
+    assert.equal(await until(page, () => w.answered("G1") === null), true, "Undo takes the answer back");
+  });
+}
+
 async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-levels-fx-")), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks");
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
@@ -195,7 +222,7 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
   const origin = await fixture(t);
   await page.goto(`${origin}/app/#project?key=quiet-app-def456`);
   await page.locator("main h1", { hasText: "quiet-app" }).waitFor();
-  assert.equal(await page.locator("[data-part=needs]").textContent(), "Nothing needs you here.");
+  assert.deepEqual([await page.locator("[data-part=headline] h2").textContent(), await page.locator("[data-part=needs]").count()], ["Nothing moves and nothing needs you.", 0], "T1396: the project's big sentence says that nothing needs you, once");
   assert.equal(await page.locator("[data-part=fold]").textContent(), "Here: no agent at work · no milestone · nothing waits · nothing done in the last 7 days.");
   assert.equal(await page.locator("section.lv-part").count(), 0, "no part with nothing in it");
   await shot(page, "l1-empty-1440");
@@ -320,10 +347,13 @@ test("F-T1216-17, F-T1216-22: a failed run shows the flag words of the model; a 
   await failed.waitFor();
   assert.deepEqual([await failed.locator(".fl").textContent(), await failed.locator(".fl").getAttribute("class")], ["failed", "fl red"]);
   await page.goto(projectOf(key("T12", "claude/order-chaser-")));
-  const merge = page.locator(`[data-part=needs] .lv-need`).filter({ has: page.locator(`a[href="#task?key=${encodeURIComponent(key("T12", "claude/order-chaser-"))}"]`) });
-  assert.match(await merge.locator(".q").textContent(), /PR 41/);
-  assert.equal(await merge.locator(".body .more").last().textContent(), "Next: merge it in the chief's chat. The chief runs the merge check first.");
-  assert.equal(await merge.locator(".meta").textContent(), "T12", "no ask time for a row that is not a question");
+  const merge = page.locator(`main [data-part=needs] .lv-hd[data-need$="/T12/merge-check/0"]`);
+  await merge.waitFor();
+  assert.match(await merge.locator("h2").textContent(), /^order-chaser: the merge check of .+ is not checked\.$/, "T1396: the project's oldest question takes its big sentence");
+  assert.equal(await merge.locator(".ctx").first().textContent(), "The task Sample retry the carrier… waits for its merge check.");
+  assert.equal(await merge.getByRole("link", { name: "Open" }).getAttribute("href"), `#task?key=${encodeURIComponent(key("T12", "claude/order-chaser-"))}`, "its one action opens the task, whose page names PR 41");
+  assert.equal(await merge.locator(".lv-next").textContent(), "Next: merge it in the chief's chat. The chief runs the merge check first.");
+  assert.doesNotMatch(await merge.locator(".ctx").first().textContent(), /Asked/, "no ask time for a row that is not a question");
   await shot(page, "merge-row-1440");
 });
 
@@ -451,6 +481,7 @@ test("F-T1395-29 keys: when the recommended choice is not first in the logbook, 
   await w.pair(page);
   const row = page.locator(w.need("G3"));
   assert.deepEqual(await row.locator("button[data-key]").allTextContents(), ["no (recommended)", "yes"], "the project page: the recommended choice first");
+  assert.deepEqual(await row.locator("button[data-key]").evaluateAll(items => items.map(item => getComputedStyle(item, "::before").display)), ["block", "block"], "F-T1396-3: in a paired browser each button shows its key number");
   await row.focus();
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G3")))?.answer, "no", "1 records the first button that shows: the recommended choice, option 2 in the logbook");
@@ -619,8 +650,13 @@ test("T1250 phone bar at 390 px: Up, N need you and Find sit at the bottom of th
   await page.locator("main h1", { hasText: "sample-app" }).waitFor();
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
   await bar.getByRole("button", { name: `${needs} need you` }).click();
+  await page.locator("main [data-level=project] [data-rung=question]").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "F-T1396-18: on a project's page, N need you counts and selects the project's own first question, in its big sentence");
+  await page.goto(`${origin}/app/${LEVELS.l2}`);
+  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
+  await bar.getByRole("button", { name: `${needs} need you` }).click();
   await page.locator("main [data-level=all] [data-rung=question]").waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "N need you opens All projects on its first question");
+  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "on a page with no big sentence, N need you opens All projects on its first question");
   await page.goto(`${origin}/app/${LEVELS.l2}`);
   await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
   await bar.getByRole("link", { name: "Up one level" }).click();

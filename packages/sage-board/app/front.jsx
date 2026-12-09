@@ -1,10 +1,9 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useState } from "react";
 import { CopyCommand, PairBox, PairNote, UndoButton, chiefLabel, markSeen, useAccess, useSeen } from "./actions.jsx";
 import { ago, plural } from "./overview.jsx";
-import { Answer, ListPart, Unread, clock, projectLink } from "./levels.jsx";
+import { Answer, ListPart, MERGE_NEXT, Unread, What, answerable, clock, projectLink } from "./levels.jsx";
 import { controlsShown, milestoneLevelLink, questionLink, taskLink } from "./task.jsx";
-import { headlineOf } from "../../sage-core/board-page.mjs";
-import { COLUMN_WORDS, MARKS, WHAT_IS_THIS, chiefName } from "../../sage-core/state-words.mjs";
+import { COLUMN_WORDS, MARKS, chiefName } from "../../sage-core/state-words.mjs";
 
 const TONE = { question: "need", problem: "fail", behind: "fail", moving: "run" };
 const ROW = [["problem", "fail"], ["needs you", "need"], ["in progress", "run"], ["not started", ""]];
@@ -20,29 +19,29 @@ function needLink(need) {
   return need.task ? taskLink(need.task.key) : need.milestone ? milestoneLevelLink(need.milestone) : null;
 }
 
-function CopyButton({ label, text }) {
+function CopyButton({ label, text, open }) {
   const [copied, setCopied] = useState(null);
   const copy = () => Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => setCopied(true), () => setCopied(false));
   return <>
-    <button type="button" className="btn primary" onClick={copy} title={text}>{copied ? "Copied" : label}</button>
+    <button type="button" className="btn primary" onClick={copy} title={text} data-open={open ? "" : undefined}>{copied ? "Copied" : label}</button>
     {copied === false && <p className="refused" role="alert">This browser did not let the board copy. The text: {text}</p>}
   </>;
 }
 
-function Action({ head, all, now, done, setDone }) {
+function Action({ head, all, asked, done, setDone, archived }) {
   const writes = useAccess(), { action } = head, need = action?.key ? all?.needs.find(item => item.key === action.key) : null;
-  if (head.rung === "question" && need?.gate && need.options?.length && !need.design) return <><Answer key={need.key} need={need} writes={writes} archived={false} /><PairBox id="lv-pair" /></>;
+  if (answerable(asked)) return <Answer key={asked.key} need={asked} writes={writes} archived={archived} />;
   if (!action) return null;
-  const go = href => href && <div className="lv-acts"><a className="btn primary" href={href}>{action.label}</a></div>;
+  const go = href => href && <div className="lv-acts"><a className="btn primary" href={href} data-open>{action.label}</a></div>;
   if (action.kind === "open") return go(needLink(need));
   if (action.kind === "open-design") return go(need?.task ? taskLink(need.task.key) : needLink(need));
   if (action.kind === "open-project") return go(projectLink(action.key));
-  if (action.kind === "copy") return head.rung === "start" ? <CopyCommand text={action.text} /> : <div className="lv-acts"><CopyButton label={action.label} text={action.text} />{head.open && <a className="lv-open" href={taskLink(head.open.key)}>{controlsShown(head.open.label)}</a>}</div>;
+  if (action.kind === "copy") return head.rung === "start" ? <CopyCommand text={action.text} /> : <div className="lv-acts"><CopyButton label={action.label} text={action.text} open={!head.open} />{head.open && <a className="lv-open" href={taskLink(head.open.key)} data-open>{controlsShown(head.open.label)}</a>}</div>;
   if (action.kind === "done") return <div className="lv-acts"><button type="button" className="btn primary" aria-expanded={done} onClick={() => setDone(!done)}>{action.label}</button></div>;
   const names = new Map(all.projects.map(project => [project.key, project.name]));
   return (
     <details className="lv-saw">
-      <summary className="btn">{action.label}</summary>
+      <summary className="btn" data-open>{action.label}</summary>
       <Unread projects={all.projects.filter(project => !project.archived)} names={names} />
       {all.problems.length > 0 && <ul>{all.problems.map(problem => <li key={problem}>{controlsShown(problem)}</li>)}</ul>}
     </details>
@@ -58,24 +57,29 @@ function Answered({ all }) {
   ));
 }
 
-function Headline({ all, link, lostAt, now }) {
-  const head = useMemo(() => headlineOf(all, { link, lostAt, clock: at => clock(at, now) }), [all, link, lostAt, now]);
-  const [done, setDone] = useState(false), need = head.rung === "question" ? head.action?.key : null, needs = need || head.rung === "problem";
+const jumpToDone = () => { const part = document.querySelector("main [data-part=done]"); part?.scrollIntoView({ block: "start" }); part?.querySelector("[data-nav]")?.focus({ preventScroll: true }); };
+
+export function Headline({ head, all, now, project = null }) {
+  const [done, setDone] = useState(false), need = head.rung === "question" ? head.key : null, needs = need || head.rung === "problem";
+  const asked = need ? all?.needs.find(item => item.key === need) : null;
   const more = [head.more, head.at && `Asked ${ago(head.at, now)}.`].filter(Boolean).join(" ");
   const [then, ...rest] = head.then?.split(": ") ?? [];
+  const Say = project ? "h2" : "h1";
   return <>
-    {all && <Answered all={all} />}
+    {all && !project && <Answered all={all} />}
     <section className={`lv-head ${TONE[head.rung] ?? "calm"}`} data-part={needs ? "needs" : "headline"} data-rung={head.rung} aria-labelledby="lv-say">
-      <div className="lv-hd" data-nav={needs ? "" : undefined} data-need={need ?? undefined} tabIndex={needs ? -1 : undefined}>
+      <div className="lv-hd" data-nav={needs ? "" : undefined} data-need={need ?? undefined} data-design={head.action?.kind === "open-design" ? "" : undefined} tabIndex={needs ? -1 : undefined}>
         <p className="lbl2"><span className="m" aria-hidden="true">{head.mark}</span>{head.label}</p>
-        <h1 id="lv-say">{controlsShown(head.say)}</h1>
+        <Say id="lv-say" className="lv-say">{controlsShown(head.say)}</Say>
         {more && <p className="ctx">{controlsShown(more)}</p>}
-        {all ? <Action head={head} all={all} now={now} done={done} setDone={setDone} /> : <i className="skel w4 btn-skel" />}
+        {MERGE_NEXT[asked?.kind] && <p className="ctx lv-next">{MERGE_NEXT[asked.kind]}</p>}
+        {all ? <Action head={head} all={all} asked={asked} done={project ? undefined : done} setDone={project ? jumpToDone : setDone} archived={!!project && !!all.projects.find(item => item.key === project)?.archived} /> : <i className="skel w4 btn-skel" />}
         {head.steps && <ol className="lv-steps">{head.steps.map(step => <li key={step.title}><b>{step.title}</b><span>{step.text}</span></li>)}</ol>}
         {then && <p className="lv-then"><span>{then}:</span> {controlsShown(rest.join(": "))}</p>}
       </div>
     </section>
-    {done && <ListPart id="done" label="Done in the last 7 days" keys={all.levels.all.done} rows={new Map(all.tasks.map(row => [row.key, row]))} names={new Map(all.projects.map(project => [project.key, project.name]))} byProject all />}
+    {answerable(asked) && <PairBox id="lv-pair" />}
+    {done && !project && <ListPart id="done" label="Done in the last 7 days" keys={all.levels.all.done} rows={new Map(all.tasks.map(row => [row.key, row]))} names={new Map(all.projects.map(project => [project.key, project.name]))} byProject all />}
   </>;
 }
 
@@ -117,7 +121,7 @@ const ProjectRow = memo(function ProjectRow({ row, unread, milestone, now }) {
 });
 
 const HEAD = <div className="lv-th" aria-hidden="true"><span>Projects</span><span>Moves now</span><span>Needs you</span><span>Done · 7 days</span><span /></div>;
-function ProjectTable({ all, now }) {
+function ProjectTable({ all, now, behind }) {
   const projects = new Map(all.projects.map(project => [project.key, project])), tasks = new Map(all.tasks.map(task => [task.key, task]));
   const rows = [...all.projectRows].sort((a, b) => rankOf(a) - rankOf(b)), archived = all.projects.filter(project => project.archived);
   const folded = rows.filter(row => rankOf(row) === 3 && FOLDED.includes(projects.get(row.key)?.list));
@@ -125,12 +129,13 @@ function ProjectTable({ all, now }) {
   const milestoneOf = row => { const key = row.moves && tasks.get(row.moves.key)?.milestone?.key; return key ? all.milestones.find(item => item.key === key) : null; };
   const line = row => <ProjectRow key={row.key} row={row} unread={unreadOf(row.key)} milestone={milestoneOf(row)} now={now} />;
   return (
-    <section className="lv-table" aria-label="Projects" data-part="projects">
+    <section className={`lv-table${behind ? " old" : ""}`} aria-label="Projects" data-part="projects">
+      {behind && rows.length > 0 && <p className="lv-stale">{behind} These rows show the board's last read.</p>}
       {rows.length > 0 && HEAD}
       {rows.filter(row => !folded.includes(row)).map(line)}
       {folded.length > 0 && <details className="lv-fold-rows"><summary>{plural(folded.length, "quiet project")}</summary>{folded.map(line)}</details>}
       {archived.length > 0 && <details className="lv-fold-rows"><summary>{plural(archived.length, "archived project")}</summary>
-        {archived.map(project => <a key={project.key} className="lv-row" href={projectLink(project.key)} data-project={project.key}><span className="mk" aria-hidden="true" /><span className="tt">{controlsShown(project.name)}</span></a>)}</details>}
+        {archived.map(project => <a key={project.key} className="lv-row" href={projectLink(project.key)} data-project={project.key}><span className="mk" aria-hidden="true" /><span className="tt">{controlsShown(project.name)}</span><span className="chev" aria-hidden="true">›</span></a>)}</details>}
     </section>
   );
 }
@@ -143,13 +148,13 @@ function Seen({ all, now }) {
 }
 
 const SKELETON = [0, 1, 2];
-export function Front({ all, link, lostAt, now }) {
+export function Front({ all, head, now }) {
   return (
     <div className="lv lv-front" data-level="all">
-      <p className="lv-what"><b>What is this?</b> {WHAT_IS_THIS}</p>
+      <What />
       <PairNote />
-      <Headline all={all} link={link} lostAt={lostAt} now={now} />
-      {all?.projects.length > 0 && <ProjectTable all={all} now={now} />}
+      <Headline head={head} all={all} now={now} />
+      {all?.projects.length > 0 && <ProjectTable all={all} now={now} behind={head.rung === "behind" ? head.say : null} />}
       {!all && <section className="lv-table" aria-busy="true">{HEAD}{SKELETON.map(i => <p className="lv-prow" key={i}><i className="skel w4" /><i className="skel" /><i className="skel w4" /><i className="skel w4" /></p>)}</section>}
       {all?.projects.length > 0 && <>
         <Seen all={all} now={now} />
