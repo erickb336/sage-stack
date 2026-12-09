@@ -420,10 +420,17 @@ test("F-T1396-7: an archived project on the start screen shows that its row open
 });
 
 const bar = page => page.locator(".pbar > button:not([disabled])").first();
+const picture = async (page, name) => {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.evaluate(() => { if (!document.querySelector("#sample-label")) { const label = document.createElement("div"); label.id = "sample-label"; label.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented."; label.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:center;background:#b3261e;color:#fff"; document.body.prepend(label); } });
+  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+};
 
 test("F-T1396-18: on a project's page the phone bar says that project's answer, the same as its big sentence; a click selects it on the page", async t => {
   const asks = await board(t, "question"), calm = await open(t, asks.origin, { width: 390, now: asks.now, at: PROJECT("sample-api-6b1c2d") });
   assert.deepEqual([(await headOf(calm)).rung, await bar(calm).textContent()], ["moving", "Nothing needs you"], "the questions of sample-shop are not sample-api's");
+  await picture(calm, "f18-project-calm-bar-390");
   const shop = await open(t, asks.origin, { width: 390, now: asks.now, at: PROJECT("sample-shop-5a0b1c") });
   assert.deepEqual([(await headOf(shop)).label, await bar(shop).textContent()], ["?Needs you · 1 of 2", "2 need you"]);
   await bar(shop).click();
@@ -432,6 +439,7 @@ test("F-T1396-18: on a project's page the phone bar says that project's answer, 
   assert.deepEqual([(await headOf(fine)).rung, await bar(fine).textContent()], ["moving", "Nothing needs you"], "another project's stopped agent is not this project's problem");
   const mobile = await open(t, stopped.origin, { width: 390, now: stopped.now, at: PROJECT("sample-mobile-8d3e4f") });
   assert.deepEqual([(await headOf(mobile)).rung, await bar(mobile).textContent()], ["problem", "!Problem"]);
+  await picture(fine, "f18-project-fine-bar-390");
 });
 
 test("F-T1396-19: with a question open and the link lost, the phone bar says Not updated, as the big sentence does, on All projects and on a project's page", async t => {
@@ -441,6 +449,7 @@ test("F-T1396-19: with a question open and the link lost, the phone bar says Not
   await front(page).locator("[data-rung=behind]").waitFor();
   await level(shop).locator("[data-rung=behind]").waitFor();
   assert.deepEqual([await bar(page).textContent(), await bar(shop).textContent()], ["◌Not updated", "◌Not updated"], "never the count of the last read");
+  await picture(shop, "f19-lost-question-bar-390");
 });
 
 test("F-T1396-20: the What is this? line shows on a project's page too, first, as on All projects", async t => {
@@ -448,6 +457,7 @@ test("F-T1396-20: the What is this? line shows on a project's page too, first, a
   for (const width of [1440, 390]) {
     const page = await open(t, origin, { width, now, at: PROJECT("sample-shop-5a0b1c") });
     assert.equal(await level(page).locator(":scope > :first-child").evaluate(item => [item.className, item.textContent].join(" | ")), `lv-what | ${WHAT}`, `${width} px`);
+    await picture(page, `f20-project-what-${width}`);
   }
 });
 
@@ -460,6 +470,7 @@ test("F-T1396-12: a design question in a project's big sentence and a question w
     assert.equal(await level(page).locator(".lv-part[data-part=needs] button[data-key]").count() > 0, true, "Needs you lists a question with choices");
     if (writes) assert.equal(await level(page).locator("form.pair").count(), 1, "an unpaired browser: one pair box");
     else assert.equal(await level(page).getByText("This board only reads. Answer in the chief's chat.").count(), 1, "a board that only reads: one note");
+    await picture(page, `f12-project-design-${writes ? "unpaired" : "reads"}-1440`);
   }
 });
 
@@ -467,6 +478,7 @@ test("F-T1396-14: the list of keys says that 1, 2 and 3 answer only in a paired 
   const keys = async page => { await page.keyboard.press("?"); const list = page.getByRole("dialog", { name: "Keys" }); await list.waitFor(); return list.locator("div:has(> dt kbd:text-is('1')) > dd").textContent(); };
   const off = await board(t, "question"), reads = await open(t, off.origin, { now: off.now });
   assert.match(await keys(reads), /^They answer a question only in a paired browser\. This browser only reads/, "a board that only reads");
+  await picture(reads, "f14-keys-reads-1440");
   const on = await board(t, "question", { writes: true }), unpaired = await open(t, on.origin, { now: on.now });
   assert.match(await keys(unpaired), /^They answer a question only in a paired browser\./, "a browser that is not paired");
   await unpaired.evaluate(() => localStorage.setItem("board-token", "sample-token"));
