@@ -767,7 +767,9 @@ test("T1173: the board model marks a running run of a stopped session lost, and 
   const overview = boardOverview(model), shown = overview.agents.flatMap((book) => book.runs).find((one) => one.id === "R1");
   assert.deepEqual([shown.flag.text, shown.look], ["Stopped without a report", true], "the Agents page shows the same flag, and counts it");
   const ended = new Date(now - 10 * MINUTE), hhmm = `${String(ended.getHours()).padStart(2, "0")}:${String(ended.getMinutes()).padStart(2, "0")}`;
-  const chiefLines = renderBoardText(model).split("\n").filter((line) => /chief/i.test(line));
+  const [headline, ...rest] = renderBoardText(model).split("\n");
+  assert.equal(headline, "Problem: project: the implementer agent of task T1 stopped without a report, and no live chief starts it again.", "T1396: the first line is the one answer, about the stopped chief's agent only");
+  const chiefLines = rest.filter((line) => /chief/i.test(line));
   assert.deepEqual(chiefLines, [`- A Claude chief stopped at ${hhmm} with 1 open task. The next chief that works in this project picks it up.`], "the chat digest has one Needs you line for the stopped chief, and none for the live one (T1217)");
 });
 
