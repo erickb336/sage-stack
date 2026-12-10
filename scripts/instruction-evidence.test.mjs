@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { instructionExposure, instructionTestCommands } from "../plugins/sage/core/instruction-inputs.mjs";
 import { reportDigest } from "../plugins/sage/core/instruction-proof.mjs";
-import { outsideRound, readOutside } from "../plugins/sage/core/board-reader.mjs";
+import { outsideRound, readOutside } from "../plugins/sage-codex/core/board-reader.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { checkMerge } from "../plugins/sage-codex/hooks/gate-hook.mjs";
 import { bindChild, keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
@@ -944,4 +944,20 @@ test("F-T1388-1 and F-T1388-2: an Instruction line in another form is not eviden
     assert.throws(() => w.evidence(duty,review,author),error => error.message.includes("Instruction {"),form.slice(0,16));
   }
   assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/1 of 1 instruction duties of PR 41 need evidence/);
+});
+
+test("F-T1357-13: a project whose docs_paths is \"instructions\" gets the instruction read on the board, not the docs read", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  w.cli("config","docs_paths=instructions");
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const checkout = { logbook:w.logbook,root:w.project };
+  const board = () => tool.boardLandingCheck(w.head,w.env,w.logbook,"41",checkout);
+  const direct = board();
+  const [, requests] = outsideRound(new Map(), board);
+  assert.deepEqual([...requests.values()].filter(kind => ["docs","instructions"].includes(kind)).sort(),["docs","instructions"],"the board asks for both reads, each by its own kind");
+  const answers = new Map([...requests].map(([key,kind]) => [key,readOutside(kind,key)]));
+  const [read] = outsideRound(answers,board);
+  assert.equal(read.ok,false);
+  assert.match(read.reason,/CLAUDE\.md:5 .*needs instruction evidence/);
+  assert.equal(read.reason,direct.reason);
 });
