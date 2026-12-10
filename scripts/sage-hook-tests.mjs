@@ -2263,7 +2263,11 @@ test("T933: the writers, the chief, other agents and every agent outside sage mo
   const s = session();
   s.send(prompt("sage mode"));
   for (const role of ["implementer", "designer", "arena-judge"]) {
-    for (const command of SHELL_WRITES) assert.equal(s.send(bash(command, FEATURE, { agent_id: `w-${role}`, agent_type: `sage:${role}` })), undefined, `${role}: ${command}`);
+    for (const command of SHELL_WRITES) {
+      const why = denied(s.send(bash(command, FEATURE, { agent_id: `w-${role}`, agent_type: `sage:${role}` })));
+      if (role !== "implementer" && command === "rm -rf src") assert.match(why ?? "", /removes a folder tree .* only in its own run's scratch folder/, `${role}: a folder tree outside its run's scratch folder (T1399)`);
+      else assert.equal(why, undefined, `${role}: ${command}`);
+    }
   }
   for (const command of SHELL_WRITES) {
     const chief = CHIEF_SCRATCH_WRITES.includes(command) ? (why) => assert.equal(why, undefined, command) : (why) => assert.match(why ?? "", CHIEF_SHELL, command);
@@ -2308,14 +2312,24 @@ test("T936: in sage mode a reviewer's git that changes the checkout is refused a
   assert.match(denied(s.send(bash("chmod +x scripts/a.sh"))) ?? "", CHIEF_SHELL, "the chief's chmod in the project");
 });
 
+function briefedHelper(s, role, run, cwd = FEATURE) {
+  const agent_id = `t1399-${role}-${run ?? "none"}`, call = `tu-${agent_id}`;
+  assert.equal(denied(s.send(spawnAgent(`sage:${role}`, `${run ? `Run ${run} · task T1\n` : ""}${BRIEF}`, call))), undefined, `the ${role} starts`);
+  s.send(resultOf(call, agent_id));
+  return { cwd, agent_id, agent_type: `sage:${role}` };
+}
+const startedTask = (s, helper, response, tool_name = "Bash") => s.send({ hook_event_name: "PostToolUse", tool_name, tool_input: tool_name === "Bash" ? { command: "npm run dev -- --port 8788", run_in_background: true } : { command: "tail -f out.txt", description: "log" }, tool_response: response, ...helper });
+
 test("T1372: a helper stops its own server through its background task and removes its scratch worktree; kill, an agent and a worktree outside its scratch folder stay refused", () => {
   const root = "/sage-t1372-not-created/worktrees", s = session({ SAGE_WORKTREES: root });
+  s.sage("config", "max_agents=20");
   s.send(prompt("sage mode"));
-  for (const agent_type of ["sage:qa", "sage:ux-reviewer", "sage:code-reviewer", "sage:security-reviewer"]) {
-    const helper = { cwd: FEATURE, agent_id: `t1372-${agent_type.slice(5)}`, agent_type };
+  for (const [k, role] of ["qa", "ux-reviewer", "code-reviewer", "security-reviewer"].entries()) {
+    const run = `R${1372 + k}`, helper = briefedHelper(s, role, run), agent_type = helper.agent_type;
     assert.equal(denied(s.send(tool("Bash", { command: "npm run dev -- --port 8788", run_in_background: true }, helper))), undefined, `${agent_type}: the server starts as a background task`);
-    assert.equal(denied(s.send(tool("TaskStop", { task_id: "b7q2x1" }, helper))), undefined, `${agent_type}: it stops its own background task`);
-    for (const command of [`git -C ${FEATURE} worktree add --detach ${SCRATCH}/t1372/head HEAD`, `git -C ${FEATURE} worktree remove ${SCRATCH}/t1372/head`, `git -C ${FEATURE} worktree remove --force ${SCRATCH}/t1372/head`]) {
+    startedTask(s, helper, { backgroundTaskId: `b7q2x${k}` });
+    assert.equal(denied(s.send(tool("TaskStop", { task_id: `b7q2x${k}` }, helper))), undefined, `${agent_type}: it stops its own background task`);
+    for (const command of [`git -C ${FEATURE} worktree add --detach ${SCRATCH}/${run}/head HEAD`, `git -C ${FEATURE} worktree remove ${SCRATCH}/${run}/head`, `git -C ${FEATURE} worktree remove --force ${SCRATCH}/${run}/head`]) {
       assert.equal(denied(s.send(bash(command, FEATURE, helper))), undefined, `${agent_type}: ${command}`);
     }
     assert.match(denied(s.send(bash("kill 4242", FEATURE, helper))) ?? "", /never signals or controls a real process.*A process that you started with & \(or nohup, disown or setsid\) is no task, and no agent can stop it: name its command and port in your report, so that the chief stops it\.$/, `${agent_type}: kill`);
@@ -2323,6 +2337,54 @@ test("T1372: a helper stops its own server through its background task and remov
     for (const command of [`git -C ${FEATURE} worktree remove ${root}/t1`, `git -C ${FEATURE} worktree remove --force ${root}/t1`, "git worktree remove .claude/worktrees/x", "git worktree remove --force .claude/worktrees/x"]) {
       assert.match(denied(s.send(bash(command, FEATURE, helper))) ?? "", /agent changes no file in the project, the logbook or the agent's settings/, `${agent_type}: ${command}`);
     }
+  }
+});
+
+const NOT_OWN_TASK = /^sage: an agent stops only its own background task, so the stop of "[^"]*" is refused: the hook saw no start of that task by this agent\. Stop a task with the id from the result of your own Bash call with run_in_background true/;
+test("T1399 F-T1399-2: a helper stops only a background task whose start the hook saw for it: its own Bash or Monitor task passes; another agent's task and an unknown id are refused", () => {
+  const s = session();
+  s.sage("config", "max_agents=20");
+  s.send(prompt("sage mode"));
+  const qa = briefedHelper(s, "qa", "R1401"), reviewer = briefedHelper(s, "code-reviewer", "R1402"), implementer = briefedHelper(s, "implementer", "R1403");
+  startedTask(s, qa, { backgroundTaskId: "bqa1399" });
+  startedTask(s, qa, { taskId: "mqa1399" }, "Monitor");
+  startedTask(s, implementer, { backgroundTaskId: "bim1399" });
+  assert.match(denied(s.send(tool("TaskStop", { task_id: "bqa1399" }, reviewer))) ?? "", NOT_OWN_TASK, "a sibling's background task");
+  assert.match(denied(s.send(tool("TaskStop", { task_id: "bqa1399" }, implementer))) ?? "", NOT_OWN_TASK, "the implementer stops no reviewer's task either");
+  assert.match(denied(s.send(tool("TaskStop", { task_id: "b0unseen" }, qa))) ?? "", NOT_OWN_TASK, "an id whose start the hook did not see");
+  assert.match(denied(s.send(tool("TaskStop", { shell_id: "b0unseen" }, qa))) ?? "", NOT_OWN_TASK, "the same by the old shell_id");
+  assert.match(denied(s.send(tool("TaskStop", {}, qa))) ?? "", NOT_OWN_TASK, "a stop with no id");
+  assert.equal(denied(s.send(tool("TaskStop", { task_id: "bqa1399" }, qa))), undefined, "the qa stops its own Bash background task");
+  assert.equal(denied(s.send(tool("TaskStop", { shell_id: "mqa1399" }, qa))), undefined, "and its own Monitor task, also by the old shell_id");
+  assert.equal(denied(s.send(tool("TaskStop", { task_id: "bim1399" }, implementer))), undefined, "the implementer stops its own task");
+  assert.equal(denied(s.send(tool("TaskStop", { task_id: "b0unseen" }))), undefined, "the main session still stops any shell task");
+});
+
+const ROLE_WRITES = new Set(["designer", "arena-judge"]);
+const OWN_RUN_FOLDER = /removes a folder tree \(rm -r, rm -rf or git worktree remove --force\) only in its own run's scratch folder/;
+test("T1399 F-T1399-1, F-T1399-3: a helper removes a folder tree or force-removes a worktree only in its own run's scratch folder; other runs' folders, the shared temp folder, the sage worktrees folder and the owner's folders are refused", () => {
+  const root = "/sage-t1399-not-created/worktrees", s = session({ SAGE_WORKTREES: root });
+  s.sage("config", "max_agents=20");
+  s.send(prompt("sage mode"));
+  for (const [k, role] of ["qa", "ux-reviewer", "code-reviewer", "security-reviewer", "pe", "designer", "arena-judge"].entries()) {
+    const run = `R${1410 + k}`, helper = briefedHelper(s, role, run), own = `${SCRATCH}/${run}`;
+    for (const command of [`git -C ${FEATURE} worktree add --detach ${own}/head HEAD`, `git -C ${FEATURE} worktree remove --force ${own}/head`, `git -C ${FEATURE} worktree remove -f ${own}/head`, `rm -rf ${own}/shots`, `rm -r ${own}/shots ${own}/notes`, `rm -rf ${own}`, `rm ${SCRATCH}/R999/one-file.txt`]) {
+      assert.equal(denied(s.send(bash(command, FEATURE, helper))), undefined, `${role}: ${command}`);
+    }
+    const refused = [`rm -rf ${SCRATCH}/R999/shots`, `rm -rf ${SCRATCH}/shared`, `rm -rf ${SCRATCH}`, `rm -R ${SCRATCH}/R999`, `rm --recursive ${SCRATCH}/R999`, `rm -rf ${own}/shots ${SCRATCH}/R999`, `rm -rf ${own}/../R999`, `rm -rf ${own}/*`, `rm -rf $TMPDIR/${run}`,
+      `git -C ${FEATURE} worktree remove --force ${SCRATCH}/R999/head`, `git -C ${FEATURE} worktree remove --force ${SCRATCH}/shared/head`, "rm -rf /sage-t1399-not-created/owner/Documents"];
+    if (ROLE_WRITES.has(role)) refused.push(`git -C ${FEATURE} worktree remove --force ${root}/t1`, `rm -rf ${root}/t1`, `rm -rf ${root}/pages/T1/designs/A`);
+    const why = ROLE_WRITES.has(role) ? OWN_RUN_FOLDER : new RegExp(`${OWN_RUN_FOLDER.source}|agent changes no file in the project`);
+    for (const command of refused) assert.match(denied(s.send(bash(command, FEATURE, helper))) ?? "", why, `${role}: ${command}`);
+    assert.match(denied(s.send(bash(`rm -rf ${SCRATCH}/R999`, FEATURE, helper))) ?? "", new RegExp(`only in its own run's scratch folder, <scratch>/${run}/ in the temp folder \\(standing order 20\\).*git -C <project> worktree remove --force <scratch>/${run}/head`), `${role}: the refusal names the run's own folder`);
+  }
+  const designer = briefedHelper(s, "designer", "R1420");
+  assert.equal(denied(s.send(bash(`git -C ${FEATURE} worktree remove ${root}/t1`, FEATURE, designer))), undefined, "a designer's git worktree remove without --force passes: git refuses a worktree with changes");
+  const nameless = briefedHelper(s, "qa", undefined);
+  assert.match(denied(s.send(bash(`rm -rf ${SCRATCH}/R1/shots`, FEATURE, nameless))) ?? "", /the hook cannot tell this agent's run: its brief has no run line/, "a helper whose run the hook cannot tell removes no folder tree");
+  const implementer = briefedHelper(s, "implementer", "R1421");
+  for (const command of [`rm -rf ${SCRATCH}/shared`, `git -C ${FEATURE} worktree remove --force ${root}/t1`]) {
+    assert.equal(denied(s.send(bash(command, FEATURE, implementer))), undefined, `the implementer, which changes its own worktree, is not narrowed: ${command}`);
   }
 });
 
@@ -5949,6 +6011,7 @@ test("F-T301-27: a helper never stops a sibling, its lead or the sage, by name o
   }
   assert.match(liveHelpers(s), new RegExp(`your helpers .*${runs[1]}.* still run`), "the sibling still runs");
   assert.equal(denied(stateRun(s, "run add T1 --role ux-reviewer")), undefined, "lead-a still holds its lead slot, so it still writes");
+  startedTask(s, REVIEWER, { backgroundTaskId: "b7k2x9" });
   assert.equal(denied(s.send(tool("TaskStop", { task_id: "b7k2x9" }, REVIEWER))), undefined, "a helper stops its own shell task (standing order 30)");
 });
 
@@ -5967,6 +6030,7 @@ test("F-T301-33, F-T301-34: an agent's TaskStop of an agent is refused in any le
     assert.match(stop({ task_id: name }) ?? "", AGENT, `task_id ${JSON.stringify(name)}`);
   }
   for (const name of [runs[1], "lead-T1", "main", "kid-1", "lead-a"]) assert.match(stop({ shell_id: name }) ?? "", AGENT, `shell_id ${name}`);
+  startedTask(s, REVIEWER, { backgroundTaskId: "b7k2x9" });
   assert.equal(stop({ task_id: "b7k2x9", shell_id: "kid-1" }), "sage: TaskStop gives task_id and shell_id with different values. Give only task_id.");
   assert.equal(stop({ task_id: "b7k2x9", shell_id: "b7k2x9" }), undefined, "the same id twice is one shell task");
   assert.equal(stop({ shell_id: "b7k2x9" }), undefined, "a helper stops its own shell task by its old shell_id");
@@ -5990,8 +6054,9 @@ test("F-T301-53: an agent's TaskStop of an agent is refused also in look-alike f
   for (const name of ["Ｒ６", "R6​", "​R6", "﻿R6", "R6\t", "R6\n", "lead-T１", "ＭＡＩＮ", "kid-up", "KID-UP", " kid-up\n", "Kid-​Up"]) {
     assert.match(stop(name) ?? "", AGENT, `task_id ${JSON.stringify(name)}`);
   }
+  startedTask(s, REVIEWER, { backgroundTaskId: "b7k2x9" });
   assert.equal(stop("b7k2x9"), undefined, "a helper still stops its own shell task");
-  assert.equal(stop("​"), undefined, "a name of only a format character names no agent");
+  assert.match(stop("​") ?? "", NOT_OWN_TASK, "a name of only a format character names no agent, and no task that this helper started");
   assert.match(liveHelpers(s), new RegExp(`your helpers .*${runs[1]}.* still run`), "the sibling still runs");
 });
 
@@ -6016,6 +6081,7 @@ test("F-T301-53: a slot of a main-session agent made before the folded mark stil
   assert.ok(removed > 0, "the slots had folded marks");
   const stop = (task_id) => denied(s.send(tool("TaskStop", { task_id }, { agent_id: "child-R2", agent_type: "sage:qa" })));
   for (const name of ["Main-Kid", "main-kid", "MAIN-KID"]) assert.match(stop(name) ?? "", /^sage: an agent stops no agent: only the main session does/, name);
+  startedTask(s, { agent_id: "child-R2", agent_type: "sage:qa" }, { backgroundTaskId: "b7k2x9" });
   assert.equal(stop("b7k2x9"), undefined, "a shell task still stops");
 });
 
