@@ -387,6 +387,12 @@ The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fa
 - When the evidence names another head, or there is none, they run them all.
 - Their own probes, break tests and proof reruns stay, and CI still runs every test on every head.
 
+**Servers and scratch worktrees.** The hook refuses `kill` for every agent, so an agent cleans up in another way. The report skill tells each agent how:
+
+- It starts a server or a watcher only as a background task (in Codex: in its own exec session), never with `&`.
+- Before its report, it stops that task (in Codex: Ctrl-C in the session), and it removes each worktree that it made in its scratch folder with `git worktree remove`.
+- Its EVIDENCE lists what it stopped and removed. A process that it started with `&` stays: it names the process in its report, and the chief stops it.
+
 **A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
 
 1. When CI passes, the lead ends blocked, with RESULT `main merged. Left: the checks`. When CI fails, the CI repair above holds.

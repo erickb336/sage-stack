@@ -24,6 +24,7 @@
   "report": {
     "REPORT_GATE": "Start each required field on its own line. The chief reviews the report before it accepts the result.",
     "REPORT_FINDINGS": "for each problem: a key, high, medium or low, the location, and the steps that show it",
+    "BACKGROUND_WORK": "Start a server, a watcher or another command that keeps running as a plain command in its own exec session, never with `&`, `nohup`, `disown` or `setsid`: the gate refuses `kill`, so a process that leaves its session runs on after you and holds its port until the chief stops it. Stop a command in its session with `write_stdin` and Ctrl-C.",
     "REPORT_FINDING_RULES": "Give each field once, at the start of a line. When the assignment includes Review report values, those values define the EVIDENCE and FINDINGS formats, including their empty values."
   },
   "lead": {},
