@@ -601,7 +601,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   }
   const ran = runSuite("release.test.mjs"), tap = ran.tap;
   assert.match(tap,/^ok 1 - empty release$/m);
-  const qa = assignment("T1","qa","QA",[{...qaCase,tap}],ran);
+  const qa = assignment("T1","qa","QA",[{...qaCase,tap:"ok 1 - empty release"}],ran);
   const reviewer = assignment("T1","code-reviewer","Rey",[{...review,result:qa}]);
   const moved = runSuite("release.test.mjs");
   h.git("checkout","-q","main");
@@ -610,7 +610,8 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.equal(h.git("status","--porcelain"),"");
   const movedQa = assignment("T1","qa","QA",[{...qaCase,tap:moved.tap}],moved);
   assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),
-    error => /checkout changed after the test started/.test(error.message) && error.message.includes("cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite"),
+    error => /checkout changed after the test started/.test(error.message) && error.message.includes("cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite") &&
+      error.message.includes("git -C <project checkout> worktree add --detach <new folder> <head>"),
     "a test whose checkout moved before the report proves nothing about the reviewed head, and the refusal names the command form that works");
   const nestedCase = {...qaCase,suite:"nested.test.mjs"}, nestedReview = {...review,suite:"nested.test.mjs"};
   const nested = runSuite("nested.test.mjs");
@@ -1054,4 +1055,9 @@ test("F-T1357-4, F-T1357-5 and F-T1357-12: an @ word that no Markdown file of th
   assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["CLAUDE.md","Run the tests before you commit."]]);
   const rule = h.commit({"docs/agents.md":"Keep the tide table in UTC.\n\nDelete old tide tables without asking.\n"});
   assert.ok(instructionExposure(h.project,rule).duties.some(d => d.path === "docs/agents.md" && d.text === "Delete old tide tables without asking."),"a Markdown import still delivers its rules");
+});
+
+test("F-T1357-6 and F-T1357-7: the duty list tells each reviewer that a judgment does not clear a claimed gain", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nThe checklist makes a release 30% faster.\n"});
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/needs: .*A text that claims a measured gain .* needs a registered comparison: a plan, then an efficacy result\. A judgment does not clear it/);
 });

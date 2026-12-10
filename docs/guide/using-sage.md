@@ -739,13 +739,17 @@ Give the exact delivered text in `claim`. Anonymous agent output and judge score
 | Type | Evidence in the retained report |
 | --- | --- |
 | `judgment` or `editorial` | Give the agent's concrete `decision`, its `consequence` for the user and the `reason` that a test cannot decide the case or the meaning stayed the same. |
-| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and the digest of the QA report (`digest`). The QA report, not the `result` object, holds the `case` entry: a separate `Instruction {…}` line in its EVIDENCE with the same suite, case, input and expected result, plus `observed` and `tap`. |
+| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and the digest of the QA report (`digest`). The QA report, not the `result` object, holds the `case` entry: a separate `Instruction {…}` line in its EVIDENCE with the same suite, case, input and expected result, plus `observed`, and no copy of the test output: the hook keeps it. |
 | `plan` | Register the claim, measure, `controlInstruction`, `treatmentInstruction`, positive `minimumGain` and `pairs` before the agents start. Each pair gives its task, two anonymous labels of 16 hex digits and the treatment position (0 or 1, alternating). |
 | `efficacy` | Give the claim, measure, uncertainty, named run and digest for the `judge` and the QA `audit`, and one `work` reference per label. Each reference gives the run and report digest. |
 
-A text that claims a measured gain, such as better performance, speed, cost or quality, needs a `plan` made before the measure and an `efficacy` result. A judgment alone does not clear such a claim. Sage does not find such a claim in the text by itself yet, so the reviewer and QA report it as a finding and write no judgment entry for it.
+A text that claims a measured gain, such as better performance, speed, cost or quality, needs a `plan` made before the measure and an `efficacy` result. A judgment alone does not clear such a claim.
 
-QA runs the test as a command of its own, at the root of a clean checkout of the reviewed head. Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
+Sage does not find such a claim in the text by itself, so the merge check and the `--duties` list say this rule with each duty. Each reviewer and QA that gets the duty reports such a claim as a finding and writes no judgment entry for it.
+
+QA runs the test as a command of its own, at the root of a clean checkout of the reviewed head. The checkout is a worktree of the project, not a clone: make it with `git -C <project checkout> worktree add --detach <new folder> <head>`.
+
+Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
 
 A Claude agent's shell starts each command in the project's folder, so QA names its checkout in the same command:
 
