@@ -702,7 +702,13 @@ A new head needs a fresh check. Two cases keep a record:
 
 The clean verdict of a review that gives instruction evidence on a merged head does not stop the carry of the clean cycles. So after a merge of main, the review of the new duties alone does not make the head need a new QA run.
 
-Sage compares the head with one main branch in each part of the merge check (instruction evidence, docs-only, lint and the carry of cycles): `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
+The instruction evidence compares the head with the base branch that GitHub names for the pull request: `origin/<base>`, for example `origin/develop` in a git-flow project. The merge check, `merge-check --duties` and `evidence` read that name from GitHub with `gh`. When the checkout has no `origin/<base>`, the merge check holds the PR and says what to do: run `git fetch origin`, then check again.
+
+The other parts of the merge check (docs-only, lint and the carry of cycles) compare the head with one main branch: `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. The instruction evidence uses that branch too when GitHub does not answer, for example in a project with no GitHub remote.
+
+A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
+
+The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`. For a pull request into another branch, the board can show a duty that the merge check does not hold.
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 

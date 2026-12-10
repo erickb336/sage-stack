@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { readFileSync } from "node:fs";
-import { defaultBranch, mergedTree, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
+import { defaultBranch, mergedTree, NO_BASE_BRANCH, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
 
@@ -352,13 +352,13 @@ function compare(git, main, merged, found) {
   return { ...found, duties, unresolved };
 }
 
-export function instructionExposure(project, head) {
+export function instructionExposure(project, head, baseBranch) {
   try {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
     const git = (args, input) => readLocalGit(project, args, input);
     const read = args => git(args).toString().trim();
-    const at = defaultBranch(project);
-    if (!at) throw Error(NO_DEFAULT_BRANCH);
+    const at = defaultBranch(project, baseBranch);
+    if (!at) throw Error(baseBranch ? NO_BASE_BRANCH(baseBranch) : NO_DEFAULT_BRANCH);
     const { name, sha: main } = at, branch = name.slice("origin/".length);
     const base = read(["merge-base", main, head]), found = { main, base, head };
     if (base === main) return compare(git, main, head, found);
@@ -367,5 +367,5 @@ export function instructionExposure(project, head) {
       if (merge.oldGit) throw Error(`the branch lacks the tip of ${name}, and this Git cannot merge them with the attributes of ${branch}: take in ${branch} (merge ${name} into the branch), then check again`);
       return compare(merge.git, main, merge.tree, found);
     });
-  } catch (e) { return { error: ("cannot compare the instruction inputs with the default branch: " + (e.status ? "Git exit " + e.status : e.message)).replace(/[^.]$/, "$&.") }; }
+  } catch (e) { return { error: ("cannot compare the instruction inputs with the base branch: " + (e.status ? "Git exit " + e.status : e.message)).replace(/[^.]$/, "$&.") }; }
 }

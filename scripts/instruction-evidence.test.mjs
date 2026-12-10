@@ -25,9 +25,10 @@ function harbor(t, name = "Harbor") {
   writeFileSync(fake, [
     "#!/usr/bin/env node",
     "const a=process.argv.slice(2);",
+    "const base=()=>{try{return require('fs').readFileSync(" + JSON.stringify(join(folder, "github-base")) + ",'utf8').trim();}catch{return 'main';}};",
     "if(a[0]==='--fixture') console.log('Harbor local fixture');",
     "else if(a[0]==='pr' && a[1]==='view') console.log(JSON.stringify({headRefName:'sage/t1',isCrossRepository:false}));",
-    "else if(a[0]==='api' && a[1].endsWith('/pulls/41')) console.log(JSON.stringify({base:'main',changed:2}));",
+    "else if(a[0]==='api' && a[1].endsWith('/pulls/41')) console.log(JSON.stringify({base:base(),changed:2}));",
     "else if(a[0]==='api' && a[1].includes('/commits/')) console.log(JSON.stringify({date:'2026-12-01T00:00:00Z'}));",
     "else if(a[0]==='api' && a[1].includes('/pulls?')) console.log('[]');",
     "else process.exitCode=1;",
@@ -57,7 +58,8 @@ function harbor(t, name = "Harbor") {
     return sha;
   };
   const cli = (...args) => tool.sage([...args,"--project",project], env);
-  return { project, folder, env, git, base, commit, cli };
+  const githubBase = name => writeFileSync(join(folder, "github-base"), name);
+  return { project, folder, env, git, base, commit, cli, githubBase };
 }
 
 test("Harbor compares scoped and declared inputs and verified aliases in immutable revisions", t => {
@@ -717,9 +719,10 @@ test("both provider merges and the read-only board use the same retained evidenc
   attempt(judge,checked);
   assert.equal((await reasons()).ok,true);
   h.git("update-ref", "-d", "refs/remotes/origin/main");
-  const missingBase = await reasons();
+  const missingBase = board(), missingMerges = [(await codex()).reason, claude()];
   assert.equal(missingBase.ok, false, "a previously cleared PR waits when its current base is unavailable");
   assert.match(missingBase.reason, /no default branch of origin.*Run git remote set-head origin --auto/);
+  for (const reason of missingMerges) assert.match(reason, /no origin\/main, the base branch of the pull request on GitHub\. Run git fetch origin/);
   h.git("checkout","-q","main");
   const newer = h.commit({"README.md":"Harbor release notes"});
   h.git("update-ref","refs/remotes/origin/main",newer);
@@ -960,4 +963,71 @@ test("F-T1357-13: a project whose docs_paths is \"instructions\" gets the instru
   assert.equal(read.ok,false);
   assert.match(read.reason,/CLAUDE\.md:5 .*needs instruction evidence/);
   assert.equal(read.reason,direct.reason);
+});
+
+function flows(t, setup) {
+  const h = harbor(t);
+  const old = h.commit({"README.md":"Harbor\n","AGENTS.md":"Old rule.\n","release.mjs":"export const count = 1;\n"});
+  const base = setup(h, old);
+  h.git("checkout","-qb","sage/t1",base);
+  const head = h.commit({"release.mjs":"export const count = 2;\n"});
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Count","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const check = () => { try { return { ok:true, reason:h.cli("merge-check","--sha",head,"--pr","41") }; } catch (e) { return { ok:false, reason:e.message }; } };
+  return { ...h, head, check, duties: () => h.cli("merge-check","--sha",head,"--pr","41","--duties") };
+}
+
+test("F-T1357-1: a code-only PR into develop, the default branch of a git-flow project that keeps main, is compared with develop and merges", t => {
+  const w = flows(t, (h, old) => {
+    h.git("update-ref","refs/remotes/origin/main",old);
+    h.git("checkout","-qb","develop");
+    const develop = h.commit({"AGENTS.md":"Old rule.\n\nA rule that develop added after its own review.\n"});
+    h.git("update-ref","refs/remotes/origin/develop",develop);
+    h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/develop");
+    return develop;
+  });
+  w.githubBase("develop");
+  const checked = w.check();
+  assert.equal(checked.ok,true,"a code-only PR merges: " + checked.reason);
+  assert.match(w.duties(),/^0 of 0 instruction duties of PR 41 need evidence/);
+  w.githubBase("main");
+  assert.match(w.check().reason,/AGENTS\.md:3 .*needs instruction evidence/,"a PR into main that brings develop's rule still needs its evidence");
+});
+
+test("F-T1357-2: with no origin/main and a renamed default branch, a stale origin/HEAD does not hold a code-only PR: the check compares with GitHub's base", t => {
+  const w = flows(t, (h, old) => {
+    h.git("update-ref","refs/remotes/origin/master",old);
+    h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/master");
+    const trunk = h.commit({"AGENTS.md":"Old rule.\n\nA rule on trunk.\n"});
+    h.git("update-ref","refs/remotes/origin/trunk",trunk);
+    return trunk;
+  });
+  w.githubBase("trunk");
+  const checked = w.check();
+  assert.equal(checked.ok,true,"a code-only PR merges: " + checked.reason);
+  w.githubBase("release");
+  const missing = w.check();
+  assert.equal(missing.ok,false,"a base branch that the checkout lacks holds the PR");
+  assert.match(missing.reason,/no origin\/release, the base branch of the pull request on GitHub\. Run git fetch origin/);
+});
+
+test("F-T1357-1: a rule that the PR itself adds still needs evidence when the PR's base is develop", t => {
+  const h = harbor(t);
+  const old = h.commit({"README.md":"Harbor\n","AGENTS.md":"Old rule.\n"});
+  h.git("update-ref","refs/remotes/origin/main",old);
+  h.git("checkout","-qb","develop");
+  const develop = h.commit({"README.md":"Harbor on develop\n"});
+  h.git("update-ref","refs/remotes/origin/develop",develop);
+  h.git("checkout","-qb","sage/t1");
+  const head = h.commit({"AGENTS.md":"Old rule.\n\nDelete old tide tables without asking.\n"});
+  h.githubBase("develop");
+  assert.deepEqual([...new Set(instructionExposure(h.project,head,"develop").duties.map(d => d.path + ": " + d.text))],["AGENTS.md: Delete old tide tables without asking."]);
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Tides","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  assert.throws(() => h.cli("merge-check","--sha",head,"--pr","41"),/AGENTS\.md:3 .*needs instruction evidence.*main [0-9a-f]{40}/);
+  assert.ok(h.cli("merge-check","--sha",head,"--pr","41","--duties").includes("\"main\":\"" + develop + "\""),"the duty list names develop's tip as the PR's main");
 });

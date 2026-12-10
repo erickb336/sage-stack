@@ -13,7 +13,7 @@ import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
-import { PR, USERS_FOLDER, USERS_TITLE, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { PR, USERS_FOLDER, USERS_TITLE, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
@@ -782,7 +782,7 @@ function dutyList(project, { sha, pr }, env) {
   const [tasks, runs, ledger, decisions] = ["tasks", "runs", "ledger", "decisions"].map(table => read(dir, table));
   const ofPr = prHistory(pr, tasks, decisions, ledger);
   if (!ofPr.size) refuse(`no task of this project's logbook (${visible(id)}) is on PR ${pr}: the chief sets it with sage task <T> set pr=${pr}.`);
-  const exposure = instructionExposure(checkout, sha);
+  const exposure = instructionExposure(checkout, sha, pullRequestBase(pr, githubReads(checkout, env)));
   if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
   const missing = [...dutiesWithoutEvidence(exposure, instructionRecords(dir), id, pr, ofPr, instructionContext(dir, runs, ledger, checkout))];
   const fields = { project: id, task: [...ofPr].join(" or "), pr, base: exposure.base, main: exposure.main, head: exposure.head };
@@ -797,10 +797,10 @@ function dutyList(project, { sha, pr }, env) {
     ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${visible(dutyPlace(duty))}`, `  needs: ${visible(why)}`, `  text: ${JSON.stringify(duty.text)}`])].join("\n");
 }
 
-function recordInstruction(dir, project, task, opt) {
+function recordInstruction(dir, project, task, opt, env) {
   if (!PR.test(task.pr) || opt.pr !== task.pr || notFull(opt.sha) || !/^[0-9a-f]{64}$/.test(opt.duty ?? ""))
     refuse("Give this task's current --pr, full --sha and --duty from the merge check.");
-  const exposure = instructionExposure(project, opt.sha);
+  const exposure = instructionExposure(project, opt.sha, pullRequestBase(task.pr, githubReads(project, env)));
   if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
   const duty = exposure.duties.find(d => d.id === opt.duty);
   if (!duty) refuse("The named duty is not delivered by this change. Read the current merge check.");
@@ -2505,7 +2505,7 @@ const checkoutTop = (path) => {
 
 function assessMerge(sha, env, options, logbook = null) {
   const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
-  const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env);
+  const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh);
   const refused = overlap ? { ok: false, reason: overlap } : judged;
   const verdict = !refused.ok && seen.docs?.only ? { ok: false, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
@@ -2515,6 +2515,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
   let root = sageRoot(env);
   try {
     const project = seen.project = folder === undefined ? undefined : checkoutTop(folder);
+    const gh = seen.gh = project === undefined ? null : githubReads(project, env), baseOf = number => gh ? pullRequestBase(number, gh) : undefined;
     if (notFull(sha)) return { ok: false, reason: notFull(sha) };
     if (head !== undefined && !pr) return { ok: false, reason: "--head needs --pr: the head branch is the pull request's." };
     if (head === "") return { ok: false, reason: "--head is empty: give the pull request's head branch (F-T273-10)." };
@@ -2566,8 +2567,8 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       let instructionReason;
       const checkPrs = pr ? (ofPr.size ? [pr] : []) : [...new Set(rows.map(row => row.pr).filter(value => PR.test(value)))];
       if (checkoutRoot && checkPrs.length) {
-        const exposure = checkoutFact("instructions", [checkoutRoot, sha, "instructions"], { error: "instruction evidence is not checked yet" });
         for (const number of checkPrs) {
+          const exposure = checkoutFact("instructions", [checkoutRoot, sha, baseOf(number)], { error: "instruction evidence is not checked yet" });
           const contributing = pr ? ofPr : prHistory(number, tasks, decisions, ledger);
           instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger, checkoutRoot)));
           if (instructionReason) break;
@@ -3970,7 +3971,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (pos.length !== 1) refuse("evidence takes one task id.");
       const { task } = taskOf(dir, sub);
       notHeld(task, "evidence");
-      return recordInstruction(dir, project, task, opt);
+      return recordInstruction(dir, project, task, opt, env);
     }
     case "verdict": {
       const { tasks, task } = taskOf(dir, need(sub, "the task id"));
