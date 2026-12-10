@@ -287,7 +287,7 @@ function snapshot(git, files, cache, importable) {
         if (!open[i] || !row.imports) continue;
         for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
           const target = posix.join(directory(path), ref[1]), marked = target.replace(/[.,;:!?)\]]+$/, "");
-          for (const file of new Set([target, marked])) if (!ref[1].startsWith("/") && importable.has(file))
+          if (!ref[1].startsWith("/")) for (const file of importable(target, marked))
             rows.push({ provider, role, scope, path: file, imports: true, via: path });
         }
       }
@@ -336,7 +336,14 @@ function compare(git, main, merged, found) {
     readBlobs(git, files, [MANIFEST], cache);
     try { return exclusions(JSON.parse(cache.get(files.get(MANIFEST)?.id))); } catch { return new Set(); }
   });
-  const importable = new Set(trees.flatMap(files => [...files.keys()]).filter(path => !excluded.every(paths => paths.has(path))));
+  const counted = path => !excluded.every(paths => paths.has(path));
+  const present = new Set(trees.flatMap(files => [...files.keys()]).filter(counted));
+  const links = new Set(trees.flatMap(files => [...files].filter(([, { mode }]) => mode === "120000" || mode === "160000").map(([path]) => path)));
+  const linked = path => path.split("/").some((_, i, parts) => links.has(parts.slice(0, i + 1).join("/")));
+  const importable = (target, marked) => {
+    const files = [...new Set([target, marked])].filter(path => present.has(path));
+    return files.length ? files : [marked].filter(path => counted(path) && linked(path));
+  };
   const [before, after] = trees.map(files => snapshot(git, files, cache, importable));
   const unresolved = [];
   for (const [key, issue] of after.unknown) {
