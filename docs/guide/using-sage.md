@@ -712,6 +712,8 @@ The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
+An `@` import in a `CLAUDE.md` counts when its target is a Markdown (`.md`) file of the repository. Another `@` word is text: a package name such as `@playwright/test`, a home import such as `@~/notes.md`, an absolute path, a file that does not exist, and a file that is not Markdown, such as `@package.json`. To check the rules of such a file, declare it as an input.
+
 An optional `heading` selects the content under one Markdown heading. An optional `source` identifies an identical copy. Both paths start at the repository root.
 
 ```json

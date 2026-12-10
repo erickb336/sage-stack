@@ -1031,3 +1031,27 @@ test("F-T1357-1: a rule that the PR itself adds still needs evidence when the PR
   assert.throws(() => h.cli("merge-check","--sha",head,"--pr","41"),/AGENTS\.md:3 .*needs instruction evidence.*main [0-9a-f]{40}/);
   assert.ok(h.cli("merge-check","--sha",head,"--pr","41","--duties").includes("\"main\":\"" + develop + "\""),"the duty list names develop's tip as the PR's main");
 });
+
+test("F-T1357-9: evidence from a subfolder of the checkout finds the same duties as from its root", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n","src/app.js":"export const open = 6;\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  const subfolder = join(w.project,"src");
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  assert.deepEqual(instructionExposure(subfolder,w.head).duties,[duty]);
+  const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",[w.judgment(duty)]);
+  const recorded = tool.sage(["evidence","T1","--pr","41","--sha",w.head,"--duty",duty.id,"--type","judgment","--run",review.run,"--author",author.run,"--project",subfolder],w.env);
+  assert.match(recorded,/Instruction judgment recorded for CLAUDE\.md:5/);
+});
+
+test("F-T1357-4, F-T1357-5 and F-T1357-12: an @ word that no Markdown file of the tree is behind is not an import; a Markdown import still is", t => {
+  const claude = "# Harbor\n\nTest the pages with @playwright/test.\n\nSee @~/notes/harbor.md, @/etc/harbor.md and @package.json for the commands.\n\nFollow @docs/agents.md.\n";
+  const h = harbor(t);
+  h.base({"CLAUDE.md":claude,"package.json":"{\"version\":\"1.0.0\"}\n","docs/agents.md":"Keep the tide table in UTC.\n"});
+  const bump = h.commit({"package.json":"{\"version\":\"1.0.1\"}\n"});
+  assert.deepEqual(instructionExposure(h.project,bump),{...instructionExposure(h.project,bump),duties:[],unresolved:[]},"a version bump is no duty");
+  const edit = h.commit({"CLAUDE.md":claude + "\nRun the tests before you commit.\n"});
+  const exposure = instructionExposure(h.project,edit);
+  assert.deepEqual(exposure.unresolved,[],"a package name, a home import and an absolute path hold nothing");
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["CLAUDE.md","Run the tests before you commit."]]);
+  const rule = h.commit({"docs/agents.md":"Keep the tide table in UTC.\n\nDelete old tide tables without asking.\n"});
+  assert.ok(instructionExposure(h.project,rule).duties.some(d => d.path === "docs/agents.md" && d.text === "Delete old tide tables without asking."),"a Markdown import still delivers its rules");
+});

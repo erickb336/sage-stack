@@ -23,7 +23,7 @@ function* ancestors(scope) {
   }
 }
 const tree = (git, rev) => {
-  const entries = git(["ls-tree", "-lrz", rev]).toString().split("\0").filter(Boolean);
+  const entries = git(["ls-tree", "--full-tree", "-lrz", rev]).toString().split("\0").filter(Boolean);
   return new Map(entries.map(row => {
     const cut = row.indexOf("\t"), [mode, , id, size] = row.slice(0, cut).split(/\s+/);
     return [row.slice(cut + 1), { mode, id, size: Number(size) }];
@@ -280,9 +280,9 @@ function snapshot(git, rev, cache) {
         if (tableRow) finish(title + "\n" + header);
         if (!open[i] || !row.imports) continue;
         for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
-          const target = posix.join(directory(path), ref[1]);
-          if (ref[1].startsWith("/") || !safePath(target)) unknownAt("resolve imported path " + ref[1]);
-          else rows.push({ provider, role, scope, path: target, imports: true, via: path });
+          const target = posix.join(directory(path), ref[1]), marked = target.replace(/[.,;:!?)\]]+$/, "");
+          for (const file of new Set([target, marked])) if (!ref[1].startsWith("/") && /\.md$/i.test(file) && files.has(file))
+            rows.push({ provider, role, scope, path: file, imports: true, via: path });
         }
       }
       finish();
@@ -294,7 +294,7 @@ function snapshot(git, rev, cache) {
 
 export function instructionTestCommands(project, head) {
   const registry = revision => {
-    const file = readLocalGit(project, ["ls-tree", "-l", revision, "--", MANIFEST]).toString();
+    const file = readLocalGit(project, ["ls-tree", "--full-tree", "-l", revision, "--", MANIFEST]).toString();
     const match = /^100[0-7]{3} blob ([0-9a-f]{40})\s+(\d+)\t/.exec(file);
     if (!match || Number(match[2]) > (1 << 20)) return new Map();
     const manifest = JSON.parse(readLocalGit(project, ["cat-file", "blob", match[1]]).toString("utf8"));
