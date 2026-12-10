@@ -389,8 +389,8 @@ The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fa
 
 **Servers and scratch worktrees.** The hook refuses `kill` for every agent, so an agent cleans up in another way. The report skill tells each agent how:
 
-- It starts a server or a watcher only as a background task (in Codex: in its own exec session), never with `&`.
-- Before its report, it stops that task (in Codex: Ctrl-C in the session), and it removes each worktree that it made in its scratch folder with `git worktree remove`.
+- It starts a server or a watcher only as a background task (in Codex: with `exec_command` and `tty` true, in its own exec session), never with `&`.
+- Before its report, it stops that task (in Codex: Ctrl-C through `write_stdin` in the session; a lead in Claude asks the sage to stop it), and it removes each worktree that it made in its scratch folder with `git worktree remove`.
 - Its EVIDENCE lists what it stopped and removed. A process that it started with `&` stays: it names the process in its report, and the chief stops it.
 
 **A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.

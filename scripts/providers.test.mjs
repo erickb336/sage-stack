@@ -1216,7 +1216,7 @@ test("shared role report keeps every field and separates the provider's gate sta
 });
 
 test("T1372: each helper's report text in both providers names the one way to start and stop a server and to remove its scratch worktree", async t => {
-  const ways = { claude: /background task \(the Bash tool with `run_in_background` true\).*Stop a background task with TaskStop and its task id\./, codex: /in its own exec session.*Stop a command in its session with `write_stdin` and Ctrl-C\./ };
+  const ways = { claude: /background task \(the Bash tool with `run_in_background` true\).*Stop a background task with TaskStop and its task id\. A lead asks the sage to stop it\./, codex: /with `exec_command` and `tty` true, in its own exec session.*Stop a command in its session with `write_stdin` and Ctrl-C\./ };
   for (const provider of ["claude", "codex"]) {
     const f = await roleInstructionsFixture(t, provider);
     const report = f.api.renderReportInstructions(f.bindings.report);
