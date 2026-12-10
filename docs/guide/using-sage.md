@@ -689,7 +689,9 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
+The merge check names the first affected file, line, role, duty ID and revisions. It names them also when another check holds the PR, such as a missing review, so the lead sees the duties in the first cycle.
+
+The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
@@ -708,11 +710,17 @@ The other parts of the merge check (docs-only, lint and the carry of cycles) com
 
 A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
 
-The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`. For a pull request into another branch, the board can show a duty that the merge check does not hold.
+The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`. For a pull request into another branch, the board can show a duty that the merge check does not hold, or miss a duty that the merge check holds.
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
-An `@` import in a `CLAUDE.md` counts when its target is a Markdown (`.md`) file of the repository. Another `@` word is text: a package name such as `@playwright/test`, a home import such as `@~/notes.md`, an absolute path, a file that does not exist, and a file that is not Markdown, such as `@package.json`. To check the rules of such a file, declare it as an input.
+An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. An `@` word with no file behind it, on the base branch or on the head, is text: a package name such as `@playwright/test`, a home import such as `@~/notes.md`, or an absolute path. When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file.
+
+An imported file that holds no rules for agents, such as `package.json`, makes a duty on each change. To stop this, exclude it in `.sage/instruction-inputs.json`: put its path, from the repository root, in the `excludeImports` list. An exclusion counts only when the base branch and the head both have it, so the pull request that adds it still needs evidence for its own changes to that file.
+
+```json
+{"version":1,"inputs":[],"excludeImports":["package.json"]}
+```
 
 An optional `heading` selects the content under one Markdown heading. An optional `source` identifies an identical copy. Both paths start at the repository root.
 

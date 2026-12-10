@@ -1043,18 +1043,70 @@ test("F-T1357-9: evidence from a subfolder of the checkout finds the same duties
   assert.match(recorded,/Instruction judgment recorded for CLAUDE\.md:5/);
 });
 
-test("F-T1357-4, F-T1357-5 and F-T1357-12: an @ word that no Markdown file of the tree is behind is not an import; a Markdown import still is", t => {
+const excluding = (...paths) => JSON.stringify({version:1,inputs:[],excludeImports:paths});
+const dutyTexts = (project, head) => instructionExposure(project, head).duties.map(d => d.path + ": " + d.text);
+
+test("F-T1357-4, F-T1357-5 and F-T1357-12: an @ word with no file of the tree behind it is not an import; an excluded import is no input; a Markdown import still is", t => {
   const claude = "# Harbor\n\nTest the pages with @playwright/test.\n\nSee @~/notes/harbor.md, @/etc/harbor.md and @package.json for the commands.\n\nFollow @docs/agents.md.\n";
   const h = harbor(t);
-  h.base({"CLAUDE.md":claude,"package.json":"{\"version\":\"1.0.0\"}\n","docs/agents.md":"Keep the tide table in UTC.\n"});
+  h.base({"CLAUDE.md":claude,"package.json":"{\"version\":\"1.0.0\"}\n","docs/agents.md":"Keep the tide table in UTC.\n",".sage/instruction-inputs.json":excluding("package.json")});
   const bump = h.commit({"package.json":"{\"version\":\"1.0.1\"}\n"});
-  assert.deepEqual(instructionExposure(h.project,bump),{...instructionExposure(h.project,bump),duties:[],unresolved:[]},"a version bump is no duty");
+  assert.deepEqual(instructionExposure(h.project,bump),{...instructionExposure(h.project,bump),duties:[],unresolved:[]},"a version bump of an excluded import is no duty");
   const edit = h.commit({"CLAUDE.md":claude + "\nRun the tests before you commit.\n"});
   const exposure = instructionExposure(h.project,edit);
   assert.deepEqual(exposure.unresolved,[],"a package name, a home import and an absolute path hold nothing");
   assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["CLAUDE.md","Run the tests before you commit."]]);
   const rule = h.commit({"docs/agents.md":"Keep the tide table in UTC.\n\nDelete old tide tables without asking.\n"});
   assert.ok(instructionExposure(h.project,rule).duties.some(d => d.path === "docs/agents.md" && d.text === "Delete old tide tables without asking."),"a Markdown import still delivers its rules");
+});
+
+test("F-T1357-14 (1): a rule added to a text file that CLAUDE.md imports needs evidence", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n","docs/rules.txt":"Keep the tide table in UTC.\n"});
+  const rule = h.commit({"docs/rules.txt":"Keep the tide table in UTC.\n\nDelete old tide tables without asking.\n"});
+  assert.deepEqual(dutyTexts(h.project,rule),["docs/rules.txt: Delete old tide tables without asking."]);
+});
+
+test("F-T1357-14 (2): a rule added to an extensionless file that CLAUDE.md imports needs evidence", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nSee @CONVENTIONS for the style.\n","CONVENTIONS":"Use two spaces.\n"});
+  const rule = h.commit({"CONVENTIONS":"Use two spaces.\n\nDelete old tide tables without asking.\n"});
+  assert.deepEqual(dutyTexts(h.project,rule),["CONVENTIONS: Delete old tide tables without asking."]);
+});
+
+test("F-T1357-14 (3): an imported package.json counts until the base branch excludes it; then a version bump is no duty", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nSee @package.json for the scripts.\n","package.json":"{\"version\":\"1.0.0\"}\n"});
+  const bump = h.commit({"package.json":"{\"version\":\"1.0.1\"}\n"});
+  assert.deepEqual(dutyTexts(h.project,bump),["package.json: {\"version\":\"1.0.1\"}"],"every imported file counts by default");
+  const excluded = h.commit({".sage/instruction-inputs.json":excluding("package.json")});
+  assert.deepEqual(dutyTexts(h.project,excluded),["package.json: {\"version\":\"1.0.1\"}"],"an exclusion that only the PR adds does not clear the PR's own duties");
+  h.git("update-ref","refs/remotes/origin/main",excluded);
+  const next = h.commit({"package.json":"{\"version\":\"1.0.2\"}\n"});
+  assert.deepEqual(instructionExposure(h.project,next),{...instructionExposure(h.project,next),duties:[],unresolved:[]},"an exclusion on the base branch and the head clears a version bump");
+});
+
+test("F-T1357-14 (4): an imported file that the PR removes is unresolved, as on main; an @ word with no file in either tree holds nothing", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n","docs/rules.txt":"Keep the tide table in UTC.\n"});
+  const gone = h.commit({"docs/rules.txt":null});
+  assert.deepEqual(instructionExposure(h.project,gone).unresolved,["docs/rules.txt: resolve the missing or non-regular instruction input"]);
+  h.git("reset","-q","--hard","HEAD~1");
+  const prose = h.commit({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n\nTest the pages with @playwright/test.\n"});
+  const exposure = instructionExposure(h.project,prose);
+  assert.deepEqual([exposure.unresolved,exposure.duties.map(d => d.text)],[[],["Test the pages with @playwright/test."]]);
+});
+
+test("F-T1357-8 and F-T1357-17: a PR with a missing review cycle and a changed duty is refused, and the refusal names both", async t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const refusal = () => { try { w.cli("merge-check","--sha",w.head,"--pr","41"); return "merged"; } catch (e) { return e.message; } };
+  const cycleOnly = refusal();
+  assert.match(cycleOnly,/review-clean/,"the refusal names the missing review");
+  assert.match(cycleOnly,/CLAUDE\.md:5 .*needs instruction evidence.* --duties lists every such duty in full/,"the same refusal names the duty");
+  const codex = await w.merge(w.head);
+  assert.equal(codex.ok,false);
+  assert.match(codex.reason,/review-clean.*CLAUDE\.md:5 .*needs instruction evidence/s,"the Codex merge says both too");
 });
 
 test("F-T1357-6 and F-T1357-7: the duty list tells each reviewer that a judgment does not clear a claimed gain", t => {

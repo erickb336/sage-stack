@@ -2593,8 +2593,9 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
         return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, ...verdict, ...fresh, ...busy, ...arena, ...held, ...owner, ...archived };
       });
-      if (instructionReason && checked.every(r => r.ok)) {
-        checked[0] = { ...checked[0], ok: false, reason: instructionReason };
+      if (instructionReason) {
+        const at = Math.max(0, checked.findIndex(r => !r.ok)), row = checked[at];
+        checked[at] = { ...row, ok: false, reason: row.ok ? instructionReason : `${row.reason} Also: ${instructionReason}` };
       }
       const here = new Map(checked.map((r) => [r.id, r]));
       const samePr = (a, b) => (pr ? !!(here.get(a.id)?.ofPr && here.get(b.id)?.ofPr) : !!a.pr && prNumber(a.pr) === prNumber(b.pr));

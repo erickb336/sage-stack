@@ -15,6 +15,11 @@ const text = value => typeof value === "string" && value.length > 0 && value.len
 const safePath = value => text(value) && !value.includes("\\") && !value.startsWith("/") && value.split("/").every(s => s && s !== ".." && s !== ".");
 const directory = path => posix.dirname(path);
 const body = lines => lines[0] === "---" ? lines.indexOf("---", 1) + 1 : 0;
+const exclusions = data => {
+  const paths = data.excludeImports ?? [];
+  if (!Array.isArray(paths) || paths.length > 1024 || !paths.every(safePath)) throw Error("expected excludeImports to be a list of repository paths");
+  return new Set(paths);
+};
 function* ancestors(scope) {
   for (;;) {
     yield scope;
@@ -134,6 +139,7 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
     try {
       const data = JSON.parse(get(MANIFEST));
       if (!Array.isArray(data.inputs) || data.version !== 1 || data.inputs.length > 1024) throw Error("expected version 1 and an inputs list");
+      exclusions(data);
       for (const [path, digest] of Object.entries(data.loaders ?? {})) {
         if (!safePath(path) || !/^[a-f0-9]{64}$/.test(digest)) throw Error("invalid loader path or SHA-256");
         loaders.set(path, digest);
@@ -179,8 +185,8 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
   return { rows, loaders };
 }
 
-function snapshot(git, rev, cache) {
-  const files = tree(git, rev), valueOf = path => cache.get(files.get(path)?.id);
+function snapshot(git, files, cache, importable) {
+  const valueOf = path => cache.get(files.get(path)?.id);
   const get = path => typeof valueOf(path) === "string" ? valueOf(path) : undefined;
   const unknown = new Map(), problem = (path, message, dependencies = []) => unknown.set(path, { message, dependencies });
   readBlobs(git, files, [MANIFEST, ...INSTALLED.map(mapPath)], cache);
@@ -281,7 +287,7 @@ function snapshot(git, rev, cache) {
         if (!open[i] || !row.imports) continue;
         for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
           const target = posix.join(directory(path), ref[1]), marked = target.replace(/[.,;:!?)\]]+$/, "");
-          for (const file of new Set([target, marked])) if (!ref[1].startsWith("/") && /\.md$/i.test(file) && files.has(file))
+          for (const file of new Set([target, marked])) if (!ref[1].startsWith("/") && importable.has(file))
             rows.push({ provider, role, scope, path: file, imports: true, via: path });
         }
       }
@@ -325,7 +331,13 @@ function compare(git, main, merged, found) {
     }
   }
   if (!changed.size) return { ...found, duties: [] };
-  const cache = new Map(), before = snapshot(git, main, cache), after = snapshot(git, merged, cache);
+  const cache = new Map(), trees = [main, merged].map(rev => tree(git, rev));
+  const excluded = trees.map(files => {
+    readBlobs(git, files, [MANIFEST], cache);
+    try { return exclusions(JSON.parse(cache.get(files.get(MANIFEST)?.id))); } catch { return new Set(); }
+  });
+  const importable = new Set(trees.flatMap(files => [...files.keys()]).filter(path => !excluded.every(paths => paths.has(path))));
+  const [before, after] = trees.map(files => snapshot(git, files, cache, importable));
   const unresolved = [];
   for (const [key, issue] of after.unknown) {
     if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => changed.has(p))) unresolved.push(issue.message);
