@@ -40,7 +40,7 @@ export function requireBrowser({ load = loadPinnedBrowser, env = process.env } =
 }
 
 export function setupBrowser({ load = loadPinnedBrowser, env = process.env, spawn = spawnChild, timers = { setTimeout, clearTimeout },
-  deadlineMs = 600_000, cleanupMs = 10_000, withDeps = false, output = (stream, text) => process[stream].write(text) } = {}) {
+  deadlineMs = 600_000, cleanupMs = 10_000, output = (stream, text) => process[stream].write(text) } = {}) {
   const data = load();
   checkVersions(data);
   if (env.BOARD_BROWSER_PATH) fail("BOARD_BROWSER_PATH is not supported by browser setup");
@@ -57,7 +57,7 @@ export function setupBrowser({ load = loadPinnedBrowser, env = process.env, spaw
       resolveResult({ ...result, termination: { ...result.termination } });
     };
     try {
-      child = spawn(process.execPath, [data.cli, "install", ...withDeps ? ["--with-deps"] : [], "--only-shell", "chromium"], {
+      child = spawn(process.execPath, [data.cli, "install", "--only-shell", "chromium"], {
         env: { ...env, DO_NOT_TRACK: "1", DEBUG: [env.DEBUG, "pw:install"].filter(Boolean).join(",") }, stdio: ["ignore", "pipe", "pipe"], shell: false,
       });
     } catch (error) {
@@ -89,8 +89,8 @@ export function setupBrowser({ load = loadPinnedBrowser, env = process.env, spaw
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [command, ...args] = process.argv.slice(2);
-    if (command === "setup" && (args.length === 0 || args.join() === "--with-deps")) {
-      const result = await setupBrowser({ withDeps: args.includes("--with-deps") });
+    if (command === "setup" && args.length === 0) {
+      const result = await setupBrowser();
       const { stdout, stderr, ...evidence } = result;
       console.log(`Browser setup: ${JSON.stringify(evidence)}`);
       if (result.status !== "complete") process.exitCode = 1;
@@ -98,6 +98,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } else if (command === "check" && args.length === 0) {
       requireBrowser();
       console.log("Pinned browser prerequisite passed. This checked files, not browser startup.");
-    } else throw new Error("Use browser-prerequisite.mjs check or setup [--with-deps].");
+    } else throw new Error("Use browser-prerequisite.mjs check or setup.");
   } catch (error) { console.error(String(error)); process.exitCode = 1; }
 }
