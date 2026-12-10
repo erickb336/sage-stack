@@ -17,7 +17,7 @@ import { modeDirectory } from "./sage-codex-hook.mjs";
 import { autopilotSwitch, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
 import { launcherFolder, versionsFolder } from "./launch.mjs";
 import { ASK_INSTALL } from "./entries.mjs";
-import { CHIEF_SHELL, chiefFileProblem, chiefShellProblem, READ_ONLY_SHELL_WAY, readOnlyShell, TEMP } from "sage-core";
+import { CHIEF_SHELL, chiefFileProblem, chiefShellProblem, helperRemovalProblem, READ_ONLY_SHELL_WAY, readOnlyShell, TEMP } from "sage-core";
 import { mergeCommand, permitFile, permitFolder } from "../skills/sage/merge.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -572,6 +572,8 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     const write = change ? commandWritePart(f.command, f.cwd, TEMP, place) ?? (runsPatch(f.command, f.cwd, env) ? { part: f.command } : undefined) : undefined;
     const why = write === undefined ? undefined : roots ? `sage: ${readOnlyShell(role, write)}` : change;
     if (why) return refuse(thread, why);
+    const run = /_r([1-9]\d*)$/.exec(thread.parts?.findLast(sageName) ?? "")?.[1], removal = role && mode(f, env).sage ? helperRemovalProblem(role, [f.command], f.cwd, run && `R${run}`) : undefined;
+    if (removal) return refuse(thread, `sage: ${removal}`);
     const identity = () => { try { return commitIdentity(tool.storeDir(f.cwd, env)); } catch { return undefined; } };
     const agent = underSage(thread) !== false || mode(f, env).sage ? agentCommandProblem(f.command, f.cwd, env.PATH ?? "", { identity }) : undefined;
     if (agent) return refuse(thread, `sage: ${agent}`);

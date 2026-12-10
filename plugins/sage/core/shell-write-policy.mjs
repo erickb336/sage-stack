@@ -427,6 +427,26 @@ export function literalNames(text, known = {}) {
 const at = ({ run, uncertainDirectory }, target) => ({ target, dir: run.dir, uncertainDirectory });
 export const scratchTarget = (path, cwd, scratch, guard = []) => intoScratch({ target: path }, cwd, scratch, { guard });
 const outsideScratch = (targets, entry, cwd, scratch, place) => targets === true || targets.some((target) => !intoScratch(at(entry, target), cwd, scratch, place));
+const RECURSIVE = /^-[^-]*[rR]|^--recursive$/;
+function inRunFolder({ target, dir, uncertainDirectory }, cwd, run, temp) {
+  if (!run || uncertainDirectory || /[$`*?[\]{}~!]/.test(target)) return false;
+  const absolute = resolve(dir ?? cwd, target);
+  return [join(realPath(dirname(absolute)), basename(absolute)), realPath(absolute)].every((path) => temp.some((folder) => {
+    const root = realPath(resolve(folder));
+    return under(path, root) && path.slice(root.length).split(sep).includes(run);
+  }));
+}
+export function removalOutsideRun(text, cwd, run, temp) {
+  let programs;
+  try { programs = programsRun(text, cwd, undefined, { contextEvidence: true }).programs; } catch { return String(text); }
+  for (const entry of programs) {
+    const name = programName(entry.run.word), args = entry.run.args, end = args.indexOf("--");
+    const targets = name === "rm" && (end < 0 ? args : args.slice(0, end)).some((a) => RECURSIVE.test(a)) ? placedTargets(name, args)
+      : name === "git" && gitSubcommand(args, 0) === "worktree" ? gitTargets(args, true) : [];
+    if (targets === true || targets.some((target) => !inRunFolder(at(entry, target), cwd, run, temp))) return [entry.run.word, ...args].join(" ");
+  }
+  return undefined;
+}
 export function gitDestroysWork(text, cwd, scratch = [], guard = []) {
   try {
     return programsRun(text, cwd, undefined, { contextEvidence: true }).programs.some((entry) => programName(entry.run.word) === "git" && outsideScratch(gitTargets(entry.run.args, true), entry, cwd, scratch, { guard }));

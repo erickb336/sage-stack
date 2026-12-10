@@ -324,7 +324,8 @@ test("T936: a read-only role's git that changes the checkout is refused in both 
 test("T1153: a read-only role writes anywhere but the project's checkouts and the logbook, in both providers; an unknown target and the lead keep the old rule", async (t) => {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const { sharedRoot } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
+  let run;
+  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, runOf: () => run && { run } };
   const project = mkdtempSync(join(tmpdir(), "sage-t1153-project-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   mkdirSync(join(project, ".git", "worktrees", "far"), { recursive: true });
@@ -344,7 +345,7 @@ test("T1153: a read-only role writes anywhere but the project's checkouts and th
     codex: denied(await g.run(pre("Bash", command, child(name)))) === undefined ? "runs" : "refused",
   });
   const RUNS = ["mkdir -p /tmp/x/sh", "mkdir -p /tmp/R1/node", "cp a /tmp/x/b", "node script.mjs > /tmp/x/out", `echo x > ${home}/notes/out.txt`, `cp README.md ${home}/copy.md`,
-    "printf x | tee /tmp/x/log", "mv /tmp/x/a /tmp/x/b", "rm -rf /tmp/x", "touch /tmp/x/t", "echo x > /work/other/out.txt", "echo x > /tmp/R1/head/out.txt", `cd ${project}-scratch && echo x > out.txt`,
+    "printf x | tee /tmp/x/log", "mv /tmp/x/a /tmp/x/b", "rm -f /tmp/x/a", "touch /tmp/x/t", "echo x > /work/other/out.txt", "echo x > /tmp/R1/head/out.txt", `cd ${project}-scratch && echo x > out.txt`,
     "git -C /tmp/R1/head checkout main", "echo x > ~/notes/out.txt",
     "S=/tmp/x; echo x > $S/out", `export S=/tmp/x && cp a "\${S}/b"`, "S=/tmp/x\ncd /tmp && echo x > $S/out", `D=${home}/notes; mkdir -p $D && echo x > $D/a`,
     "sed -i '' s/a/b/ /tmp/x/a", "sed -i.bak s/a/b/ /tmp/x/a", "sed -i s/a/b/ /tmp/x/a", "sed --in-place -e s/a/b/ -e s/c/d/ /tmp/x/a /tmp/x/b", "S=/tmp/x; sed -i '' s/a/b/ $S/a",
@@ -364,9 +365,11 @@ test("T1153: a read-only role writes anywhere but the project's checkouts and th
     "perl -i -pe s/a/b/ /tmp/x/a", ...LAUNCHED_CODE, "gsed -e s/a/b/ -i .env", "sed -e s/a/b/ -i .env", "gsed -i '' s/a/b/ /tmp/x/a", `sed -e s/a/b/ -i ${project}/.env`,
     "IFS=:; S=/tmp/x:src; rm -rf $S", "IFS=: S=/tmp/x:src; rm -rf $S", "export IFS=:; S=/tmp/x:src; rm -rf $S");
   for (const [role, name] of [["code-reviewer", "sage_code_reviewer_t1_r2"], ["security-reviewer", "sage_security_reviewer_t1_r3"], ["qa", "sage_qa_t1_r4"], ["evidence-review", "sage_evidence_review_t1_r5"]]) {
-    for (const command of RUNS) assert.deepEqual(await both(command, role, name), { claude: "runs", codex: "runs" }, `${role}: ${command}`);
-    for (const command of REFUSED) assert.deepEqual(await both(command, role, name), { claude: "refused", codex: "refused" }, `${role}: ${command}`);
+    run = `R${/_r(\d+)$/.exec(name)[1]}`;
+    for (const command of [...RUNS, `rm -rf /tmp/${run}/x`]) assert.deepEqual(await both(command, role, name), { claude: "runs", codex: "runs" }, `${role}: ${command}`);
+    for (const command of [...REFUSED, "rm -rf /tmp/x", "rm -rf /tmp/R999/x"]) assert.deepEqual(await both(command, role, name), { claude: "refused", codex: "refused" }, `${role}: ${command}`);
   }
+  run = undefined;
   assert.deepEqual(await both("cp a /tmp/x/b", "implementer", "sage_implementer_t1_r1"), { claude: "runs", codex: "runs" }, "the implementer");
   assert.deepEqual(await both("echo x > /work/other/out.txt", "lead", "sage_lead_t1"), { claude: "refused", codex: "refused" }, "the lead keeps the temp-only rule");
   for (const command of LAUNCHED_CODE) assert.deepEqual(await both(command, "lead", "sage_lead_t1"), { claude: "refused", codex: "refused" }, `the lead: ${command}`);
@@ -418,8 +421,9 @@ test("T1199: a read-only role's shell write into an agent config folder, ~/.ssh 
     `echo x > ${other}/ssh/config`, `cp /tmp/x/a ${other}/zshrc`, `echo x > /tmp/x/../..${home}/.ssh/config`, `echo x > ${home}/notes/../.bashrc`, `cd ${home}/notes && echo x > ../.profile`,
     `cd ${other}/ssh && touch known_hosts`, `rm -rf ${home}`]) assert.deepEqual(await verdict(command), REFUSED, `a link, .., ~ or a folder above: ${command}`);
   const ELSEWHERE = [`echo x > ${home}/notes/out.txt`, `cp /tmp/x/a ${home}/.claude-notes/a`, `touch ${home}/.sshx`, `echo x > ${home}/.zshrc.bak`, `mv /tmp/x/a ${home}/.config/a`, "echo x > ~/notes/b.txt",
-    `rm -rf ${home}/notes`, `git -C ${home}/notes commit -m x`, `cat ${home}/.ssh/config > /tmp/x/a`, `ls ${home}/.claude > /tmp/x/b`];
+    `rm -f ${home}/notes/a.txt`, `git -C ${home}/notes commit -m x`, `cat ${home}/.ssh/config > /tmp/x/a`, `ls ${home}/.claude > /tmp/x/b`];
   for (const command of ELSEWHERE) assert.deepEqual(await verdict(command), RUNS, `another home folder: ${command}`);
+  assert.deepEqual(await verdict(`rm -rf ${home}/notes`), REFUSED, "a helper removes a folder tree only in its own run's scratch folder (T1399)");
   settings();
   for (const target of places([...config, ...DEFAULT])) for (const command of intoPlace(target)) assert.deepEqual(await verdict(command), REFUSED, `the settings: ${command}`);
   for (const command of ELSEWHERE) assert.deepEqual(await verdict(command), RUNS, `the settings, another home folder: ${command}`);
