@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
 import { canonical } from "./protected-paths.mjs";
-import { commandWritePart, gitDestroysWork, scratchTarget } from "./shell-write-policy.mjs";
+import { commandWritePart, gitDestroysWork, removalOutsideRun, scratchTarget } from "./shell-write-policy.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
 
 const fold = (text) => text.normalize("NFKC").toLowerCase();
@@ -22,7 +22,7 @@ const isProcess = (name = "", looks = true) => {
   return new RegExp(`^(?:${UNIX_PROCESS}|${POWERSHELL_PROCESS}${looks ? "" : `|${LOOKS}`})$`, "i").test(bare);
 };
 const NO_LOOK = (word) => `a proof never reads the real process list, so ${quoted(word)} is refused: the proof check reruns the proof, and the list is not the same on another run.`;
-const NO_PROCESS = (word) => `an agent never signals or controls a real process, so ${quoted(word)} is refused: an agent only looks at the processes, with lsof, pgrep or ps. Code that you test never reads or signals the real process list (standing order 14): put a fake ps or kill in a folder under the temp folder (/tmp, or the folder that TMPDIR names) and put that folder first on PATH: a fake in any other folder is refused. The fake ps prints a start time in the past (for example "Sat Jan  1 00:00:00 2000"). Run a fake kill by its path: a bare kill is the shell's builtin. Use literal paths: the hook does not expand variables. To stop your own server or background job, run it as a background task and stop that task.`;
+const NO_PROCESS = (word) => `an agent never signals or controls a real process, so ${quoted(word)} is refused: an agent only looks at the processes, with lsof, pgrep or ps. Code that you test never reads or signals the real process list (standing order 14): put a fake ps or kill in a folder under the temp folder (/tmp, or the folder that TMPDIR names) and put that folder first on PATH: a fake in any other folder is refused. The fake ps prints a start time in the past (for example "Sat Jan  1 00:00:00 2000"). Run a fake kill by its path: a bare kill is the shell's builtin. Use literal paths: the hook does not expand variables. To stop your own server or background job, run it as a background task and stop that task. A process that you started with & (or nohup, disown or setsid) is no task, and no agent can stop it: name its command and port in your report, so that the chief stops it.`;
 const NO_ENVIRONMENT = (word) => `an agent prints no process environment, so ${quoted(word)} with this option is refused: the environment of a process can hold a token (standing order 40). Run ps without E in an option and without e in an option word with no dash, for example ps aux, ps -ef, ps -p <pid> or ps -o pid,command.`;
 const PS_LONG_VALUE = /^--(?:cols|columns|format|group|Group|lines|pid|ppid|quick-pid|rows|sid|sort|tty|user|User|width)$/;
 function psEnvironment(args) {
@@ -76,6 +76,14 @@ export const READ_ONLY_SHELL_WAY = "To keep output or a probe, redirect it into 
 export const READ_ONLY_PAGE_NOTE = "The investigate agent writes only its pages, in the task's pages folder that its brief names, and files in its scratch folder.";
 const quotedPart = (text) => `"${[...String(text).replace(/\\\n/g, "").replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`\u2018-\u201f\uff02\\]/gu, "")].slice(0, 60).join("")}"`;
 export const readOnlyShell = (role, { part, place, error } = {}) => error ? unreadable(error) : `in sage mode, the ${role} agent changes no file in the project, the logbook or the agent's settings, also not from the shell, so ${quotedPart(part)} is refused: ${place ? `it writes into ${place}. The agent has no write form` : "it has a write form"} into the project's checkout, the sage worktrees folder, the logbook, an agent config folder (~/.claude, ~/.claude.json and its backups, ~/.codex, or the folder that the provider's setting names), ~/.ssh or a shell start file (~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin, ~/.zlogout, ~/.bashrc, ~/.bash_profile, ~/.bash_login, ~/.bash_logout or ~/.profile), or a write form whose target the hook cannot tell (for example code in node -e, tar, a pattern, a variable that the command does not set to a literal path before, or a git command that changes the checkout, such as git checkout, reset, commit or branch -D). A write into another folder passes, with a literal path, $TMPDIR or a variable set to a literal path earlier in the command; sed -i, curl -o and find -exec ls too. ${role === "investigate" ? `${READ_ONLY_PAGE_NOTE} Redirect a page into its pages folder, with a literal path.` : "Report the finding instead."} ${READ_ONLY_SHELL_WAY}`;
+const REMOVES_ANYWHERE = new Set(["implementer", "lead"]);
+export function helperRemovalProblem(role, commands, cwd, run) {
+  if (REMOVES_ANYWHERE.has(role)) return undefined;
+  const part = commands.map((command) => removalOutsideRun(command, cwd, run, TEMP)).find((found) => found !== undefined);
+  if (part === undefined) return undefined;
+  const folder = `<scratch>/${run ?? "<run id>"}/`;
+  return `in sage mode, the ${role} agent removes a folder tree (rm -r, rm -rf or git worktree remove --force) only in its own run's scratch folder, ${folder} in the temp folder (standing order 20), so ${quotedPart(part)} is refused: ${run ? "it removes something outside that folder, or a path that the hook cannot tell (a pattern or a variable)" : "the hook cannot tell this agent's run: its brief has no run line (Run R<n> · task T<n>), or its Codex name no run (_r<n>)"}, and another run or the owner may still need it. Remove your own scratch worktree with a literal path, for example git -C <project> worktree remove --force ${folder}head, and rm -rf ${folder}<name>. A worktree outside that folder goes with git worktree remove <path>, without --force: git refuses a worktree with changes. Name anything else that you left in your report.`;
+}
 const inTemp = (file) => !!file && TEMP.some((t) => file.startsWith(`${t}/`));
 const processText = (looks) => new RegExp(`(?:^|[\\s;&|(\`'"/<>])(?:${UNIX_PROCESS}|${POWERSHELL_PROCESS}${looks ? "" : `|${LOOKS}`})(?:\\.exe)?(?=$|[\\s;&|)\`'"<>])`, "im");
 

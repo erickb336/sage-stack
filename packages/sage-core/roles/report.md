@@ -18,4 +18,6 @@ In a review or QA, each medium or high finding carries its proof, on indented li
 
 Every claim has its evidence in the same report: the command and what it printed, or a screenshot. "It works" without a command or a screenshot is not evidence.
 
+Leave no server and no scratch worktree behind you. {{BACKGROUND_WORK}} Before the report, stop each server or watcher of yours that still runs. Then remove each worktree that you made in your scratch folder: `git -C <project> worktree remove <path>`. Keep your scratch files and worktrees in your run's own scratch folder, `<scratch>/<run id>/`: the hook lets a helper remove a folder tree (`rm -r`, `rm -rf` or `git worktree remove --force`) only there. Add `--force` only for a worktree there that holds untracked files, such as screenshots. In EVIDENCE, list each server that you stopped and each worktree that you removed.
+
 When you propose a task, a follow-up or a next step, show the dream (the 100x answer) beside the practical option, with its cost and a first step that we can measure this week. Put it in RESULT, or under QUESTIONS when it is a product question; never under FINDINGS, where a word such as high in its cost can make the report unreadable.

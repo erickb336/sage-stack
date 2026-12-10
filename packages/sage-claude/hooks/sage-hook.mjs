@@ -38,6 +38,7 @@ const BOARD_LINK_WAIT_MS = 20_000;
 const waitStep = (task) => `${nodeCommand(WAIT, task ?? "<T>")} in the project's folder, as a Bash command of its own with the timeout 600000`;
 const slotStep = (runs, background) => `${nodeCommand(WAIT, ["--slot", ...runs].join(" "))} in the project's folder, as a Bash command of its own ${background ? "in the background (run_in_background true)" : "with the timeout 600000"}`;
 const SHELL_TOOLS = /^(?:Bash|Monitor|PowerShell|mcp__terminal__.+)$/;
+const BACKGROUND_TOOLS = /^(?:Bash|Monitor|PowerShell)$/;
 const CHIEF = /(^|:)chief-of-staff$/;
 const OURS = /^sage:/i;
 const reservedName = (name) => /^(?:main|lead-t\d+)$/i.test(String(name ?? "").trim());
@@ -229,6 +230,7 @@ function handleEvent(input, state, slots) {
     return void slots.release(input.agent_id, { result: core.readReport(input.last_assistant_message).result, severities: [], sha: head || "" });
   }
   if (["PostToolUse", "PostToolUseFailure"].includes(event) && AGENT_TOOLS.test(input.tool_name ?? "") && !main && (typeof input.agent_id !== "string" || !input.agent_id)) return undefined;
+  if (event === "PostToolUse" && !main && BACKGROUND_TOOLS.test(input.tool_name ?? "")) try { slots.ownTask(input.agent_id, input.tool_response?.backgroundTaskId ?? input.tool_response?.taskId); } catch {}
   if (event === "PostToolUse" && input.tool_name === "Bash") try { stateTool.observePush(input.tool_input?.command, input.cwd); } catch {}
   if (event === "PostToolUse" && input.tool_name === "Bash" && input.agent_type === "sage:lead") return void leadWrote(input, slots);
   if (event === "PostToolUse" && input.tool_name === "Bash" && main) {
@@ -246,7 +248,7 @@ function handleEvent(input, state, slots) {
     if (!main && task_id !== undefined && shell_id !== undefined && task_id !== shell_id) return deny(event, "TaskStop gives task_id and shell_id with different values. Give only task_id.");
     const name = agentName(id);
     if (!main && (/^(r\d+|lead-t\d+|main)$/.test(name) || slots.holds(id))) return deny(event, `an agent stops no agent: only the main session does, and ${id} is an agent. Stop only your own shell tasks; report to your lead or the sage what needs a stop.`);
-    if (!main) return undefined;
+    if (!main) return slots.ownsTask(input.agent_id, id) ? undefined : deny(event, `an agent stops only its own background task, so the stop of ${quoted(String(id ?? ""))} is refused: the hook saw no start of that task by this agent. Stop a task with the id from the result of your own Bash call with run_in_background true (its backgroundTaskId) or of your own Monitor call. A task of another agent or of the sage stays: report to your lead or the sage what needs a stop.`);
     if (!/^lead-t[1-9]\d*$/i.test(String(id ?? ""))) return void slots.release(id);
     const task = `T${String(id).slice("lead-t".length)}`;
     if (slots.unnamedLead(task)) return deny(event, `the lead of ${task} started with no name field, so Claude Code knows it only by its agent id. Stop it with TaskStop and the agent id from its start's result.`);
@@ -277,7 +279,7 @@ function handleEvent(input, state, slots) {
     }
     const problem = commands.map(command => agentProblem(command, cwd)).find(Boolean);
     if (problem) return deny(event, problem);
-    const write = state.sage && ours ? readOnlyWrite(input.agent_type, commands, cwd) : undefined;
+    const write = state.sage && ours ? readOnlyWrite(input.agent_type, commands, cwd) ?? helperRemoval(input, commands, cwd, slots) : undefined;
     if (write) return deny(event, write);
   }
   const file = event === "PreToolUse" && agent && state.sage && ours && FILE_TOOLS.test(input.tool_name ?? "") ? readOnlyFile(input) : undefined;
@@ -1003,6 +1005,12 @@ export function readOnlyWrite(agentType, commands, cwd) {
   }
   return undefined;
 }
+function helperRemoval(input, commands, cwd, slots) {
+  const { role } = readOnlyRole(input.agent_type);
+  let run;
+  try { run = slots.runOf(input.agent_id)?.run; } catch {}
+  try { return core.helperRemovalProblem(role, commands, cwd, run); } catch { return `in sage mode, the ${role} agent removes a folder tree only in its own run's scratch folder, and the sage core cannot load, so the hook refuses this command. Reinstall or update the sage plugin.`; }
+}
 export function readOnlyFile(input) {
   const { role, denied } = readOnlyRole(input.agent_type);
   if (!denied) return undefined;
@@ -1418,6 +1426,8 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       const mine = pendingFor(role).filter(slot => calls.includes(mark(slot, "call-")) && mark(slot, "run-") === run && mark(slot, "task-") === task);
       if (mine.length === 1) bindTo(mine[0], agent);
     }),
+    ownTask: (agent, task) => void (valid(agent) && valid(task) && note(`task-${hash([agent, task])}`)),
+    ownsTask: (agent, task) => valid(agent) && valid(task) && noted(`task-${hash([agent, task])}`),
     refusedHandback: (agent, refuse) => {
       if (!valid(agent)) return false;
       const name = `handback-${hash(agent)}`, was = noted(name);

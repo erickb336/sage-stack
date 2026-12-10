@@ -387,6 +387,21 @@ The lead ends blocked, with `Left: the checks`, as before, in these cases: CI fa
 - When the evidence names another head, or there is none, they run them all.
 - Their own probes, break tests and proof reruns stay, and CI still runs every test on every head.
 
+**Servers and scratch worktrees.** The hook refuses `kill` for every agent, so an agent cleans up in another way. The report skill tells each agent how:
+
+- It starts a server or a watcher only as a background task (in Codex: with `exec_command` and `tty` true, in its own exec session), never with `&`.
+- Before its report, it stops that task (in Codex: Ctrl-C through `write_stdin` in the session; a lead in Claude asks the sage to stop it), and it removes each worktree that it made in its scratch folder with `git worktree remove`.
+- Its EVIDENCE lists what it stopped and removed. A process that it started with `&` stays: it names the process in its report, and the chief stops it.
+
+The hook holds each agent to its own things:
+
+| What the agent does | Passes | Refused |
+| --- | --- | --- |
+| `TaskStop` (Claude) | A background task that the hook saw this agent start: the task id from the result of its own Bash call with `run_in_background` true, or of its own Monitor call. | Any other task id, and every agent. A lead stops no task. |
+| `rm -r`, `rm -rf`, `git worktree remove --force` (Claude and Codex) | A path in its run's own scratch folder: a folder named after its run id in the temp folder, such as `<scratch>/R12/` (standing order 20). | Any other path, a pattern or a variable. Every such removal when the hook cannot tell the run: the brief has no run line, or the Codex name no `_r<n>`. |
+
+The second row holds for every role except the implementer, which may change its own worktree, and the lead. `git worktree remove` without `--force` passes as before: git refuses a worktree with changes.
+
 **A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
 
 1. When CI passes, the lead ends blocked, with RESULT `main merged. Left: the checks`. When CI fails, the CI repair above holds.

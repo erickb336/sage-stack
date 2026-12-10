@@ -1215,6 +1215,28 @@ test("shared role report keeps every field and separates the provider's gate sta
   assert.throws(() => f.api.renderReportInstructions({}), /exact provider bindings/);
 });
 
+test("T1372: each helper's report text in both providers names the one way to start and stop a server and to remove its scratch worktree", async t => {
+  const ways = { claude: /background task \(the Bash tool with `run_in_background` true\).*Stop it with TaskStop and the task id from its start's result: the hook refuses a stop of any task that you did not start\. A lead asks the sage to stop it\./, codex: /with `exec_command` and `tty` true, in its own exec session.*Stop a command in its session with `write_stdin` and Ctrl-C\./ };
+  for (const provider of ["claude", "codex"]) {
+    const f = await roleInstructionsFixture(t, provider);
+    const report = f.api.renderReportInstructions(f.bindings.report);
+    assert.match(report, ways[provider], provider);
+    assert.match(report, /only there\. Add `--force` only for a worktree there that holds untracked files/, `${provider}: a helper force-removes only in its run's own scratch folder`);
+    assert.match(report, /never with `&`, `nohup`, `disown` or `setsid`.*Before the report, stop each server or watcher of yours that still runs\. Then remove each worktree that you made in your scratch folder: `git -C <project> worktree remove <path>`/, provider);
+    for (const role of ["qa", "ux-reviewer", "code-reviewer", "security-reviewer", "implementer"]) {
+      const text = provider === "claude" ? readFileSync(join(f.plugin, "agents", `${role}.md`), "utf8") : spawnSync(process.execPath, [join(f.plugin, "skills/sage/role.mjs"), role], { encoding: "utf8", cwd: f.dir }).stdout;
+      assert.ok(provider === "claude" ? /^\s+- sage:report$/m.test(text) : text.includes(report), `${provider} ${role} gets the report text`);
+    }
+  }
+});
+
+test("T1399 F-T1399-4: the Codex report text gives the true reason for tty true: without it, Codex takes Ctrl-C through write_stdin and refuses only other input", async t => {
+  const f = await roleInstructionsFixture(t, "codex");
+  const report = f.api.renderReportInstructions(f.bindings.report);
+  assert.match(report, /Without it, the session has no stdin: Codex still takes Ctrl-C through `write_stdin`, but refuses any other input\./);
+  assert.doesNotMatch(report, /Codex refuses `write_stdin`\./, "the old reason is gone");
+});
+
 test("shared chief instructions preserve the packaged agent and every brief field", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
