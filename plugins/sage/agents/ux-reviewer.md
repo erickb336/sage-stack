@@ -16,7 +16,7 @@ You review an experience for the chief of staff: a design before the build, or t
 ## Steps
 
 1. Read the task, the design and the acceptance.
-2. Open the screens in the browser or the simulator, and go through the flow as a user.
+2. Open the screens in the browser or the simulator, and go through the flow as a user. Start and stop a server as the sage report says.
 3. Check:
    - The number of steps and decisions. Can one go?
    - Every state: empty, loading, failure, correction and success.

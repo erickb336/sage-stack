@@ -2308,6 +2308,24 @@ test("T936: in sage mode a reviewer's git that changes the checkout is refused a
   assert.match(denied(s.send(bash("chmod +x scripts/a.sh"))) ?? "", CHIEF_SHELL, "the chief's chmod in the project");
 });
 
+test("T1372: a helper stops its own server through its background task and removes its scratch worktree; kill, an agent and a worktree outside its scratch folder stay refused", () => {
+  const root = "/sage-t1372-not-created/worktrees", s = session({ SAGE_WORKTREES: root });
+  s.send(prompt("sage mode"));
+  for (const agent_type of ["sage:qa", "sage:ux-reviewer", "sage:code-reviewer", "sage:security-reviewer"]) {
+    const helper = { cwd: FEATURE, agent_id: `t1372-${agent_type.slice(5)}`, agent_type };
+    assert.equal(denied(s.send(tool("Bash", { command: "npm run dev -- --port 8788", run_in_background: true }, helper))), undefined, `${agent_type}: the server starts as a background task`);
+    assert.equal(denied(s.send(tool("TaskStop", { task_id: "b7q2x1" }, helper))), undefined, `${agent_type}: it stops its own background task`);
+    for (const command of [`git -C ${FEATURE} worktree add --detach ${SCRATCH}/t1372/head HEAD`, `git -C ${FEATURE} worktree remove ${SCRATCH}/t1372/head`, `git -C ${FEATURE} worktree remove --force ${SCRATCH}/t1372/head`]) {
+      assert.equal(denied(s.send(bash(command, FEATURE, helper))), undefined, `${agent_type}: ${command}`);
+    }
+    assert.match(denied(s.send(bash("kill 4242", FEATURE, helper))) ?? "", /never signals or controls a real process.*A process that you started with & \(or nohup, disown or setsid\) is no task, and no agent can stop it: name its command and port in your report, so that the chief stops it\.$/, `${agent_type}: kill`);
+    assert.match(denied(s.send(tool("TaskStop", { task_id: "R12" }, helper))) ?? "", /an agent stops no agent/, `${agent_type}: an agent`);
+    for (const command of [`git -C ${FEATURE} worktree remove ${root}/t1`, `git -C ${FEATURE} worktree remove --force ${root}/t1`, "git worktree remove .claude/worktrees/x", "git worktree remove --force .claude/worktrees/x"]) {
+      assert.match(denied(s.send(bash(command, FEATURE, helper))) ?? "", /agent changes no file in the project, the logbook or the agent's settings/, `${agent_type}: ${command}`);
+    }
+  }
+});
+
 test("T807: in sage mode the chief writes its pages and removes leftover folders in the sage worktrees folder and the temp folder; the project stays refused", () => {
   const root = "/sage-t807-not-created/worktrees", s = session({ SAGE_WORKTREES: root });
   const pages = investigation(s).replace(WORKTREE_ROOT, root);
@@ -2462,7 +2480,7 @@ test("a process program is refused after a shell keyword, inside a shell's -c te
     ...(existsSync("/bin/KILL") ? ["KILL 1"] : []),
   ];
   for (const command of hidden) {
-    assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", /standing order 14.*To stop your own server or background job, run it as a background task and stop that task\./, command);
+    assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", /standing order 14.*To stop your own server or background job, run it as a background task and stop that task\. A process that you started with & \(or nohup, disown or setsid\) is no task, and no agent can stop it: name its command and port in your report/, command);
   }
   for (const command of ["kill %1", "kill $!"]) assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", /standing order 14/, command);
   const pass = [
