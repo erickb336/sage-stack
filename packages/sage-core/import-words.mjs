@@ -1,5 +1,8 @@
-const { Lexer } = await import("marked").catch(() => ({}));
+export const MARKED_VERSION = "18.4.0";
+const [marked, metadata] = await Promise.all([import("marked"), import("marked/package.json", { with: { type: "json" } })]).catch(() => []);
+const Lexer = metadata?.default.version === MARKED_VERSION ? marked.Lexer : undefined;
 
+export const CLAUDE_CODE_FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
 const WORD = /(?:^|\s)@((?:[^\s\\]|\\ )+)/g;
 const COMMENT = /<!--[\s\S]*?-->/g;
 const PATH = /^(?:[\w.-]|~\/|\/.)/;
@@ -26,6 +29,6 @@ export function importWords(markdown) {
       if (token.items) walk(token.items);
     }
   };
-  walk(new Lexer({ gfm: false }).lex(markdown));
+  walk(new Lexer({ gfm: false }).lex(markdown.slice(CLAUDE_CODE_FRONTMATTER.exec(markdown)?.[0].length ?? 0)));
   return [...words];
 }

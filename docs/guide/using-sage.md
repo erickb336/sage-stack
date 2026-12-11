@@ -729,11 +729,19 @@ The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
-An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`.
+An `@` import in a `CLAUDE.md`, or in a rules file in `.claude/rules/`, counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. As in Claude Code, a path starts from the folder of the file that imports it, so a rules file writes `@../../docs/rules.md` for `docs/rules.md`.
 
-Sage finds the `@` words of a file with Claude Code's own grammar: the Markdown lexer `marked`, with GitHub's extensions off. So a word in bold, italic or link text, such as `**@docs/rules.md**`, is an import. A word in a code span, a code block (fenced or indented), an HTML block or an HTML comment is not.
+Sage finds the `@` words of a file with Claude Code's own grammar:
 
-The built plugin carries the pinned lexer. A copy of Sage's source files with no `node_modules`, such as the board's standalone install from a checkout, has no lexer: there, each `CLAUDE.md` that Sage reads holds the PR, and the hold says to install the pinned `marked` package (`npm ci`) or to use the built plugin.
+1. It removes the frontmatter as Claude Code does: from a first line `---` to the next `---`, also one inside a line, and the spaces after it.
+2. It reads the rest with the Markdown lexer `marked`, with GitHub's extensions off.
+
+So a word in bold, italic or link text, such as `**@docs/rules.md**`, is an import. A word in a code span, a code block (fenced or indented), an HTML block or an HTML comment is not.
+
+When Sage cannot read the `@` words of an instruction file, any file could be one of its imports. So the merge check holds every PR of the project, and the hold names the file and says what to do. This happens in two cases:
+
+- The Markdown of the file is too deep for the lexer, such as block quotes nested thousands deep: simplify its Markdown.
+- Sage has no lexer of the pinned version: install the pinned `marked` package (`npm ci`), or use the built plugin, which carries it. This happens in a copy of Sage's source files with no `node_modules`, such as the board's standalone install from a checkout. It happens too in a copy that finds another version of `marked` in a `node_modules` folder above it.
 
 One exception comes from Claude Code's reader: it also reads the whole text of a list item. So in a list item, a word after a space counts, also in a comment.
 
@@ -745,13 +753,13 @@ Then Sage reads the path of each word as Claude Code does:
 
 An `@` word that names no file of the repository, on the base branch or on the head, is unresolved, so the merge check holds the PR. The hold says how to clear it: correct the import or add the file. If the word is no import, such as `@alice`, put it in a code span, or put its path in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
 
-A word that differs from a file only in letter case, such as `@docs/readme` for `docs/README`, holds too, because Claude Code loads the file only from a disk that ignores letter case.
+A word that differs from a file only in letter case, such as `@docs/readme` for `docs/README` or `@guides/setup` for `Guides/setup`, holds too, because Claude Code loads the file only from a disk that ignores letter case. The hold stays when the pull request changes the file that it names.
 
 These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test` or `@playwright/test@1.49`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`. Claude Code also imports nothing from `@@name` or `@<name>`.
 
 When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file.
 
-An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR, also when the path has no extension. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first. A hold that the base branch already has stays when the pull request changes the link or the file behind a symlink.
+An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR, also when the path has no extension, when the name of the symlink differs in letter case (`Shared`), or when one symlink points to another. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first. A hold that the base branch already has stays when the pull request changes a link or a file that the import reaches, also at the end of a chain of symlinks.
 
 An imported file that holds no rules for agents, such as `package.json`, makes a duty on each change. To stop this, exclude it in `.sage/instruction-inputs.json`: put its path, from the repository root, in the `excludeImports` list. An exclusion counts only when the base branch and the head both have it, so the pull request that adds it still needs evidence for its own changes to that file.
 

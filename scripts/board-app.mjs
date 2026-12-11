@@ -54,7 +54,12 @@ export const IMPORT_WORDS_SOURCE = "packages/sage-core/import-words.mjs";
 export const IMPORT_WORDS_BUDGET = 64_000;
 
 export const buildBoardMarkdown = root => bundleModule(root, MARKDOWN_SOURCE, MARKDOWN_BUDGET, "the board's Markdown renderer");
-export const buildImportWords = root => bundleModule(root, IMPORT_WORDS_SOURCE, IMPORT_WORDS_BUDGET, "core's import reader");
+export function buildImportWords(root) {
+  const pin = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies.marked;
+  const named = /^export const MARKED_VERSION = "([^"]*)";$/m.exec(readFileSync(join(root, IMPORT_WORDS_SOURCE), "utf8"))?.[1];
+  if (named !== pin) throw new Error(`${IMPORT_WORDS_SOURCE} names marked ${named}, but package.json pins ${pin}: change MARKED_VERSION to the pin`);
+  return bundleModule(root, IMPORT_WORDS_SOURCE, IMPORT_WORDS_BUDGET, "core's import reader");
+}
 
 function bundleModule(root, source, budget, what) {
   const result = buildSync({

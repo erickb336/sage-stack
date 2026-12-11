@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { defaultBranch, mergedTree, NO_BASE_BRANCH, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
-import { importWords } from "./import-words.mjs";
+import { CLAUDE_CODE_FRONTMATTER, importWords } from "./import-words.mjs";
 
 const inputMap = name => JSON.parse(readFileSync(new URL(`../instruction-inputs/${name}.json`, import.meta.url), "utf8"));
 const INSTALLED = [inputMap("codex"), inputMap("claude")];
@@ -15,7 +15,7 @@ const PRINCIPLE_TABLE = /^export const ROLE_PRINCIPLES = Object\.freeze\(\{([\s\
 const text = value => typeof value === "string" && value.length > 0 && value.length < 1024 && !/[\x00-\x1f]/.test(value);
 const safePath = value => text(value) && !value.includes("\\") && !value.startsWith("/") && value.split("/").every(s => s && s !== ".." && s !== ".");
 const directory = path => posix.dirname(path);
-const body = lines => lines[0] === "---" ? lines.indexOf("---", 1) + 1 : 0;
+const body = lines => (CLAUDE_CODE_FRONTMATTER.exec(lines.join("\n"))?.[0] ?? "").split("\n").length - 1;
 const exclusions = data => {
   const paths = data.excludeImports ?? [];
   if (!Array.isArray(paths) || paths.length > 1024 || !paths.every(safePath)) throw Error("expected excludeImports to be a list of repository paths");
@@ -126,7 +126,7 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
       add(claude.provider, "*", claudeScope, path, { imports: true });
     const rules = path.indexOf(claude.rules + "/");
     if (rules >= 0 && (!rules || path[rules - 1] === "/") && path.endsWith(".md"))
-      add(claude.provider, "*", path.slice(0, Math.max(0, rules - 1)) || ".", path, { activation: true });
+      add(claude.provider, "*", path.slice(0, Math.max(0, rules - 1)) || ".", path, { activation: true, imports: true });
     if (/(?:^|\/)\.cursor\/rules\/.+\.mdc$/.test(path)) add("cursor", "*", path.split(".cursor/rules/")[0] || ".", path, { activation: true });
     if (name === "SKILL.md") for (const adapter of [codex, claude]) {
       const parent = directory(scope);
@@ -188,18 +188,38 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
 
 const PACKAGE_NAME = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9_-]*(?:@[\w.-]+)?$/;
 const LINK_KINDS = { "120000": "symlink", "160000": "submodule" };
-const linkOf = (files, path) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
-const sameLetters = (files, path) => [...files.keys()].find(file => file !== path && file.toLowerCase() === path.toLowerCase());
+const EVERY_PATH = Symbol("any file of the change can be an import of a file whose @ words sage cannot read");
+
+const byLetters = new WeakMap();
+function lowerCaseIndex(files) {
+  if (!byLetters.has(files)) {
+    const index = new Map(), add = path => index.set(path.toLowerCase(), (index.get(path.toLowerCase()) ?? new Set()).add(path));
+    for (const path of files.keys()) path.split("/").forEach((_, i, parts) => add(parts.slice(0, i + 1).join("/")));
+    byLetters.set(files, index);
+  }
+  return byLetters.get(files);
+}
+function reachOnCaseInsensitiveDisk(git, files, path, found = new Set()) {
+  const parts = path.split("/"), index = lowerCaseIndex(files);
+  for (let i = 1; i <= parts.length; i++) {
+    const rest = parts.slice(i).join("/");
+    for (const entry of index.get(parts.slice(0, i).join("/").toLowerCase()) ?? []) {
+      const { mode, id } = files.get(entry) ?? {};
+      if (!mode || found.has(entry) || (rest && !LINK_KINDS[mode])) continue;
+      found.add(entry);
+      const target = mode === "120000" ? git(["cat-file", "blob", id]).toString() : "/";
+      const next = posix.join(directory(entry), target, rest);
+      if (!target.startsWith("/") && !/^\.\.(?:\/|$)/.test(next)) reachOnCaseInsensitiveDisk(git, files, next, found);
+    }
+  }
+  return found;
+}
 function importHold(git, files, row) {
   if (!row.imports || !row.via) return;
-  const link = linkOf(files, row.path), exclude = " in excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
-  if (link) {
-    const { mode, id } = files.get(link), symlinkTarget = mode === "120000" ? git(["cat-file", "blob", id]).toString() : "/";
-    const pathBehindSymlink = symlinkTarget.startsWith("/") ? [] : [posix.join(directory(link), symlinkTarget, row.path.slice(link.length))];
-    return { why: "the import goes through the " + LINK_KINDS[mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first", dependencies: [link, ...pathBehindSymlink] };
-  }
-  const named = sameLetters(files, row.path);
-  if (named) return { why: row.via + " imports it, but the repository has only " + named + ", which differs in letter case, and Claude Code loads it only from a disk that ignores letter case: write the exact name; if the @ word is no import, put it in a code span, or list " + row.path + exclude };
+  const reached = [...reachOnCaseInsensitiveDisk(git, files, row.path)], exclude = " in excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
+  const link = reached.find(entry => LINK_KINDS[files.get(entry).mode]);
+  if (link) return { dependencies: reached, why: "the import goes through the " + LINK_KINDS[files.get(link).mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first" };
+  if (reached.length) return { dependencies: reached, why: row.via + " imports it, but the repository has only " + reached.join(" and ") + ", which differs in letter case, and Claude Code loads it only from a disk that ignores letter case: write the exact name; if the @ word is no import, put it in a code span, or list " + row.path + exclude };
   return { why: row.via + " imports it, but the repository has no such file: correct the import or add the file; if the @ word is no import, put it in a code span, or list " + row.path + exclude };
 }
 
@@ -311,8 +331,8 @@ function snapshot(git, files, cache, importable) {
       delivered.set(groupKey, { path: canonical, provider, role, scope, heading, activation, bindingSource, sourceDigest: sha(canonicalText), parts });
       if (!row.imports) continue;
       let words;
-      try { words = importWords(lines.slice(Math.max(from, front), to).join("\n")); }
-      catch (error) { unknownAt("sage cannot read the @ imports of this file with Claude Code's Markdown grammar: " + (error.cause ?? "simplify its Markdown, such as block quotes or lists nested thousands deep")); continue; }
+      try { words = importWords(raw); }
+      catch (error) { unknownAt("sage cannot read the @ imports of this file with Claude Code's Markdown grammar: " + (error.cause ?? "simplify its Markdown, such as block quotes or lists nested thousands deep"), [EVERY_PATH]); continue; }
       for (const word of words) for (const file of importable(directory(path), word)) rows.push({ provider, role, scope, path: file, imports: true, via: path });
     }
   }
@@ -364,13 +384,12 @@ function compare(git, main, merged, found) {
     if (!bare || /^~?\//.test(bare)) return [];
     const [target, marked] = [word, bare].map(w => posix.join(folder, w)), files = [...new Set([target, marked])].filter(path => present.has(path));
     if (files.length || !counted(marked)) return files;
-    const namesTreeEntry = trees.some(tree => linkOf(tree, marked) || sameLetters(tree, marked));
-    return namesTreeEntry || !PACKAGE_NAME.test(bare) ? [marked] : [];
+    return trees.some(tree => reachOnCaseInsensitiveDisk(git, tree, marked).size) || !PACKAGE_NAME.test(bare) ? [marked] : [];
   };
   const [before, after] = trees.map(files => snapshot(git, files, cache, importable));
   const unresolved = [];
   for (const [key, issue] of after.unknown) {
-    if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => changed.has(p))) unresolved.push(issue.message);
+    if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => p === EVERY_PATH || changed.has(p))) unresolved.push(issue.message);
   }
 
   const duties = [];
