@@ -312,7 +312,7 @@ function snapshot(git, files, cache, importable) {
       if (!row.imports) continue;
       let words;
       try { words = importWords(lines.slice(Math.max(from, front), to).join("\n")); }
-      catch { unknownAt("sage cannot read the @ imports of this file with Claude Code's Markdown grammar: simplify its Markdown, such as block quotes or lists nested thousands deep"); continue; }
+      catch (error) { unknownAt("sage cannot read the @ imports of this file with Claude Code's Markdown grammar: " + (error.cause ?? "simplify its Markdown, such as block quotes or lists nested thousands deep")); continue; }
       for (const word of words) for (const file of importable(directory(path), word)) rows.push({ provider, role, scope, path: file, imports: true, via: path });
     }
   }

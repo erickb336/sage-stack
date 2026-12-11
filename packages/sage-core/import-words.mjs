@@ -1,10 +1,11 @@
-import { Lexer } from "marked";
+const { Lexer } = await import("marked").catch(() => ({}));
 
 const WORD = /(?:^|\s)@((?:[^\s\\]|\\ )+)/g;
 const COMMENT = /<!--[\s\S]*?-->/g;
 const PATH = /^(?:[\w.-]|~\/|\/.)/;
 
 export function importWords(markdown) {
+  if (!Lexer) throw Error("no Markdown lexer", { cause: "install the pinned marked package (npm ci), or use the built plugin" });
   const words = new Set();
   const read = text => {
     for (const [, raw] of text.matchAll(WORD)) {

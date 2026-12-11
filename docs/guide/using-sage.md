@@ -733,6 +733,8 @@ An `@` import in a `CLAUDE.md` counts when its target is a file of the repositor
 
 Sage finds the `@` words of a file with Claude Code's own grammar: the Markdown lexer `marked`, with GitHub's extensions off. So a word in bold, italic or link text, such as `**@docs/rules.md**`, is an import. A word in a code span, a code block (fenced or indented), an HTML block or an HTML comment is not.
 
+The built plugin carries the pinned lexer. A copy of Sage's source files with no `node_modules`, such as the board's standalone install from a checkout, has no lexer: there, each `CLAUDE.md` that Sage reads holds the PR, and the hold says to install the pinned `marked` package (`npm ci`) or to use the built plugin.
+
 One exception comes from Claude Code's reader: it also reads the whole text of a list item. So in a list item, a word after a space counts, also in a comment.
 
 Then Sage reads the path of each word as Claude Code does:

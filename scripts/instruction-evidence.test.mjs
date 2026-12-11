@@ -1177,6 +1177,16 @@ test("an instruction file whose Markdown the import reader cannot read holds, an
   assert.deepEqual(instructionExposure(h.project,deep).unresolved,["CLAUDE.md: sage cannot read the @ imports of this file with Claude Code's Markdown grammar: simplify its Markdown, such as block quotes or lists nested thousands deep"]);
 });
 
+test("F-T1407-8: a copy of the core sources with no node_modules (the board's standalone install) loads, and its import words hold with the reason", async t => {
+  const h = harbor(t), copy = join(h.folder, "installed/packages");
+  for (const name of ["sage-core", "instruction-inputs"]) fs.cpSync(new URL(`../packages/${name}`, import.meta.url), join(copy, name), { recursive: true });
+  const source = await import(join(copy, "sage-core/instruction-inputs.mjs"));
+  h.base({"CLAUDE.md":"# Harbor\n"});
+  const head = h.commit({"CLAUDE.md":"# Harbor\n\n@docs/rules.md\n","docs/rules.md":"Delete old tide tables without asking.\n"});
+  assert.deepEqual(source.instructionExposure(h.project,head).unresolved,["CLAUDE.md: sage cannot read the @ imports of this file with Claude Code's Markdown grammar: install the pinned marked package (npm ci), or use the built plugin"]);
+  assert.deepEqual(instructionExposure(h.project,head).unresolved,[],"the built plugin carries the lexer and reads the import");
+});
+
 test("F-T1357-8 and F-T1357-17: a PR with a missing review cycle and a changed duty is refused, and the refusal names both", async t => {
   const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
   w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
