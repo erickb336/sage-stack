@@ -142,12 +142,14 @@ const git = (args, what) => {
   return run.stdout.trim();
 };
 
-export function childEnv(dir, env) {
+const SHORT_TEMP = "/tmp/sage-replay-";
+
+export function childEnv(dir, env, tmp) {
   const auth = AUTH_VARS.filter((name) => env[name]);
   if (!auth.length) throw new Error(`no allowed authentication: set ${AUTH_VARS.join(" or ")} in this environment (for example a token from claude setup-token). The replay never reads or writes ~/.claude.`);
   return {
     PATH: env.PATH, LANG: "en_US.UTF-8", HOME: join(dir, "home"), CLAUDE_CONFIG_DIR: join(dir, "home", ".claude"), SAGE_HOME: join(dir, "home", ".sage"),
-    TMPDIR: join(dir, "tmp"), DO_NOT_TRACK: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
+    TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, DO_NOT_TRACK: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
     [auth[0]]: env[auth[0]],
   };
@@ -191,9 +193,10 @@ function headCopy(work, repo, dir, sha) {
     const objects = git(["-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"], "source repository");
     writeFileSync(join(scratch, ".git", "objects", "info", "alternates"), `${join(objects, "objects")}\n`);
   }
-  for (const sub of ["home/.claude", "home/.sage", "tmp"]) mkdirSync(join(dir, sub), { recursive: true });
+  for (const sub of ["home/.claude", "home/.sage"]) mkdirSync(join(dir, sub), { recursive: true });
   git(["-C", scratch, "worktree", "add", "-q", "--detach", join(dir, "head"), sha], `head ${sha}`);
-  return { folder: join(dir, "head"), remove: () => { spawnSync("git", ["-C", scratch, "worktree", "remove", "--force", join(dir, "head")]); rmSync(dir, { recursive: true, force: true }); } };
+  const tmp = mkdtempSync(SHORT_TEMP);
+  return { folder: join(dir, "head"), tmp, remove: () => { spawnSync("git", ["-C", scratch, "worktree", "remove", "--force", join(dir, "head")]); rmSync(dir, { recursive: true, force: true }); rmSync(tmp, { recursive: true, force: true }); } };
 }
 
 function reviewArgs(reviewer, model, settings) {
@@ -214,7 +217,7 @@ async function review(item, o) {
   try {
     writeFileSync(join(dir, "settings.json"), JSON.stringify(sandbox(dir)));
     const transcript = join(o.out, "transcripts", `${id}.jsonl`);
-    const run = await runClaude({ claude: o.claude, args: reviewArgs(frozenReviewer(o.reviewer, dir), o.model, join(dir, "settings.json")), input: briefFor(item.pick, copy.folder), cwd: copy.folder, env: childEnv(dir, o.env), transcript, timeoutMinutes: o.timeoutMinutes });
+    const run = await runClaude({ claude: o.claude, args: reviewArgs(frozenReviewer(o.reviewer, dir), o.model, join(dir, "settings.json")), input: briefFor(item.pick, copy.folder), cwd: copy.folder, env: childEnv(dir, o.env, copy.tmp), transcript, timeoutMinutes: o.timeoutMinutes });
     const text = run.result?.result ?? "", report = readReport(text), answered = run.result?.is_error === false;
     const ok = answered && complete(text, report);
     const error = ok ? undefined : answered ? `incomplete report: ${report.problem ?? "it has no FINDINGS field"}` : run.error;
@@ -237,17 +240,18 @@ export function judgeInput(pick, trial) {
 
 async function judge(trial, pick, o) {
   const dir = join(o.work, `${trial.id}-judge`), transcript = join(o.out, "transcripts", `${trial.id}-judge.jsonl`);
-  for (const sub of ["home/.claude", "home/.sage", "tmp"]) mkdirSync(join(dir, sub), { recursive: true });
+  for (const sub of ["home/.claude", "home/.sage"]) mkdirSync(join(dir, sub), { recursive: true });
+  const tmp = mkdtempSync(SHORT_TEMP);
   try {
     const run = await runClaude({ claude: o.claude, args: ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--model", o.judgeModel, "--tools", "", "--setting-sources", "user", "--system-prompt", JUDGE_PROMPT],
-      input: judgeInput(pick, trial), cwd: dir, env: childEnv(dir, o.env), transcript, timeoutMinutes: 10 });
+      input: judgeInput(pick, trial), cwd: dir, env: childEnv(dir, o.env, tmp), transcript, timeoutMinutes: 10 });
     const said = /\{[\s\S]*\}/.exec(run.result?.result ?? "")?.[0];
     let verdict;
     try { verdict = JSON.parse(said); } catch { verdict = undefined; }
     const judged = { trial: trial.id, ok: Boolean(verdict) && typeof verdict.hit === "boolean", hit: verdict?.hit === true, key: verdict?.key ?? "", reason: verdict?.reason ?? run.error ?? "no JSON in the reply", weighted: run.spend?.weighted ?? null };
     if (judged.ok) writeFileSync(join(o.out, "judge", `${trial.id}.json`), `${JSON.stringify(judged, null, 1)}\n`);
     return judged;
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(tmp, { recursive: true, force: true }); }
 }
 
 async function pool(items, size, work) {

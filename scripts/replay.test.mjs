@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -100,7 +100,9 @@ const fs = require("node:fs");
 const args = process.argv.slice(2), stdin = fs.readFileSync(0, "utf8"), judge = args.includes("--system-prompt");
 const head = fs.existsSync("a.mjs") ? fs.readFileSync("a.mjs", "utf8") : "", addDir = args[args.indexOf("--add-dir") + 1];
 const frozen = !judge && ["agents/reviewer.md", "skills/report/SKILL.md", "core/references/rules.md"].every((file) => fs.existsSync(addDir + "/" + file));
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, stdin, cwd: process.cwd(), head, home: process.env.HOME, env: Object.keys(process.env).sort(), background: process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, scrub: process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, frozen, judge }) + "\\n");
+const settings = args.includes("--settings") ? JSON.parse(fs.readFileSync(args[args.indexOf("--settings") + 1], "utf8")) : null, tmp = process.env.CLAUDE_CODE_TMPDIR;
+const vars = Object.fromEntries(["HOME", "CLAUDE_CONFIG_DIR", "SAGE_HOME", "TMPDIR", "CLAUDE_CODE_TMPDIR"].map((name) => [name, process.env[name]]));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, stdin, cwd: process.cwd(), head, settings, vars, tmpEmpty: Boolean(tmp) && fs.existsSync(tmp) && fs.readdirSync(tmp).length === 0, home: process.env.HOME, env: Object.keys(process.env).sort(), background: process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, scrub: process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, frozen, judge }) + "\\n");
 if (${failFirst} && !judge) {
   const out = require("node:path").resolve(process.cwd(), "../../.."), id = require("node:path").basename(require("node:path").dirname(process.cwd()));
   if (id === "K1-t1") fs.mkdirSync(out + "/trials/K1-t1.json");
@@ -143,7 +145,7 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
   assert.equal(calls.filter((c) => c.judge).length, 2);
   for (const c of reviews) {
     assert.ok(c.cwd.startsWith(f.out) && c.home.startsWith(f.out), "the review runs and keeps its home in the output folder");
-    assert.deepEqual(c.env.filter((name) => name.startsWith("CLAUDE_")), ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CONFIG_DIR"]);
+    assert.deepEqual(c.env.filter((name) => name.startsWith("CLAUDE_")), ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CODE_TMPDIR", "CLAUDE_CONFIG_DIR"]);
     assert.equal(c.scrub, "1", "Claude Code removes the login token from the review's commands");
     assert.ok(c.args.every((arg) => !arg.includes(plugin)), "no review can read or write the shared plugin folder");
     assert.ok(c.frozen && c.args[c.args.indexOf("--add-dir") + 1].startsWith(`${dirname(c.cwd)}/`), "the review gets its own copy of the plugin folder (the definition, its skills and the files they name), in its scratch folder");
@@ -170,6 +172,27 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
   writeFileSync(join(f.out, "hand.json"), JSON.stringify([{ trial: "K1-t1", hit: true }, { trial: "K1-t2", hit: true }]));
   const scored = scoreFolder({ out: f.out, manifest: f.manifest, handCheck: join(f.out, "hand.json") });
   assert.deepEqual([scored.judgeAgreement.k, scored.judgeAgreement.n], [1, 2]);
+});
+
+test("a review's settings and env keep it in its own folders: a sandbox with no way out, writes only in its own folder, and a short temp folder of its own", async () => {
+  const f = fixture(), plugin = dirname(dirname(f.reviewer)), owner = userInfo().homedir;
+  await replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, trials: 1 });
+  const calls = f.fake.calls(), temps = calls.map((c) => c.vars.CLAUDE_CODE_TMPDIR);
+  assert.deepEqual(calls.map((c) => c.judge).sort(), [false, false, true]);
+  for (const c of calls) {
+    const tmp = c.vars.CLAUDE_CODE_TMPDIR;
+    assert.ok(c.tmpEmpty && c.vars.TMPDIR === tmp, `the review's commands and Claude Code's own files get a new, empty temp folder (${tmp})`);
+    assert.ok(Buffer.byteLength(`${tmp}/claude-${process.getuid()}`) <= 44, `${tmp} is short: Claude Code 2.1.332 gives commands the shared /tmp/claude-<uid> when <CLAUDE_CODE_TMPDIR>/claude-<uid> is over 44 bytes`);
+    assert.ok(["HOME", "CLAUDE_CONFIG_DIR", "SAGE_HOME"].every((name) => c.vars[name].startsWith(`${f.out}/`)), "the home folders are in the output folder");
+    assert.ok(![plugin, owner].some((folder) => JSON.stringify([c.args, c.settings, c.vars]).includes(folder)), "no argument, setting or env value names the shared plugin folder or the owner's home");
+    if (c.judge) continue;
+    const { sandbox } = c.settings;
+    assert.deepEqual([sandbox.enabled, sandbox.failIfUnavailable, sandbox.allowUnsandboxedCommands], [true, true, false], "the sandbox is on, a review without it does not start, and no command runs outside it");
+    assert.deepEqual(sandbox.filesystem, { allowWrite: [dirname(c.cwd)] }, "the one extra place to write is the review's own folder");
+    assert.ok(dirname(c.cwd).startsWith(`${f.out}/`));
+  }
+  assert.equal(new Set(temps).size, calls.length, "each review and judge has its own temp folder");
+  assert.deepEqual(temps.filter((tmp) => existsSync(tmp)), [], "the replay removes each temp folder with its review");
 });
 
 test("a complete report counts, also after a stop and with a quoted severity word in a detail line; a half report does not, also with exit 0", async () => {

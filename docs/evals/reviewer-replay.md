@@ -112,6 +112,7 @@ One of the 5 heads has more evidence. Its failed review is the one that wrote a 
 - 7 known problems came from the security reviewer, QA or the UX reviewer. This replay asks only the code reviewer, so a miss of such a problem is not a fault of the code reviewer alone.
 - The judge is a model. The agent's hand check agreed in 10 of 10, but that check saw the judge's answers, so it was not blind, and 10 reviews give a wide range (72 to 100%).
 - 6 reviews of known heads failed, so recall counts 34 reviews, not 40. The 6 are on 4 known heads whose test files run long (2 of these heads failed in both reviews), so the missing reviews are not a random sample.
+- Some reviews of this run wrote temporary files in the temporary folder that all Claude Code sessions share, outside their own folder, so a review could see files that an earlier review left there. The harness now gives each review its own temporary folder (PR 767).
 - The measured reviewer is the definition of 5 Dec 2026. PR 778 changed it on 11 Dec 2026.
 
 ## What changed because of it
