@@ -1,7 +1,7 @@
 # Bundled MCP SDK
 
 The Codex plugin includes the MCP SDK for its native hook server. The installed
-plugin needs Node 20 or later. It needs no npm install.
+plugin needs Node.js 20.19 or later (or 22.12 or later on Node 22). It needs no npm install.
 
 For a source checkout, run `npm ci --ignore-scripts` before the build or checks.
 The lockfile pins the build tools and all dependencies. CI uses the same command.

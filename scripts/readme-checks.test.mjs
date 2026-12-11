@@ -188,11 +188,11 @@ test("the README names the system and Node version that CI runs, and the minimum
   const ci = readFileSync(join(ROOT, ".github/workflows/check.yml"), "utf8");
   const ciNode = ci.match(/node-version:\s*(\d+)/)[1];
   const ciOs = ci.match(/runs-on:\s*(ubuntu)-/)[1];
-  const minNode = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).engines.node.match(/>=(\d+)/)[1];
+  const [, min20, min22, line22] = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).engines.node.match(/^\^(\d+\.\d+)\.0 \|\| >=((\d+)\.\d+)\.0$/);
   const readme = realReadme();
   assert.match(readme, new RegExp(`^\\*\\*Status:\\*\\*.*in CI on ${ciOs}`, "im"), "the status line says that CI runs Ubuntu");
   assert.doesNotMatch(readme, /Linux is not yet tested/);
-  assert.match(readme, new RegExp(`Node\\.js ${minNode} or later \\(the minimum; CI runs the tests on Node ${ciNode}\\)`), "the install steps give the minimum and the CI version");
+  assert.ok(readme.includes(`Node.js ${min20} or later (or ${min22} or later on Node ${line22}; CI runs the tests on Node ${ciNode})`), "the install steps give the minimum and the CI version");
 });
 
 test("the Codex install line names a GitHub remote, as docs/guide/codex.md does (T467-2)", () => {

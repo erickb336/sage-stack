@@ -24,6 +24,8 @@ export const FORMS = [
   { form: "storage [plan]", when: (pos) => !pos.length || (one(pos) && pos[0] === "plan"), need: READ },
   { form: "prior-art [<topic>]", when: (pos, opt) => pos.length <= 1 && none(opt, "file", "rows"), need: READ },
   { form: "sandbox [entries]", when: (pos) => !pos.length || (one(pos) && pos[0] === "entries"), need: READ },
+  { form: "trial list", when: (pos) => one(pos) && pos[0] === "list", need: READ },
+  { form: "scorecard", when: (pos) => !pos.length, need: READ },
   { form: "stable", when: (pos) => !pos.length, need: READ },
 
   { form: "run add <T>", when: ([sub]) => sub === "add", need: ([, id]) => onTask(id), lead: "run add" },
@@ -68,6 +70,7 @@ export const FORMS = [
   { form: "stable move --sha <sha>", when: () => true, need: ANY },
   { form: "board", when: () => true, need: FREE },
   { form: "prior-art <topic> add", when: () => true, need: FREE },
+  { form: "trial start|stop <T>", when: () => true, need: ANY },
 ];
 
 const HELP = ["help", "--help"];

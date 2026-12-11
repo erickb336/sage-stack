@@ -22,6 +22,7 @@ else if (/^pulls\/\d+\/reviews\?per_page=100$/.test(path) && args.includes("--pa
 else if (path.startsWith("activity?")) say(answers.activity ?? []);
 else if ((m = /^collaborators\/([^/]+)\/permission$/.exec(path))) say({ permission: answers.permissions?.[decodeURIComponent(m[1])] ?? "none", role_name: answers.roles?.[decodeURIComponent(m[1])] ?? answers.permissions?.[decodeURIComponent(m[1])] ?? "none" });
 else if (path.startsWith("pulls?state=closed&")) say((answers.merged ?? []).map((pr) => ({ number: pr.number, merged: pr.merged, updated: pr.merged })));
+else if (path.startsWith("actions/runs?") && args.includes("--paginate")) process.stdout.write(answers.runsText ?? (answers.runPages ?? [{ total: (answers.failedBranches ?? []).length, branches: answers.failedBranches ?? [] }]).map((page) => `${JSON.stringify(page)}\n`).join(""));
 else {
   process.stderr.write(`fake gh: no answer for gh ${args.join(" ")}\n`);
   process.exit(1);

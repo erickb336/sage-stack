@@ -14,7 +14,7 @@ import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
-import { PR, USERS_FOLDER, USERS_TITLE, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
@@ -48,6 +48,7 @@ import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./li
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES } from "./routes.mjs";
+import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
 
@@ -120,7 +121,7 @@ const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).m
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "stable"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable"];
 const OPTIONS = {
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
@@ -160,6 +161,8 @@ const OPTIONS = {
   "standing add": [],
   "standing retire": ["why"],
   "standing chief": [],
+  "trial start": ["sizes", "risk"],
+  "trial stop": ["why"],
 };
 const prNumber = (pr) => (/^\d+$/.test(pr ?? "") ? String(BigInt(pr)) : pr);
 const STANDING = `# Standing orders
@@ -2197,7 +2200,7 @@ function planTaskChanges(before, id, changes, at, facts) {
   }
   for (const kv of changes) {
     const [k, v] = [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)];
-    if (k === "approval") continue;
+    if (k === "approval" || k === "page") continue;
     const adoption = adoptionOf(task);
     if (adoption && ((k === "branch" && adoption.branch !== undefined && v !== adoption.branch) || (k === "pr" && adoption.pr !== undefined && v !== adoption.pr))) refuse(`${task.id}'s adoption keeps ${[adoption.pr && `PR ${adoption.pr}`, adoption.branch && `branch ${adoption.branch}`].filter(Boolean).join(" and ")}. Nothing changed.`);
     if (k === "state") {
@@ -2231,6 +2234,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     else if (k === "priority") task.priority = priorityOf(v, task);
     else if (k === "kind") {
       task.kind = tag(k, v);
+      if (task.kind === "eval" && builds(task)) refuse(EVAL_BUILDS(task.id));
       if (task.size === "large" && ARENA_KINDS.includes(task.kind) && !list(task.route).includes("ux-review")) refuse(`${task.id} is large and its route has no ux-review, and a large task of kind ${task.kind} keeps its ux-review. Nothing changed.`);
     } else if (k === "drop") {
       const bar = v !== "ux-review" ? `${visible(v)} is not ux-review` : task.size !== "large" ? `${task.id} is ${task.size}` : ARENA_KINDS.includes(task.kind) ? `${task.id} is of kind ${task.kind}`
@@ -2269,7 +2273,7 @@ function planTaskChanges(before, id, changes, at, facts) {
         task.release = to;
         decided.push({ at, task: task.id, decision: `release ${was || "none"} → ${to || "none"}`, why: "task set" });
       }
-    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop= or approval=`);
+    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop=, approval= or page=`);
   }
   for (let i = 1; i < walked.length; i++) {
     const bar = moveBar(walked[i], task, runs);
@@ -2312,13 +2316,60 @@ function taskFrame(id, title, size, risk, add) {
 }
 function frame(dir, title, size, risk, add, tags = {}) {
   if (archivedIn(dir)) refuse(archivedBar("new task", "give the same command again"));
-  const task = { ...taskFrame(nextId(dir, "T"), title, size, risk, add), ...tags };
+  const task = { ...taskFrame(nextId(dir, "T"), title, size, risk, add), ...tags }, trials = trialsIn(dir);
+  const at = now(), arms = trials.filter((t) => !t.ended && covers(t, task)).map((t) => ({ at, task: task.id, decision: armRow(t.task, armOf(t.task, task.id)), why: "the split of the task id, at framing" }));
   write(dir, "tasks", [...read(dir, "tasks"), task]);
-  write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: task.id, decision: TASK_ADDED, why: "framed" }]);
+  write(dir, "decisions", [...read(dir, "decisions"), { at, task: task.id, decision: TASK_ADDED, why: "framed" }, ...arms]);
   return task;
 }
+
+const TRIALS_FILE = "trials.json";
+function trialsIn(dir) {
+  const file = join(dir, TRIALS_FILE), text = readRegular(file, { link: false, max: 1 << 20 });
+  if (text === undefined) return [];
+  try { const { trials } = JSON.parse(text); if (Array.isArray(trials)) return trials; } catch {}
+  return refuse(`${file} is damaged, so sage cannot read the trials. Nothing changed. Ask the owner to fix or remove it.`);
+}
+const trialName = (tasks, id) => { const t = tasks.find((x) => x.id === id); return oneLine(t?.name || t?.title); };
+function trialCommand(dir, [sub, id, ...more], opt) {
+  const trials = trialsIn(dir), tasks = read(dir, "tasks"), save = (list) => swap(join(dir, TRIALS_FILE), `${JSON.stringify({ version: 1, trials: list }, null, 2)}\n`);
+  const counts = (t) => { const n = { base: 0, trial: 0 }; for (const d of read(dir, "decisions")) { const m = ARM_ROW.exec(d.decision); if (m?.[1] === t.task) n[m[2]]++; } return n; };
+  if (sub === "list" && id === undefined) return trials.map((t) => { const n = counts(t);
+    return `${t.task} ${trialName(tasks, t.task)} · started ${t.started} · ${coverText(t)} · tasks in each arm: base ${n.base}, trial ${n.trial} · ${t.ended ? `ended ${t.ended}: ${t.why}` : "running"}`; }).join("\n") || "no trials";
+  if (!["start", "stop"].includes(sub) || !TASK_ID.test(id ?? "") || more.length) refuse("trial takes: trial start <T> [--sizes small,tiny] [--risk any|none], trial stop <T> --why <reason>, or trial list. <T> is the task of the speed change. Nothing changed.");
+  const task = taskOf(dir, id).task, had = trials.find((t) => t.task === task.id);
+  if (sub === "stop") {
+    if (!had || had.ended) refuse(`${task.id} has no running trial. Nothing changed.`);
+    had.ended = now(); had.why = cell(need(opt.why, "--why with the reason"));
+    save(trials);
+    return `trial ${task.id} ended · new tasks get no arm of it; its arms stay on the scorecard`;
+  }
+  if (had) refuse(`${task.id} had its trial already (started ${had.started}): a trial runs once. Nothing changed.`);
+  const sizes = list(opt.sizes ?? "small,tiny"), risk = opt.risk ?? "any";
+  if (!sizes.length || sizes.some((s) => !["tiny", "small", "large"].includes(s))) refuse("--sizes takes tiny, small or large, joined by a comma. Nothing changed.");
+  if (!["any", "none"].includes(risk)) refuse("--risk takes any (tasks with or without a risk flag) or none (only tasks with no risk flag). Nothing changed.");
+  const trial = { task: task.id, sizes, risk, started: now() };
+  save([...trials, trial]);
+  return `trial ${task.id} started · it ${coverText(trial)}: each one framed from now on gets its arm at framing; a task framed before now is in neither arm`;
+}
+function scorecard(dir, project, env) {
+  const trials = trialsIn(dir);
+  if (!trials.length) return "no trials";
+  const tables = Object.fromEntries(["tasks", "decisions", "ledger", "runs"].map((t) => [t, read(dir, t)]));
+  const inArms = new Set(tables.decisions.filter((d) => ARM_ROW.test(d.decision)).map((d) => d.task));
+  const needed = tables.tasks.some((t) => inArms.has(t.id) && t.state === "merged");
+  let failed = null, reverts = new Set();
+  if (needed) {
+    const since = trials.map((t) => t.started).sort()[0].slice(0, 10);
+    try { failed = failedBranches(githubReads(project, env)(["api", `repos/{owner}/{repo}/actions/runs?event=pull_request&status=failure&created=${encodeURIComponent(`>=${since}`)}&per_page=100`, "--paginate", "--jq", "{total: .total_count, branches: [.workflow_runs[].head_branch]} | @json"])); } catch {}
+    try { reverts = new Set(readLocalGit(project, ["log", "--format=%s", "-i", "--grep=^revert", "origin/main"]).toString().split("\n").map((subject) => /\(#(\d+)\)/.exec(subject)?.[1]).filter(Boolean)); } catch {}
+  }
+  return trials.map((t) => { const data = trialData(tables, t, { failed, reverts }); return resultLine(t, trialName(tables.tasks, t.task), data, decide(data)); }).join("\n");
+}
 const tagsOf = (task) => `${task.priority ? ` · ${task.priority}` : ""}${task.kind ? ` · kind ${task.kind}` : ""}${task.milestone ? ` · milestone ${task.milestone}` : task.release ? ` · release ${oneLine(task.release)}` : ""}${task.chief ? ` · chief ${task.chief}` : ""}`;
-const framed = (task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}`;
+const armNote = (dir, id) => read(dir, "decisions").filter((d) => d.task === id && ARM_ROW.test(d.decision)).map((d) => { const [, trial, arm] = ARM_ROW.exec(d.decision);
+  return ` · trial ${trial}: ${arm} arm, so brief it ${arm === "trial" ? "with" : "without"} the change of ${trial}`; }).join("");
+const framed = (dir, task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}${armNote(dir, task.id)}`;
 
 const noMove = (task, to) => refuse(`${task.id} cannot go from ${task.state} to ${to}. Next: ${(NEXT[task.state] ?? []).join(", ") || "none"}`);
 function move(task, to) {
@@ -2526,7 +2577,7 @@ function adoptTask(dir, g, opt, project, env) {
   const folder = pagesDir(project, task.id, env), page = join(folder, "brief.md");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(page, adoptBrief({ task: task.id, gate: g.id, top: at.top, main: at.main, languages, binary: own ?? join(tools, "node_modules", ".bin", "ast-grep"), standing: `sage standing --project ${shell(at.top)}` }), { mode: 0o600 });
-  return `\n${framed(task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
+  return `\n${framed(dir, task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
 }
 
 const lintNeed = (checkout) => (checkout === undefined ? null : checkoutFact("lint", [checkout], null));
@@ -3294,6 +3345,25 @@ function usersPartBar(project, task, env) {
   catch (error) { refuse(`${task.id} reaches verified only when the description of PR ${task.pr} has its "${USERS_TITLE}" part, and sage cannot read the description: ${error.message}. Check gh (gh auth status), ${again}`); }
   if (!text) refuse(`PR ${task.pr} of ${task.id} has no "${USERS_TITLE}" part (at most 64 KiB) in its description, so the board would have no text for this change. Add the heading "## ${USERS_TITLE}" with what the user can now see or do (or one line that says that nothing changes for users): gh pr edit ${task.pr} --body-file <file>, ${again}`);
 }
+const EVAL_BUILDS = (who) => `${who} has a build block, and the kind eval is for an investigation: it measures sage and ends at concluded, when a pull request changes its page under ${EVALS_FOLDER}. Frame the build as its own task with another kind. Nothing changed.`;
+function evalPageBar(project, { task, walked }, changes, env) {
+  const given = changes.filter((kv) => kv.startsWith("page=")).map((kv) => kv.slice(5)), concludes = walked.slice(1).includes("concluded");
+  if (given.length > 1) refuse(`give page= once: the number of the one pull request that changes the eval's page. Nothing changed.`);
+  if (given.length && (!concludes || task.kind !== "eval")) refuse(`page= names the pull request of an eval's page, only with the move to concluded of a task of kind eval: sage task <T> set state=concluded page=<PR>. ${task.id} ${task.kind === "eval" ? "does not move to concluded here" : "is not of kind eval"}. Nothing changed.`);
+  if (!concludes || task.kind !== "eval") return undefined;
+  const pr = given[0], rule = `${task.id} is of kind eval, so its result counts only when a pull request that adds or changes its page under ${EVALS_FOLDER} is open or merged and names ${task.id} in its title or body`;
+  const again = `then run again: sage task ${task.id} set state=concluded page=${pr ?? "<PR>"}. Nothing changed.`;
+  if (pr === undefined) refuse(`${rule}. Open that pull request (docs/evals/README.md gives the rules of the pages), ${again}`);
+  if (!PR.test(pr)) refuse(`page= takes a pull request number, with only its digits and no leading zero, for example page=5; not ${JSON.stringify(pr)}. Nothing changed.`);
+  if (!prRepository(project)) refuse(`${rule}, and this project has no GitHub remote origin, so sage cannot read PR ${pr}. Add the remote (git remote add origin <the GitHub URL>), ${again}`);
+  let pull;
+  try { pull = evalPagePull(pr, project, env); }
+  catch (error) { refuse(`${rule}, and sage cannot read PR ${pr} from GitHub: ${error.message}. Check gh (gh auth status) and the network, ${again}`); }
+  if (pull.state === "closed") refuse(`${rule}, and PR ${pr} is closed without a merge. Reopen it or open a new one, ${again}`);
+  if (!pull.pages.length) refuse(`${rule}, and PR ${pr} changes no file under ${EVALS_FOLDER}. Add the page or its change to PR ${pr}, ${again}`);
+  if (!new RegExp(`(^|[^A-Za-z0-9_])${task.id}(?![0-9])`).test(pull.text)) refuse(`${rule}, and PR ${pr} does not name ${task.id}. Add ${task.id} to its title or body (gh pr edit ${pr} --body-file <file>), ${again}`);
+  return { pr, ...pull };
+}
 function keepUsersText(dir, project, task, env) {
   const repository = prRepository(project);
   if (!repository || !task.pr) return "";
@@ -3705,6 +3775,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const tags = { priority: priorityOf(opt.priority), name: taskNameOf(opt.name, [...graph.byId.values()]), ...(opt.kind !== undefined ? { kind: tag("kind", opt.kind) } : {}), ...chiefTag(opt) };
         if (opt.waits !== undefined) tags.waits = waitsValue(next, opt.waits, [...graph.byId.values()]);
         if (opt.milestone !== undefined) tags.milestone = milestoneValue(next, opt.milestone, graph);
+        if (tags.kind === "eval" && size !== "investigate") refuse(EVAL_BUILDS("an eval task"));
         const byDefault = size === "large" && ARENA_KINDS.includes(tags.kind) && !list(opt.add).includes("arena");
         const noArena = opt["no-arena"] === undefined ? undefined : cell(opt["no-arena"]);
         if (noArena !== undefined && !byDefault) refuse(`--no-arena takes the arena out of a large task of kind ${ARENA_KINDS.join(" or ")}, which gets it by default, and this task ${list(opt.add).includes("arena") ? "adds it with --add arena" : "has no arena by default"}. Nothing changed.`);
@@ -3719,7 +3790,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
         const arenaNote = arena ? ` · arena of ${count} by default for a large ${tags.kind} task (one designer instead: frame it with --no-arena "<reason>")` : "";
         const causeNote = task.kind === "bug-fix" ? ` · if the bug came in with a merged task, record it: sage task ${task.id} set cause=<T>, cause="PR <n>" or cause=unknown` : "";
-        return `${framed(task)}${arenaNote}${joined.note}${causeNote}`;
+        return `${framed(dir, task)}${arenaNote}${joined.note}${causeNote}`;
       }
       if (sub === "names") {
         if (id !== undefined || opt.file === undefined) refuse(`task names takes --file <a file with one task id and its name on each line, such as T12 Board names>. Nothing changed.`);
@@ -3735,11 +3806,13 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (planned.same && ["tasks", "runs", "decisions"].every((t) => JSON.stringify(planned[t]) === JSON.stringify(before[t]))) return `${task.id} is ${task.state} already. Nothing changed.`;
         const merging = task.state !== "merged" && planned.task.state === "merged";
         if (planned.walked.slice(1).includes("verified") || (planned.task.state === "verified" && planned.task.pr !== task.pr)) usersPartBar(project, planned.task, env);
+        const page = evalPageBar(project, planned, more, env);
+        if (page) planned.decisions.push({ at: now(), task: task.id, decision: `eval page PR ${page.pr}`, why: "task set" });
         if (JSON.stringify(planned.decisions) !== JSON.stringify(before.decisions)) write(dir, "decisions", planned.decisions);
         if (JSON.stringify(planned.runs) !== JSON.stringify(before.runs)) write(dir, "runs", planned.runs);
         write(dir, "tasks", planned.tasks);
         Object.assign(task, planned.task);
-        note = planned.note + (merging ? keepUsersText(dir, project, task, env) : "");
+        note = planned.note + (page ? ` · eval page: PR ${page.pr} (${page.state}) changes ${page.pages.join(", ")}` : "") + (merging ? keepUsersText(dir, project, task, env) : "");
       }
       return `${task.id} ${task.state} · ${task.size} · round ${task.round} · route ${task.route}${task.branch ? ` · ${task.branch}` : ""}${task.pr ? ` · PR ${task.pr}` : ""}${tagsOf(task)}${waitsText(task, shownOf(dir, tasks))}${briefText(read(dir, "findings"), task)}${note}${keptLines(dir, task.id)}`;
     }
@@ -4025,7 +4098,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           move(to, "reviewing");
           write(dir, "tasks", tasks);
         }
-        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
+        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(dir, to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
       } else refuse("finding add, triage, close or move");
       write(dir, "findings", findings);
       return `${f.key} ${f.status} · ${f.triage}`;
@@ -4191,6 +4264,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     }
     case "status":
       return status(dir);
+    case "trial":
+      return trialCommand(dir, pos, opt);
+    case "scorecard":
+      if (pos.length) refuse("scorecard takes no words: sage scorecard");
+      assertNoPendingWrite(dir);
+      return scorecard(dir, projectRoot(project), env);
     case "stats":
       if (pos.length) refuse("stats takes no words: sage stats [--task <T>]");
       return stats(dir, opt.task === undefined ? undefined : taskOf(dir, opt.task).task.id);
