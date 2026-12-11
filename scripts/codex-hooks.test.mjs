@@ -179,6 +179,19 @@ test("hooks uninstall, and the launcher's --uninstall, remove only sage's entrie
   assert.equal(existsSync(join(s.codex, "sage-hooks")), false);
 });
 
+test("T1429 (F6): the start status names an old local copy that the hooks run in place of the version that Codex installed", (t) => {
+  const s = scratch(t);
+  s.version("0.1.0");
+  assert.equal(s.hooks("install").status, 0);
+  const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
+  const warned = () => (JSON.parse(s.launch("SessionStart", start).stdout).systemMessage ?? "").split("\n").filter((line) => line.includes("local copy"));
+  assert.deepEqual(warned(), [], "one installed version");
+  const local = s.version("local");
+  assert.deepEqual(warned(), [`sage: the sage hooks run the copy in ${local}, from an install out of a local folder, and not 0.1.0, which Codex also has. When you installed sage from the sage marketplace on GitHub, the local copy is old: delete that folder in a terminal (rm -rf '${local}'), then start a new session.`]);
+  rmSync(join(s.codex, "plugins/cache/sage/sage/0.1.0"), { recursive: true });
+  assert.deepEqual(warned(), [], "a local copy alone is the one that Codex uses");
+});
+
 test("the launcher runs the dispatcher of the version that Codex uses: local, else the highest version; it passes CODEX_HOME from its own path", (t) => {
   const s = scratch(t);
   assert.equal(s.hooks("install").status, 0);

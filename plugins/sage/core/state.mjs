@@ -30,6 +30,7 @@ import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
+import { readCi, stableMove, stableView } from "./stable.mjs";
 import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
 import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
@@ -119,7 +120,7 @@ const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).m
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "stable"];
 const OPTIONS = {
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
@@ -153,6 +154,7 @@ const OPTIONS = {
   pages: ["run", "text"],
   message: ["file", "json"],
   "worktrees prune": ["yes"],
+  "stable move": ["sha"],
   "prior-art": ["file", "rows"],
   standing: ["all"],
   "standing add": [],
@@ -4193,6 +4195,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const root = projectRoot(project);
       try { git(["-C", root, "rev-parse", "--git-dir"], env); } catch { refuse(`${visible(root)} is not a git repository, so it has no worktrees. Nothing changed.`); }
       return worktrees({ git: (args) => git(args, env), root, tasks: read(dir, "tasks"), runs: read(dir, "runs"), ledger: read(dir, "ledger"), here: [folderHere(), project], prune });
+    }
+    case "stable": {
+      if (!(sub === undefined || (sub === "move" && id === undefined))) refuse("stable takes no words, or move --sha <sha>: sage stable prints the target, then the chief runs sage stable move --sha <the target>.");
+      const root = projectRoot(project);
+      const input = { git: (args) => git(["-C", root, ...args], env), ci: readCi(githubReads(root, env)), tasks: read(dir, "tasks"), findings: read(dir, "findings"), refuse };
+      return sub === "move" ? stableMove({ ...input, sha: opt.sha }) : stableView(input);
     }
     case "storage": {
       if (!(sub === undefined || (sub === "plan" && id === undefined) || (sub === "clean" && more.length === 0))) refuse("storage takes no words, plan, or clean <token>: sage storage, then sage storage plan, then, after the owner's yes, sage storage clean <the plan's token>.");

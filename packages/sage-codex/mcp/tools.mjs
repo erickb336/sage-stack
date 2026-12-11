@@ -170,6 +170,12 @@ export const TOOLS = {
     input: { prune: z.literal(true).optional().describe("true: remove the clean worktrees that may go") },
     pos: ["prune"], argv: (i) => ["worktrees", ...(i.prune ? ["prune", "--yes"] : [])],
   },
+  stable: {
+    describe: "Without move: print the stable branch (what users install), main, the target of the stable rule, and each later commit of main with the reason it waits. The target is the newest commit of main whose changes are each reviewed clean (its task merged, with no open medium or high finding) or reverted by a commit at or before it, with CI passed on main. It reads the local origin refs and does not fetch. "
+      + "With move and sha, the chief moves stable: it fetches main and stable from origin, refuses a sha that is not the target or does not come after stable, and pushes sha to stable with no force. Users get it at their next update.",
+    input: { move: z.literal(true).optional().describe("true: move stable to sha"), sha: sha.describe("with move: the target that stable printed").optional() },
+    pos: ["move"], argv: (i) => ["stable", ...(i.move ? ["move"] : [])],
+  },
   standing: { describe: "Print the standing orders as written. Every agent reads them before it starts; a brief points to them.", argv: () => ["standing"] },
   standing_add: { describe: "Add one standing order.", input: { order: word.describe("the order") }, pos: ["order"], argv: (i) => ["standing", "add", i.order] },
   pages: {

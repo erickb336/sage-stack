@@ -768,7 +768,7 @@ test("the state server lists one tool for each state-tool command, and marks onl
   const s = await connect(t);
   const tools = await s.tools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
-    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "unclaim", "verdict", "worktrees"]);
+    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "unclaim", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
   const add = tools.find((tool) => tool.name === "task_add").inputSchema;
@@ -1676,4 +1676,14 @@ test("T1212: a Codex lead records checks-fail on its own head and PR, never chec
   assert.match(await lead("verdict", fail), new RegExp(`^T1 checks-fail · ${head.slice(0, 7)} · cycle 1`), "its own head and PR, with no run");
   assert.equal((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" })).denied, undefined, "the checks-fail on the head backs the fix");
   assert.match(await lead("run_add", { task: "T1", role: "qa" }).then((r) => String(r.error)), /^sage: T1's head [0-9a-f]{7} has checks-fail in the ledger/, "T980: no QA on the failed head");
+});
+
+test("T1429: the stable tool reads the target for any caller; only the chief moves stable, never a role agent or a lead", async (t) => {
+  const w = await leadWorld(t);
+  const noMain = /^sage: this checkout has no origin\/main\. Run git fetch origin, then try again\. Nothing changed\.$/;
+  assert.match((await w.call("stable", {})).error, noMain, "the chief reads it");
+  assert.match((await w.call("stable", {}, { agent: "/root/sage_qa_t1_r9" })).error, noMain, "a role agent reads it: a read form");
+  assert.equal((await w.call("stable", { move: true, sha: "a".repeat(40) }, { agent: "/root/sage_qa_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report");
+  assert.equal((await w.lead("stable", { move: true, sha: "a".repeat(40) })).denied, OFF_LIST("stable"));
+  assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: git fetch of main and stable from origin failed/, "the chief's move runs, and stops at the fetch");
 });

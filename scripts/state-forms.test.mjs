@@ -23,11 +23,11 @@ const LOGBOOK = "sage: role agents report; only the chief records the logbook. P
 const READ_SAMPLES = [
   ["help"], ["status"], ["logbook"], ["standing"], ["standing", "--all"], ["config"], ["task", "T1"], ["log", "T1"], ["log", "-"],
   ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["merge-check", "--sha", SHA, "--pr", "1", "--duties"], ["board", "T1", "--view", "task"], ["stats"], ["stats", "--task", "T1"],
-  ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"],
+  ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"], ["stable"],
 ];
 const WRITE_SAMPLES = [
   ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"],
-  ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"],
+  ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["stable", "move", "--sha", SHA],
 ];
 
 function world(t) {
@@ -90,7 +90,7 @@ test("T1282: the table has one row for each read form, each command of the state
   let listed;
   try { claude.sage(["no-such-command"]); } catch (error) { listed = /Commands: (.*)$/.exec(error.message)[1].split(", "); }
   assert.deepEqual(FORM_COMMANDS.filter((c) => c !== "help").sort(), [...listed].sort());
-  assert.equal(READ_FORMS.length, 16, "the design's read list has 16 forms");
+  assert.equal(READ_FORMS.length, 17, "the design's read list has 16 forms, and stable (T1429)");
   const covered = new Set(READ_SAMPLES.map((argv) => codex.stateForm(argv)?.form));
   assert.deepEqual([...covered].sort(), [...READ_FORMS].sort(), "each read form has a sample in this file, and each sample is a read form");
   for (const argv of WRITE_SAMPLES) assert.notEqual(codex.stateForm(argv)?.kind ?? "any", "read", argv.join(" "));

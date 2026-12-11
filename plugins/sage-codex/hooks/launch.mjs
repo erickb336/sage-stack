@@ -101,11 +101,21 @@ function compareVersions(a, b) {
 
 export const versionsFolder = (codexHome) => join(codexHome, "plugins", "cache", "sage", "sage");
 
+function versionNames(codexHome) {
+  try { return readdirSync(versionsFolder(codexHome), { withFileTypes: true }).filter((e) => e.isDirectory() && /^[A-Za-z0-9._+-]+$/.test(e.name) && e.name !== "." && e.name !== "..").map((e) => e.name); } catch { return []; }
+}
+
 export function activeVersion(codexHome) {
-  let names;
-  try { names = readdirSync(versionsFolder(codexHome), { withFileTypes: true }).filter((e) => e.isDirectory() && /^[A-Za-z0-9._+-]+$/.test(e.name) && e.name !== "." && e.name !== "..").map((e) => e.name); } catch { return undefined; }
+  const names = versionNames(codexHome);
   if (!names.length) return undefined;
   return names.includes("local") ? "local" : names.sort(compareVersions).at(-1);
+}
+
+export function localCopyWarning(codexHome) {
+  const names = versionNames(codexHome), others = names.filter((n) => n !== "local").sort(compareVersions);
+  if (!names.includes("local") || !others.length) return undefined;
+  const local = join(versionsFolder(codexHome), "local");
+  return `sage: the sage hooks run the copy in ${local}, from an install out of a local folder, and not ${others.at(-1)}, which Codex also has. When you installed sage from the sage marketplace on GitHub, the local copy is old: delete that folder in a terminal (rm -rf '${local}'), then start a new session.`;
 }
 
 function tomlLine(text, table) {

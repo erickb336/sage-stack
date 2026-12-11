@@ -1980,7 +1980,9 @@ test("in sage mode a push takes core's push form, as in the Claude hook; outside
   spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
   const pushes = { "git push --force origin sage/t1": /^sage: sage mode never force-pushes/, "git push origin main": /^sage: work reaches main only through a pull request/,
     "git push": /^sage: name the remote and the branch/, "git push upstream sage/t1": /^sage: push to a remote of this checkout/, "git push origin HEAD:main": /^sage: work reaches main only through a pull request/,
-    "bash -c 'git push -f origin sage/t1'": /^sage: /, "git push origin +sage/t1": /^sage: sage mode never force-pushes/ };
+    "bash -c 'git push -f origin sage/t1'": /^sage: /, "git push origin +sage/t1": /^sage: sage mode never force-pushes/,
+    "git push origin stable": /^sage: stable is the branch that users install/, "git push origin HEAD:refs/heads/stable": /^sage: stable is the branch that users install/,
+    "git push origin +stable": /^sage: sage mode never force-pushes/ };
   for (const mode of [{ sage: true, autopilot: false }, { sage: true, autopilot: true }]) {
     w.mode(mode);
     w.typed("sage mode", "autopilot on");

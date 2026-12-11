@@ -636,6 +636,15 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
 });
 
+test("T1429: a push to stable is refused in every form: only the state tool's stable move moves it", () => {
+  const s = session();
+  s.send(prompt("sage mode"));
+  const TO_STABLE = /^sage: stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs\. .*Push only with git \[-C <dir>\] push/;
+  const toStable = ["git push origin stable", "git push origin refs/heads/stable", "git push origin HEAD:stable", "git push origin feat:refs/heads/stable",
+    "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "sudo git push origin stable"];
+  assert.deepEqual([...wrongRefusals(s, toStable, TO_STABLE), ...wrongRefusals(s, ["git push origin +stable", "git push -f origin feat:stable"], FORCE)], []);
+});
+
 test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
   const s = session();
   s.send(prompt("sage mode"));
