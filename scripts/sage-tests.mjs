@@ -2833,7 +2833,7 @@ test("T72-S6-OPTIONSHELL: gate answer takes an option by its number and records 
   const before = snapshot(s.dir);
   const how = "sage: gate answer G1 takes --option <n>, the number of one of its options (1 to 3), or --other-hex <hex>, the owner's own words as the hex of their UTF-8 bytes (0-9 and a-f). Nothing changed.";
   for (const args of [["yes"], ["--option", "4"], ["--option", "0"], ["--option", "yes"], ["--option", "1", "--other-hex", "6f6b"], []]) assert.equal(s.no("gate", "answer", "G1", ...args), how, args.join(" "));
-  assert.equal(s.no("gate", "answer", "G1", "--other"), "sage: gate answer takes no --other. Its options: --option, --other-hex, --via, --seen, --project.");
+  assert.equal(s.no("gate", "answer", "G1", "--other"), "sage: gate answer takes no --other. Its options: --option, --other-hex, --via, --seen, --confirm, --project.");
   assert.deepEqual(snapshot(s.dir), before, "no file changed");
   assert.equal(s.ok("gate", "answer", "G1", "--option", "3"), "G1 answered · No access / later");
   assert.equal(rows(s.dir, "gates")[0].answer, "No access / later");
