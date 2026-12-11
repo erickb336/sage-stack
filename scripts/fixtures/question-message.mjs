@@ -16,4 +16,10 @@ export const questionFile = (title, page) => {
   return path;
 };
 export const QUESTION = questionFile("Go on?");
+export const holdQuestion = (rows = [["merge as it is", "The task moves on to its merge.", "none"], ["one more round", "One more repair round.", "about 1 agent h (estimate)"], ["keep held", "Nothing moves.", "none"]], pick = 0) => {
+  const path = join(folder, `question-${++count}.json`);
+  writeFileSync(path, JSON.stringify({ kind: "question", title: "What next?", blocks: BLOCKS.map((b) => (b.t === "table" ? { ...b, rows, pick } : b)) }));
+  return path;
+};
+export const HOLD_QUESTION = holdQuestion();
 export const pageQuestion = (task, file) => questionFile("Go on?", { task, file });

@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { createStateTool } from '../packages/sage-core/state.mjs';
 import { reportFor } from './verdict-backing.mjs';
-import { QUESTION } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
 
 const BRANCH = 'sage/t536-adopt', OVERLAP = 'codex/t95-x';
@@ -102,7 +102,7 @@ test('T48: one explicit approval grants adopted round five, never round six', t 
   let before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);
-  s.ok('gate', 'add', '--message', QUESTION, 'T1', '--hold', '--recommend', '2');
+  s.ok('gate', 'add', '--message', HOLD_QUESTION, 'T1', '--hold', '--recommend', '1');
   before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building', 'approval=G1'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);

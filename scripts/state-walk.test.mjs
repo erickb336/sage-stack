@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
-import { QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { backedSage } from "./verdict-backing.mjs";
 
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -225,7 +225,7 @@ test("T1268 test 8: a round hold with approval= moves one step only, and a walk 
   w.set(id, "state=reviewing");
   fix("two");
   assert.match(w.as("round", id), new RegExp(`^${id} held: 1 repair round did not make it clean`));
-  const gate = w.as("gate", "add", "--message", QUESTION, id, "--hold", "--recommend", "2").split(" ")[0];
+  const gate = w.as("gate", "add", "--message", HOLD_QUESTION, id, "--hold", "--recommend", "1").split(" ")[0];
   w.as("gate", "answer", gate, "--option", "2");
   assert.equal(w.refused("task", id, "set", "state=reviewing", `approval=${gate}`), `${id} needs one approval=<G> with a move from a round hold to building or briefed. Nothing changed.`);
   assert.equal(w.refused("task", id, "set", "state=reviewing"), `${id} needs one approval=<G> with a move from a round hold to building or briefed. Nothing changed.`);
