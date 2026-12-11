@@ -33,7 +33,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   if (typeof gitReader !== "function") throw new TypeError("readGit must be a function");
   if (typeof ghReader !== "function") throw new TypeError("readGh must be a function");
   if (typeof mainReason !== "string" || !mainReason.trim() || mainReason.length > 2048 || /[\x00-\x1f\x7f]/.test(mainReason)) throw new TypeError("mainReason must be a bounded message without control characters");
-  const PUSH_FORM = `git [-C <dir>] push [-u] [--no-follow-tags] [-o <option>] <remote> <branch>, with the name of a remote of the checkout and the literal name of the task's branch (or <branch>:refs/heads/<branch>, the same name on both sides): not the default branch, main or master, ${STABLE}, HEAD, @, a pattern, a variable, or another refspec with ":" or "+". To delete a branch: git push [--no-follow-tags] --delete <remote> <branch>`;
+  const PUSH_FORM = `git [-C <dir>] push [-u] [--no-follow-tags] [-o <option>] <remote> <branch>, with the name of a remote of the checkout and the literal name of the task's branch (or <branch>:refs/heads/<branch>, the same name on both sides): not the default branch, main or master, HEAD, @, ${STABLE}, a pattern, a variable, or another refspec with ":" or "+". To delete a branch: git push [--no-follow-tags] --delete <remote> <branch>`;
   const pushText = (text) => /\bpush\b/i.test(/\bgit\b([\s\S]*)/i.exec(text)?.[1] ?? "");
   const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
   const refuse = (why) => `${why} Push only with ${PUSH_FORM}.`;

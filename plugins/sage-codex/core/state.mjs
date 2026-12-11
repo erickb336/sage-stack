@@ -4200,7 +4200,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (!(sub === undefined || (sub === "move" && id === undefined))) refuse("stable takes no words, or move --sha <sha>: sage stable prints the target, then the chief runs sage stable move --sha <the target>.");
       const root = projectRoot(project);
       const input = { git: (args) => git(["-C", root, ...args], env), ci: readCi(githubReads(root, env)), tasks: read(dir, "tasks"), findings: read(dir, "findings"), refuse };
-      return sub === "move" ? stableMove({ ...input, sha: opt.sha }) : stableView(input);
+      return sub === "move" ? stableMove({ ...input, sha: opt.sha?.toLowerCase() }) : stableView(input);
     }
     case "storage": {
       if (!(sub === undefined || (sub === "plan" && id === undefined) || (sub === "clean" && more.length === 0))) refuse("storage takes no words, plan, or clean <token>: sage storage, then sage storage plan, then, after the owner's yes, sage storage clean <the plan's token>.");
