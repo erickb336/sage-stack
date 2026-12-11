@@ -866,11 +866,19 @@ A historical report without that identity needs a fresh assignment. Evidence app
 
 ## To update sage
 
-Run this command in a terminal:
+Run these two commands in a terminal, in this order:
+
+```sh
+claude plugin marketplace update sage
+```
 
 ```sh
 claude plugin update sage@sage
 ```
+
+The first command reads sage's newest catalog. Claude Code does not read it again by itself, because auto-update is off by default for a marketplace that Anthropic does not run. The second command installs the newest sage of the catalog.
+
+An install from before the `stable` branch needs the first command once. Without it, the second command says that sage is already at the newest version, and you keep your old version.
 
 You get the newest version on sage's `stable` branch. A change merges into `main` first, and the chief moves `stable` forward only past changes whose reviews are clean, after CI passed on `main` ([Where you get sage](how-it-works.md#where-you-get-sage-the-stable-branch)). So an update never gives you a change that waits for its reviews.
 

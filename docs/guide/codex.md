@@ -116,10 +116,10 @@ The desktop app puts its worktree threads under `~/.codex/worktrees`. sage's `.c
 
 ## Update and remove
 
-- sage installs from the `stable` branch of the repository, not from `main`. A change merges into `main` first; the chief moves `stable` forward only past changes whose reviews are clean (or that a later commit reverted), after CI passed on `main`. So an update gives you only reviewed versions.
+- sage installs from the `stable` branch of the repository, not from `main`. A change merges into `main` first; the chief moves `stable` forward only past changes whose reviews are clean (or that a later commit reverted exactly), after CI passed on `main`. So an update gives you only reviewed versions.
 - To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. You get the newest version on `stable`. Then start a new session.
 - When the folder `~/.codex/plugins/cache/sage/sage/local` is there next to a version folder (from an install out of a local folder, with an older Codex), sage's hooks run that old copy. The start status names it, and the fix is to delete that folder.
-- When your Codex config pins the sage marketplace to one commit, an update gets no newer sage. The pin is a `ref = "<commit>"` line under `[marketplaces.sage]` in `~/.codex/config.toml`, from `codex plugin marketplace add --ref`. The upgrade then fetches the same commit, and `codex plugin add sage@sage` keeps the old copy. To end the pin and install the newest sage, run these 3 commands in a terminal:
+- When your Codex config pins the sage marketplace to a commit from before the `stable` branch, an update gets no newer sage: the pin is a `ref = "<commit>"` line under `[marketplaces.sage]` in `~/.codex/config.toml`, from `codex plugin marketplace add --ref`. The upgrade then fetches the same commit, whose catalog takes the plugin from the files of that commit, and `codex plugin add sage@sage` keeps the old copy (a pin to a later commit pins only the catalog, which takes the plugin from `stable`). To end the pin and install the newest sage, run these 3 commands in a terminal:
 
   ```sh
   codex plugin marketplace remove sage
