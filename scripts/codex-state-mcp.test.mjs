@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
-import { QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
 
 const SHA = "1".repeat(40);
@@ -905,7 +905,7 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
   assert.match(await s.call('finding_triage', { task: 'T1', key: 'F-T1-1', decision: 'fix' }), /open · fix/);
   assert.match(await s.call('round', { task: 'T1' }), /held: 4 repair rounds/);
   assert.match((await s.call('task_set', { task: 'T1', fields: { state: 'building' } })).error, /approval/);
-  await s.call('gate_add', { message: QUESTION, task: 'T1', hold: true, recommend: 'one more round' });
+  await s.call('gate_add', { message: HOLD_QUESTION, task: 'T1', hold: true, recommend: 'merge as it is' });
   assert.equal(tool.read(dest, 'gates')[0].question, 'T1 is held after 4 repair rounds (limit 3). What next?');
   await s.call('gate_answer', { gate: 'G1', option: 2 });
   assert.match(await s.call('task_set', { task: 'T1', fields: { state: 'building', approval: 'G1' } }), /T1 building.*round 4/);

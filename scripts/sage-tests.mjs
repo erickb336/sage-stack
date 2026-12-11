@@ -13,7 +13,7 @@ import { keepReport, keepSpend } from "../plugins/sage/skills/sage/sage.mjs";
 import { startsInSageMode } from "../plugins/sage/core/index.mjs";
 import { BACKER, backed, linkFinding, reportFor } from "./verdict-backing.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
-import { QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { splitTest } from "./test-split.mjs";
 
 const test = splitTest(10, globalThis.SAGE_TEST_PART);
@@ -5358,7 +5358,7 @@ test("F-T284-3 and F-T284-1: a held task takes no pr= or branch=; the sage may s
 });
 
 function approveRound(s) {
-  const gate = s.ok("gate", "add", "--message", QUESTION, "T1", "--hold", "--recommend", "2").split(" ")[0];
+  const gate = s.ok("gate", "add", "--message", HOLD_QUESTION, "T1", "--hold", "--recommend", "1").split(" ")[0];
   s.ok("gate", "answer", gate, "--option", "2");
   return `approval=${gate}`;
 }
