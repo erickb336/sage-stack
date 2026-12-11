@@ -18,6 +18,8 @@ const MUTANTS = [
   { name: "a comment inside an HTML attribute value is flagged", file: "rules/no-comments-html.yml", from: "\n      - inside: { kind: quoted_attribute_value }", to: "", fails: "no-comments-html" },
   { name: "the end anchor of the id is gone, so a name such as R2D2 is an id", set: SAGE_RULES, file: "rules/no-hard-coded-ids.yml", from: "string_fragment, regex: '^[TRG][0-9]+$'", to: "string_fragment, regex: '^[TRG][0-9]+'", fails: "no-hard-coded-ids" },
   { name: "an object key is no longer read, so { T1255: x } passes", set: SAGE_RULES, file: "rules/no-hard-coded-ids.yml", from: "\n    - { kind: property_identifier, regex: '^[TRG][0-9]+$' }", to: "", fails: "no-hard-coded-ids" },
+  { name: "any place of stdio counts, so stdio: [\"inherit\", \"pipe\", \"inherit\"] passes although stdout fills a buffer", set: SAGE_RULES, file: "rules/no-unbounded-child-output.yml", from: "nthChild: 2, ", to: "", fails: "no-unbounded-child-output" },
+  { name: "a member call is no longer read, so child_process.execFileSync with no bound passes", set: SAGE_RULES, file: "rules/no-unbounded-child-output.yml", from: "\n      - { kind: member_expression, has: { field: property, regex: '^(execFileSync|execSync|spawnSync)$' } }", to: "", fails: "no-unbounded-child-output" },
 ];
 
 function copyOfRuleSet(set = RULE_SET) {
