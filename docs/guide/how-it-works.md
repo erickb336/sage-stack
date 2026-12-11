@@ -168,6 +168,17 @@ Documentation is a Markdown or picture file under a `docs` folder, or a README, 
 
 A risk flag adds the security review, and then a tiny task needs 2 clean cycles too. An arena adds the code review, and then a tiny task needs 1 clean cycle of that review, with no QA.
 
+## Where you get sage: the stable branch
+
+Both plugin catalogs (Claude Code and Codex) take sage from the `stable` branch of the repository, not from `main`. A change merges into `main`, and `stable` follows only after the change passed its reviews. So when you update sage, you get only reviewed versions.
+
+- **The rule.** The target of `stable` is the newest commit of `main` where each change since `stable` has its reviews clean (its task is merged and has no open medium or high finding), or is reverted by a commit at or before the target. CI must have passed on `main` for that commit.
+- **What holds it.** A commit with no task, a change that waits for its reviews, and a revert after the target hold `stable` before them.
+- **The move.** Only the chief moves `stable`, with the state tool: `sage stable` prints the target, and `sage stable move --sha <target>` pushes it. The move checks that the commit is the target and comes after `stable`, and it never force-pushes.
+- **Other pushes.** In sage mode, the hook refuses any other push to `stable`.
+- **Your update.** In Claude Code, run `claude plugin update sage@sage`, then start a new session. In Codex, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
+- **GitHub's rule.** A rule on GitHub blocks a force push and a delete of `stable`. The owner of the repository sets it once.
+
 ## The arena
 
 An **arena** runs by default for the design of a large task of kind ui (a screen) or design. So you see several design options at once, combined into one final version. For another design with no clear answer, the chief can run one, and you can ask for one: `arena` or `arena 4`.

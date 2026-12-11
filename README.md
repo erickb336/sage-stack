@@ -46,7 +46,7 @@ For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 4. Say what you want in the next message, for example `Fix the crash on an empty search.`
    You see: the chief frames the task, asks its product questions in one batch, then brings evidence and a pull request.
 
-To update sage, run this in a terminal, then start a new session. To stop a task or uninstall sage, see [Using sage](docs/guide/using-sage.md).
+To update sage, run this in a terminal, then start a new session. You get the newest version on sage's `stable` branch, which holds only reviewed changes ([how](docs/guide/how-it-works.md#where-you-get-sage-the-stable-branch)). To stop a task or uninstall sage, see [Using sage](docs/guide/using-sage.md).
 ```sh
 claude plugin update sage@sage
 ```

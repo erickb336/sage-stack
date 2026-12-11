@@ -7,7 +7,12 @@
   "plugins": [
     {
       "name": "sage",
-      "source": "./plugins/sage",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/erickb336/sage-stack.git",
+        "path": "plugins/sage",
+        "ref": "stable"
+      },
       "description": "sage-stack: a multi-agent development stack for Claude Code and Codex. Your session becomes a chief of staff, and a team of agents designs, builds, reviews and tests each change, with the rules held in code."
     }
   ]

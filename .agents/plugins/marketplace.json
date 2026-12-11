@@ -7,8 +7,10 @@
     {
       "name": "sage",
       "source": {
-        "source": "local",
-        "path": "./plugins/sage-codex"
+        "source": "git-subdir",
+        "url": "https://github.com/erickb336/sage-stack.git",
+        "path": "./plugins/sage-codex",
+        "ref": "stable"
       },
       "policy": {
         "installation": "AVAILABLE",

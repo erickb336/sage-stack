@@ -526,7 +526,7 @@ test("core instances isolate provider defaults and validation without changing p
 });
 
 test("manifests point to disjoint plugin roots and only supported Codex hooks", async () => {
-  assert.equal(json(".claude-plugin/marketplace.json").plugins[0].source, "./plugins/sage");
+  assert.equal(json(".claude-plugin/marketplace.json").plugins[0].source.path, "plugins/sage");
   assert.equal(json(".agents/plugins/marketplace.json").plugins[0].source.path, "./plugins/sage-codex");
   assert.equal("hooks" in json("plugins/sage-codex/.codex-plugin/plugin.json"), false);
   assert.equal(existsSync(join(ROOT, "plugins/sage-codex/hooks/hooks.json")), false);

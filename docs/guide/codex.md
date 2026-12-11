@@ -11,7 +11,7 @@ The design of the two provider plugins is in [Separate provider packages](../des
 | Part of sage | Claude Code | Codex today |
 | --- | --- | --- |
 | Install from the sage marketplace | Yes | Yes: `codex plugin marketplace add`, then `codex plugin add sage@sage` |
-| A status at the start of each session | No | Yes: the chief gets the sage version, the Codex version, how many sage hooks are trusted and the on phrase. You see a warning only when a sage hook entry is missing or changed, a sage hook is not trusted or turned off, the hook launcher is old, the sage marketplace is pinned to one commit, or your Codex is outside the tested range |
+| A status at the start of each session | No | Yes: the chief gets the sage version, the Codex version, how many sage hooks are trusted and the on phrase. You see a warning only when a sage hook entry is missing or changed, a sage hook is not trusted or turned off, the hook launcher is old, the sage marketplace is pinned to one commit, an old local copy runs in place of the installed version, or your Codex is outside the tested range |
 | Principles and the writing skills | Yes | Yes: the same skills, including the `sage` skill for manual logbook commands |
 | The principles of each role | Yes: each agent file preloads them | Yes: `role.mjs` puts them in each role's text. The spawn keeps that whole text unchanged, and the agent first reads its installed role under the [canonical first-read procedure](../../packages/sage-codex/skills/sage/references/roles.md#canonical-first-read). A lead reads the principle and reference paths that its role names; the mode hook gives the chief its principle paths. |
 | The logbook and the board | Yes | Yes: the plugin's `sage` MCP tools write the logbook, and the board phrases show the board ([The board in Codex](#the-board-in-codex)) |
@@ -62,7 +62,7 @@ The board in the browser shows every logbook by default, and each task shows its
    codex plugin marketplace add https://github.com/erickb336/sage-stack.git
    ```
 
-   You see ``Added marketplace `sage` ``. To try a local clone instead, give its folder: `codex plugin marketplace add ./sage-stack`.
+   You see ``Added marketplace `sage` ``. The marketplace takes the plugin from the `stable` branch of the repository, which holds only reviewed changes (see [Update and remove](#update-and-remove)). A marketplace from a local clone (`codex plugin marketplace add ./sage-stack`) also takes the plugin from that branch on GitHub, not from the files of the clone.
 
 2. Install the plugin:
 
@@ -116,7 +116,9 @@ The desktop app puts its worktree threads under `~/.codex/worktrees`. sage's `.c
 
 ## Update and remove
 
-- To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. For a local clone, run `git pull` in the clone instead of the upgrade command.
+- sage installs from the `stable` branch of the repository, not from `main`. A change merges into `main` first; the chief moves `stable` forward only past changes whose reviews are clean (or that a later commit reverted), after CI passed on `main`. So an update gives you only reviewed versions.
+- To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. You get the newest version on `stable`. Then start a new session.
+- When the folder `~/.codex/plugins/cache/sage/sage/local` is there next to a version folder (from an install out of a local folder, with an older Codex), sage's hooks run that old copy. The start status names it, and the fix is to delete that folder.
 - When your Codex config pins the sage marketplace to one commit, an update gets no newer sage. The pin is a `ref = "<commit>"` line under `[marketplaces.sage]` in `~/.codex/config.toml`, from `codex plugin marketplace add --ref`. The upgrade then fetches the same commit, and `codex plugin add sage@sage` keeps the old copy. To end the pin and install the newest sage, run these 3 commands in a terminal:
 
   ```sh

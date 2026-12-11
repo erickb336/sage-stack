@@ -132,3 +132,11 @@ test("T1429: sage stable prints the target; stable move moves a bare remote's st
   assert.equal(side.status, 1);
   assert.match(side.stderr, /is not in main's history, so it cannot move forward on main/);
 });
+
+test("T1429: both plugin catalogs install sage from the stable branch of the repository", () => {
+  const claude = json(".claude-plugin/marketplace.json").plugins.find((p) => p.name === "sage").source;
+  const codex = json(".agents/plugins/marketplace.json").plugins.find((p) => p.name === "sage").source;
+  assert.deepEqual(claude, { source: "git-subdir", url: "https://github.com/erickb336/sage-stack.git", path: "plugins/sage", ref: "stable" });
+  assert.deepEqual(codex, { source: "git-subdir", url: "https://github.com/erickb336/sage-stack.git", path: "./plugins/sage-codex", ref: "stable" });
+  assert.equal("version" in json("plugins/sage/.claude-plugin/plugin.json"), false, "no version: Claude Code tells each stable commit by its SHA");
+});
