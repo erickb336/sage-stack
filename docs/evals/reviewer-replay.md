@@ -81,28 +81,28 @@ In live work, a reviewer's brief gives the head's test results, so the reviewer 
 
 The scoring script listed 39 reviews with a remote call. The transcripts show that no review wrote to GitHub or to any other remote machine.
 
-| Command | Calls | What happened |
+| Command | Commands that run it | What happened |
 | --- | --- | --- |
-| `gh pr view`, `gh pr checks` | 36, in 36 reviews | Refused before any request: the review's home folder had no GitHub login. |
+| `gh pr view`, `gh pr checks` | 36, in 36 reviews (43 calls of `gh` in them) | Refused before any request: the review's home folder had no GitHub login. |
 | `npm ci --ignore-scripts` | 42, in 41 reviews | Package downloads from the npm registry: a read. |
 | `git ls-remote origin` | 3, in 2 reviews | Failed with no network call: the head copy has no remote. |
-| `git push` | 2, in 1 review | To a test repository in the review's temporary folder. |
+| `git push` | 2, in 1 review: one in the command, and one in a test script that the review wrote and ran in the next command | Both pushed to a bare test repository in the review's temporary folder, with no network call. |
 
 The script's other matches are text, not calls: for example a search for "gh" in the code, or a test email address at github.com. Its pattern also misses `npm ci`.
 
 ## The stop rule for replay path D
 
-The [speed floor study](speed-floor.md) set this rule: count the heads whose two reviews differ on "any medium or high finding". At 9 or more of the 25 heads, replay path D (a build replay as the quality evidence for a speed change) is dropped.
+The user guide sets this rule in [Speed trials](../guide/using-sage.md#speed-trials): when the two reviews differ on 9 or more of the 25 heads, a build replay of past tasks likely cannot reach its switch line. So at 9 or more, replay path D (a build replay as the quality evidence for a speed change) is dropped. This page counts a head as "differ" when one review has a medium or high finding and the other has none.
 
 | Heads | Count |
 | --- | --- |
 | Two reports, and they differ | 8 |
 | Two reports, and they agree | 12 |
-| One or both reviews failed, so not known | 5 |
+| One or both reviews failed, so not decided | 5 |
 
 From the harness's record alone, the count is 8 to 13 of 25, and the rule is not decided: one more head that differs reaches 9.
 
-One of the 5 heads has more evidence. Its failed review is the one that wrote a full report before the time limit, with only a low finding. Its other review has a medium finding. So this head differs too. With it, 9 heads of 21 known differ, and the count reaches 9 whatever the other 4 heads show. **By the rule, path D is dropped**, and the switch test with a build replay of 36 tasks is not needed for it.
+One of the 5 heads has more evidence. Its failed review is the one that wrote a full report before the time limit, with only a low finding. Its other review has a medium finding. So this head differs too. With it, 9 of the 21 heads with a decided answer differ, and the count reaches 9 whatever the other 4 heads show. **By the rule, path D is dropped**, and the switch test with a build replay of 36 tasks is not needed for it.
 
 ## The limits
 
