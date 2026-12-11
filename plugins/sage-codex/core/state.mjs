@@ -1159,7 +1159,6 @@ function backingProblem(dir, task, kind, opt) {
 }
 
 const LEVEL = { low: 1, medium: 2, high: 3 };
-// A row holds a reported key when it is open, or when a decision dismissed or closed it after the report was kept: an older end is of an older problem.
 const onRecord = (reported, findings, decisions, task, at) => reported.filter((f) => !findings.some((g) => g.task === task.id && g.key === f.key && LEVEL[g.severity] >= LEVEL[f.severity]
   && (g.status === "open" || decisions.some((d) => d.task === task.id && d.at > at && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])))));
 function proofCheck(dir, run, text) {
