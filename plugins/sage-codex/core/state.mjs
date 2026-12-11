@@ -32,6 +32,7 @@ import { storageClean, storagePlan, storageView } from "./storage.mjs";
 import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
 import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
+import { missesText } from "./message-misses.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
@@ -117,7 +118,7 @@ const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).m
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses"];
 const OPTIONS = {
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
@@ -2890,6 +2891,10 @@ function sageCommand(argv, env) {
     }
     if (pos.length) refuse("sandbox takes no words, or the word entries. sandbox prints one line for Claude Code and one for Codex: the sandbox state, the folders that a command may write, the network and what is missing. sandbox entries prints the excludedCommands lines for this machine. Both read only and change nothing.");
     return sandboxPlaces ? sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin }) : refuse("this plugin names no settings files for the sandbox, so sandbox cannot read them. Update the sage plugin.");
+  }
+  if (cmd === "misses") {
+    if (pos.length) refuse("misses takes no words. It counts, by reason, the messages to the owner that the message check caught, from the hook folders of each sage root. It reads only the reason names and changes nothing.");
+    return missesText([...new Set([sageRoot(env), ...legacyRoots(env)])], env.SAGE_HOOKS_STATE ? [resolve(env.SAGE_HOOKS_STATE)] : []);
   }
   if ((opt.chief !== undefined || opt.lead !== undefined || chiefOnly(cmd, pos)) && !locate(project, env).shared) refuse(chiefOnly(cmd, pos) ? `${visible(project)} has no shared logbook, so it has no chiefs to hand a task to. Nothing changed.` : `${visible(project)} has no shared logbook, and only a shared logbook has chiefs: leave out --chief and --lead. Nothing changed.`);
   if (cmd === "board") {
