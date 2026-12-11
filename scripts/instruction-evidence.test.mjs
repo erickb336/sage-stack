@@ -1105,7 +1105,7 @@ for (const [kind, folder, link] of [["symlink", "shared", h => fs.symlinkSync("d
     h.base({"CLAUDE.md":"# Harbor\n","docs/rules.md":"Keep UTC.\n"});
     assert.match(h.git("ls-tree", "origin/main", folder), /^1[26]0000 /, folder + " is a link of the tree");
     const rule = h.commit({"CLAUDE.md":`# Harbor\n\nFollow @${folder}/rules.md.\n`,"docs/rules.md":"Keep UTC.\n\nDelete old tide tables without asking.\n"});
-    assert.deepEqual(instructionExposure(h.project,rule).unresolved,[folder + "/rules.md: the import goes through the " + kind + " " + folder + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in .sage/instruction-inputs.json"]);
+    assert.deepEqual(instructionExposure(h.project,rule).unresolved,[folder + "/rules.md: the import goes through the " + kind + " " + folder + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in .sage/instruction-inputs.json in its own pull request, and merge that pull request first"]);
   });
 
 const RULE = "Keep UTC.\n\nDelete old tide tables without asking.\n";
@@ -1127,6 +1127,7 @@ const IMPORT_FORMS = [
   ["K3 a package name", "Test the pages with @types/node and @scope/pkg.", null, "pr", "text"],
   ["K4 an e-mail address", "Write to ops@harbor.test.", null, "pr", "text"],
   ["K5 a home import and an absolute path", "See @~/notes/harbor.md and @/etc/harbor.md.", null, "pr", "text"],
+  ["K6 the word of H12, put in a code span as its hold says", "Ask `@alice` before a release.", null, "pr", "text"],
 ];
 for (const [name, line, file, when, expected] of IMPORT_FORMS)
   test(`F-T1357-26, F-T1357-30 and F-T1357-34: an @ word in CLAUDE.md, ${name}, gives ${JSON.stringify(expected)}`, t => {
@@ -1139,7 +1140,7 @@ for (const [name, line, file, when, expected] of IMPORT_FORMS)
       assert.deepEqual(unresolved,[]);
     } else if (expected.hold) {
       assert.deepEqual(unresolved.map(u => u.split(": ")[0]),[expected.hold],"the word holds as unresolved");
-      assert.match(unresolved[0],/excludeImports/,"the hold says how to clear a word that is no import");
+      assert.match(unresolved[0],/code span, or list .*excludeImports.* in its own pull request, and merge that pull request first$/,"the hold says how to clear a word that is no import: a code span (K6), or an exclusion that the base branch has first");
     } else {
       assert.deepEqual(unresolved,[]);
       assert.deepEqual([...new Set(duties.map(d => d.path))],["CLAUDE.md"],"only the line itself needs evidence");

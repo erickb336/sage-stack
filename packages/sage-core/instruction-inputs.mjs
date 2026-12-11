@@ -189,8 +189,8 @@ const LINK_KINDS = { "120000": "symlink", "160000": "submodule" };
 function importHold(files, row) {
   if (!row.imports || !row.via) return;
   const link = row.path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
-  if (link) return "the import goes through the " + LINK_KINDS[files.get(link).mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST;
-  return row.via + " imports it, but the repository has no such file: correct the import or add the file; if the @ word is no import, put it in a code span or list " + row.path + " in excludeImports in " + MANIFEST;
+  if (link) return "the import goes through the " + LINK_KINDS[files.get(link).mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
+  return row.via + " imports it, but the repository has no such file: correct the import or add the file; if the @ word is no import, put it in a code span, or list " + row.path + " in excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
 }
 
 function snapshot(git, files, cache, importable) {
