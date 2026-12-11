@@ -179,9 +179,16 @@ function sageRoot(env = process.env) {
   return env.SAGE_HOME ?? defaultRoot(env);
 }
 
+const GIT_OUTPUT_MIB = 256;
+
 function git(args, env = process.env) {
   const neutral = { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file:https:ssh", GIT_TERMINAL_PROMPT: "0" };
-  return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, maxBuffer: GIT_OUTPUT_MIB * 2 ** 20, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (e) {
+    if (e.code === "ENOBUFS") e.message = `git printed more than ${GIT_OUTPUT_MIB} MiB, the most that sage reads from one git command (ENOBUFS)`;
+    throw e;
+  }
 }
 
 const realPath = (path) => {
@@ -4273,7 +4280,7 @@ const realProbe = {
   },
   started(pid) {
     try {
-      return Date.parse(execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] }).trim());
+      return Date.parse(execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"] }).trim());
     } catch {
       return NaN;
     }
