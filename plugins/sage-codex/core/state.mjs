@@ -13,6 +13,7 @@ import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
+import { approvalWait } from "./github-review.mjs";
 import { PR, USERS_FOLDER, USERS_TITLE, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
@@ -2506,8 +2507,9 @@ const checkoutTop = (path) => {
 function assessMerge(sha, env, options, logbook = null) {
   const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
   const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh);
-  const refused = overlap ? { ok: false, reason: overlap } : judged;
-  const verdict = !refused.ok && seen.docs?.only ? { ok: false, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
+  const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh) : null;
+  const refused = overlap ? { ok: false, reason: overlap } : !wait ? judged : wait.ok ? { ...judged, reason: `${judged.reason}; ${wait.reason}` } : wait;
+  const verdict = !refused.ok && seen.docs?.only ? { ...refused, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
@@ -2547,6 +2549,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const rows = ledger.filter((r) => r.sha === sha);
       if (!rows.length) return [];
       if (!listed.has(basename(dir))) return strangers.push(dir), [];
+      if (savedIn(dir).team_review === true) seen.review = true;
       const [tasks, findings, decisions, runs, gates] = book ? [rowsOf(book.tasks), rowsOf(book.findings), rowsOf(book.decisions), rowsOf(book.runs), rowsOf(book.gates)] : [[], [], [], [], []];
       const repaired = decisions.some((d) => d.decision.startsWith("tasks.tsv started again without rows"));
       const ofPr = pr && (mine === undefined || basename(dir) === mine) ? prHistory(pr, tasks, decisions, ledger) : new Set();
@@ -2804,7 +2807,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -2824,7 +2827,7 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name= and docs_paths= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths= and team_review= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
@@ -2836,13 +2839,14 @@ function logbookConfig(dir, pairs) {
     else if (k === "docs_paths") {
       const globs = globsOf(v).join(","), why = docsPathsProblem(globs);
       set.docs_paths = why ? refuse(`docs_paths only adds to the documentation files (${DOCS_RULE}), and ${why}. Nothing changed.`) : globs || undefined;
-    } else if (k === "start") set.start = v === START_SAGE_MODE ? v : v === "normal" ? undefined : refuse(`start is ${START_SAGE_MODE} or normal, not "${visible(v)}". Nothing changed.`);
+    } else if (k === "team_review") set.team_review = v === "yes" ? true : v === "no" ? undefined : refuse(`team_review is yes or no, not "${visible(v)}". Nothing changed.`);
+    else if (k === "start") set.start = v === START_SAGE_MODE ? v : v === "normal" ? undefined : refuse(`start is ${START_SAGE_MODE} or normal, not "${visible(v)}". Nothing changed.`);
     else set.archived = v === "yes" ? true : v === "no" ? undefined : refuse(`archived is yes or no, not "${visible(v)}". Nothing changed.`);
   }
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}`;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}`;
   return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
 }
 function archiveChange(dir, was, archiving) {

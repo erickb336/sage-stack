@@ -583,6 +583,39 @@ The commit rule above checks the command. The author check reads the commits the
 - **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push whose new commits have another email gets no rewrite line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
 - **A tagger email:** when only the tagger email is wrong, a fetch does not change it. The refusal gives the line that makes the tag again with the project's identity (`git tag -f -a -m '<your message>'`), and says that the branch can go without its tags. An agent that did not make the tag reports it.
 
+## Wait for a teammate's approval
+
+When teammates review sage's pull requests on GitHub, turn on the approval wait for the project. Ask the chief to run:
+
+```sh
+sage config team_review=yes
+```
+
+- **What it does:** the merge check refuses a pull request until a teammate approves its head commit on GitHub. Autopilot's merge goes through the merge check, so autopilot waits too.
+- **Who counts:** one review with the state "approved", on the exact head commit, by a person with write access (write, maintain or admin). That person is not the last person to push the head, and not the author or committer of the head commit.
+- **What does not count:** an approval of an older head, an approval that the same person took back with a later "request changes", and an approval by a person with read or triage access only.
+- **The message:** for example "waits for review: no approval on head 910ec75 by someone other than alice". It names each approval that does not count, and why. When an approval counts, the merge check's line names the approver.
+- **The board** shows the task as "waits for review" and asks you nothing. The board does not read GitHub, so it shows this until the merge, also after the approval.
+- **When GitHub does not answer:** when a read fails or gives an answer that the merge check cannot read, it holds the merge with "could not read the approvals". It never merges without them.
+- **Off:** `sage config team_review=no`. Off is the default. With it off, the merge check reads no approval and decides as before.
+- The setting is in the project's logbook, so it holds in every checkout of the project, and for Claude and Codex with a [shared logbook](#shared-logbooks).
+
+How the merge check reads it, with `gh`:
+
+- the reviews of the pull request;
+- the last person to push the head, from the repository's activity on GitHub, because a commit can name any author;
+- the author and committer of the head commit;
+- the permission of each approver, from the collaborator permission endpoint.
+
+When GitHub's activity names no push of the head, the merge check holds.
+
+**GitHub's own lock.** On a public repository, or a private one on GitHub Pro, Team or Enterprise, also turn on the rule on GitHub:
+
+- Add a ruleset or a branch protection rule for the default branch with "Require a pull request before merging", 1 required approval, and "Require approval of the most recent reviewable push".
+- GitHub then refuses every merge without the approval, also a merge by hand.
+
+**The limit on GitHub Free:** a private repository on GitHub Free has no branch protection. There, only sage waits for the approval. A person can still merge the pull request by hand, on GitHub or with `gh` outside sage.
+
 ## The merge check and the hook's time limit
 
 Claude Code and Codex stop a hook at its time limit. When a hook stops, the command goes ahead without its check, so a slow merge check could let a merge through. sage keeps each hook call inside one deadline:
@@ -1254,6 +1287,7 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 | The chief says that your message was near a phrase | The hook found a phrase with other words, a question mark or a quote mark. Send the exact phrase alone. |
 | A phrase did nothing while Claude worked | A phrase that you send while Claude works counts as when you send it alone, but only as the whole message. Send the exact phrase alone ([A message that you send while Claude works](#a-message-that-you-send-while-claude-works)). |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
+| A merge "waits for review" | The project has `team_review=yes`, and no teammate with write access approved the head commit on GitHub. Ask a teammate to approve the pull request, then merge again ([Wait for a teammate's approval](#wait-for-a-teammates-approval)). |
 | A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again; a tag with only a wrong tagger email gets a line that makes the tag again. A refusal with no line (a merge commit, a root commit, or a tag whose new commits have another email) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
 | A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A shell command is blocked, and Claude Code says that a hook failed or timed out | Claude Code v2.1.295 or later blocks a shell command when sage's hook does not answer (the `onFailure` block), so nothing ran. Run the command again in a minute. If it is blocked again, start a new session, and tell the chief if that does not help ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |

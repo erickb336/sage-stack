@@ -123,7 +123,7 @@ function stepLine(task, runs) {
   const failed = reviewing && judged && !allClean ? cycles[at].steps.filter(step => step.status === "failed").map(step => ROLE_WORD[step.role] ?? step.role) : [];
   let [step, who, started] = PHASE[state];
   if (allClean) [step, who, started] = ["merge", "chief", false];
-  if (["verified", "pr-ready"].includes(state) && (autopilot || !build) && !reasons.length) who = "chief";
+  if (["verified", "pr-ready"].includes(state) && (autopilot || !build || merge?.review) && !reasons.length) who = "chief";
   if (state === "awaiting-you" && answered) who = "chief";
   if (gate && who !== "done") who = "owner";
   else if ((problems.length || task.moved) && who === "owner") who = "chief";
@@ -194,7 +194,7 @@ function stepLine(task, runs) {
     replan: () => `The last repair round did not fix its findings, so the task needs a new plan.${answered ? ` You answered gate ${answered.id}.` : ""}`,
     "awaiting-you": () => `You answered gate ${answered.id}. The chief moves the design on.`,
     verifying: () => build ? "The chief checks the verdicts before the merge." : "The chief checks the evidence review before the conclusion.",
-    verified: () => build ? `Verified. Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : "Verified. The chief concludes it.",
+    verified: () => merge?.review ? merge.text : build ? `Verified. Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : "Verified. The chief concludes it.",
   };
   CHIEF["pr-ready"] = CHIEF.verified;
   const IDLE = { framed: "In the backlog. No agent works on it.", briefed: `Briefed. No agent works on ${NAME.build} yet.` };
@@ -341,10 +341,11 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const merge = !verified ? null : !head ? { ok: false, text: `The merge check is not checked, because the board does not know ${task.pr ? `the last commit of PR ${task.pr}` : "the task's PR"}.` }
     : !checked ? { ok: false, text: `The merge check is not checked on ${head.slice(0, 7)}, because this board cannot run it.` }
     : checked.unread ? { ok: false, text: `${checkName} is not checked yet on ${head.slice(0, 7)}: ${checked.reason}.` }
+    : checked.review ? { ok: false, review: true, text: `Waits for review: clean on ${head.slice(0, 7)}, and a teammate approves PR ${task.pr} on GitHub. Nothing for you to do now.` }
     : checked.ok ? { ok: !projectCheck, text: `${checkName} passes on ${head.slice(0, 7)}. ${projectCheck ? "The global merge check is not checked. " : ""}The board does not check the PR's head branch.` }
     : { ok: false, text: `${checkName} refuses ${head.slice(0, 7)}. ${cap(checked.reason.trim()).replace(/[^.!?]$/, "$&.")}` };
-  if (merge && !merge.ok) reasons.push({ kind: checked && !checked.ok && !checked.unread ? "merge-refused" : "merge-check", text: merge.text });
-  else if (merge && mode?.data.autopilot !== true) {
+  if (merge && !merge.ok && !merge.review) reasons.push({ kind: checked && !checked.ok && !checked.unread ? "merge-refused" : "merge-check", text: merge.text });
+  else if (merge?.ok && mode?.data.autopilot !== true) {
     const what = task.pr ? `review and merge PR ${task.pr}` : "review and merge it";
     reasons.push({ kind: "merge", mode: !!mode, text: mode ? `Autopilot is off, so ${what}.` : `The board cannot tell if autopilot is on, so ${what}.` });
   }
