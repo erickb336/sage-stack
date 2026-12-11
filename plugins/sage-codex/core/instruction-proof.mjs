@@ -4,9 +4,10 @@ import { BACKS, REPORT_FIELDS } from "./report.mjs";
 
 export const reportDigest = text => createHash("sha256").update(text).digest("hex");
 const CASE_FORM = "one command: cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite path from that checkout's root> " +
-  "(or the command of a tests row of .sage/instruction-inputs.json in place of node --test ...)";
+  "(or the command of a tests row of .sage/instruction-inputs.json in place of node --test ...). The checkout is a worktree of the project, not a clone: " +
+  "git -C <project checkout> worktree add --detach <new folder> <head>";
 
-export function passedNames(output) {
+function passedNames(output) {
   if (typeof output !== "string" || !/^TAP version (?:13|14)\r?$/m.test(output) || /^\s*(?:Bail out!|not ok\b)/m.test(output)) return [];
   const lines = output.split(/\r?\n/), plan = lines.filter(line => /^1\.\.\d+$/.test(line));
   const path = [], children = [], names = [];
@@ -177,11 +178,10 @@ export function validateInstructionRecord(binding, reference, context, previous)
     named(result.suite) && row.suite === result.suite && row.test === result.test && row.input === result.input &&
     row.expected === result.expected && result.observed === result.expected,
     "match the executed case, triggering input and observed result to the reviewed duty");
-  need(passedNames(result.tap).includes(result.test),
-    "the named case must have executed and passed; skipped, TODO or unrelated cases supply no proof");
   need(actorOf(qa.run)?.cases?.includes(reportDigest(JSON.stringify([result.suite, result.test]))),
-    "the QA run kept no passing result of this case for the reviewed head: the test did not run as its own command in a clean checkout of that head, " +
-    "or the checkout changed after the test started. In a new QA run, run it as " + CASE_FORM + ", change nothing in that checkout, then write the QA report");
+    "the named case must have executed and passed in a command whose output the QA run kept for the reviewed head; skipped, TODO or unrelated cases supply no proof. " +
+    "Else the test did not run as its own command in a clean checkout of that head, or the checkout changed after the test started. " +
+    "In a new QA run, run it as " + CASE_FORM + ", change nothing in that checkout, then write the QA report");
 }
 
 export const instructionBinding = (project, task, pr, exposure, duty) =>
@@ -199,7 +199,8 @@ export function* dutiesWithoutEvidence(exposure, records, project, pr, tasks, co
     const groups = [[mine.filter(r => r.base === exposure.base && r.head === exposure.head && keeps(exposure.main)(r.main)), () => exposure, () => keeps(exposure.main)]];
     for (const head of new Set(mine.map(r => r.head)))
       if (head !== exposure.head && context.carries?.(head, exposure.head, tasks)) groups.push([mine.filter(r => r.head === head), r => r, r => keeps(r.main)]);
-    let why = "use sage evidence to record the applicable passing test, independent judgment or registered comparison";
+    let why = "use sage evidence to record the applicable passing test, independent judgment or registered comparison. " +
+      "A text that claims a measured gain (in performance, speed, cost or quality) needs a registered comparison: a plan, then an efficacy result. A judgment does not clear it";
     const proved = groups.some(([matches, at, sameMain]) => {
       const plan = matches.find(r => r.type === "plan");
       if (plan) why = "complete the registered comparison with blind scores and the exposure audit";

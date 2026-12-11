@@ -109,10 +109,28 @@ function laterFiles(read, base, after) {
   return after.map((m) => ({ n: m.number, files: files.get(m.number) }));
 }
 
+const pullView = (gh, pr) => gh(["api", `${REPO}/pulls/${pr}`, "--jq", "{base: .base.ref, changed: .changed_files}"]);
+
+export function githubReads(cwd, env = process.env) {
+  const read = ghRead(cwd, env), kept = new Map();
+  return (args, what) => {
+    const key = JSON.stringify(args);
+    if (!kept.has(key)) kept.set(key, read(args, what));
+    return kept.get(key);
+  };
+}
+
+export function pullRequestBase(pr, gh) {
+  try {
+    const base = pullView(gh, pr)?.base;
+    return typeof base === "string" && base ? base : undefined;
+  } catch { return undefined; }
+}
+
 export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, env), git = localRead(cwd)) {
   let base, since, closed, after, hits;
   try {
-    const view = gh(["api", `${REPO}/pulls/${pr}`, "--jq", "{base: .base.ref, changed: .changed_files}"]);
+    const view = pullView(gh, pr);
     since = gh(["api", `${REPO}/commits/${sha}`, "--jq", "{date: .commit.committer.date}"]).date;
     if (typeof view?.base !== "string" || !Number.isInteger(view.changed) || !isTime(since)) throw new Error("GitHub gave no base branch, count of changed files or commit time");
     base = view.base;
