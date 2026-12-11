@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,4 +57,37 @@ test("T1218: a test process that reaches a guarded port fails at its exit with o
   const quiet = spawnSync(process.execPath, ["--input-type=module", "-e", "await fetch('http://127.0.0.1:9/').catch(() => {})"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: tmpdir(), NODE_OPTIONS: GUARD } });
   assert.deepEqual([quiet.status, quiet.stderr], [0, ""], "a process that reaches no guarded port passes and prints nothing");
   assert.equal(existsSync(join(tmpdir(), `sage-test-owner-port-${quiet.pid}.log`)), false, "and leaves no log");
+});
+
+const SETUP = new URL("./test-env.mjs", import.meta.url).href;
+
+async function decoyHome(t) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "sage-decoy-home-"))), port = await boardCommandPort(), accepted = [];
+  mkdirSync(join(home, ".config", "sage-board"), { recursive: true });
+  writeFileSync(join(home, ".config", "sage-board", "board.port"), `${port}\n`);
+  writeFileSync(join(home, ".config", "sage-board", "board.json"), "{}\n");
+  const holder = createServer((socket) => { accepted.push(socket.remotePort); socket.destroy(); });
+  await new Promise((done) => holder.listen(port, "127.0.0.1", done));
+  t.after(async () => { await new Promise((done) => holder.close(done)); rmSync(home, { recursive: true, force: true }); });
+  const setup = (body) => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${JSON.stringify(SETUP)};\nimport { spawnSync } from "node:child_process";\n${body}`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
+  return { home, accepted, setup };
+}
+
+test("T1439: under the shared test setup, a child whose env spreads process.env gets a scratch HOME, so the board probe never reads the board config of the home that the test started with", async (t) => {
+  const { home, accepted, setup } = await decoyHome(t);
+  const probe = `import { boardAnswers, boardFolder, servedPort } from ${JSON.stringify(PROBE)}; console.log(JSON.stringify({ folder: boardFolder(), port: servedPort(), answers: boardAnswers() }));`;
+  const run = setup(`const child = spawnSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(probe)}], { encoding: "utf8", env: { ...process.env } });\nprocess.stdout.write(child.stdout); process.stderr.write(child.stderr);`);
+  assert.equal(run.status, 0, run.stderr);
+  const seen = JSON.parse(run.stdout);
+  assert.deepEqual([seen.port, seen.answers], [null, false], `the child read ${seen.folder}`);
+  assert.ok(!seen.folder.startsWith(home), `the child's board folder ${seen.folder} is under the home that the test started with`);
+  assert.deepEqual(accepted, [], "the holder of the decoy board port saw no connection");
+});
+
+test("T1439: the shared test setup refuses a child env whose HOME is the home that the test started with, and the file fails at its exit", async (t) => {
+  const { home, setup } = await decoyHome(t);
+  const run = setup(`for (const env of [{ PATH: process.env.PATH, HOME: ${JSON.stringify(home)} }, { PATH: process.env.PATH, HOME: ${JSON.stringify(`${home}/`)} }]) try { spawnSync(process.execPath, ["-e", ""], { env }); console.log("ran"); } catch (e) { console.log(e.message); }`);
+  assert.equal(run.status, 1, run.stdout);
+  assert.deepEqual(run.stdout.trim().split("\n").map((line) => /^a test reached the real home folder: spawnSync\(\) with an env whose HOME is the real home at file:.*\[eval1\]:\d+:\d+\. Give that env a scratch HOME\.$/.test(line)), [true, true], run.stdout);
+  assert.match(run.stderr, /^A test reached the real home folder \(T944, T969\)\. Give each env a scratch HOME:\nat file:.*\[eval1\]/);
 });

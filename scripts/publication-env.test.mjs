@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 
 for (const folder of ["packages/sage-codex", "plugins/sage-codex"]) {
@@ -66,7 +66,9 @@ test("two synthetic homes prove test isolation hides Git markers without changin
   const program = `import ${JSON.stringify(new URL("./test-env.mjs", import.meta.url).href)}; import { spawnSync } from 'node:child_process'; const result = spawnSync('git', ['config', '--global', '--get', 'sageFixture.marker'], { env: process.env, encoding: 'utf8' }); console.log(JSON.stringify({ status: result.status, text: result.stdout, global: process.env.GIT_CONFIG_GLOBAL, home: process.env.HOME }));`;
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", program], { env: { ...base, HOME: isolated }, encoding: "utf8" });
   assert.equal(child.status, 0, child.stderr);
-  assert.deepEqual(JSON.parse(child.stdout), { status: 1, text: "", global: "/dev/null", home: isolated });
+  const { home, ...seen } = JSON.parse(child.stdout);
+  assert.deepEqual(seen, { status: 1, text: "", global: "/dev/null" });
+  assert.deepEqual([dirname(home), basename(home).startsWith("sage-test-home-")], [root, true], "the test process runs in its own scratch home (T1439), not in the home that it started with");
   assert.equal(base.HOME, publication);
   assert.equal(marker(base).stdout.trim(), "publication-marker");
   assert.equal(marker({ ...base, HOME: isolated }).stdout.trim(), "test-marker");
