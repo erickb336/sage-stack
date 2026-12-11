@@ -76,11 +76,11 @@ test("the shared selector gives node:test each test's name, options and function
     'test.todo("todo with options", { timeout: 9 }, fn);',
   ].join("\n"));
   assert.deepEqual(registered(body), [
-    { name: "two arguments", options: { timeout: 5 }, fn: true },
-    { name: "three arguments", options: { timeout: 9 }, fn: true },
-    { name: "skipped", options: { timeout: 5, skip: true }, fn: true },
-    { name: "only", options: { timeout: 9, only: true }, fn: true },
-    { name: "todo", options: { timeout: 5, todo: true }, fn: true },
-    { name: "todo with options", options: { timeout: 9, todo: true }, fn: true },
+    { name: "two arguments", options: { timeout: 5 }, fn: true, source: "() => {}" },
+    { name: "three arguments", options: { timeout: 9 }, fn: true, source: "() => {}" },
+    { name: "skipped", options: { timeout: 5, skip: true }, fn: true, source: "() => {}" },
+    { name: "only", options: { timeout: 9, only: true }, fn: true, source: "() => {}" },
+    { name: "todo", options: { timeout: 5, todo: true }, fn: true, source: "() => {}" },
+    { name: "todo with options", options: { timeout: 9, todo: true }, fn: true, source: "() => {}" },
   ]);
 });

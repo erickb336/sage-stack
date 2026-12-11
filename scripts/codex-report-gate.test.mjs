@@ -656,7 +656,7 @@ for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
 
 const RECORD = join(ROOT, "scripts/fixtures/codex-token-usage.jsonl");
 const recordLines = () => readFileSync(RECORD, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
-test("T954: at its stop, a Codex run's own token total from its session record becomes the run's tokens, on the board too; a record with no total leaves the usage unavailable, with the reason", async () => {
+test("T954, T1408: at its stop, a Codex run's own token total from its session record becomes the run's tokens, on the board too, and its split and weighted count are kept beside it; a record with no total leaves the usage unavailable, with the reason", async () => {
   const project = mkdtempSync(join(dir, "tokens-"));
   spawnSync("git", ["-C", project, "init", "-q", "-b", "codex/t12-a"]);
   const sage = (...args) => spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV });
@@ -692,6 +692,8 @@ test("T954: at its stop, a Codex run's own token total from its session record b
     assert.deepEqual([r.status, r.tokens, r.usage_status, r.usage_source], ["done", "25811", "measured", "Codex session record: thread_token_usage.total_tokens of the agent's last token_usage_record line"], id);
     assert.match(r.usage_evidence, /^the record of thread 01a1b6ff-0000-7000-8000-000000000954, read at SubagentStop$/);
     assert.equal(r.usage_interface, "collaboration-tools", "the declared interface stays the run's basis");
+    assert.deepEqual([r.spend_input, r.spend_cache_write, r.spend_cache_read, r.spend_output, r.spend_weighted], ["3300", "0", "21000", "1511", String(3300 + 21000 * 0.1 + 1511 * 8)],
+      "T1408: the split of the thread's usage (input after the cached part, cached input, output) and its count weighted by OpenAI's price ratios");
   }
   assert.match(ok("status"), /about 0k weighted tokens · codex own count 52k · 2 measured, 0 unavailable, 0 legacy-unrecorded/);
   assert.match(ok("board", "T12", "--view", "task"), new RegExp(`${lead} [^\\n]*· lead · done · [^\\n]*· 25811 tokens, codex own count\\n${qa} [^\\n]*· qa · done · [^\\n]*· 25811 tokens, codex own count`));
@@ -730,7 +732,7 @@ test("T954: at its stop, a Codex run's own token total from its session record b
   assert.deepEqual([row(none).tokens, row(none).usage_status, row(none).usage_evidence], ["", "unavailable", "wait_agent gives no token count"]);
   const { tokenTotal } = await import(pathToFileURL(GATE).href);
   assert.deepEqual(tokenTotal(join(dir, "no-such-record.jsonl"), "x"), { reason: "the session record cannot be read (ENOENT)" });
-  assert.deepEqual(tokenTotal(RECORD, recordLines()[0].payload.id), { tokens: "25811" });
+  assert.deepEqual(tokenTotal(RECORD, recordLines()[0].payload.id), { tokens: "25811", spend: { input: 3300, cache_write: 0, cache_read: 21000, output: 1511, weighted: 17488 } });
 });
 
 test("T969: a later stop whose record ends in a half-written line keeps the count of the earlier stop", () => {

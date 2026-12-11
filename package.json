@@ -8,6 +8,7 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
     "test": "node scripts/test-commands.mjs",
+    "before-push": "node scripts/before-push.mjs",
     "test:browser": "node scripts/browser-prerequisite.mjs check && node scripts/test-commands.mjs browser",
     "graphics": "node scripts/graphics.mjs",
     "walkthrough": "node scripts/board-walkthrough.mjs",

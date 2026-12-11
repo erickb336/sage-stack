@@ -324,6 +324,8 @@ A message that breaks a rule is stopped once:
 - The hook stops the end of the turn and gives the chief the problems: at most 20, and then the count of the rest. The chief writes the whole message again, so you see the first message and then the one that keeps the rules.
 - The stop after that one ends the turn as it is, also when the message still breaks a rule. So the chief never loops.
 - The hook counts each message that breaks a rule in `message-misses.jsonl`, in its state folder: `~/.claude/sage/.hooks/` in Claude Code by default, and `~/.codex/sage/.hooks/codex` in Codex (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none), the names of the problems and whether the hook stopped the message (`stopped`: false for the message after a stop), with no text of the message.
+- The chief's command `misses` counts these lines by reason, for each file: how many messages the check stopped and how many it let through. It also counts the older `shape-misses.jsonl`, from before the check stopped messages. An agent cannot run it.
+- `misses` prints only the reason names that this sage's check can write: any other value counts as an unknown reason, and a line that is not a row counts as unreadable. So no word of a message reaches its output, and it changes no file.
 
 Known limits:
 
@@ -582,6 +584,44 @@ The commit rule above checks the command. The author check reads the commits the
 - **A commit by another person** (for example a contributor's commit that an agent picks into a branch) is refused too. The line is only for the agent's own commits that a wrong local email made, because it would make the agent the author of the other person's commit. The agent reports the refusal to the chief, the chief tells you, and you push the commit yourself.
 - **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push whose new commits have another email gets no rewrite line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
 - **A tagger email:** when only the tagger email is wrong, a fetch does not change it. The refusal gives the line that makes the tag again with the project's identity (`git tag -f -a -m '<your message>'`), and says that the branch can go without its tags. An agent that did not make the tag reports it.
+
+## Wait for a teammate's approval
+
+When teammates review sage's pull requests on GitHub, turn on the approval wait for the project. Ask the chief to run:
+
+```sh
+sage config team_review=yes
+```
+
+- **What it does:** the merge check refuses a pull request until a teammate approves its head commit on GitHub. Autopilot's merge goes through the merge check, so autopilot waits too.
+- **Who counts:** one review with the state "approved", on the exact head commit, by a person with write access. The merge check reads the person's `permission` and `role_name` from GitHub, and counts `write`, `maintain` and `admin` in either one. That person is not the last person to push the head, and not the author or committer of the head commit.
+- **What does not count:** an approval of an older head, an approval that the same person took back with a later "request changes", and an approval by a person with read or triage access only.
+- **A request for changes holds:** as on GitHub, when a person with write access requested changes, the merge check holds, also next to another approval and also after a new push. It holds until that person approves, or until someone with write access dismisses the review. The message names the person, for example "waits for review: erin requested changes on PR 41".
+- **The message:** for example "waits for review: no approval on head 910ec75 by someone other than alice". It names each approval that does not count, and why. When an approval counts, the merge check's line names the approver.
+- **The board** does not read GitHub, so it shows the same line until the merge, also after the approval:
+  - With autopilot on, the task "waits for review" and asks you nothing. Autopilot merges after the approval.
+  - With autopilot off, the task is in "Needs you" with "Autopilot is off, so after a teammate approves PR 41 on GitHub, review and merge it." Look at the pull request on GitHub; when a teammate approved it, review and merge it.
+- **When GitHub does not answer:** when a read fails or gives an answer that the merge check cannot read, it holds the merge with "could not read the approvals". It never merges without them.
+- **Off:** `sage config team_review=no`. Off is the default. With it off, the merge check reads no approval and decides as before.
+- The setting is in the project's logbook, so it holds in every checkout of the project, and for Claude and Codex with a [shared logbook](#shared-logbooks).
+
+How the merge check reads it, with `gh`:
+
+- the reviews of the pull request;
+- the last person to push the head, from the repository's activity on GitHub, because a commit can name any author;
+- the author and committer of the head commit;
+- the permission of each approver, from the collaborator permission endpoint.
+
+When GitHub's activity names no push of the head, the merge check holds and says so. This happens, for example, for a pull request from a fork, or after a rename of the branch. Push the head to a branch of the repository and open the pull request from it, or push the renamed branch again.
+
+When the logbook's `config.json` is not valid JSON, the merge check cannot tell if `team_review` is on, so it holds every merge of the project's tasks. Fix or remove the file.
+
+**GitHub's own lock.** On a public repository, or a private one on GitHub Pro, Team or Enterprise, also turn on the rule on GitHub:
+
+- Add a ruleset or a branch protection rule for the default branch with "Require a pull request before merging", 1 required approval, and "Require approval of the most recent reviewable push".
+- GitHub then refuses every merge without the approval, also a merge by hand.
+
+**The limit on GitHub Free:** a private repository on GitHub Free has no branch protection. There, only sage waits for the approval. A person can still merge the pull request by hand, on GitHub or with `gh` outside sage.
 
 ## The merge check and the hook's time limit
 
@@ -1266,6 +1306,20 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 - **The board's login service**, when you install it ([Optional login startup](../../packages/sage-board/README.md#optional-login-startup)): the login file `~/Library/LaunchAgents/dev.sage.board.plist`, and the installed copy of the board in `~/.local/share/sage-board/service/`.
 - **The board's old export folder**: `~/.local/share/sage-board/pages/`, when an older board's setup named it. An older board saved its HTML file exports there; the board of today exports nothing.
 
+## The record for measurements
+
+sage keeps the facts that a measurement of its own work needs, such as an eval that replays past reviews. The hooks and the state tool fill them by themselves; only the cause of a bug comes from the chief. No row keeps a command, a message or a secret.
+
+| Fact | Where | Who fills it |
+| --- | --- | --- |
+| Each hook refusal | `refusals.jsonl` in the logbook folder: the time, the provider, the event, the tool, the rule id, and the role, task and run of the agent | The Claude hook and the Codex gate, at each refusal. The rule id is a fixed name for each check, such as `logbook-write-lead`. |
+| Each review run's own result | The `result` and `result_sha` columns of `runs.tsv`: clean, low, medium, high or unreadable, from the report, and the head that the report read | The state tool, at `run done` of a review, QA or evidence-review run, from the report that the hook kept. So a cycle's result stays also when no verdict was recorded. |
+| Why a reviewed head was replaced | `heads.jsonl` in the logbook folder: the old and the new head, the old head's verdicts, the task's round and state, the open findings to fix by severity, the merge commits between the heads, and a cause | The state tool, at the first push after a review verdict (the push note of the hook). The cause is the first that holds of: rewrite (the new head does not contain the old one), fix of medium or high findings, main merge, ci repair, fix of low findings only, not recorded. |
+| The weighted tokens of each run | The `spend_*` columns of `runs.tsv` | The Claude hook from the agent's transcript; the Codex report check from the session record (see [Sage on Codex](codex.md)). |
+| The cause of a bug | The `cause` column of `tasks.tsv`: the merged task (`T12`), the pull request (`PR 44`) or `unknown` | The chief, with `task <T> set cause=...` on the task that fixes the bug. `task add --kind bug-fix` reminds the chief. |
+
+The results of CI stay on GitHub: the logbook keeps each task's branch and pull request, so a measurement reads them with `gh run list --branch <branch>`.
+
 ## Troubleshooting
 
 | You see | What to do |
@@ -1274,6 +1328,7 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 | The chief says that your message was near a phrase | The hook found a phrase with other words, a question mark or a quote mark. Send the exact phrase alone. |
 | A phrase did nothing while Claude worked | A phrase that you send while Claude works counts as when you send it alone, but only as the whole message. Send the exact phrase alone ([A message that you send while Claude works](#a-message-that-you-send-while-claude-works)). |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
+| A merge "waits for review" | The project has `team_review=yes`, and no teammate with write access approved the head commit on GitHub, or a teammate with write access requested changes. Ask a teammate to approve the pull request, then merge again ([Wait for a teammate's approval](#wait-for-a-teammates-approval)). |
 | A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again; a tag with only a wrong tagger email gets a line that makes the tag again. A refusal with no line (a merge commit, a root commit, or a tag whose new commits have another email) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
 | A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A shell command is blocked, and Claude Code says that a hook failed or timed out | Claude Code v2.1.295 or later blocks a shell command when sage's hook does not answer (the `onFailure` block), so nothing ran. Run the command again in a minute. If it is blocked again, start a new session, and tell the chief if that does not help ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
