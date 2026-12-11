@@ -89,35 +89,36 @@ function fixtureRepo() {
   return { dir, base, known, clean: g("rev-parse", "HEAD") };
 }
 
-function fakeClaude(output) {
+function fakeClaude(output, { exit = 0, waiting = false } = {}) {
   const dir = scratch(), log = join(dir, "calls.jsonl"), file = join(dir, "claude");
   writeFileSync(file, `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2), stdin = fs.readFileSync(0, "utf8"), judge = args.includes("--system-prompt");
 const head = fs.existsSync("a.mjs") ? fs.readFileSync("a.mjs", "utf8") : "";
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, stdin, cwd: process.cwd(), head, home: process.env.HOME, env: Object.keys(process.env).sort(), judge }) + "\\n");
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, stdin, cwd: process.cwd(), head, home: process.env.HOME, env: Object.keys(process.env).sort(), background: process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, judge }) + "\\n");
 let text;
 if (judge) text = JSON.stringify(stdin.split("THE REVIEW'S FINDINGS")[1].includes("drops the last row") ? { hit: true, key: "F1", reason: "same file and cause" } : { hit: false, key: "", reason: "not named" });
 else {
   const finding = stdin.includes("task T1 ") ? (/-t1\\/head$/.test(process.cwd()) ? "- F1 medium a.mjs:1 the slice drops the last row" : "- F1 low a.mjs:1 a name is short") : "- F1 medium a.mjs:1 the label is not translated";
-  text = ["STATUS done", "RESULT FINDINGS", "EVIDENCE read the diff", "FINDINGS", finding, "  proof: git diff", "  saw: \`slice\`", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none"].join("\\n");
+  text = ${waiting} && stdin.includes("task T2 ") ? "The tests are still running in the background. I'll write the report when they finish." : ["STATUS done", "RESULT FINDINGS", "EVIDENCE read the diff", "FINDINGS", finding, "  proof: git diff", "  saw: \`slice\`", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none"].join("\\n");
 }
 const usage = { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: ${output} };
 console.log(JSON.stringify({ type: "assistant", message: { id: "m1", usage, content: [{ type: "tool_use", name: "Bash", input: { command: "git diff" } }] } }));
 console.log(JSON.stringify({ type: "result", is_error: false, result: text }));
+process.exitCode = ${exit};
 `);
   chmodSync(file, 0o755);
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
   return { file, calls };
 }
 
-function fixture(output = 1000) {
+function fixture(output = 1000, fake = {}) {
   const repo = fixtureRepo(), plugin = scratch();
   mkdirSync(join(plugin, "agents")); mkdirSync(join(plugin, "skills", "report"), { recursive: true });
   writeFileSync(join(plugin, "agents", "reviewer.md"), "---\nname: reviewer\ndisallowedTools: Skill, Agent\nskills:\n  - sage:report\n---\n\n# Reviewer body\n\nFind problems.\n");
   writeFileSync(join(plugin, "skills", "report", "SKILL.md"), "---\nname: report\n---\n\n# Report skill body\n");
   const picks = [{ ...KNOWN, head: repo.known, base: repo.base }, { ...CLEAN, head: repo.clean, base: repo.base }];
-  return { repo, reviewer: join(plugin, "agents", "reviewer.md"), manifest: manifestFile(picks), out: scratch(), fake: fakeClaude(output), env: { PATH: process.env.PATH, CLAUDE_CODE_OAUTH_TOKEN: "test-token", CLAUDE_CODE_SESSION_ID: "host-session" } };
+  return { repo, reviewer: join(plugin, "agents", "reviewer.md"), manifest: manifestFile(picks), out: scratch(), fake: fakeClaude(output, fake), env: { PATH: process.env.PATH, CLAUDE_CODE_OAUTH_TOKEN: "test-token", CLAUDE_CODE_SESSION_ID: "host-session" } };
 }
 
 test("a replay reviews each head blind in a scratch copy, judges the known heads, scores them, and a rerun does no review again", async () => {
@@ -129,7 +130,8 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
   assert.equal(calls.filter((c) => c.judge).length, 2);
   for (const c of reviews) {
     assert.ok(c.cwd.startsWith(f.out) && c.home.startsWith(f.out), "the review runs and keeps its home in the output folder");
-    assert.deepEqual(c.env.filter((name) => name.startsWith("CLAUDE_")), ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"]);
+    assert.deepEqual(c.env.filter((name) => name.startsWith("CLAUDE_")), ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"]);
+    assert.equal(c.background, "1", "a review cannot start background work, so it cannot end its turn to wait for it");
     assert.ok(c.args.includes("--no-session-persistence"));
     const banned = c.args[c.args.indexOf("--disallowedTools") + 1].split(",");
     for (const tool of ["Edit", "Write", "Skill", "Agent"]) assert.ok(banned.includes(tool), `${tool} is not allowed`);
@@ -151,6 +153,14 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
   writeFileSync(join(f.out, "hand.json"), JSON.stringify([{ trial: "K1-t1", hit: true }, { trial: "K1-t2", hit: true }]));
   const scored = scoreFolder({ out: f.out, manifest: f.manifest, handCheck: join(f.out, "hand.json") });
   assert.deepEqual([scored.judgeAgreement.k, scored.judgeAgreement.n], [1, 2]);
+});
+
+test("a review that wrote its report and was then stopped counts; one that ended its turn to wait for a test run does not", async () => {
+  const f = fixture(1000, { exit: 143, waiting: true });
+  await replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, trials: 1 });
+  const trial = (id) => JSON.parse(readFileSync(join(f.out, "trials", `${id}.json`), "utf8"));
+  assert.deepEqual([trial("K1-t1").ok, trial("K1-t1").result, trial("K1-t1").findings.map((x) => x.severity)], [true, "FINDINGS", ["medium"]]);
+  assert.deepEqual([trial("C1-t1").ok, trial("C1-t1").error], [false, "The tests are still running in the background. I'll write the report when they finish."]);
 });
 
 test("a replay stops at half when the projected total is over the budget, and before a review when the budget is spent", async () => {

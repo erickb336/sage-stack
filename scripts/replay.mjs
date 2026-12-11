@@ -141,6 +141,8 @@ export function childEnv(dir, env) {
   return {
     PATH: env.PATH, LANG: "en_US.UTF-8", HOME: join(dir, "home"), CLAUDE_CONFIG_DIR: join(dir, "home", ".claude"), SAGE_HOME: join(dir, "home", ".sage"),
     TMPDIR: join(dir, "tmp"), DO_NOT_TRACK: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
+    // With background work, a review can end its turn to wait for a test run, and claude -p stays open past the time limit with no report.
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     [auth[0]]: env[auth[0]],
   };
 }
@@ -202,7 +204,9 @@ async function review(item, o) {
     const transcript = join(o.out, "transcripts", `${id}.jsonl`);
     const run = await runClaude({ claude: o.claude, args: reviewArgs(o.reviewer, o.model, join(dir, "settings.json")), input: briefFor(item.pick, copy.folder), cwd: copy.folder, env: childEnv(dir, o.env), transcript, timeoutMinutes: o.timeoutMinutes });
     const text = run.result?.result ?? "", report = readReport(text);
-    const trial = { id, pick: item.pick.id, n: item.n, ok: !run.error, error: run.error, reviewer: o.reviewer.path, model: o.model,
+    // A readable report counts also when the process was stopped after it, for example at the time limit.
+    const ok = !run.error || (run.result?.is_error === false && !report.unreadable);
+    const trial = { id, pick: item.pick.id, n: item.n, ok, error: ok ? undefined : run.error, exit: run.code, reviewer: o.reviewer.path, model: o.model,
       weighted: run.spend?.weighted ?? null, spend: run.spend ?? null, minutes: run.minutes, result: report.result, unreadable: report.unreadable,
       findings: report.findings.map(({ key, severity, summary, details }) => ({ key, severity, summary, details })), remote: remoteCalls(transcript), report: text };
     writeFileSync(file, `${JSON.stringify(trial, null, 1)}\n`);
