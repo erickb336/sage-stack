@@ -3131,7 +3131,7 @@ test("F-R92-2: variation selectors and the bidi marks go; the emoji selector sta
 
 test("T314: task add takes --priority and --kind, and task set takes priority= and kind=; none clears a kind; another value refuses with the list", () => {
   const s = store();
-  assert.equal(s.ok("task", "add", "--name", tname(), "--title", "Fix the crash", "--size", "small", "--priority", "P1", "--kind", "bug-fix"), "T1 framed · small · route build,code-review,qa · P1 · kind bug-fix");
+  assert.equal(s.ok("task", "add", "--name", tname(), "--title", "Fix the crash", "--size", "small", "--priority", "P1", "--kind", "bug-fix"), "T1 framed · small · route build,code-review,qa · P1 · kind bug-fix · if the bug came in with a merged task, record it: sage task T1 set cause=<T>, cause=\"PR <n>\" or cause=unknown");
   assert.equal(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "No kind", "--size", "tiny"), "T2 framed · tiny · route build · P2", "the kind is optional");
   assert.deepEqual(rows(s.dir, "tasks").map((t) => [t.id, t.priority, t.kind]), [["T1", "P1", "bug-fix"], ["T2", "P2", ""]]);
   const before = readFileSync(join(s.dir, "tasks.tsv"), "utf8");
@@ -3142,7 +3142,7 @@ test("T314: task add takes --priority and --kind, and task set takes priority= a
   assert.equal(s.ok("task", "T2", "set", "priority=P0", "kind=docs"), "T2 framed · tiny · round 0 · route build · P0 · kind docs");
   assert.equal(s.ok("task", "T1", "set", "kind=none"), "T1 framed · small · round 0 · route build,code-review,qa · P1");
   assert.deepEqual(rows(s.dir, "tasks").map((t) => [t.id, t.priority, t.kind]), [["T1", "P1", ""], ["T2", "P0", "docs"]]);
-  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, priority=, kind=, waits=, milestone=, release=, drop= or approval=$/);
+  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop= or approval=$/);
 });
 
 test("T1083: task set request= keeps the owner's request on one line, in a column that the logbook adds when a task first has one; none clears it", () => {

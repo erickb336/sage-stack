@@ -449,9 +449,14 @@ async function admit(f, merge, { env, check, ppid, temporary }) {
 const ALLOW = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
 const allowedDescription = (description) => description === undefined || (typeof description === "string" && !description.startsWith("network-access "));
 
-const deny = (reason) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason.replace(/\.$/, "") } });
+const RULES = new WeakMap();
+const deny = (rule, reason) => {
+  const out = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason.replace(/\.$/, "") } };
+  RULES.set(out, rule);
+  return out;
+};
 const UNREAD_THREAD = "sage: the hook could not read Codex's record of this thread, so it refuses this call. Tell the user.";
-const refuse = (thread, reason) => deny(thread.unread ? UNREAD_THREAD : reason);
+const refuse = (thread, rule, reason) => thread.unread ? deny("thread-unread", UNREAD_THREAD) : deny(rule, reason);
 const UNREAD_REQUEST = { systemMessage: "sage: the hook could not read this approval request, so Codex asks you." };
 
 function fieldsOf(input) {
@@ -482,121 +487,131 @@ const codexShellWrite = (command, cwd) => {
 export async function gate(input, { mode = readMode, check = checkMerge, env = process.env, ppid = process.ppid, temporary = TEMPORARY } = {}) {
   if (typeof input?.tool_name === "string" && /^mcp__/.test(input.tool_name) && !SAGE_TOOL.test(input.tool_name)) return undefined;
   const f = fieldsOf(input);
-  if (!f) return input?.hook_event_name === "PermissionRequest" ? UNREAD_REQUEST : deny(UNREADABLE);
+  if (!f) return input?.hook_event_name === "PermissionRequest" ? UNREAD_REQUEST : deny("hook-input-unread", UNREADABLE);
   const thread = threadOf(f);
   if (f.event === "PermissionRequest") return f.tool === "Bash" && !thread.child && mergeForm(f.command) && allowedDescription(f.input.description) && permitted(f) ? ALLOW : undefined;
-  if (f.tool === "Bash" && policy.mergeRun(f.command, f.cwd)) return deny(OWNER_MERGE);
+  if (f.tool === "Bash" && policy.mergeRun(f.command, f.cwd)) return deny("owner-merge", OWNER_MERGE);
   if (f.tool === "Bash" && runsMerge(f.command, f.cwd, env)) {
     const merge = mergeForm(f.command);
-    if (!merge) return deny(MERGE_FORM);
-    if (thread.child) return refuse(thread, AGENT_MERGE);
+    if (!merge) return deny("merge-form", MERGE_FORM);
+    if (thread.child) return refuse(thread, "agent-merge", AGENT_MERGE);
     const why = await admit(f, merge, { env, check, ppid, temporary });
-    return why ? deny(why) : undefined;
+    return why ? deny("merge-check", why) : undefined;
   }
   const sageTool = SAGE_TOOL.exec(f.tool);
   if (sageTool) {
     const caller = callerOf(thread, f.cwd, sageTool[1]), argv = caller.role === "chief" ? undefined : await toolArgv(sageTool[1], f.input);
     const why = callerRefusal(caller, sageTool[1], f.input, env, argv);
-    if (why) return refuse(thread, why);
+    if (why) return refuse(thread, "state-tool-caller", why);
     if (sageTool[1] === "report_compare") {
       const requested = typeof f.input.project === "string" && isAbsolute(f.input.project) ? real(tool.projectRoot(f.input.project)) : undefined;
       const assigned = real(tool.projectRoot(f.cwd));
-      if (!assigned || requested !== assigned) return deny("sage: report comparison requires the chief's assigned absolute project");
+      if (!assigned || requested !== assigned) return deny("report-compare-project", "sage: report comparison requires the chief's assigned absolute project");
     }
-    try { writeProof(input, env, caller); } catch (error) { return deny(`sage: the gate could not save its proof of this call (${error?.message ?? error}), so the sage server would refuse it. Check the folder ${modeDirectory(env)}`); }
+    try { writeProof(input, env, caller); } catch (error) { return deny("proof-unsaved", `sage: the gate could not save its proof of this call (${error?.message ?? error}), so the sage server would refuse it. Check the folder ${modeDirectory(env)}`); }
     return undefined;
   }
   if (SEND_INPUT.test(f.tool)) {
-    if (V1_SEND.test(f.tool) && mode(f, env).sage) return deny(V1_REFUSED);
+    if (V1_SEND.test(f.tool) && mode(f, env).sage) return deny("send-input-v1", V1_REFUSED);
     const targets = V1_SEND.test(f.tool) ? [f.input.target, f.input.id].filter((target) => target !== undefined) : [f.input.target];
-    if (targets.some((target) => sendsToRoot(target, f.session))) return deny(ROOT_SEND);
+    if (targets.some((target) => sendsToRoot(target, f.session))) return deny("root-send", ROOT_SEND);
     const under = thread.child && underSage(thread);
     if (under === false) return undefined;
-    return refuse(thread, !under ? UNREAD_ROLE : realLead(thread) ? LEAD_SEND : CHILD_SEND);
+    return refuse(thread, "agent-send", !under ? UNREAD_ROLE : realLead(thread) ? LEAD_SEND : CHILD_SEND);
   }
   if (SPAWN.test(f.tool)) {
     const under = thread.child && underSage(thread);
-    if (under && realLead(thread) && f.tool.endsWith("resume_agent")) return refuse(thread, LEAD_RESUME);
+    if (under && realLead(thread) && f.tool.endsWith("resume_agent")) return refuse(thread, "lead-resume", LEAD_RESUME);
     if (under === false) {
       const why = !thread.child && mode(f, env).sage ? chiefSpawn(f.input.task_name, f.cwd, f.session, env) : undefined;
-      return why ? deny(why) : undefined;
+      return why ? deny("chief-spawn", why) : undefined;
     }
     const why = under ? childSpawn(thread, f.input.task_name, f.cwd, f.session, env) : UNREAD_ROLE;
-    return why ? refuse(thread, why) : undefined;
+    return why ? refuse(thread, "agent-spawn", why) : undefined;
   }
   if (f.tool === "apply_patch") {
     let paths;
     try {
       if (Object.keys(f.input).length !== 1) throw Error("unsupported patch shape");
       paths = patchTargets(f.command);
-    } catch { return deny("sage: the hook could not read this patch, so it refuses it. Send one patch from *** Begin Patch to *** End Patch."); }
-    if (!paths.length) return deny("sage: the hook could not read this patch, so it refuses it. Send one patch from *** Begin Patch to *** End Patch.");
+    } catch { return deny("patch-unread", "sage: the hook could not read this patch, so it refuses it. Send one patch from *** Begin Patch to *** End Patch."); }
+    if (!paths.length) return deny("patch-empty", "sage: the hook could not read this patch, so it refuses it. Send one patch from *** Begin Patch to *** End Patch.");
     for (const path of paths) {
       const board = boardPathProblem(path, f.cwd, { home: env.HOME || homedir() });
-      if (board) return deny(`sage: ${board}`);
+      if (board) return deny("board-patch", `sage: ${board}`);
       if (managedPatchPath(path, { cwd: f.cwd, env, pluginRoot: ROOT })) continue;
-      if (codexPath(projectRoot(f.cwd), resolve(f.cwd, path))) return deny(CODEX_FOLDER);
-      if (logbookWord(asWrite(path), env, f.cwd) !== undefined) return deny(LOGBOOK_PATCH(path));
-      return deny("sage: this patch reaches protected storage or has unverified checkout paths");
+      if (codexPath(projectRoot(f.cwd), resolve(f.cwd, path))) return deny("codex-folder-patch", CODEX_FOLDER);
+      if (logbookWord(asWrite(path), env, f.cwd) !== undefined) return deny("logbook-patch", LOGBOOK_PATCH(path));
+      return deny("protected-patch", "sage: this patch reaches protected storage or has unverified checkout paths");
     }
     const { sage } = mode(f, env);
     if (!thread.child) {
       const why = chiefEditDenied({ sage, chief: true }) ? paths.map((path) => chiefFileProblem(path, f.cwd, env)).find(Boolean) : undefined;
-      return why ? deny(`sage: ${why}`) : undefined;
+      return why ? deny("chief-patch", `sage: ${why}`) : undefined;
     }
     const why = childChange(thread, sage);
-    return why ? refuse(thread, why) : undefined;
+    return why ? refuse(thread, "agent-patch", why) : undefined;
   }
   const parsedWrites = shellWriteEvidence(f.command, f.cwd, env.PATH ?? "");
   const writeEvidence = parsedWrites?.uncertain ? undefined : parsedWrites;
   const namesReference = (references, test) => references.some(({ word, dir }) => test(asWord(resolve(dir, word)), env, f.cwd));
   const logbook = logbookWord(f.command, env, f.cwd);
-  if (logbook !== undefined) return deny(LOGBOOK_WRITE(logbook));
+  if (logbook !== undefined) return deny("logbook-write", LOGBOOK_WRITE(logbook));
   const board = boardCommandProblem(f.command, f.cwd, { home: env.HOME || homedir(), chief: !thread.child });
-  if (board) return deny(`sage: ${board}`);
+  if (board) return deny("board", `sage: ${board}`);
   const runs = codexRuns(f.command, f.cwd, env);
   if (runs === null && /codex/i.test(f.command)
-    && (/\b(?:resume|fork|queue)\b/i.test(f.command) || (thread.child && underSage(thread) !== false && mode(f, env).sage))) return deny(UNREAD_CODEX);
-  if (runs?.some((args) => !printsOnly(args))) return deny(CODEX_RUN);
-  if (writeEvidence ? writeEvidence.writes.some(({ word, dir }) => codexPath(projectRoot(f.cwd), resolve(dir, word))) : codexShellWrite(f.command, f.cwd)) return deny(CODEX_FOLDER);
+    && (/\b(?:resume|fork|queue)\b/i.test(f.command) || (thread.child && underSage(thread) !== false && mode(f, env).sage))) return deny("codex-unread", UNREAD_CODEX);
+  if (runs?.some((args) => !printsOnly(args))) return deny("codex-run", CODEX_RUN);
+  if (writeEvidence ? writeEvidence.writes.some(({ word, dir }) => codexPath(projectRoot(f.cwd), resolve(dir, word))) : codexShellWrite(f.command, f.cwd)) return deny("codex-folder", CODEX_FOLDER);
   if (namesVerification(f.command, f.cwd, env)) {
     if ((!thread.child || thread.codex || thread.parts?.length) && scopedStateRead(f.command, f.cwd, env, true)) return undefined;
-    return refuse(thread, "sage: verify-install requires one trusted literal CLI command, a full commit SHA and the assigned absolute project");
+    return refuse(thread, "verify-install", "sage: verify-install requires one trusted literal CLI command, a full commit SHA and the assigned absolute project");
   }
   if (thread.child) {
     const knownThread = thread.codex || thread.parts?.length;
-    if (stateToolWrites(f.command, f.cwd, env) && !(knownThread && scopedStateRead(f.command, f.cwd, env))) return refuse(thread, recordsAsLead(thread) ? LEAD_SHELL : CHILD_LOGBOOK);
+    if (stateToolWrites(f.command, f.cwd, env) && !(knownThread && scopedStateRead(f.command, f.cwd, env))) return refuse(thread, "logbook-write-agent", recordsAsLead(thread) ? LEAD_SHELL : CHILD_LOGBOOK);
     const change = childChange(thread, mode(f, env).sage, READ_ONLY_SHELL_WAY), role = thread.parts && !thread.codex ? taskRole(thread.parts.findLast(sageName) ?? "") : null;
     const roots = role && change === READ_ONLY(role, READ_ONLY_SHELL_WAY) ? logbookRoots(env) : undefined;
     const place = roots ? readOnlyPlace(roots, env, { "the Claude config folder": env.CLAUDE_CONFIG_DIR, "the Codex config folder": env.CODEX_HOME }) : { readOnly: true };
     const write = change ? commandWritePart(f.command, f.cwd, TEMP, place) ?? (runsPatch(f.command, f.cwd, env) ? { part: f.command } : undefined) : undefined;
     const why = write === undefined ? undefined : roots ? `sage: ${readOnlyShell(role, write)}` : change;
-    if (why) return refuse(thread, why);
+    if (why) return refuse(thread, "read-only-write", why);
     const run = /_r([1-9]\d*)$/.exec(thread.parts?.findLast(sageName) ?? "")?.[1], removal = role && mode(f, env).sage ? helperRemovalProblem(role, [f.command], f.cwd, run && `R${run}`) : undefined;
-    if (removal) return refuse(thread, `sage: ${removal}`);
+    if (removal) return refuse(thread, "helper-removal", `sage: ${removal}`);
     const identity = () => { try { return commitIdentity(tool.storeDir(f.cwd, env)); } catch { return undefined; } };
     const agent = underSage(thread) !== false || mode(f, env).sage ? agentCommandProblem(f.command, f.cwd, env.PATH ?? "", { identity }) : undefined;
-    if (agent) return refuse(thread, `sage: ${agent}`);
+    if (agent) return refuse(thread, "agent-command", `sage: ${agent}`);
   }
-  if (writeEvidence ? namesReference(writeEvidence.writes, namesCodexSettings) : commandWrites(f.command, f.cwd) && namesCodexSettings(f.command, env, f.cwd)) return deny(CODEX_SETTINGS);
+  if (writeEvidence ? namesReference(writeEvidence.writes, namesCodexSettings) : commandWrites(f.command, f.cwd) && namesCodexSettings(f.command, env, f.cwd)) return deny("codex-settings", CODEX_SETTINGS);
   const now = mode(f, env);
   if (!now.sage) return undefined;
   if (!thread.child && chiefEditDenied({ sage: true, chief: true })) {
     const why = chiefShellProblem(f.command, f.cwd, env) ?? (runsPatch(f.command, f.cwd, env) ? CHIEF_SHELL : undefined);
-    if (why) return deny(`sage: ${why}`);
+    if (why) return deny("chief-command", `sage: ${why}`);
   }
   const gh = thread.child ? ghProblem(f.command, f.cwd, env) : undefined;
-  if (gh) return refuse(thread, gh);
+  if (gh) return refuse(thread, "agent-gh", gh);
   const push = pushes.pushProblem(f.command, f.cwd, { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env), identity: (dir) => commitIdentity(tool.storeDir(dir, env)) });
-  if (push) return deny(`sage: ${push}`);
+  if (push) return deny("push", `sage: ${push}`);
   return undefined;
+}
+
+function keepRefusal(input, out, env = process.env) {
+  try {
+    const f = fieldsOf(input), thread = f ? threadOf(f) : { child: "agent_id" in (input ?? {}) }, name = thread.parts?.findLast(sageName) ?? "";
+    const [, task, run] = /_t([1-9]\d*)_(r[1-9]\d*)$/.exec(name) ?? [];
+    tool.keepRefusal(input.cwd, { provider: "codex", event: input.hook_event_name, tool: input.tool_name, rule: RULES.get(out), role: thread.child ? taskRole(name) ?? "" : "main", task: task && `T${task}`, run: run?.toUpperCase() }, env);
+  } catch {}
 }
 
 export async function gateAnswer(input) {
   try {
-    return await gate(input);
+    const out = await gate(input);
+    if (RULES.has(out ?? {})) keepRefusal(input, out);
+    return out;
   } catch {
-    return input?.hook_event_name === "PermissionRequest" ? UNREAD_REQUEST : deny(UNREADABLE);
+    return input?.hook_event_name === "PermissionRequest" ? UNREAD_REQUEST : deny("hook-error", UNREADABLE);
   }
 }
 
