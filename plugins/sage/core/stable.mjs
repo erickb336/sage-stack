@@ -8,36 +8,39 @@ const REVERTS = /^This reverts commit ([0-9a-f]{40})\b/gm;
 const BLOCKS = ["medium", "high"];
 const REVIEWED = ["merged"];
 const CI_PASS = ["success", "neutral", "skipped"];
+const UNREAD = ["unread", "unknown"];
 const SHOWN = 10;
 const short = (sha) => sha.slice(0, 7);
 
-function changeOf({ sha, message }, i, byPr, open, reverted) {
-  const m = PULL.exec(message.split("\n")[0]), pr = m?.[1] ?? m?.[2], task = pr && byPr.get(pr);
-  const label = `${short(sha)}${pr ? ` PR ${pr}` : ""}${task ? ` ${task.id}` : ""}`;
+function changeOf({ sha, message }, byPr, open) {
+  const m = PULL.exec(message.split("\n")[0]), pr = m?.[1] ?? m?.[2], onPr = (pr && byPr.get(pr)) || [];
+  const label = `${short(sha)}${pr ? ` PR ${pr}` : ""}${onPr.length ? ` ${onPr.map((t) => t.id).join(", ")}` : ""}`;
+  const unreviewed = onPr.find((t) => !REVIEWED.includes(t.state)), flagged = onPr.find((t) => open.has(t.id));
   const why = !pr ? "no pull request number in its subject, so no task. Next: tell the owner, who moves stable past it by hand or reverts it"
-    : !task ? `no task of the logbook has this pull request. Next: set it on its task (task <T> set pr=${pr}), or tell the owner`
-    : !REVIEWED.includes(task.state) ? `${task.id} is ${task.state}, not merged after its reviews` : open.has(task.id) ? `${task.id} has an open medium or high finding` : null;
-  const by = reverted.get(sha);
-  return { sha, label, why, revertedAt: by !== undefined && by > i ? by : undefined };
+    : !onPr.length ? `no task of the logbook has this pull request. Next: set it on its task (task <T> set pr=${pr}), or tell the owner`
+    : unreviewed ? `${unreviewed.id} is ${unreviewed.state}, not merged after its reviews` : flagged ? `${flagged.id} has an open medium or high finding` : null;
+  return { sha, label, why };
 }
 
 export function stableTarget(mainCommits, tasks, findings, ci) {
-  const byPr = new Map(tasks.filter((t) => t.pr).map((t) => [String(t.pr), t]));
+  const byPr = new Map();
+  for (const t of tasks) if (t.pr) byPr.set(String(t.pr), [...(byPr.get(String(t.pr)) ?? []), t]);
   const open = new Set(findings.filter((f) => f.status === "open" && BLOCKS.includes(f.severity)).map((f) => f.task));
-  const reverted = new Map();
-  mainCommits.forEach(({ reverts = [] }, i) => { for (const sha of reverts) if (!reverted.has(sha)) reverted.set(sha, i); });
-  const changes = mainCommits.map((c, i) => changeOf(c, i, byPr, open, reverted));
-  const fits = (c, t) => (c.revertedAt !== undefined ? c.revertedAt <= t : !c.why);
+  const at = new Map(mainCommits.map((c, i) => [c.sha, i])), revertsOf = mainCommits.map(() => []);
+  mainCommits.forEach(({ reverts = [] }, i) => { for (const sha of reverts) if (at.get(sha) < i) revertsOf[at.get(sha)].push(i); });
+  const undone = (i, t) => revertsOf[i].some((r) => r <= t && !undone(r, t));
+  const changes = mainCommits.map((c, i) => ({ ...changeOf(c, byPr, open), reverted: undone(i, mainCommits.length - 1) }));
   for (let t = changes.length - 1; t >= 0; t--) {
-    if (!changes.slice(0, t + 1).every((c) => fits(c, t))) continue;
+    if (!changes.slice(0, t + 1).every((c, i) => undone(i, t) || (!c.why && !c.reverted))) continue;
     changes[t].ci = ci(changes[t].sha);
     if (changes[t].ci === "pass") return { index: t, sha: changes[t].sha, changes };
+    if (UNREAD.includes(changes[t].ci)) break;
   }
   return { index: -1, sha: null, changes };
 }
 
 function waitWhy(c) {
-  if (c.revertedAt !== undefined) return `reverted by a later commit; stable passes it only with its revert`;
+  if (c.reverted) return `reverted by a later commit; stable passes it only with its revert`;
   if (c.why) return c.why;
   if (c.ci) return c.ci === "none" ? "no CI check ran on main for it" : c.ci === "unread" ? "gh could not read CI on main for it. Check gh auth status, then run sage stable again" : `CI on main: ${c.ci}`;
   return "waits for an earlier commit";

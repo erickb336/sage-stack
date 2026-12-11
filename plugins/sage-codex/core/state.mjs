@@ -4285,7 +4285,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     case "stable": {
       if (!(sub === undefined || (sub === "move" && id === undefined))) refuse("stable takes no words, or move --sha <sha>: sage stable prints the target, then the chief runs sage stable move --sha <the target>.");
       const root = projectRoot(project);
-      const input = { git: (args, input) => git(["-C", root, ...args], env, input), ci: readCi(githubReads(root, env)), tasks: read(dir, "tasks"), findings: read(dir, "findings"), refuse };
+      const [decisions, ledger] = [read(dir, "decisions"), read(dir, "ledger")];
+      const tasks = read(dir, "tasks").flatMap((t) => [...prsOf(t, decisions, ledger)].map((pr) => ({ ...t, pr })));
+      const input = { git: (args, input) => git(["-C", root, ...args], env, input), ci: readCi(githubReads(root, env)), tasks, findings: read(dir, "findings"), refuse };
       return sub === "move" ? stableMove({ ...input, sha: opt.sha?.toLowerCase() }) : stableView(input);
     }
     case "storage": {

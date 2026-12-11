@@ -58,6 +58,24 @@ test("T1429: a reverted change counts only with its revert at or before the targ
     "the revert text alone, with no exact revert found in git: stable stays before change 2");
 });
 
+test("T1429: when tasks share a pull request, each task on it must be merged with no open medium or high finding, in either row order", () => {
+  const one = [commit(1)], ci = passed(1), first = task(1), second = { id: "T5", pr: "1", state: "merged" };
+  for (const rows of [[first, second], [second, first]]) {
+    assert.equal(target(one, rows, [], ci), 1, "both tasks merged and clean");
+    assert.equal(target(one, rows.map((t) => (t.id === "T5" ? { ...t, state: "reviewing" } : t)), [], ci), null, "the other task still reviewing");
+    const r = stableTarget(one, rows, [{ task: rows[0].id, severity: "high", status: "open" }], ci);
+    assert.equal(r.index, -1, "an open high on the earlier row holds stable");
+    assert.equal(r.changes[0].why, `${rows[0].id} has an open medium or high finding`);
+  }
+});
+
+test("T1429: a revert that is itself reverted puts the change back, so the change must be reviewed clean again", () => {
+  const ci = passed(1, 2, 3, 4), tasks = [task(1, "reviewing"), task(2), task(3), task(4)];
+  assert.equal(target([commit(1), reverting(2, 1), reverting(3, 2)], tasks, [], ci), null, "change 1 is live again at change 3: stable stays before it");
+  assert.equal(target([commit(1), reverting(2, 1), reverting(3, 2)], [task(1), task(2), task(3)], [{ task: "T1", severity: "high", status: "open" }], ci), null, "the same with an open high");
+  assert.equal(target([commit(1), reverting(2, 1), reverting(3, 2), reverting(4, 3)], tasks, [], ci), 4, "a third revert takes change 1 out again");
+});
+
 function world(t) {
   const base = mkdtempSync(join(tmpdir(), "sage-stable-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -222,6 +240,52 @@ test("T1429: each waits line gives the next action: gh that cannot read CI names
     `waits: ${c2.slice(0, 7)}: no pull request number in its subject, so no task. Next: tell the owner, who moves stable past it by hand or reverts it`,
     `waits: ${c3.slice(0, 7)} PR 3: no task of the logbook has this pull request. Next: set it on its task (task <T> set pr=3), or tell the owner`,
   ]);
+});
+
+test("T1429: a task that was on the pull request before it moved to another one holds stable too", (t) => {
+  const w = world(t);
+  const start = w.merge(0);
+  w.git(w.project, "push", "-q", "origin", "main:stable");
+  assert.equal(w.run("init").status, 0);
+  w.tasks(["merged", "reviewing"]);
+  for (const pr of ["1", "2"]) assert.equal(w.run("task", "T2", "set", `pr=${pr}`).status, 0);
+  const c1 = w.merge(1);
+  w.git(w.project, "fetch", "-q", "origin");
+  w.ci({ [c1]: "success" });
+  const view = w.run("stable");
+  assert.equal(view.status, 0, view.stderr);
+  assert.match(view.stdout, new RegExp(`^target: stable stays at ${start.slice(0, 7)}$`, "m"));
+  assert.match(view.stdout, new RegExp(`^waits: ${c1.slice(0, 7)} PR 1 T1, T2: T2 is reviewing, not merged after its reviews$`, "m"));
+});
+
+test("T1429: CI on main that failed or has no check runs holds stable; gh that cannot read CI stops the read at its first answer", (t) => {
+  const w = world(t);
+  const start = w.merge(0);
+  w.git(w.project, "push", "-q", "origin", "main:stable");
+  assert.equal(w.run("init").status, 0);
+  w.tasks(["merged", "merged", "merged"]);
+  const [c1, c2, c3] = [1, 2, 3].map(w.merge);
+  w.git(w.project, "fetch", "-q", "origin");
+  w.ci({ [c1]: "success", [c3]: "failure" });
+  const view = w.run("stable");
+  assert.equal(view.status, 0, view.stderr);
+  assert.match(view.stdout, new RegExp(`^target ${c1}: 1 commit forward`, "m"));
+  assert.deepEqual(view.stdout.split("\n").filter((l) => l.startsWith("waits:")), [
+    `waits: ${c2.slice(0, 7)} PR 2 T2: no CI check ran on main for it`,
+    `waits: ${c3.slice(0, 7)} PR 3 T3: CI on main: fail`,
+  ]);
+
+  const log = join(w.base, "gh.log"), answers = join(w.base, "gh.json");
+  const reads = (more) => {
+    writeFileSync(answers, JSON.stringify({ log, ...more }));
+    writeFileSync(log, "");
+    const out = w.run("stable");
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, new RegExp(`^target: stable stays at ${start.slice(0, 7)}$`, "m"));
+    return readFileSync(log, "utf8").split("\n").filter((l) => l.includes("check-runs")).length;
+  };
+  assert.equal(reads({ fail: "commits/" }), 1, "gh fails: one call, not one for each commit");
+  assert.equal(reads({ checks: { [c3]: [{ conclusion: "success" }], [c2]: [{ status: "completed", conclusion: "success" }] } }), 1, "a check run with no status: one call");
 });
 
 test("T1429: stable move shows the remote's reason when origin rejects the push, and says already at when origin holds the SHA", (t) => {
