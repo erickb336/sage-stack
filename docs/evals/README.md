@@ -2,7 +2,7 @@
 
 This folder publishes what sage measured about itself: one page for each finished study, with its numbers, its limits and what changed because of it. Main point: each change to how sage works starts from a measured cost, and each page says which numbers are measured and which are estimates.
 
-Each study read sage's own logbook (its record of tasks, runs, findings and verdicts) and GitHub, with read-only scripts. An evidence review checked each study before the owner decided. Every new eval, rerun or grading adds or updates a page here.
+Each study read sage's own logbook (its record of tasks, runs, findings and verdicts) and GitHub, with read-only scripts. An evidence review checked each study before the owner decided. Every new eval, rerun or grading adds or updates a page here: the state tool refuses to conclude an eval task until a pull request that changes its page is open or merged (see [How sage works](../guide/how-it-works.md#routes)).
 
 ## The studies
 
