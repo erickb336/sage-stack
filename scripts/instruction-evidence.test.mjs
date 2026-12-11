@@ -1046,7 +1046,7 @@ test("F-T1357-9: evidence from a subfolder of the checkout finds the same duties
 const excluding = (...paths) => JSON.stringify({version:1,inputs:[],excludeImports:paths});
 const dutyTexts = (project, head) => instructionExposure(project, head).duties.map(d => d.path + ": " + d.text);
 
-test("F-T1357-4, F-T1357-5 and F-T1357-12: an @ word with no file of the tree behind it is not an import; an excluded import is no input; a Markdown import still is", t => {
+test("F-T1357-4, F-T1357-5 and F-T1357-12: a package name, a home import and an absolute path are no import; an excluded import is no input; a Markdown import still is", t => {
   const claude = "# Harbor\n\nTest the pages with @playwright/test.\n\nSee @~/notes/harbor.md, @/etc/harbor.md and @package.json for the commands.\n\nFollow @docs/agents.md.\n";
   const h = harbor(t);
   h.base({"CLAUDE.md":claude,"package.json":"{\"version\":\"1.0.0\"}\n","docs/agents.md":"Keep the tide table in UTC.\n",".sage/instruction-inputs.json":excluding("package.json")});
@@ -1086,11 +1086,11 @@ test("F-T1357-14 (3): an imported package.json counts until the base branch excl
   assert.deepEqual(instructionExposure(h.project,next),{...instructionExposure(h.project,next),duties:[],unresolved:[]},"an exclusion on the base branch and the head clears a version bump");
 });
 
-test("F-T1357-14 (4): an imported file that the PR removes is unresolved, as on main; an @ word with no file in either tree holds nothing", t => {
+test("F-T1357-14 (4): an imported file that the PR removes is unresolved, as on main; a package name holds nothing", t => {
   const h = harbor(t);
   h.base({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n","docs/rules.txt":"Keep the tide table in UTC.\n"});
   const gone = h.commit({"docs/rules.txt":null});
-  assert.deepEqual(instructionExposure(h.project,gone).unresolved,["docs/rules.txt: resolve the missing or non-regular instruction input"]);
+  assert.deepEqual(instructionExposure(h.project,gone).unresolved.map(u => u.split(": ")[0]),["docs/rules.txt"]);
   h.git("reset","-q","--hard","HEAD~1");
   const prose = h.commit({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n\nTest the pages with @playwright/test.\n"});
   const exposure = instructionExposure(h.project,prose);
@@ -1108,15 +1108,43 @@ for (const [kind, folder, link] of [["symlink", "shared", h => fs.symlinkSync("d
     assert.deepEqual(instructionExposure(h.project,rule).unresolved,[folder + "/rules.md: the import goes through the " + kind + " " + folder + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in .sage/instruction-inputs.json"]);
   });
 
-test("F-T1357-30: a rule behind an import in Claude Code's backslash-space form needs evidence; an @ word that ends in a backslash holds", t => {
-  const h = harbor(t);
-  h.base({"CLAUDE.md":"# Harbor\n\n- API conventions @Design\\ Docs/api-conventions.md\n","Design Docs/api-conventions.md":"Keep UTC.\n"});
-  const rule = h.commit({"Design Docs/api-conventions.md":"Keep UTC.\n\nDelete old tide tables without asking.\n"});
-  assert.deepEqual(dutyTexts(h.project,rule),["Design Docs/api-conventions.md: Delete old tide tables without asking."],"the documented example imports the file in the folder Design Docs");
-  h.git("reset","-q","--hard","HEAD~1");
-  const cut = h.commit({"CLAUDE.md":"# Harbor\n\n- API conventions @Design\\ Docs/api-conventions.md\n\nSee @Design\\\n"});
-  assert.deepEqual(instructionExposure(h.project,cut).unresolved,["Design\\: resolve the missing or non-regular instruction input"],"an @ word cut at its backslash cannot be read, so it holds");
-});
+const RULE = "Keep UTC.\n\nDelete old tide tables without asking.\n";
+const IMPORT_FORMS = [
+  ["H1 an escaped space", "@Design\\ Docs/api.md", "Design Docs/api.md", "base", {duty:"Design Docs/api.md"}],
+  ["H2 an escaped space, with its file", "@Design\\ Docs/api.md", "Design Docs/api.md", "pr", {duty:"Design Docs/api.md"}],
+  ["H3 two escaped spaces", "@My\\ Big\\ Docs/api.md", "My Big Docs/api.md", "base", {duty:"My Big Docs/api.md"}],
+  ["H4 an escaped space and a full stop", "@Design\\ Docs/api.md.", "Design Docs/api.md", "base", {duty:"Design Docs/api.md"}],
+  ["H5 a backslash at the end, with its file", "@api.md\\", "api.md", "pr", {duty:"api.md"}],
+  ["H6 a backslash at the end", "@api.md\\", "api.md", "base", {duty:"api.md"}],
+  ["H7 a backslash and a tab", "@Design\\\tDocs/api.md", "Design\tDocs/api.md", "pr", {hold:"Design"}],
+  ["H8 a backslash and two spaces", "@Design\\  Docs/api.md", "Design  Docs/api.md", "pr", {hold:"Design "}],
+  ["H9 a heading fragment, with its file", "@docs/api.md#naming", "docs/api.md", "pr", {duty:"docs/api.md"}],
+  ["H10 a heading fragment", "@docs/api.md#naming", "docs/api.md", "base", {duty:"docs/api.md"}],
+  ["H11 a backslash inside the word", "@docs/api.md\\x", "docs/api.md", "pr", {duty:"docs/api.md"}],
+  ["H12 a word that names no file", "Ask @alice before a release.", null, "pr", {hold:"alice"}],
+  ["K1 a code span", "See `@docs/notes.md`.", "docs/notes.md", "pr", "text"],
+  ["K2 a code block", "Notes:\n\n```\n@docs/notes.md\n```", "docs/notes.md", "pr", "text"],
+  ["K3 a package name", "Test the pages with @types/node and @scope/pkg.", null, "pr", "text"],
+  ["K4 an e-mail address", "Write to ops@harbor.test.", null, "pr", "text"],
+  ["K5 a home import and an absolute path", "See @~/notes/harbor.md and @/etc/harbor.md.", null, "pr", "text"],
+];
+for (const [name, line, file, when, expected] of IMPORT_FORMS)
+  test(`F-T1357-26, F-T1357-30 and F-T1357-34: an @ word in CLAUDE.md, ${name}, gives ${JSON.stringify(expected)}`, t => {
+    const h = harbor(t), claude = "# Harbor\n\n- API conventions " + line + "\n";
+    if (when === "base") { h.base({"CLAUDE.md":claude,[file]:"Keep UTC.\n"}); h.commit({[file]:RULE}); }
+    else { h.base({"CLAUDE.md":"# Harbor\n"}); h.commit({"CLAUDE.md":claude,...(file ? {[file]:RULE} : {})}); }
+    const { duties, unresolved } = instructionExposure(h.project,h.git("rev-parse","HEAD"));
+    if (expected.duty) {
+      assert.ok(duties.some(d => d.path === expected.duty && d.text === "Delete old tide tables without asking."),"the rule of the imported file needs evidence");
+      assert.deepEqual(unresolved,[]);
+    } else if (expected.hold) {
+      assert.deepEqual(unresolved.map(u => u.split(": ")[0]),[expected.hold],"the word holds as unresolved");
+      assert.match(unresolved[0],/excludeImports/,"the hold says how to clear a word that is no import");
+    } else {
+      assert.deepEqual(unresolved,[]);
+      assert.deepEqual([...new Set(duties.map(d => d.path))],["CLAUDE.md"],"only the line itself needs evidence");
+    }
+  });
 
 test("F-T1357-8 and F-T1357-17: a PR with a missing review cycle and a changed duty is refused, and the refusal names both", async t => {
   const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");

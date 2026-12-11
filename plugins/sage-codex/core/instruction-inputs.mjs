@@ -186,9 +186,11 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
 }
 
 const LINK_KINDS = { "120000": "symlink", "160000": "submodule" };
-function linkHold(files, row) {
-  const link = row.imports && row.path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
+function importHold(files, row) {
+  if (!row.imports || !row.via) return;
+  const link = row.path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
   if (link) return "the import goes through the " + LINK_KINDS[files.get(link).mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST;
+  return row.via + " imports it, but the repository has no such file: correct the import or add the file; if the @ word is no import, put it in a code span or list " + row.path + " in excludeImports in " + MANIFEST;
 }
 
 function snapshot(git, files, cache, importable) {
@@ -231,7 +233,7 @@ function snapshot(git, files, cache, importable) {
       if (seen.size > 8192) throw Error("too many delivered instruction sections");
       let raw = get(path);
       const unknownAt = (why, dependencies = []) => problem(key, path + ": " + why, [path, row.via, ...dependencies].filter(Boolean));
-      if (raw === undefined) { unknownAt(valueOf(path)?.message ?? linkHold(files, row) ?? "resolve the missing or non-regular instruction input"); continue; }
+      if (raw === undefined) { unknownAt(valueOf(path)?.message ?? importHold(files, row) ?? "resolve the missing or non-regular instruction input"); continue; }
       if (!row.heading) for (const target of required(path, files, adapters))
         rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", via: path });
       const sourceText = raw;
@@ -291,12 +293,9 @@ function snapshot(git, files, cache, importable) {
         }
         if (tableRow) finish(title + "\n" + header);
         if (!open[i] || !row.imports) continue;
-        for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@((?:\\ |[^\s\`])+)/g)) {
-          const word = ref[1].replaceAll("\\ ", " "), target = posix.join(directory(path), word), marked = target.replace(/[.,;:!?)\]]+$/, "");
-          const imported = /\\ ?$/.test(ref[1]) ? [marked] : importable(target, marked);
-          if (!word.startsWith("/")) for (const file of imported)
+        for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@((?:\\ |[^\s\\`])+)/g))
+          for (const file of importable(directory(path), ref[1].split("#")[0].replaceAll("\\ ", " ")))
             rows.push({ provider, role, scope, path: file, imports: true, via: path });
-        }
       }
       finish();
       delivered.set(groupKey, { path: canonical, provider, role, scope, heading, activation, bindingSource, sourceDigest: sha(canonicalText), parts });
@@ -345,11 +344,11 @@ function compare(git, main, merged, found) {
   });
   const counted = path => !excluded.every(paths => paths.has(path));
   const present = new Set(trees.flatMap(files => [...files.keys()]).filter(counted));
-  const links = new Set(trees.flatMap(files => [...files].filter(([, { mode }]) => mode === "120000" || mode === "160000").map(([path]) => path)));
-  const linked = path => path.split("/").some((_, i, parts) => links.has(parts.slice(0, i + 1).join("/")));
-  const importable = (target, marked) => {
-    const files = [...new Set([target, marked])].filter(path => present.has(path));
-    return files.length ? files : [marked].filter(path => counted(path) && linked(path));
+  const importable = (folder, word) => {
+    const bare = word.replace(/[.,;:!?)\]]+$/, "");
+    if (!bare || /^~?\//.test(bare)) return [];
+    const [target, marked] = [word, bare].map(w => posix.join(folder, w)), files = [...new Set([target, marked])].filter(path => present.has(path));
+    return files.length || !counted(marked) || /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9_-]*$/.test(bare) ? files : [marked];
   };
   const [before, after] = trees.map(files => snapshot(git, files, cache, importable));
   const unresolved = [];

@@ -729,7 +729,15 @@ The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
-An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. For a path with a space, put a backslash before the space, as Claude Code does: `@Design\ Docs/api-conventions.md`. An `@` word with no file behind it, on the base branch or on the head, is text: a package name such as `@playwright/test`, a home import such as `@~/notes.md`, or an absolute path.
+An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. Sage reads the path of an `@` word as Claude Code does:
+
+- A backslash before a space is part of the path: `@Design\ Docs/api-conventions.md`.
+- Another backslash ends the path: `@docs/rules.md\x` imports `docs/rules.md`.
+- A heading fragment names its file: `@docs/api.md#naming` imports `docs/api.md`.
+
+An `@` word that names no file of the repository, on the base branch or on the head, is unresolved, so the merge check holds the PR. The hold says how to clear it: correct the import or add the file. If the word is no import, such as `@alice`, put it in a code span, or put its path in the `excludeImports` list (see below).
+
+These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`.
 
 When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file. An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below).
 
