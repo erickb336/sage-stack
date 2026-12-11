@@ -1159,8 +1159,9 @@ function backingProblem(dir, task, kind, opt) {
 }
 
 const LEVEL = { low: 1, medium: 2, high: 3 };
+// A row holds a reported key when it is open, or when a decision dismissed or closed it after the report was kept: an older end is of an older problem.
 const onRecord = (reported, findings, decisions, task, at) => reported.filter((f) => !findings.some((g) => g.task === task.id && g.key === f.key && LEVEL[g.severity] >= LEVEL[f.severity]
-  && (g.status !== "closed" || decisions.some((d) => d.task === task.id && d.decision === `${g.key} closed` && d.at > at))));
+  && (g.status === "open" || decisions.some((d) => d.task === task.id && d.at > at && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])))));
 function proofCheck(dir, run, text) {
   const results = run.role === "qa" ? proofResults(text) : new Map(), report = results.size ? readReport(text, { requireComplete: true }) : undefined;
   return report && !report.unreadable && !report.findings.length && read(dir, "findings").some((f) => f.task === run.task && f.severity !== "low" && results.has(f.key)) ? results : new Map();
@@ -4104,7 +4105,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const proof = proofOf(dir, f, t, opt.proof, () => { const branch = taskOf(dir, id).task.branch; return branch ? branchTip(project, branch, env) : ""; });
         const reason = proof && proof.outcome === "not reproduced" ? `not reproduced in ${opt.proof}${opt.reason ? `: ${opt.reason}` : ""}` : opt.reason;
         if (t === "dismiss") Object.assign(f, { reason: need(reason, "--reason for a dismissal"), status: "dismissed" });
-        if (proof) write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` }]);
+        if (proof || t === "dismiss") write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: proof ? `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` : f.reason }]);
         const by = t === "dismiss" ? opt.gate ?? (proof ? opt.proof : "") : "";
         if (by) Object.assign(f, { triage: t, by });
         else delete Object.assign(f, { triage: t }).by;
@@ -4112,6 +4113,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (f.triage === "brief") refuse(`${f.key} is in the brief of ${id}: the first ${f.source} verdict on its build closes it when clean, or makes it a fix. Nothing changed.`);
         if (f.triage !== "fix" && f.triage !== "ask") refuse(`${f.key} is not triaged as fix or ask`);
         f.status = "closed";
+        write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} closed`, why: `finding close of a ${f.triage} finding` }]);
       } else if (sub === "move") {
         const into = opt.into === undefined ? undefined : cell(opt.into).toUpperCase();
         if (into !== undefined && (opt.to !== undefined || opt.size !== undefined)) refuse(`--into moves ${f.key} into an open task, so it takes no --to and no --size. Nothing changed.`);

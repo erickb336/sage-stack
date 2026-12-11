@@ -226,3 +226,32 @@ test("F-T1411-1: a QA report with no finding whose EVIDENCE says reproduced of n
   const qa = s.stop("qa", report({ result: "PASS", evidence: "\n- K7 reproduced the steps of the brief: each one passes", sha: s.h1 }), s.h1);
   assert.match(qa.out, new RegExp(`^${qa.run} done · recorded from its report: no new finding · verdict qa-pass on ${s.h1.slice(0, 7)}, cycle 1$`));
 });
+
+const AGAIN = (key) => `\n- ${key} medium src/app.js:12 on this head a blank row saves again\n  proof: \`node test.mjs\`\n  saw: \`not ok 1 empty name\``;
+
+test("F-T1411-6: a key dismissed before a report does not hold that report's finding, so no hand-recorded clean verdict passes over it", () => {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  const proof = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-1 not reproduced", sha: s.h1 }), s.h1);
+  s.asLead("finding", "triage", "T1", "F-T1-1", "dismiss", "--proof", proof.run);
+  const h2 = s.commit("another change");
+  const second = s.stop("code-reviewer", report({ result: "FINDINGS", status: "blocked", findings: AGAIN("F-T1-1"), sha: h2 }), h2);
+  assert.equal(second.out, "", "a blocked report records nothing at its stop");
+  s.ok("run", "done", second.run, "--status", "done", "--tokens", "5000");
+  assert.match(s.leadNo("verdict", "T1", "--sha", h2, "--kind", "review-clean", "--cycle", "1", "--pr", "7", "--run", second.run), new RegExp(`${second.run}'s report has 1 medium or high finding .* each one needs a row at its severity or above`));
+  s.stop("qa", report({ result: "PASS", sha: h2 }), h2);
+  s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
+  assert.doesNotMatch(s.no("merge-check", "--sha", h2), /may merge/);
+});
+
+test("F-T1411-6: a plain key dismissed by hand does not hold a later report's finding of that key; a dismissal after the report does", () => {
+  const s = setup();
+  s.ok("finding", "add", "T1", "--key", "F1", "--source", "lead", "--severity", "medium", "--summary", "an-old-note");
+  s.ok("finding", "triage", "T1", "F1", "dismiss", "--reason", "the old note is out of scope");
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", status: "blocked", findings: AGAIN("F1"), sha: s.h1 }), s.h1);
+  s.ok("run", "done", review.run, "--status", "done", "--tokens", "5000");
+  const clean = ["verdict", "T1", "--sha", s.h1, "--kind", "review-clean", "--cycle", "1", "--pr", "7", "--run", review.run];
+  assert.match(s.leadNo(...clean), new RegExp(`${review.run}'s report has 1 medium or high finding .* each one needs a row at its severity or above`));
+  s.ok("finding", "triage", "T1", "F1", "dismiss", "--reason", "the chief read the new report: the same old note");
+  assert.match(s.asLead(...clean), /^T1 /, "a dismissal after the report holds its finding");
+});
