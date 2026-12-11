@@ -19,7 +19,7 @@ else if ((m = /^pulls\/(\d+)\/files\?per_page=100$/.exec(path)) && args.includes
 else if (/^commits\/[0-9a-f]{40}$/.test(path)) say({ date: answers.dates?.[path.slice(-40)] ?? "2000-01-01T00:00:00Z", author: answers.author ?? null, committer: answers.committer ?? null });
 else if (/^pulls\/\d+\/reviews\?per_page=100$/.test(path) && args.includes("--paginate")) process.stdout.write((answers.reviews ?? []).map((r) => `${JSON.stringify(r)}\n`).join(""));
 else if (path.startsWith("activity?")) say(answers.activity ?? []);
-else if ((m = /^collaborators\/([^/]+)\/permission$/.exec(path))) say({ permission: answers.permissions?.[decodeURIComponent(m[1])] ?? "none" });
+else if ((m = /^collaborators\/([^/]+)\/permission$/.exec(path))) say({ permission: answers.permissions?.[decodeURIComponent(m[1])] ?? "none", role_name: answers.roles?.[decodeURIComponent(m[1])] ?? answers.permissions?.[decodeURIComponent(m[1])] ?? "none" });
 else if (path.startsWith("pulls?state=closed&")) say((answers.merged ?? []).map((pr) => ({ number: pr.number, merged: pr.merged, updated: pr.merged })));
 else {
   process.stderr.write(`fake gh: no answer for gh ${args.join(" ")}\n`);

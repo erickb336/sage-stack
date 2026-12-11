@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -44,7 +44,7 @@ before(() => {
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) ok("verdict", "T1", "--sha", head, "--kind", kind, "--cycle", "1", "--pr", "41");
   const github = (more = {}) => {
     writeFileSync(log, "");
-    writeFileSync(answers, JSON.stringify({ log, ref: "sage/t1", author: "alice", committer: "alice", activity: [{ after: head, actor: "alice" }], permissions: { carol: "write", dave: "read", alice: "admin" }, ...more }));
+    writeFileSync(answers, JSON.stringify({ log, ref: "sage/t1", author: "alice", committer: "alice", activity: [{ after: head, actor: "alice" }], permissions: { carol: "write", dave: "read", erin: "write", alice: "admin" }, ...more }));
   };
   const check = (name, more) => {
     github(more);
@@ -121,11 +121,51 @@ test("T1421: a failed or unclear GitHub read holds the merge with a line that sa
     assert.equal(passed, false, fail);
     assert.match(said, /^sage: the merge check could not read the approvals of PR 41 from GitHub \(.*\), so it holds the merge: it never merges without them\. Check that gh is logged in, then check again\.$/, fail);
   }
-  const unknown = w.check("no push of the head in GitHub's activity", { activity: [{ after: w.old, actor: "alice" }], reviews: [approval("carol", w.head)] });
-  assert.equal(unknown.passed, false);
-  assert.match(unknown.said, /could not read the approvals of PR 41 from GitHub \(GitHub's activity of the branch sage\/t1 names no person who pushed \w{7}\)/);
   const bad = w.check("a review with no state", { reviews: [{ login: "carol", commit: w.head }] });
   assert.match(bad.said, /could not read the approvals of PR 41 from GitHub \(GitHub gave no list of the reviews of PR 41\)/);
+});
+
+test("T1421: an open request for changes by a teammate with write access holds the merge, also next to an approval, and names that person", () => {
+  turnOn();
+  const held = w.check("changes requested next to an approval", { reviews: [approval("erin", w.head, "CHANGES_REQUESTED"), approval("carol", w.head)] });
+  assert.equal(held.passed, false, held.said);
+  assert.match(held.said, /^sage: waits for review: erin requested changes on PR 41\. /);
+  const older = w.check("changes requested on an older head", { reviews: [approval("erin", w.old, "CHANGES_REQUESTED"), approval("carol", w.head)] });
+  assert.equal(older.passed, false, "GitHub keeps a request for changes on a later push, until that person approves or the review is dismissed");
+  assert.equal(w.check("request for changes dismissed", { reviews: [approval("erin", w.old, "CHANGES_REQUESTED"), approval("erin", w.old, "DISMISSED"), approval("carol", w.head)] }).passed, true);
+  assert.equal(w.check("request for changes by a reader", { reviews: [approval("dave", w.head, "CHANGES_REQUESTED"), approval("carol", w.head)] }).passed, true, "a person with read access does not hold the merge on GitHub either");
+});
+
+test("T1421: an approver with the maintain role counts, as the guide says, and a triage role does not", () => {
+  turnOn();
+  const role = w.check("approval by a maintainer (role_name maintain)", { reviews: [approval("mona", w.head)], permissions: { mona: "write" }, roles: { mona: "maintain" } });
+  assert.equal(role.passed, true, role.said);
+  assert.match(role.said, /; mona, with maintain access, approved head \w{7} on GitHub$/);
+  assert.equal(w.check("approval by a maintainer (permission maintain)", { reviews: [approval("mona", w.head)], permissions: { mona: "maintain" } }).passed, true);
+  const triage = w.check("approval by a triager", { reviews: [approval("tom", w.head)], permissions: { tom: "read" }, roles: { tom: "triage" } });
+  assert.equal(triage.passed, false);
+  assert.match(triage.said, /\(not counted: tom has triage access, not write\)/);
+});
+
+test("T1421: when GitHub's activity names no push of the head (a PR from a fork, a renamed branch), the merge check holds and names that cause, not the login", () => {
+  turnOn();
+  const { passed, said } = w.check("no push of the head in GitHub's activity", { activity: [{ after: w.old, actor: "alice" }], reviews: [approval("carol", w.head)] });
+  assert.equal(passed, false);
+  assert.match(said, new RegExp(`^sage: the merge check holds PR 41: GitHub's activity of the branch sage/t1 names no push of head ${w.head.slice(0, 7)}, for example because the pull request comes from a fork or its branch was renamed\\. `));
+  assert.doesNotMatch(said, /gh is logged in/);
+});
+
+test("T1421: a logbook config that is not valid JSON holds the merge with a line that says so; it never reads team_review as off", () => {
+  turnOn();
+  const book = readdirSync(w.env.SAGE_HOME).find((name) => /-[0-9a-f]{6}$/.test(name)), file = join(w.env.SAGE_HOME, book, "config.json"), was = readFileSync(file, "utf8");
+  writeFileSync(file, "{ team_review: yes");
+  try {
+    const { passed, said, reads } = w.check("logbook config that is not valid JSON", { reviews: [] });
+    assert.equal(passed, false, said);
+    assert.match(said, /^sage: the merge check holds the merge, because .*config\.json is not a JSON object, so it cannot tell if team_review is on\. /);
+    assert.deepEqual(reads.filter((path) => READS.test(path)), []);
+  } finally { writeFileSync(file, was); }
+  assert.equal(w.check("logbook config valid again", { reviews: [approval("carol", w.head)] }).passed, true);
 });
 
 test("T1421: autopilot's merge goes through the shared merge answer, which both hooks call, so a waiting pull request does not merge", () => {
@@ -153,8 +193,13 @@ test("T1421: the board shows a waits-for-review row, not a question for you, whe
   assert.equal(card.loop.now.text, "Waits for review: clean on ccccccc, and a teammate approves PR 41 on GitHub. Nothing for you to do now.");
   const row = boardOverview(board(() => ({ ok: false, review: true, scope: "all", reason: "waits for review: sample" }))).tasks.find((task) => task.id === "T1");
   assert.deepEqual([row.row, row.says, row.needsYou, row.why], ["waits", "waits for review", false, card.loop.now.text], "the row waits, says why, and does not ask the owner");
-  const off = board(() => ({ ok: false, review: true, scope: "all", reason: "waits for review: sample" }), false).tasks[0];
-  assert.deepEqual([off.reasons, taskWord(off).word], [[], "waiting"], "with autopilot off, the owner merges only after the approval, so the row still waits");
+  const offModel = board(() => ({ ok: false, review: true, scope: "all", reason: "waits for review: sample" }), false), off = offModel.tasks[0];
+  const merge = "Autopilot is off, so after a teammate approves PR 41 on GitHub, review and merge it.";
+  assert.deepEqual(off.reasons.map(({ kind, text }) => [kind, text]), [["merge", merge]], "with autopilot off, the owner merges after the approval, and the board says so");
+  assert.deepEqual(taskWord(off), { word: "needs you", reason: merge });
+  assert.doesNotMatch(`${off.loop.now.text} ${off.mergeCheck.text}`, /Nothing for you to do now/);
+  const offRow = boardOverview(offModel).tasks.find((task) => task.id === "T1");
+  assert.deepEqual([offRow.needsYou, offRow.why], [true, merge]);
   const ready = board(() => ({ ok: true, scope: "all", reason: "" })).tasks[0];
   assert.deepEqual([taskWord(ready).word, ready.loop.now.text], ["in progress", "Verified. Autopilot merges PR 41."], "a pull request that does not wait is ready to merge, as before");
   const refused = board(() => ({ ok: false, scope: "all", reason: "T1 refused." })).tasks[0];

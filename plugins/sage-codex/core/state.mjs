@@ -2535,7 +2535,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     const cfg = config(env, home);
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
     if (broken) return { ok: false, reason: `the merge check refuses every merge, because ${broken} in ${join(root, "config.json")} is not a number. Set it with sage config ${broken}=<n> (a whole number from ${floor(broken)} to 10), or remove the key.` };
-    const [listed, strangers, absent] = [known(root, undefined, undefined, readOnly), [], []];
+    const [listed, strangers, absent, unreadable] = [known(root, undefined, undefined, readOnly), [], [], []];
     if (!listed) madeBefore(root);
     if (!listed) return { ok: false, reason: `the known project list is missing, and a read does not make it. A write of the state tool in a logbook of this root, such as ${LIST_WRITE}, makes ${join(root, "projects.tsv")} or says how to get it back.` };
     const each = (logbook === null ? folders(root) : [join(root, logbook)]).flatMap((dir) => {
@@ -2549,7 +2549,9 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const rows = ledger.filter((r) => r.sha === sha);
       if (!rows.length) return [];
       if (!listed.has(basename(dir))) return strangers.push(dir), [];
-      if (savedIn(dir).team_review === true) seen.review = true;
+      const own = jsonObject(join(dir, "config.json"));
+      if (!own) return unreadable.push(join(dir, "config.json")), [];
+      if (own.team_review === true) seen.review = true;
       const [tasks, findings, decisions, runs, gates] = book ? [rowsOf(book.tasks), rowsOf(book.findings), rowsOf(book.decisions), rowsOf(book.runs), rowsOf(book.gates)] : [[], [], [], [], []];
       const repaired = decisions.some((d) => d.decision.startsWith("tasks.tsv started again without rows"));
       const ofPr = pr && (mine === undefined || basename(dir) === mine) ? prHistory(pr, tasks, decisions, ledger) : new Set();
@@ -2634,6 +2636,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     });
     const one = strangers.length === 1;
     if (strangers.length) return { ok: false, reason: `${strangers.map(visible).join(" and ")} ${one ? "has" : "have"} verdicts on ${sha.slice(0, 7)} but ${one ? "is" : "are"} not in the known project list (${join(root, "projects.tsv")}), so the merge check refuses: a logbook that init did not make may be forged. init adds only a project's own logbook folder, so it does not help here. If ${one ? "it is" : "one is"} a project's logbook under another name (a renamed folder or a link), ask the user to give the folder back its own name, or to run ${REBUILD} and check each folder that it prints. If no project uses ${one ? "it" : "one"}, ask the user to remove it.` };
+    if (unreadable.length) return { ok: false, reason: `the merge check holds the merge, because ${unreadable.map(visible).join(" and ")} is not a JSON object, so it cannot tell if team_review is on. Ask the user to fix or remove the file; then check again.` };
     if (!each.length) return { ok: false, reason: `no verdicts recorded for ${sha}. ${seen.docs?.only ? "Record checks-pass on it." : "Record the reviews and QA with sage verdict first."}` };
     if (pr && !each.some((r) => r.ofPr)) return { ok: false, reason: `no task of PR ${pr}${mine === undefined ? "" : ` in this project's logbook (${visible(mine)})`} has verdicts on ${sha.slice(0, 7)}: only ${each.map((r) => `${visible(r.dir)} ${r.id}`).join(", ")} ${each.length === 1 ? "has" : "have"}. Record PR ${pr}'s verdicts under its own task (sage verdict <T> --sha <sha> --pr ${pr}), or set its PR: sage task <T> set pr=${pr}.` };
     const strays = head === undefined ? [] : each.filter((r) => r.ofPr && !r.owns);
