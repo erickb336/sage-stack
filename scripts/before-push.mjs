@@ -61,31 +61,32 @@ function bodyOf(root, body, scratch) {
   const out = join(scratch, `${basename(body)}.json`);
   const run = spawnSync(process.execPath, [join(root, "scripts/test-list.mjs"), join(root, body), out], { cwd: root, encoding: "utf8", env: { ...process.env, HOME: scratch, SAGE_HOME: join(scratch, "sage") } });
   const text = readText(join(root, body));
-  const tests = run.status === 0 ? JSON.parse(readFileSync(out, "utf8")).map((call) => call.source) : [];
-  if (!tests.length || tests.some((source) => typeof source !== "string")) return { shared: text, tests: [] };
-  return { shared: tests.reduce((rest, source) => rest.replace(source, ""), text), tests };
+  const tests = run.status === 0 ? JSON.parse(readFileSync(out, "utf8")) : [];
+  if (!tests.length || tests.some(({ source }) => typeof source !== "string")) return { shared: text, tests: [] };
+  return { shared: tests.reduce((rest, { source }) => rest.replace(source, ""), text), tests };
 }
 
-function helperText(root, file, parts, seen = new Set()) {
+function helperText(root, file, sharedOf, seen = new Set()) {
   if (seen.has(file)) return "";
   seen.add(file);
   const text = readText(join(root, file));
   const helpers = [...text.matchAll(/from\s+["'](\.\/[^"']+)["']|import\(?\s*["'](\.\/[^"']+)["']/g)]
     .map((m) => join(dirname(file), m[1] ?? m[2]))
     .filter((path) => /^scripts\/(?:fixtures\/.+|[\w-]+-tests\.mjs)$/.test(path));
-  return [text, ...helpers.map((path) => parts(file, path) ?? helperText(root, path, parts, seen))].join("\n");
+  return [text, ...helpers.map((path) => sharedOf(path) ?? helperText(root, path, sharedOf, seen))].join("\n");
 }
 
 export function selectTests(root, base, changed, scratch = mkdtempSync(join(tmpdir(), "before-push-"))) {
   const tracked = lines(git(root, "ls-files"));
   const bodies = new Map();
-  const parts = (file, body) => {
-    const part = /^scripts\/([\w-]+)-(\d+)\.test\.mjs$/.exec(file);
-    if (!part || body !== `scripts/${part[1]}-tests.mjs`) return undefined;
+  const partOf = (file) => {
+    const [, name, number] = /^scripts\/([\w-]+)-(\d+)\.test\.mjs$/.exec(file) ?? [];
+    const body = `scripts/${name}-tests.mjs`;
+    if (!name || !tracked.includes(body)) return undefined;
     if (!bodies.has(body)) bodies.set(body, bodyOf(root, body, scratch));
-    const count = tracked.filter((path) => new RegExp(`^scripts/${escape(part[1])}-\\d+\\.test\\.mjs$`).test(path)).length;
+    const count = tracked.filter((path) => new RegExp(`^scripts/${escape(name)}-\\d+\\.test\\.mjs$`).test(path)).length;
     const { shared, tests } = bodies.get(body);
-    return [shared, ...tests.filter((_, k) => k % count === part[2] - 1)].join("\n");
+    return { body, shared, tests: tests.filter((_, k) => k % count === number - 1) };
   };
   const names = changed.map((path) => ({ path, pattern: new RegExp(`(?<![\\w.-])${escape(nameOf(path, tracked))}(?![\\w-])`) }));
   const removed = removedPhrases(root, base, changed);
@@ -98,7 +99,14 @@ export function selectTests(root, base, changed, scratch = mkdtempSync(join(tmpd
     if (read) return `reads "${read.phrase}", which ${read.path} no longer has`;
     return limits.some((pattern) => pattern.test(text)) ? "runs the size limits of npm run check, which a copy with more text can cross" : undefined;
   };
-  return [...test, ...browser].map((file) => ({ file, browser: file.includes("browser"), why: why(helperText(root, file, parts)) })).filter((p) => p.why);
+  const pick = (file) => {
+    const part = partOf(file);
+    const whole = why(helperText(root, file, (path) => (path === part?.body ? part.shared : undefined)));
+    if (whole) return { why: whole };
+    const hits = (part?.tests ?? []).map(({ name, source }) => ({ name, why: why(source) })).filter((hit) => hit.why);
+    return hits.length ? { why: `${hits[0].why}, in ${hits.length} of its tests`, only: hits.map((hit) => hit.name) } : undefined;
+  };
+  return [...test, ...browser].map((file) => ({ file, browser: file.includes("browser"), ...pick(file) })).filter((p) => p.why);
 }
 
 export function ciShard(root, file) {
@@ -160,7 +168,8 @@ export async function beforePush(root, { base, list = false, print = console.log
   await pool(picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
     if (p.browser && !browserReady) return print(`- ${p.file}: skipped, no pinned browser (node scripts/browser-prerequisite.mjs setup); CI's static job runs it. It ${p.why}`);
     const shard = ciShard(root, p.file);
-    const done = await runOne(root, logs, process.execPath, ["--test", p.file], shard ? { ...env, TEST_SHARD: shard } : env);
+    const only = (p.only ?? []).flatMap((name) => ["--test-name-pattern", `^${escape(name)}$`]);
+    const done = await runOne(root, logs, process.execPath, ["--test", ...only, p.file], shard ? { ...env, TEST_SHARD: shard } : env);
     step(done.ok, `${p.file} (${done.time}): ${p.why}`, done.tail);
   });
   const open = lines(git(root, "status", "--porcelain"));

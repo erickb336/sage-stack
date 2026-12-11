@@ -20,7 +20,7 @@ const FILES = {
   "scripts/shard.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { part } from \"../lib/shard.mjs\";\ntest(\"a stand-in run that inherits CI's TEST_SHARD\", () => assert.equal(part(), undefined));\n",
   "scripts/other.test.mjs": "import { test } from \"node:test\";\ntest(\"fails whenever it runs\", () => { throw new Error(\"other ran\"); });\n",
   "scripts/sum-browser.test.mjs": "import \"../lib/sum.mjs\";\n",
-  "scripts/big-tests.mjs": "import assert from \"node:assert/strict\";\nimport { splitTest } from \"./test-split.mjs\";\nconst test = splitTest(2, globalThis.BIG_PART);\ntest(\"sum in part 1\", async () => assert.equal((await import(\"../lib/sum.mjs\")).sum(1, 2), 3));\ntest(\"part 2 fails whenever it runs\", () => { throw new Error(\"part 2 ran\"); });\n",
+  "scripts/big-tests.mjs": "import assert from \"node:assert/strict\";\nimport { splitTest } from \"./test-split.mjs\";\nconst test = splitTest(2, globalThis.BIG_PART);\ntest(\"sum in part 1\", async () => assert.equal((await import(\"../lib/sum.mjs\")).sum(1, 2), 3));\ntest(\"part 2 fails whenever it runs\", () => { throw new Error(\"part 2 ran\"); });\ntest(\"a test of part 1 that reads no changed file fails whenever it runs\", () => { throw new Error(\"it ran\"); });\n",
   "scripts/big-1.test.mjs": "globalThis.BIG_PART = 1;\nawait import(\"./big-tests.mjs\");\n",
   "scripts/big-2.test.mjs": "globalThis.BIG_PART = 2;\nawait import(\"./big-tests.mjs\");\n",
 };
@@ -64,7 +64,7 @@ test("a change that keeps every test green passes, and runs only the tests that 
   assert.match(out, /^✔ npm run build/m);
   assert.match(out, /^✔ npm run check/m);
   assert.match(out, /^✔ scripts\/sum\.test\.mjs \([\d.]+ s\): names lib\/sum\.mjs$/m);
-  assert.match(out, /^✔ scripts\/big-1\.test\.mjs .*: names lib\/sum\.mjs$/m, "the part file of a split body whose test names the file");
+  assert.match(out, /^✔ scripts\/big-1\.test\.mjs .*: names lib\/sum\.mjs, in 1 of its tests$/m, "of a split body, only the test that names the file runs");
   assert.doesNotMatch(out, /other\.test\.mjs|publication-env\.test\.mjs|shard\.test\.mjs|big-2\.test\.mjs/, "a test that reads no changed file does not run, nor a part file whose tests do not read it");
   assert.match(out, /^PASS/m);
 });

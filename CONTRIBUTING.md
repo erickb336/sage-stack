@@ -74,7 +74,7 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
    Before each push, run `npm run before-push`. It finds the CI failures that your own change causes, in a few minutes, without the full suite:
    - It runs `npm run build` and `npm run check`, with their size limits.
-   - It runs each test file that names a file that your branch changed since its merge base with `origin/main`, including the built files. A part file of a split test file runs only when one of its own tests names the file.
+   - It runs each test file that names a file that your branch changed since its merge base with `origin/main`, including the built files. In a part file of a split test file, only the tests that name the file run, unless the shared code of the split file names it.
    - It runs each test file that has a phrase of 5 words that your change removed from a text, such as a regex on a reworded line, and each test file that runs the check on a copy, where more text can cross a size limit.
    - Each file runs alone, with the `TEST_SHARD` of its CI part. A browser test file runs only when the pinned browser is installed; else the list names it as skipped.
    - It fails when a change is in no commit, because a push carries only commits.
