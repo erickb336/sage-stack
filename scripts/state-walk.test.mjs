@@ -114,7 +114,7 @@ test("T1268 test 3: building → merged with no clean cycle refuses at verifying
   w.set(id, "state=briefed");
   w.set(id, "state=building");
   w.as("verdict", id, "--sha", SHA, "--kind", "checks-fail");
-  assert.match(w.refused("task", id, "set", "state=merged"), new RegExp(`^${id} walks building → merged and stops at verifying → verified: ${id} is not verified on a1b2c3d: .*\\. Nothing changed\\.$`));
+  assert.match(w.refused("task", id, "set", "state=merged"), new RegExp(`^${id} walks building → merged and stops at verifying → verified: ${id} is not verified on a1b2c3d: [\\s\\S]*\\. Nothing changed\\.$`));
   w.as("verdict", id, "--sha", "b".repeat(40), "--kind", "checks-pass");
   assert.match(w.set(id, "state=merged"), new RegExp(`^${id} merged · tiny · round 0 · route build · P2 · walked building → reviewing → verifying → verified → merged`));
   assert.deepEqual(w.trail(id), [["walked building → reviewing → verifying → verified → merged", "task set"], ["state merged", "task set"]], "the path row, and the ended state keeps its row");

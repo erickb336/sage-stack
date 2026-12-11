@@ -1260,3 +1260,49 @@ test("F-T1357-6 and F-T1357-7: the duty list tells each reviewer that a judgment
   const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nThe checklist makes a release 30% faster.\n"});
   assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/needs: .*A text that claims a measured gain .* needs a registered comparison: a plan, then an efficacy result\. A judgment does not clear it/);
 });
+
+test("T1436: the merge check lists every gap at once, the chief's step last, and its ready form passes only when the chief's step alone is left", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  const check = (...more) => { try { return { exit:0, text:w.cli("merge-check","--sha",w.head,"--pr","41",...more) }; } catch (e) { return { exit:1, text:e.message }; } };
+  const ready = () => check("--ready"), codexReady = () => { try { return tool.sage(argvFor("merge_check",{project:w.project,sha:w.head,pr:"41",ready:true}),w.env); } catch (e) { return "refused: " + e.message; } };
+  const chiefStep = "T1: chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass.";
+  const fresh = check();
+  assert.equal(fresh.exit,1);
+  assert.match(fresh.text,new RegExp("^T1 has 3 gaps on this SHA:\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\\..*\n- CLAUDE\\.md:5 .*needs instruction evidence.*\n- " + chiefStep.replace(/[.*+?^${}()|[\]\\]/g,"\\$&") + "$"),
+    "a head with no verdicts yet names the missing cycle, the duty and the chief's step");
+  assert.equal(ready().exit,1,"the ready form refuses while a lead's gap is left");
+  const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",[w.judgment(duty)]);
+  w.cli("verdict","T1","--sha",w.head,"--kind","qa-pass","--cycle","1","--pr","41","--run",w.assignment("qa","Quinn").run);
+  const two = check();
+  assert.equal(two.exit,1);
+  const lines = two.text.split("\n");
+  assert.deepEqual([lines.length,lines[0]],[3,"T1 has 2 gaps on this SHA:"],"both gaps print, each on its own line");
+  assert.match(lines[1],/^- CLAUDE\.md:5 .*needs instruction evidence/,"the lead's gap comes first");
+  assert.equal(lines[2],"- " + chiefStep,"the chief's step comes last, marked as the chief's");
+  assert.equal(check().text,two.text,"the order is stable");
+  assert.deepEqual(ready(),two,"the ready form refuses with the same list while a duty has no evidence");
+  assert.equal(codexReady(),"refused: " + two.text,"the Codex merge_check tool with ready refuses too");
+  w.evidence(duty,review,author);
+  assert.deepEqual(check(),{ exit:1, text:chiefStep },"with the evidence recorded, only the chief's step is left");
+  assert.deepEqual(ready(),{ exit:0, text:"Ready for the chief: every gap left is the chief's step.\n" + chiefStep });
+  assert.equal(codexReady(),"Ready for the chief: every gap left is the chief's step.\n" + chiefStep);
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  assert.deepEqual(check(),{ exit:0, text:"T1 may merge: 1 clean cycle on this SHA" });
+  assert.deepEqual(ready(),check());
+});
+
+test("T1436: each duty of the duty list comes with an Instruction line that evidence takes once the reviewer fills in its three values", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  const printed = w.cli("merge-check","--sha",w.head,"--pr","41","--duties").split("\n").map(l => l.trim()).filter(l => l.startsWith("Instruction {"));
+  assert.equal(printed.length,1,"one line for the one duty");
+  const author = w.assignment("implementer","Alix");
+  const unfilled = w.assignment("code-reviewer","Ivy",[printed[0]]);
+  assert.throws(() => w.evidence(duty,unfilled,author),/explain the concrete decision/,"a line copied with its empty values is refused");
+  const filled = JSON.parse(printed[0].slice("Instruction ".length));
+  Object.assign(filled,{decision:"Agents ask before they delete a tide table.",consequence:"The owner keeps old tables.",reason:"Only a person can weigh the wording."});
+  const review = w.assignment("code-reviewer","Ivy",["Instruction " + JSON.stringify(filled)]);
+  assert.match(w.evidence(duty,review,author),/Instruction judgment recorded for CLAUDE\.md:5/,"the filled line is evidence");
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/^0 of 1 instruction duties of PR 41 need evidence/);
+});

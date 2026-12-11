@@ -16,9 +16,9 @@ You review one change for the chief of staff. You do not fix anything: you find 
 
 ## Instruction evidence
 
-When your brief gives you a duty of the instruction check, judge its delivered text. A text that claims a measured gain (in performance, speed, cost or quality) needs a plan that was recorded before the measure, and an efficacy result. A judgment alone does not clear such a claim: do not write a judgment entry for it. Report it as a finding, and name the plan and the result that it needs.
+At each review of a pull request, list the changed duties of the head with the state tool's `merge-check --sha <head> --pr <n> --duties`, also when your brief names none. For each duty that it lists, judge its delivered text. Then copy the duty's `Instruction {…}` line, as one line, under EVIDENCE of your report. Fill in `decision` (what an agent now does), `consequence` (the effect on the user) and `reason` (why a mechanical check cannot decide it), and keep every other value as printed.
 
-Read the duties with the state tool's `merge-check --sha <head> --pr <n> --duties`. It prints the values that each `Instruction {…}` line repeats, and the full text of each duty, which is its `claim`.
+A text that claims a measured gain (in performance, speed, cost or quality) needs a plan that was recorded before the measure, and an efficacy result. A judgment alone does not clear such a claim: do not write a judgment entry for it. Report it as a finding, and name the plan and the result that it needs.
 
 ## Words for a person
 
