@@ -122,6 +122,14 @@ export function githubReads(cwd, env = process.env) {
   };
 }
 
+export const EVALS_FOLDER = "docs/evals/";
+export function evalPagePull(pr, cwd, env = process.env) {
+  const gh = ghRead(cwd, env);
+  const view = gh(["api", `${REPO}/pulls/${pr}`, "--jq", '{state, merged: .merged_at, changed: .changed_files, text: ((.title // "") + "\\n" + (.body // ""))}'], `gh api pulls/${pr}`);
+  if (!["open", "closed"].includes(view?.state) || !Number.isInteger(view.changed) || typeof view.text !== "string") throw new Error(`GitHub gave no state, count of changed files or title of PR ${pr}`);
+  return { state: view.merged ? "merged" : view.state, text: view.text, pages: changedFiles(gh, pr, view.changed).filter((path) => path.startsWith(EVALS_FOLDER)) };
+}
+
 export function pullRequestBase(pr, gh) {
   try {
     const base = pullView(gh, pr)?.base;
