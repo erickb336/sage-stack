@@ -15,7 +15,7 @@ const FILES = {
   "docs/guide.md": GUIDE,
   "lib/sum.mjs": "export const sum = (a, b) => a + b;\n",
   "lib/shard.mjs": "export const part = () => process.env.TEST_SHARD;\n",
-  "scripts/guide.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { readFileSync } from \"node:fs\";\ntest(\"the guide\", () => assert.match(readFileSync(\"docs/\" + \"guide\" + \".md\", \"utf8\"), /when the old phrase holds/));\n",
+  "scripts/publication-env.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { readFileSync } from \"node:fs\";\ntest(\"the guide\", () => assert.match(readFileSync(\"docs/\" + \"guide\" + \".md\", \"utf8\"), /when the old phrase holds/));\n",
   "scripts/sum.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { sum } from \"../lib/sum.mjs\";\ntest(\"sum\", () => assert.equal(sum(1, 2), 3));\n",
   "scripts/shard.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { part } from \"../lib/shard.mjs\";\ntest(\"a stand-in run that inherits CI's TEST_SHARD\", () => assert.equal(part(), undefined));\n",
   "scripts/other.test.mjs": "import { test } from \"node:test\";\ntest(\"fails whenever it runs\", () => { throw new Error(\"other ran\"); });\n",
@@ -65,16 +65,16 @@ test("a change that keeps every test green passes, and runs only the tests that 
   assert.match(out, /^✔ npm run check/m);
   assert.match(out, /^✔ scripts\/sum\.test\.mjs \([\d.]+ s\): names lib\/sum\.mjs$/m);
   assert.match(out, /^✔ scripts\/big-1\.test\.mjs .*: names lib\/sum\.mjs$/m, "the part file of a split body whose test names the file");
-  assert.doesNotMatch(out, /other\.test\.mjs|guide\.test\.mjs|shard\.test\.mjs|big-2\.test\.mjs/, "a test that reads no changed file does not run, nor a part file whose tests do not read it");
+  assert.doesNotMatch(out, /other\.test\.mjs|publication-env\.test\.mjs|shard\.test\.mjs|big-2\.test\.mjs/, "a test that reads no changed file does not run, nor a part file whose tests do not read it");
   assert.match(out, /^PASS/m);
 });
 
-test("F-T1330-2: a reworded text fails the test whose regex reads the removed phrase, although the test never names the file", (t) => {
+test("F-T1330-2: a reworded text fails the test whose regex reads the removed phrase, although the test never names the file and runs in the static job", (t) => {
   const p = project(t);
   p.commit({ "docs/guide.md": GUIDE.replace("when the old phrase holds", "when the new wording holds") });
   const { status, out } = p.run();
   assert.equal(status, 1, out);
-  assert.match(out, /^✖ scripts\/guide\.test\.mjs \([\d.]+ s\): reads "when the old phrase holds", which docs\/guide\.md no longer has$/m);
+  assert.match(out, /^✖ scripts\/publication-env\.test\.mjs \([\d.]+ s\): reads "when the old phrase holds", which docs\/guide\.md no longer has$/m);
   assert.match(out, /^FAIL/m);
 });
 

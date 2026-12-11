@@ -98,7 +98,7 @@ export function selectTests(root, base, changed, scratch = mkdtempSync(join(tmpd
     if (read) return `reads "${read.phrase}", which ${read.path} no longer has`;
     return limits.some((pattern) => pattern.test(text)) ? "runs the size limits of npm run check, which a copy with more text can cross" : undefined;
   };
-  return [...test, ...browser].map((file) => ({ file, browser: browser.includes(file), why: why(helperText(root, file, parts)) })).filter((p) => p.why);
+  return [...test, ...browser].map((file) => ({ file, browser: file.includes("browser"), why: why(helperText(root, file, parts)) })).filter((p) => p.why);
 }
 
 export function ciShard(root, file) {
@@ -164,7 +164,7 @@ export async function beforePush(root, { base, list = false, print = console.log
   const browserReady = !picked.some((p) => p.browser) || spawnSync(process.execPath, ["scripts/browser-prerequisite.mjs", "check"], { cwd: root, env, stdio: "ignore" }).status === 0;
   const runs = await pool(picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
     if (p.browser && !browserReady) return { skipped: true };
-    const shard = p.browser ? undefined : ciShard(root, p.file);
+    const shard = ciShard(root, p.file);
     return runOne(root, logs, process.execPath, ["--test", p.file], shard ? { ...env, TEST_SHARD: shard } : env);
   });
   picked.forEach((p, k) => {
