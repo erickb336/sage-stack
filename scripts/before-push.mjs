@@ -106,7 +106,7 @@ export function selectTests(root, base, changed, scratch = mkdtempSync(join(tmpd
     const hits = (part?.tests ?? []).map(({ name, source }) => ({ name, why: why(source) })).filter((hit) => hit.why);
     return hits.length ? { why: `${hits[0].why}, in ${hits.length} of its tests`, only: hits.map((hit) => hit.name) } : undefined;
   };
-  return [...test, ...browser].map((file) => ({ file, browser: file.includes("browser"), ...pick(file) })).filter((p) => p.why);
+  return [...test, ...browser].map((file) => ({ file, ...pick(file) })).filter((p) => p.why);
 }
 
 export function ciShard(root, file) {
@@ -126,7 +126,7 @@ function runOne(root, logs, command, args, env) {
     child.stderr.on("data", (chunk) => { out += chunk; });
     child.on("close", (code) => {
       writeFileSync(log, out);
-      resolve({ ok: code === 0, time: seconds(start), tail: out.trimEnd().split("\n").slice(-30).join("\n") });
+      resolve({ ok: code === 0, time: seconds(start), out, tail: out.trimEnd().split("\n").slice(-30).join("\n") });
     });
   });
 }
@@ -164,12 +164,13 @@ export async function beforePush(root, { base, list = false, print = console.log
     for (const { file, why } of picked) print(`  ${file}: ${why}`);
     return { failed, logs, picked };
   }
-  const browserReady = !picked.some((p) => p.browser) || spawnSync(process.execPath, ["scripts/browser-prerequisite.mjs", "check"], { cwd: root, env, stdio: "ignore" }).status === 0;
+  let browserReady;
+  const noBrowser = (out) => out.includes("Browser prerequisite:") && !(browserReady ??= spawnSync(process.execPath, ["scripts/browser-prerequisite.mjs", "check"], { cwd: root, env, stdio: "ignore" }).status === 0);
   await pool(picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
-    if (p.browser && !browserReady) return print(`- ${p.file}: skipped, no pinned browser (node scripts/browser-prerequisite.mjs setup); CI's static job runs it. It ${p.why}`);
     const shard = ciShard(root, p.file);
     const only = (p.only ?? []).flatMap((name) => ["--test-name-pattern", `^${escape(name)}$`]);
     const done = await runOne(root, logs, process.execPath, ["--test", ...only, p.file], shard ? { ...env, TEST_SHARD: shard } : env);
+    if (!done.ok && noBrowser(done.out)) return print(`- ${p.file}: skipped, no pinned browser (node scripts/browser-prerequisite.mjs setup); CI's static job runs it. It ${p.why}`);
     step(done.ok, `${p.file} (${done.time}): ${p.why}`, done.tail);
   });
   const open = lines(git(root, "status", "--porcelain"));

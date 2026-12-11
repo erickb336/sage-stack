@@ -19,7 +19,7 @@ const FILES = {
   "scripts/sum.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { sum } from \"../lib/sum.mjs\";\ntest(\"sum\", () => assert.equal(sum(1, 2), 3));\n",
   "scripts/shard.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { part } from \"../lib/shard.mjs\";\ntest(\"a stand-in run that inherits CI's TEST_SHARD\", () => assert.equal(part(), undefined));\n",
   "scripts/other.test.mjs": "import { test } from \"node:test\";\ntest(\"fails whenever it runs\", () => { throw new Error(\"other ran\"); });\n",
-  "scripts/sum-browser.test.mjs": "import \"../lib/sum.mjs\";\n",
+  "scripts/sum-browser.test.mjs": "import \"../lib/sum.mjs\";\nthrow new Error(\"Browser prerequisite: completion marker missing\");\n",
   "scripts/big-tests.mjs": "import assert from \"node:assert/strict\";\nimport { splitTest } from \"./test-split.mjs\";\nconst test = splitTest(2, globalThis.BIG_PART);\ntest(\"sum in part 1\", async () => assert.equal((await import(\"../lib/sum.mjs\")).sum(1, 2), 3));\ntest(\"part 2 fails whenever it runs\", () => { throw new Error(\"part 2 ran\"); });\ntest(\"a test of part 1 that reads no changed file fails whenever it runs\", () => { throw new Error(\"it ran\"); });\n",
   "scripts/big-1.test.mjs": "globalThis.BIG_PART = 1;\nawait import(\"./big-tests.mjs\");\n",
   "scripts/big-2.test.mjs": "globalThis.BIG_PART = 2;\nawait import(\"./big-tests.mjs\");\n",
@@ -104,7 +104,7 @@ test("a change that no commit holds fails, because a push would not carry what t
   assert.match(out, /^✖ no commit holds 1 of the changes \(git status\)/m);
 });
 
-test("a selected browser test without the pinned browser is listed as skipped, and does not fail the run", (t) => {
+test("a selected browser test that stops on the missing pinned browser is listed as skipped, and does not fail the run", (t) => {
   const p = project(t);
   p.commit({ "lib/sum.mjs": "export const sum = (a, b) => b + a;\n" });
   const { status, out } = p.run();
