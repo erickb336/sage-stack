@@ -182,6 +182,31 @@ npm run tour
 
 For board QA, `node scripts/board-sample.mjs <empty folder>` writes sample logbooks (made-up data), with sample agent slots for the Agents page. It prints the board sources as JSON.
 
+## The reviewer replay
+
+The reviewer replay measures one reviewer definition on past heads. It reviews 20 heads that had a known real problem and 5 clean heads, 2 times each, and scores the result. Use it to compare a changed reviewer with today's code reviewer: change only the definition, and keep the manifest and the scoring.
+
+- `scripts/replay/manifest.json` holds the picks: the task, the pull request, the head and base SHAs, and for a known problem its finding (key, severity, file, cause and class). `node scripts/replay.mjs check` refuses a pick whose brief holds its known finding.
+- Each review is a headless Claude Code process (`claude -p`) in a scratch copy of the head. It gets the definition and its skills as its system prompt, and a brief with the task's goal, its acceptance lines and the diff from base to head. It has no Edit or Write tool. Its home folder, its Claude Code settings and its sage home are in the output folder, and Claude Code's sandbox lets it write only in its own scratch folder.
+- A judge model reads each review of a known head and says whether the review names the known problem: the same file and the same cause. A hand-check of 10 trials by a person measures the judge.
+- Recall counts a known problem that a review names at medium or high, because only those stop a merge. The false-alarm rate counts the reviews of clean heads with a medium or high finding. The noise floor is the share of heads whose two reviews disagree. Each rate has its 95% Wilson range.
+- The replay stops when the reviews have spent the budget (25 M weighted tokens by default). It also stops at half of the reviews when their cost shows that all of them would spend more.
+
+To rerun the replay for a changed reviewer:
+
+1. Set `CLAUDE_CODE_OAUTH_TOKEN` (a token from `claude setup-token`) or `ANTHROPIC_API_KEY` in the environment. The replay never reads or writes `~/.claude`.
+2. Run the replay with the path of the changed definition and a new, empty output folder outside the repository:
+   ```sh
+   node scripts/replay.mjs run --reviewer <path to the changed agent file> --out <folder>
+   ```
+3. Write the hand-check: read the reviews of 10 trials of known heads in `<folder>/trials/`, and write your own answer for each to `<folder>/hand-check.json`, as `[{"trial": "<trial id>", "hit": true}]`. Then score again:
+   ```sh
+   node scripts/replay.mjs score --out <folder>
+   ```
+4. Compare `<folder>/scores.json` with the baseline's `scores.json`. A difference smaller than the baseline's noise floor is not a measured change.
+
+The same `run` command continues after a stop: it skips each trial that has a result. `--only <id,id>` reviews only some picks. `--trials`, `--parallel`, `--budget` and `--model` change the defaults: 2 trials, 4 reviews at a time, 25000000 weighted tokens and opus.
+
 ## Credit
 
 sage's principles come from pstack, by Lauren Tan (poteto), under the MIT licence. sage keeps its own text of each principle in `principles/`, and it does not copy or sync pstack.
