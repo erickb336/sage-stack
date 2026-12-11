@@ -375,7 +375,7 @@ function runningCodex(roots, env) {
     const binary = real(join(dir, "apply_patch"));
     if (!binary || inside(binary, roots)) continue;
     try {
-      const out = execFileSync(binary, ["--version"], { env, encoding: "utf8", timeout: readTime(5000, "apply_patch --version"), stdio: ["ignore", "pipe", "ignore"] });
+      const out = execFileSync(binary, ["--version"], { env, encoding: "utf8", timeout: readTime(5000, "apply_patch --version"), maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"] });
       return /^codex-cli (\S+)\s*$/.exec(out)?.[1] ?? null;
     } catch { return null; }
   }
@@ -383,7 +383,7 @@ function runningCodex(roots, env) {
 }
 function repositoryOf(gh, cwd, env) {
   try {
-    const name = execFileSync(gh, ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { argv0: "gh", cwd, env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }, encoding: "utf8", timeout: readTime(3000, "gh repo view"), stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const name = execFileSync(gh, ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { argv0: "gh", cwd, env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }, encoding: "utf8", timeout: readTime(3000, "gh repo view"), maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"] }).trim();
     return /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(name) ? name : undefined;
   } catch { return undefined; }
 }

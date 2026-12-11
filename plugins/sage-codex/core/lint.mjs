@@ -21,7 +21,7 @@ const TOO_LARGE = "sage-lint-too-large-";
 export function toolsAstGrep(tools) {
   const path = join(tools, "node_modules", ".bin", "ast-grep");
   if (!existsSync(path)) return null;
-  const run = spawnSync(path, ["--version"], { encoding: "utf8", timeout: 10_000 });
+  const run = spawnSync(path, ["--version"], { encoding: "utf8", timeout: 10_000, maxBuffer: 2 ** 20 });
   return run.status === 0 && run.stdout.trim() === `ast-grep ${AST_GREP_VERSION}` ? path : null;
 }
 

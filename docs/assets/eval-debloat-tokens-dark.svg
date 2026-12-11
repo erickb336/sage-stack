@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 593" width="1100" height="593" role="img" aria-label="Where the agent tokens go, measured as the share of weighted tokens of 1,500 Claude runs, 1,026 million in all: reviews and QA 42.7%, build 38.4%, lead 11.2%, investigate 4.3%, design and PE check 3.4%.">
+<style>.pulse{animation:pulse 5s ease-in-out infinite}@keyframes pulse{50%{opacity:.55}}@media (prefers-reduced-motion:reduce){.pulse{animation:none}}</style>
+<defs>
+
+<clipPath id="eval-debloat-tokens-d-frame"><rect width="1100" height="593" rx="24"/></clipPath>
+</defs>
+<g clip-path="url(#eval-debloat-tokens-d-frame)">
+<rect width="1100" height="593" rx="24" fill="#0C0806"/>
+<text x="36" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="800" fill="#FFC93C" text-anchor="start" letter-spacing="2"><tspan x="36" dy="0">WHERE THE AGENT TOKENS GO</tspan></text>
+<text x="36" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Reviews and QA</tspan></text>
+<rect x="36" y="108" width="703.7" height="30" rx="4" fill="#FF6A0F"/>
+<text x="751.7" y="132" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="751.7" dy="0">42.7%</tspan></text>
+<text x="36" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Build</tspan></text>
+<rect x="36" y="188" width="632.8" height="30" rx="4" fill="#FF6A0F"/>
+<text x="680.8" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="680.8" dy="0">38.4%</tspan></text>
+<text x="36" y="256" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Lead</tspan></text>
+<rect x="36" y="268" width="184.6" height="30" rx="4" fill="#FF6A0F"/>
+<text x="232.6" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="232.6" dy="0">11.2%</tspan></text>
+<text x="36" y="336" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Investigate</tspan></text>
+<rect x="36" y="348" width="70.9" height="30" rx="4" fill="#FF6A0F"/>
+<text x="118.9" y="372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="118.9" dy="0">4.3%</tspan></text>
+<text x="36" y="416" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Design and PE check</tspan></text>
+<rect x="36" y="428" width="56" height="30" rx="4" fill="#FF6A0F"/>
+<text x="104" y="452" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="104" dy="0">3.4%</tspan></text>
+<text x="36" y="506" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="36" dy="0">Measured: share of weighted tokens, 1,500 Claude runs,</tspan><tspan x="36" dy="33.599999999999994">1,026 million weighted tokens in all.</tspan></text>
+</g>
+<rect x="0.75" y="0.75" width="1098.5" height="591.5" rx="23.25" fill="none" stroke="#3A2414" stroke-width="1.5"/>
+</svg>
