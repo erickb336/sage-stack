@@ -1455,7 +1455,7 @@ test("F-T301-59, F-T301-66, T1411: a low finding is never triaged fix, so no low
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "m");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "l");
   s.ok("finding", "triage", "T1", "F-T1-1", "fix");
-  assert.match(s.no("finding", "triage", "T1", "F-T1-2", "fix"), /^sage: F-T1-2 is low, and a low finding never joins a repair round\. .* To repair it in a round, the chief raises it first: sage finding add T1 --key F-T1-2 --severity medium\. Nothing changed\.$/);
+  assert.match(s.no("finding", "triage", "T1", "F-T1-2", "fix"), /^sage: F-T1-2 is low, and a low finding never joins a repair round\. .* To repair it in a round, the chief raises it first \(sage finding add T1 --key F-T1-2 --severity medium\), then triages it fix\. Nothing changed\.$/);
   assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /, "the round takes only the medium finding");
   s.ok("task", "T1", "set", "state=reviewing");
   assert.equal(s.ok("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "polish only"), "F-T1-2 dismissed · dismiss", "the low finding is dismissed while the medium key is open");
@@ -1471,8 +1471,10 @@ test("T1411 cut 3: a low fix row of an older logbook joins no round; the chief r
   writeFileSync(file, readFileSync(file, "utf8").replace("\tlow\tl\t\t\topen\t", "\tlow\tl\tfix\t\topen\t"));
   assert.equal(rows(s.dir, "findings")[0].triage, "fix", "the older logbook has a low finding triaged fix");
   assert.match(s.no("round", "T1"), /^sage: T1 has no open findings marked fix that a round takes: a round takes only medium and high findings\. A low finding stays open on the task's polish list/);
-  s.ok("finding", "add", "T1", "--key", "F-T1-1", "--severity", "medium");
-  assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /, "once raised, it joins a round");
+  assert.match(s.ok("finding", "add", "T1", "--key", "F-T1-1", "--severity", "medium"), /^F-T1-1 open again · medium · T1$/);
+  assert.equal(rows(s.dir, "findings")[0].triage, "", "a raise opens the finding again, with no triage");
+  s.ok("finding", "triage", "T1", "F-T1-1", "fix");
+  assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /, "once raised and triaged fix, it joins a round");
 });
 
 test("F-T301-49: a task at verifying goes back to reviewing, so that the cycles run again on a head that moved", () => {

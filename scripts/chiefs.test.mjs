@@ -866,7 +866,7 @@ for (const [name, own, other] of pairs) {
     w.lead(lead, "task", "T2", "set", "state=reviewing");
     assert.throws(() => w.lead(lead, "finding", "close", "T2", "F-T2-1"), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/);
     assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit, move T2 to reviewing: the next cycle confirms each fix, with qa in it$/);
-    w.owner("task", "T2", "set", "state=reviewing");
+    w.owner("task", "T2", "set", "state=reviewing", "pr=5");
     const check = w.lead(lead, "run", "add", "T2", "--role", "qa").split(" ")[0];
     own.keepReport(w.project, { task: "T2", run: check, role: "qa", sha: SHA, text: reportFor("qa-pass") }, w.env);
     w.lead(lead, "run", "done", check, "--status", "done", "--tokens", "1");

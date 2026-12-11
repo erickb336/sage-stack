@@ -6193,11 +6193,12 @@ test("F-T289-31, T928: while a helper's lease is live, run done says to wait for
   assert.match(leadVerdict(s, "qa-pass", run) ?? "", /^sage: R5 still runs: end it after its helper's report/);
 });
 
-test("F-T289-32: a round does not drop the findings of an earlier round: the high run still needs its finding to end", () => {
+test("F-T289-32: a round does not drop the findings of an earlier round: a high run that the state tool did not record still needs its finding to end", () => {
   const s = leadSession();
-  setState(s, "T1", "reviewing");
   const run = leadAdd(s, "code-reviewer");
   helpRun(s, run, "code-reviewer", LEAD, HIGH_ONE);
+  assert.equal(readFileSync(join(s.sage("logbook").trim(), "findings.tsv"), "utf8").includes("deletes user data"), false, "T1411: a stop outside a cycle records nothing");
+  setState(s, "T1", "reviewing");
   s.sage("finding", "triage", "T1", "F-T1-2", "fix");
   const HELD = GAP("R5", "Y1 \\(high\\)");
   assert.match(denied(stateRun(s, "round T1")) ?? "", HELD, "the lead's round waits for the high's row too (T970)");

@@ -4032,7 +4032,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const t = need(more[1], "fix, dismiss or ask");
         if (!["fix", "dismiss", "ask"].includes(t)) refuse("triage is fix, dismiss or ask");
         if (t === "dismiss" && f.status === "closed") refuse(`${f.key} is closed: a closed finding is a fix, so it is not dismissed. A new head confirms it.`);
-        if (t === "fix" && f.severity === "low") refuse(`${f.key} is low, and a low finding never joins a repair round. ${POLISH} To repair it in a round, the chief raises it first: sage finding add ${id} --key ${f.key} --severity medium. Nothing changed.`);
+        if (t === "fix" && f.severity === "low") refuse(`${f.key} is low, and a low finding never joins a repair round. ${POLISH} To repair it in a round, the chief raises it first (sage finding add ${id} --key ${f.key} --severity medium), then triages it fix. Nothing changed.`);
         if (opt.gate !== undefined) ownerGate(dir, id, f.key, t === "dismiss" && opt.proof === undefined ? "dismiss" : "", opt.gate);
         const proof = proofOf(dir, f, t, opt.proof, () => { const branch = taskOf(dir, id).task.branch; return branch ? branchTip(project, branch, env) : ""; });
         const reason = proof && proof.outcome === "not reproduced" ? `not reproduced in ${opt.proof}${opt.reason ? `: ${opt.reason}` : ""}` : opt.reason;

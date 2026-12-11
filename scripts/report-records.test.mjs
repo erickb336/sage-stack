@@ -153,7 +153,7 @@ test("T1411 cut 3: round takes no low finding as a fix key, also a low one triag
   const file = join(s.dir, "findings.tsv"), [head, ...rows] = readFileSync(file, "utf8").trim().split("\n"), cols = head.split("\t");
   writeFileSync(file, [head, ...rows.map((row) => row.split("\t").with(cols.indexOf("triage"), "fix").join("\t"))].join("\n") + "\n");
   assert.match(s.leadNo("round", "T1"), /T1 has no open findings marked fix that a round takes: a round takes only medium and high findings\. A low finding stays open on the task's polish list/);
-  assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /a low finding never joins a repair round\..*the chief raises it first: sage finding add T1 --key F-T1-1 --severity medium/);
+  assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /a low finding never joins a repair round\..*the chief raises it first \(sage finding add T1 --key F-T1-1 --severity medium\), then triages it fix/);
   s.ok("finding", "add", "T1", "--key", "F-T1-1", "--severity", "medium");
   s.ok("finding", "triage", "T1", "F-T1-1", "fix");
   assert.match(s.ok("round", "T1"), /fix F-T1-1 /, "the chief's raise lets the finding join a round");
