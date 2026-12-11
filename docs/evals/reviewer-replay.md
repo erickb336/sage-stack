@@ -1,6 +1,6 @@
 # Reviewer replay: how well today's code reviewer finds known problems
 
-This page gives the first replay of sage's code reviewer on past heads. Main point: on heads with a known real problem, the code reviewer named the problem at medium or high in 7 of 34 reviews (21%). Two reviews of the same head often disagree: in 8 of 20 heads, one review had a medium or high finding and the other had none. A review costs a median of 169,000 weighted tokens and 6.1 minutes. By the speed study's stop rule, replay path D is dropped.
+This page gives the first replay of sage's code reviewer on past heads. Main point: on heads with a known real problem, the code reviewer named the problem at medium or high in 7 of 34 reviews (21%). Two reviews of the same head often disagree: in 8 of the 20 heads with two reports, one review had a medium or high finding and the other had none. A review costs a median of 169,000 weighted tokens and 6.1 minutes. By the speed study's stop rule, replay path D is dropped.
 
 | | |
 | --- | --- |
@@ -20,7 +20,8 @@ How often does today's code reviewer find a real problem? How often do two revie
 - **The heads.** 20 heads had a known real problem: a reviewer found a medium or high finding on that exact head, and a later commit fixed it. 5 clean heads merged with every verdict clean and no later medium or high finding.
 - **The reviews.** The code reviewer's definition of 5 Dec 2026 (before the duty lines of PR 778) reviewed each head 2 times. Each review ran in a scratch copy of the head, with no edit tools and no GitHub login. Its brief had the task's goal and acceptance lines, never the known finding.
 - **The judge.** A judge model read each review of a known head. It said whether a finding names the same file and the same cause.
-- **The checks.** The scoring script ran again on a copy of the results, and a second script counted every number again from the review and judge files. Both gave the same numbers. A person compared the judge with 10 reviews by hand.
+- **The checks.** The scoring script ran again on a copy of the results, and a second script counted every number again from the review and judge files. Both gave the same numbers.
+- **The hand check.** An agent, not a person, compared the judge with 10 reviews by hand. Its input showed the judge's answer for each review, so the check was not blind: it can show that the judge's answers are plausible, not that an independent reader gives the same answers. A blind hand check is still to do.
 
 ## The results
 
@@ -30,9 +31,9 @@ How often does today's code reviewer find a real problem? How often do two revie
 | Known problem named at medium or high (it stops the merge) | 7 of 34 judged reviews (21%) | 10 to 37% | measured |
 | Known problem named at any severity | 12 of 34 (35%) | 21 to 52% | measured |
 | Clean head with a medium or high finding | 2 of 8 reviews (25%) | 7 to 59% | measured |
-| Heads whose two reviews differ: one has a medium or high finding, the other has none | 8 of 20 heads with two reports (40%) | 22 to 61% | measured |
-| Heads whose two reviews differ on the known problem at medium or high | 5 of 20 (25%) | 11 to 47% | measured |
-| The judge agrees with the hand check | 10 of 10 | 72 to 100% | measured |
+| Heads whose two reviews differ: one has a medium or high finding, the other has none | 8 of 20 heads with two reports (40%): 16 known heads and 4 clean heads | 22 to 61% | measured |
+| Known heads whose two reviews differ on the known problem at medium or high | 3 of 16 known heads with two judged reviews (19%) | 7 to 43% | measured |
+| The judge agrees with the agent's hand check, which saw the judge's answers (not blind) | 10 of 10 | 72 to 100% | measured |
 
 <a href="../assets/eval-replay-rates-light.svg">
 <picture>
@@ -58,11 +59,11 @@ All counts are measured; the classes come from the hand sort of the [check-first
 | Measure | Value | Kind |
 | --- | --- | --- |
 | Weighted tokens per review | median 169,000 (p25 152,000, p90 271,000; 42 reviews) | measured |
-| Minutes per review | median 6.1 (p25 3.7, p90 25.3, maximum 34; 42 reviews) | measured |
+| Minutes per review, from the start to the end of the process | median 6.1 (p25 3.7, p90 25.3, maximum 34; 42 reviews) | measured |
 | The whole run | 8.93 M weighted tokens for the reviews (1.24 M of them in the 8 failed reviews) and 0.10 M for the judge, of a 32 M budget | measured |
 | Agent time, all 50 reviews | 13.5 h: 7.5 h in the 42 reviews with a report, 6 h in the 8 that reached the time limit | measured |
 
-The reviews ran 4 at a time on the owner's computer, and the times include that load.
+The reviews ran 4 at a time on the owner's computer, and the times include that load. Each of the 42 reviews ended its process normally. From PR 767 on, a review also records the minutes to its report, so a review that waits after its report does not add the wait to its cost.
 
 ### The 8 failed reviews
 
@@ -74,7 +75,7 @@ Each failed review reached the harness's time limit of 45 minutes. Each one was 
 | The review still ran tests at the limit, with no report. | 3 |
 | The review wrote its full report after 22 minutes. A background test run kept the process open, and the harness dropped the report because the process did not end normally. | 1 |
 
-In live work, a reviewer's brief gives the head's test results, so the reviewer runs only the test files that they do not cover. The replay brief gives none. This pull request turns off background commands in a replay review, and keeps a readable report also when the time limit stops the process after it. The 8 reviews did not run again.
+In live work, a reviewer's brief gives the head's test results, so the reviewer runs only the test files that they do not cover. The replay brief gives none. This pull request turns off background commands in a replay review. It keeps a complete report also when the time limit stops the process after it, and it never counts a half report. The 8 reviews did not run again.
 
 ### Calls to other machines
 
@@ -109,15 +110,15 @@ One of the 5 heads has more evidence. Its failed review is the one that wrote a 
 - Each known head has one known problem. A review can find other real problems; they count as neither a hit nor a false alarm.
 - A medium or high finding on a clean head counts as a false alarm. Both such findings name a specific cause and a proof, so they can be real problems that the first review missed. Nobody checked them.
 - 7 known problems came from the security reviewer, QA or the UX reviewer. This replay asks only the code reviewer, so a miss of such a problem is not a fault of the code reviewer alone.
-- The judge is a model. The hand check agreed in 10 of 10, but 10 reviews give a wide range (72 to 100%).
-- 6 known reviews failed, so recall counts 34 reviews, not 40. The 3 heads with two failed reviews are heads whose test files run long, so the missing reviews are not a random sample.
+- The judge is a model. The agent's hand check agreed in 10 of 10, but that check saw the judge's answers, so it was not blind, and 10 reviews give a wide range (72 to 100%).
+- 6 reviews of known heads failed, so recall counts 34 reviews, not 40. The 6 are on 4 known heads whose test files run long (2 of these heads failed in both reviews), so the missing reviews are not a random sample.
 - The measured reviewer is the definition of 5 Dec 2026. PR 778 changed it on 11 Dec 2026.
 
 ## What changed because of it
 
-- **The harness.** A replay review runs no background command, and a readable report counts after a stop (PR 767).
+- **The harness.** A replay review runs no background command. A complete report counts after a stop, a half report never counts, and the minutes stop at the report (PR 767).
 - **Replay path D is dropped** by the stop rule (see above). Speed changes keep the live quality bars of the speed floor study.
-- **The baseline for the next reviewer changes.** The judge replay (T1413) and the re-review of only the part that changed (T1415) compare with these numbers, with the same scoring. A comparison needs two reviews of each head, because two reviews of one head differ in 40% of heads.
+- **The baseline for the next reviewer changes.** The judge replay (T1413) and the re-review of only the part that changed (T1415) compare with these numbers, with the same scoring. A comparison needs two reviews of each head, because two reviews of one head differ on any medium or high finding in 8 of 20 heads (40%), and on the known problem in 3 of 16 known heads (19%).
 - **What the numbers point to.** 18 of the 27 misses are problems that another review role found first, or that a contract test from the acceptance lines could catch (measured). So a single judge must show on these heads that it also finds the problems of the other three roles before it replaces the four reviews. Contract tests from the acceptance lines ([check first](check-first.md)) address the second group.
 
 | Change | Task | Pull request | State on 11 Dec 2026 |

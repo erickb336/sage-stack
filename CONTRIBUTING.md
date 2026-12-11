@@ -197,9 +197,9 @@ For board QA, `node scripts/board-sample.mjs <empty folder>` writes sample logbo
 The reviewer replay measures one reviewer definition on past heads. It reviews 20 heads that had a known real problem and 5 clean heads, 2 times each, and scores the result. Use it to compare a changed reviewer with today's code reviewer: change only the definition, and keep the manifest and the scoring.
 
 - `scripts/replay/manifest.json` holds the picks: the task, the pull request, the head and base SHAs, and for a known problem its finding (key, severity, file, cause and class). `node scripts/replay.mjs check` refuses a pick whose brief holds its known finding.
-- Each review is a headless Claude Code process (`claude -p`) in a scratch copy of the head. It gets the definition and its skills as its system prompt, and a brief with the task's goal, its acceptance lines and the diff from base to head. It has no Edit or Write tool. Its home folder, its Claude Code settings and its sage home are in the output folder, and Claude Code's sandbox lets it write only in its own scratch folder. Background commands are off, so a review cannot end its turn to wait for a test run. A readable report counts also when the time limit (45 minutes) stops the process after it.
-- A judge model reads each review of a known head and says whether the review names the known problem: the same file and the same cause. A hand-check of 10 trials by a person measures the judge.
-- Recall counts a known problem that a review names at medium or high, because only those stop a merge. The false-alarm rate counts the reviews of clean heads with a medium or high finding. The noise floor is the share of heads whose two reviews disagree. Each rate has its 95% Wilson range.
+- Each review is a headless Claude Code process (`claude -p`) in a scratch copy of the head. It gets the definition and its skills as its system prompt, and a brief with the task's goal, its acceptance lines and the diff from base to head. It has no Edit or Write tool. Its home folder, its Claude Code settings and its sage home are in the output folder, and Claude Code's sandbox lets it write only in its own scratch folder. Background commands are off, so a review cannot end its turn to wait for a test run. A complete report (a RESULT, and a FINDINGS field with its findings) counts also when the time limit (45 minutes) stops the process after it. A half report never counts. The minutes of a review stop at its report.
+- A judge model reads each review of a known head and says whether the review names the known problem: the same file and the same cause. A hand check of 10 trials measures the judge. The hand check must be blind: the person who checks reads the reviews and the known problems, never the judge's answers.
+- Recall counts a known problem that a review names at medium or high, because only those stop a merge. The false-alarm rate counts the reviews of clean heads with a medium or high finding. Two measures show how much two reviews of one head differ. `noiseKnown` counts the known heads whose two reviews differ on the known problem at medium or high. `noiseAny` counts the heads whose two reviews differ on any medium or high finding: the stop rule of the speed floor study uses it. Each rate has its 95% Wilson range.
 - The replay stops when the reviews have spent the budget (25 M weighted tokens by default). It also stops at half of the reviews when their cost shows that all of them would spend more.
 
 To rerun the replay for a changed reviewer:
@@ -209,13 +209,13 @@ To rerun the replay for a changed reviewer:
    ```sh
    node scripts/replay.mjs run --reviewer <path to the changed agent file> --out <folder>
    ```
-3. Write the hand-check: read the reviews of 10 trials of known heads in `<folder>/trials/`, and write your own answer for each to `<folder>/hand-check.json`, as `[{"trial": "<trial id>", "hit": true}]`. Then score again:
+3. Write the hand check, blind to the judge. For 10 trials of known heads, read the review in `<folder>/trials/` and the known problem of its pick in the manifest. Write your own answer for each to `<folder>/hand-check.json`, as `[{"trial": "<trial id>", "hit": true}]`. Do not open `<folder>/judge/` before you write all 10 answers. Then score again:
    ```sh
    node scripts/replay.mjs score --out <folder>
    ```
-4. Compare `<folder>/scores.json` with the baseline's `scores.json`. A difference smaller than the baseline's noise floor is not a measured change.
+4. Compare `<folder>/scores.json` with the numbers of the baseline on the [reviewer replay page](docs/evals/reviewer-replay.md). For recall, the spread between two reviews is `noiseKnown` (3 of 16 known heads in the baseline). For any medium or high finding, it is `noiseAny` (8 of 20 heads). A difference smaller than that spread is not a measured change.
 
-The same `run` command continues after a stop: it skips each trial that has a result. `--only <id,id>` reviews only some picks. `--trials`, `--parallel`, `--budget` and `--model` change the defaults: 2 trials, 4 reviews at a time, 25000000 weighted tokens and opus.
+The same `run` command continues after a stop: it skips each trial that has a result. `--only <id,id>` reviews only some picks. `--trials`, `--parallel`, `--budget`, `--model` and `--timeout-minutes` change the defaults: 2 trials, 4 reviews at a time, 25000000 weighted tokens, opus and 45 minutes for each review.
 
 ## Credit
 
