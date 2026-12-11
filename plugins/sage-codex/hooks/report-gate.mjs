@@ -60,7 +60,7 @@ function branchHead(cwd, run, env) {
   const branch = WRITERS.includes(row?.role) ? row.branch : view.task(row?.task)?.branch;
   if (!branch) return "";
   const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("GIT_")));
-  const r = spawnSync("git", ["-C", cwd, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"], env: clean });
+  const r = spawnSync("git", ["-C", cwd, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], { encoding: "utf8", timeout: 3000, maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"], env: clean });
   const sha = String(r.stdout ?? "").trim();
   return r.status === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : "";
 }
