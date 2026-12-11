@@ -106,6 +106,13 @@ function keep(meta, text, cwd, env, transcript) {
 }
 
 export const TAIL_BYTES = 8 << 20;
+export const PRICE_WEIGHTS = { input: 1, cache_write: 1, cache_read: 0.1, output: 8 };
+const count = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
+export function spendOf(usage) {
+  const cache_read = count(usage.cached_input_tokens), cache_write = count(usage.cache_write_input_tokens), output = count(usage.output_tokens);
+  const spend = { input: Math.max(0, count(usage.input_tokens) - cache_read - cache_write), cache_write, cache_read, output };
+  return { ...spend, weighted: Math.round(Object.entries(spend).reduce((sum, [key, n]) => sum + n * PRICE_WEIGHTS[key], 0)) };
+}
 export function tokenTotal(path, thread) {
   let text;
   try {
@@ -123,7 +130,7 @@ export function tokenTotal(path, thread) {
     try { line = JSON.parse(lines[i]); } catch { return { reason: "a line of the session record is not JSON" }; }
     if (line?.type !== "token_usage_record" || line.payload?.thread_id !== thread) continue;
     const total = line.payload.thread_token_usage?.total_tokens;
-    return Number.isSafeInteger(total) && total > 0 && total < 1e12 ? { tokens: String(total) }
+    return Number.isSafeInteger(total) && total > 0 && total < 1e12 ? { tokens: String(total), spend: spendOf(line.payload.thread_token_usage) }
       : { reason: `the last token_usage_record of the session record has no total_tokens of 1 to 12 digits (${JSON.stringify(total) ?? "none"})` };
   }
   return { reason: `the session record has no token_usage_record line of this agent in its last ${TAIL_BYTES >> 20} MiB` };
@@ -132,7 +139,8 @@ const USAGE_ROLES = { ...REPORT_ROLES, lead: "lead" };
 function keepTokens(meta, path, cwd, env) {
   const child = reviewChild(meta, USAGE_ROLES);
   if (!child || typeof cwd !== "string") return;
-  const { tokens, reason } = tokenTotal(path, child.thread);
+  const { tokens, spend, reason } = tokenTotal(path, child.thread);
+  try { if (spend) tool.keepSpend(cwd, { run: child.run, spend }, env); } catch {}
   try {
     tool.keepUsage(cwd, { role: child.role, task: child.task, run: child.run, tokens, source: "Codex session record: thread_token_usage.total_tokens of the agent's last token_usage_record line",
       evidence: reason ? `unavailable: ${reason}` : `the record of thread ${child.thread}, read at SubagentStop` }, env);

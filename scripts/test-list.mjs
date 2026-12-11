@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 const calls = (globalThis.TEST_LIST_CALLS ??= []);
 const record = (...args) => {
-  calls.push({ name: args[0], options: args.length > 2 ? args[1] : undefined, fn: typeof args.at(-1) === "function" });
+  calls.push({ name: args[0], options: args.length > 2 ? args[1] : undefined, fn: typeof args.at(-1) === "function", source: String(args.at(-1)) });
 };
 export const test = Object.assign(record, { skip: record, only: record, todo: record });
 export default test;

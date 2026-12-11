@@ -26,7 +26,7 @@ const READ_SAMPLES = [
   ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"],
 ];
 const WRITE_SAMPLES = [
-  ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"],
+  ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"],
   ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"],
 ];
 
