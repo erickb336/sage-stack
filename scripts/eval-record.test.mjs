@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
+import { reportFor } from "./verdict-backing.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const LAUNCHER = [at("../plugins/sage/hooks/launcher.mjs"), "sage-hook.mjs"];
@@ -102,4 +104,77 @@ test("the Codex gate keeps each refusal in the logbook with its rule, role, task
   const kept = rows(p.logbook, "refusals.jsonl");
   assert.deepEqual(kept.map(({ at, ...row }) => row), [{ provider: "codex", event: "PreToolUse", tool: "Bash", rule: "logbook-write-agent", role: "qa", task: "T1", run: "R1" }]);
   assert.ok(!readFileSync(join(p.logbook, "refusals.jsonl"), "utf8").includes(MARK), "no word of a refused call");
+});
+
+const table = (logbook, name) => {
+  const [head, ...lines] = readFileSync(join(logbook, `${name}.tsv`), "utf8").trimEnd().split("\n"), cols = head.split("\t");
+  return lines.map((line) => Object.fromEntries(cols.map((col, i) => [col, line.split("\t")[i] ?? ""])));
+};
+function built(t) {
+  const p = project(t);
+  const commit = (message, ...parents) => {
+    const sha = p.git("-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "main^{tree}", ...parents.flatMap((parent) => ["-p", parent]), "-m", message);
+    p.git("update-ref", "refs/heads/sage/t1-example", sha);
+    return sha;
+  };
+  p.sage("task", "T1", "set", "state=briefed", "branch=sage/t1-example");
+  const reviewed = (sha, report) => {
+    const id = /^(R[1-9]\d*) running/.exec(p.sage("run", "add", "T1", "--role", "code-reviewer"))[1];
+    keepReport(p.folder, { task: "T1", run: id, role: "code-reviewer", sha, text: report }, p.env);
+    p.sage("run", "done", id, "--status", "done", "--tokens", "1");
+    return id;
+  };
+  return { ...p, commit, reviewed, heads: () => rows(p.logbook, "heads.jsonl").map(({ at, ...row }) => row) };
+}
+
+test("run done keeps each review run's own result and the head that it read, from its kept report", (t) => {
+  const p = built(t), sha = p.commit("work", p.git("rev-parse", "main"));
+  const ids = [
+    p.reviewed(sha, reportFor("review-clean")),
+    p.reviewed(sha, reportFor("findings")),
+    p.reviewed(sha, reportFor("review-clean", { findings: "\n- K1 low a label is long" })),
+    p.reviewed(sha, reportFor("findings", { findings: "\n- K1 high the form loses data\n  proof: npm test\n  saw: not ok 1" })),
+    p.reviewed("", "RESULT maybe"),
+  ];
+  const runs = table(p.logbook, "runs");
+  assert.deepEqual(ids.map((id) => runs.find((r) => r.id === id)).map((r) => [r.result, r.result_sha]),
+    [["clean", sha], ["medium", sha], ["low", sha], ["high", sha], ["unreadable", ""]]);
+});
+
+test("a push that replaces a reviewed head keeps one row with the head's verdicts, the open fixes and the cause that the state tool reads from git and the logbook", (t) => {
+  const p = built(t), base = p.git("rev-parse", "main");
+  const first = p.commit("work", base);
+  p.sage("verdict", "T1", "--sha", first, "--kind", "review-clean", "--run", p.reviewed(first, reportFor("review-clean")));
+  p.sage("finding", "add", "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a label is long", "--run", "R1", "--class", "copy");
+  p.sage("finding", "triage", "T1", "F-T1-1", "fix");
+  const second = p.commit("fix the label", first);
+  p.sage("observe", "T1", "files");
+  p.sage("observe", "T1", "files");
+  p.sage("verdict", "T1", "--sha", second, "--kind", "review-clean", "--run", p.reviewed(second, reportFor("review-clean")));
+  p.sage("finding", "close", "T1", "F-T1-1");
+  const side = p.git("-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "main^{tree}", "-p", base, "-m", "main moves");
+  const third = p.commit("merge main", second, side);
+  p.sage("observe", "T1", "files");
+  p.sage("verdict", "T1", "--sha", third, "--kind", "review-clean", "--run", p.reviewed(third, reportFor("review-clean")));
+  const fourth = p.commit("start again", base);
+  p.sage("observe", "T1", "files");
+  const fixing = (low) => ({ high: 0, medium: 0, low });
+  assert.deepEqual(p.heads(), [
+    { task: "T1", pr: "", from: first, to: second, cause: "fix of low findings only", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(1), merges: 0, ancestor: true },
+    { task: "T1", pr: "", from: second, to: third, cause: "main merge", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(0), merges: 1, ancestor: true },
+    { task: "T1", pr: "", from: third, to: fourth, cause: "rewrite", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(0), merges: 0, ancestor: false },
+  ]);
+});
+
+test("task set cause= keeps the merged task or pull request that let in the bug that a task fixes", (t) => {
+  const p = project(t);
+  for (const [value, kept] of [["T7", "T7"], ["PR 632", "PR 632"], ["PR632", "PR 632"], ["unknown", "unknown"], ["none", ""]]) {
+    p.sage("task", "T1", "set", `cause=${value}`);
+    assert.equal(table(p.logbook, "tasks")[0].cause ?? "", kept, value);
+  }
+  const r = spawnSync("node", [TOOL, "task", "T1", "set", "cause=the login form", "--project", p.folder], { env: p.env });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /cause= names the merged task or pull request/);
+  assert.match(p.sage("task", "add", "--name", tname(), "--priority", "P2", "--title", "fix the form", "--size", "small", "--kind", "bug-fix"), / · if the bug came in with a merged task, record it: sage task T2 set cause=<T>/);
+  assert.doesNotMatch(p.sage("task", "add", "--name", tname(), "--priority", "P2", "--title", "a new form", "--size", "small", "--kind", "ui"), /cause=/);
 });
