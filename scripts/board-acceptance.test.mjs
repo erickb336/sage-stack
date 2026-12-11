@@ -83,7 +83,7 @@ test("T280 acceptance: the board shows a PR ready to merge only when sage's own 
   assert.ok(text.includes("\n- Sample T4. The merge check is not checked, because the board does not know the last commit of its PR.\n"), text);
   assert.match(detail, /The merge check refuses 5555555\. Stranger-123456 has verdicts on 5555555/, "the reason names the folder, not its path");
   assert.ok(detail.includes(`The merge check passes on ${one.slice(0, 7)}. The board does not check the PR's head branch.`));
-  assert.match(detail, /The merge check refuses 2222222\. T2 has open findings/);
+  assert.match(detail, /The merge check refuses 2222222\. T2 has 2 gaps on this SHA: - T2 has open findings: F-T2-1\./);
   assert.match(detail, /The merge check refuses 3333333\. T3/);
   assert.match(detail, /The merge check is not checked, because the board does not know the last commit of PR 24\./);
   assert.doesNotMatch(text + detail, new RegExp(f.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "no root path in the board");
