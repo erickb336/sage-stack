@@ -127,6 +127,16 @@ test("T1411 cut 2: a proof check's drop of each medium records the clean verdict
   assert.equal(s.ok("merge-check", "--sha", s.h1), "T1 may merge: 1 clean cycle on this SHA");
 });
 
+test("T1411 cut 2 with T1408: a run that the state tool records at its stop keeps its own result and the head that it read", () => {
+  const s = setup();
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM + LOW, sha: s.h1 }), s.h1);
+  const qa = s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
+  const odd = s.stop("code-reviewer", report({ result: "LOOKS GOOD", sha: s.h1 }), s.h1);
+  const runs = s.table("runs"), row = (id) => runs.find((r) => r.id === id);
+  assert.deepEqual([review.run, qa.run].map((id) => [row(id).status, row(id).result, row(id).result_sha]), [["done", "medium", s.h1], ["done", "clean", s.h1]]);
+  assert.deepEqual([row(odd.run).status, row(odd.run).result ?? ""], ["running", ""], "a run that is not recorded keeps no result until its run done");
+});
+
 test("T1411 cut 2: an older lead's run done, finding add and verdict of a recorded run change nothing", () => {
   const s = setup();
   const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: LOW, sha: s.h1 }), s.h1);

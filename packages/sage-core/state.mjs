@@ -1226,7 +1226,7 @@ function recordStop(dir, project, env, id) {
   const report = readReport(text, { requireComplete: true }), proof = proofResults(text).size > 0;
   const said = fieldsOf(text, REPORT_FIELDS).find((f) => f.name === "STATUS")?.rest ?? "";
   if ((report.unreadable && !proof) || !/^\W*done\b/i.test(said)) return "";
-  Object.assign(run, keptUsage(dir, run) ?? {}, { status: "done", report: run.report || recordedRef(run.id), ended: now() });
+  Object.assign(run, keptUsage(dir, run) ?? {}, { status: "done", report: run.report || recordedRef(run.id), ended: now() }, keptResult(dir, run.id));
   const admitted = admit(dir, project, env, runs);
   write(dir, "runs", runs);
   if (proof) return [`${run.id} done · a proof check: ${[...proofResults(text)].map(([k, v]) => `${k} ${v}`).join(", ")}`, ...admitted].join("\n");
