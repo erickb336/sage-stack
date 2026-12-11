@@ -28,11 +28,13 @@ const WORKED_EXAMPLE = readFileSync(at("../plugins/sage/skills/sage/references/l
 const spawnSync = (command, args, options) => rawSpawnSync(command, args, { timeout: 60_000, killSignal: "SIGKILL", encoding: "utf8", ...options });
 const BRIEF = ["GOAL build the form", "SCOPE src/", "CONTEXT none", "DECISIONS none", "ACCEPTANCE it works", "VERIFY npm test", "BUDGET 1 hour of agent time",
   "FORBIDDEN no merge", "REPORT the report of the sage:report skill", "STANDING The standing orders apply in full: read them with `sage standing` before you start, and put the same pointer in every helper brief."].join("\n");
+const OUTCOME = /^- \S+ (?:fixed|not fixed|reproduced|not reproduced|could not run)$/;
 const report = (result, findings) => {
-  const [first, ...more] = findings.split("\n").map((line) => line.trim()), none = first === "none";
+  const [first, ...all] = findings.split("\n").map((line) => line.trim()), none = first === "none";
+  const said = all.filter((line) => OUTCOME.test(line)), more = all.filter((line) => !OUTCOME.test(line));
   const lines = none ? [first] : [first, ...more.map((line) => (/^- \S+ (?:low|medium|high) /.test(line) ? line : `  ${line}`))];
   const proven = lines.flatMap((line, k) => (/^- \S+ (?:medium|high) /.test(line) && !/^\s+proof:/.test(lines[k + 1] ?? "") ? [line, "  proof: npm test", "  saw: not ok 1"] : [line]));
-  return ["STATUS        done", `RESULT        ${result}`, "EVIDENCE      npm test: pass", ...(none ? more : []), `FINDINGS      ${proven.join("\n")}`,
+  return ["STATUS        done", `RESULT        ${result}`, "EVIDENCE      npm test: pass", ...said, ...(none ? more : []), `FINDINGS      ${proven.join("\n")}`,
     "QUESTIONS     none", "NOT VERIFIED  none", "BRANCH        sage/t1-example"].join("\n");
 };
 const denied = (out) => out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined;
@@ -175,7 +177,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
 
 function play(lines, p) {
   const roles = {}, ran = [], sage = [], moves = [];
-  let printed, last, logbook, recheck = new Set();
+  let printed, last, logbook, recheck = new Set(), output, outAt = 0;
   let blocked = false;
   const fill = (text) => text.replaceAll("<sha>", () => p.head()).replaceAll("<sha7>", () => p.head().slice(0, 7)).replaceAll("<logbook>", () => logbook ?? assert.fail("<logbook> before sage logbook"))
     .replaceAll("<id>", () => instructionExposure(p.folder, p.head()).duties[0].id)
@@ -186,19 +188,27 @@ function play(lines, p) {
     const [mark, ...rest] = line.split(" "), text = rest.join(" ");
     const was = printed;
     printed = undefined;
+    if (mark === "→" && was === undefined && output) {
+      const want = words(fill(text)), at = output.findIndex((l, i) => i > outAt && `${words(l)} `.startsWith(`${want} `));
+      assert.ok(at > outAt, `the file says "${text}", and no later line of the output starts so: "${output.join("\n")}"`);
+      outAt = at;
+      continue;
+    }
+    output = mark === "→" && was !== undefined ? was.split("\n") : undefined;
+    outAt = 0;
     if (mark === "$") {
       const [program, ...args] = fill(text).split(" ");
       assert.ok(["sage", "wait", "git", "gh", "cat"].includes(program), `agents/lead.md: the lead runs "${line}", which is not a command that the file teaches`);
       const command = program === "sage" ? `node ${TOOL} ${args.join(" ")}` : program === "wait" ? `node ${WAIT} ${args.join(" ")}` : [program, ...args].join(" ");
       assert.equal(p.ask(command), undefined, `the hook refuses: ${line}`);
       assert.ok(!(program === "sage" && args[0] === "verdict" && args[args.indexOf("--kind") + 1] === "checks-pass"), `${line}: the checks-pass verdict is the sage's (! sage verdict ...)`);
-      if (program === "sage" && args[0] === "finding" && args[1] === "close") assert.deepEqual([...recheck], [], `${line}: round named a role that has not re-checked`);
+      if (program === "sage" && args[0] === "finding" && args[1] === "close") assert.deepEqual([...recheck], [], `${line}: round named a role that has not reported since`);
       const r = p.run(program, args), read = program === "sage" && args[0] === "merge-check";
       assert.ok(r.status === 0 || (read && r.status === 1), `${line}: ${r.stderr}`);
       last = printed = (r.status ? r.stderr : r.stdout).trim();
       if (program === "sage") p.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, tool_response: { stdout: r.stdout, stderr: r.stderr, interrupted: false }, ...p.lead });
       if (program === "wait" && args[1] === "--ci" && /^CI pass /.test(printed)) recheck.delete("checks");
-      if (program === "sage" && args[0] === "round") recheck = new Set(/ re-run (\S+) on /.exec(printed)?.[1].split(",") ?? []);
+      if (program === "sage" && args[0] === "round") recheck = new Set(/ with (\S+) in it$/.exec(printed)?.[1].split(",") ?? []);
       if (program === "sage" && args[0] === "run" && args[1] === "add") assert.match(printed, RUN_ADD, `${line}: the file says that run add prints ${RUN_ADD}`);
       ran.push([program, ...args].join(" "));
     } else if (mark === "→") {
@@ -275,152 +285,142 @@ const BUILT = ["$ sage task T1 set state=building branch=sage/t1-example", "$ sa
   "$ sage run add T1 --role qa", "→ R4 running · qa on T1", "> R3 sage:code-reviewer", "> R4 sage:qa"];
 const FRESH = ["$ sage status", "$ sage logbook", "→ <logbook>", "$ cat <logbook>/tasks.tsv", "$ cat <logbook>/findings.tsv"];
 
-const CLEAN = ["< R3 CLEAN: none", "< R4 PASS: none", "$ sage run done R3 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R3",
-  "$ sage run done R4 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R4"];
+const CLEAN = ["< R3 CLEAN: none", "< R4 PASS: none", "$ wait T1", "→ R3 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1",
+  "→ R4 stopped · qa · PASS · sha <sha7> · recorded: no finding · verdict qa-pass, cycle 1"];
 
-test("T301 D3: after a CI failure the sage adds the finding for QA and triages it fix, so the fresh lead goes on from step 1 to the round, which names QA; the task then merges", () => {
+test("T301 D3: after a CI failure the sage adds the finding for QA and triages it fix, so the fresh lead goes on from step 1 to the round, which names QA; the next cycle confirms the fix, and the task then merges", () => {
   const p = project();
   p.checks("fail");
   const { sage, printed } = play([...BUILT, ...CLEAN, "$ gh pr checks 12", "→ build fail", "< lead-T1 blocked: none",
     "! sage run done R1 --status blocked --tokens 1", "! sage verdict T1 --sha <sha> --kind checks-fail --cycle 1 --pr 12",
     sageSays("sage finding add <T> --source", { "<words>": "the CI build fails", "<R>": "R1" }, "They failed:"), "→ F-T1-1 open · medium · T1", sageSays("sage finding triage <T> <K> fix", { "<K>": "F-T1-1" }, "They failed:"),
     "! sage run add T1 --role lead", "→ R5 running · lead on T1", "! start lead-T1",
-    ...FRESH, "$ sage round T1", "→ T1 repairing · round 1 of 3 · fix F-T1-1 · re-run qa on the repair's diff",
+    ...FRESH, "$ sage round T1", "→ T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it",
     "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R6 running · implementer on T1", "> R6 sage:implementer", "< R6 done: none", "$ sage run done R6 --status done --tokens 1",
-    "$ sage run add T1 --role qa", "→ R7 running · qa on T1", "> R7 sage:qa", "< R7 PASS: none", "$ sage run done R7 --status done --tokens 1",
-    "$ sage finding close T1 F-T1-1", "$ sage task T1 set state=reviewing",
-    "$ sage run add T1 --role code-reviewer", "→ R8 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R9 running · qa on T1", "> R8 sage:code-reviewer", "> R9 sage:qa",
-    "< R8 CLEAN: none", "< R9 PASS: none", "$ sage run done R8 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R8",
-    "$ sage run done R9 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R9",
+    "$ sage task T1 set state=reviewing",
+    "$ sage run add T1 --role code-reviewer", "→ R7 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R8 running · qa on T1", "> R7 sage:code-reviewer", "> R8 sage:qa",
+    "< R7 CLEAN: none", "< R8 PASS: none\n- F-T1-1 fixed", "$ wait T1", "→ R7 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1",
+    "→ R8 stopped · qa · PASS · sha <sha7> · recorded: no finding · verdict qa-pass, cycle 1",
     "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying", "< lead-T1 ready: none",
     "! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12", "! sage task T1 set state=verified", "! sage merge-check --sha <sha> --pr 12"], p);
   assert.match(sage.at(-1), /^sage merge-check --sha [0-9a-f]{40} --pr 12$/);
-  assert.match(printed, /^T1 may merge/, "the repair's head merges after QA's re-check and a fresh clean cycle");
+  assert.match(printed, /^T1 may merge/, "the repair's head merges after one full cycle, which confirmed the fix");
+  assert.equal(findingOf(p, "F-T1-1")?.at(-1), "closed", "QA's clean verdict on the repair's commit closed the fix key");
 });
 
-const REPAIR = (low, limit = 3) => [...BUILT, `< R3 FINDINGS: - K1 medium a.mjs:1 the token is logged${low ? "\n- K2 low a.mjs:2 the log line has no label" : ""}`, "< R4 PASS: none",
-  "$ sage finding add T1 --source code-reviewer --severity medium --summary=token-logged --run R3 --class security", "→ F-T1-1 open · medium · T1",
-  ...(low ? ["$ sage finding add T1 --source code-reviewer --severity low --summary=log-line-has-no-label --run R3 --class copy", "→ F-T1-2 open · low · T1"] : []),
-  "$ sage run done R3 --status done --tokens 1", "$ sage run done R4 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R4",
-  "$ sage run add T1 --role qa", "→ R5 running · qa on T1", "> R5 sage:qa", "< R5 PASS: none\n    - F-T1-1 reproduced", "$ sage run done R5 --status done --tokens 1",
-  "$ sage verdict T1 --sha <sha> --kind findings --cycle 1 --pr 12 --run R3",
-  "$ sage finding triage T1 F-T1-1 fix --proof R5", ...(low ? ["$ sage finding triage T1 F-T1-2 fix"] : []), "$ sage round T1",
-  `→ T1 repairing · round 1 of ${limit} · fix ${low ? "F-T1-1,F-T1-2" : "F-T1-1"} · re-run code-reviewer on the repair's diff`,
-  "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R6 running · implementer on T1", "> R6 sage:implementer", "< R6 done: none", "$ sage run done R6 --status done --tokens 1",
-  "$ sage run add T1 --role code-reviewer", "→ R7 running · code-reviewer on T1", "> R7 sage:code-reviewer"];
+const REPAIRED = (extra, limit = 3) => [...BUILT, `< R3 FINDINGS: - K1 medium a.mjs:1 the token is logged${extra ? `\n- K2 ${extra} a.mjs:2 the log line has no label` : ""}`, "< R4 PASS: none",
+  "$ wait T1", `→ R3 stopped · code-reviewer · FINDINGS · findings ${extra ? `medium,${extra}` : "medium"} · sha <sha7> · recorded: F-T1-1 medium${extra ? `, F-T1-2 ${extra}` : ""} · no verdict yet`,
+  "$ sage run add T1 --role qa", "→ R5 running · qa on T1", "> R5 sage:qa", `< R5 PASS: none\n- F-T1-1 reproduced${extra === "medium" ? "\n- F-T1-2 reproduced" : ""}`,
+  "$ wait T1", "→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · no verdict yet",
+  ...(extra === "medium" ? ["$ sage finding triage T1 F-T1-1 fix --proof R5", "$ sage finding triage T1 F-T1-2 fix --proof R5", "→ F-T1-2 open · fix · R3's verdict findings on <sha7>, cycle 1"]
+    : ["$ sage finding triage T1 F-T1-1 fix --proof R5", "→ F-T1-1 open · fix · R3's verdict findings on <sha7>, cycle 1"]),
+  "$ sage round T1", `→ T1 repairing · round 1 of ${limit} · fix ${extra === "medium" ? "F-T1-1,F-T1-2" : "F-T1-1"} · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it`,
+  "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R6 running · implementer on T1", "> R6 sage:implementer", "< R6 done: none", "$ sage run done R6 --status done --tokens 1"];
+const REPAIR = (extra, limit = 3) => [...REPAIRED(extra, limit), leadSays("sage task <T> set state=reviewing", "After its commit is on the branch"),
+  "$ sage run add T1 --role code-reviewer", "→ R7 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R8 running · qa on T1", "> R7 sage:code-reviewer", "> R8 sage:qa"];
 const repeatFix = (key) => sageSays("sage finding triage <T> <K> fix", { "<K>": key }, "Never dismiss a finding because the lead names it");
 const findingOf = (p, key) => readFileSync(join(p.chief("logbook"), "findings.tsv"), "utf8").split("\n").map((row) => row.split("\t")).find((cells) => cells[1] === key)?.slice(0, 9);
 
-const leadRepeatFix = (key) => leadSays("sage finding triage <T> <K> fix", "does not confirm", { "<K>": key });
 const leadRound = () => leadSays("sage round <T>", "does not confirm");
 
-test("T301 D1, F-T301-55, T600: a fix that the re-check did not confirm is never moved; the lead triages its repeat fix, never a dismissal, and its round from repairing re-plans the task", () => {
+test("T1411 cut 1: the next full cycle confirms a fix: the lead closes nothing and runs no re-check, and the review's clean verdict on the repair's commit closes the fix key", () => {
   const p = project();
-  const { printed, sage } = play([...REPAIR(false), "< R7 FINDINGS: - K2 medium a.mjs:1 the token is still logged",
-    "$ sage finding add T1 --source code-reviewer --severity medium --summary=token-still-logged --run R7 --class security", "→ F-T1-2 open · medium · T1", "$ sage run done R7 --status done --tokens 1",
-    leadRepeatFix("F-T1-2"), leadRound()], p);
+  const { sage, ran } = play([...REPAIR(), "< R7 CLEAN: none\n- F-T1-1 fixed", "< R8 PASS: none", "$ wait T1",
+    "→ R7 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1 · fixed: F-T1-1 closed",
+    "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying"], p);
+  assert.deepEqual(sage, [], "no step of the sage");
+  assert.equal(findingOf(p, "F-T1-1").at(-1), "closed", "the fix key closed with the cycle's verdict");
+  assert.deepEqual(ran.filter((c) => /^sage (?:finding (?:add|close)|verdict|run done R[3-578]\b)/.test(c)), [], "the lead typed no record of a review or QA report and no close");
+  assert.match(p.chief("task", "T1"), /^T1 verifying /);
+});
+
+test("T301 D1, F-T301-55, T600, T1411: a fix that the next cycle does not confirm is never moved: it stays open, triaged fix, and the lead's round from reviewing re-plans the task", () => {
+  const p = project();
+  const { printed, sage } = play([...REPAIR(), "< R7 FINDINGS: - F-T1-1 medium a.mjs:1 the token is still logged", "< R8 PASS: none", "$ wait T1",
+    "→ R7 stopped · code-reviewer · FINDINGS · findings medium · sha <sha7> · recorded: F-T1-1 medium again · verdict findings, cycle 1", leadRound()], p);
   assert.match(printed, /^T1 replan: round 1 did not fix F-T1-1\./, "the unconfirmed fix re-plans the task instead of a move");
   assert.match(p.chief("task", "T1"), /^T1 replan /);
   assert.deepEqual(sage, [], "no step of the sage");
-  assert.deepEqual(findingOf(p, "F-T1-2").slice(-3), ["fix", "", "open"], "the repeat stays open, triaged fix: it is not dismissed");
+  assert.deepEqual(findingOf(p, "F-T1-1").slice(-3), ["fix", "", "open"], "the fix key stays open, triaged fix: it is not dismissed");
 });
 
-test("T600: a lead whose re-check leaves a fix key unconfirmed reaches the next round from repairing, with no step of the sage, and takes the task to verifying", () => {
+test("T600, T1411: a lead whose cycle leaves one fix key unconfirmed reaches the next round, with no step of the sage, and takes the task to verifying", () => {
   const p = project();
-  const { sage } = play([...REPAIR(true), "< R7 FINDINGS: - K3 medium a.mjs:2 the log line still has no label",
-    "$ sage finding add T1 --source code-reviewer --severity medium --summary=log-line-still-has-no-label --run R7 --class copy", "→ F-T1-3 open · medium · T1", "$ sage run done R7 --status done --tokens 1",
-    leadRepeatFix("F-T1-3"), "$ sage finding close T1 F-T1-1", leadRound(), "→ T1 repairing · round 2 of 3 · fix F-T1-2,F-T1-3 · re-run code-reviewer on the repair's diff",
-    "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R8 running · implementer on T1", "> R8 sage:implementer", "< R8 done: none", "$ sage run done R8 --status done --tokens 1",
-    "$ sage run add T1 --role code-reviewer", "→ R9 running · code-reviewer on T1", "> R9 sage:code-reviewer", "< R9 CLEAN: none", "$ sage run done R9 --status done --tokens 1",
-    "$ sage finding close T1 F-T1-2", "$ sage finding close T1 F-T1-3", "$ sage task T1 set state=reviewing",
+  const { sage } = play([...REPAIR("medium"), "< R7 FINDINGS: - F-T1-2 medium a.mjs:2 the log line still has no label\n- F-T1-1 fixed", "< R8 PASS: none",
+    "$ wait T1", "→ R7 stopped · code-reviewer · FINDINGS · findings medium · sha <sha7> · recorded: F-T1-2 medium again · verdict findings, cycle 1 · fixed: F-T1-1 closed · not confirmed: F-T1-2, for the next round (sage round T1)",
+    leadRound(), "→ T1 repairing · round 2 of 3 · fix F-T1-2 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it",
+    "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R9 running · implementer on T1", "> R9 sage:implementer", "< R9 done: none", "$ sage run done R9 --status done --tokens 1",
+    "$ sage task T1 set state=reviewing",
     "$ sage run add T1 --role code-reviewer", "→ R10 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R11 running · qa on T1", "> R10 sage:code-reviewer", "> R11 sage:qa",
-    "< R10 CLEAN: none", "< R11 PASS: none", "$ sage run done R10 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R10",
-    "$ sage run done R11 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R11",
+    "< R10 CLEAN: none", "< R11 PASS: none", "$ wait T1", "→ R10 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1 · fixed: F-T1-2 closed",
     "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying"], p);
   assert.deepEqual(sage, [], "no step of the sage");
   assert.equal(p.leads, 1, "and no fresh lead");
   assert.match(p.chief("task", "T1"), /^T1 verifying /);
 });
 
-test("T600: a lead's round from repairing acts only on its own task: another task's repairing row is refused", () => {
+test("T600: a lead's round acts only on its own task: another task's repairing row is refused", () => {
   const p = project();
-  play([...REPAIR(true), "< R7 FINDINGS: - K3 medium a.mjs:2 the log line still has no label",
-    "$ sage finding add T1 --source code-reviewer --severity medium --summary=log-line-still-has-no-label --run R7 --class copy", "→ F-T1-3 open · medium · T1", "$ sage run done R7 --status done --tokens 1"], p);
+  play([...REPAIR("medium"), "< R7 FINDINGS: - F-T1-2 medium a.mjs:2 the log line still has no label\n- F-T1-1 fixed", "< R8 PASS: none"], p);
   p.chief("task", "add", "--name", tname(), "--priority", "P2", "--title", "other", "--size", "small");
   for (const state of ["briefed", "building", "reviewing"]) p.chief("task", "T2", "set", `state=${state}`);
   const run = p.chief("run", "add", "T2", "--role", "qa").split(" ")[0];
   p.chief("finding", "add", "T2", "--source", "qa", "--severity", "medium", "--summary", "other", "--run", run, "--class", "other");
   p.chief("finding", "triage", "T2", "F-T2-1", "fix");
-  assert.match(p.chief("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 /, "T2 sits at repairing with an open fix key, as T1 does");
+  assert.match(p.chief("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 /, "T2 sits at repairing with an open fix key");
   assert.match(p.ask(`node ${TOOL} round T2`) ?? "", /^sage: T2 is not of T1, and a lead records only its own task\./, "lead-T1's round of T2");
   assert.match(p.ask(`node ${TOOL} task T2 set state=reviewing`) ?? "", /^sage: T2 is not of T1, and a lead records only its own task\./, "lead-T1's move of T2");
   assert.equal(p.ask(`node ${TOOL} round T1`), undefined, "its own round passes");
   assert.match(p.chief("task", "T2"), /^T2 repairing /, "T2 stays");
 });
 
-test("T600: a lead's round from repairing past the limit holds the task for the owner: the lead writes nothing more, and the move out needs the owner's gate", () => {
+test("T600: a lead's round past the limit holds the task for the owner: the lead writes nothing more, and the move out needs the owner's gate", () => {
   const p = project({ config: ["max_rounds=1"] });
-  const { printed } = play([...REPAIR(true, 1), "< R7 FINDINGS: - K3 medium a.mjs:2 the log line still has no label",
-    "$ sage finding add T1 --source code-reviewer --severity medium --summary=log-line-still-has-no-label --run R7 --class copy", "→ F-T1-3 open · medium · T1", "$ sage run done R7 --status done --tokens 1",
-    leadRepeatFix("F-T1-3"), "$ sage finding close T1 F-T1-1", leadRound()], p);
+  const { printed } = play([...REPAIR("medium", 1), "< R7 FINDINGS: - F-T1-2 medium a.mjs:2 the log line still has no label\n- F-T1-1 fixed", "< R8 PASS: none", leadRound()], p);
   assert.match(printed, /^T1 held: 1 repair round did not make it clean\. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>\.$/);
   assert.match(p.chief("task", "T1"), /^T1 held /);
   assert.match(p.ask(`node ${TOOL} round T1`) ?? "", /^sage: T1 is held, so its lead records nothing and starts no agent\./, "the lead writes nothing more");
   assert.match(p.run("sage", ["task", "T1", "set", "state=building"]).stderr, /T1 needs one approval=<G> with a move from a round hold/, "no move out without the owner's gate");
 });
 
-test("T301 F-T301-55: a high finding of a re-check that the lead calls a repeat of a closed fix key stays open: it blocks the merge and gets the next round", () => {
+test("T301 F-T301-55: a high finding of the next cycle that the lead calls a repeat of a closed fix key stays open: it blocks the merge and gets the next round", () => {
   const p = project();
-  play([...REPAIR(false), "< R7 FINDINGS: - K2 high b.mjs:9 user input reaches a shell command",
-    "$ sage finding add T1 --source code-reviewer --severity high --summary=user-input-reaches-shell --run R7 --class security", "→ F-T1-2 open · high · T1", "$ sage run done R7 --status done --tokens 1",
-    "$ sage finding close T1 F-T1-1", "$ sage task T1 set state=reviewing",
+  play([...REPAIR(), "< R7 FINDINGS: - K2 high b.mjs:9 user input reaches a shell command\n- F-T1-1 fixed", "< R8 PASS: none",
+    "$ wait T1", "→ R7 stopped · code-reviewer · FINDINGS · findings high · sha <sha7> · recorded: F-T1-2 high · no verdict yet",
     "< lead-T1 blocked: - F-T1-2 high b.mjs:9 user input reaches a shell command, repeat of F-T1-1",
     "! sage run done R1 --status blocked --tokens 1", repeatFix("F-T1-2")], p);
   assert.deepEqual(findingOf(p, "F-T1-2").slice(-3), ["fix", "", "open"], "the high repeat stays open");
+  assert.equal(findingOf(p, "F-T1-1").at(-1), "closed", "R7's report said F-T1-1 fixed, so its verdict closed the key");
   const verifying = p.run("sage", ["task", "T1", "set", "state=verifying"]);
   assert.match(verifying.stderr, /T1 has open findings: F-T1-2 \(fix\)/, "the task cannot reach verifying");
   play(["! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12"], p);
   const merge = p.run("sage", ["merge-check", "--sha", p.head(), "--pr", "12"]);
   assert.notEqual(merge.status, 0, "the merge check refuses");
   assert.match(merge.stdout + merge.stderr, /open findings: F-T1-2/, "because the high repeat is open");
-  const { printed: next } = play(["! sage run add T1 --role lead", "→ R8 running · lead on T1", "! start lead-T1", ...FRESH, "$ sage round T1"], p);
-  assert.match(next, /^T1 repairing · round 2 of 3 · fix F-T1-2 · re-run code-reviewer/, "the next round fixes it");
+  const { printed: next } = play(["! sage run add T1 --role lead", "→ R9 running · lead on T1", "! start lead-T1", ...FRESH, "$ sage round T1"], p);
+  assert.match(next, /^T1 repairing · round 2 of 3 · fix F-T1-2 · after the repair's commit/, "the next round fixes it");
 });
 
-test("T301 F-T301-56, F-T301-59: a medium finding that repeats a low fix key joins the next round, and the low key joins it too: no low path", () => {
+test("T1411 cut 3: a low finding of a cycle never joins a round: the round takes only the medium one, the lead's triage of the low one to fix is refused, and the open low finding blocks no merge", () => {
   const p = project();
-  const { printed } = play([...REPAIR(true), "< R7 FINDINGS: - K3 medium a.mjs:2 the log line now writes the session token",
-    "$ sage finding add T1 --source code-reviewer --severity medium --summary=log-line-writes-session-token --run R7 --class security", "→ F-T1-3 open · medium · T1", "$ sage run done R7 --status done --tokens 1",
-    leadRepeatFix("F-T1-3"), "$ sage finding close T1 F-T1-1", leadRound()], p);
-  assert.match(printed, /^T1 repairing · round 2 of 3 · fix F-T1-2,F-T1-3 · re-run code-reviewer/, "the low key joins the next round with the medium repeat");
-  assert.deepEqual(findingOf(p, "F-T1-2").slice(-3), ["fix", "", "open"], "the low key is not dismissed");
+  play([...REPAIRED("low")], p);
+  assert.deepEqual(findingOf(p, "F-T1-2").slice(-3), ["", "", "open"], "the low finding stays open with no triage: the polish list");
+  const tried = p.run("sage", ["finding", "triage", "T1", "F-T1-2", "fix"]);
+  assert.match(tried.stderr, /F-T1-2 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason/, "the refusal names the polish list and the dismissal");
+  const { printed } = play([leadSays("sage task <T> set state=reviewing", "After its commit is on the branch"),
+    "$ sage run add T1 --role code-reviewer", "→ R7 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R8 running · qa on T1", "> R7 sage:code-reviewer", "> R8 sage:qa",
+    "< R7 CLEAN: none\n- F-T1-1 fixed", "< R8 PASS: none", "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying", "< lead-T1 ready: none",
+    "! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12", "! sage task T1 set state=verified", "! sage merge-check --sha <sha> --pr 12"], p);
+  assert.match(printed, /^T1 may merge/, "the open low finding blocks no merge");
+  assert.equal(findingOf(p, "F-T1-2").at(-1), "open", "it stays on the polish list");
+  assert.match(BLOCKED_STEP, /\*\*A low finding\*\* never joins a round/, "step 6 says so to the sage");
 });
 
-test("T301 F-T301-59: while a medium fix key of the round is still open, the unconfirmed low key stays, and round still re-plans when the round fixed nothing", () => {
-  const p = project();
-  const { printed } = play([...REPAIR(true), "< R7 FINDINGS: - K3 medium a.mjs:1 the token is still logged\n- K4 low a.mjs:2 the log line still has no label",
-    "$ sage finding add T1 --source code-reviewer --severity medium --summary=token-still-logged --run R7 --class security", "→ F-T1-3 open · medium · T1",
-    "$ sage finding add T1 --source code-reviewer --severity low --summary=log-line-still-has-no-label --run R7 --class copy", "→ F-T1-4 open · low · T1", "$ sage run done R7 --status done --tokens 1",
-    leadRepeatFix("F-T1-3"), leadRepeatFix("F-T1-4"), leadRound()], p);
-  assert.match(printed, /^T1 replan: round 1 did not fix F-T1-1,F-T1-2\./, "the round fixed none of its keys: a replan, as without the low key");
-  assert.equal(findingOf(p, "F-T1-2").at(-1), "open", "the low key waits with the medium one");
-  assert.match(BLOCKED_STEP, /\*\*An unconfirmed low fix\*\*[^\n]*: the lead runs `sage round` for it like any unconfirmed fix[^\n]*you may move it with `--why` instead/, "step 6 keeps the low key for the next round; T1269: only the chief moves it, with a reason");
-});
-
-test("T804 (was F-T301-35): a low fix that the re-check did not confirm, with no medium or high finding open, gets the next round from the lead; the sage frames no follow-up for it", () => {
-  const p = project();
-  const { printed } = play([...REPAIR(true), "< R7 FINDINGS: - K3 low a.mjs:2 the log line still has no label",
-    "$ sage finding add T1 --source code-reviewer --severity low --summary=log-line-still-has-no-label --run R7 --class copy", "→ F-T1-3 open · low · T1", "$ sage run done R7 --status done --tokens 1",
-    "$ sage finding close T1 F-T1-1", leadRepeatFix("F-T1-3"), leadRound()], p);
-  assert.match(printed, /^T1 repairing · round 2 of 3 · fix F-T1-2,F-T1-3 · re-run code-reviewer/, "a round of low fix keys starts");
-  assert.deepEqual(findingOf(p, "F-T1-2").slice(-3), ["fix", "", "open"], "the low key is not dismissed");
-  assert.doesNotMatch(BLOCKED_STEP, /carried by follow-up/, "step 6 has no follow-up path for an unconfirmed low fix");
-});
-
-const REPLAN_BLOCKED = () => [...REPAIR(false), "< R7 FINDINGS: - K2 medium a.mjs:1 the token is still logged",
-  "$ sage finding add T1 --source code-reviewer --severity medium --summary=token-still-logged --run R7 --class security", "→ F-T1-2 open · medium · T1", "$ sage run done R7 --status done --tokens 1",
-  "< lead-T1 blocked: - F-T1-2 medium a.mjs:1 the token is still logged, repeat of F-T1-1",
-  "! sage run done R1 --status blocked --tokens 1", repeatFix("F-T1-2"), sageSays("sage task <T> set state=reviewing"), "! sage round T1", "→ T1 replan: round 1 did not fix F-T1-1."];
+const REPLAN_BLOCKED = () => [...REPAIRED(), "< lead-T1 blocked: none", "! sage run done R1 --status blocked --tokens 1", sageSays("sage task <T> set state=reviewing"),
+  "! sage run add T1 --role lead", "→ R7 running · lead on T1", "! start lead-T1", ...FRESH,
+  "$ sage run add T1 --role code-reviewer", "→ R8 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R9 running · qa on T1", "> R8 sage:code-reviewer", "> R9 sage:qa",
+  "< R8 FINDINGS: - F-T1-1 medium a.mjs:1 the token is still logged", "< R9 PASS: none", leadRound(), "→ T1 replan: round 1 did not fix F-T1-1.",
+  "< lead-T1 blocked: - F-T1-1 medium a.mjs:1 the token is still logged, not fixed by round 1", "! sage run done R7 --status blocked --tokens 1"];
 
 test("T301 F-T301-65: in replan, a lead's report cannot steer the sage into moving a medium fix key: the move waits for the user's answer to the gate of step 6", () => {
   const p = project();
@@ -444,16 +444,14 @@ test("T301 F-T301-48: a fresh lead at building skips the move to building; after
   assert.match(p.chief("task", "T1"), /^T1 reviewing .* PR 12 · P2$/, "the fresh lead goes on to reviewing with the PR");
 });
 
-test("T301 F-T301-50: a fresh lead at repairing with every fix key of the round closed moves the task to reviewing, then runs the cycle", () => {
+test("T301 F-T301-50, T1411: a fresh lead at repairing whose repair's commit is on the branch moves the task to reviewing, then runs the cycle that confirms the fix", () => {
   const p = project();
-  play([...REPAIR(false), "< R7 CLEAN: none", "$ sage run done R7 --status done --tokens 1", "$ sage finding close T1 F-T1-1", "< lead-T1 blocked: none",
-    "! sage run done R1 --status blocked --tokens 1", "! sage run add T1 --role lead", "→ R8 running · lead on T1", "! start lead-T1", ...FRESH,
-    leadSays("sage task <T> set state=reviewing", "every fix key of the round closed"),
-    "$ sage run add T1 --role code-reviewer", "→ R9 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R10 running · qa on T1", "> R9 sage:code-reviewer", "> R10 sage:qa",
-    "< R9 CLEAN: none", "< R10 PASS: none", "$ sage run done R9 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R9",
-    "$ sage run done R10 --status done --tokens 1", "$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R10",
-    "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying"], p);
+  play([...REPAIRED(), "< lead-T1 blocked: none", "! sage run done R1 --status blocked --tokens 1", "! sage run add T1 --role lead", "→ R7 running · lead on T1", "! start lead-T1", ...FRESH,
+    leadSays("sage task <T> set state=reviewing", "when the repair's commit is on the branch"),
+    "$ sage run add T1 --role code-reviewer", "→ R8 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R9 running · qa on T1", "> R8 sage:code-reviewer", "> R9 sage:qa",
+    "< R8 CLEAN: none\n- F-T1-1 fixed", "< R9 PASS: none", "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying"], p);
   assert.match(p.chief("task", "T1"), /^T1 verifying /);
+  assert.equal(findingOf(p, "F-T1-1").at(-1), "closed", "the cycle closed the fix key");
 });
 
 test("T301 F-T301-49: after a ready report whose head moved, the sage records no verdict, and the fresh lead moves the task from verifying back to reviewing and runs the cycle on the new head; the task then merges", () => {
@@ -534,7 +532,7 @@ test("T301 F-T301-58: after a ready report whose checks fail, the sage does as a
   const { printed } = play(["! sage verdict T1 --sha <sha> --kind checks-fail --cycle 1 --pr 12",
     sageSays("sage finding add <T> --source", { "<words>": "the CI build fails", "<R>": "R1" }, "They failed:"), "→ F-T1-1 open · medium · T1", sageSays("sage finding triage <T> <K> fix", { "<K>": "F-T1-1" }, "They failed:"),
     "! sage run add T1 --role lead", "→ R5 running · lead on T1", "! start lead-T1", ...FRESH, "$ sage round T1"], p);
-  assert.match(printed, /^T1 repairing · round 1 of 3 · fix F-T1-1 · re-run qa on the repair's diff/, "the fresh lead at verifying goes to step 5, and round names QA");
+  assert.match(printed, /^T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it$/, "the fresh lead at verifying goes to step 5, and round names QA");
 });
 
 const CHECKS_BLOCKED = () => [...BUILT, ...CLEAN, "$ gh pr checks 12", "→ build pending", "< lead-T1 blocked: none",
@@ -609,44 +607,33 @@ test("T301: the lead file's state table is the hook's: each move in it passes, a
   assert.equal(p.ask(`node ${TOOL} task T1 set state=verifying`), undefined, "a full clean cycle on the head");
 });
 
-test("T301: the lead file's verdict table is the rule of the hook and the state tool: each report gives only the kind that the table names", () => {
-  const rows = table("Report");
-  assert.equal(rows.length, 4, "the file has its verdict table");
-  const kinds = (report) => rows.find(([said]) => said === report)?.[1].split(/, | or /) ?? assert.fail(`the verdict table has no row "${report}"`);
-  const ALL = ["review-clean", "security-clean", "ux-clean", "qa-pass", "qa-fail", "findings"];
+test("T301, T1411: the state tool records from each review or QA report the one kind that the report implies, and the lead types no verdict", () => {
   const CASES = [
-    ["code-reviewer", "CLEAN: none", "CLEAN, or FINDINGS with only low findings"],
-    ["security-reviewer", "CLEAN: none", "CLEAN, or FINDINGS with only low findings"],
-    ["ux-reviewer", "CLEAN: none", "CLEAN, or FINDINGS with only low findings"],
-    ["code-reviewer", "FINDINGS: - K1 low a.js:1 a typo", "CLEAN, or FINDINGS with only low findings"],
-    ["qa", "PASS: none", "PASS, or FAIL with only low findings"],
-    ["qa", "FAIL: - Q1 low a.js:1 a typo", "PASS, or FAIL with only low findings"],
-    ["code-reviewer", "FINDINGS: - K1 medium a.js:1 an empty name saves a row", "FINDINGS with a medium or high finding"],
-    ["qa", "FAIL: - Q1 high a.js:1 the form loses data", "FAIL with a medium or high finding"],
+    ["code-reviewer", "CLEAN: none", "review-clean"],
+    ["security-reviewer", "CLEAN: none", "security-clean"],
+    ["ux-reviewer", "CLEAN: none", "ux-clean"],
+    ["code-reviewer", "FINDINGS: - K1 low a.js:1 a typo", "review-clean"],
+    ["qa", "PASS: none", "qa-pass"],
+    ["qa", "FAIL: - Q1 low a.js:1 a typo", "qa-pass"],
+    ["code-reviewer", "FINDINGS: - K1 medium a.js:1 an empty name saves a row", "findings"],
+    ["qa", "FAIL: - Q1 high a.js:1 the form loses data", "qa-fail"],
   ];
   const p = project({ size: "large", config: ["max_agents=20"] });
   play(["$ sage task T1 set state=building branch=sage/t1-example", "$ sage run add T1 --role implementer --branch sage/t1-example", "> R2 sage:implementer", "< R2 done: none",
     "$ sage run done R2 --status done --tokens 1", "$ sage task T1 set state=reviewing pr=12"], p);
-  const ledger = join(p.chief("logbook"), "ledger.tsv");
-  const wrong = [], passed = new Map(rows.map(([said]) => [said, new Set()]));
+  const kindOf = (run) => readFileSync(join(p.chief("logbook"), "ledger.tsv"), "utf8").split("\n").map((row) => row.split("\t")).filter((cells) => cells.includes(run)).map((cells) => cells.find((c) => /^(?:review|security|ux)-clean$|^qa-(?:pass|fail)$|^findings$/.test(c)));
+  const wrong = [];
   let keys = 0;
-  CASES.forEach(([role, said, row], i) => {
-    const run = `R${i + 3}`, [, severity] = / (low|medium|high) /.exec(said) ?? [];
-    const lines = [`$ sage run add T1 --role ${role}`, `> ${run} sage:${role}`, `< ${run} ${said}`];
-    if (severity) lines.push(`$ sage finding add T1 --source ${role} --severity ${severity} --summary=case-${i} --run ${run} --class copy`);
-    play([...lines, `$ sage run done ${run} --status done --tokens 1`], p);
-    const passes = ALL.filter((kind) => {
-      const args = ["verdict", "T1", "--sha", p.head(), "--kind", kind, "--cycle", "1", "--pr", "12", "--run", run], before = readFileSync(ledger, "utf8");
-      const passed = p.ask(`node ${TOOL} ${args.join(" ")}`) === undefined && p.run("sage", args).status === 0;
-      writeFileSync(ledger, before);
-      return passed;
-    });
-    if (passes.length !== 1 || !kinds(row).includes(passes[0])) wrong.push(`${role} "${said}": the hook and the state tool pass ${passes.join(", ") || "no kind"}; the table names ${kinds(row).join(", ")}`);
-    passes.forEach((kind) => passed.get(row)?.add(kind));
-    if (severity) p.chief("finding", "triage", "T1", `F-T1-${++keys}`, "dismiss", "--reason", "a-fixture");
+  CASES.forEach(([role, said, want], i) => {
+    const run = `R${i + 3}`, severe = / (?:medium|high) /.test(said), low = / low /.test(said);
+    play([`$ sage run add T1 --role ${role}`, `> ${run} sage:${role}`, `< ${run} ${said}`], p);
+    if (low || severe) keys++;
+    if (severe) p.chief("finding", "triage", "T1", `F-T1-${keys}`, "fix");
+    const got = kindOf(run);
+    if (got.length !== 1 || got[0] !== want) wrong.push(`${role} "${said}": the state tool recorded ${got.join(", ") || "no kind"}, not ${want}`);
+    if (severe) p.chief("finding", "triage", "T1", `F-T1-${keys}`, "dismiss", "--reason", "a-fixture");
   });
-  for (const [said, kindsOf] of rows) for (const kind of kindsOf.split(/, | or /)) if (!passed.get(said).has(kind)) wrong.push(`the row "${said}" names ${kind}, which the hook and the state tool pass for none of its reports`);
-  assert.deepEqual(wrong, [], "the file's verdict table and the rule differ");
+  assert.deepEqual(wrong, [], "the recorded kinds and the reports differ");
 });
 
 test("T301: the lead file's helper cap is the hook's, and with the default agent cap one lead and its helpers fill the project", () => {

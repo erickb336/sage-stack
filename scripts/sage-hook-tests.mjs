@@ -2255,8 +2255,8 @@ test("T932: the evidence review that the sage starts keeps its report for its ru
   s.send(ended("ev-agent", "sage:evidence-review", { cwd: FEATURE, last_assistant_message: text }));
   const kept = JSON.parse(readFileSync(join(s.sage("logbook"), "kept", `${run}.json`), "utf8"));
   assert.deepEqual([kept.task, kept.run, kept.role, kept.sha, kept.text], ["T1", "R2", "evidence-review", "", text]);
-  s.sage("run", "done", run, "--status", "done", "--tokens", "1");
-  assert.equal(s.sage("verdict", "T1", "--kind", "evidence-clean", "--run", run), "T1 evidence-clean · cycle 1");
+  assert.match(s.sage("run", "done", run, "--status", "done", "--tokens", "1"), /^R2 done · the state tool recorded it at its stop, from its report/, "T1411: the hook recorded the run at its stop");
+  assert.equal(s.sage("verdict", "T1", "--kind", "evidence-clean", "--run", run), "T1 evidence-clean · R2 backs it already, cycle 1: the state tool recorded it from the run's report. Nothing changed.");
 });
 
 test("T933: the writers, the chief, other agents and every agent outside sage mode keep their shell writes", () => {
@@ -4868,7 +4868,8 @@ function leadSession(env = {}, size = "small", named = true) {
   s.sage("finding", "add", "T1", "--source", "qa", "--severity", "low", "--summary", "a", "--run", "R1", "--class", "other");
   s.sage("finding", "add", "T1", "--source", "qa", "--severity", "medium", "--summary", "b", "--run", "R1", "--class", "other");
   s.sage("task", "T1", "set", "state=briefed", "pr=5");
-  s.sage("finding", "triage", "T1", "F-T1-1", "fix");
+  const findings = join(s.sage("logbook").trim(), "findings.tsv");
+  writeFileSync(findings, readFileSync(findings, "utf8").replace(/^(T1\tF-T1-1\t(?:[^\t]*\t){4})\t/m, "$1fix\t"));
   s.sage("task", "T2", "set", "pr=6");
   spawnSync("git", ["init", "-q", "-b", "main", s.dir]);
   spawnSync("git", ["-C", s.dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]);
@@ -5602,17 +5603,16 @@ test("F-T284-9: a lead's run counts only with a real child of its role, named by
   assert.equal(denied(stateRun(s, "run done R6 --status done")), undefined);
 });
 
-test("F-T284-12 and F-T284-8: while repairing, the lead closes only the round's fix findings, and leaves repairing after them", () => {
+test("F-T284-12 and F-T284-8, T1411: while repairing, the lead closes only the round's fix findings, and leaves repairing with a fix key still open: the next cycle confirms it", () => {
   const s = leadSession();
   s.sage("finding", "triage", "T1", "F-T1-2", "fix");
   setState(s, "T1", "repairing", { keys: "F-T1-2", round: "1" });
-  assert.match(denied(stateRun(s, "task T1 set state=reviewing")) ?? "", /T1 has an open fix finding of its round: close each one after the repair's commit \(finding close\), then move it to reviewing\./, "the round's fix finding is open");
   sageFind(s, "T1", "qa", "--severity", "medium", "--summary", "new");
   s.sage("finding", "triage", "T1", "F-T1-3", "fix");
   assert.match(denied(stateRun(s, "finding close T1 F-T1-3")) ?? "", LEAD_RULE, "a new finding waits for the next round");
   assert.equal(denied(stateRun(s, "finding close T1 F-T1-2")), undefined, "the round's own fix finding");
   s.sage("finding", "close", "T1", "F-T1-2");
-  assert.equal(denied(stateRun(s, "task T1 set state=reviewing")), undefined, "the round's findings are closed; F-T1-3 goes to the next round");
+  assert.equal(denied(stateRun(s, "task T1 set state=reviewing")), undefined, "the head has no verdict yet; F-T1-3 goes to the next round");
 });
 
 test("F-T284-10: a lead never closes a finding triaged ask", () => {
@@ -5759,8 +5759,8 @@ test("F-T289-1: a lead never re-triages a finding triaged ask", () => {
   for (const args of ["finding triage T1 F-T1-2 fix", "finding triage T1 F-T1-1 fix", "finding triage T1 F-T1-1 dismiss --reason=no"]) {
     assert.match(denied(stateRun(s, args)) ?? "", /is triaged ask: only the chief changes it, with the owner's answer\./, args);
   }
-  s.sage("finding", "triage", "T1", "F-T1-1", "fix");
-  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-1 dismiss --reason=no")), undefined, "a fix finding");
+  s.sage("finding", "triage", "T1", "F-T1-2", "fix");
+  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-2 fix")), undefined, "a fix finding that the chief triaged again");
 });
 
 test("F-T289-3, F-T928-1: a lead ends a run whose helper never started as failed or blocked, and that run backs no verdict", () => {
@@ -6085,13 +6085,13 @@ test("F-T301-53: a slot of a main-session agent made before the folded mark stil
   assert.equal(stop("b7k2x9"), undefined, "a shell task still stops");
 });
 
-test("F-T301-72: after a replan cleared the round's keys, a fresh lead still does not dismiss a low key of the earlier round; a new low finding it does", () => {
+test("F-T301-72, T1411: after a replan, a fresh lead still does not dismiss a fix key of the earlier round; a low finding it does", () => {
   const s = leadSession();
   s.sage("task", "T1", "set", "state=building");
   s.sage("task", "T1", "set", "state=reviewing");
   s.sage("finding", "triage", "T1", "F-T1-2", "fix");
   sageFind(s, "T1", "qa", "--severity", "low", "--summary", "early");
-  assert.match(s.sage("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2 /);
+  assert.match(s.sage("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-2 /, "an older logbook's low fix row F-T1-1 joins no round");
   s.sage("task", "T1", "set", "state=reviewing");
   assert.match(s.sage("round", "T1"), /^T1 replan: /);
   s.sage("task", "T1", "set", "state=briefed");
@@ -6102,23 +6102,22 @@ test("F-T301-72: after a replan cleared the round's keys, a fresh lead still doe
   assert.equal(s.send(leadSpawn("lead-call-2", 1, { cwd: s.dir })), undefined, "the fresh lead starts");
   s.send(resultOf("lead-call-2", "lead-b"));
   assert.equal(denied(stateRun(s, "task T1 set state=building", fresh)), undefined, "the fresh lead writes");
-  assert.match(denied(stateRun(s, "finding triage T1 F-T1-1 dismiss --reason=old-low-after-replan", fresh)) ?? "", /^sage: F-T1-1 is a fix key of a round: only the chief dismisses it\./, "R1027 runY");
+  assert.match(denied(stateRun(s, "finding triage T1 F-T1-2 dismiss --reason=old-key-after-replan", fresh)) ?? "", /^sage: F-T1-2 is (?:a fix key of a round: only the chief dismisses it|medium: a lead dismisses it only with --proof)/, "R1027 runY");
   assert.equal(denied(stateRun(s, "finding triage T1 F-T1-3 dismiss --reason=not-worth-it", fresh)), undefined, "a low finding of round 0 that was never triaged fix is dismissed");
   sageFind(s, "T1", "qa", "--severity", "low", "--summary", "new");
-  s.sage("finding", "triage", "T1", "F-T1-4", "fix");
-  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-4 dismiss --reason=not-worth-it", fresh)), undefined, "a low fix of this round that is no key is dismissed");
+  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-4 dismiss --reason=not-worth-it", fresh)), undefined, "a new low finding is dismissed");
 });
 
-test("F-T301-73: a lead moves the task from repairing to reviewing only after it closes each fix key of the round, also a low one", () => {
+test("F-T301-73, T1411: a lead moves the task from repairing to reviewing only after the repair's commit is on the branch: a head with verdicts stays", () => {
   const s = leadSession();
   s.sage("task", "T1", "set", "state=building");
   s.sage("task", "T1", "set", "state=reviewing");
+  s.sage("verdict", "T1", "--sha", s.head(), "--kind", "checks-pass");
   s.sage("finding", "triage", "T1", "F-T1-2", "fix");
   s.sage("round", "T1");
-  s.sage("finding", "close", "T1", "F-T1-2");
-  assert.match(denied(stateRun(s, "task T1 set state=reviewing")) ?? "", /T1 has an open fix finding of its round: close each one/, "R1028 x_med_fixed_low_unconf_move: the low key is open");
-  s.sage("finding", "close", "T1", "F-T1-1");
-  assert.equal(denied(stateRun(s, "task T1 set state=reviewing")), undefined, "with every key closed, the move passes");
+  assert.match(denied(stateRun(s, "task T1 set state=reviewing")) ?? "", /T1's head [0-9a-f]{7} has verdicts already, so the repair's commit is not on the branch yet/, "the head of the cycle stays at repairing");
+  s.commit();
+  assert.equal(denied(stateRun(s, "task T1 set state=reviewing")), undefined, "after the repair's commit, the move passes with the fix keys open");
 });
 
 test("F-T301-57: a lead names each helper by its run id: a spawn with another name, or with only a description, is refused", () => {
@@ -6131,16 +6130,16 @@ test("F-T301-57: a lead names each helper by its run id: a spawn with another na
   assert.equal(spawn({ name: run }, "n-4"), undefined, "the run id passes");
 });
 
-test("F-T301-60: a lead never dismisses a fix key of the round, also a low one; it still dismisses a low finding that is not a key", () => {
+test("F-T301-60, T1411: a lead never dismisses a fix key of the round; it still dismisses a low finding, which is never a key", () => {
   const s = leadSession();
   s.sage("task", "T1", "set", "state=building");
   s.sage("task", "T1", "set", "state=reviewing");
   s.sage("finding", "triage", "T1", "F-T1-2", "fix");
-  assert.match(s.sage("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2 /);
-  assert.match(denied(stateRun(s, "finding triage T1 F-T1-1 dismiss --reason=not-worth-it")) ?? "", /^sage: F-T1-1 is a fix key of a round: only the chief dismisses it\./);
-  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-1 fix")), undefined, "a fix triage of the key still passes");
+  assert.match(s.sage("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-2 /);
+  assert.match(denied(stateRun(s, "finding triage T1 F-T1-2 dismiss --reason=not-worth-it")) ?? "", /^sage: F-T1-2 is (?:a fix key of a round: only the chief dismisses it|medium: a lead dismisses it only with --proof)/);
+  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-2 fix")), undefined, "a fix triage of the key still passes");
   sageFind(s, "T1", "qa", "--severity", "low", "--summary", "new");
-  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-3 dismiss --reason=not-worth-it")), undefined, "a low finding that is no key is dismissed");
+  assert.equal(denied(stateRun(s, "finding triage T1 F-T1-3 dismiss --reason=not-worth-it")), undefined, "a low finding is dismissed");
 });
 
 test("F-T289-21: FINDINGS none is clean only alone; with any words after it, the report is unreadable", () => {

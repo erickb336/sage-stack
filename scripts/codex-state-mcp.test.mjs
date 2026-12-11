@@ -296,9 +296,9 @@ test("T552: a lead records its own task's cycle through the state server, from a
   const proof = await proofCheck(w, { "F-T1-1": "reproduced" });
   assert.match(await lead("verdict", { task: "T1", kind: "findings", sha: SHA, pr: 5, run: found }), /^T1 findings · 1111111/);
   assert.equal(await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix", proof }), "F-T1-1 open · fix");
-  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · re-run code-reviewer on the repair's diff");
-  assert.equal(await lead("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
-  assert.match(await lead("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
+  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
+  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, "sage: the head of T1's branch cannot be read, so T1 stays at repairing", "a head that cannot be read stays at repairing");
+  assert.match(await w.call("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
   assert.equal(await lead("finding_add", { task: "T1", source: "qa", severity: "low", summary: "d.js:4 slow", run: found, class: "speed" }), "F-T1-2 open · low · T1");
   assert.equal(await lead("finding_triage", { task: "T1", key: "F-T1-2", decision: "dismiss", reason: "polish" }), "F-T1-2 dismissed · dismiss");
   const clean = await reviewed(w, "qa", CLEAN);
@@ -373,8 +373,7 @@ test("T552: a lead's own task keeps the rules of the flow: its team, a kept repo
   await refused("verdict", { task: "T1", kind: "review-clean", sha: "2".repeat(40), pr: 5, run: newer }, /run round T1 first/);
   assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1/);
   await lead("finding_add", { task: "T1", source: "qa", severity: "low", summary: "b", run: qa, class: "other" });
-  await lead("finding_triage", { task: "T1", key: "F-T1-2", decision: "fix" });
-  await refused("finding_close", { task: "T1", key: "F-T1-2" }, /^sage: F-T1-2 is not a fix of T1's round/);
+  assert.match(String((await lead("finding_triage", { task: "T1", key: "F-T1-2", decision: "fix" })).error), /^sage: F-T1-2 is low, and a low finding never joins a repair round/, "the state tool refuses a low fix (T1411)");
   await refused("verdict", { task: "T1", kind: "review-clean", sha: "2".repeat(40), pr: 5, run: newer }, new RegExp(`names a run of T1 in its current round 1, whose kept report backs it; "${newer}"`));
   await refused("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss", reason: "r" }, /is medium/);
   assert.match(await w.call("log", { task: "T1", decision: "T1 kept", why: "chief" }), /^logged$/);
@@ -484,18 +483,13 @@ test("T947: in a cycle, a lead triages a medium or high finding fix, or drops a 
   assert.equal(await triage(w, "F-T1-3", "fix", proof), "F-T1-3 open · fix");
 });
 
-test("F-T552-1: a lead leaves repairing only after it closed each fix key of the round, so a correct repair never ends in replan", async (t) => {
+test("F-T552-1, T1411: a round takes only medium and high findings, and a lead leaves repairing only when the head of its branch can be read and has no verdict yet", async (t) => {
   const w = await reviewingWorld(t), { lead } = w;
   await add(w, "low", "b.js:2 slow");
   await triage(w, "F-T1-1", "fix", await proofCheck(w, { "F-T1-1": "reproduced" }));
-  await triage(w, "F-T1-2");
-  assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1/);
-  const OPEN = "sage: T1 has an open fix finding of its round: close each one after the repair's commit (finding close), then move it to reviewing. When the re-check did not confirm one, run round T1: it starts the next round";
-  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, OPEN);
-  assert.equal(await lead("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
-  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, OPEN, "a low fix key of the round counts too");
-  assert.equal(await lead("finding_close", { task: "T1", key: "F-T1-2" }), "F-T1-2 closed · fix");
-  assert.match(await lead("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
+  assert.match((await triage(w, "F-T1-2")).error ?? "", /^sage: F-T1-2 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list/);
+  assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /);
+  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, "sage: the head of T1's branch cannot be read, so T1 stays at repairing", "fail closed");
 });
 
 test("F-T552-1: the refusal of finding_close gives a step that the lead can take in its state", async (t) => {
@@ -556,15 +550,15 @@ test("F-T552-2: a lead gives its task no PR that another task has or had", async
 
 test("F-T552-2: a lead dismisses no fix key of a round, of this round or an earlier one", async (t) => {
   const w = await reviewingWorld(t), { lead } = w;
-  await add(w, "low", "b.js:2 slow");
-  await add(w, "low", "c.js:3 slow");
+  await add(w, "medium", "b.js:2 slow");
+  await add(w, "medium", "c.js:3 slow");
   await triage(w, "F-T1-1");
   await triage(w, "F-T1-2");
   await lead("round", { task: "T1" });
   await lead("finding_close", { task: "T1", key: "F-T1-1" });
   await triage(w, "F-T1-3");
   for (const key of ["F-T1-2", "F-T1-3"]) {
-    assert.equal((await lead("finding_triage", { task: "T1", key, decision: "dismiss", reason: "polish" })).denied, `sage: ${key} is a fix key of a round: only the chief dismisses it`);
+    assert.match(String((await lead("finding_triage", { task: "T1", key, decision: "dismiss", reason: "polish" })).denied), new RegExp(`^sage: ${key} is (?:a fix key of a round: only the chief dismisses it|medium: a lead dismisses it only with --proof)`));
   }
 });
 
@@ -949,7 +943,7 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
   onPhrase(true, undefined, "019a0000-0000-7000-8000-0000000000bb");
   assert.match((await s.call("round", { task: "T1", why: "close" })).error, /T1 stays held: autopilot is off/, "F-T1356-2: a start mark that names another session gives no extra round, also when the record and its on are this session's");
   onPhrase(true);
-  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · re-run qa on the repair's diff");
+  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it");
 });
 
 test("T594: the link tool starts a shared logbook or joins one, with the CLI's refusals, and the server finds both roots", async (t) => {
@@ -1145,7 +1139,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match(readFileSync(join(logbook, "findings.tsv"), "utf8"), /\nT1\tF-T1-1\t0\tcode-reviewer\tmedium\ta\.js:1 bad\t\t\topen\tR2\tstate-edge\n/);
   assert.equal((await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss" })).error, "sage: missing --reason for a dismissal");
   assert.equal(await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" }), "F-T1-1 open · fix");
-  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · re-run code-reviewer on the repair's diff");
+  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.match((await call("round", { task: "T9" })).error, /^sage: no task T9/);
   assert.equal((await call("finding_close", { task: "T1", key: "F-T1-9" })).error, "sage: no finding F-T1-9 on T1. The latest: F-T1-1.");
   assert.equal(await call("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
@@ -1498,12 +1492,12 @@ test("T83 sample investigation and independent evidence check retain real output
     assert.equal(typeof page, "string", JSON.stringify(page));
     const path = join(s.env.SAGE_WORKTREES, basename(book), "pages", "T1", `${run}-report.md`);
     assert.equal(readFileSync(path, "utf8"), report);
-    assert.equal(await s.call("run_done", { run, status: "done", report: path, tokens: 1 }), `${run} done`);
-    assert.equal(ledger(), before, "retention and manual records create no verdict");
+    assert.match(await s.call("run_done", { run, status: "done", report: path, tokens: 1 }), new RegExp(`^${run} done`));
+    if (role === "investigate") assert.equal(ledger(), before, "an investigation's report backs no verdict");
     reviewRun = run;
   }
   assert.match((await s.call("verdict", { task: "T1", kind: "evidence-clean", run: reviewRun, sha: SHA })).error, /leave out --sha/);
-  assert.equal(await s.call("verdict", { task: "T1", kind: "evidence-clean", run: reviewRun }), "T1 evidence-clean · cycle 1");
+  assert.match(await s.call("verdict", { task: "T1", kind: "evidence-clean", run: reviewRun }), new RegExp(`^T1 evidence-clean · ${reviewRun} backs it already, cycle 1: the state tool recorded it from the run's report\\. Nothing changed\\.$`), "the report gate recorded the clean evidence review at its stop (T1411)");
   for (const state of ["verifying", "concluded"]) assert.match(await s.call("task_set", { task: "T1", fields: { state } }), new RegExp(`T1 ${state}`));
   const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")));
   assert.deepEqual(tool.read(book, "ledger").map(row => [row.task, row.kind, row.run, row.sha]), [["T1", "evidence-clean", reviewRun, ""]]);
@@ -1555,7 +1549,7 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
     const kept = JSON.parse(readFileSync(join(book, "kept", `${run}.json`), "utf8"));
     assert.deepEqual([kept.text, kept.sha, kept.role], [text, sha, role], "the report is kept with the head of its own branch");
     await s.call("pages", { task: "T1", run, text });
-    assert.equal(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), `${run} done`);
+    assert.match(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), new RegExp(`^${run} done`));
     return { run, sha };
   };
   const onBranch = (name, from, message) => () => { git("checkout", "-q", "-b", name, from); return commit(message); };
@@ -1588,7 +1582,7 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
     const text = `STATUS done\nRESULT CLEAN\nEVIDENCE SYNTHETIC SAMPLE ${run}: fixture check\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED installed hooks\nBRANCH sage/t1-judge head ${judge.sha}\n`;
     assert.deepEqual(reportGate({ hook_event_name: "SubagentStop", stop_hook_active: false, agent_transcript_path: file, cwd: s.project, last_assistant_message: text }, s.env), {});
     await s.call("pages", { task: "T1", run, text });
-    assert.equal(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), `${run} done`);
+    assert.match(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), new RegExp(`^${run} done`));
     await s.call("verdict", { task: "T1", kind, sha: judge.sha, run, pr, cycle: 1 });
   }
   await s.call("verdict", { task: "T1", kind: "checks-pass", sha: judge.sha, pr, cycle: 1 });

@@ -17,12 +17,14 @@ The stop gate stops the agent once when a medium or high finding has no proof, o
 
 Run one proof check for each cycle that has a medium or high finding:
 
-1. Wait for every review and QA run of the cycle. Record each finding (`finding add`) and end each run (`run done`).
-2. Add one `qa` run, and give it the brief below. Wait for its report, then end its run. Its report backs no verdict.
+1. Wait for every review and QA run of the cycle. The state tool records each one at its stop: its end and its findings. The verdict of a run with a medium or high finding waits for the triage of each one.
+2. Add one `qa` run, and give it the brief below. Wait for its report: the state tool ends its run, and its report backs no verdict.
 3. Read its EVIDENCE: one line for each finding, `- <key> reproduced`, `- <key> not reproduced` or `- <key> could not run`.
 4. Drop each medium finding that did not reproduce: `finding triage <T> <K> dismiss --proof R<n>`, where `R<n>` is the proof check. Its reason becomes "not reproduced in R<n>". List each dropped finding in your report.
-5. Record the verdicts of the cycle. A run whose medium and high findings are all dropped gives its clean verdict.
-6. Triage each finding that reproduced, or that could not run, `fix --proof R<n>`. Then run `round`.
+5. Triage each finding that reproduced, or that could not run, `fix --proof R<n>`.
+6. When each medium and high finding of a run has its triage, the state tool records the run's verdict: its clean verdict when each one was dropped, else `findings` or `qa-fail`. Then run `round`.
+
+A fix key of the round that a cycle reports again needs no proof check: it stays open, and it joins the next round.
 
 A high finding that did not reproduce, or that has no proof, is the chief's: do not dismiss it, and name it in FINDINGS of your report. A lead's fix triage of a medium or high finding in reviewing or verifying needs `--proof`.
 

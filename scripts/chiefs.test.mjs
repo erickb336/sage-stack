@@ -854,7 +854,7 @@ for (const [name, own, other] of pairs) {
     assert.equal(w.tables(), before, "nothing changed");
   });
 
-  test(`${name}: T1025: the lead of a building task that a finding moved into closes it after a re-check, like any fix finding`, (t) => {
+  test(`${name}: T1025, T1411: a finding moved into a building task is a fix of the round, and the next cycle of its role confirms it, like any fix finding`, (t) => {
     const w = world(t, own, other);
     for (const title of ["a", "later"]) w.owner("task", "add", "--name", tname(), "--title", title, ...ADD);
     w.owner("run", "add", "T1", "--role", "qa");
@@ -865,12 +865,12 @@ for (const [name, own, other] of pairs) {
     w.owner("finding", "move", "T1", "F-T1-1", "--into", "T2");
     w.lead(lead, "task", "T2", "set", "state=reviewing");
     assert.throws(() => w.lead(lead, "finding", "close", "T2", "F-T2-1"), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/);
-    assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · re-run qa /);
+    assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit, move T2 to reviewing: the next cycle confirms each fix, with qa in it$/);
+    w.owner("task", "T2", "set", "state=reviewing");
     const check = w.lead(lead, "run", "add", "T2", "--role", "qa").split(" ")[0];
     own.keepReport(w.project, { task: "T2", run: check, role: "qa", sha: SHA, text: reportFor("qa-pass") }, w.env);
     w.lead(lead, "run", "done", check, "--status", "done", "--tokens", "1");
-    assert.equal(w.lead(lead, "finding", "close", "T2", "F-T2-1"), "F-T2-1 closed · fix");
-    assert.match(w.lead(lead, "task", "T2", "set", "state=reviewing"), /^T2 reviewing/);
+    assert.match(w.lead(lead, "verdict", "T2", "--sha", SHA, "--kind", "qa-pass", "--cycle", "1", "--pr", "5", "--run", check), / · fixed: F-T2-1 closed$/, "the cycle's clean QA verdict closes the fix key");
   });
 
   test(`${name}: T1369: a finding moved in before the build joins the brief, and the lead's first qa verdict closes it with no round`, (t) => {
@@ -1656,11 +1656,11 @@ for (const [name, own, other] of pairs) {
     autopilot(w, name, true);
     spent(w, 3);
     assert.equal(w.owner("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.", "an extra round needs a reason");
-    assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · re-run qa on the repair's diff", "from the round hold");
+    assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from the round hold");
     assert.equal(row(w.cells("tasks"), "T1").hold, "");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 4 given by C1 on autopilot\tthe fix is close: one test left"]);
     nextFix(w, 5);
-    assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · re-run qa on the repair's diff", "from reviewing");
+    assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from reviewing");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 5 given by C1 on autopilot\ta new edge case"]);
     nextFix(w, 6);
     assert.equal(w.owner("round", "T1", "--why", "one more"), "T1 held: 5 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
@@ -1695,15 +1695,15 @@ for (const [name, own, other] of pairs) {
     assert.match(w.owner("round", "T1", "--why", "r"), /^T1 held: 3 repair rounds/, "C2's autopilot is not C1's");
   });
 
-  test(`T804 ${name}: a round of low fix findings only starts, and counts like any round`, (t) => {
+  test(`T804, T1411 ${name}: a low finding is never triaged fix, so it starts no round`, (t) => {
     const w = world(t, own, other);
     w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
     for (const state of ["briefed", "building", "reviewing"]) w.owner("task", "T1", "set", `state=${state}`);
     w.owner("run", "add", "T1", "--role", "qa");
     w.owner("finding", "add", "T1", "--source", "qa", "--severity", "low", "--summary", "a typo", "--run", "R1", "--class", "other");
-    w.owner("finding", "triage", "T1", "F-T1-1", "fix");
-    assert.equal(w.owner("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1 · re-run qa on the repair's diff");
-    assert.equal(row(w.cells("tasks"), "T1").round, "1");
+    assert.throws(() => w.owner("finding", "triage", "T1", "F-T1-1", "fix"), /F-T1-1 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list/);
+    assert.throws(() => w.owner("round", "T1"), /T1 has no open findings marked fix that a round takes/);
+    assert.equal(row(w.cells("tasks"), "T1").round, "0");
   });
 }
 
