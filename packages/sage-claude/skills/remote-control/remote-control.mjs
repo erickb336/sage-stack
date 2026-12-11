@@ -40,7 +40,7 @@ const service = () => `gui/${process.getuid()}/${LABEL}`;
 
 function launchctl(...args) {
   try {
-    return execFileSync("launchctl", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return execFileSync("launchctl", args, { encoding: "utf8", maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "pipe"] });
   } catch (err) {
     if (err.code === "ENOENT") throw new Error("The server needs macOS: launchctl is not on this computer.");
     throw err;
