@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { createStateTool } from '../packages/sage-core/state.mjs';
 import { reportFor } from './verdict-backing.mjs';
-import { QUESTION } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
 
 const BRANCH = 'sage/t536-adopt', OVERLAP = 'codex/t95-x';
@@ -59,7 +59,7 @@ test('adoption preserves source identity, PR and spent rounds without copying so
   assert.equal(adoption.round, 4); assert.match(adoption.digest, /^[a-f0-9]{64}$/);
   assert.deepEqual(s.bytes(s.source), before);
   assert.equal(tool.read(s.dest, 'ledger').length, 0);
-  assert.match(s.no('merge-check', '--sha', SHA, '--pr', '362', '--head', BRANCH), /no verdicts/);
+  assert.match(s.no('merge-check', '--sha', SHA, '--pr', '362', '--head', BRANCH), /0 of 2 clean cycles on this SHA; never recorded: review-clean, security-clean, qa-pass/);
   const saved = s.bytes(s.dest);
   assert.match(s.ok(...s.adopt), /already recorded/); assert.deepEqual(s.bytes(s.dest), saved);
   s.ok('task', 'T1', 'set', `branch=${BRANCH}`, 'state=briefed');
@@ -81,7 +81,7 @@ test('adoption preserves source identity, PR and spent rounds without copying so
     if (cycle === '1') assert.match(s.no('merge-check', '--sha', SHA, '--pr', '362', '--head', BRANCH), /2|cycle/);
   }
   assert.match(s.ok('merge-check', '--sha', SHA, '--pr', '362', '--head', BRANCH), /2 clean cycles/);
-  assert.match(s.no('merge-check', '--sha', '2'.repeat(40), '--pr', '362', '--head', BRANCH), /no verdicts/);
+  assert.match(s.no('merge-check', '--sha', '2'.repeat(40), '--pr', '362', '--head', BRANCH), /0 of 2 clean cycles on this SHA; never recorded: review-clean, security-clean, qa-pass/);
   const qa = s.ok('run', 'add', 'T1', '--role', 'qa').split(' ')[0]; s.ok('run', 'done', qa, '--status', 'done', '--tokens', '1');
   s.ok('finding', 'add', 'T1', '--source', 'qa', '--severity', 'high', '--summary', 'New failure', '--run', qa, '--class', 'state-edge');
   s.ok('finding', 'triage', 'T1', 'F-T1-1', 'fix');
@@ -102,7 +102,7 @@ test('T48: one explicit approval grants adopted round five, never round six', t 
   let before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);
-  s.ok('gate', 'add', '--message', QUESTION, 'T1', '--hold', '--recommend', '2');
+  s.ok('gate', 'add', '--message', HOLD_QUESTION, 'T1', '--hold', '--recommend', '1');
   before = s.bytes(s.dest);
   assert.match(s.no('task', 'T1', 'set', 'state=building', 'approval=G1'), /approval/);
   assert.deepEqual(s.bytes(s.dest), before);

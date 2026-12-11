@@ -8,12 +8,14 @@ This is the index of sage's documentation, by reader. Start with the [README](..
 - [Learn sage in 5 minutes](guide/learn-sage.md): one small task from your first message to a merged pull request.
 - [How sage works](guide/how-it-works.md): the loops, the team, the routes and a task's life.
 - [FAQ and credits](guide/faq.md): cost, safety, which projects fit, and the work that sage comes from.
+- [Eval results](evals/README.md): what sage measured about its own work, with the numbers and what changed because of them.
 
 ## If you use sage
 
 - [Concepts](guide/concepts.md) and [Principles](guide/principles.md): sage's words, and the rules that each role agent starts with.
 - [Using sage](guide/using-sage.md): the switch phrases, when the chief asks you, how to update, stop and uninstall sage, and troubleshooting.
 - [The board](guide/board.md): the Overview, Tasks, the task page, Agents, Pull requests and the reader.
+- [Team review on GitHub](guide/team-review.md): hold each merge until a teammate approves, and the GitHub settings to set.
 - [Remote Control](guide/remote-control.md): follow and start sessions from your phone.
 - [sage in Codex](guide/codex.md): what works in Codex today, and how to try it.
 - [Board service guide](../packages/sage-board/README.md): the board server by hand and the login service.

@@ -133,7 +133,7 @@ Each role agent of sage mode starts with the principles of its role, so the user
 This section has no read: the README and the chief's instructions name state-tool commands here. Answer from this text alone. Give these paths, and no state-tool command (see the rule above).
 
 - **The logbook** of each project, in `~/.claude/sage/<project>-<hash>/`: its tasks, runs, findings, verdicts, the user's answers and the decision trail.
-- **The hook's state**, in `~/.claude/sage/.hooks/`: the modes, autopilot and the agent slots.
+- **The hook's state**, in `~/.claude/sage/.hooks/`: the modes, autopilot and the agent slots, and in `cache/` the answers that the hook keeps between starts (safe to delete).
 - **The pages folder** of each task, in `~/sage-worktrees/<project>-<hash>/pages/<task>/`, outside the logbook: research pages, designs and findings pages.
 - **The board's files**, when the user runs the board server: its config in `~/.config/sage-board/`; after a setup by hand, its installed copy and pages folder in `~/.local/share/sage-board/`, and its login file `~/Library/LaunchAgents/dev.sage.board.plist`.
 

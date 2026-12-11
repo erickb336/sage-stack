@@ -5,7 +5,7 @@ import { buildSync } from "esbuild";
 export const APP_SOURCE = "packages/sage-board/app";
 export const APP_CORE = ["packages/sage-core/state-words.mjs", "packages/sage-core/board-page.mjs"];
 export const BUILT_NAME = /^(?:app|vendor|graph)-[A-Z0-9]{8}\.(?:js|css)$/;
-export const BUDGET = { vendor: 256_000, script: 220_700, style: 56_800, graph: 218_000 };
+export const BUDGET = { vendor: 256_000, script: 220_900, style: 56_800, graph: 218_000 };
 const LICENCE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT.txt"];
 export const MARKDOWN_SOURCE = "packages/sage-board/markdown.mjs";
 export const MARKDOWN_BUDGET = 160_000;
@@ -50,16 +50,27 @@ export function buildBoardApp(root) {
   return { files, licences, manifest };
 }
 
-export function buildBoardMarkdown(root) {
+export const IMPORT_WORDS_SOURCE = "packages/sage-core/import-words.mjs";
+export const IMPORT_WORDS_BUDGET = 64_000;
+
+export const buildBoardMarkdown = root => bundleModule(root, MARKDOWN_SOURCE, MARKDOWN_BUDGET, "the board's Markdown renderer");
+export function buildImportWords(root) {
+  const pin = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies.marked;
+  const named = /^export const MARKED_VERSION = "([^"]*)";$/m.exec(readFileSync(join(root, IMPORT_WORDS_SOURCE), "utf8"))?.[1];
+  if (named !== pin) throw new Error(`${IMPORT_WORDS_SOURCE} names marked ${named}, but package.json pins ${pin}: change MARKED_VERSION to the pin`);
+  return bundleModule(root, IMPORT_WORDS_SOURCE, IMPORT_WORDS_BUDGET, "core's import reader");
+}
+
+function bundleModule(root, source, budget, what) {
   const result = buildSync({
-    absWorkingDir: root, entryPoints: [MARKDOWN_SOURCE], bundle: true, preserveSymlinks: true, platform: "node", target: "node20", format: "esm",
+    absWorkingDir: root, entryPoints: [source], bundle: true, preserveSymlinks: true, platform: "node", target: "node20", format: "esm",
     minify: true, legalComments: "none", charset: "utf8", write: false, metafile: true, logLevel: "silent",
   });
   const [output] = Object.values(result.metafile.outputs);
-  if (output.imports.length) throw new Error(`the board's Markdown renderer must bundle everything it imports, not ${output.imports.map(entry => entry.path).join(", ")}`);
+  if (output.imports.length) throw new Error(`${what} must bundle everything it imports, not ${output.imports.map(entry => entry.path).join(", ")}`);
   const text = result.outputFiles[0].text;
-  if (Buffer.byteLength(text) > MARKDOWN_BUDGET) throw new Error(`the board's Markdown renderer is ${Buffer.byteLength(text)} bytes, over its budget of ${MARKDOWN_BUDGET} bytes (scripts/board-app.mjs)`);
-  return { text, licences: licencesOf(root, Object.keys(output.inputs), "the board's Markdown renderer") };
+  if (Buffer.byteLength(text) > budget) throw new Error(`${what} is ${Buffer.byteLength(text)} bytes, over its budget of ${budget} bytes (scripts/board-app.mjs)`);
+  return { text, licences: licencesOf(root, Object.keys(output.inputs), what) };
 }
 
 export function licencesOf(root, inputs, what) {

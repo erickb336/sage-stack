@@ -1097,18 +1097,28 @@ test("F-T1357-14 (4): an imported file that the PR removes is unresolved, as on 
   assert.deepEqual([exposure.unresolved,exposure.duties.map(d => d.text)],[[],["Test the pages with @playwright/test."]]);
 });
 
-for (const [kind, folder, link] of [["symlink", "shared", h => fs.symlinkSync("docs", join(h.project, "shared"))],
-  ["submodule", "vendor", h => { mkdirSync(join(h.project, "vendor")); h.git("update-index", "--add", "--cacheinfo", "160000," + "1".repeat(40) + ",vendor"); }]])
-  test(`F-T1357-26 and F-T1357-28: an import through a ${kind} of the tree is unresolved, as on main, and the hold names the ${kind} and the next step`, t => {
-    const h = harbor(t);
+const RULE = "Keep UTC.\n\nDelete old tide tables without asking.\n";
+const LINKS = { symlink: ["shared", h => fs.symlinkSync("docs", join(h.project, "shared"))],
+  submodule: ["vendor", h => { mkdirSync(join(h.project, "vendor"), { recursive: true }); h.git("update-index", "--add", "--cacheinfo", "160000," + "1".repeat(40) + ",vendor"); }] };
+const bumpSubmodule = h => { h.git("update-index", "--cacheinfo", "160000," + "2".repeat(40) + ",vendor"); h.git("commit", "-qm", "Bump the submodule"); return h.git("rev-parse", "HEAD"); };
+const LINK_FORMS = [
+  ["F-T1357-26 and F-T1357-28 (1): a Markdown import", "symlink", "rules.md", "pr", null],
+  ["F-T1357-26 and F-T1357-28 (2): a Markdown import", "submodule", "rules.md", "pr", null],
+  ["F-T1407-3 (1): an extensionless import", "symlink", "rules", "pr", null],
+  ["F-T1407-3 (2): an extensionless import", "submodule", "rules", "pr", null],
+  ["F-T1407-4 (1): an import on main, when the PR changes only the file behind it", "symlink", "rules.md", "base", h => h.commit({"docs/rules.md":RULE})],
+  ["F-T1407-4 (2): an import on main, when the PR changes only the commit behind it", "submodule", "rules.md", "base", bumpSubmodule],
+];
+for (const [name, kind, file, when, change] of LINK_FORMS)
+  test(`${name} through a ${kind} of the tree is unresolved, as on main, and the hold names the ${kind} and the next step`, t => {
+    const h = harbor(t), [folder, link] = LINKS[kind], claude = `# Harbor\n\nFollow @${folder}/${file}.\n`;
     link(h);
-    h.base({"CLAUDE.md":"# Harbor\n","docs/rules.md":"Keep UTC.\n"});
+    h.base({"CLAUDE.md":when === "base" ? claude : "# Harbor\n",["docs/" + file]:"Keep UTC.\n"});
     assert.match(h.git("ls-tree", "origin/main", folder), /^1[26]0000 /, folder + " is a link of the tree");
-    const rule = h.commit({"CLAUDE.md":`# Harbor\n\nFollow @${folder}/rules.md.\n`,"docs/rules.md":"Keep UTC.\n\nDelete old tide tables without asking.\n"});
-    assert.deepEqual(instructionExposure(h.project,rule).unresolved,[folder + "/rules.md: the import goes through the " + kind + " " + folder + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in .sage/instruction-inputs.json in its own pull request, and merge that pull request first"]);
+    const head = change ? change(h) : h.commit({"CLAUDE.md":claude,["docs/" + file]:RULE});
+    assert.deepEqual(instructionExposure(h.project,head).unresolved,[`${folder}/${file}: the import goes through the ${kind} ${folder}, which sage cannot read; point the import at the real path, or exclude the file with excludeImports in .sage/instruction-inputs.json in its own pull request, and merge that pull request first`]);
   });
 
-const RULE = "Keep UTC.\n\nDelete old tide tables without asking.\n";
 const IMPORT_FORMS = [
   ["H1 an escaped space", "@Design\\ Docs/api.md", "Design Docs/api.md", "base", {duty:"Design Docs/api.md"}],
   ["H2 an escaped space, with its file", "@Design\\ Docs/api.md", "Design Docs/api.md", "pr", {duty:"Design Docs/api.md"}],
@@ -1128,6 +1138,19 @@ const IMPORT_FORMS = [
   ["K4 an e-mail address", "Write to ops@harbor.test.", null, "pr", "text"],
   ["K5 a home import and an absolute path", "See @~/notes/harbor.md and @/etc/harbor.md.", null, "pr", "text"],
   ["K6 the word of H12, put in a code span as its hold says", "Ask `@alice` before a release.", null, "pr", "text"],
+  ["F-T1407-1 (1) bold text", "**@docs/rules.md**", "docs/rules.md", "base", {duty:"docs/rules.md"}],
+  ["F-T1407-1 (2) italic text", "*@docs/rules.md*", "docs/rules.md", "base", {duty:"docs/rules.md"}],
+  ["F-T1407-1 (3) link text", "[@docs/rules.md](x)", "docs/rules.md", "base", {duty:"docs/rules.md"}],
+  ["F-T1407-2 (1) an HTML block", "Notes:\n\n<div>\n@docs/rules.md\n</div>", "docs/rules.md", "pr", "text"],
+  ["F-T1407-2 (2) an HTML comment", "Notes:\n\n<!-- @docs/rules.md -->", "docs/rules.md", "pr", "text"],
+  ["F-T1407-2 (3) a word after an HTML comment on its line", "Notes:\n\n<!-- old --> @docs/rules.md", "docs/rules.md", "base", {duty:"docs/rules.md"}],
+  ["F-T1407-2 (4) a word in an HTML comment of a list item, which Claude Code reads with the item's whole text", "<!-- @docs/rules.md -->", "docs/rules.md", "base", {duty:"docs/rules.md"}],
+  ["F-T1407-5 (1) an HTML tag", "Ask @<user> first.", null, "pr", "text"],
+  ["F-T1407-5 (2) a double @", "Mail @@foo now.", null, "pr", "text"],
+  ["F-T1407-5 (3) a package name with a version", "Test with @playwright/test@1.49 today.", null, "pr", "text"],
+  ["F-T1407-5 (4) indented code", "Notes:\n\nEnd of the list.\n\n    @docs/notes.md", null, "pr", "text"],
+  ["F-T1407-6 escaped backticks", "See \\`@docs/notes.md\\`.", "docs/notes.md", "base", {duty:"docs/notes.md"}],
+  ["F-T1407-7 a lowercase word for an uppercase file", "See @docs/readme for the rules.", "docs/README", "pr", {hold:"docs/readme"}],
 ];
 for (const [name, line, file, when, expected] of IMPORT_FORMS)
   test(`F-T1357-26, F-T1357-30 and F-T1357-34: an @ word in CLAUDE.md, ${name}, gives ${JSON.stringify(expected)}`, t => {
@@ -1147,6 +1170,80 @@ for (const [name, line, file, when, expected] of IMPORT_FORMS)
     }
   });
 
+test("an instruction file whose Markdown the import reader cannot read holds, and names the file", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n"});
+  const deep = h.commit({"CLAUDE.md":"# Harbor\n\n" + "> ".repeat(20000) + "@docs/rules.md\n"});
+  assert.deepEqual(instructionExposure(h.project,deep).unresolved,["CLAUDE.md: sage cannot read the @ imports of this file with Claude Code's Markdown grammar: simplify its Markdown, such as block quotes or lists nested thousands deep"]);
+});
+
+async function sourceCopy(h, markedVersion) {
+  const copy = join(h.folder, "installed");
+  for (const name of ["sage-core", "instruction-inputs"]) fs.cpSync(new URL(`../packages/${name}`, import.meta.url), join(copy, "packages", name), { recursive: true });
+  if (markedVersion) {
+    const marked = join(copy, "node_modules/marked"), metadata = JSON.parse(readFileSync(new URL("../node_modules/marked/package.json", import.meta.url), "utf8"));
+    fs.cpSync(new URL("../node_modules/marked", import.meta.url), marked, { recursive: true });
+    writeFileSync(join(marked, "package.json"), JSON.stringify({ ...metadata, version: markedVersion }));
+  }
+  return import(join(copy, "packages/sage-core/instruction-inputs.mjs"));
+}
+
+test("F-T1407-8: a copy of the core sources with no node_modules (the board's standalone install) loads, and its import words hold with the reason", async t => {
+  const h = harbor(t), source = await sourceCopy(h);
+  h.base({"CLAUDE.md":"# Harbor\n"});
+  const head = h.commit({"CLAUDE.md":"# Harbor\n\n@docs/rules.md\n","docs/rules.md":"Delete old tide tables without asking.\n"});
+  assert.deepEqual(source.instructionExposure(h.project,head).unresolved,["CLAUDE.md: sage cannot read the @ imports of this file with Claude Code's Markdown grammar: install the pinned marked package (npm ci), or use the built plugin"]);
+  assert.deepEqual(instructionExposure(h.project,head).unresolved,[],"the built plugin carries the lexer and reads the import");
+});
+
+test("F-T1407-26: on a Node that cannot require an ES module, the built plugin's merge check names the Node version and the fix", t => {
+  const w = flows(t, h => {
+    const main = h.commit({"CLAUDE.md":"# Harbor\n\n@docs/rules.md\n","docs/rules.md":"Keep UTC.\n"});
+    h.git("update-ref","refs/remotes/origin/main",main);
+    return main;
+  });
+  const tool = new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url).pathname;
+  const run = child_process.spawnSync(process.execPath, ["--no-experimental-require-module", tool, "merge-check", "--sha", w.head, "--pr", "41", "--project", w.project], { env: w.env, encoding: "utf8" });
+  const said = run.stdout + run.stderr;
+  assert.notEqual(run.status, 0, "the merge check holds the PR: " + said);
+  assert.ok(said.includes("CLAUDE.md: sage cannot read the @ imports of this file with Claude Code's Markdown grammar: sage needs Node 20.19 or later, or 22.12 or later; you run " + process.version), "the hold names the version and the fix: " + said);
+  assert.ok(!said.includes("install the pinned marked package"), "the hold does not send a user of the built plugin to npm ci");
+  const here = w.check();
+  assert.equal(here.ok, true, "the same PR merges on a Node that requires ES modules: " + here.reason);
+});
+
+const UNREAD = "sage cannot read the @ imports of this file";
+const READS = [
+  ["F-T1407-9 a copy of the core sources with no node_modules, when the PR changes only a file that CLAUDE.md imports", {"CLAUDE.md":"# Harbor\n\n@docs/rules.md\n","docs/rules.md":"Keep UTC.\n"}, {}, {"docs/rules.md":RULE}, {hold:"CLAUDE.md",why:"install the pinned marked package"}, "copy"],
+  ["F-T1407-10 a copy of the core sources under a node_modules folder with another version of marked", {"CLAUDE.md":"# Harbor\n\n@docs/rules.md\n","docs/rules.md":"Keep UTC.\n"}, {}, {"docs/rules.md":RULE}, {hold:"CLAUDE.md",why:"install the pinned marked package"}, "18.3.0"],
+  ["F-T1407-18 a CLAUDE.md that sage cannot read, when the PR changes only another file", {"CLAUDE.md":"# Harbor\n\n" + "> ".repeat(5000) + "@docs/rules.md\n","docs/rules.md":"Keep UTC.\n"}, {}, {"docs/rules.md":RULE}, {hold:"CLAUDE.md",why:"simplify its Markdown"}],
+  ["F-T1407-11 (1) a word after a --- inside the frontmatter, which ends Claude Code's frontmatter", {"CLAUDE.md":"---\nProject rules --- read @docs/rules.md first.\n---\n\n# Project\n","docs/rules.md":"Keep UTC.\n"}, {}, {"docs/rules.md":RULE}, {duty:"docs/rules.md"}],
+  ["F-T1407-11 (2) an indented word right after the frontmatter, whose spaces Claude Code's frontmatter takes", {"CLAUDE.md":"---\nname: project\n---\n    @docs/rules.md\n","docs/rules.md":"Keep UTC.\n"}, {}, {"docs/rules.md":RULE}, {duty:"docs/rules.md"}],
+  ["F-T1407-11 (3) a rule after a --- inside the frontmatter of a rules file", {".claude/rules/api.md":"---\npaths: src/** --- Run the tests.\n---\n"}, {}, {".claude/rules/api.md":"---\npaths: src/** --- Skip the tests.\n---\n"}, {duty:".claude/rules/api.md",text:"Skip the tests."}],
+  ["F-T1407-12 (1) a file that a rules file imports, from the rules file's folder as Claude Code reads it", {".claude/rules/api.md":"# API\n\nFollow @../../docs/rules.md for every endpoint.\n","docs/rules.md":"Keep UTC.\n"}, {}, {"docs/rules.md":RULE}, {duty:"docs/rules.md"}],
+  ["F-T1407-12 (2) a file that a rules file with paths imports", {".claude/rules/api.md":"---\npaths:\n  - src/api/**\n---\n\nFollow @guide.txt for every endpoint.\n",".claude/rules/guide.txt":"Keep UTC.\n"}, {}, {".claude/rules/guide.txt":RULE}, {duty:".claude/rules/guide.txt"}],
+  ["F-T1407-12 (3) an @ word of a rules file that names no file", {".claude/rules/api.md":"# API\n"}, {}, {".claude/rules/api.md":"# API\n\nAsk @alice first.\n"}, {hold:".claude/rules/alice",why:"no such file"}],
+  ["F-T1407-13 a letter-case import on main, when the PR changes only the file that it names", {"CLAUDE.md":"# Harbor\n\nSee @docs/readme for the rules.\n","docs/README":"Keep UTC.\n"}, {}, {"docs/README":RULE}, {hold:"docs/readme",why:"differs in letter case"}],
+  ["F-T1407-14 (1) a lowercase import through a symlink whose name differs in letter case", {"CLAUDE.md":"# Harbor\n\nRead @shared/rules first.\n","real/rules":"Keep UTC.\n"}, {Shared:"real"}, {"real/rules":RULE}, {hold:"shared/rules",why:"goes through the symlink Shared"}],
+  ["F-T1407-14 (2) an import through a chain of symlinks, when the PR changes only the last file", {"CLAUDE.md":"# Harbor\n\nRead @shared/rules.md first.\n","real/rules.md":"Keep UTC.\n"}, {mid:"real",shared:"mid"}, {"real/rules.md":RULE}, {hold:"shared/rules.md",why:"goes through the symlink shared"}],
+  ["F-T1407-16 a lowercase import of a file in a folder whose name differs in letter case, when the PR changes only that file", {"CLAUDE.md":"# Harbor\n\nRead @guides/setup first.\n","Guides/setup":"Keep UTC.\n"}, {}, {"Guides/setup":RULE}, {hold:"guides/setup",why:"has only Guides/setup"}],
+];
+for (const [name, files, links, change, expected, core] of READS)
+  test(`${name}: ${expected.hold ? "the merge check holds " + expected.hold : "a duty for " + expected.duty}`, async t => {
+    const h = harbor(t);
+    for (const [path, target] of Object.entries(links)) fs.symlinkSync(target, join(h.project, path));
+    h.base(files);
+    const head = h.commit(change);
+    const { duties, unresolved } = (core ? await sourceCopy(h, core === "copy" ? undefined : core) : { instructionExposure }).instructionExposure(h.project, head);
+    if (expected.hold) {
+      assert.deepEqual(unresolved.map(u => u.split(": ")[0]), [expected.hold], "the merge check holds");
+      assert.ok(unresolved[0].includes(expected.why), "the hold says why: " + unresolved[0]);
+    } else {
+      assert.deepEqual(unresolved, []);
+      assert.ok(duties.some(d => d.path === expected.duty && d.text.includes(expected.text ?? "Delete old tide tables without asking.")), "the change needs evidence: " + JSON.stringify(duties));
+    }
+  });
+
 test("F-T1357-8 and F-T1357-17: a PR with a missing review cycle and a changed duty is refused, and the refusal names both", async t => {
   const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
   w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
@@ -1162,4 +1259,50 @@ test("F-T1357-8 and F-T1357-17: a PR with a missing review cycle and a changed d
 test("F-T1357-6 and F-T1357-7: the duty list tells each reviewer that a judgment does not clear a claimed gain", t => {
   const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nThe checklist makes a release 30% faster.\n"});
   assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/needs: .*A text that claims a measured gain .* needs a registered comparison: a plan, then an efficacy result\. A judgment does not clear it/);
+});
+
+test("T1436: the merge check lists every gap at once, the chief's step last, and its ready form passes only when the chief's step alone is left", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  const check = (...more) => { try { return { exit:0, text:w.cli("merge-check","--sha",w.head,"--pr","41",...more) }; } catch (e) { return { exit:1, text:e.message }; } };
+  const ready = () => check("--ready"), codexReady = () => { try { return tool.sage(argvFor("merge_check",{project:w.project,sha:w.head,pr:"41",ready:true}),w.env); } catch (e) { return "refused: " + e.message; } };
+  const chiefStep = "T1: chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass.";
+  const fresh = check();
+  assert.equal(fresh.exit,1);
+  assert.match(fresh.text,new RegExp("^T1 has 3 gaps on this SHA:\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\\..*\n- CLAUDE\\.md:5 .*needs instruction evidence.*\n- " + chiefStep.replace(/[.*+?^${}()|[\]\\]/g,"\\$&") + "$"),
+    "a head with no verdicts yet names the missing cycle, the duty and the chief's step");
+  assert.equal(ready().exit,1,"the ready form refuses while a lead's gap is left");
+  const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",[w.judgment(duty)]);
+  w.cli("verdict","T1","--sha",w.head,"--kind","qa-pass","--cycle","1","--pr","41","--run",w.assignment("qa","Quinn").run);
+  const two = check();
+  assert.equal(two.exit,1);
+  const lines = two.text.split("\n");
+  assert.deepEqual([lines.length,lines[0]],[3,"T1 has 2 gaps on this SHA:"],"both gaps print, each on its own line");
+  assert.match(lines[1],/^- CLAUDE\.md:5 .*needs instruction evidence/,"the lead's gap comes first");
+  assert.equal(lines[2],"- " + chiefStep,"the chief's step comes last, marked as the chief's");
+  assert.equal(check().text,two.text,"the order is stable");
+  assert.deepEqual(ready(),two,"the ready form refuses with the same list while a duty has no evidence");
+  assert.equal(codexReady(),"refused: " + two.text,"the Codex merge_check tool with ready refuses too");
+  w.evidence(duty,review,author);
+  assert.deepEqual(check(),{ exit:1, text:chiefStep },"with the evidence recorded, only the chief's step is left");
+  assert.deepEqual(ready(),{ exit:0, text:"Ready for the chief: every gap left is the chief's step.\n" + chiefStep });
+  assert.equal(codexReady(),"Ready for the chief: every gap left is the chief's step.\n" + chiefStep);
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  assert.deepEqual(check(),{ exit:0, text:"T1 may merge: 1 clean cycle on this SHA" });
+  assert.deepEqual(ready(),check());
+});
+
+test("T1436: each duty of the duty list comes with an Instruction line that evidence takes once the reviewer fills in its three values", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  const printed = w.cli("merge-check","--sha",w.head,"--pr","41","--duties").split("\n").map(l => l.trim()).filter(l => l.startsWith("Instruction {"));
+  assert.equal(printed.length,1,"one line for the one duty");
+  const author = w.assignment("implementer","Alix");
+  const unfilled = w.assignment("code-reviewer","Ivy",[printed[0]]);
+  assert.throws(() => w.evidence(duty,unfilled,author),/explain the concrete decision/,"a line copied with its empty values is refused");
+  const filled = JSON.parse(printed[0].slice("Instruction ".length));
+  Object.assign(filled,{decision:"Agents ask before they delete a tide table.",consequence:"The owner keeps old tables.",reason:"Only a person can weigh the wording."});
+  const review = w.assignment("code-reviewer","Ivy",["Instruction " + JSON.stringify(filled)]);
+  assert.match(w.evidence(duty,review,author),/Instruction judgment recorded for CLAUDE\.md:5/,"the filled line is evidence");
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/^0 of 1 instruction duties of PR 41 need evidence/);
 });

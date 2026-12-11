@@ -13,8 +13,10 @@ import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
-import { PR, USERS_FOLDER, USERS_TITLE, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { approvalWait } from "./github-review.mjs";
+import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
+import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
@@ -36,7 +38,7 @@ import { missesText } from "./message-misses.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
-import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl } from "./message.mjs";
+import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
 import { boardPort, pageFile, pageTaskFolder } from "./page-files.mjs";
 import { DESIGN_GATE, copyDesign, designFiles, designPathOk } from "./design-copy.mjs";
 import { boardAnswers, boardDownLine } from "./board-probe.mjs";
@@ -46,6 +48,7 @@ import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./li
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES } from "./routes.mjs";
+import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
 
@@ -118,7 +121,7 @@ const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).m
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard"];
 const OPTIONS = {
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
@@ -144,9 +147,9 @@ const OPTIONS = {
   lint: ["sha"],
   "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
-  "gate answer": ["option", "other-hex", "via", "seen"],
+  "gate answer": ["option", "other-hex", "via", "seen", "confirm"],
   log: ["why"],
-  "merge-check": ["sha", "pr", "cycles", "head", "duties"],
+  "merge-check": ["sha", "pr", "cycles", "head", "duties", "ready"],
   board: ["name-hex", "view"],
   stats: ["task"],
   pages: ["run", "text"],
@@ -157,6 +160,8 @@ const OPTIONS = {
   "standing add": [],
   "standing retire": ["why"],
   "standing chief": [],
+  "trial start": ["sizes", "risk"],
+  "trial stop": ["why"],
 };
 const prNumber = (pr) => (/^\d+$/.test(pr ?? "") ? String(BigInt(pr)) : pr);
 const STANDING = `# Standing orders
@@ -178,25 +183,34 @@ function sageRoot(env = process.env) {
   return env.SAGE_HOME ?? defaultRoot(env);
 }
 
+const GIT_OUTPUT_MIB = 256;
+
 function git(args, env = process.env) {
   const neutral = { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file:https:ssh", GIT_TERMINAL_PROMPT: "0" };
-  return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, maxBuffer: GIT_OUTPUT_MIB * 2 ** 20, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (e) {
+    if (e.code === "ENOBUFS") e.message = `git printed more than ${GIT_OUTPUT_MIB} MiB, the most that sage reads from one git command (ENOBUFS)`;
+    throw e;
+  }
 }
 
 const realPath = (path) => {
   try { return realpathSync(path); } catch { return resolve(path); }
 };
 function projectRoot(path) {
-  try {
-    const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
-    const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
-    const main = realGit === realCommon && dirname(realCommon) === realTop;
-    const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
-    return main || linked ? dirname(realCommon) : realPath(path);
-  } catch (e) {
-    if (e instanceof SlowRead) throw e;
-    return realPath(path);
-  }
+  return cachedRoot(path, () => {
+    try {
+      const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
+      const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
+      const main = realGit === realCommon && dirname(realCommon) === realTop;
+      const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
+      return main || linked ? { root: dirname(realCommon), top: realTop, common: realCommon, gitDir: realGit } : { root: realPath(path) };
+    } catch (e) {
+      if (e instanceof SlowRead) throw e;
+      return { root: realPath(path) };
+    }
+  });
 }
 
 const unhex = (hex) => {
@@ -786,16 +800,18 @@ function dutyList(project, { sha, pr }, env) {
   const exposure = instructionExposure(checkout, sha, pullRequestBase(pr, githubReads(checkout, env)));
   if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
   const missing = [...dutiesWithoutEvidence(exposure, instructionRecords(dir), id, pr, ofPr, instructionContext(dir, runs, ledger, checkout))];
-  const fields = { project: id, task: [...ofPr].join(" or "), pr, base: exposure.base, main: exposure.main, head: exposure.head };
+  const ids = [...ofPr], fields = { project: id, task: ids[0], pr, base: exposure.base, main: exposure.main, head: exposure.head };
   const kept = runs.filter(r => ofPr.has(r.task) && r.status === "done").flatMap(r => {
     const report = keptOf(dir, r.id);
     return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
   });
+  const line = duty => "Instruction " + JSON.stringify({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" })
+    .replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"), c => [...Array(c.length).keys()].map(i => "\\u" + c.charCodeAt(i).toString(16).padStart(4, "0")).join(""));
   return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
-    `Each Instruction line gives ${visible(JSON.stringify(fields).slice(1, -1))}, the duty's "duty" and "type", and its text below as "claim", exactly.`,
+    `The reviewer copies the Instruction line of each duty below, as one line, under EVIDENCE of its report, and fills in "decision", "consequence" and "reason"; an empty value is refused.${ids.length > 1 ? ` "task" is the task that records it: ${ids.join(" or ")}.` : ""}`,
     `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
     `Record each duty with sage evidence <T> --pr ${pr} --sha ${exposure.head} --duty <id> --type <type> --run <the review run>; --digest and --author are optional.`,
-    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${visible(dutyPlace(duty))}`, `  needs: ${visible(why)}`, `  text: ${JSON.stringify(duty.text)}`])].join("\n");
+    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${visible(dutyPlace(duty))}`, `  needs: ${visible(why)}`, `  ${line(duty)}`])].join("\n");
 }
 
 function recordInstruction(dir, project, task, opt, env) {
@@ -1857,7 +1873,7 @@ function parse(cmd, args) {
     else {
       const eq = a.includes("=");
       const o = a.slice(2, eq ? a.indexOf("=") : undefined);
-      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "duties") || (cmd === "gate" && o === "hold"));
+      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && ["duties", "ready"].includes(o)) || (cmd === "gate" && o === "hold"));
       const v = flag ? true : eq ? a.slice(a.indexOf("=") + 1) : args[++i];
       if (!eq && !flag) spaced.push(o);
       if (o in opt) refuse(`--${o} is given twice. Give it once${o === "accept-loss" ? `, with the tables joined by a comma: --accept-loss ${opt[o]},${v}` : ""}.`);
@@ -2187,7 +2203,7 @@ function planTaskChanges(before, id, changes, at, facts) {
   }
   for (const kv of changes) {
     const [k, v] = [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)];
-    if (k === "approval") continue;
+    if (k === "approval" || k === "page") continue;
     const adoption = adoptionOf(task);
     if (adoption && ((k === "branch" && adoption.branch !== undefined && v !== adoption.branch) || (k === "pr" && adoption.pr !== undefined && v !== adoption.pr))) refuse(`${task.id}'s adoption keeps ${[adoption.pr && `PR ${adoption.pr}`, adoption.branch && `branch ${adoption.branch}`].filter(Boolean).join(" and ")}. Nothing changed.`);
     if (k === "state") {
@@ -2221,6 +2237,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     else if (k === "priority") task.priority = priorityOf(v, task);
     else if (k === "kind") {
       task.kind = tag(k, v);
+      if (task.kind === "eval" && builds(task)) refuse(EVAL_BUILDS(task.id));
       if (task.size === "large" && ARENA_KINDS.includes(task.kind) && !list(task.route).includes("ux-review")) refuse(`${task.id} is large and its route has no ux-review, and a large task of kind ${task.kind} keeps its ux-review. Nothing changed.`);
     } else if (k === "drop") {
       const bar = v !== "ux-review" ? `${visible(v)} is not ux-review` : task.size !== "large" ? `${task.id} is ${task.size}` : ARENA_KINDS.includes(task.kind) ? `${task.id} is of kind ${task.kind}`
@@ -2259,7 +2276,7 @@ function planTaskChanges(before, id, changes, at, facts) {
         task.release = to;
         decided.push({ at, task: task.id, decision: `release ${was || "none"} → ${to || "none"}`, why: "task set" });
       }
-    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop= or approval=`);
+    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop=, approval= or page=`);
   }
   for (let i = 1; i < walked.length; i++) {
     const bar = moveBar(walked[i], task, runs);
@@ -2302,13 +2319,60 @@ function taskFrame(id, title, size, risk, add) {
 }
 function frame(dir, title, size, risk, add, tags = {}) {
   if (archivedIn(dir)) refuse(archivedBar("new task", "give the same command again"));
-  const task = { ...taskFrame(nextId(dir, "T"), title, size, risk, add), ...tags };
+  const task = { ...taskFrame(nextId(dir, "T"), title, size, risk, add), ...tags }, trials = trialsIn(dir);
+  const at = now(), arms = trials.filter((t) => !t.ended && covers(t, task)).map((t) => ({ at, task: task.id, decision: armRow(t.task, armOf(t.task, task.id)), why: "the split of the task id, at framing" }));
   write(dir, "tasks", [...read(dir, "tasks"), task]);
-  write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: task.id, decision: TASK_ADDED, why: "framed" }]);
+  write(dir, "decisions", [...read(dir, "decisions"), { at, task: task.id, decision: TASK_ADDED, why: "framed" }, ...arms]);
   return task;
 }
+
+const TRIALS_FILE = "trials.json";
+function trialsIn(dir) {
+  const file = join(dir, TRIALS_FILE), text = readRegular(file, { link: false, max: 1 << 20 });
+  if (text === undefined) return [];
+  try { const { trials } = JSON.parse(text); if (Array.isArray(trials)) return trials; } catch {}
+  return refuse(`${file} is damaged, so sage cannot read the trials. Nothing changed. Ask the owner to fix or remove it.`);
+}
+const trialName = (tasks, id) => { const t = tasks.find((x) => x.id === id); return oneLine(t?.name || t?.title); };
+function trialCommand(dir, [sub, id, ...more], opt) {
+  const trials = trialsIn(dir), tasks = read(dir, "tasks"), save = (list) => swap(join(dir, TRIALS_FILE), `${JSON.stringify({ version: 1, trials: list }, null, 2)}\n`);
+  const counts = (t) => { const n = { base: 0, trial: 0 }; for (const d of read(dir, "decisions")) { const m = ARM_ROW.exec(d.decision); if (m?.[1] === t.task) n[m[2]]++; } return n; };
+  if (sub === "list" && id === undefined) return trials.map((t) => { const n = counts(t);
+    return `${t.task} ${trialName(tasks, t.task)} · started ${t.started} · ${coverText(t)} · tasks in each arm: base ${n.base}, trial ${n.trial} · ${t.ended ? `ended ${t.ended}: ${t.why}` : "running"}`; }).join("\n") || "no trials";
+  if (!["start", "stop"].includes(sub) || !TASK_ID.test(id ?? "") || more.length) refuse("trial takes: trial start <T> [--sizes small,tiny] [--risk any|none], trial stop <T> --why <reason>, or trial list. <T> is the task of the speed change. Nothing changed.");
+  const task = taskOf(dir, id).task, had = trials.find((t) => t.task === task.id);
+  if (sub === "stop") {
+    if (!had || had.ended) refuse(`${task.id} has no running trial. Nothing changed.`);
+    had.ended = now(); had.why = cell(need(opt.why, "--why with the reason"));
+    save(trials);
+    return `trial ${task.id} ended · new tasks get no arm of it; its arms stay on the scorecard`;
+  }
+  if (had) refuse(`${task.id} had its trial already (started ${had.started}): a trial runs once. Nothing changed.`);
+  const sizes = list(opt.sizes ?? "small,tiny"), risk = opt.risk ?? "any";
+  if (!sizes.length || sizes.some((s) => !["tiny", "small", "large"].includes(s))) refuse("--sizes takes tiny, small or large, joined by a comma. Nothing changed.");
+  if (!["any", "none"].includes(risk)) refuse("--risk takes any (tasks with or without a risk flag) or none (only tasks with no risk flag). Nothing changed.");
+  const trial = { task: task.id, sizes, risk, started: now() };
+  save([...trials, trial]);
+  return `trial ${task.id} started · it ${coverText(trial)}: each one framed from now on gets its arm at framing; a task framed before now is in neither arm`;
+}
+function scorecard(dir, project, env) {
+  const trials = trialsIn(dir);
+  if (!trials.length) return "no trials";
+  const tables = Object.fromEntries(["tasks", "decisions", "ledger", "runs"].map((t) => [t, read(dir, t)]));
+  const inArms = new Set(tables.decisions.filter((d) => ARM_ROW.test(d.decision)).map((d) => d.task));
+  const needed = tables.tasks.some((t) => inArms.has(t.id) && t.state === "merged");
+  let failed = null, reverts = new Set();
+  if (needed) {
+    const since = trials.map((t) => t.started).sort()[0].slice(0, 10);
+    try { failed = failedBranches(githubReads(project, env)(["api", `repos/{owner}/{repo}/actions/runs?event=pull_request&status=failure&created=${encodeURIComponent(`>=${since}`)}&per_page=100`, "--paginate", "--jq", "{total: .total_count, branches: [.workflow_runs[].head_branch]} | @json"])); } catch {}
+    try { reverts = new Set(readLocalGit(project, ["log", "--format=%s", "-i", "--grep=^revert", "origin/main"]).toString().split("\n").map((subject) => /\(#(\d+)\)/.exec(subject)?.[1]).filter(Boolean)); } catch {}
+  }
+  return trials.map((t) => { const data = trialData(tables, t, { failed, reverts }); return resultLine(t, trialName(tables.tasks, t.task), data, decide(data)); }).join("\n");
+}
 const tagsOf = (task) => `${task.priority ? ` · ${task.priority}` : ""}${task.kind ? ` · kind ${task.kind}` : ""}${task.milestone ? ` · milestone ${task.milestone}` : task.release ? ` · release ${oneLine(task.release)}` : ""}${task.chief ? ` · chief ${task.chief}` : ""}`;
-const framed = (task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}`;
+const armNote = (dir, id) => read(dir, "decisions").filter((d) => d.task === id && ARM_ROW.test(d.decision)).map((d) => { const [, trial, arm] = ARM_ROW.exec(d.decision);
+  return ` · trial ${trial}: ${arm} arm, so brief it ${arm === "trial" ? "with" : "without"} the change of ${trial}`; }).join("");
+const framed = (dir, task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}${armNote(dir, task.id)}`;
 
 const noMove = (task, to) => refuse(`${task.id} cannot go from ${task.state} to ${to}. Next: ${(NEXT[task.state] ?? []).join(", ") || "none"}`);
 function move(task, to) {
@@ -2351,22 +2415,30 @@ const prHistory = (pr, tasks, decisions, ledger) =>
 
 const notFull = (sha) => (/^[0-9a-f]{40}$/i.test(sha) ? "" : `${JSON.stringify(sha)} is not a full commit SHA: a short one can match another commit. Give all 40 characters: git rev-parse <branch>.`);
 
+const CHIEF_STEP = "chief's step";
+const gapResult = (id, gaps) => {
+  const sorted = [...gaps.filter((g) => !g.chief), ...gaps.filter((g) => g.chief)];
+  return { ok: false, gaps: sorted, onlyChiefStep: sorted.every((g) => g.chief), reason: sorted.length === 1 ? sorted[0].text : `${id} has ${sorted.length} gaps on this SHA:\n${sorted.map((g) => `- ${g.text}`).join("\n")}` };
+};
+const refusedBy = (text) => gapResult("", [{ text }]);
+
 function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg, pr, from, lint, docs, runs = [], gates = [] } = {}) {
-  if (!task) return { ok: false, reason: `${id} is in ${join(dir, "ledger.tsv")} but not in its tasks.tsv: ${repaired ? `tasks.tsv was started again without rows (see decisions.tsv), so the verdicts of ${id} are on a lost task. Push a new commit, and record its verdicts under a task that the logbook has.` : `a stray or damaged logbook. If no project uses it, ask the user to remove ${dir}.`}` };
+  if (!task) return refusedBy(`${id} is in ${join(dir, "ledger.tsv")} but not in its tasks.tsv: ${repaired ? `tasks.tsv was started again without rows (see decisions.tsv), so the verdicts of ${id} are on a lost task. Push a new commit, and record its verdicts under a task that the logbook has.` : `a stray or damaged logbook. If no project uses it, ask the user to remove ${dir}.`}`);
   const who = task.state === "abandoned" ? `${task.id} (abandoned)` : task.id;
-  if (!rows.length && !builds(task)) return { ok: false, reason: `${who} is an investigation, so it has no pull request, but it has PR ${task.pr}: clear its PR (sage task ${task.id} set pr=).` };
-  if (!rows.length) return { ok: false, reason: `${who} ${prNumber(task.pr) === pr ? "is" : "was"} a task of PR ${pr} but has no verdicts on this SHA. Every task that was ever on PR ${pr} counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges.` };
+  if (!rows.length && !builds(task)) return refusedBy(`${who} is an investigation, so it has no pull request, but it has PR ${task.pr}: clear its PR (sage task ${task.id} set pr=).`);
+  if (!rows.length && prNumber(task.pr) !== pr) return refusedBy(`${who} was a task of PR ${pr} but has no verdicts on this SHA. Every task that was ever on PR ${pr} counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges.`);
+  const gaps = [];
   const open = blockingOf(findings, task.id);
-  if (open.length) return { ok: false, reason: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.${briefText(open, task, " In the brief, each closed by the first verdict of its role:")}` };
+  if (open.length) gaps.push({ text: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.${briefText(open, task, " In the brief, each closed by the first verdict of its role:")}` });
   const by = rows.map((r) => clearedBy(r, task, findings, decisions, gates));
   const bad = rows.find((r, i) => NOT_CLEAN.includes(r.kind) && !by[i]);
-  if (bad) return { ok: false, reason: `${who}: cycle ${bad.cycle} found problems on this SHA (${bad.kind}). Repair, then review the new SHA.` };
-  if (!rows.some((r) => r.kind === "checks-pass")) return { ok: false, reason: `${who}: no checks-pass on this SHA. Run the checks on it and record checks-pass.` };
+  if (bad) gaps.push({ text: `${who}: cycle ${bad.cycle} found problems on this SHA (${bad.kind}). Repair, then review the new SHA.` });
+  if (!rows.some((r) => r.kind === "checks-pass")) gaps.push({ chief: true, text: `${who}: ${CHIEF_STEP}: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass.` });
   const linted = rows.filter((r) => LINT_KINDS.includes(r.kind)).at(-1)?.kind;
-  if (lint && linted !== "lint-pass") return { ok: false, reason: lint.error
+  if (lint && linted !== "lint-pass") gaps.push({ text: lint.error
     ? `${who}: the merge check cannot read the git checkout of the project (${lint.error}), so it cannot tell if the default branch of origin has a root ${LINT_CONFIG}. Run it with --project set to the project's git checkout.`
     : !lint.main ? `${who}: ${visible(lint.top)} has a root ${LINT_CONFIG} but no origin/main and no origin/HEAD, and lint reads its rules only from the tip of origin's default branch, so no SHA here can get lint-pass. lint needs a remote named origin with a branch named main, or an origin/HEAD (git remote set-head origin --auto).`
-    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and ${lint.name} ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` };
+    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and ${lint.name} ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` });
   const perCycle = kindsOf(task, docs);
   const want = perCycle.length ? cycles : 1;
   const full = perCycle.length ? cleanCycles(task, rows.filter((r, i) => !by[i]), docs) : 1;
@@ -2380,9 +2452,10 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
     const unused = cleared && !credit ? `, and ${cleared} cleared cycle${cleared === 1 ? "" : "s"}: ${task.risk ? "a task with a risk flag counts only fully clean cycles" : "a cleared cycle counts only next to one fully clean cycle"}` : "";
     const chief = [...new Set(rows.filter((r, i) => by[i] === "chief").map((r) => Number(r.cycle)))].sort((a, b) => a - b);
     const alone = chief.length && !task.risk ? `; ${chief.length === 1 ? `cycle ${chief[0]} does` : `cycles ${chief.join(", ")} do`} not count: a move or dismissal above low of its runs has no owner's answer on its record (finding triage or finding move with --gate G<n>)` : "";
-    return { ok: false, reason: `${who}: ${clean} of ${want} clean cycles on this SHA${unused}${alone}${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `A review or QA verdict on this SHA replaces the carried cycles of ${from}, so this SHA then needs all ${want} clean cycles of its own: run them on this SHA, or run the missing cycles on ${from}.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` };
+    gaps.push({ text: `${who}: ${clean} of ${want} clean cycles on this SHA${unused}${alone}${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `A review or QA verdict on this SHA replaces the carried cycles of ${from}, so this SHA then needs all ${want} clean cycles of its own: run them on this SHA, or run the missing cycles on ${from}.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` });
   }
-  return { ok: true, reason: `${task.id} may merge: ${docs?.only ? docsNote(docs) : `${full} clean cycle${full === 1 ? "" : "s"}${credit ? " and 1 cleared cycle" : ""} on this SHA`}` };
+  if (gaps.length) return gapResult(who, gaps);
+  return { ok: true, gaps: [], reason: `${task.id} may merge: ${docs?.only ? docsNote(docs) : `${full} clean cycle${full === 1 ? "" : "s"}${credit ? " and 1 cleared cycle" : ""} on this SHA`}` };
 }
 
 const cleanKinds = (task) => list(task.route).map((b) => VERDICT[b]).filter((k) => k && k !== "checks-pass");
@@ -2516,7 +2589,7 @@ function adoptTask(dir, g, opt, project, env) {
   const folder = pagesDir(project, task.id, env), page = join(folder, "brief.md");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(page, adoptBrief({ task: task.id, gate: g.id, top: at.top, main: at.main, languages, binary: own ?? join(tools, "node_modules", ".bin", "ast-grep"), standing: `sage standing --project ${shell(at.top)}` }), { mode: 0o600 });
-  return `\n${framed(task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
+  return `\n${framed(dir, task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
 }
 
 const lintNeed = (checkout) => (checkout === undefined ? null : checkoutFact("lint", [checkout], null));
@@ -2544,10 +2617,12 @@ const checkoutTop = (path) => {
 };
 
 function assessMerge(sha, env, options, logbook = null) {
-  const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
+  const skipped = [], seen = {}, { onlyChiefStep, ...judged } = judgeMerge(sha, env, options, logbook, skipped, seen);
   const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh);
-  const refused = overlap ? { ok: false, reason: overlap } : judged;
-  const verdict = !refused.ok && seen.docs?.only ? { ok: false, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
+  const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh) : null;
+  const refused = overlap ? { ok: false, reason: overlap } : !wait ? judged : wait.ok ? { ...judged, reason: `${judged.reason}; ${wait.reason}` } : wait;
+  const ready = !judged.ok && onlyChiefStep === true && { ready: true };
+  const verdict = { ...(!refused.ok && seen.docs?.only ? { ...refused, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused), ...ready };
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
@@ -2573,7 +2648,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     const cfg = config(env, home);
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
     if (broken) return { ok: false, reason: `the merge check refuses every merge, because ${broken} in ${join(root, "config.json")} is not a number. Set it with sage config ${broken}=<n> (a whole number from ${floor(broken)} to 10), or remove the key.` };
-    const [listed, strangers, absent] = [known(root, undefined, undefined, readOnly), [], []];
+    const [listed, strangers, absent, unreadable] = [known(root, undefined, undefined, readOnly), [], [], []];
     if (!listed) madeBefore(root);
     if (!listed) return { ok: false, reason: `the known project list is missing, and a read does not make it. A write of the state tool in a logbook of this root, such as ${LIST_WRITE}, makes ${join(root, "projects.tsv")} or says how to get it back.` };
     const each = (logbook === null ? folders(root) : [join(root, logbook)]).flatMap((dir) => {
@@ -2585,8 +2660,11 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       if (!book && !readRegular(join(dir, "ledger.tsv"))?.trim()) return [];
       const ledger = rowsOf(book ? book.ledger : sheet(dir, "ledger"));
       const rows = ledger.filter((r) => r.sha === sha);
-      if (!rows.length) return [];
-      if (!listed.has(basename(dir))) return strangers.push(dir), [];
+      if (!rows.length && !(pr && basename(dir) === mine)) return [];
+      if (!listed.has(basename(dir))) return rows.length ? (strangers.push(dir), []) : [];
+      const own = jsonObject(join(dir, "config.json"));
+      if (!own) return unreadable.push(join(dir, "config.json")), [];
+      if (own.team_review === true) seen.review = true;
       const [tasks, findings, decisions, runs, gates] = book ? [rowsOf(book.tasks), rowsOf(book.findings), rowsOf(book.decisions), rowsOf(book.runs), rowsOf(book.gates)] : [[], [], [], [], []];
       const repaired = decisions.some((d) => d.decision.startsWith("tasks.tsv started again without rows"));
       const ofPr = pr && (mine === undefined || basename(dir) === mine) ? prHistory(pr, tasks, decisions, ledger) : new Set();
@@ -2621,29 +2699,34 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates });
         const note = carry.from ? `cycles from ${carry.from} carried to ${sha}: clean merge of main, same patch-id` : carry.why;
-        const verdict = !note ? judged : judged.ok ? (carry.from ? { ...judged, reason: judged.reason.replace(/ on this SHA$/, `, ${note}`) } : judged) : { ...judged, reason: `${judged.reason} ${carry.from ? `(${note})` : note}` };
+        const done = note && judged.ok && carry.from ? judged.reason.replace(/ on this SHA$/, `, ${note}`) : judged.reason;
+        const tail = note && !judged.ok ? ` ${carry.from ? `(${note})` : note}` : "";
+        const near = judged.gaps.every((g) => g.chief);
         const live = (runsOf.get(id) ?? []).filter((r) => LIVE.includes(r.status) && CHECKERS.includes(r.role)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
-        const busy = verdict.ok && live.length > 0 && { ok: false, reason: `${id} has a review or QA run that still runs: ${live.join(", ")}. End it with its report's findings recorded, then check again.` };
+        const busy = near && live.length > 0 && { ok: false, reason: `${id} has a review or QA run that still runs: ${live.join(", ")}. End it with its report's findings recorded, then check again.` };
         const bar = candidateBar(task ?? { id }, head ?? task?.branch, candidates, runsOf.get(id) ?? []), arena = bar && { ok: false, reason: bar };
-        const since = verdict.ok && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
+        const since = near && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
         const fresh = since && !cleanCycles(task, own.filter((r) => !older(r)), docs) && { ok: false, reason: `${id} came from a chief of another provider (${since}, by a takeover gate or a pick-up), so the cycles before that do not merge it alone: ${takeoverCycle ? takeoverCycle(id) : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict"}.` };
         const notOwn = chief && task && liveBar(dir, task, chief), owner = notOwn && { ok: false, reason: notOwn };
         const archived = shut && { ok: false, reason: mine !== undefined && basename(dir) !== mine
           ? `${id} is in the logbook ${visible(basename(dir))}, and that project is archived, so ${id} does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat.`
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
-        return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, ...verdict, ...fresh, ...busy, ...arena, ...held, ...owner, ...archived };
+        const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, archived].filter(Boolean).map((g) => ({ text: g.reason }))];
+        return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, done, gaps };
       });
       if (instructionReason) {
-        const at = Math.max(0, checked.findIndex(r => !r.ok)), row = checked[at];
-        checked[at] = { ...row, ok: false, reason: row.ok ? instructionReason : `${row.reason} Also: ${instructionReason}` };
+        const at = Math.max(0, checked.findIndex(r => r.gaps.length)), row = checked[at];
+        checked[at] = { ...row, gaps: [...row.gaps, { text: instructionReason }] };
       }
-      const here = new Map(checked.map((r) => [r.id, r]));
+      const finish = (row) => (row.gaps.length ? { ...row, ...gapResult(row.id, row.gaps) } : { ...row, ok: true, onlyChiefStep: true, reason: row.done });
+      const settled = checked.map(finish);
+      const here = new Map(settled.map((r) => [r.id, r]));
       const samePr = (a, b) => (pr ? !!(here.get(a.id)?.ofPr && here.get(b.id)?.ofPr) : !!a.pr && prNumber(a.pr) === prNumber(b.pr));
       const answers = new Map();
       const clear = (task) => {
         if (answers.has(task.id)) return answers.get(task.id);
         answers.set(task.id, false);
-        const ok = here.get(task.id)?.ok === true && !unmetWaits(task, graph, (u) => passes(task, u)).length;
+        const ok = here.get(task.id)?.onlyChiefStep === true && !unmetWaits(task, graph, (u) => passes(task, u)).length;
         answers.set(task.id, ok);
         return ok;
       };
@@ -2660,17 +2743,18 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         }
         return [...by].map(([n, ids]) => ` ${task.id} is not on PR ${n}, so its wait on ${ids.join(", ")} cannot pass in this merge: run sage task ${task.id} set pr=${n}, and record its verdicts with --pr ${n}.`).join("");
       };
-      return checked.map((r) => {
+      return settled.map((r) => {
         const task = byId.get(r.id), open = task ? unmetWaits(task, graph, (u) => passes(task, u)) : [];
         if (shut || !open.length || task.state === "held") return r;
         const milestone = open.some((w) => w.milestone), same = open.some((w) => !w.milestone && !w.pilot);
         const when = milestone ? until(open) : `${open.length === 1 ? "that task is" : "each of them is"} merged or concluded`;
         const after = when && `: it merges after ${when}${same ? `, or ${milestone ? "each such task passes" : "passes"} in this same merge on the same PR` : ""}`;
-        return { ...r, ok: false, reason: `${r.id} waits for ${waitList(open)}${after}.${waitFix(task, open)}${offPr(task, open)}` };
+        return finish({ ...r, gaps: [...r.gaps, { text: `${r.id} waits for ${waitList(open)}${after}.${waitFix(task, open)}${offPr(task, open)}` }] });
       });
     });
     const one = strangers.length === 1;
     if (strangers.length) return { ok: false, reason: `${strangers.map(visible).join(" and ")} ${one ? "has" : "have"} verdicts on ${sha.slice(0, 7)} but ${one ? "is" : "are"} not in the known project list (${join(root, "projects.tsv")}), so the merge check refuses: a logbook that init did not make may be forged. init adds only a project's own logbook folder, so it does not help here. If ${one ? "it is" : "one is"} a project's logbook under another name (a renamed folder or a link), ask the user to give the folder back its own name, or to run ${REBUILD} and check each folder that it prints. If no project uses ${one ? "it" : "one"}, ask the user to remove it.` };
+    if (unreadable.length) return { ok: false, reason: `the merge check holds the merge, because ${unreadable.map(visible).join(" and ")} is not a JSON object, so it cannot tell if team_review is on. Ask the user to fix or remove the file; then check again.` };
     if (!each.length) return { ok: false, reason: `no verdicts recorded for ${sha}. ${seen.docs?.only ? "Record checks-pass on it." : "Record the reviews and QA with sage verdict first."}` };
     if (pr && !each.some((r) => r.ofPr)) return { ok: false, reason: `no task of PR ${pr}${mine === undefined ? "" : ` in this project's logbook (${visible(mine)})`} has verdicts on ${sha.slice(0, 7)}: only ${each.map((r) => `${visible(r.dir)} ${r.id}`).join(", ")} ${each.length === 1 ? "has" : "have"}. Record PR ${pr}'s verdicts under its own task (sage verdict <T> --sha <sha> --pr ${pr}), or set its PR: sage task <T> set pr=${pr}.` };
     const strays = head === undefined ? [] : each.filter((r) => r.ofPr && !r.owns);
@@ -2684,12 +2768,12 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const move = !movable.length ? "" : movable.length === absent.length ? `, or move ${absent.length === 1 ? "it" : "them"} to another branch` : `, or move ${movable.join(", ")} to another branch`;
       return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} also belongs to ${absent.map((a) => `${a.name} (${a.how})`).join(", ")}, which ${absent.length === 1 ? "is" : "are"} not on PR ${pr}, so the merge check refuses: each task of a shared branch must be on its pull request and pass on its own verdicts. Set ${absent.length === 1 ? "its" : "the"} pr=${pr}${absent.length === 1 ? "" : " of each"} and record its verdicts with --pr ${pr}${move}.` };
     }
-    if (each.length === 1) return { ok: each[0].ok, reason: each[0].reason };
+    if (each.length === 1) return { ok: each[0].ok, onlyChiefStep: each[0].onlyChiefStep, reason: each[0].reason };
     const all = `${each.length} tasks have verdicts on ${sha.slice(0, 7)}${pr ? ` or belong to PR ${pr}` : ""}, and each must pass`;
     const bad = each.filter((r) => !r.ok);
     if (!bad.length) return { ok: true, reason: `${all}: ${each.map((r) => `${visible(r.dir)} ${r.reason}`).join("; ")}` };
     const out = bad.some((r) => r.own) ? ", or push a new commit and record its verdicts under the live tasks only" : "";
-    return { ok: false, reason: `${all}; ${bad.length} fail${bad.length === 1 ? "s" : ""}. ${bad.map((r) => `${visible(r.dir)} ${r.reason}`).join(" ")} To merge, make each one pass${out}.` };
+    return { ok: false, onlyChiefStep: bad.every((r) => r.onlyChiefStep), reason: `${all}; ${bad.length} fail${bad.length === 1 ? "s" : ""}. ${bad.map((r) => `${visible(r.dir)} ${r.reason}`).join(" ")} To merge, make each one pass${out}.` };
   } catch (e) {
     if (e instanceof RecordedWriteError) return { ok: false, reason: `the merge check refuses this merge: ${e.message}` };
     if (e instanceof Refusal) return { ok: false, reason: `the merge check refuses every merge, because ${e.message}` };
@@ -2844,7 +2928,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -2864,7 +2948,7 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name= and docs_paths= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths= and team_review= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
@@ -2876,13 +2960,14 @@ function logbookConfig(dir, pairs) {
     else if (k === "docs_paths") {
       const globs = globsOf(v).join(","), why = docsPathsProblem(globs);
       set.docs_paths = why ? refuse(`docs_paths only adds to the documentation files (${DOCS_RULE}), and ${why}. Nothing changed.`) : globs || undefined;
-    } else if (k === "start") set.start = v === START_SAGE_MODE ? v : v === "normal" ? undefined : refuse(`start is ${START_SAGE_MODE} or normal, not "${visible(v)}". Nothing changed.`);
+    } else if (k === "team_review") set.team_review = v === "yes" ? true : v === "no" ? undefined : refuse(`team_review is yes or no, not "${visible(v)}". Nothing changed.`);
+    else if (k === "start") set.start = v === START_SAGE_MODE ? v : v === "normal" ? undefined : refuse(`start is ${START_SAGE_MODE} or normal, not "${visible(v)}". Nothing changed.`);
     else set.archived = v === "yes" ? true : v === "no" ? undefined : refuse(`archived is yes or no, not "${visible(v)}". Nothing changed.`);
   }
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}`;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}`;
   return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
 }
 function archiveChange(dir, was, archiving) {
@@ -2966,6 +3051,7 @@ function sageCommand(argv, env) {
     if (opt.pr !== undefined && !PR.test(opt.pr)) refuse("--pr is the pull request's number, with no leading zero, for example --pr 5");
     if (opt.duties !== undefined) return dutyList(project, opt, env);
     const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, readOnly: readMode });
+    if (opt.ready !== undefined && r.ready) return `Ready for the chief: every gap left is the ${CHIEF_STEP}.\n${r.reason}`;
     return r.ok ? r.reason : refuse(r.reason);
   }
   if (cmd === "config" && !pos.some(ownKey)) {
@@ -3278,6 +3364,25 @@ function usersPartBar(project, task, env) {
   catch (error) { refuse(`${task.id} reaches verified only when the description of PR ${task.pr} has its "${USERS_TITLE}" part, and sage cannot read the description: ${error.message}. Check gh (gh auth status), ${again}`); }
   if (!text) refuse(`PR ${task.pr} of ${task.id} has no "${USERS_TITLE}" part (at most 64 KiB) in its description, so the board would have no text for this change. Add the heading "## ${USERS_TITLE}" with what the user can now see or do (or one line that says that nothing changes for users): gh pr edit ${task.pr} --body-file <file>, ${again}`);
 }
+const EVAL_BUILDS = (who) => `${who} has a build block, and the kind eval is for an investigation: it measures sage and ends at concluded, when a pull request changes its page under ${EVALS_FOLDER}. Frame the build as its own task with another kind. Nothing changed.`;
+function evalPageBar(project, { task, walked }, changes, env) {
+  const given = changes.filter((kv) => kv.startsWith("page=")).map((kv) => kv.slice(5)), concludes = walked.slice(1).includes("concluded");
+  if (given.length > 1) refuse(`give page= once: the number of the one pull request that changes the eval's page. Nothing changed.`);
+  if (given.length && (!concludes || task.kind !== "eval")) refuse(`page= names the pull request of an eval's page, only with the move to concluded of a task of kind eval: sage task <T> set state=concluded page=<PR>. ${task.id} ${task.kind === "eval" ? "does not move to concluded here" : "is not of kind eval"}. Nothing changed.`);
+  if (!concludes || task.kind !== "eval") return undefined;
+  const pr = given[0], rule = `${task.id} is of kind eval, so its result counts only when a pull request that adds or changes its page under ${EVALS_FOLDER} is open or merged and names ${task.id} in its title or body`;
+  const again = `then run again: sage task ${task.id} set state=concluded page=${pr ?? "<PR>"}. Nothing changed.`;
+  if (pr === undefined) refuse(`${rule}. Open that pull request (docs/evals/README.md gives the rules of the pages), ${again}`);
+  if (!PR.test(pr)) refuse(`page= takes a pull request number, with only its digits and no leading zero, for example page=5; not ${JSON.stringify(pr)}. Nothing changed.`);
+  if (!prRepository(project)) refuse(`${rule}, and this project has no GitHub remote origin, so sage cannot read PR ${pr}. Add the remote (git remote add origin <the GitHub URL>), ${again}`);
+  let pull;
+  try { pull = evalPagePull(pr, project, env); }
+  catch (error) { refuse(`${rule}, and sage cannot read PR ${pr} from GitHub: ${error.message}. Check gh (gh auth status) and the network, ${again}`); }
+  if (pull.state === "closed") refuse(`${rule}, and PR ${pr} is closed without a merge. Reopen it or open a new one, ${again}`);
+  if (!pull.pages.length) refuse(`${rule}, and PR ${pr} changes no file under ${EVALS_FOLDER}. Add the page or its change to PR ${pr}, ${again}`);
+  if (!new RegExp(`(^|[^A-Za-z0-9_])${task.id}(?![0-9])`).test(pull.text)) refuse(`${rule}, and PR ${pr} does not name ${task.id}. Add ${task.id} to its title or body (gh pr edit ${pr} --body-file <file>), ${again}`);
+  return { pr, ...pull };
+}
 function keepUsersText(dir, project, task, env) {
   const repository = prRepository(project);
   if (!repository || !task.pr) return "";
@@ -3346,7 +3451,14 @@ function questionMessage(file, project, taskId, env) {
   if (given.input?.kind !== "question") refuse(`--message is the file of a question message ({ kind: "question", title, blocks }), not of ${JSON.stringify(given.input?.kind ?? null)}. Nothing written.`);
   const pages = taskId && !given.named.length ? workPages(pagesDir(project, taskId, env)) : [];
   if (pages.length) refuse(`${taskId}'s pages folder holds ${pages.length === 1 ? "a page" : `${pages.length} pages`} (${pages.slice(0, 5).join(", ")}${pages.length > 5 ? ", …" : ""}), so the question names the main one: add a Page block ${PAGE_FORM.replace("<T>", taskId)} to the message's blocks; it may name another task's page. Nothing written.`);
-  return { message: given.input, text: writeMessage(project, taskId, given, "the gate keeps no message in another shape", env) };
+  return given;
+}
+function holdAnswers(input) {
+  const tables = (Array.isArray(input?.blocks) ? input.blocks : []).filter((b) => b?.t === "table" && Array.isArray(b.rows) && b.rows.every(Array.isArray));
+  const said = tables.length === 1 ? pickFirst(tables[0]).rows.map((r) => String(r[0] ?? "").replace(/\(my\s+pick\)/i, "")) : [];
+  const answers = said.map((a) => HOLD_OPTIONS.find((o) => looks(o) === looks(a)));
+  if (answers.length === HOLD_OPTIONS.length && new Set(answers).size === answers.length && !answers.includes(undefined)) return answers;
+  refuse(`a hold question has three fixed answers: ${HOLD_OPTIONS.map((o) => `"${o}"`).join(", ")}. So its message has one table, and its Answer column holds each of them once, word for word, and nothing else; the gate numbers them in the order that the owner reads them (the pick first), so the owner's answer n is --option n. ${tables.length === 1 ? `The message's answers are ${said.map((a) => `"${visible(a.trim())}"`).join(", ")}.` : `The message has ${tables.length} tables.`} Put the details of each answer, such as what one more round fixes, in its Next cell. Nothing changed.`);
 }
 function keepGateMessage(dir, g, { message, text, design }) {
   const folder = join(dir, "gates"), file = gateMessageFile(dir, g.id), temp = join(folder, `.${g.id}-${randomUUID()}.tmp`);
@@ -3689,6 +3801,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const tags = { priority: priorityOf(opt.priority), name: taskNameOf(opt.name, [...graph.byId.values()]), ...(opt.kind !== undefined ? { kind: tag("kind", opt.kind) } : {}), ...chiefTag(opt) };
         if (opt.waits !== undefined) tags.waits = waitsValue(next, opt.waits, [...graph.byId.values()]);
         if (opt.milestone !== undefined) tags.milestone = milestoneValue(next, opt.milestone, graph);
+        if (tags.kind === "eval" && size !== "investigate") refuse(EVAL_BUILDS("an eval task"));
         const byDefault = size === "large" && ARENA_KINDS.includes(tags.kind) && !list(opt.add).includes("arena");
         const noArena = opt["no-arena"] === undefined ? undefined : cell(opt["no-arena"]);
         if (noArena !== undefined && !byDefault) refuse(`--no-arena takes the arena out of a large task of kind ${ARENA_KINDS.join(" or ")}, which gets it by default, and this task ${list(opt.add).includes("arena") ? "adds it with --add arena" : "has no arena by default"}. Nothing changed.`);
@@ -3703,7 +3816,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
         const arenaNote = arena ? ` · arena of ${count} by default for a large ${tags.kind} task (one designer instead: frame it with --no-arena "<reason>")` : "";
         const causeNote = task.kind === "bug-fix" ? ` · if the bug came in with a merged task, record it: sage task ${task.id} set cause=<T>, cause="PR <n>" or cause=unknown` : "";
-        return `${framed(task)}${arenaNote}${joined.note}${causeNote}`;
+        return `${framed(dir, task)}${arenaNote}${joined.note}${causeNote}`;
       }
       if (sub === "names") {
         if (id !== undefined || opt.file === undefined) refuse(`task names takes --file <a file with one task id and its name on each line, such as T12 Board names>. Nothing changed.`);
@@ -3719,11 +3832,13 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (planned.same && ["tasks", "runs", "decisions"].every((t) => JSON.stringify(planned[t]) === JSON.stringify(before[t]))) return `${task.id} is ${task.state} already. Nothing changed.`;
         const merging = task.state !== "merged" && planned.task.state === "merged";
         if (planned.walked.slice(1).includes("verified") || (planned.task.state === "verified" && planned.task.pr !== task.pr)) usersPartBar(project, planned.task, env);
+        const page = evalPageBar(project, planned, more, env);
+        if (page) planned.decisions.push({ at: now(), task: task.id, decision: `eval page PR ${page.pr}`, why: "task set" });
         if (JSON.stringify(planned.decisions) !== JSON.stringify(before.decisions)) write(dir, "decisions", planned.decisions);
         if (JSON.stringify(planned.runs) !== JSON.stringify(before.runs)) write(dir, "runs", planned.runs);
         write(dir, "tasks", planned.tasks);
         Object.assign(task, planned.task);
-        note = planned.note + (merging ? keepUsersText(dir, project, task, env) : "");
+        note = planned.note + (page ? ` · eval page: PR ${page.pr} (${page.state}) changes ${page.pages.join(", ")}` : "") + (merging ? keepUsersText(dir, project, task, env) : "");
       }
       return `${task.id} ${task.state} · ${task.size} · round ${task.round} · route ${task.route}${task.branch ? ` · ${task.branch}` : ""}${task.pr ? ` · PR ${task.pr}` : ""}${tagsOf(task)}${waitsText(task, shownOf(dir, tasks))}${briefText(read(dir, "findings"), task)}${note}${keptLines(dir, task.id)}`;
     }
@@ -4009,7 +4124,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           move(to, "reviewing");
           write(dir, "tasks", tasks);
         }
-        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
+        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(dir, to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
       } else refuse("finding add, triage, close or move");
       write(dir, "findings", findings);
       return `${f.key} ${f.status} · ${f.triage}`;
@@ -4102,13 +4217,16 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (sub === "add") {
         const design = opt.design === undefined ? undefined : designGate(dir, project, id, opt, env);
         const hold = opt.hold === undefined ? undefined : holdGate(dir, id, opt, env);
-        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? HOLD_OPTIONS.join("|") : flat(need(opt.options, "--options"));
+        const ask = () => questionMessage(opt.message, project, id === undefined ? "" : taskOf(dir, id).task.id, env);
+        const held = hold && ask();
+        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? holdAnswers(held.input).join("|") : flat(need(opt.options, "--options"));
         const options = optionsOf({ options: flatOptions });
         const twin = options.find((o, i) => options.findIndex((x) => looks(x) === looks(o)) !== i);
         if (twin !== undefined) refuse(`two options look the same: ${JSON.stringify(twin)} and ${JSON.stringify(options.find((x) => looks(x) === looks(twin)))}. Make them differ in more than case.`);
         if (options.some((o) => /^other ?:/.test(looks(o)))) refuse(`an option may not start with "other:": it marks an answer in the owner's own words.`);
         const pick = (raw, what, v = flat(raw)) => options.find((o) => o === v) ?? options.find((o) => looks(o) === looks(v)) ?? (/^[1-9]\d*$/.test(v) ? options[Number(v) - 1] : undefined) ?? refuse(`${what} is one of the options, by its text or its number (1 to ${options.length}): ${options.map((o) => JSON.stringify(o)).join(", ")}.`);
         const recommendation = pick(need(opt.recommend, "--recommend"), "--recommend");
+        if (hold && recommendation !== options[0]) refuse(`--recommend names "${recommendation}", but the message's pick, its answer 1, is "${options[0]}": the board and the message must recommend the same answer. Give --recommend 1, or make "${recommendation}" the message's pick. Nothing changed.`);
         const question = hold ?? flat(need(opt.question, "--question"));
         if (readsAsBreakdown(question)) refuse(`a question that starts with "Approve milestone" or "Approve program" is a breakdown gate, and only milestone propose opens one. Ask it in other words.`);
         if (looks(question).startsWith("move · plan")) refuse(`a question that starts with "move · plan" is a move gate, and only sage move --plan opens one. Ask it in other words.`);
@@ -4119,8 +4237,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           if (run.task !== g.task) refuse(`--run ${run.id} is a run of ${run.task}, not of ${g.task}: name the run of ${g.task} that asked this question. Nothing changed.`);
           g.run = run.id;
         }
-        const message = questionMessage(opt.message, project, g.task, env);
-        keepGateMessage(dir, g, { ...message, design });
+        const asked = held || ask();
+        keepGateMessage(dir, g, { message: asked.input, text: writeMessage(project, g.task, asked, "the gate keeps no message in another shape", env), design });
         write(dir, "gates", [...gates, g]);
         return `${g.id} open · ${g.question}`;
       }
@@ -4154,6 +4272,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const answer = g.kind === DESIGN_GATE ? designAnswerText(g, opt.option, words)
           : (opt.option === undefined) === (own === undefined) ? refuse(how)
           : own !== undefined ? `other: ${need(words, "the owner's own words: --other-hex gives only spaces")}` : (/^[1-9]\d*$/.test(opt.option) && options[Number(opt.option) - 1]) || refuse(how);
+        if (opt.confirm !== undefined && looks(opt.confirm) !== looks(answer)) refuse(`--confirm "${visible(String(opt.confirm))}" is not the answer that ${g.id} would record: "${visible(answer)}". Check the owner's answer against the options of ${g.id} (${options.map((o, i) => `${i + 1} ${o}`).join(", ")}). Nothing changed.`);
+        if (opt.confirm === undefined && via !== "board" && g.kind === HOLD_GATE && answer === HOLD_OPTIONS[0]) refuse(`${g.id} option ${opt.option} is "${answer}": it moves ${g.task} on to its merge with no repair round, so the answer names it too: --confirm "${answer}". Check first that the owner chose "${answer}", not only the number. Nothing changed.`);
         const at = now();
         if (via === "board") {
           g.answered = JSON.stringify({ at, via, answer });
@@ -4175,6 +4295,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     }
     case "status":
       return status(dir);
+    case "trial":
+      return trialCommand(dir, pos, opt);
+    case "scorecard":
+      if (pos.length) refuse("scorecard takes no words: sage scorecard");
+      assertNoPendingWrite(dir);
+      return scorecard(dir, projectRoot(project), env);
     case "stats":
       if (pos.length) refuse("stats takes no words: sage stats [--task <T>]");
       return stats(dir, opt.task === undefined ? undefined : taskOf(dir, opt.task).task.id);
@@ -4266,7 +4392,7 @@ const realProbe = {
   },
   started(pid) {
     try {
-      return Date.parse(execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] }).trim());
+      return Date.parse(execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"] }).trim());
     } catch {
       return NaN;
     }
@@ -4334,6 +4460,10 @@ function machineIdentity(dir) {
     return /^[A-Za-z0-9-]{1,128}$/.test(process.env.SAGE_TEST_MACHINE_ID ?? "") ? process.env.SAGE_TEST_MACHINE_ID : null;
   }
   if (Object.hasOwn(process.env, "SAGE_TEST_MACHINE_ID")) return null;
+  return cachedMachine(bootTime(), machineRead);
+}
+
+function machineRead() {
   try {
     if (platform() === "linux") {
       const id = readFileSync("/etc/machine-id", "utf8").trim();

@@ -11,7 +11,7 @@ import { actorOptions, locate as claudeLocate, sage as claudeRun, sageRoot as cl
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { buildBoardModel, createStateTool, readBoardSources, renderBoardText, renderTaskText, sharedRoot } from "../packages/sage-core/index.mjs";
 import { githubRemote } from "../packages/sage-core/shared-root.mjs";
-import { QUESTION } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { ownerWrite } from "../packages/sage-board/writes.mjs";
 
 const acting = (run, options) => (argv, env) => run([...argv, ...options(argv[argv.indexOf("--project") + 1], argv, { native: "test-chief" }, env)], env);
@@ -89,14 +89,18 @@ test("each default root reads the HOME of the env that the caller gives, and the
   assert.equal(tool.sageRoot({ HOME: "/h", CODEX_HOME: "/c", SAGE_HOME: "/s" }), "/s");
 });
 
-test("T944: in a test, sage code that falls back to the home folder of the test's start throws, and the file fails also when sage code catches it", (t) => {
+test("T944, T1439: in a test, sage code that falls back to the home folder lands in the test's scratch home, and it throws, also when sage code catches it, when a test puts back the home of the test's start", (t) => {
   const home = mkdtempSync(join(tmpdir(), "sage-guard-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const href = (path) => JSON.stringify(pathToFileURL(join(REPO, path)).href);
-  const run = (env) => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${href("scripts/test-env.mjs")};
+  const run = (env, before = "") => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${href("scripts/test-env.mjs")};
 import { sharedRoot } from ${href("packages/sage-core/shared-root.mjs")};
-try { console.log(sharedRoot(${env})); } catch (e) { console.log(e.message); }`], { encoding: "utf8", env: { ...process.env, HOME: home } });
-  const old = run("{}");
+${before}try { console.log(sharedRoot(${env})); } catch (e) { console.log(e.message); }`], { encoding: "utf8", env: { ...process.env, HOME: home } });
+  const scratch = run("{}");
+  assert.equal(scratch.status, 0, scratch.stderr);
+  assert.match(scratch.stdout, /^\/.*\/sage-test-home-[^/]+\/\.sage\n$/);
+  assert.ok(!scratch.stdout.startsWith(home), scratch.stdout);
+  const old = run("{}", `process.env.HOME = ${JSON.stringify(home)};\n`);
   assert.equal(old.status, 1);
   assert.match(old.stdout, /^a test reached the real home folder: os\.homedir\(\) at sharedRoot \(file:.*shared-root\.mjs:\d+:\d+\)\. Give that env a scratch HOME\.\n$/);
   assert.match(old.stderr, /^A test reached the real home folder \(T944, T969\)\. Give each env a scratch HOME:\nat sharedRoot /);
@@ -122,7 +126,9 @@ try { ${body} } catch (e) { console.log(e.message); }`], { encoding: "utf8", env
   assert.match(child.stderr, /^A test reached the real home folder \(T944, T969\)\. Give each env a scratch HOME:\nat file:.*\[eval1\]/);
   const ok = run(`for (const options of [{ env: { PATH: process.env.PATH, HOME: "/scratch/home" } }, {}]) console.log(spawnSync(process.execPath, ["-e", "console.log(require('node:os').homedir())"], { encoding: "utf8", ...options }).stdout.trim());`);
   assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(ok.stdout, `/scratch/home\n${home}\n`);
+  const [given, inherited] = ok.stdout.split("\n");
+  assert.equal(given, "/scratch/home");
+  assert.match(inherited, /\/sage-test-home-[^/]+$/, "a child that inherits the env gets the test's scratch home (T1439), not the home of the test's start");
 });
 
 test("a run with SAGE_HOME removed and HOME in scratch writes under that HOME, and the old fault lands in a scratch decoy, never the real root", (t) => {
@@ -1884,7 +1890,7 @@ test("a moved repair approval gate names the new task, so the owner's approve an
   w.codex("init");
   setStates(claudeDir, { T1: "merged" });
   setCells(claudeDir, "T2", { state: "held", hold: "round", round: "3" });
-  w.claude("gate", "add", "--message", QUESTION, "T2", "--hold", "--recommend", "2");
+  w.claude("gate", "add", "--message", HOLD_QUESTION, "T2", "--hold", "--recommend", "1");
   w.claude("move", "--gate", askPlain(w));
   const dir = join(w.shared, w.folder()), moved = rowsIn(join(dir, "gates.tsv")).find((g) => g.kind === "hold");
   assert.deepEqual([moved.id, moved.task, moved.question], ["G3", "T3", "T3 is held after 3 repair rounds (limit 3). What next?"]);

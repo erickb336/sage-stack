@@ -195,6 +195,8 @@ A task is held when its repair rounds are spent (3 by default) and its findings 
 | one more round | The task gets one more repair round, as before. |
 | keep held | Nothing changes. The task waits for you. |
 
+- **The answers as you read them.** The chief's message lists exactly these three answers, its pick first, and the gate numbers them in that order. So "the first one" is the answer that the chief records.
+- **Merge only by name.** The chief records merge as it is only with its words, not with a number alone, so a wrong number never sends a task on to its merge.
 - **Only your answer counts.** No chief and no lead can lift a hold by itself. One exception stays: with autopilot on, the chief can give itself a round, up to round 5 in all, with a reason in the decision trail.
 - **Findings of the round.** A medium finding of the last round moves to a follow-up task only after your answer that names it.
 - **One answer for one hold.** Each answer counts once. When a hold ends, each question of that hold is spent, also one that you did not answer yet: an answer to it later moves nothing, and a later hold gets a new question.
@@ -261,7 +263,8 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 | `sage gate add <T> ... --message <file>` | The chief, when it parks a question: every gate that the chief opens needs it. The file is the JSON of the question's message. When the task's pages folder holds a page, the message names the main page with a Page block (`{ "t": "page", "title", "task", "file" }`), which may name another task's page. | The gate keeps the whole message as `gates/G<n>.json` in the logbook, after the message check, so that the board can show the full question and link the page. A gate without a message, or without a Page block on a task with pages, is refused with the fix. |
 | `sage gate add <T> --design <page or folder> ... --message <file>` | The chief, when a design waits for your approval. The design is a page or a folder of pages in the task's pages folder. | A design question with three fixed choices: Approve, Approve with your words and New version ([A design question](#a-design-question)). It is refused when sage cannot copy the design. |
 | `sage gate answer <G> --option 2 --other-hex <hex>` | The chief, after you pick Approve with your words and give the words in the chat; or the board, with the words that you type under the choice. | The answer is `Approve with your words: <your words>`. Choice 2 with no words, or words with another choice, is refused. Words have at most 1,000 characters. |
-| `sage gate add <T> --hold --recommend <n> --message <file>` | The chief, when a task is held because its repair rounds are spent. Give no `--question`, `--options` or `--design`: the state tool writes them. | The hold question with three fixed answers: merge as it is, one more round and keep held ([A hold question](#a-hold-question)). It is refused when the task is not held by its repair rounds. |
+| `sage gate add <T> --hold --recommend 1 --message <file>` | The chief, when a task is held because its repair rounds are spent. Give no `--question`, `--options` or `--design`: the state tool writes them. | The hold question with three fixed answers: merge as it is, one more round and keep held ([A hold question](#a-hold-question)). It is refused when the task is not held by its repair rounds, when the message's answers are not these three, or when `--recommend` is not the message's pick. |
+| `sage gate answer <G> --option <n> --confirm "merge as it is"` | The chief, when you answer merge as it is to a hold question. | Without `--confirm`, that answer is refused. `--confirm` with the text of another option is refused on any question. |
 | `sage gate add <T> ... --run R<n>` | The chief, when a run of the task asked the question, for example a designer or PE run. | The gate keeps the run, so that the board can show the question beside that run's report. A run of another task is refused. With no `--run`, the board takes the newest designer, PE or investigate run of the task. |
 
 - **Who picks up a board answer.** The chief that owns the question's task now, also after a takeover; the chief that opened a question with no task, such as the lint offer; or the receiving chief of a takeover gate. Its hook reads your answer at its next step, applies it, records the pickup and tells the chief what it did.
@@ -345,6 +348,7 @@ The lead does these things:
 - It runs the build, the cycles and the repair rounds, with at most 9 helpers at once. It does not end while a helper runs: the hook blocks its stop, and its wait command waits for the helper with Bash alone.
 - It records each finding of its helpers.
 - It leaves the task at verifying and gives the chief one report. So the chat shows a few lines for each pull request, not every report.
+- It reports ready only when the merge check's ready form passes (`merge-check --sha <head> --pr <n> --ready`): every gap left is the chief's step, checks-pass. The merge check lists every gap at once and marks that step "chief's step".
 
 The lead and each helper take a place of the project's agent cap (`max_agents`, 10 by default). One lead with its 9 helpers fills the default cap of a project. In Claude Code, all agents together also take slots of the total cap (`cap_total`, 20 by default).
 
@@ -373,7 +377,25 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 | High, and the proof check did not show it again, or it has no proof | It gives the finding to the chief, which decides. |
 | Low | It leaves the finding open on the task's polish list, dismisses it with a reason, adds it to a round, or gives it to the chief to move to a follow-up task. |
 
-**When CI fails.** The lead waits for CI on each head before its reviews and QA (`wait.mjs <T> --ci` in Claude Code, `ci-wait.mjs <T>` in Codex). When CI fails while the task is at reviewing, the lead repairs it itself, in a round:
+**Waiting for CI.** The lead waits for CI on each head before its reviews and QA (`wait.mjs <T> --ci` in Claude Code, `ci-wait.mjs <T>` in Codex). One wait lasts up to 9 minutes.
+
+No review or QA starts on a head until CI passes there. The one exception is a pull request that has had no CI on any head. A missing result is not a pass, as with GitHub's required status checks and GitLab's "Pipelines must succeed".
+
+The first line of the wait gives the case:
+
+| The wait prints | When | What the lead does |
+| --- | --- | --- |
+| `CI none` | No head of the pull request has had CI, and no check came in the first minute. | It goes on to the reviews, and says so in its report. |
+| `CI runs` | A check on the head still runs at the end of the wait. | It runs the wait again. |
+| `CI pass` | Every check on the head passed. | It starts the reviews and QA on the head. |
+| `CI fail` | A check on the head failed. | It repairs it (see below). |
+| `CI conflict` | The head has no check, and the pull request has a merge conflict. GitHub starts no CI then. | It starts no review, and ends blocked with `Left: merge main`. |
+| `CI stall` | The head had no check for the whole wait, but an earlier head of the pull request had CI. GitHub Actions may stall, or no workflow ran. | It starts no review, and ends blocked with `Left: the checks`. |
+| `CI unknown` | A check was cancelled and no check still runs, or gh failed. | It ends blocked with `Left: the checks`. |
+
+When the head had no check for more than the first minute, but an earlier head had CI, the wait also prints `gate: held this head <n> min with no CI on it, because an earlier head had CI`. Before this rule, the wait answered `CI none` there, and the reviews started. The line counts the heads that the rule holds and the minutes that it adds, for the speed-quality scorecard.
+
+**When CI fails.** When CI fails while the task is at reviewing, the lead repairs it itself, in a round:
 
 1. It reads each failed job's log under the job's line of the wait: the failed step, all of it up to 100 lines, else its failure lines and its end, with a line that counts the lines left out. Each log line starts with `|`, with no terminal control or invisible characters: it is data, and the implementer takes a failed step's command from the head's own workflow file in `.github/workflows`, never from the log. The wait reads a log only for a GitHub Actions job of the repository of origin (its host and repository, never those of the check's link); for any other failed check, its line says why.
 2. It records `checks-fail` on its own head and its own pull request, and adds a finding with source `checks`. That finding needs no proof check: the checks-fail on the head backs it.
@@ -585,6 +607,44 @@ The commit rule above checks the command. The author check reads the commits the
 - **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push whose new commits have another email gets no rewrite line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
 - **A tagger email:** when only the tagger email is wrong, a fetch does not change it. The refusal gives the line that makes the tag again with the project's identity (`git tag -f -a -m '<your message>'`), and says that the branch can go without its tags. An agent that did not make the tag reports it.
 
+## Wait for a teammate's approval
+
+When teammates review sage's pull requests on GitHub, turn on the approval wait for the project. Ask the chief to run:
+
+```sh
+sage config team_review=yes
+```
+
+- **What it does:** the merge check refuses a pull request until a teammate approves its head commit on GitHub. Autopilot's merge goes through the merge check, so autopilot waits too.
+- **Who counts:** one review with the state "approved", on the exact head commit, by a person with write access. The merge check reads the person's `permission` and `role_name` from GitHub, and counts `write`, `maintain` and `admin` in either one. That person is not the last person to push the head, and not the author or committer of the head commit.
+- **What does not count:** an approval of an older head, an approval that the same person took back with a later "request changes", and an approval by a person with read or triage access only.
+- **A request for changes holds:** as on GitHub, when a person with write access requested changes, the merge check holds, also next to another approval and also after a new push. It holds until that person approves, or until someone with write access dismisses the review. The message names the person, for example "waits for review: erin requested changes on PR 41".
+- **The message:** for example "waits for review: no approval on head 910ec75 by someone other than alice". It names each approval that does not count, and why. When an approval counts, the merge check's line names the approver.
+- **The board** does not read GitHub, so it shows the same line until the merge, also after the approval:
+  - With autopilot on, the task "waits for review" and asks you nothing. Autopilot merges after the approval.
+  - With autopilot off, the task is in "Needs you" with "Autopilot is off, so after a teammate approves PR 41 on GitHub, review and merge it." Look at the pull request on GitHub; when a teammate approved it, review and merge it.
+- **When GitHub does not answer:** when a read fails or gives an answer that the merge check cannot read, it holds the merge with "could not read the approvals". It never merges without them.
+- **Off:** `sage config team_review=no`. Off is the default. With it off, the merge check reads no approval and decides as before.
+- The setting is in the project's logbook, so it holds in every checkout of the project, and for Claude and Codex with a [shared logbook](#shared-logbooks).
+
+How the merge check reads it, with `gh`:
+
+- the reviews of the pull request;
+- the last person to push the head, from the repository's activity on GitHub, because a commit can name any author;
+- the author and committer of the head commit;
+- the permission of each approver, from the collaborator permission endpoint.
+
+When GitHub's activity names no push of the head, the merge check holds and says so. This happens, for example, for a pull request from a fork, or after a rename of the branch. Push the head to a branch of the repository and open the pull request from it, or push the renamed branch again.
+
+When the logbook's `config.json` is not valid JSON, the merge check cannot tell if `team_review` is on, so it holds every merge of the project's tasks. Fix or remove the file.
+
+**GitHub's own lock.** On a public repository, or a private one on GitHub Pro, Team or Enterprise, also turn on the rule on GitHub:
+
+- Add a ruleset or a branch protection rule for the default branch with "Require a pull request before merging", 1 required approval, and "Require approval of the most recent reviewable push".
+- GitHub then refuses every merge without the approval, also a merge by hand.
+
+**The limit on GitHub Free:** a private repository on GitHub Free has no branch protection. There, only sage waits for the approval. A person can still merge the pull request by hand, on GitHub or with `gh` outside sage.
+
 ## The merge check and the hook's time limit
 
 Claude Code and Codex stop a hook at its time limit. When a hook stops, the command goes ahead without its check, so a slow merge check could let a merge through. sage keeps each hook call inside one deadline:
@@ -706,13 +766,15 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. It names them also when another check holds the PR, such as a missing review, so the lead sees the duties in the first cycle.
+The merge check names the first affected file, line, role, duty ID and revisions. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
 
 The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
-For each duty that still needs evidence, it prints the duty ID, the file and line, the readers and the full text. It also prints the values that each `Instruction {…}` line repeats, and the digest of each kept report on that head.
+For each duty that still needs evidence, it prints the duty ID, the file and line, the readers, and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
+
+The code reviewer runs it at each review, also when its brief names no duty. It copies the line of each duty under EVIDENCE of its report and fills in `decision`, `consequence` and `reason`. `evidence` refuses an empty value.
 
 A new head needs a fresh check. Two cases keep a record:
 
@@ -731,7 +793,23 @@ The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
-An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. Sage reads the path of an `@` word as Claude Code does:
+An `@` import in a `CLAUDE.md`, or in a rules file in `.claude/rules/`, counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. As in Claude Code, a path starts from the folder of the file that imports it, so a rules file writes `@../../docs/rules.md` for `docs/rules.md`.
+
+Sage finds the `@` words of a file with Claude Code's own grammar:
+
+1. It removes the frontmatter as Claude Code does: from a first line `---` to the next `---`, also one inside a line, and the spaces after it.
+2. It reads the rest with the Markdown lexer `marked`, with GitHub's extensions off.
+
+So a word in bold, italic or link text, such as `**@docs/rules.md**`, is an import. A word in a code span, a code block (fenced or indented), an HTML block or an HTML comment is not.
+
+When Sage cannot read the `@` words of an instruction file, any file could be one of its imports. So the merge check holds every PR of the project, and the hold names the file and says what to do. This happens in two cases:
+
+- The Markdown of the file is too deep for the lexer, such as block quotes nested thousands deep: simplify its Markdown.
+- Sage has no lexer of the pinned version: install the pinned `marked` package (`npm ci`), or use the built plugin, which carries it. This happens in a copy of Sage's source files with no `node_modules`, such as the board's standalone install from a checkout. It happens too in a copy that finds another version of `marked` in a `node_modules` folder above it.
+
+One exception comes from Claude Code's reader: it also reads the whole text of a list item. So in a list item, a word after a space counts, also in a comment.
+
+Then Sage reads the path of each word as Claude Code does:
 
 - A backslash before a space is part of the path: `@Design\ Docs/api-conventions.md`.
 - Another backslash ends the path: `@docs/rules.md\x` imports `docs/rules.md`.
@@ -739,9 +817,13 @@ An `@` import in a `CLAUDE.md` counts when its target is a file of the repositor
 
 An `@` word that names no file of the repository, on the base branch or on the head, is unresolved, so the merge check holds the PR. The hold says how to clear it: correct the import or add the file. If the word is no import, such as `@alice`, put it in a code span, or put its path in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
 
-These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`.
+A word that differs from a file only in letter case, such as `@docs/readme` for `docs/README` or `@guides/setup` for `Guides/setup`, holds too, because Claude Code loads the file only from a disk that ignores letter case. The hold stays when the pull request changes the file that it names.
 
-When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file. An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
+These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test` or `@playwright/test@1.49`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`. Claude Code also imports nothing from `@@name` or `@<name>`.
+
+When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file.
+
+An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR, also when the path has no extension, when the name of the symlink differs in letter case (`Shared`), or when one symlink points to another. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first. A hold that the base branch already has stays when the pull request changes a link or a file that the import reaches, also at the end of a chain of symlinks.
 
 An imported file that holds no rules for agents, such as `package.json`, makes a duty on each change. To stop this, exclude it in `.sage/instruction-inputs.json`: put its path, from the repository root, in the `excludeImports` list. An exclusion counts only when the base branch and the head both have it, so the pull request that adds it still needs evidence for its own changes to that file.
 
@@ -851,7 +933,7 @@ Nothing reaches main without a pull request, so a stopped task leaves at most a 
 
 ## The lint check
 
-A repository can have lint rules of its own: an [ast-grep](https://ast-grep.github.io) project file, `sgconfig.yml`, at its root. When the main branch has one, sage checks each pull request with those rules before it merges. Sage's own rules refuse code comments ([the no-comments rule set](../../packages/sage-core/lint/README.md)), and a hard-coded task, run or gate id such as `"T1216"` in sage's product code (`lint/rules/no-hard-coded-ids.yml`, pattern 4 of the [fragile patterns](#fragile-patterns)), and a test server on port 0, which on Linux can get the owner's board port (`lint/rules/no-system-picked-test-port.yml`).
+A repository can have lint rules of its own: an [ast-grep](https://ast-grep.github.io) project file, `sgconfig.yml`, at its root. When the main branch has one, sage checks each pull request with those rules before it merges. Sage's own rules refuse code comments ([the no-comments rule set](../../packages/sage-core/lint/README.md)), a hard-coded task, run or gate id such as `"T1216"` in sage's product code (`lint/rules/no-hard-coded-ids.yml`, pattern 4 of the [fragile patterns](#fragile-patterns)), a test server on port 0, which on Linux can get the owner's board port (`lint/rules/no-system-picked-test-port.yml`), and a call in sage's product code that reads a child process's output with no `maxBuffer`, which fails on a large repository (`lint/rules/no-unbounded-child-output.yml`).
 
 - **What it checks:** only the lines that the pull request adds, also a moved or an edited line. A line that the pull request does not touch never fails.
 - **Whose rules:** the rules, `sgconfig.yml` and `.gitattributes` of the tip of `origin/main`, also when the pull request started before they changed. A pull request that changes a rule does not change its own check.
@@ -1089,7 +1171,7 @@ A moved folder with no Git commits, or that is no Git repository, has no first c
 | You | `gate answer`, in your own words, from either provider, `gate undo`, `gate give`, each form of `logbook repair` (`--accept-loss`, `--accept-change-loss`, or both), `projects rebuild` and `chief name`: each is your act and names no chief, so the line that sage prints works in your terminal. |
 | A stop hook | The report and the end of the run of its own slot, so no report is lost. |
 | A push hook | After a push of a task's branch, in either provider: the `files` record of each open task on that branch, as `observe <T> files` writes it (the paths that the branch changes against origin/main, at most 500). A failure never stops the push. The board model marks two open tasks of different chiefs that change one file as "may conflict": a warning, never a wait. |
-| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]` and `sandbox [entries]`. Every other form is a write. |
+| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list` and `scorecard`. Every other form is a write. |
 
 - A Claude chief adds `--chief C<n>` to each write, and a Claude lead adds `--lead R<n>`.
 - The hook names the id at the first write, also when a value is in quotes. The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.
@@ -1242,7 +1324,7 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 
 - **The logbook** of each project: in the shared root (below) when Claude and Codex share it, else `~/.claude/sage/<project>-<hash>/` (in Codex, `~/.codex/sage/<project>-<hash>/`). It holds the tasks, the agent runs, the findings, the verdicts, your answers and the decision trail. So you can leave and come back: a new session on the same Mac continues the work, and Remote Control lets you follow it from a phone.
 - **The shared root**: `~/.sage/`, or `SAGE_SHARED_HOME`. It holds the logbooks that Claude and Codex share, `bindings.tsv` (which checkout uses which logbook), `plugins.tsv` (which providers ran) and the cycle counts of the shared logbooks. See [Shared logbooks](#shared-logbooks).
-- **The hook's state**: `~/.claude/sage/.hooks/`. It keeps the mode, autopilot and the agent slots.
+- **The hook's state**: `~/.claude/sage/.hooks/`. It keeps the mode, autopilot and the agent slots, and in `cache/` the answers that the hook keeps between starts: the project root of each checkout (used only while its git files are unchanged), the Mac's id and the compiled hook code. You may delete `cache/` at any time.
 - **The pages** of each task: `~/sage-worktrees/<project>-<hash>/pages/<task>/`, outside the logbook. Agents save their research pages and designs there. The chief makes the folder and prints its path.
 - **The board's config**: `~/.config/sage-board/`, when you use the board server. It holds `board.json`, `board.log` and `board.pid`, and `board.lock` while `board --ensure` starts the board.
 - **The board's login service**, when you install it ([Optional login startup](../../packages/sage-board/README.md#optional-login-startup)): the login file `~/Library/LaunchAgents/dev.sage.board.plist`, and the installed copy of the board in `~/.local/share/sage-board/service/`.
@@ -1259,8 +1341,68 @@ sage keeps the facts that a measurement of its own work needs, such as an eval t
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder: the old and the new head, the old head's verdicts, the task's round and state, the open findings to fix by severity, the merge commits between the heads, and a cause | The state tool, at the first push after a review verdict (the push note of the hook). The cause is the first that holds of: rewrite (the new head does not contain the old one), fix of medium or high findings, main merge, ci repair, fix of low findings only, not recorded. |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` | The Claude hook from the agent's transcript; the Codex report check from the session record (see [Sage on Codex](codex.md)). |
 | The cause of a bug | The `cause` column of `tasks.tsv`: the merged task (`T12`), the pull request (`PR 44`) or `unknown` | The chief, with `task <T> set cause=...` on the task that fixes the bug. `task add --kind bug-fix` reminds the chief. |
+| The trials of speed changes, and each task's arm | `trials.json` in the logbook folder: each trial's task, the sizes and risk flags that it covers, its start and its end; a decision row `trial <T> arm base` or `trial <T> arm trial` for each task | The chief, with `trial start` and `trial stop`; the state tool writes the arm when it frames a task (`task add`, `finding move --to` and the lint task), and prints it. See [Speed trials](#speed-trials). |
 
 The results of CI stay on GitHub: the logbook keeps each task's branch and pull request, so a measurement reads them with `gh run list --branch <branch>`.
+
+## Speed trials
+
+Every speed change runs as a trial on the speed-quality scorecard. Half of the tasks that the trial covers get the change (the trial arm), and half do not (the base arm). The scorecard compares the two arms on four quality bars and on speed, and applies your rule A (G462): a change stays only when each bar holds within its measured noise and the speed gain shows.
+
+**Start and end a trial.** The chief runs these commands; you need to do nothing.
+
+- `trial start <T>` starts the trial of the speed change of task `<T>`. `--sizes` (small,tiny by default) and `--risk` (`any` by default, or `none` for only the tasks with no risk flag) say which tasks it covers. `trial list` shows them.
+- Each covered task framed after the start gets its arm at framing, from a hash of the task id and the trial's task id. The chief briefs a task of the trial arm with the change, and a task of the base arm without it.
+- A task framed before the start is in neither arm.
+- Each trial has its own split, so several trials run on the same tasks at the same time (a factorial): each trial compares half of all its tasks with the other half.
+- `trial stop <T> --why "<reason>"` ends the trial: new tasks get no arm of it.
+
+**The first trial: a tighter brief (T1433).** It starts after you update the plugin, when the chief runs `trial start T1433`.
+
+- **Trial arm:** the BUDGET field of the build brief also names the files to change, the test that proves the change and a line budget. The line budget is a guide: the implementer may go past it, and says why in its report.
+- **Base arm:** the brief stays as before.
+- **Expected gain:** about 5 to 10 of a small build's 22 minutes, 1.2x to 1.6x (estimate; T1425 research, part 4).
+
+**Your line.** `scorecard` prints one line for each trial: its task and name, its result (trial, keep, drop or harm stop), then the measured numbers, base arm first: the PRs merged in each arm, each bar's value in the base arm and the trial arm and its state (holding, held or harm), the build minutes and output tokens, and the next check. A line with sample data:
+
+```text
+T1433 Brief budget: trial · measured, base and trial: 12 and 11 PRs merged of 15 and 14 tasks · repair rounds 42% and 45% holding · medium or high verdicts a PR 0.33 and 0.36 holding · failed CI 33% and 27% holding · after the merge 0% and 9% holding · build minutes 26 and 19, output tokens 48k and 30k (medians) · next check at 20 PRs in each arm, hold check at 160
+```
+
+**The bars.** Each bar counts merged PRs of the arm; higher is worse. The base and the margin are measured on the 212 small and tiny PRs of the 30 days to 11 December (the T1425 research, part 7).
+
+| Bar | Base | Margin |
+| --- | --- | --- |
+| Repair rounds: the PR needed a repair round | 44.8% | 7 points |
+| Medium or high verdicts: the PR's review and QA verdicts with a medium or high finding, a PR | 0.37 | +0.12 |
+| Failed CI: the PR's branch had a failed run on GitHub | 31.1% | 10 points |
+| After the merge: a revert on main, or a task whose `cause` names the PR within 14 days of the merge | 1.9% | 3 points |
+
+**The rule.**
+
+- **Harm stop**, checked after each 10 PRs in each arm: stop when, for any bar, the chance that the trial arm is worse reaches 99.9% (99.5% for the bar after the merge). Each arm has a Beta(1, 1) prior.
+- **Hold**, checked at 160, 320, 480 and 630 PRs in each arm: a bar holds when the chance that the trial arm is worse by less than its margin reaches 99% (97.5% for failed CI). A bar that holds stays held.
+- **Keep**: all four bars hold, and the trial arm's build minutes are lower (one-sided 5%).
+- **Drop**: a harm stop; or, after 30 builds in each arm, output tokens base ÷ trial under 0.87; or, at 630 PRs in each arm, a bar does not hold or the build minutes are not lower.
+
+The harm stop in counts, with the base arm at its base (trial arm minus base arm; estimate from 2,000 simulated trials):
+
+| PRs in each arm | 10 | 20 | 30 | 50 | 100 | 200 |
+| --- | --- | --- | --- | --- | --- | --- |
+| PRs with a repair round | 6 | 9 | 12 | 15 | 22 | 31 |
+| Medium or high verdicts | 15 | 18 | 21 | 25 | 32 | 43 |
+| PRs with failed CI | 7 | 10 | 12 | 15 | 22 | 30 |
+| Reverts or fix tasks | 5 | 7 | 8 | 9 | 10 | 12 |
+
+**How long** (estimate, at 7.1 small and tiny PRs a day): 630 PRs in each arm take about 177 days, and a clear harm stops a trial sooner. A trial with `--risk none` fills more slowly: 96 of 571 small or tiny tasks carry a risk flag, so its arms fill at about 83% of the flow, about 213 days, not 177. The lighter model on small, low-risk builds (lever 9) is such a trial: start it with `--sizes small,tiny --risk none`.
+
+**Limits.**
+
+- Failed CI comes from one read of GitHub's failed pull_request runs since the first trial's start. GitHub lists at most 1,000 of them (about 236 days at 4.2 failed runs a day, estimate). When GitHub does not answer, gives a list that sage cannot read, or lists fewer runs than its count, the line says "not read", and no trial can keep.
+- The bar after the merge counts a PR only after the 14 days that follow its merge, so a PR merged less than 14 days ago is not in that bar yet. It counts a fix task only when the chief records its `cause`.
+- A build replay of past tasks (choice D of the research) is not built. Its size would come from the measured count of its switch test: tasks = 6.18 × d ÷ 0.07², where d is the share of the 36 test tasks whose two runs differ.
+- At the switch line, 9 of 36 (a measured 25%), a build replay needs about 316 replayed tasks. Over 10% to 30%, it needs about 130 to 380 tasks, 250 to 1,500 agent hours (estimate: 2 runs a task, 1 to 2 agent hours each).
+- One code reviewer's noise (T1412: two trials of each of 25 fixed heads) is not surely a floor of the repair bar of the whole chain: a cycle has more reviewers, and more reviewers can lower the share of tasks whose two runs differ. So when 9 or more of the 25 heads differ, a build replay likely cannot reach the switch line; it is not certain.
 
 ## Troubleshooting
 
@@ -1270,6 +1412,7 @@ The results of CI stay on GitHub: the logbook keeps each task's branch and pull 
 | The chief says that your message was near a phrase | The hook found a phrase with other words, a question mark or a quote mark. Send the exact phrase alone. |
 | A phrase did nothing while Claude worked | A phrase that you send while Claude works counts as when you send it alone, but only as the whole message. Send the exact phrase alone ([A message that you send while Claude works](#a-message-that-you-send-while-claude-works)). |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
+| A merge "waits for review" | The project has `team_review=yes`, and no teammate with write access approved the head commit on GitHub, or a teammate with write access requested changes. Ask a teammate to approve the pull request, then merge again ([Wait for a teammate's approval](#wait-for-a-teammates-approval)). |
 | A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again; a tag with only a wrong tagger email gets a line that makes the tag again. A refusal with no line (a merge commit, a root commit, or a tag whose new commits have another email) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
 | A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A shell command is blocked, and Claude Code says that a hook failed or timed out | Claude Code v2.1.295 or later blocks a shell command when sage's hook does not answer (the `onFailure` block), so nothing ran. Run the command again in a minute. If it is blocked again, start a new session, and tell the chief if that does not help ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |

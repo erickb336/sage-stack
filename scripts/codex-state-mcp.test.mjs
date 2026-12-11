@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
-import { QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
 
 const SHA = "1".repeat(40);
@@ -194,7 +194,7 @@ test("the transfer commands through the server: unclaim, pickup and a Replace by
   assert.equal(await s.call("gate_answer", { gate: "G2", option: 1 }), "G2 answered · approve · T1 chief C1 · R1 failed");
   assert.match((await s.call("task_set", { task: "T1", fields: { title: "x" } }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\./);
   assert.match(await s.call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), /^T1 checks-pass/);
-  assert.match((await s.call("merge_check", { sha: SHA }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\./);
+  assert.match((await s.call("merge_check", { sha: SHA }, as)).error, /^sage: T1 has 2 gaps on this SHA:\n- T1: 0 of 1 clean cycles on this SHA.*\n- T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\./);
   assert.match((await s.call("merge_check", { sha: SHA })).error, /^sage: T1: 0 of 1 clean cycles on this SHA/, "the owning chief gets the cycle rule");
   assert.match(await s.call("gate_replace", { task: "T1,T2", to: "C2" }, as), /^G3 open · Hand 2 tasks from its owning chief to another Codex chief\? No run ends as failed\. .* Ref: T1, T2 · C1 \(codex\) → C2 \(codex\) · runs none\nAsk the owner to answer G3, in either chat\. Nothing changes until then\.$/, "T1267: a list of tasks in one gate");
   assert.match((await s.call("gate_replace", { task: "T1, T2", to: "C2" }, as)).error ?? "", /task ids joined by commas/, "a list with a space is no task id");
@@ -436,6 +436,7 @@ test("T803: a Codex lead's CI wait passes the gate, reads only its PR's head and
 const fs = require("fs"), at = (f) => require("path").join(__dirname, f), a = process.argv.slice(2);
 fs.appendFileSync(at("log"), a.join(" ") + "\\n");
 if (a.join(" ") === "pr view 5 --json headRefOid") { console.log(JSON.stringify({ headRefOid: ${JSON.stringify(sha)} })); process.exit(0); }
+if (a[0] === "api" && a[1] === "graphql" && a.includes("pr=5")) { console.log(JSON.stringify({ data: { repository: { pullRequest: { mergeable: "MERGEABLE", commits: { nodes: [{ commit: { oid: ${JSON.stringify(sha)}, statusCheckRollup: null } }] } } } } })); process.exit(0); }
 if (a.join(" ") !== "pr checks 5") { console.error("the fake gh does not know: " + a.join(" ")); process.exit(1); }
 const [mode, ...rest] = fs.readFileSync(at("mode"), "utf8").split(" ");
 fs.writeFileSync(at("mode"), (rest.length ? rest : [mode]).join(" "));
@@ -458,7 +459,7 @@ console.log("build\\t" + mode + "\\t1m\\thttps://example.invalid/runs/1");
   assert.equal(passed.out, `CI pass · PR 5 · ${sha}\n"build" pass\nCI passed on this head: start the reviews and QA on it.\n`, "it waits while CI runs, and ends at the pass");
   assert.deepEqual(passed.log, Array(3).fill(["pr view 5 --json headRefOid", "pr checks 5"]).flat(), "three looks, each with the two reads only");
   assert.match(wait("fail").out, /^CI fail · PR 5 · [0-9a-f]{40}\n"build" fail · not a GitHub Actions job, so the wait reads no log: see its link in gh pr checks 5\nCI failed on this head: start no review\. Read the log lines under each failed job's line/);
-  assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nThe pull request has no checks, so the project has no CI/, "no checks, after the grace for checks that come late");
+  assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nNo head of this pull request has had CI, so the project has no CI/, "no checks on any head, after the grace for checks that come late");
 });
 
 async function reviewingWorld(t) {
@@ -768,7 +769,7 @@ test("the state server lists one tool for each state-tool command, and marks onl
   const s = await connect(t);
   const tools = await s.tools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
-    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "unclaim", "verdict", "worktrees"]);
+    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
   const add = tools.find((tool) => tool.name === "task_add").inputSchema;
@@ -896,7 +897,7 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
   assert.equal(tool.read(dest, 'tasks')[0].round, '4');
   assert.equal(readFileSync(tasks, 'utf8'), before);
   assert.match(await s.call('task_set', { task: 'T1', fields: { branch: 'sage/t536-adopt', state: 'briefed' } }), /T1 briefed.*round 4/);
-  assert.match((await s.call('merge_check', { sha: SHA, pr: 362, head: 'sage/t536-adopt' })).error, /no verdicts/);
+  assert.match((await s.call('merge_check', { sha: SHA, pr: 362, head: 'sage/t536-adopt' })).error, /0 of 2 clean cycles on this SHA; never recorded: review-clean, security-clean, qa-pass/);
   for (const state of ['building', 'reviewing']) await s.call('task_set', { task: 'T1', fields: { state } });
   const run = (await s.call('run_add', { task: 'T1', role: 'qa' })).split(' ')[0];
   await s.call('run_done', { run, status: 'done', tokens: 1 });
@@ -904,7 +905,7 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
   assert.match(await s.call('finding_triage', { task: 'T1', key: 'F-T1-1', decision: 'fix' }), /open · fix/);
   assert.match(await s.call('round', { task: 'T1' }), /held: 4 repair rounds/);
   assert.match((await s.call('task_set', { task: 'T1', fields: { state: 'building' } })).error, /approval/);
-  await s.call('gate_add', { message: QUESTION, task: 'T1', hold: true, recommend: 'one more round' });
+  await s.call('gate_add', { message: HOLD_QUESTION, task: 'T1', hold: true, recommend: 'merge as it is' });
   assert.equal(tool.read(dest, 'gates')[0].question, 'T1 is held after 4 repair rounds (limit 3). What next?');
   await s.call('gate_answer', { gate: 'G1', option: 2 });
   assert.match(await s.call('task_set', { task: 'T1', fields: { state: 'building', approval: 'G1' } }), /T1 building.*round 4/);
@@ -1162,7 +1163,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match((await call("verdict", { task: "T1", kind: "checks-pass", sha: "abc" })).error, /^sage: "abc" is not a full commit SHA/);
   assert.equal(await call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), "T1 checks-pass · 1111111 · cycle 1");
   assert.match(readFileSync(join(logbook, "ledger.tsv"), "utf8"), new RegExp(`\\nT1\\t\\t${SHA}\\tchecks-pass\\t1\\t`));
-  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has open findings: F-T1-2. Triage and close them first.");
+  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage and close them first.\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
 
   assert.equal(await call("log", { task: "T1", decision: "T1 kept", why: "a test" }), "logged");
   assert.match((await call("log", { task: "T1", decision: "--why=x", why: "y" })).error, /^Input validation error: .*does not start with --/);

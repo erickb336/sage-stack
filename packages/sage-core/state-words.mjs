@@ -12,7 +12,7 @@ const PHRASE = {
   repairing: f => f.made && f.step ? `${f.made}, in ${f.step}` : "in repair",
   replan: () => "the chief makes a new plan",
   verifying: f => f.step ? `the last checks before ${f.step}` : "the last checks",
-  verified: f => f.made === BUILT ? "ready to merge" : f.made ? "ready to conclude" : "ready",
+  verified: f => f.review ? "waits for review" : f.made === BUILT ? "ready to merge" : f.made ? "ready to conclude" : "ready",
   "pr-ready": f => PHRASE.verified(f),
   merged: f => `merged${f.day}`,
   concluded: f => f.made === BUILT ? `closed with no merge${f.day}` : `concluded${f.day}`,
@@ -24,7 +24,7 @@ const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
-  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length });
+  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review });
 export const MOVED_COPY = "the task moved to the shared logbook, and its work goes on there. This old copy is read-only";
 const phraseOf = card => card.moved ? MOVED_COPY : PHRASE[card.state](factsOf(card));
 
@@ -33,6 +33,7 @@ export function taskWord(card) {
   if (ENDS[state]) return { word: ENDS[state], reason: `${cap(phraseOf(card))}.` };
   if (!PHRASE[state]) return { word: null, reason: `The board cannot read the state "${state}".` };
   if (reasons.length) return { word: "needs you", reason: reasons[0].text };
+  if (card?.mergeCheck?.review) return { word: "waiting", reason: card.mergeCheck.text };
   if (waitLine && ["framed", "briefed"].includes(state)) return { word: "waiting", reason: waitLine.text };
   return { word: state === "framed" ? "not started" : "in progress", reason: problems[0]?.text ?? `${cap(phraseOf(card))}.` };
 }
@@ -116,7 +117,7 @@ export const FLAGS = ["failed", "blocked", LOOK_AT_IT, STOPPED_NO_REPORT];
 export const UNKNOWN = "unknown";
 export const MARKS = { "not started": "○", waiting: "⧗", "needs you": "?", "in progress": "▶", done: "✓", stopped: "■", problem: "!", unknown: "◌", milestone: "◫", release: "◎", "cannot start": "⊘" };
 export const FLAGGED = "with a problem flag";
-export const KINDS = { design: ["◇", "Design"], ui: ["▢", "UI"], orchestration: ["⋈", "Orchestration"], optimization: ["↗", "Optimization"], "bug-fix": ["✱", "Bug fix"], logbook: ["≡", "Logbook"], docs: ["¶", "Docs"], security: ["▲", "Security"], providers: ["⊞", "Providers"], checks: ["⊨", "Checks"] };
+export const KINDS = { design: ["◇", "Design"], ui: ["▢", "UI"], orchestration: ["⋈", "Orchestration"], optimization: ["↗", "Optimization"], "bug-fix": ["✱", "Bug fix"], logbook: ["≡", "Logbook"], docs: ["¶", "Docs"], security: ["▲", "Security"], providers: ["⊞", "Providers"], checks: ["⊨", "Checks"], eval: ["⌖", "Eval"] };
 
 const each = (keys, word) => Object.fromEntries(keys.map(key => [key, [word]]));
 const ended = Object.fromEntries(Object.entries(ENDS).map(([state, word]) => [state, [word]]));

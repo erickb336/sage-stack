@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
-import { request } from "node:http";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,8 +17,9 @@ export function servedPort(env = process.env) {
     return port >= 1024 && port <= 65535 ? port : null;
   } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }
+const httpOnFirstProbe = () => createRequire(import.meta.url)("node:http");
 export const probeBoard = ({ port }, timeout = 2000) => new Promise(done => {
-  const req = request({ host: "127.0.0.1", port, path: "/", method: "HEAD", agent: false, timeout, headers: { Host: `127.0.0.1:${port}` } }, response => {
+  const req = httpOnFirstProbe().request({ host: "127.0.0.1", port, path: "/", method: "HEAD", agent: false, timeout, headers: { Host: `127.0.0.1:${port}` } }, response => {
     response.resume();
     const { "content-type": type = "", "content-security-policy": policy = "", "cross-origin-resource-policy": resource, "x-sage-board": named = "" } = response.headers;
     const boardHeaders = policy.startsWith("default-src 'none'") && resource === "same-origin";

@@ -64,7 +64,8 @@ export function keptUsersText(logbook, task) {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
-const MERGES_MAX = 100, FILES_MAX = 3000, PAGES_MS = 15000, REPO = "repos/{owner}/{repo}", SHA = /^[0-9a-f]{40}$/;
+const MERGES_MAX = 100, FILES_MAX = 3000, PAGES_MS = 15000, SHA = /^[0-9a-f]{40}$/;
+export const REPO = "repos/{owner}/{repo}";
 const ghRead = (cwd, env) => (args, what = `gh ${args.slice(0, 2).join(" ")}`) => {
   const { GH_HOST, GH_REPO, ...rest } = env;
   const cap = args.includes("--paginate") ? PAGES_MS : GH_READ_MS, timeout = readTime(cap, what);
@@ -109,7 +110,8 @@ function laterFiles(read, base, after) {
   return after.map((m) => ({ n: m.number, files: files.get(m.number) }));
 }
 
-const pullView = (gh, pr) => gh(["api", `${REPO}/pulls/${pr}`, "--jq", "{base: .base.ref, changed: .changed_files}"]);
+export const pullView = (gh, pr) => gh(["api", `${REPO}/pulls/${pr}`, "--jq", "{base: .base.ref, changed: .changed_files, ref: .head.ref}"]);
+export const headCommit = (gh, sha) => gh(["api", `${REPO}/commits/${sha}`, "--jq", "{date: .commit.committer.date, author: .author.login, committer: .committer.login}"]);
 
 export function githubReads(cwd, env = process.env) {
   const read = ghRead(cwd, env), kept = new Map();
@@ -118,6 +120,14 @@ export function githubReads(cwd, env = process.env) {
     if (!kept.has(key)) kept.set(key, read(args, what));
     return kept.get(key);
   };
+}
+
+export const EVALS_FOLDER = "docs/evals/";
+export function evalPagePull(pr, cwd, env = process.env) {
+  const gh = ghRead(cwd, env);
+  const view = gh(["api", `${REPO}/pulls/${pr}`, "--jq", '{state, merged: .merged_at, changed: .changed_files, text: ((.title // "") + "\\n" + (.body // ""))}'], `gh api pulls/${pr}`);
+  if (!["open", "closed"].includes(view?.state) || !Number.isInteger(view.changed) || typeof view.text !== "string") throw new Error(`GitHub gave no state, count of changed files or title of PR ${pr}`);
+  return { state: view.merged ? "merged" : view.state, text: view.text, pages: changedFiles(gh, pr, view.changed).filter((path) => path.startsWith(EVALS_FOLDER)) };
 }
 
 export function pullRequestBase(pr, gh) {
@@ -131,7 +141,7 @@ export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, en
   let base, since, closed, after, hits;
   try {
     const view = pullView(gh, pr);
-    since = gh(["api", `${REPO}/commits/${sha}`, "--jq", "{date: .commit.committer.date}"]).date;
+    since = headCommit(gh, sha).date;
     if (typeof view?.base !== "string" || !Number.isInteger(view.changed) || !isTime(since)) throw new Error("GitHub gave no base branch, count of changed files or commit time");
     base = view.base;
     closed = gh(["api", `${REPO}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=${MERGES_MAX}`, "--jq", "[.[] | {number, merged: .merged_at, updated: .updated_at, sha: .merge_commit_sha}]"]);

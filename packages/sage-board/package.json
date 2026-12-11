@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": { "node": "^20.19.0 || >=22.12.0" },
   "exports": "./server.mjs",
   "bin": { "sage": "./cli.mjs" },
   "dependencies": { "sage-core": "0.1.0" }

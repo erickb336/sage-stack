@@ -103,6 +103,7 @@ export { gitSubcommand } from "./command-policy.mjs";
 export { hasPhrase } from "./mode-policy.mjs";
 export { headingId } from "./state-words.mjs";
 export { helperRemovalProblem } from "./agent-rules.mjs";
+export { keepStartAnswers } from "./start-cache.mjs";
 export { keptUsersText } from "./pull-request.mjs";
 export { kindOf } from "./message-checks.mjs";
 export { landingRule } from "./board-view.mjs";
