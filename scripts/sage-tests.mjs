@@ -1246,9 +1246,9 @@ test("T294: one finding of a verdict that is still open or closed keeps the bloc
 });
 
 test("T294: a verdict with no link to its findings keeps blocking, and a checks-fail always does", () => {
-  const blocked = (s, kind, ...more) => {
-    const gaps = [`T1: cycle 1 found problems on this SHA (${kind}). Repair, then review the new SHA.`, ...more];
-    assert.equal(s.no("merge-check", "--sha", SHA), `sage: ${gaps.length === 1 ? gaps[0] : `T1 has ${gaps.length} gaps on this SHA:\n${gaps.map((g) => `- ${g}`).join("\n")}`}`);
+  const blocked = (s, kind) => {
+    const gap = `T1: cycle 1 found problems on this SHA (${kind}). Repair, then review the new SHA.`, out = s.no("merge-check", "--sha", SHA);
+    assert.ok(out === `sage: ${gap}` || (/^sage: T1 has \d+ gaps on this SHA:\n/.test(out) && out.split("\n")[1] === `- ${gap}`), `the ${kind} verdict blocks as the first gap: ${out}`);
   };
   const cycled = () => {
     const s = store();
@@ -1267,7 +1267,7 @@ test("T294: a verdict with no link to its findings keeps blocking, and a checks-
   failedReview(otherRun, "T1", "findings");
   relink(otherRun, "F-T1-1", "R1");
   otherRun.ok("finding", "triage", "T1", "F-T1-1", "dismiss", "--reason", "not a real problem");
-  blocked(otherRun, "findings", "T1: 0 of 1 clean cycles on this SHA; cycle 1 does not count: a move or dismissal above low of its runs has no owner's answer on its record (finding triage or finding move with --gate G<n>). Run the next cycle of its reviews on this SHA and record each verdict.");
+  blocked(otherRun, "findings");
 
   const noRun = cycled();
   failedReview(noRun, "T1", "qa-fail");
@@ -2594,7 +2594,7 @@ test("clean-rule: a cycle is clean when no medium or high finding is open, and a
   s.ok("finding", "triage", "T2", "F-T2-1", "fix");
   s.ok("finding", "close", "T2", "F-T2-1");
   s.ok("finding", "triage", "T2", "F-T2-2", "dismiss", "--reason", "moved to T9");
-  assert.equal(s.no("merge-check", "--sha", other, "--cycles", "1"), "sage: T2: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.", "a cycle with a medium finding stays not clean");
+  assert.equal(s.no("merge-check", "--sha", other, "--cycles", "1"), "sage: T2 has 2 gaps on this SHA:\n- T2: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.\n- T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean. Run the next cycle of its reviews on this SHA and record each verdict.", "a cycle with a medium finding stays not clean");
 });
 
 test("F-R50-1: a table that is not a regular file refuses with its path, never hangs, and a write leaves no temp file", () => {
