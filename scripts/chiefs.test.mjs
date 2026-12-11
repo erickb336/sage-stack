@@ -510,7 +510,7 @@ for (const [name, own, other] of pairs) {
     setCells(w.dir, "ledger", () => true, "at", "2026-01-01T00:00:00Z");
     setCells(w.dir, "decisions", (l) => /→ (?:approve|replace)\tthe user's answer(?:\t|$)/.test(l), "at", "2026-01-01T00:00:01Z");
     assert.deepEqual(JSON.parse(codex.read(w.dir, "decisions").at(-1).handover), { from: "C1", fromProvider: own === claude ? "claude" : "codex", toProvider: own === claude ? "codex" : "claude", to: "C2", tasks: ["T1"] }, "the typed hand-over of the takeover answer");
-    assert.throws(() => check(own, "C1"), /^Error: T1 belongs to chief C2 \(\w+\), not to C1\. Nothing changed\./, "the chief that lost the task");
+    assert.throws(() => check(own, "C1"), /^Error: T1 has 2 gaps on this SHA:\n- T1 came from a chief of another provider .*\n- T1 belongs to chief C2 \(\w+\), not to C1\. Nothing changed\./, "the chief that lost the task");
     const tail = other === claude ? "run one cycle of its reviews and QA on this SHA, record each verdict, then merge with gh pr merge." : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict.";
     const reason = "T1 came from a chief of another provider (2026-01-01T00:00:01Z, by a takeover gate or a pick-up), so the cycles before that do not merge it alone: ";
     const board = () => landingRule([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])("shared", SHA, "41");

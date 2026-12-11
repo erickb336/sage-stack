@@ -114,6 +114,7 @@ function boardText(intent, cwd) {
 const running = (n) => `${n} sage ${n === 1 ? "agent is" : "agents are"} running`;
 
 export function handle(input, state, slots) {
+  spawnRuns.delete(input);
   const out = handleEvent(input, state, slots);
   if (RULES.has(out ?? {})) keepRefusal(input, out, slots);
   if (AGENT_TOOLS.test(input.tool_name ?? "") && (input.hook_event_name === "PostToolUse" || (input.hook_event_name === "PreToolUse" && out?.hookSpecificOutput?.permissionDecision !== "deny"))) noteStart(input);
@@ -1147,7 +1148,11 @@ function handbackStands(path, id) {
   }
   return true;
 }
-const spawnRun = (input, ti, given) => briefRun(ti.prompt) ?? (/^R[1-9]\d*$/.test(given) ? given : pendingSpawn(input, ti, given));
+const spawnRuns = new WeakMap();
+const spawnRun = (input, ti, given) => {
+  if (!spawnRuns.has(input)) spawnRuns.set(input, briefRun(ti.prompt) ?? (/^R[1-9]\d*$/.test(given) ? given : pendingSpawn(input, ti, given)));
+  return spawnRuns.get(input);
+};
 function pendingSpawn(input, ti, given) {
   const role = String(ti.subagent_type ?? "").toLowerCase().replace(/^sage:/, "");
   const tasks = role === "lead" ? [/^lead-(T[1-9]\d*)$/.exec(given)?.[1]] : [...new Set(`${given} ${ti.description ?? ""} ${String(ti.prompt ?? "").split("\n", 1)[0]}`.match(/\bT[1-9]\d*\b/g))];
@@ -1626,6 +1631,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
     if (input?.hook_event_name === "PreToolUse") core.startDeadline?.("claude", Date.now() - process.uptime() * 1000);
+    core.keepStartAnswers?.(join(stateDir(), "cache"));
     if (EDGES.includes(input?.hook_event_name)) {
       sessionEdge(input);
       process.exit(0);

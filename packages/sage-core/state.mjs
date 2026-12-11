@@ -16,6 +16,7 @@ import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
+import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, fixResults, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
@@ -37,7 +38,7 @@ import { missesText } from "./message-misses.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
-import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl } from "./message.mjs";
+import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
 import { boardPort, pageFile, pageTaskFolder } from "./page-files.mjs";
 import { DESIGN_GATE, copyDesign, designFiles, designPathOk } from "./design-copy.mjs";
 import { boardAnswers, boardDownLine } from "./board-probe.mjs";
@@ -146,9 +147,9 @@ const OPTIONS = {
   lint: ["sha"],
   "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
-  "gate answer": ["option", "other-hex", "via", "seen"],
+  "gate answer": ["option", "other-hex", "via", "seen", "confirm"],
   log: ["why"],
-  "merge-check": ["sha", "pr", "cycles", "head", "duties"],
+  "merge-check": ["sha", "pr", "cycles", "head", "duties", "ready"],
   board: ["name-hex", "view"],
   stats: ["task"],
   pages: ["run", "text"],
@@ -198,16 +199,18 @@ const realPath = (path) => {
   try { return realpathSync(path); } catch { return resolve(path); }
 };
 function projectRoot(path) {
-  try {
-    const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
-    const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
-    const main = realGit === realCommon && dirname(realCommon) === realTop;
-    const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
-    return main || linked ? dirname(realCommon) : realPath(path);
-  } catch (e) {
-    if (e instanceof SlowRead) throw e;
-    return realPath(path);
-  }
+  return cachedRoot(path, () => {
+    try {
+      const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
+      const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
+      const main = realGit === realCommon && dirname(realCommon) === realTop;
+      const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
+      return main || linked ? { root: dirname(realCommon), top: realTop, common: realCommon, gitDir: realGit } : { root: realPath(path) };
+    } catch (e) {
+      if (e instanceof SlowRead) throw e;
+      return { root: realPath(path) };
+    }
+  });
 }
 
 const unhex = (hex) => {
@@ -799,16 +802,18 @@ function dutyList(project, { sha, pr }, env) {
   const exposure = instructionExposure(checkout, sha, pullRequestBase(pr, githubReads(checkout, env)));
   if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
   const missing = [...dutiesWithoutEvidence(exposure, instructionRecords(dir), id, pr, ofPr, instructionContext(dir, runs, ledger, checkout))];
-  const fields = { project: id, task: [...ofPr].join(" or "), pr, base: exposure.base, main: exposure.main, head: exposure.head };
+  const ids = [...ofPr], fields = { project: id, task: ids[0], pr, base: exposure.base, main: exposure.main, head: exposure.head };
   const kept = runs.filter(r => ofPr.has(r.task) && r.status === "done").flatMap(r => {
     const report = keptOf(dir, r.id);
     return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
   });
+  const line = duty => "Instruction " + JSON.stringify({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" })
+    .replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"), c => [...Array(c.length).keys()].map(i => "\\u" + c.charCodeAt(i).toString(16).padStart(4, "0")).join(""));
   return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
-    `Each Instruction line gives ${visible(JSON.stringify(fields).slice(1, -1))}, the duty's "duty" and "type", and its text below as "claim", exactly.`,
+    `The reviewer copies the Instruction line of each duty below, as one line, under EVIDENCE of its report, and fills in "decision", "consequence" and "reason"; an empty value is refused.${ids.length > 1 ? ` "task" is the task that records it: ${ids.join(" or ")}.` : ""}`,
     `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
     `Record each duty with sage evidence <T> --pr ${pr} --sha ${exposure.head} --duty <id> --type <type> --run <the review run>; --digest and --author are optional.`,
-    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${visible(dutyPlace(duty))}`, `  needs: ${visible(why)}`, `  text: ${JSON.stringify(duty.text)}`])].join("\n");
+    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${visible(dutyPlace(duty))}`, `  needs: ${visible(why)}`, `  ${line(duty)}`])].join("\n");
 }
 
 function recordInstruction(dir, project, task, opt, env) {
@@ -1985,7 +1990,7 @@ function parse(cmd, args) {
     else {
       const eq = a.includes("=");
       const o = a.slice(2, eq ? a.indexOf("=") : undefined);
-      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "duties") || (cmd === "gate" && o === "hold"));
+      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && ["duties", "ready"].includes(o)) || (cmd === "gate" && o === "hold"));
       const v = flag ? true : eq ? a.slice(a.indexOf("=") + 1) : args[++i];
       if (!eq && !flag) spaced.push(o);
       if (o in opt) refuse(`--${o} is given twice. Give it once${o === "accept-loss" ? `, with the tables joined by a comma: --accept-loss ${opt[o]},${v}` : ""}.`);
@@ -2528,22 +2533,30 @@ const prHistory = (pr, tasks, decisions, ledger) =>
 
 const notFull = (sha) => (/^[0-9a-f]{40}$/i.test(sha) ? "" : `${JSON.stringify(sha)} is not a full commit SHA: a short one can match another commit. Give all 40 characters: git rev-parse <branch>.`);
 
+const CHIEF_STEP = "chief's step";
+const gapResult = (id, gaps) => {
+  const sorted = [...gaps.filter((g) => !g.chief), ...gaps.filter((g) => g.chief)];
+  return { ok: false, gaps: sorted, onlyChiefStep: sorted.every((g) => g.chief), reason: sorted.length === 1 ? sorted[0].text : `${id} has ${sorted.length} gaps on this SHA:\n${sorted.map((g) => `- ${g.text}`).join("\n")}` };
+};
+const refusedBy = (text) => gapResult("", [{ text }]);
+
 function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg, pr, from, lint, docs, runs = [], gates = [] } = {}) {
-  if (!task) return { ok: false, reason: `${id} is in ${join(dir, "ledger.tsv")} but not in its tasks.tsv: ${repaired ? `tasks.tsv was started again without rows (see decisions.tsv), so the verdicts of ${id} are on a lost task. Push a new commit, and record its verdicts under a task that the logbook has.` : `a stray or damaged logbook. If no project uses it, ask the user to remove ${dir}.`}` };
+  if (!task) return refusedBy(`${id} is in ${join(dir, "ledger.tsv")} but not in its tasks.tsv: ${repaired ? `tasks.tsv was started again without rows (see decisions.tsv), so the verdicts of ${id} are on a lost task. Push a new commit, and record its verdicts under a task that the logbook has.` : `a stray or damaged logbook. If no project uses it, ask the user to remove ${dir}.`}`);
   const who = task.state === "abandoned" ? `${task.id} (abandoned)` : task.id;
-  if (!rows.length && !builds(task)) return { ok: false, reason: `${who} is an investigation, so it has no pull request, but it has PR ${task.pr}: clear its PR (sage task ${task.id} set pr=).` };
-  if (!rows.length) return { ok: false, reason: `${who} ${prNumber(task.pr) === pr ? "is" : "was"} a task of PR ${pr} but has no verdicts on this SHA. Every task that was ever on PR ${pr} counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges.` };
+  if (!rows.length && !builds(task)) return refusedBy(`${who} is an investigation, so it has no pull request, but it has PR ${task.pr}: clear its PR (sage task ${task.id} set pr=).`);
+  if (!rows.length && prNumber(task.pr) !== pr) return refusedBy(`${who} was a task of PR ${pr} but has no verdicts on this SHA. Every task that was ever on PR ${pr} counts for its merge, also after its pr= changed (see decisions.tsv): record its verdicts on this SHA, or the user merges.`);
+  const gaps = [];
   const open = blockingOf(findings, task.id);
-  if (open.length) return { ok: false, reason: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.${briefText(open, task, " In the brief, each closed by the first verdict of its role:")}` };
+  if (open.length) gaps.push({ text: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.${briefText(open, task, " In the brief, each closed by the first verdict of its role:")}` });
   const by = rows.map((r) => clearedBy(r, task, findings, decisions, gates));
   const bad = rows.find((r, i) => NOT_CLEAN.includes(r.kind) && !by[i]);
-  if (bad) return { ok: false, reason: `${who}: cycle ${bad.cycle} found problems on this SHA (${bad.kind}). Repair, then review the new SHA.` };
-  if (!rows.some((r) => r.kind === "checks-pass")) return { ok: false, reason: `${who}: no checks-pass on this SHA. Run the checks on it and record checks-pass.` };
+  if (bad) gaps.push({ text: `${who}: cycle ${bad.cycle} found problems on this SHA (${bad.kind}). Repair, then review the new SHA.` });
+  if (!rows.some((r) => r.kind === "checks-pass")) gaps.push({ chief: true, text: `${who}: ${CHIEF_STEP}: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass.` });
   const linted = rows.filter((r) => LINT_KINDS.includes(r.kind)).at(-1)?.kind;
-  if (lint && linted !== "lint-pass") return { ok: false, reason: lint.error
+  if (lint && linted !== "lint-pass") gaps.push({ text: lint.error
     ? `${who}: the merge check cannot read the git checkout of the project (${lint.error}), so it cannot tell if the default branch of origin has a root ${LINT_CONFIG}. Run it with --project set to the project's git checkout.`
     : !lint.main ? `${who}: ${visible(lint.top)} has a root ${LINT_CONFIG} but no origin/main and no origin/HEAD, and lint reads its rules only from the tip of origin's default branch, so no SHA here can get lint-pass. lint needs a remote named origin with a branch named main, or an origin/HEAD (git remote set-head origin --auto).`
-    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and ${lint.name} ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` };
+    : `${who}: ${linted ? "lint-fail" : "no lint-pass"} on this SHA, and ${lint.name} ${lint.main.slice(0, 7)} has a root ${LINT_CONFIG}. ${linted ? "Fix the lines that lint named in a new commit, then lint that commit" : `Run sage lint ${task.id} --sha <sha> on it`}.` });
   const perCycle = kindsOf(task, docs);
   const want = perCycle.length ? cycles : 1;
   const full = perCycle.length ? cleanCycles(task, rows.filter((r, i) => !by[i]), docs) : 1;
@@ -2557,9 +2570,10 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
     const unused = cleared && !credit ? `, and ${cleared} cleared cycle${cleared === 1 ? "" : "s"}: ${task.risk ? "a task with a risk flag counts only fully clean cycles" : "a cleared cycle counts only next to one fully clean cycle"}` : "";
     const chief = [...new Set(rows.filter((r, i) => by[i] === "chief").map((r) => Number(r.cycle)))].sort((a, b) => a - b);
     const alone = chief.length && !task.risk ? `; ${chief.length === 1 ? `cycle ${chief[0]} does` : `cycles ${chief.join(", ")} do`} not count: a move or dismissal above low of its runs has no owner's answer on its record (finding triage or finding move with --gate G<n>)` : "";
-    return { ok: false, reason: `${who}: ${clean} of ${want} clean cycles on this SHA${unused}${alone}${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `A review or QA verdict on this SHA replaces the carried cycles of ${from}, so this SHA then needs all ${want} clean cycles of its own: run them on this SHA, or run the missing cycles on ${from}.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` };
+    gaps.push({ text: `${who}: ${clean} of ${want} clean cycles on this SHA${unused}${alone}${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `A review or QA verdict on this SHA replaces the carried cycles of ${from}, so this SHA then needs all ${want} clean cycles of its own: run them on this SHA, or run the missing cycles on ${from}.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` });
   }
-  return { ok: true, reason: `${task.id} may merge: ${docs?.only ? docsNote(docs) : `${full} clean cycle${full === 1 ? "" : "s"}${credit ? " and 1 cleared cycle" : ""} on this SHA`}` };
+  if (gaps.length) return gapResult(who, gaps);
+  return { ok: true, gaps: [], reason: `${task.id} may merge: ${docs?.only ? docsNote(docs) : `${full} clean cycle${full === 1 ? "" : "s"}${credit ? " and 1 cleared cycle" : ""} on this SHA`}` };
 }
 
 const cleanKinds = (task) => list(task.route).map((b) => VERDICT[b]).filter((k) => k && k !== "checks-pass");
@@ -2721,11 +2735,12 @@ const checkoutTop = (path) => {
 };
 
 function assessMerge(sha, env, options, logbook = null) {
-  const skipped = [], seen = {}, judged = judgeMerge(sha, env, options, logbook, skipped, seen);
+  const skipped = [], seen = {}, { onlyChiefStep, ...judged } = judgeMerge(sha, env, options, logbook, skipped, seen);
   const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh);
   const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh) : null;
   const refused = overlap ? { ok: false, reason: overlap } : !wait ? judged : wait.ok ? { ...judged, reason: `${judged.reason}; ${wait.reason}` } : wait;
-  const verdict = !refused.ok && seen.docs?.only ? { ...refused, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused;
+  const ready = !judged.ok && onlyChiefStep === true && { ready: true };
+  const verdict = { ...(!refused.ok && seen.docs?.only ? { ...refused, reason: `${refused.reason} ${docsNote(seen.docs)}` } : refused), ...ready };
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
@@ -2763,8 +2778,8 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       if (!book && !readRegular(join(dir, "ledger.tsv"))?.trim()) return [];
       const ledger = rowsOf(book ? book.ledger : sheet(dir, "ledger"));
       const rows = ledger.filter((r) => r.sha === sha);
-      if (!rows.length) return [];
-      if (!listed.has(basename(dir))) return strangers.push(dir), [];
+      if (!rows.length && !(pr && basename(dir) === mine)) return [];
+      if (!listed.has(basename(dir))) return rows.length ? (strangers.push(dir), []) : [];
       const own = jsonObject(join(dir, "config.json"));
       if (!own) return unreadable.push(join(dir, "config.json")), [];
       if (own.team_review === true) seen.review = true;
@@ -2802,29 +2817,34 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates });
         const note = carry.from ? `cycles from ${carry.from} carried to ${sha}: clean merge of main, same patch-id` : carry.why;
-        const verdict = !note ? judged : judged.ok ? (carry.from ? { ...judged, reason: judged.reason.replace(/ on this SHA$/, `, ${note}`) } : judged) : { ...judged, reason: `${judged.reason} ${carry.from ? `(${note})` : note}` };
+        const done = note && judged.ok && carry.from ? judged.reason.replace(/ on this SHA$/, `, ${note}`) : judged.reason;
+        const tail = note && !judged.ok ? ` ${carry.from ? `(${note})` : note}` : "";
+        const near = judged.gaps.every((g) => g.chief);
         const live = (runsOf.get(id) ?? []).filter((r) => LIVE.includes(r.status) && CHECKERS.includes(r.role)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
-        const busy = verdict.ok && live.length > 0 && { ok: false, reason: `${id} has a review or QA run that still runs: ${live.join(", ")}. End it with its report's findings recorded, then check again.` };
+        const busy = near && live.length > 0 && { ok: false, reason: `${id} has a review or QA run that still runs: ${live.join(", ")}. End it with its report's findings recorded, then check again.` };
         const bar = candidateBar(task ?? { id }, head ?? task?.branch, candidates, runsOf.get(id) ?? []), arena = bar && { ok: false, reason: bar };
-        const since = verdict.ok && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
+        const since = near && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
         const fresh = since && !cleanCycles(task, own.filter((r) => !older(r)), docs) && { ok: false, reason: `${id} came from a chief of another provider (${since}, by a takeover gate or a pick-up), so the cycles before that do not merge it alone: ${takeoverCycle ? takeoverCycle(id) : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict"}.` };
         const notOwn = chief && task && liveBar(dir, task, chief), owner = notOwn && { ok: false, reason: notOwn };
         const archived = shut && { ok: false, reason: mine !== undefined && basename(dir) !== mine
           ? `${id} is in the logbook ${visible(basename(dir))}, and that project is archived, so ${id} does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat.`
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
-        return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, ...verdict, ...fresh, ...busy, ...arena, ...held, ...owner, ...archived };
+        const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, archived].filter(Boolean).map((g) => ({ text: g.reason }))];
+        return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, done, gaps };
       });
       if (instructionReason) {
-        const at = Math.max(0, checked.findIndex(r => !r.ok)), row = checked[at];
-        checked[at] = { ...row, ok: false, reason: row.ok ? instructionReason : `${row.reason} Also: ${instructionReason}` };
+        const at = Math.max(0, checked.findIndex(r => r.gaps.length)), row = checked[at];
+        checked[at] = { ...row, gaps: [...row.gaps, { text: instructionReason }] };
       }
-      const here = new Map(checked.map((r) => [r.id, r]));
+      const finish = (row) => (row.gaps.length ? { ...row, ...gapResult(row.id, row.gaps) } : { ...row, ok: true, onlyChiefStep: true, reason: row.done });
+      const settled = checked.map(finish);
+      const here = new Map(settled.map((r) => [r.id, r]));
       const samePr = (a, b) => (pr ? !!(here.get(a.id)?.ofPr && here.get(b.id)?.ofPr) : !!a.pr && prNumber(a.pr) === prNumber(b.pr));
       const answers = new Map();
       const clear = (task) => {
         if (answers.has(task.id)) return answers.get(task.id);
         answers.set(task.id, false);
-        const ok = here.get(task.id)?.ok === true && !unmetWaits(task, graph, (u) => passes(task, u)).length;
+        const ok = here.get(task.id)?.onlyChiefStep === true && !unmetWaits(task, graph, (u) => passes(task, u)).length;
         answers.set(task.id, ok);
         return ok;
       };
@@ -2841,13 +2861,13 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         }
         return [...by].map(([n, ids]) => ` ${task.id} is not on PR ${n}, so its wait on ${ids.join(", ")} cannot pass in this merge: run sage task ${task.id} set pr=${n}, and record its verdicts with --pr ${n}.`).join("");
       };
-      return checked.map((r) => {
+      return settled.map((r) => {
         const task = byId.get(r.id), open = task ? unmetWaits(task, graph, (u) => passes(task, u)) : [];
         if (shut || !open.length || task.state === "held") return r;
         const milestone = open.some((w) => w.milestone), same = open.some((w) => !w.milestone && !w.pilot);
         const when = milestone ? until(open) : `${open.length === 1 ? "that task is" : "each of them is"} merged or concluded`;
         const after = when && `: it merges after ${when}${same ? `, or ${milestone ? "each such task passes" : "passes"} in this same merge on the same PR` : ""}`;
-        return { ...r, ok: false, reason: `${r.id} waits for ${waitList(open)}${after}.${waitFix(task, open)}${offPr(task, open)}` };
+        return finish({ ...r, gaps: [...r.gaps, { text: `${r.id} waits for ${waitList(open)}${after}.${waitFix(task, open)}${offPr(task, open)}` }] });
       });
     });
     const one = strangers.length === 1;
@@ -2866,12 +2886,12 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const move = !movable.length ? "" : movable.length === absent.length ? `, or move ${absent.length === 1 ? "it" : "them"} to another branch` : `, or move ${movable.join(", ")} to another branch`;
       return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} also belongs to ${absent.map((a) => `${a.name} (${a.how})`).join(", ")}, which ${absent.length === 1 ? "is" : "are"} not on PR ${pr}, so the merge check refuses: each task of a shared branch must be on its pull request and pass on its own verdicts. Set ${absent.length === 1 ? "its" : "the"} pr=${pr}${absent.length === 1 ? "" : " of each"} and record its verdicts with --pr ${pr}${move}.` };
     }
-    if (each.length === 1) return { ok: each[0].ok, reason: each[0].reason };
+    if (each.length === 1) return { ok: each[0].ok, onlyChiefStep: each[0].onlyChiefStep, reason: each[0].reason };
     const all = `${each.length} tasks have verdicts on ${sha.slice(0, 7)}${pr ? ` or belong to PR ${pr}` : ""}, and each must pass`;
     const bad = each.filter((r) => !r.ok);
     if (!bad.length) return { ok: true, reason: `${all}: ${each.map((r) => `${visible(r.dir)} ${r.reason}`).join("; ")}` };
     const out = bad.some((r) => r.own) ? ", or push a new commit and record its verdicts under the live tasks only" : "";
-    return { ok: false, reason: `${all}; ${bad.length} fail${bad.length === 1 ? "s" : ""}. ${bad.map((r) => `${visible(r.dir)} ${r.reason}`).join(" ")} To merge, make each one pass${out}.` };
+    return { ok: false, onlyChiefStep: bad.every((r) => r.onlyChiefStep), reason: `${all}; ${bad.length} fail${bad.length === 1 ? "s" : ""}. ${bad.map((r) => `${visible(r.dir)} ${r.reason}`).join(" ")} To merge, make each one pass${out}.` };
   } catch (e) {
     if (e instanceof RecordedWriteError) return { ok: false, reason: `the merge check refuses this merge: ${e.message}` };
     if (e instanceof Refusal) return { ok: false, reason: `the merge check refuses every merge, because ${e.message}` };
@@ -3151,6 +3171,7 @@ function sageCommand(argv, env) {
     if (opt.pr !== undefined && !PR.test(opt.pr)) refuse("--pr is the pull request's number, with no leading zero, for example --pr 5");
     if (opt.duties !== undefined) return dutyList(project, opt, env);
     const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, readOnly: readMode });
+    if (opt.ready !== undefined && r.ready) return `Ready for the chief: every gap left is the ${CHIEF_STEP}.\n${r.reason}`;
     return r.ok ? r.reason : refuse(r.reason);
   }
   if (cmd === "config" && !pos.some(ownKey)) {
@@ -3550,7 +3571,14 @@ function questionMessage(file, project, taskId, env) {
   if (given.input?.kind !== "question") refuse(`--message is the file of a question message ({ kind: "question", title, blocks }), not of ${JSON.stringify(given.input?.kind ?? null)}. Nothing written.`);
   const pages = taskId && !given.named.length ? workPages(pagesDir(project, taskId, env)) : [];
   if (pages.length) refuse(`${taskId}'s pages folder holds ${pages.length === 1 ? "a page" : `${pages.length} pages`} (${pages.slice(0, 5).join(", ")}${pages.length > 5 ? ", …" : ""}), so the question names the main one: add a Page block ${PAGE_FORM.replace("<T>", taskId)} to the message's blocks; it may name another task's page. Nothing written.`);
-  return { message: given.input, text: writeMessage(project, taskId, given, "the gate keeps no message in another shape", env) };
+  return given;
+}
+function holdAnswers(input) {
+  const tables = (Array.isArray(input?.blocks) ? input.blocks : []).filter((b) => b?.t === "table" && Array.isArray(b.rows) && b.rows.every(Array.isArray));
+  const said = tables.length === 1 ? pickFirst(tables[0]).rows.map((r) => String(r[0] ?? "").replace(/\(my\s+pick\)/i, "")) : [];
+  const answers = said.map((a) => HOLD_OPTIONS.find((o) => looks(o) === looks(a)));
+  if (answers.length === HOLD_OPTIONS.length && new Set(answers).size === answers.length && !answers.includes(undefined)) return answers;
+  refuse(`a hold question has three fixed answers: ${HOLD_OPTIONS.map((o) => `"${o}"`).join(", ")}. So its message has one table, and its Answer column holds each of them once, word for word, and nothing else; the gate numbers them in the order that the owner reads them (the pick first), so the owner's answer n is --option n. ${tables.length === 1 ? `The message's answers are ${said.map((a) => `"${visible(a.trim())}"`).join(", ")}.` : `The message has ${tables.length} tables.`} Put the details of each answer, such as what one more round fixes, in its Next cell. Nothing changed.`);
 }
 function keepGateMessage(dir, g, { message, text, design }) {
   const folder = join(dir, "gates"), file = gateMessageFile(dir, g.id), temp = join(folder, `.${g.id}-${randomUUID()}.tmp`);
@@ -4298,13 +4326,16 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (sub === "add") {
         const design = opt.design === undefined ? undefined : designGate(dir, project, id, opt, env);
         const hold = opt.hold === undefined ? undefined : holdGate(dir, id, opt, env);
-        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? HOLD_OPTIONS.join("|") : flat(need(opt.options, "--options"));
+        const ask = () => questionMessage(opt.message, project, id === undefined ? "" : taskOf(dir, id).task.id, env);
+        const held = hold && ask();
+        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? holdAnswers(held.input).join("|") : flat(need(opt.options, "--options"));
         const options = optionsOf({ options: flatOptions });
         const twin = options.find((o, i) => options.findIndex((x) => looks(x) === looks(o)) !== i);
         if (twin !== undefined) refuse(`two options look the same: ${JSON.stringify(twin)} and ${JSON.stringify(options.find((x) => looks(x) === looks(twin)))}. Make them differ in more than case.`);
         if (options.some((o) => /^other ?:/.test(looks(o)))) refuse(`an option may not start with "other:": it marks an answer in the owner's own words.`);
         const pick = (raw, what, v = flat(raw)) => options.find((o) => o === v) ?? options.find((o) => looks(o) === looks(v)) ?? (/^[1-9]\d*$/.test(v) ? options[Number(v) - 1] : undefined) ?? refuse(`${what} is one of the options, by its text or its number (1 to ${options.length}): ${options.map((o) => JSON.stringify(o)).join(", ")}.`);
         const recommendation = pick(need(opt.recommend, "--recommend"), "--recommend");
+        if (hold && recommendation !== options[0]) refuse(`--recommend names "${recommendation}", but the message's pick, its answer 1, is "${options[0]}": the board and the message must recommend the same answer. Give --recommend 1, or make "${recommendation}" the message's pick. Nothing changed.`);
         const question = hold ?? flat(need(opt.question, "--question"));
         if (readsAsBreakdown(question)) refuse(`a question that starts with "Approve milestone" or "Approve program" is a breakdown gate, and only milestone propose opens one. Ask it in other words.`);
         if (looks(question).startsWith("move · plan")) refuse(`a question that starts with "move · plan" is a move gate, and only sage move --plan opens one. Ask it in other words.`);
@@ -4315,8 +4346,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           if (run.task !== g.task) refuse(`--run ${run.id} is a run of ${run.task}, not of ${g.task}: name the run of ${g.task} that asked this question. Nothing changed.`);
           g.run = run.id;
         }
-        const message = questionMessage(opt.message, project, g.task, env);
-        keepGateMessage(dir, g, { ...message, design });
+        const asked = held || ask();
+        keepGateMessage(dir, g, { message: asked.input, text: writeMessage(project, g.task, asked, "the gate keeps no message in another shape", env), design });
         write(dir, "gates", [...gates, g]);
         return `${g.id} open · ${g.question}`;
       }
@@ -4350,6 +4381,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const answer = g.kind === DESIGN_GATE ? designAnswerText(g, opt.option, words)
           : (opt.option === undefined) === (own === undefined) ? refuse(how)
           : own !== undefined ? `other: ${need(words, "the owner's own words: --other-hex gives only spaces")}` : (/^[1-9]\d*$/.test(opt.option) && options[Number(opt.option) - 1]) || refuse(how);
+        if (opt.confirm !== undefined && looks(opt.confirm) !== looks(answer)) refuse(`--confirm "${visible(String(opt.confirm))}" is not the answer that ${g.id} would record: "${visible(answer)}". Check the owner's answer against the options of ${g.id} (${options.map((o, i) => `${i + 1} ${o}`).join(", ")}). Nothing changed.`);
+        if (opt.confirm === undefined && via !== "board" && g.kind === HOLD_GATE && answer === HOLD_OPTIONS[0]) refuse(`${g.id} option ${opt.option} is "${answer}": it moves ${g.task} on to its merge with no repair round, so the answer names it too: --confirm "${answer}". Check first that the owner chose "${answer}", not only the number. Nothing changed.`);
         const at = now();
         if (via === "board") {
           g.answered = JSON.stringify({ at, via, answer });
@@ -4536,6 +4569,10 @@ function machineIdentity(dir) {
     return /^[A-Za-z0-9-]{1,128}$/.test(process.env.SAGE_TEST_MACHINE_ID ?? "") ? process.env.SAGE_TEST_MACHINE_ID : null;
   }
   if (Object.hasOwn(process.env, "SAGE_TEST_MACHINE_ID")) return null;
+  return cachedMachine(bootTime(), machineRead);
+}
+
+function machineRead() {
   try {
     if (platform() === "linux") {
       const id = readFileSync("/etc/machine-id", "utf8").trim();

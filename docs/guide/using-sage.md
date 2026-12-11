@@ -195,6 +195,8 @@ A task is held when its repair rounds are spent (3 by default) and its findings 
 | one more round | The task gets one more repair round, as before. |
 | keep held | Nothing changes. The task waits for you. |
 
+- **The answers as you read them.** The chief's message lists exactly these three answers, its pick first, and the gate numbers them in that order. So "the first one" is the answer that the chief records.
+- **Merge only by name.** The chief records merge as it is only with its words, not with a number alone, so a wrong number never sends a task on to its merge.
 - **Only your answer counts.** No chief and no lead can lift a hold by itself. One exception stays: with autopilot on, the chief can give itself a round, up to round 5 in all, with a reason in the decision trail.
 - **Findings of the round.** A medium finding of the last round moves to a follow-up task only after your answer that names it.
 - **One answer for one hold.** Each answer counts once. When a hold ends, each question of that hold is spent, also one that you did not answer yet: an answer to it later moves nothing, and a later hold gets a new question.
@@ -261,7 +263,8 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 | `sage gate add <T> ... --message <file>` | The chief, when it parks a question: every gate that the chief opens needs it. The file is the JSON of the question's message. When the task's pages folder holds a page, the message names the main page with a Page block (`{ "t": "page", "title", "task", "file" }`), which may name another task's page. | The gate keeps the whole message as `gates/G<n>.json` in the logbook, after the message check, so that the board can show the full question and link the page. A gate without a message, or without a Page block on a task with pages, is refused with the fix. |
 | `sage gate add <T> --design <page or folder> ... --message <file>` | The chief, when a design waits for your approval. The design is a page or a folder of pages in the task's pages folder. | A design question with three fixed choices: Approve, Approve with your words and New version ([A design question](#a-design-question)). It is refused when sage cannot copy the design. |
 | `sage gate answer <G> --option 2 --other-hex <hex>` | The chief, after you pick Approve with your words and give the words in the chat; or the board, with the words that you type under the choice. | The answer is `Approve with your words: <your words>`. Choice 2 with no words, or words with another choice, is refused. Words have at most 1,000 characters. |
-| `sage gate add <T> --hold --recommend <n> --message <file>` | The chief, when a task is held because its repair rounds are spent. Give no `--question`, `--options` or `--design`: the state tool writes them. | The hold question with three fixed answers: merge as it is, one more round and keep held ([A hold question](#a-hold-question)). It is refused when the task is not held by its repair rounds. |
+| `sage gate add <T> --hold --recommend 1 --message <file>` | The chief, when a task is held because its repair rounds are spent. Give no `--question`, `--options` or `--design`: the state tool writes them. | The hold question with three fixed answers: merge as it is, one more round and keep held ([A hold question](#a-hold-question)). It is refused when the task is not held by its repair rounds, when the message's answers are not these three, or when `--recommend` is not the message's pick. |
+| `sage gate answer <G> --option <n> --confirm "merge as it is"` | The chief, when you answer merge as it is to a hold question. | Without `--confirm`, that answer is refused. `--confirm` with the text of another option is refused on any question. |
 | `sage gate add <T> ... --run R<n>` | The chief, when a run of the task asked the question, for example a designer or PE run. | The gate keeps the run, so that the board can show the question beside that run's report. A run of another task is refused. With no `--run`, the board takes the newest designer, PE or investigate run of the task. |
 
 - **Who picks up a board answer.** The chief that owns the question's task now, also after a takeover; the chief that opened a question with no task, such as the lint offer; or the receiving chief of a takeover gate. Its hook reads your answer at its next step, applies it, records the pickup and tells the chief what it did.
@@ -345,6 +348,7 @@ The lead does these things:
 - It runs the build, the cycles and the repair rounds, with at most 9 helpers at once. It does not end while a helper runs: the hook blocks its stop, and its wait command waits for the helper with Bash alone.
 - It decides what each report needs: the triage, the proof check, the rounds and the state moves. The state tool records each review and QA run at its stop, from the report that the hook kept: the run's end, each finding and the verdict. So the lead types no record of a report.
 - It leaves the task at verifying and gives the chief one report. So the chat shows a few lines for each pull request, not every report.
+- It reports ready only when the merge check's ready form passes (`merge-check --sha <head> --pr <n> --ready`): every gap left is the chief's step, checks-pass. The merge check lists every gap at once and marks that step "chief's step".
 
 The lead and each helper take a place of the project's agent cap (`max_agents`, 10 by default). One lead with its 9 helpers fills the default cap of a project. In Claude Code, all agents together also take slots of the total cap (`cap_total`, 20 by default).
 
@@ -759,13 +763,15 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. It names them also when another check holds the PR, such as a missing review, so the lead sees the duties in the first cycle.
+The merge check names the first affected file, line, role, duty ID and revisions. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
 
 The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
-For each duty that still needs evidence, it prints the duty ID, the file and line, the readers and the full text. It also prints the values that each `Instruction {…}` line repeats, and the digest of each kept report on that head.
+For each duty that still needs evidence, it prints the duty ID, the file and line, the readers, and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
+
+The code reviewer runs it at each review, also when its brief names no duty. It copies the line of each duty under EVIDENCE of its report and fills in `decision`, `consequence` and `reason`. `evidence` refuses an empty value.
 
 A new head needs a fresh check. Two cases keep a record:
 
@@ -1315,7 +1321,7 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 
 - **The logbook** of each project: in the shared root (below) when Claude and Codex share it, else `~/.claude/sage/<project>-<hash>/` (in Codex, `~/.codex/sage/<project>-<hash>/`). It holds the tasks, the agent runs, the findings, the verdicts, your answers and the decision trail. So you can leave and come back: a new session on the same Mac continues the work, and Remote Control lets you follow it from a phone.
 - **The shared root**: `~/.sage/`, or `SAGE_SHARED_HOME`. It holds the logbooks that Claude and Codex share, `bindings.tsv` (which checkout uses which logbook), `plugins.tsv` (which providers ran) and the cycle counts of the shared logbooks. See [Shared logbooks](#shared-logbooks).
-- **The hook's state**: `~/.claude/sage/.hooks/`. It keeps the mode, autopilot and the agent slots.
+- **The hook's state**: `~/.claude/sage/.hooks/`. It keeps the mode, autopilot and the agent slots, and in `cache/` the answers that the hook keeps between starts: the project root of each checkout (used only while its git files are unchanged), the Mac's id and the compiled hook code. You may delete `cache/` at any time.
 - **The pages** of each task: `~/sage-worktrees/<project>-<hash>/pages/<task>/`, outside the logbook. Agents save their research pages and designs there. The chief makes the folder and prints its path.
 - **The board's config**: `~/.config/sage-board/`, when you use the board server. It holds `board.json`, `board.log` and `board.pid`, and `board.lock` while `board --ensure` starts the board.
 - **The board's login service**, when you install it ([Optional login startup](../../packages/sage-board/README.md#optional-login-startup)): the login file `~/Library/LaunchAgents/dev.sage.board.plist`, and the installed copy of the board in `~/.local/share/sage-board/service/`.
@@ -1347,6 +1353,12 @@ Every speed change runs as a trial on the speed-quality scorecard. Half of the t
 - A task framed before the start is in neither arm.
 - Each trial has its own split, so several trials run on the same tasks at the same time (a factorial): each trial compares half of all its tasks with the other half.
 - `trial stop <T> --why "<reason>"` ends the trial: new tasks get no arm of it.
+
+**The first trial: a tighter brief (T1433).** It starts after you update the plugin, when the chief runs `trial start T1433`.
+
+- **Trial arm:** the BUDGET field of the build brief also names the files to change, the test that proves the change and a line budget. The line budget is a guide: the implementer may go past it, and says why in its report.
+- **Base arm:** the brief stays as before.
+- **Expected gain:** about 5 to 10 of a small build's 22 minutes, 1.2x to 1.6x (estimate; T1425 research, part 4).
 
 **Your line.** `scorecard` prints one line for each trial: its task and name, its result (trial, keep, drop or harm stop), then the measured numbers, base arm first: the PRs merged in each arm, each bar's value in the base arm and the trial arm and its state (holding, held or harm), the build minutes and output tokens, and the next check. A line with sample data:
 

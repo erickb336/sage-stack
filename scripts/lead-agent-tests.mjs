@@ -707,7 +707,8 @@ const DOCS_START = ["$ sage task T1 set state=building branch=sage/t1-example", 
 
 test("T1239: on a docs-only head the lead's merge check says docs-only, the lead runs no review or QA, moves to verifying after CI, and the task merges on checks-pass", () => {
   const p = project({ file: "README.md" });
-  const { ran, printed } = play([...DOCS_START, "→ sage: no verdicts recorded for <sha>. Record checks-pass on it. <sha7> is docs-only:", "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying", "< lead-T1 ready: none",
+  const { ran, printed } = play([...DOCS_START, "→ sage: T1: chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass. <sha7> is docs-only:", "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying",
+    "$ sage merge-check --sha <sha> --pr 12 --ready", "→ Ready for the chief: every gap left is the chief's step.", "< lead-T1 ready: none",
     "! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12", "! sage task T1 set state=verified", "! sage merge-check --sha <sha> --pr 12"], p);
   assert.match(printed, /^T1 may merge: [0-9a-f]{7} is docs-only: the one file that it changes since its merge base with origin\/main is /);
   assert.deepEqual(ran.filter((command) => /run add T1 --role (?!implementer)/.test(command)), [], "the lead starts no review or QA on a docs-only head");
@@ -716,7 +717,8 @@ test("T1239: on a docs-only head the lead's merge check says docs-only, the lead
 test("T1239: on a head that is not docs-only the merge check says nothing of docs, and the hook keeps the lead at reviewing until a clean cycle", () => {
   const p = project({ file: "app.js" });
   const { printed } = play(DOCS_START, p);
-  assert.match(printed, /^sage: no verdicts recorded for [0-9a-f]{40}\. Record the reviews and QA with sage verdict first\.$/);
+  assert.match(printed, /^sage: T1 has 2 gaps on this SHA:\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\. .*\n- T1: chief's step: checks-pass \(no checks-pass on this SHA\)/, "the lead sees every gap of a fresh head, the chief's step last");
+  assert.equal(p.run("sage", ["merge-check", "--sha", p.head(), "--pr", "12", "--ready"]).status, 1, "the ready form refuses while a cycle is missing");
   assert.match(p.ask(`node ${TOOL} task T1 set state=verifying`) ?? "", /has no full clean cycle yet/);
 });
 

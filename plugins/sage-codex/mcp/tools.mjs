@@ -154,9 +154,10 @@ export const TOOLS = {
   round: { describe: "Start a repair round on the open medium and high findings marked fix; a low finding never joins a round. It names the roles of the next cycle, which confirms each fix. Past max_rounds it holds the task; while autopilot is on, the chief gives the next round itself with why, up to 5 rounds in all, also from that hold.",
     input: { task, why: optional("the chief's reason for an extra round past max_rounds") }, pos: ["task"], argv: (i) => ["round", i.task] },
   merge_check: {
-    describe: "Check whether this chief may merge the reviewed head. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
+    describe: "Check whether this chief may merge the reviewed head. It lists every gap at once, the chief's step (checks-pass) last. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
     input: { sha, pr: count("the pull request number"), cycles: count("a higher count of clean cycles"), head: optional("the pull request's branch"),
-      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass") },
+      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass"),
+      ready: z.literal(true).optional().describe("true for a lead before it reports ready: it passes when every gap left is the chief's step (checks-pass), and refuses with the whole list otherwise") },
     argv: () => ["merge-check"],
   },
   log: {
@@ -201,7 +202,7 @@ export const TOOLS = {
   gate_add: {
     describe: "Park a question for the owner, with options, a recommendation and a default, and its question message: the gate keeps the whole message for the board, after the message check. When the task's pages folder holds a page, the message names the main page with a Page block { t: page, title, task, file }; it may name another task's page. "
       + "For the owner's approval of a design, give design instead of options: the gate has the three fixed choices Approve, Approve with your words and New version. An approval copies the design into the logbook and moves the task from awaiting-you to briefed; New version moves it to designing. "
-      + "For the hold question of a task that its repair rounds held, give hold true and no question or options: the state tool writes the question and the three answers merge as it is, one more round and keep held.",
+      + "For the hold question of a task that its repair rounds held, give hold true and no question or options: the state tool writes the question, and its three answers merge as it is, one more round and keep held are the Answer column of the message's one table, each once, numbered in the order that the owner reads them (the pick first); recommend is the pick, 1.",
     input: { task, question: optional("the question; none with hold"), options: optional("the options joined by |, for example yes|no; none with design or hold"), recommend: z.string().describe("the recommended option"),
       design: optional("the design's page or folder in the task's pages folder, for example designs/final: the gate is a design question"),
       hold: z.literal(true).optional().describe("true: the gate is the hold question of the task's round hold"),
@@ -214,8 +215,10 @@ export const TOOLS = {
     input: { task: z.string().regex(/^T[1-9]\d*(?:,T[1-9]\d*)*$/, "a task id, or task ids joined by commas, for example T7 or T4,T7").describe("the task id, or task ids joined by commas"), to: chief }, pos: ["task"], argv: (i) => ["gate", "replace", i.task],
   },
   gate_answer: {
-    describe: "Record the owner's answer to a gate: the option's number, or the owner's own words as the hex of their UTF-8 bytes, and via, where the owner answered: codex-card for your choice card, chat for the chat. board only records the owner's board answer as pending: it acts when the owning chief's hook picks it up, and gate_undo takes it back before that. The first answer wins: a gate with an answer refuses, and names that answer, its place and its time.",
+    describe: "Record the owner's answer to a gate: the option's number, or the owner's own words as the hex of their UTF-8 bytes, and via, where the owner answered: codex-card for your choice card, chat for the chat. board only records the owner's board answer as pending: it acts when the owning chief's hook picks it up, and gate_undo takes it back before that. The first answer wins: a gate with an answer refuses, and names that answer, its place and its time. "
+      + "confirm is the text of the chosen option: the answer is refused when it is another option's text. The answer merge as it is to a hold question needs confirm \"merge as it is\".",
     input: { gate: id("G", "the gate id"), option: count("the number of the option"), "other-hex": optional("the owner's own words, as lower-case hex of their UTF-8 bytes"),
+      confirm: optional("the text of the chosen option, for example merge as it is"),
       via: z.enum(["codex-card", "chat", "claude-card", "board"]).optional().describe("where the owner answered; chat when left out") },
     pos: ["gate"], argv: (i) => ["gate", "answer", i.gate],
   },
