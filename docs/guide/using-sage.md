@@ -787,7 +787,23 @@ The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
-An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. Sage reads the path of an `@` word as Claude Code does:
+An `@` import in a `CLAUDE.md`, or in a rules file in `.claude/rules/`, counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. As in Claude Code, a path starts from the folder of the file that imports it, so a rules file writes `@../../docs/rules.md` for `docs/rules.md`.
+
+Sage finds the `@` words of a file with Claude Code's own grammar:
+
+1. It removes the frontmatter as Claude Code does: from a first line `---` to the next `---`, also one inside a line, and the spaces after it.
+2. It reads the rest with the Markdown lexer `marked`, with GitHub's extensions off.
+
+So a word in bold, italic or link text, such as `**@docs/rules.md**`, is an import. A word in a code span, a code block (fenced or indented), an HTML block or an HTML comment is not.
+
+When Sage cannot read the `@` words of an instruction file, any file could be one of its imports. So the merge check holds every PR of the project, and the hold names the file and says what to do. This happens in two cases:
+
+- The Markdown of the file is too deep for the lexer, such as block quotes nested thousands deep: simplify its Markdown.
+- Sage has no lexer of the pinned version: install the pinned `marked` package (`npm ci`), or use the built plugin, which carries it. This happens in a copy of Sage's source files with no `node_modules`, such as the board's standalone install from a checkout. It happens too in a copy that finds another version of `marked` in a `node_modules` folder above it.
+
+One exception comes from Claude Code's reader: it also reads the whole text of a list item. So in a list item, a word after a space counts, also in a comment.
+
+Then Sage reads the path of each word as Claude Code does:
 
 - A backslash before a space is part of the path: `@Design\ Docs/api-conventions.md`.
 - Another backslash ends the path: `@docs/rules.md\x` imports `docs/rules.md`.
@@ -795,9 +811,13 @@ An `@` import in a `CLAUDE.md` counts when its target is a file of the repositor
 
 An `@` word that names no file of the repository, on the base branch or on the head, is unresolved, so the merge check holds the PR. The hold says how to clear it: correct the import or add the file. If the word is no import, such as `@alice`, put it in a code span, or put its path in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
 
-These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`.
+A word that differs from a file only in letter case, such as `@docs/readme` for `docs/README` or `@guides/setup` for `Guides/setup`, holds too, because Claude Code loads the file only from a disk that ignores letter case. The hold stays when the pull request changes the file that it names.
 
-When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file. An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
+These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test` or `@playwright/test@1.49`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`. Claude Code also imports nothing from `@@name` or `@<name>`.
+
+When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file.
+
+An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR, also when the path has no extension, when the name of the symlink differs in letter case (`Shared`), or when one symlink points to another. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first. A hold that the base branch already has stays when the pull request changes a link or a file that the import reaches, also at the end of a chain of symlinks.
 
 An imported file that holds no rules for agents, such as `package.json`, makes a duty on each change. To stop this, exclude it in `.sage/instruction-inputs.json`: put its path, from the repository root, in the `excludeImports` list. An exclusion counts only when the base branch and the head both have it, so the pull request that adds it still needs evidence for its own changes to that file.
 
@@ -1145,7 +1165,7 @@ A moved folder with no Git commits, or that is no Git repository, has no first c
 | You | `gate answer`, in your own words, from either provider, `gate undo`, `gate give`, each form of `logbook repair` (`--accept-loss`, `--accept-change-loss`, or both), `projects rebuild` and `chief name`: each is your act and names no chief, so the line that sage prints works in your terminal. |
 | A stop hook | The report and the end of the run of its own slot, so no report is lost. |
 | A push hook | After a push of a task's branch, in either provider: the `files` record of each open task on that branch, as `observe <T> files` writes it (the paths that the branch changes against origin/main, at most 500). A failure never stops the push. The board model marks two open tasks of different chiefs that change one file as "may conflict": a warning, never a wait. |
-| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]` and `sandbox [entries]`. Every other form is a write. |
+| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list` and `scorecard`. Every other form is a write. |
 
 - A Claude chief adds `--chief C<n>` to each write, and a Claude lead adds `--lead R<n>`.
 - The hook names the id at the first write, also when a value is in quotes. The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.
@@ -1315,8 +1335,62 @@ sage keeps the facts that a measurement of its own work needs, such as an eval t
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder: the old and the new head, the old head's verdicts, the task's round and state, the open findings to fix by severity, the merge commits between the heads, and a cause | The state tool, at the first push after a review verdict (the push note of the hook). The cause is the first that holds of: rewrite (the new head does not contain the old one), fix of medium or high findings, main merge, ci repair, fix of low findings only, not recorded. |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` | The Claude hook from the agent's transcript; the Codex report check from the session record (see [Sage on Codex](codex.md)). |
 | The cause of a bug | The `cause` column of `tasks.tsv`: the merged task (`T12`), the pull request (`PR 44`) or `unknown` | The chief, with `task <T> set cause=...` on the task that fixes the bug. `task add --kind bug-fix` reminds the chief. |
+| The trials of speed changes, and each task's arm | `trials.json` in the logbook folder: each trial's task, the sizes and risk flags that it covers, its start and its end; a decision row `trial <T> arm base` or `trial <T> arm trial` for each task | The chief, with `trial start` and `trial stop`; the state tool writes the arm when it frames a task (`task add`, `finding move --to` and the lint task), and prints it. See [Speed trials](#speed-trials). |
 
 The results of CI stay on GitHub: the logbook keeps each task's branch and pull request, so a measurement reads them with `gh run list --branch <branch>`.
+
+## Speed trials
+
+Every speed change runs as a trial on the speed-quality scorecard. Half of the tasks that the trial covers get the change (the trial arm), and half do not (the base arm). The scorecard compares the two arms on four quality bars and on speed, and applies your rule A (G462): a change stays only when each bar holds within its measured noise and the speed gain shows.
+
+**Start and end a trial.** The chief runs these commands; you need to do nothing.
+
+- `trial start <T>` starts the trial of the speed change of task `<T>`. `--sizes` (small,tiny by default) and `--risk` (`any` by default, or `none` for only the tasks with no risk flag) say which tasks it covers. `trial list` shows them.
+- Each covered task framed after the start gets its arm at framing, from a hash of the task id and the trial's task id. The chief briefs a task of the trial arm with the change, and a task of the base arm without it.
+- A task framed before the start is in neither arm.
+- Each trial has its own split, so several trials run on the same tasks at the same time (a factorial): each trial compares half of all its tasks with the other half.
+- `trial stop <T> --why "<reason>"` ends the trial: new tasks get no arm of it.
+
+**Your line.** `scorecard` prints one line for each trial: its task and name, its result (trial, keep, drop or harm stop), then the measured numbers, base arm first: the PRs merged in each arm, each bar's value in the base arm and the trial arm and its state (holding, held or harm), the build minutes and output tokens, and the next check. A line with sample data:
+
+```text
+T1433 Brief budget: trial · measured, base and trial: 12 and 11 PRs merged of 15 and 14 tasks · repair rounds 42% and 45% holding · medium or high verdicts a PR 0.33 and 0.36 holding · failed CI 33% and 27% holding · after the merge 0% and 9% holding · build minutes 26 and 19, output tokens 48k and 30k (medians) · next check at 20 PRs in each arm, hold check at 160
+```
+
+**The bars.** Each bar counts merged PRs of the arm; higher is worse. The base and the margin are measured on the 212 small and tiny PRs of the 30 days to 11 December (the T1425 research, part 7).
+
+| Bar | Base | Margin |
+| --- | --- | --- |
+| Repair rounds: the PR needed a repair round | 44.8% | 7 points |
+| Medium or high verdicts: the PR's review and QA verdicts with a medium or high finding, a PR | 0.37 | +0.12 |
+| Failed CI: the PR's branch had a failed run on GitHub | 31.1% | 10 points |
+| After the merge: a revert on main, or a task whose `cause` names the PR within 14 days of the merge | 1.9% | 3 points |
+
+**The rule.**
+
+- **Harm stop**, checked after each 10 PRs in each arm: stop when, for any bar, the chance that the trial arm is worse reaches 99.9% (99.5% for the bar after the merge). Each arm has a Beta(1, 1) prior.
+- **Hold**, checked at 160, 320, 480 and 630 PRs in each arm: a bar holds when the chance that the trial arm is worse by less than its margin reaches 99% (97.5% for failed CI). A bar that holds stays held.
+- **Keep**: all four bars hold, and the trial arm's build minutes are lower (one-sided 5%).
+- **Drop**: a harm stop; or, after 30 builds in each arm, output tokens base ÷ trial under 0.87; or, at 630 PRs in each arm, a bar does not hold or the build minutes are not lower.
+
+The harm stop in counts, with the base arm at its base (trial arm minus base arm; estimate from 2,000 simulated trials):
+
+| PRs in each arm | 10 | 20 | 30 | 50 | 100 | 200 |
+| --- | --- | --- | --- | --- | --- | --- |
+| PRs with a repair round | 6 | 9 | 12 | 15 | 22 | 31 |
+| Medium or high verdicts | 15 | 18 | 21 | 25 | 32 | 43 |
+| PRs with failed CI | 7 | 10 | 12 | 15 | 22 | 30 |
+| Reverts or fix tasks | 5 | 7 | 8 | 9 | 10 | 12 |
+
+**How long** (estimate, at 7.1 small and tiny PRs a day): 630 PRs in each arm take about 177 days, and a clear harm stops a trial sooner. A trial with `--risk none` fills more slowly: 96 of 571 small or tiny tasks carry a risk flag, so its arms fill at about 83% of the flow, about 213 days, not 177. The lighter model on small, low-risk builds (lever 9) is such a trial: start it with `--sizes small,tiny --risk none`.
+
+**Limits.**
+
+- Failed CI comes from one read of GitHub's failed pull_request runs since the first trial's start. GitHub lists at most 1,000 of them (about 236 days at 4.2 failed runs a day, estimate). When GitHub does not answer, gives a list that sage cannot read, or lists fewer runs than its count, the line says "not read", and no trial can keep.
+- The bar after the merge counts a PR only after the 14 days that follow its merge, so a PR merged less than 14 days ago is not in that bar yet. It counts a fix task only when the chief records its `cause`.
+- A build replay of past tasks (choice D of the research) is not built. Its size would come from the measured count of its switch test: tasks = 6.18 × d ÷ 0.07², where d is the share of the 36 test tasks whose two runs differ.
+- At the switch line, 9 of 36 (a measured 25%), a build replay needs about 316 replayed tasks. Over 10% to 30%, it needs about 130 to 380 tasks, 250 to 1,500 agent hours (estimate: 2 runs a task, 1 to 2 agent hours each).
+- One code reviewer's noise (T1412: two trials of each of 25 fixed heads) is not surely a floor of the repair bar of the whole chain: a cycle has more reviewers, and more reviewers can lower the share of tasks whose two runs differ. So when 9 or more of the 25 heads differ, a build replay likely cannot reach the switch line; it is not certain.
 
 ## Troubleshooting
 
