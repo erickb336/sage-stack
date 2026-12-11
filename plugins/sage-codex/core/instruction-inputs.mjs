@@ -185,6 +185,12 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
   return { rows, loaders };
 }
 
+const LINK_KINDS = { "120000": "symlink", "160000": "submodule" };
+function linkHold(files, row) {
+  const link = row.imports && row.path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
+  if (link) return "the import goes through the " + LINK_KINDS[files.get(link).mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST;
+}
+
 function snapshot(git, files, cache, importable) {
   const valueOf = path => cache.get(files.get(path)?.id);
   const get = path => typeof valueOf(path) === "string" ? valueOf(path) : undefined;
@@ -225,7 +231,7 @@ function snapshot(git, files, cache, importable) {
       if (seen.size > 8192) throw Error("too many delivered instruction sections");
       let raw = get(path);
       const unknownAt = (why, dependencies = []) => problem(key, path + ": " + why, [path, row.via, ...dependencies].filter(Boolean));
-      if (raw === undefined) { unknownAt(valueOf(path)?.message ?? "resolve the missing or non-regular instruction input"); continue; }
+      if (raw === undefined) { unknownAt(valueOf(path)?.message ?? linkHold(files, row) ?? "resolve the missing or non-regular instruction input"); continue; }
       if (!row.heading) for (const target of required(path, files, adapters))
         rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", via: path });
       const sourceText = raw;
@@ -285,9 +291,10 @@ function snapshot(git, files, cache, importable) {
         }
         if (tableRow) finish(title + "\n" + header);
         if (!open[i] || !row.imports) continue;
-        for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
-          const target = posix.join(directory(path), ref[1]), marked = target.replace(/[.,;:!?)\]]+$/, "");
-          if (!ref[1].startsWith("/")) for (const file of importable(target, marked))
+        for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@((?:\\ |[^\s\`])+)/g)) {
+          const word = ref[1].replaceAll("\\ ", " "), target = posix.join(directory(path), word), marked = target.replace(/[.,;:!?)\]]+$/, "");
+          const imported = /\\ ?$/.test(ref[1]) ? [marked] : importable(target, marked);
+          if (!word.startsWith("/")) for (const file of imported)
             rows.push({ provider, role, scope, path: file, imports: true, via: path });
         }
       }

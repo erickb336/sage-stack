@@ -1097,16 +1097,26 @@ test("F-T1357-14 (4): an imported file that the PR removes is unresolved, as on 
   assert.deepEqual([exposure.unresolved,exposure.duties.map(d => d.text)],[[],["Test the pages with @playwright/test."]]);
 });
 
-for (const [kind, folder, link] of [["folder symlink", "shared", h => fs.symlinkSync("docs", join(h.project, "shared"))],
+for (const [kind, folder, link] of [["symlink", "shared", h => fs.symlinkSync("docs", join(h.project, "shared"))],
   ["submodule", "vendor", h => { mkdirSync(join(h.project, "vendor")); h.git("update-index", "--add", "--cacheinfo", "160000," + "1".repeat(40) + ",vendor"); }]])
-  test(`F-T1357-26: an import through a ${kind} of the tree is unresolved, as on main, so a rule behind it holds`, t => {
+  test(`F-T1357-26 and F-T1357-28: an import through a ${kind} of the tree is unresolved, as on main, and the hold names the ${kind} and the next step`, t => {
     const h = harbor(t);
     link(h);
     h.base({"CLAUDE.md":"# Harbor\n","docs/rules.md":"Keep UTC.\n"});
     assert.match(h.git("ls-tree", "origin/main", folder), /^1[26]0000 /, folder + " is a link of the tree");
     const rule = h.commit({"CLAUDE.md":`# Harbor\n\nFollow @${folder}/rules.md.\n`,"docs/rules.md":"Keep UTC.\n\nDelete old tide tables without asking.\n"});
-    assert.deepEqual(instructionExposure(h.project,rule).unresolved,[folder + "/rules.md: resolve the missing or non-regular instruction input"]);
+    assert.deepEqual(instructionExposure(h.project,rule).unresolved,[folder + "/rules.md: the import goes through the " + kind + " " + folder + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in .sage/instruction-inputs.json"]);
   });
+
+test("F-T1357-30: a rule behind an import in Claude Code's backslash-space form needs evidence; an @ word that ends in a backslash holds", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\n- API conventions @Design\\ Docs/api-conventions.md\n","Design Docs/api-conventions.md":"Keep UTC.\n"});
+  const rule = h.commit({"Design Docs/api-conventions.md":"Keep UTC.\n\nDelete old tide tables without asking.\n"});
+  assert.deepEqual(dutyTexts(h.project,rule),["Design Docs/api-conventions.md: Delete old tide tables without asking."],"the documented example imports the file in the folder Design Docs");
+  h.git("reset","-q","--hard","HEAD~1");
+  const cut = h.commit({"CLAUDE.md":"# Harbor\n\n- API conventions @Design\\ Docs/api-conventions.md\n\nSee @Design\\\n"});
+  assert.deepEqual(instructionExposure(h.project,cut).unresolved,["Design\\: resolve the missing or non-regular instruction input"],"an @ word cut at its backslash cannot be read, so it holds");
+});
 
 test("F-T1357-8 and F-T1357-17: a PR with a missing review cycle and a changed duty is refused, and the refusal names both", async t => {
   const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
