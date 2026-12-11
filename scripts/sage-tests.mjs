@@ -3132,14 +3132,14 @@ test("T314: task add takes --priority and --kind, and task set takes priority= a
   assert.equal(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "No kind", "--size", "tiny"), "T2 framed · tiny · route build · P2", "the kind is optional");
   assert.deepEqual(rows(s.dir, "tasks").map((t) => [t.id, t.priority, t.kind]), [["T1", "P1", "bug-fix"], ["T2", "P2", ""]]);
   const before = readFileSync(join(s.dir, "tasks.tsv"), "utf8");
-  assert.equal(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "x", "--size", "small", "--kind", "feature"), 'sage: kind is one of design, ui, orchestration, optimization, bug-fix, logbook, docs, security, providers, checks, or none to clear it; not "feature". Nothing changed.');
+  assert.equal(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "x", "--size", "small", "--kind", "feature"), 'sage: kind is one of design, ui, orchestration, optimization, bug-fix, logbook, docs, security, providers, checks, eval, or none to clear it; not "feature". Nothing changed.');
   assert.equal(s.no("task", "T2", "set", "priority=p0"), `sage: ${SCALE} "p0" is not one of them. Nothing changed.`, "the words are exact: p0 is not P0");
-  assert.equal(s.no("task", "T2", "set", "kind=Docs"), 'sage: kind is one of design, ui, orchestration, optimization, bug-fix, logbook, docs, security, providers, checks, or none to clear it; not "Docs". Nothing changed.');
+  assert.equal(s.no("task", "T2", "set", "kind=Docs"), 'sage: kind is one of design, ui, orchestration, optimization, bug-fix, logbook, docs, security, providers, checks, eval, or none to clear it; not "Docs". Nothing changed.');
   assert.equal(readFileSync(join(s.dir, "tasks.tsv"), "utf8"), before, "a refusal writes nothing");
   assert.equal(s.ok("task", "T2", "set", "priority=P0", "kind=docs"), "T2 framed · tiny · round 0 · route build · P0 · kind docs");
   assert.equal(s.ok("task", "T1", "set", "kind=none"), "T1 framed · small · round 0 · route build,code-review,qa · P1");
   assert.deepEqual(rows(s.dir, "tasks").map((t) => [t.id, t.priority, t.kind]), [["T1", "P1", ""], ["T2", "P0", "docs"]]);
-  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop= or approval=$/);
+  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop=, approval= or page=$/);
 });
 
 test("T1083: task set request= keeps the owner's request on one line, in a column that the logbook adds when a task first has one; none clears it", () => {

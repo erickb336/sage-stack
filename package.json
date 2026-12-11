@@ -17,7 +17,7 @@
     "board": "node packages/sage-board/cli.mjs board"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "devDependencies": {
     "@ast-grep/cli": "0.51.1",
@@ -41,6 +41,7 @@
     "esbuild": "0.28.2",
     "linkify-it": "5.0.2",
     "markdown-it": "14.3.3",
+    "marked": "18.4.0",
     "mdurl": "2.1.0",
     "playwright": "1.55.1",
     "punycode.js": "2.3.1",
