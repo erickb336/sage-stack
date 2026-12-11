@@ -26,7 +26,7 @@ export function stableTarget(commits, review, ci) {
   return { index: -1, sha: null, changes, why };
 }
 
-export function reviewOf(gh, repo, clean) {
+export function reviewOf(gh, repo, clean, git) {
   let down = false;
   return (sha) => {
     if (down) return { why: "not read: gh failed on an earlier commit" };
@@ -40,7 +40,7 @@ export function reviewOf(gh, repo, clean) {
     }
     const merged = pulls.filter((p) => p?.merged && p.base === MAIN && p.merge === sha && Number.isSafeInteger(p.number) && SHA.test(p.head ?? ""));
     if (merged.length !== 1) return { why: `GitHub links it to no pull request merged into ${MAIN}, so sage never reviewed it. Next: tell the owner, who reverts it in a reviewed pull request or moves ${STABLE} past it by hand (${BY_HAND})` };
-    const { number: pr, head } = merged[0], verdict = clean(head, pr);
+    const { number: pr, head } = merged[0], verdict = clean(head, pr, git(["rev-parse", "--verify", "--end-of-options", `${sha}^1`]).trim());
     return { pr, why: verdict.ok ? null : `PR ${pr} merged its head ${short(head)}, which is not reviewed clean: ${verdict.reason.replace(/\s*\n\s*/g, " ")} Next: run its reviews on ${short(head)} and record them, or tell the owner, who reverts it or moves ${STABLE} past it by hand (${BY_HAND})` };
   };
 }
@@ -74,7 +74,7 @@ function plan({ git, gh, repo, clean, refuse }) {
   try { git(["merge-base", "--is-ancestor", stable, main]); } catch { refuse(`${STABLE} ${short(stable)} is not in ${MAIN}'s history, so it cannot move forward on ${MAIN}. Tell the owner. Nothing changed.`); }
   const out = git(["log", "-z", "--first-parent", "--reverse", "--format=%H%n%B", `${stable}..${main}`]);
   const commits = withExactReverts(git, out.split("\0").map((r) => r.replace(/^\n/, "")).filter(Boolean).map((r) => ({ sha: r.slice(0, 40), message: r.slice(41) })));
-  return { main, stable, ...stableTarget(commits, reviewOf(gh, repo, clean), readCi(gh, repo)) };
+  return { main, stable, ...stableTarget(commits, reviewOf(gh, repo, clean, git), readCi(gh, repo)) };
 }
 
 function withExactReverts(git, commits) {

@@ -2628,7 +2628,7 @@ function assessMerge(sha, env, options, logbook = null) {
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
-function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
+function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout, mergedInto }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
     const project = seen.project = folder === undefined ? undefined : checkoutTop(folder);
@@ -2688,7 +2688,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const checkPrs = pr ? (ofPr.size ? [pr] : []) : [...new Set(rows.map(row => row.pr).filter(value => PR.test(value)))];
       if (checkoutRoot && checkPrs.length) {
         for (const number of checkPrs) {
-          const exposure = checkoutFact("instructions", [checkoutRoot, sha, baseOf(number)], { error: "instruction evidence is not checked yet" });
+          const exposure = checkoutFact("instructions", [checkoutRoot, sha, mergedInto ?? baseOf(number)], { error: "instruction evidence is not checked yet" });
           const contributing = pr ? ofPr : prHistory(number, tasks, decisions, ledger);
           instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger, checkoutRoot)));
           if (instructionReason) break;
@@ -4319,7 +4319,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (!(sub === undefined || (sub === "move" && id === undefined))) refuse("stable takes no words, or move --sha <sha>: sage stable prints the target, then the chief runs sage stable move --sha <the target>.");
       if (!stableOn(dir)) return sub === "move" ? refuse(`${STABLE_OFF} Nothing changed.`) : `Nothing to do: ${STABLE_OFF}`;
       const root = projectRoot(project), repo = prRepository(root) ?? refuse(`origin of ${visible(root)} is not a GitHub repository (https://github.com/<owner>/<name>), so GitHub cannot say which pull request each commit of main came from, and ${STABLE} stays. Nothing changed.`);
-      const clean = (head, pr) => judgeMerge(head, env, { pr, readOnly: true, project: root }, null, [], {});
+      const clean = (head, pr, mergedInto) => judgeMerge(head, env, { pr, readOnly: true, project: root, mergedInto }, null, [], {});
       const input = { git: (args, input) => git(["-C", root, ...args], env, input), gh: githubReads(root, env), repo, clean, refuse };
       return sub === "move" ? stableMove({ ...input, sha: opt.sha?.toLowerCase() }) : stableView(input);
     }

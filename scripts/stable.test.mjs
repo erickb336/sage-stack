@@ -317,6 +317,41 @@ test("T1429: sage stable prints the target; stable move moves a bare remote's st
   assert.match(side.stderr, /is not in main's history, so it cannot move forward on main/);
 });
 
+test("T1429 (F-T1429-78): two reviewed pull requests that change the same lines both pass stable, by a squash or by a merge commit, and a new instruction with no instruction evidence still holds it: each head is judged against the main that it merged into", (t) => {
+  for (const how of ["squash", "merge commit"]) {
+    const w = world(t);
+    w.land("a shared file", { "shared.txt": "zero\n" });
+    w.git(w.project, "push", "-q", "origin", "main:stable");
+    const into = (pr, head) => {
+      if (how === "squash") return w.squash(pr, head);
+      w.git(w.project, "merge", "-q", "--no-ff", "-m", `Merge pull request #${pr}`, head);
+      w.git(w.project, "push", "-q", "origin", "main");
+      const main = w.passes(w.git(w.project, "rev-parse", "HEAD"));
+      w.link(main, pr, head);
+      return main;
+    };
+    const [t1, t2] = [w.task(), w.task()];
+    const h1 = w.branch(1, { "shared.txt": "one\n" });
+    w.clean(t1, h1, 1);
+    const c1 = into(1, h1);
+    w.branch(2, { "shared.txt": "two\n" });
+    w.git(w.project, "switch", "-q", "work-2");
+    w.git(w.project, "merge", "-q", "-X", "ours", "--no-edit", "main");
+    const h2 = w.git(w.project, "rev-parse", "HEAD");
+    w.git(w.project, "switch", "-q", "main");
+    assert.equal(w.git(w.project, "show", `${c1}:shared.txt`), "one");
+    assert.equal(w.git(w.project, "show", `${h2}:shared.txt`), "two", "PR 2 takes in main after PR 1 and keeps its own line");
+    w.clean(t2, h2, 2);
+    const c2 = into(2, h2);
+    assert.match(w.ok("stable"), new RegExp(`^target ${c2}: 2 commits forward`, "m"), `${how}: PR 1's head conflicts with today's main after a squash, but not with the main that it merged into`);
+    const t3 = w.task(), h3 = w.branch(3, { "AGENTS.md": "Always check the units.\n" });
+    w.clean(t3, h3, 3);
+    const c3 = into(3, h3), view = w.ok("stable");
+    assert.match(view, new RegExp(`^target ${c2}: 2 commits forward`, "m"), `${how}: today's main holds PR 3's new instruction already, so only the main before the merge shows it`);
+    assert.match(w.waits(view)[0], new RegExp(`^waits: ${c3.slice(0, 7)} PR 3: .*AGENTS\\.md.* needs instruction evidence`));
+  }
+});
+
 test("T1429: CI on main that failed or has no check runs holds stable; gh that cannot read CI stops the read at its first answer", (t) => {
   const w = world(t);
   const [c1, c2, c3] = [1, 2, 3].map(w.reviewedPr);
