@@ -118,6 +118,11 @@ export function localCopyWarning(codexHome) {
   return `sage: the sage hooks run the copy in ${local}, from an install out of a local folder, and not ${others.at(-1)}, which Codex also has. When you installed sage from the sage marketplace on GitHub, the local copy is old: delete that folder in a terminal (rm -rf '${local}'), then start a new session.`;
 }
 
+function withLocalWarning(event, output, codexHome) {
+  const warning = event === "SessionStart" && localCopyWarning(codexHome);
+  return warning ? { ...output, systemMessage: [output?.systemMessage, warning].filter(Boolean).join("\n") } : output;
+}
+
 function tomlLine(text, table) {
   let i = 0;
   const space = () => { while (text[i] === " " || text[i] === "\t") i++; };
@@ -226,7 +231,7 @@ export async function launch(event, raw, codexHome, ms = deadline(event)) {
     if (!file) return { output: undefined };
     const answer = import(pathToFileURL(file).href).then(({ dispatch }) => dispatch(event, data, { codexHome, launcherVersion: LAUNCHER_VERSION, started }));
     const first = await Promise.race([answer.then((output) => ({ output })), late]);
-    return first.late ? { output: fallback(event, data, new Error(`no answer in ${ms / 1000} s`)), late: true } : first;
+    return first.late ? { output: fallback(event, data, new Error(`no answer in ${ms / 1000} s`)), late: true } : { output: withLocalWarning(event, first.output, codexHome) };
   } catch (error) { return { output: fallback(event, data, error) }; } finally { clearTimeout(timer); }
 }
 
