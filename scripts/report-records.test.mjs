@@ -168,3 +168,61 @@ test("T1411 cut 3: round takes no low finding as a fix key, also a low one triag
   s.ok("finding", "triage", "T1", "F-T1-1", "fix");
   assert.match(s.ok("round", "T1"), /fix F-T1-1 /, "the chief's raise lets the finding join a round");
 });
+
+const proofFix = (s, key, sha) => s.asLead("finding", "triage", "T1", key, "fix", "--proof", s.stop("qa", report({ result: "PASS", evidence: `\n- ${key} reproduced`, sha }), sha).run);
+
+test("F-T1411-6: a report that names a key closed before it is a new problem, so no hand-recorded clean verdict passes over it", () => {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  proofFix(s, "F-T1-1", s.h1);
+  s.asLead("round", "T1");
+  const h2 = s.commit("the repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("code-reviewer", report({ result: "CLEAN", evidence: "\n- F-T1-1 fixed", sha: h2 }), h2).out, /fixed: F-T1-1 closed$/);
+  const high = "\n- F-T1-1 high src/app.js:12 the repair did not land: a blank row still saves\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
+  const second = s.stop("code-reviewer", report({ result: "FINDINGS", status: "blocked", findings: high, sha: h2 }), h2);
+  assert.equal(second.out, "", "a blocked report records nothing at its stop");
+  s.ok("run", "done", second.run, "--status", "done", "--tokens", "5000");
+  assert.match(s.leadNo("verdict", "T1", "--sha", h2, "--kind", "review-clean", "--cycle", "2", "--pr", "7", "--run", second.run), new RegExp(`${second.run}'s report has 1 medium or high finding .* each one needs a row at its severity or above`));
+  assert.match(s.leadNo("task", "T1", "set", "state=verifying"), new RegExp(`${second.run}'s code-reviewer report has a medium or high finding with no row on T1: F-T1-1 \\(high\\)`));
+  assert.match(s.asLead("finding", "add", "T1", "--source", "code-reviewer", "--severity", "high", "--summary", "blank-row-again", "--run", second.run, "--class", "other"), /^F-T1-2 open · high · T1$/);
+  s.stop("qa", report({ result: "PASS", sha: h2 }), h2);
+  s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
+  assert.doesNotMatch(s.no("merge-check", "--sha", h2), /may merge/);
+});
+
+test("F-T1411-6: a fix key that a report names again while it is open, and a later cycle closes, stays on record for that report", () => {
+  const s = setup();
+  const two = MEDIUM + "\n- K3 medium src/list.js:3 the list drops a row\n  proof: `node list.mjs`\n  saw: `not ok 2 row`";
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: two, sha: s.h1 }), s.h1);
+  proofFix(s, "F-T1-1", s.h1);
+  proofFix(s, "F-T1-2", s.h1);
+  s.asLead("round", "T1");
+  const h2 = s.commit("a repair of one");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  const again = s.stop("code-reviewer", report({ result: "FINDINGS", findings: "\n- F-T1-1 medium src/app.js:12 the blank row still saves\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`", evidence: "\n- F-T1-2 fixed", sha: h2 }), h2);
+  assert.match(again.out, /reported again: F-T1-1 \(medium\)/);
+  s.asLead("round", "T1");
+  const h3 = s.commit("the repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("code-reviewer", report({ result: "CLEAN", evidence: "\n- F-T1-1 fixed", sha: h3 }), h3).out, /fixed: F-T1-1 closed$/);
+  s.stop("qa", report({ result: "PASS", sha: h3 }), h3);
+  s.ok("verdict", "T1", "--sha", h3, "--kind", "checks-pass");
+  s.asLead("task", "T1", "set", "state=verifying");
+  assert.equal(s.table("tasks")[0].state, "verifying");
+});
+
+test("F-T1411-7: a review or QA report with a finding is never a proof check, also when its EVIDENCE says reproduced: its findings are recorded at its stop", () => {
+  const s = setup();
+  const qa = s.stop("qa", report({ result: "FAIL", findings: MEDIUM, evidence: "\n- K1 reproduced three times in Chromium", sha: s.h1 }), s.h1);
+  assert.match(qa.out, new RegExp(`^${qa.run} done · recorded from its report: findings F-T1-1 \\(medium\\) · verdict waits for the triage of F-T1-1 \\(medium\\)`));
+  s.stop("code-reviewer", report({ result: "CLEAN", sha: s.h1 }), s.h1);
+  s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
+  assert.doesNotMatch(s.no("merge-check", "--sha", s.h1), /may merge/);
+});
+
+test("F-T1411-1: a QA report with no finding whose EVIDENCE says reproduced of no finding of the task is a normal QA report: it backs qa-pass", () => {
+  const s = setup();
+  const qa = s.stop("qa", report({ result: "PASS", evidence: "\n- K7 reproduced the steps of the brief: each one passes", sha: s.h1 }), s.h1);
+  assert.match(qa.out, new RegExp(`^${qa.run} done · recorded from its report: no new finding · verdict qa-pass on ${s.h1.slice(0, 7)}, cycle 1$`));
+});

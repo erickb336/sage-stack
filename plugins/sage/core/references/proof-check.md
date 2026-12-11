@@ -18,7 +18,7 @@ The stop gate stops the agent once when a medium or high finding has no proof, o
 Run one proof check for each cycle that has a medium or high finding:
 
 1. Wait for every review and QA run of the cycle. The state tool records each one at its stop: its end and its findings. The verdict of a run with a medium or high finding waits for the triage of each one.
-2. Add one `qa` run, and give it the brief below. Wait for its report: the state tool ends its run, and its report backs no verdict.
+2. Add one `qa` run, and give it the brief below. Wait for its report: the state tool ends its run, and its report backs no verdict. The state tool reads a `qa` report as a proof check only when it has no finding and gives an outcome for a medium or high finding of the task. A report with a finding is a normal QA report: the state tool records its findings.
 3. Read its EVIDENCE: one line for each finding, `- <key> reproduced`, `- <key> not reproduced` or `- <key> could not run`.
 4. Drop each medium finding that did not reproduce: `finding triage <T> <K> dismiss --proof R<n>`, where `R<n>` is the proof check. Its reason becomes "not reproduced in R<n>". List each dropped finding in your report.
 5. Triage each finding that reproduced, or that could not run, `fix --proof R<n>`.

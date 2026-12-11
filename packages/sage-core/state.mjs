@@ -1105,7 +1105,7 @@ function proofOf(dir, f, decision, id, head) {
   if (run.task !== f.task) no(`${run.id} is a run of ${run.task}, not of ${f.task}`);
   if (run.role !== "qa") no(`${run.id} is ${article(run.role)} run, not a qa run`);
   if (run.status !== "done") no(`${run.id} ${run.status === "running" ? "still runs" : `ended as ${run.status}`}, and only a done proof check backs a triage`);
-  const kept = keptOf(dir, run.id), outcome = kept && !kept.damaged ? proofResults(kept.text).get(f.key) : undefined;
+  const kept = keptOf(dir, run.id), outcome = kept && !kept.damaged ? proofCheck(dir, run, kept.text).get(f.key) : undefined;
   if (!outcome) no(`${run.id}'s kept report does not list ${f.key}: its EVIDENCE gives a line "- ${f.key} reproduced", "- ${f.key} not reproduced" or "- ${f.key} could not run"`);
   const from = f.run || /^(R[1-9]\d*)-/.exec(f.key)?.[1], source = from && keptOf(dir, from);
   const found = source && !source.damaged ? reportHead(source, from) : {}, checked = reportHead(kept, run.id);
@@ -1130,7 +1130,7 @@ function backingProblem(dir, task, kind, opt) {
   const kept = keptOf(dir, run.id);
   if (!kept) return `${run.id} has no kept report: sage keeps a helper's report at its stop only when it knows the helper's run, by the first line of its brief, "Run ${run.id} · task ${task.id}", or by its task name with the run (sage_<role>_t<n>_r<n>). ${again}`;
   if (kept.damaged || kept.task !== task.id || kept.role !== run.role) return `${run.id}'s kept report is damaged, so it backs no verdict. ${again}`;
-  if (proofResults(kept.text).size) return `${run.id}'s report is a proof check (its EVIDENCE lists findings as reproduced or not), so it backs no verdict: name it in the triage of each finding with --proof ${run.id}, and record the verdict from the report of the run that found it.`;
+  if (proofCheck(dir, run, kept.text).size) return `${run.id}'s report is a proof check (its EVIDENCE lists findings as reproduced or not), so it backs no verdict: name it in the triage of each finding with --proof ${run.id}, and record the verdict from the report of the run that found it.`;
   const report = readReport(kept.text, { requireComplete: true });
   if (report.unreadable) return `${run.id}'s kept report cannot be read (${report.problem}), so it backs no verdict: read it yourself. ${again}`;
   const { sha: seen, problem } = reportHead(kept, run.id), sha = String(opt.sha ?? "").toLowerCase();
@@ -1145,14 +1145,19 @@ function backingProblem(dir, task, kind, opt) {
   if (open.length && !found) return `${run.id}'s report has findings (${said}), and ${open.map((f) => `${f.key} (${f.severity})`).join(", ")} ${open.length === 1 ? "is" : "are"} still open: so it backs ${problemKind}, or ${cleanKind} after each one is dismissed with a reason, moved or closed.`;
   const decisions = read(dir, "decisions"), needed = report.severities.filter((s) => s !== "low");
   const held = heldOf(rows, decisions, task, run.id);
-  if (!unheld(held, onRecord(report.findings, read(dir, "findings"), task)).length) return undefined;
+  if (!unheld(held, onRecord(report.findings, read(dir, "findings"), decisions, task, kept.at)).length) return undefined;
   const tally = ["high", "medium"].map((s) => [held.filter((f) => f.severity === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`).join(" and ") || "none";
   const record = `record each one first (sage finding add ${task.id} --source ${run.role} --run ${run.id} --key ${run.id}-<its key> --class <class> --severity <its severity> --summary "<the problem>")`;
   return `${run.id}'s report has ${needed.length} medium or high finding${needed.length === 1 ? "" : "s"} (${said}), and ${task.id} holds ${tally} of ${run.id}, but each one needs a row at its severity or above: ${found ? `${record}, then record ${kind}.` : `so it backs ${problemKind}. For ${cleanKind}, ${record}, then dismiss it with a reason, move it or close it.`}`;
 }
 
-const onRecord = (reported, findings, task) => reported.filter((f) => !findings.some((g) => g.task === task.id && g.key === f.key));
 const LEVEL = { low: 1, medium: 2, high: 3 };
+const onRecord = (reported, findings, decisions, task, at) => reported.filter((f) => !findings.some((g) => g.task === task.id && g.key === f.key && LEVEL[g.severity] >= LEVEL[f.severity]
+  && (g.status !== "closed" || decisions.some((d) => d.task === task.id && d.decision === `${g.key} closed` && d.at > at))));
+function proofCheck(dir, run, text) {
+  const results = run.role === "qa" ? proofResults(text) : new Map(), report = results.size ? readReport(text, { requireComplete: true }) : undefined;
+  return report && !report.unreadable && !report.findings.length && read(dir, "findings").some((f) => f.task === run.task && f.severity !== "low" && results.has(f.key)) ? results : new Map();
+}
 
 function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
   const kept = run && keptOf(dir, run), text = kept && !kept.damaged ? kept.text : "", keys = roundKeys(task);
@@ -1196,13 +1201,13 @@ function reportVerdict(dir, tasks, task, run) {
   const ledger = read(dir, "ledger");
   if (!Object.hasOwn(BACKS, run.role) || run.status !== "done" || run.report !== recordedRef(run.id) || ledger.some((r) => r.task === task.id && r.run === run.id && !r.kind.startsWith("checks-"))) return "";
   const kept = keptOf(dir, run.id);
-  if (!kept || kept.damaged || kept.task !== task.id || kept.role !== run.role || proofResults(kept.text).size) return "";
+  if (!kept || kept.damaged || kept.task !== task.id || kept.role !== run.role || proofCheck(dir, run, kept.text).size) return "";
   const report = readReport(kept.text, { requireComplete: true });
   if (report.unreadable || (adoptionOf(task) && (run.round !== task.round || (run.branch && run.branch !== task.branch)))) return "";
   const head = builds(task) ? reportHead(kept, run.id) : { sha: "" };
   if (!head.sha && builds(task)) return `no verdict: ${head.problem ?? `${run.id}'s report names no full head SHA in BRANCH, and the hook saw none`}. Run the review again under a new run.`;
-  const findings = read(dir, "findings"), named = new Set(report.findings.map((f) => f.key));
-  if (unheld(heldOf(findings, read(dir, "decisions"), task, run.id), onRecord(report.findings, findings, task)).length) return "";
+  const findings = read(dir, "findings"), decisions = read(dir, "decisions"), named = new Set(report.findings.map((f) => f.key));
+  if (unheld(heldOf(findings, decisions, task, run.id), onRecord(report.findings, findings, decisions, task, kept.at)).length) return "";
   const rows = findings.filter((f) => f.task === task.id && f.severity !== "low" && (ofRun(f, run.id) || named.has(f.key)));
   const waiting = rows.filter((f) => f.status === "open" && !f.triage);
   if (waiting.length) return `verdict waits for the triage of ${waiting.map((f) => `${f.key} (${f.severity})`).join(", ")}, after the proof check`;
@@ -1223,13 +1228,13 @@ function recordStop(dir, project, env, id) {
   if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !(builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state))) return "";
   const kept = keptOf(dir, run.id), text = kept && !kept.damaged && kept.task === task.id && kept.role === run.role ? kept.text : undefined;
   if (text === undefined) return "";
-  const report = readReport(text, { requireComplete: true }), proof = proofResults(text).size > 0;
+  const report = readReport(text, { requireComplete: true }), proof = proofCheck(dir, run, text);
   const said = fieldsOf(text, REPORT_FIELDS).find((f) => f.name === "STATUS")?.rest ?? "";
-  if ((report.unreadable && !proof) || !/^\W*done\b/i.test(said)) return "";
+  if (report.unreadable || !/^\W*done\b/i.test(said)) return "";
   Object.assign(run, keptUsage(dir, run) ?? {}, { status: "done", report: run.report || recordedRef(run.id), ended: now() }, keptResult(dir, run.id));
   const admitted = admit(dir, project, env, runs);
   write(dir, "runs", runs);
-  if (proof) return [`${run.id} done · a proof check: ${[...proofResults(text)].map(([k, v]) => `${k} ${v}`).join(", ")}`, ...admitted].join("\n");
+  if (proof.size) return [`${run.id} done · a proof check: ${[...proof].map(([k, v]) => `${k} ${v}`).join(", ")}`, ...admitted].join("\n");
   const findings = read(dir, "findings"), prefix = `F-${task.id}-`, added = [], again = [];
   let n = BigInt(nextId(dir, prefix).slice(prefix.length));
   for (const f of report.findings) {
@@ -2937,7 +2942,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       return !task ? [] : rows("runs").filter((r) => r.task === id && Object.hasOwn(BACKS, r.role)).flatMap((run) => {
         const kept = keptOf(dir, run.id);
         if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role) return [];
-        const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, onRecord(report.findings, rows("findings"), task));
+        const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, onRecord(report.findings, rows("findings"), rows("decisions"), task, kept.at));
         if (report.unreadable) return run.status === "running" ? [{ run: run.id, role: run.role, problem: report.problem }] : [];
         const low = rows("findings").filter((f) => f.task === id && ofRun(f, run.id) && f.severity === "low");
         return missing.length ? [{ run: run.id, role: run.role, missing, held, low }] : [];
