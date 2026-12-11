@@ -36,7 +36,7 @@ Claude keeps its current models and `CLAUDE_CONFIG_DIR` / `~/.claude/sage` defau
 
 ## Try the Codex package
 
-Requires Node.js 20 or later. Native discovery was checked with Codex CLI **0.159.2** on Linux and **0.160.0** on macOS. A discovery check does not prove native hook delivery. Treat this as an initial preview until a fresh install and real session pass on the target machine.
+Requires Node.js 20.19 or later (or 22.12 or later on Node 22). Native discovery was checked with Codex CLI **0.159.2** on Linux and **0.160.0** on macOS. A discovery check does not prove native hook delivery. Treat this as an initial preview until a fresh install and real session pass on the target machine.
 
 From a checkout of this branch, first build:
 

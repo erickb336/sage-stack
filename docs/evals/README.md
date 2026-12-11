@@ -1,0 +1,34 @@
+# Eval results
+
+This folder publishes what sage measured about itself: one page for each finished study, with its numbers, its limits and what changed because of it. Main point: each change to how sage works starts from a measured cost, and each page says which numbers are measured and which are estimates.
+
+Each study read sage's own logbook (its record of tasks, runs, findings and verdicts) and GitHub, with read-only scripts. An evidence review checked each study before the owner decided. Every new eval, rerun or grading adds or updates a page here.
+
+## The studies
+
+| Study | Question | Main result | Date | Status (11 Dec 2026) |
+| --- | --- | --- | --- | --- |
+| [Baseline](baseline.md) (T1402, T1409) | What does a merged pull request cost today? | 246 merged in 30 days; half needed no repair round; reviews use 43% of weighted tokens. 11 of 18 recorded CI failures came from the pull request's own change; the new pre-push command catches 8 of those 11. | 11 Dec 2026 | Concluded. Its first change is merged; its first eval is in review. |
+| [Debloat](debloat.md) (T1403) | Which work does sage do twice? | Reviews and QA use 42.7% of weighted tokens, re-checks 6.6%. A first batch of three cuts should save 8 to 14% of agent spend (estimate). | 11 Dec 2026 | Concluded. Its first batch of cuts is in review. |
+| [Reviewer judges](reviewer-judges.md) (T1404) | When a reviewer blocks, is it right, and is it worth it? | Blocking findings are usually real, but 84 to 94% of findings are low and 7 to 13% of review runs lead to a blocking fix. | 11 Dec 2026 | Concluded. Its replay test waits for the reviewer replay. |
+| [Speed floor](speed-floor.md) (T1425) | Where do the minutes of a small pull request go? | A median of 53 minutes from first run to merge: build 22, CI wait 6, review 7.6. A speed change stays only when each quality bar holds within its measured noise. | 11 Dec 2026 | Concluded. The quality rule is chosen; the first speed trial has not started. |
+| [Check first](check-first.md) (T1426) | Which review catches could a check make? | About 31% of real catches look checkable; 69% need judgment. A full check-first route saves about 3.3% of review tokens (estimate). | 11 Dec 2026 | Concluded. Its CI gate and its first lint are merged. |
+
+## How to read the numbers
+
+Each number on these pages has one of these kinds:
+
+| Kind | Meaning |
+| --- | --- |
+| **measured** | Counted from the logbook or GitHub by a script that reruns to the same output. The studies call this "real". |
+| **estimate** | Calculated from measured numbers, with its basis on the page. |
+| **goal** | A target with no measured basis yet. |
+
+- **Weighted tokens** are sage's cost index: each agent's input, cache and output tokens, with a weight for each kind. Only Claude runs have them; Codex runs keep another count, so every token share counts Claude runs only.
+- **Elapsed time** is wall-clock time from the first run to the merge, with its waits. **Agent time** is the time of agent runs.
+- A **real catch** is a medium or high finding that was fixed.
+- Task numbers (such as T1402) and pull request numbers link each result to the work that it started.
+
+## What these pages leave out
+
+The pages give small summary tables, not the raw records of the logbook. The studies' scripts and their full data stay on the owner's computer, because they hold local paths and run records.

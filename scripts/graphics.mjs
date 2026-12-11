@@ -654,8 +654,59 @@ const tip = (lines, label) => (t, id) => {
   return panel(t, id, W, H, body, label);
 };
 
+const evalBarChart = ({ title, rows, max, notes, label, goal }) => (t, id) => {
+  const W = 1100, size = SMALL, x0 = 36, x1 = 860, rowH = goal ? 112 : 80, top = goal ? 140 : 96;
+  const w = (v) => f1(Math.max(2, ((x1 - x0) * v) / max));
+  const body = [heading(t, 36, 56, title)];
+  if (goal) body.push(rect(36, 78, 28, 20, { rx: 4, fill: t.edge }), text(74, 96, "today, measured", { size, fill: t.ink }), rect(320, 78, 28, 20, { rx: 4, fill: t.tile, stroke: t.line, sw: 2, dash: "6 4" }), text(358, 96, goal, { size, fill: t.ink }));
+  rows.forEach(([name, v, vText, g, gText], i) => {
+    const y = top + i * rowH;
+    body.push(text(x0, y, name, { size, weight: 700, fill: t.ink }), rect(x0, y + 12, w(v), 30, { rx: 4, fill: t.edge }), text(f1(x0 + w(v) + 12), y + 36, vText, { size, weight: 700, fill: t.ink }));
+    if (goal) body.push(rect(x0, y + 50, w(g), 26, { rx: 4, fill: t.tile, stroke: t.line, sw: 2, dash: "6 4" }), text(f1(x0 + w(g) + 12), y + 72, gText, { size, fill: t.muted }));
+  });
+  const ny = top + rows.length * rowH + 10, H = Math.round(ny + notes.length * size * 1.4 + 20);
+  body.push(text(36, ny, notes, { size, fill: t.muted, lh: 1.4 }));
+  return worldSvg(W, H, id, "", body.join("\n"), label, { rx: 24, bg: t.bg, border: t.border });
+};
+
 const GRAPHICS = {
   hero, loop, routes, lifecycle, arena, shared,
+  "eval-baseline-time": evalBarChart({
+    title: "WHERE THE TIME TO MERGE GOES",
+    max: 70,
+    rows: [["No agent runs", 60.5, "60.5%"], ["Review runs", 10.4, "10.4%"], ["Only the lead runs", 10.0, "10.0%"], ["Build runs", 8.4, "8.4%"], ["A question to the owner is open", 5.6, "5.6%"], ["Repair runs", 4.5, "4.5%"], ["Design runs", 0.5, "0.5%"]],
+    notes: ["Measured: 246 merged pull requests, 2,586 elapsed hours,", "the 30 days to 11 Dec 2026, from the first run to the merge."],
+    label: "Where the time to merge goes, measured over 246 merged pull requests and 2,586 elapsed hours in the 30 days to 11 December 2026: no agent runs 60.5%, review runs 10.4%, only the lead runs 10.0%, build runs 8.4%, a question to the owner is open 5.6%, repair runs 4.5%, design runs 0.5%.",
+  }),
+  "eval-debloat-tokens": evalBarChart({
+    title: "WHERE THE AGENT TOKENS GO",
+    max: 50,
+    rows: [["Reviews and QA", 42.7, "42.7%"], ["Build", 38.4, "38.4%"], ["Lead", 11.2, "11.2%"], ["Investigate", 4.3, "4.3%"], ["Design and PE check", 3.4, "3.4%"]],
+    notes: ["Measured: share of weighted tokens, 1,500 Claude runs,", "1,026 million weighted tokens in all."],
+    label: "Where the agent tokens go, measured as the share of weighted tokens of 1,500 Claude runs, 1,026 million in all: reviews and QA 42.7%, build 38.4%, lead 11.2%, investigate 4.3%, design and PE check 3.4%.",
+  }),
+  "eval-judges-fixes": evalBarChart({
+    title: "REVIEW RUNS THAT LED TO A BLOCKING FIX",
+    max: 20,
+    rows: [["Code review", 83 / 6.36, "83 of 636 (13%)"], ["UX review", 18 / 1.86, "18 of 186 (10%)"], ["Security review", 30 / 3.49, "30 of 349 (9%)"], ["QA", 41 / 6.16, "41 of 616 (7%)"]],
+    notes: ["Measured: 8 Nov to 10 Dec 2026. A blocking fix is a fixed", "medium or high finding of the run."],
+    label: "Review runs that led to a blocking fix, measured from 8 November to 10 December 2026: code review 83 of 636 (13%), UX review 18 of 186 (10%), security review 30 of 349 (9%), QA 41 of 616 (7%).",
+  }),
+  "eval-speed-steps": evalBarChart({
+    title: "A SMALL PULL REQUEST: MINUTES BY STEP",
+    max: 24,
+    goal: "5-minute budget, a goal",
+    rows: [["Build to the first push", 22.0, "22.0 min", 2.0, "2.0"], ["Review, after CI", 7.6, "7.6 min", 1.5, "1.5, beside CI"], ["CI", 6.7, "6.7 min", 1.5, "1.5, beside the review"], ["The lead waits for CI before the review", 6.0, "6.0 min", 0, "0"], ["CI and reviews done to the merge", 1.2, "1.2 min", 0.3, "0.3"], ["Start: the lead's turn", 0.8, "0.8 min", 0.3, "0.3"]],
+    notes: ["Measured medians from 30 Nov 2026. Step medians do not add", "up to the median path of 53 minutes."],
+    label: "A small pull request, minutes by step. Measured medians from 30 November 2026, then the 5-minute budget, a goal: build to the first push 22.0, budget 2.0; review after CI 7.6, budget 1.5 beside CI; CI 6.7, budget 1.5 beside the review; the lead waits for CI before the review 6.0, budget 0; CI and reviews done to the merge 1.2, budget 0.3; start, the lead's turn, 0.8, budget 0.3. Step medians do not add up to the median path of 53 minutes.",
+  }),
+  "eval-check-classes": evalBarChart({
+    title: "WHAT COULD HAVE CAUGHT EACH REVIEW CATCH",
+    max: 80,
+    rows: [["Only judgment", 69, "69%"], ["A contract test from the acceptance lines", 23, "23%"], ["A generic check (lint, replay, size)", 5, "5%"], ["A check that exists", 2, "2%"]],
+    notes: ["Measured: a hand sort of 98 review catches (fixed medium or", "high findings). Checkable in all: 31%."],
+    label: "What could have caught each review catch, measured by a hand sort of 98 review catches, which are fixed medium or high findings: only judgment 69%, a contract test from the acceptance lines 23%, a generic check such as a lint, a replay or a size check 5%, a check that exists 2%. Checkable in all: 31%.",
+  }),
   "tip-start": tip(["Send “sage mode” alone to switch it on,", "and “sage mode off” alone to switch it off.", "With any other words, it does nothing."], "The toad sage's tip: send sage mode alone to switch it on, and sage mode off alone to switch it off. With any other words, it does nothing."),
   "tip-try": tip(["Try it on one small, real bug, from your phone.", "Then look at the result, not the code."], "The toad sage's tip: try it on one small, real bug from your phone, then look at the result, not the code."),
   "tip-seal": tip(["Seal the lesson: give a mistake that comes back twice", "a lasting fix, at the highest level that works: the", "architecture, a type, a check whose error names the fix,", "a test, and a written rule last. Prove that each new", "check fails on the past mistake. That's how the dojo", "gets stronger."], "The toad sage's tip: seal the lesson. Give a mistake that comes back twice a lasting fix, at the highest level that works: the architecture, a type, a check whose error names the fix, a test, and a written rule last. Prove that each new check fails on the past mistake. That is how the dojo gets stronger."),
