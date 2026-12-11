@@ -3569,6 +3569,22 @@ test("T336: the merge check refuses a task with an unmet wait and names it; a wa
   assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
 });
 
+test("T1436: two tasks of one PR, one waiting for the other, are ready for the chief when each lacks only checks-pass", () => {
+  const s = store();
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Up", "--size", "small");
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Down", "--size", "small", "--waits", "T1");
+  for (const t of ["T1", "T2"]) {
+    s.ok("task", t, "set", "pr=5");
+    for (const kind of ["review-clean", "qa-pass"]) s.ok("verdict", t, "--sha", SHA, "--kind", kind, "--pr", "5");
+  }
+  const left = s.no("merge-check", "--sha", SHA, "--pr", "5");
+  assert.match(left, / T1: chief's step: checks-pass .* T2: chief's step: checks-pass /, "each task names only the chief's step");
+  assert.doesNotMatch(left, /waits for/, "a wait on a task of the same merge with only the chief's step left is no gap of the lead");
+  assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "5", "--ready"), /^Ready for the chief: every gap left is the chief's step\.\n2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass; 2 fail\./);
+  for (const t of ["T1", "T2"]) s.ok("verdict", t, "--sha", SHA, "--kind", "checks-pass", "--pr", "5");
+  assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
+});
+
 function twoOnSha(prOne, prTwo) {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Up", "--size", "small");

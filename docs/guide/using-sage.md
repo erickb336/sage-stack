@@ -345,6 +345,7 @@ The lead does these things:
 - It runs the build, the cycles and the repair rounds, with at most 9 helpers at once. It does not end while a helper runs: the hook blocks its stop, and its wait command waits for the helper with Bash alone.
 - It records each finding of its helpers.
 - It leaves the task at verifying and gives the chief one report. So the chat shows a few lines for each pull request, not every report.
+- It reports ready only when the merge check's ready form passes (`merge-check --sha <head> --pr <n> --ready`): every gap left is the chief's step, checks-pass. The merge check lists every gap at once and marks that step "chief's step".
 
 The lead and each helper take a place of the project's agent cap (`max_agents`, 10 by default). One lead with its 9 helpers fills the default cap of a project. In Claude Code, all agents together also take slots of the total cap (`cap_total`, 20 by default).
 
@@ -762,13 +763,15 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. It names them also when another check holds the PR, such as a missing review, so the lead sees the duties in the first cycle.
+The merge check names the first affected file, line, role, duty ID and revisions. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
 
 The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
-For each duty that still needs evidence, it prints the duty ID, the file and line, the readers and the full text. It also prints the values that each `Instruction {…}` line repeats, and the digest of each kept report on that head.
+For each duty that still needs evidence, it prints the duty ID, the file and line, the readers, and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
+
+The code reviewer runs it at each review, also when its brief names no duty. It copies the line of each duty under EVIDENCE of its report and fills in `decision`, `consequence` and `reason`. `evidence` refuses an empty value.
 
 A new head needs a fresh check. Two cases keep a record:
 

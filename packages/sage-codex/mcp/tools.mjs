@@ -154,9 +154,10 @@ export const TOOLS = {
   round: { describe: "Start a repair round on the open findings marked fix, also on low findings only. It names the roles to run again. Past max_rounds it holds the task; while autopilot is on, the chief gives the next round itself with why, up to 5 rounds in all, also from that hold.",
     input: { task, why: optional("the chief's reason for an extra round past max_rounds") }, pos: ["task"], argv: (i) => ["round", i.task] },
   merge_check: {
-    describe: "Check whether this chief may merge the reviewed head. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
+    describe: "Check whether this chief may merge the reviewed head. It lists every gap at once, the chief's step (checks-pass) last. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
     input: { sha, pr: count("the pull request number"), cycles: count("a higher count of clean cycles"), head: optional("the pull request's branch"),
-      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass") },
+      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass"),
+      ready: z.literal(true).optional().describe("true for a lead before it reports ready: it passes when every gap left is the chief's step (checks-pass), and refuses with the whole list otherwise") },
     argv: () => ["merge-check"],
   },
   log: {

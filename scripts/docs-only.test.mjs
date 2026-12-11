@@ -73,7 +73,7 @@ test("T1239: a docs-only head of a large task with a risk flag merges on checks-
   const w = world(t);
   const head = w.work({ "docs/guide.md": "how\n", "README.md": "more\n", "packages/x/docs/deep/page.rst": "deep\n", "plugins/sage/license": "MIT\n", "Changelog.rst": "1.0\n", "notes/CONTRIBUTING": "be kind\n" });
   const before = w.refused(head);
-  assert.match(before, /^sage: no verdicts recorded for [0-9a-f]{40}\. .* [0-9a-f]{7} is docs-only: each of the 6 files .* no review cycle\.$/, "the read form that the lead runs before any verdict names the head docs-only");
+  assert.match(before, /^sage: T1: chief's step: checks-pass \(no checks-pass on this SHA\)\. .* [0-9a-f]{7} is docs-only: each of the 6 files .* no review cycle\.$/, "the read form that the lead runs before any verdict names the head docs-only, with the chief's step as its only gap");
   w.checked(head);
   const said = w.check(head);
   assert.match(said, DOCS);
@@ -152,7 +152,7 @@ test("T1239: when git gives no diff (no origin/main) the merge check keeps today
   const w = world(t, { origin: false });
   const head = w.work({ "docs/guide.md": "how\n" });
   w.checked(head);
-  assert.match(w.refused(head), /^sage: T1: 0 of 2 clean cycles on this SHA/, "no origin/main: no merge base, so no docs-only");
+  assert.match(w.refused(head), /^sage: T1 has 2 gaps on this SHA:\n- T1: 0 of 2 clean cycles on this SHA/, "no origin/main: no merge base, so no docs-only");
   w.fetch();
   assert.match(w.check(head), DOCS, "with origin/main the same head is docs-only");
 });
