@@ -2383,7 +2383,7 @@ function move(task, to) {
 }
 
 function setPr(task, pr, why, at = now(), state = task.state) {
-  if (ENDED.includes(state) && pr !== task.pr) refuse(`${task.id} is ${state}: an ended task keeps its pull request${task.pr ? ` (PR ${task.pr})` : ""}, so no other pull request counts as its reviewed work. For another pull request, add a new task for it (sage task add), or tell the owner. Nothing changed.`);
+  if (ENDED.includes(state) && pr && pr !== task.pr) refuse(`${task.id} is ${state}: an ended task keeps its pull request${task.pr ? ` (PR ${task.pr})` : ""}, so no other pull request counts as its reviewed work. For another pull request, add a new task for it (sage task add), or tell the owner. Nothing changed.`);
   const adoption = adoptionOf(task);
   if (adoption?.pr !== undefined && pr !== adoption.pr) refuse(`${task.id}'s adoption keeps PR ${adoption.pr}. Nothing changed.`);
   if (pr && !builds(task)) refuse(`${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size tiny, small or large, then give that task the PR.`);
