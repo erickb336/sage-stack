@@ -17,7 +17,7 @@ function changeOf({ sha, message }, byPr, open) {
   const label = `${short(sha)}${pr ? ` PR ${pr}` : ""}${onPr.length ? ` ${onPr.map((t) => t.id).join(", ")}` : ""}`;
   const unreviewed = onPr.find((t) => !REVIEWED.includes(t.state)), flagged = onPr.find((t) => open.has(t.id));
   const why = !pr ? "no pull request number in its subject, so no task. Next: tell the owner, who moves stable past it by hand or reverts it"
-    : !onPr.length ? `no task of the logbook has this pull request. Next: set it on its task (task <T> set pr=${pr}), or tell the owner`
+    : !onPr.length ? `no task of the logbook has this pull request. Next: add a new task for it, or tell the owner`
     : unreviewed ? `${unreviewed.id} is ${unreviewed.state}, not merged after its reviews` : flagged ? `${flagged.id} has an open medium or high finding` : null;
   return { sha, label, why };
 }

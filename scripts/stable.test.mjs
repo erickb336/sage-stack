@@ -238,7 +238,32 @@ test("T1429: each waits line gives the next action: gh that cannot read CI names
   assert.deepEqual(view.stdout.split("\n").filter((l) => l.startsWith("waits:")), [
     `waits: ${c1.slice(0, 7)} PR 1 T1: gh could not read CI on main for it. Check gh auth status, then run sage stable again`,
     `waits: ${c2.slice(0, 7)}: no pull request number in its subject, so no task. Next: tell the owner, who moves stable past it by hand or reverts it`,
-    `waits: ${c3.slice(0, 7)} PR 3: no task of the logbook has this pull request. Next: set it on its task (task <T> set pr=3), or tell the owner`,
+    `waits: ${c3.slice(0, 7)} PR 3: no task of the logbook has this pull request. Next: add a new task for it, or tell the owner`,
+  ]);
+});
+
+test("T1429: an ended task keeps its pull request, so a hand-merged pull request never counts as a merged task; an open task still takes one", (t) => {
+  const w = world(t);
+  w.merge(0);
+  w.git(w.project, "push", "-q", "origin", "main:stable");
+  assert.equal(w.run("init").status, 0);
+  w.tasks(["merged", "abandoned", "reviewing"]);
+  const c1 = w.merge(1), hand = w.land("a hand-merged change (#7)", { "h.txt": "h" });
+  w.git(w.project, "fetch", "-q", "origin");
+  w.ci({ [c1]: "success", [hand]: "success" });
+  for (const id of ["T1", "T2"]) {
+    for (const args of [["task", id, "set", "pr=7"], ["verdict", id, "--sha", hand, "--kind", "checks-pass", "--pr", "7"]]) {
+      const out = w.run(...args);
+      assert.notEqual(out.status, 0, `${args.join(" ")} on an ended task must be refused: ${out.stdout}`);
+      assert.match(out.stderr + out.stdout, /add a new task/, "the refusal names the next action");
+    }
+  }
+  assert.equal(w.run("task", "T3", "set", "pr=8").status, 0, "an open task still takes a pull request");
+  const view = w.run("stable");
+  assert.equal(view.status, 0, view.stderr);
+  assert.match(view.stdout, new RegExp(`^target ${c1}: 1 commit forward`, "m"), "stable never moves past the hand-merged pull request");
+  assert.deepEqual(view.stdout.split("\n").filter((l) => l.startsWith("waits:")), [
+    `waits: ${hand.slice(0, 7)} PR 7: no task of the logbook has this pull request. Next: add a new task for it, or tell the owner`,
   ]);
 });
 

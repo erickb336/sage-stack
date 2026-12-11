@@ -2143,7 +2143,7 @@ function planTaskChanges(before, id, changes, at, facts) {
   const matches = tasks.filter(row => row.id === id);
   if (matches.length !== 1) refuse("The task is missing or ambiguous.");
   let note = "";
-  const task = matches[0], decided = [], graph = waitGraph(tasks, facts.milestones, facts.gates, decisions), had = prsOf(task, decisions, facts.ledger);
+  const task = matches[0], from = task.state, decided = [], graph = waitGraph(tasks, facts.milestones, facts.gates, decisions), had = prsOf(task, decisions, facts.ledger);
   const approvals = changes.filter(kv => kv.startsWith("approval="));
   const states = changes.filter(kv => kv.startsWith("state="));
   if (states.length > 1) refuse(`${task.id} takes one state= in each command: name the state that it should reach, and the state tool walks the steps on the way. Nothing changed.`);
@@ -2217,7 +2217,7 @@ function planTaskChanges(before, id, changes, at, facts) {
       reasoned ||= back || skipped;
       walked = path;
     } else if (k === "pr") {
-      decided.push(...(notHeld(task, "pr="), setPr(task, v, "task set", at)));
+      decided.push(...(notHeld(task, "pr="), setPr(task, v, "task set", at, from)));
       if (v) apartFromPilot(task, graph, [...decisions, ...decided], facts.ledger, "pr", had);
     }
     else if (k === "branch") notHeld(task, "branch="), task.branch = v && (mayName(tasks, task, branchOf(v)) ? v : refuse(`${JSON.stringify(v)} is not a branch of ${task.id}: use [<prefix>/]${task.id.toLowerCase()}[-<words>], for example sage task ${task.id} set branch=sage/${task.id.toLowerCase()}, or the branch of another task of this logbook, to share its pull request`));
@@ -2377,7 +2377,8 @@ function move(task, to) {
   task.state = to;
 }
 
-function setPr(task, pr, why, at = now()) {
+function setPr(task, pr, why, at = now(), state = task.state) {
+  if (ENDED.includes(state) && pr !== task.pr) refuse(`${task.id} is ${state}: an ended task keeps its pull request${task.pr ? ` (PR ${task.pr})` : ""}, so no other pull request counts as its reviewed work. For another pull request, add a new task for it (sage task add), or tell the owner. Nothing changed.`);
   const adoption = adoptionOf(task);
   if (adoption?.pr !== undefined && pr !== adoption.pr) refuse(`${task.id}'s adoption keeps PR ${adoption.pr}. Nothing changed.`);
   if (pr && !builds(task)) refuse(`${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size tiny, small or large, then give that task the PR.`);
