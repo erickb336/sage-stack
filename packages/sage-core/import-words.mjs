@@ -1,14 +1,14 @@
-export const MARKED_VERSION = "18.4.0";
-const [marked, metadata] = await Promise.all([import("marked"), import("marked/package.json", { with: { type: "json" } })]).catch(() => []);
-const Lexer = metadata?.default.version === MARKED_VERSION ? marked.Lexer : undefined;
+import { Lexer } from "marked";
+import metadata from "marked/package.json" with { type: "json" };
 
-export const FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
+export const MARKED_VERSION = "18.4.0";
+export const pinned = metadata.version === MARKED_VERSION;
+
 const WORD = /(?:^|\s)@((?:[^\s\\]|\\ )+)/g;
 const COMMENT = /<!--[\s\S]*?-->/g;
 const PATH = /^(?:[\w.-]|~\/|\/.)/;
 
-export function importWords(markdown) {
-  if (!Lexer) throw Error("no Markdown lexer", { cause: "install the pinned marked package (npm ci), or use the built plugin" });
+export function importWords(body) {
   const words = new Set();
   const read = text => {
     for (const [, raw] of text.matchAll(WORD)) {
@@ -29,6 +29,6 @@ export function importWords(markdown) {
       if (token.items) walk(token.items);
     }
   };
-  walk(new Lexer({ gfm: false }).lex(markdown.slice(FRONTMATTER.exec(markdown)?.[0].length ?? 0)));
+  walk(new Lexer({ gfm: false }).lex(body));
   return [...words];
 }

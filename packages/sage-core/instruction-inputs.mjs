@@ -4,7 +4,15 @@ import { readFileSync } from "node:fs";
 import { defaultBranch, mergedTree, NO_BASE_BRANCH, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
-import { FRONTMATTER, importWords } from "./import-words.mjs";
+import { createRequire } from "node:module";
+
+const FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
+let reader;
+const importWords = markdown => {
+  try { reader ??= createRequire(import.meta.url)("./import-words.mjs"); } catch { reader = {}; }
+  if (!reader.pinned) throw Error("no Markdown lexer", { cause: "install the pinned marked package (npm ci), or use the built plugin" });
+  return reader.importWords(markdown.slice(FRONTMATTER.exec(markdown)?.[0].length ?? 0));
+};
 
 const inputMap = name => JSON.parse(readFileSync(new URL(`../instruction-inputs/${name}.json`, import.meta.url), "utf8"));
 const INSTALLED = [inputMap("codex"), inputMap("claude")];
