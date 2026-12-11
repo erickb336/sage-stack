@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
+import module from "node:module";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -36,6 +38,9 @@ function current() {
   if (!hook.startsWith(install + sep) || !statSync(hook).isFile()) throw new Error(`${hook} is not a hook of ${install}`);
   return hook;
 }
+
+const env = process.env, hooksState = env.SAGE_HOOKS_STATE ?? join(env.SAGE_HOME ?? join(env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sage"), ".hooks");
+try { module.enableCompileCache?.(join(hooksState, "cache", "compile")); } catch {}
 
 const run = (hook) => {
   process.argv[1] = hook;
