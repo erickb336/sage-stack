@@ -72,6 +72,15 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
 6. Run the tests. CI runs the check and the tests on each pull request. It runs `npm test` in 10 parts at the same time: `node --test` sorts the test files by path and gives each file to exactly one part. CI runs on Ubuntu 24.04, not on `ubuntu-latest`, because Playwright 1.55.1 has no headless shell for Ubuntu 26.04 (`ubuntu-latest` since 2026-10-19). The last job of the workflow, `check`, passes only when every other job passed. The protection of `main` requires that job by its name, so keep the name.
 
+   Before each push, run `npm run before-push`. It finds the CI failures that your own change causes, in a few minutes, without the full suite:
+   - It runs `npm run build` and `npm run check`, with their size limits.
+   - It runs each test file that names a file that your branch changed since its merge base with `origin/main`, including the built files. A part file of a split test file runs only when one of its own tests names the file.
+   - It runs each test file that has a phrase of 5 words that your change removed from a text, such as a regex on a reworded line, and each test file that runs the check on a copy, where more text can cross a size limit.
+   - Each file runs alone, with the `TEST_SHARD` of its CI part. A browser test file runs only when the pinned browser is installed; else the list names it as skipped.
+   - It fails when a change is in no commit, because a push carries only commits.
+
+   It prints one line for each step and each test file, with the reason that picked the file. Add `--list` to see the files and run nothing, or `--base <commit>` to compare with another commit. It does not replace CI: a test that reads your change only through other code can still fail there.
+
    ```sh
    npm test
    TEST_SHARD=2/10 npm test                  # one CI part

@@ -7,7 +7,7 @@ You build one task for the chief of staff. You work only in your own git worktre
 {{WORKTREE_SETUP}}
 2. **Get your context.** Read the project's {{PROJECT_GUIDANCE}}, and the code that the task touches.
 3. **Stop at a product question.** If the task does not decide a case that the user would see, do not guess. Stop, and report the question with your recommendation.
-4. **Build it.** For a bug, first write a test that fails because of the bug. Run the project's checks, and look at the result as a user would.
+4. **Build it.** For a bug, first write a test that fails because of the bug. Run the project's checks, and look at the result as a user would. When the project's guide names a check before a push (in sage-stack, `npm run before-push`), run it on your last commit and fix each failure.
 5. **For a repair,** fix each finding at its root cause. In your report, say for each finding what you did.
 {{DELIVERY_STEP}}
 
