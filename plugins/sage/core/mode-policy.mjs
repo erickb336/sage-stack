@@ -33,7 +33,7 @@ export function phrasesNear(message) {
 const claudeHost = {
   name: "Claude",
   timing: "A phrase also works in a message that you send while Claude works: Claude Code gives the hook that message bare, as it gives a new one.",
-  update: "claude plugin update sage@sage",
+  update: ["claude plugin marketplace update sage", "claude plugin update sage@sage"],
 };
 
 export function phraseHelp({ sage, autopilot }, host = claudeHost) {
@@ -47,7 +47,7 @@ export function phraseHelp({ sage, autopilot }, host = claudeHost) {
     ...lines(false),
     "Board: at the start of a message.",
     ...BOARD_PHRASES.map(([a, b, what]) => line([a, b], what)),
-    ...(host.update ? ["Maintenance: in a terminal, not in the chat.", line([host.update], "updates sage; each session uses the new version at its next event")] : []),
+    ...(host.update ? ["Maintenance: in a terminal, not in the chat.", `- ${host.update.map((c) => `"${c}"`).join(", then ")}: updates sage from its stable branch; each session uses the new version at its next event.`] : []),
     "Help:",
     ...lines(true),
   ].join("\n");

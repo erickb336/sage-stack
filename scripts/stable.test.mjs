@@ -16,7 +16,7 @@ const json = (path) => JSON.parse(readFileSync(join(ROOT, path), "utf8"));
 
 const sha = (n) => String(n).padStart(40, "c");
 const commit = (n, more = "") => ({ sha: sha(n), message: `change ${n} (#${n})\n\n${more}` });
-const reverting = (n, of) => commit(n, `This reverts commit ${sha(of)}.\n`);
+const reverting = (n, of) => ({ ...commit(n, `This reverts commit ${sha(of)}.\n`), reverts: [sha(of)] });
 const task = (n, state = "merged") => ({ id: `T${n}`, pr: String(n), state });
 const passed = (...ns) => (s) => (ns.map(sha).includes(s) ? "pass" : "pending");
 const target = (commits, tasks, findings, ci) => {
@@ -54,6 +54,8 @@ test("T1429: a reverted change counts only with its revert at or before the targ
     "the revert is before the target");
   assert.equal(target([commit(1), commit(2), reverting(3, 2)], [task(1), task(2, "reviewing"), task(3, "reviewing")], [], ci), 1,
     "an unreviewed revert holds stable too");
+  assert.equal(target([commit(1), commit(2), commit(3, `This reverts commit ${sha(2)}.\n`)], [task(1), task(2, "reviewing"), task(3)], [], ci), 1,
+    "the revert text alone, with no exact revert found in git: stable stays before change 2");
 });
 
 function world(t) {
@@ -77,9 +79,77 @@ function world(t) {
     return git(project, "rev-parse", "HEAD");
   };
   const ci = (checks) => writeFileSync(answers, JSON.stringify({ checks: Object.fromEntries(Object.entries(checks).map(([s, conclusion]) => [s, [{ status: conclusion ? "completed" : "in_progress", conclusion }]])) }));
+  const land = (message, files) => {
+    for (const [name, text] of Object.entries(files)) text === null ? rmSync(join(project, name)) : writeFileSync(join(project, name), text);
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", message);
+    git(project, "push", "-q", "origin", "main");
+    return git(project, "rev-parse", "HEAD");
+  };
   const remoteStable = () => git(origin, "rev-parse", "refs/heads/stable");
-  return { base, project, origin, git, run, merge, ci, remoteStable };
+  const tasks = (states) => {
+    for (const _ of states) assert.equal(run("task", "add", "--name", tname(), "--title", "a change", "--size", "small", "--priority", "P2").status, 0);
+    const file = join(run("logbook").stdout.trim(), "tasks.tsv");
+    const [head, ...rows] = readFileSync(file, "utf8").split("\n"), cols = head.split("\t");
+    const set = (row, values) => row.split("\t").map((v, i) => values[cols[i]] ?? v).join("\t");
+    writeFileSync(file, [head, ...rows.map((row) => (row ? set(row, { state: states[Number(row.split("\t")[0].slice(1)) - 1], pr: row.split("\t")[0].slice(1) }) : row))].join("\n"));
+  };
+  return { base, project, origin, git, run, merge, land, ci, tasks, remoteStable };
 }
+
+function revertWorld(t, states) {
+  const w = world(t);
+  const start = w.merge(0);
+  w.git(w.project, "push", "-q", "origin", "main:stable");
+  assert.equal(w.run("init").status, 0);
+  w.tasks(states);
+  const feature = w.land("a feature (#1)", { "a.txt": "one\ntwo\n", "b.txt": "b\n" });
+  return { ...w, start, feature };
+}
+
+test("T1429: a commit that names a revert counts as one only when its change is the exact reverse of the named commit", (t) => {
+  const stableOf = (w, ...commits) => {
+    w.git(w.project, "fetch", "-q", "origin");
+    w.ci(Object.fromEntries([w.feature, ...commits].map((c) => [c, "success"])));
+    const view = w.run("stable");
+    assert.equal(view.status, 0, view.stderr);
+    return view.stdout;
+  };
+  const held = (w) => new RegExp(`^target: stable stays at ${w.start.slice(0, 7)}$[^]*^waits: ${w.feature.slice(0, 7)} PR 1 T1: T1 is reviewing`, "m");
+
+  const mixed = revertWorld(t, ["reviewing", "merged"]);
+  const other = mixed.land(`other work (#2)\n\n* Revert "a feature"\n\nThis reverts commit ${mixed.feature}.\n\n* Revert "Revert a feature"\n\nThis reverts commit ${"d".repeat(40)}.`, { "c.txt": "c\n" });
+  assert.match(stableOf(mixed, other), held(mixed), "the revert text of a squash whose change keeps the feature: stable stays before the feature");
+
+  const part = revertWorld(t, ["reviewing", "merged"]);
+  const partial = part.land(`revert part of the feature (#2)\n\nThis reverts commit ${part.feature}.\nKeeps the new option.`, { "a.txt": null });
+  assert.match(stableOf(part, partial), held(part), "a partial revert: stable stays before the feature");
+
+  const full = revertWorld(t, ["reviewing", "merged"]);
+  full.git(full.project, "revert", "--no-commit", full.feature);
+  const reverted = full.land(`Revert the feature (#2)\n\nThis reverts commit ${full.feature}.`, {});
+  assert.match(stableOf(full, reverted), new RegExp(`^target ${reverted}: 2 commits forward`, "m"), "a full revert takes the feature out, so stable passes both");
+});
+
+test("T1429: sage stable reads a long range of main after stable, with long commit messages", (t) => {
+  const w = world(t);
+  w.merge(0);
+  w.git(w.project, "push", "-q", "origin", "main:stable");
+  assert.equal(w.run("init").status, 0);
+  const count = 600, body = "x".repeat(2000);
+  const stream = [];
+  for (let n = 1; n <= count; n++) {
+    const message = `change ${n} (#${n})\n\n${body}\n`;
+    stream.push(`commit refs/heads/main\ncommitter t <t@example.com> ${1_700_000_000 + n} +0000\ndata ${Buffer.byteLength(message)}\n${message}${n === 1 ? "from refs/heads/main^0\n" : ""}\n`);
+  }
+  execFileSync("git", ["-C", w.project, "fast-import", "--quiet"], { input: stream.join(""), stdio: ["pipe", "ignore", "pipe"] });
+  w.git(w.project, "push", "-q", "origin", "main");
+  w.git(w.project, "fetch", "-q", "origin");
+  w.ci({});
+  const view = w.run("stable");
+  assert.equal(view.status, 0, view.stderr);
+  assert.match(view.stdout, new RegExp(`· ${count} commits on main after stable`));
+});
 
 test("T1429: sage stable prints the target; stable move moves a bare remote's stable forward with no force, and only to the target", (t) => {
   const w = world(t);
@@ -119,7 +189,10 @@ test("T1429: sage stable prints the target; stable move moves a bare remote's st
 
   const back = w.run("stable", "move", "--sha", c1);
   assert.equal(back.status, 1, "a move back is refused");
-  assert.match(back.stderr, /stable has no target now, so it stays at/);
+  assert.match(back.stderr, new RegExp(`${c1.slice(0, 7)} is not the target: no commit after stable ${c2.slice(0, 7)} passes the rule yet`));
+  const again = w.run("stable", "move", "--sha", c2);
+  assert.equal(again.status, 0, "a move to the SHA that stable holds is done already");
+  assert.match(again.stdout, new RegExp(`^stable is already at ${c2.slice(0, 7)}, the newest commit that the rule passes\\. Nothing changed\\.`));
   assert.equal(w.remoteStable(), c2);
 
   w.git(w.project, "switch", "-q", "-c", "side", start);

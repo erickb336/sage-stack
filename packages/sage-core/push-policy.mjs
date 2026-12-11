@@ -170,8 +170,8 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     return { name: names[0] };
   }
   const MAIN_REF = /^(?:refs\/)?(?:heads\/)?(?:main|master)$/i;
-  const STABLE_REF = new RegExp(`^(?:refs/)?(?:heads/)?${STABLE}$`, "i");
-  const TO_STABLE = `${STABLE} is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs. Push the task's branch and open a pull request.`;
+  const STABLE_REF = new RegExp(`^(?:refs/)?(?:(?:heads|tags)/)?${STABLE}$`, "i");
+  const TO_STABLE = `${STABLE} is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs, and no tag takes its name. Push the task's branch and open a pull request.`;
   const LITERAL = /^(?!-)(?!(?:.*\/)?HEAD$)[^$`*?[\]:+~^\\{}<>|&;!@'"()]+$/i;
   const FULL = /^([^:]+):refs\/(heads|tags)\/\1$/;
   const PUSH_OPTIONS = /^(?:-u|--set-upstream|--no-follow-tags|-q|--quiet|--no-verify|--delete|-d|-n|--dry-run|-o.*|--push-option=.*|--no-recurse-submodules|--recurse-submodules=(?:no|check))$/;

@@ -181,9 +181,9 @@ function sageRoot(env = process.env) {
   return env.SAGE_HOME ?? defaultRoot(env);
 }
 
-function git(args, env = process.env) {
+function git(args, env = process.env, input) {
   const neutral = { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file:https:ssh", GIT_TERMINAL_PROMPT: "0" };
-  return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, stdio: ["ignore", "pipe", "pipe"] });
+  return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, input, maxBuffer: 1 << 28, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
 }
 
 const realPath = (path) => {
@@ -4199,7 +4199,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     case "stable": {
       if (!(sub === undefined || (sub === "move" && id === undefined))) refuse("stable takes no words, or move --sha <sha>: sage stable prints the target, then the chief runs sage stable move --sha <the target>.");
       const root = projectRoot(project);
-      const input = { git: (args) => git(["-C", root, ...args], env), ci: readCi(githubReads(root, env)), tasks: read(dir, "tasks"), findings: read(dir, "findings"), refuse };
+      const input = { git: (args, input) => git(["-C", root, ...args], env, input), ci: readCi(githubReads(root, env)), tasks: read(dir, "tasks"), findings: read(dir, "findings"), refuse };
       return sub === "move" ? stableMove({ ...input, sha: opt.sha?.toLowerCase() }) : stableView(input);
     }
     case "storage": {

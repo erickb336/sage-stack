@@ -24,7 +24,7 @@ export function stableTarget(mainCommits, tasks, findings, ci) {
   const byPr = new Map(tasks.filter((t) => t.pr).map((t) => [String(t.pr), t]));
   const open = new Set(findings.filter((f) => f.status === "open" && BLOCKS.includes(f.severity)).map((f) => f.task));
   const reverted = new Map();
-  mainCommits.forEach(({ message }, i) => { for (const [, sha] of message.matchAll(REVERTS)) if (!reverted.has(sha)) reverted.set(sha, i); });
+  mainCommits.forEach(({ reverts = [] }, i) => { for (const sha of reverts) if (!reverted.has(sha)) reverted.set(sha, i); });
   const changes = mainCommits.map((c, i) => changeOf(c, i, byPr, open, reverted));
   const fits = (c, t) => (c.revertedAt !== undefined ? c.revertedAt <= t : !c.why);
   for (let t = changes.length - 1; t >= 0; t--) {
@@ -59,8 +59,18 @@ function plan({ git, ci, tasks, findings, refuse }) {
   const stable = tip(STABLE) ?? refuse(`origin has no ${STABLE} branch in this checkout (refs/remotes/origin/${STABLE}). The owner makes it once, at main's tip, with a rule that blocks a force push and a delete. Then run git fetch origin. Nothing changed.`);
   try { git(["merge-base", "--is-ancestor", stable, main]); } catch { refuse(`${STABLE} ${short(stable)} is not in main's history, so it cannot move forward on main. Tell the owner. Nothing changed.`); }
   const out = git(["log", "-z", "--first-parent", "--reverse", "--format=%H%n%B", `${stable}..${main}`]);
-  const commits = out.split("\0").map((r) => r.replace(/^\n/, "")).filter(Boolean).map((r) => ({ sha: r.slice(0, 40), message: r.slice(41) }));
+  const commits = withExactReverts(git, out.split("\0").map((r) => r.replace(/^\n/, "")).filter(Boolean).map((r) => ({ sha: r.slice(0, 40), message: r.slice(41) })));
   return { main, stable, commits, ...stableTarget(commits, tasks, findings, ci) };
+}
+
+function withExactReverts(git, commits) {
+  const inRange = new Set(commits.map((c) => c.sha));
+  const patchId = (from, to) => git(["patch-id", "--stable"], git(["diff-tree", "-p", "--no-color", "--no-ext-diff", from, to])).split(" ")[0];
+  return commits.map((c) => {
+    const named = [...new Set(Array.from(c.message.matchAll(REVERTS), (m) => m[1]))].filter((sha) => inRange.has(sha) && sha !== c.sha);
+    const own = named.length ? patchId(`${c.sha}^`, c.sha) : "";
+    return { ...c, reverts: own ? named.filter((sha) => patchId(sha, `${sha}^`) === own) : [] };
+  });
 }
 
 function describe(p) {
@@ -82,7 +92,8 @@ export function stableMove({ git, ci, tasks, findings, refuse, sha }) {
     refuse(`git fetch of main and ${STABLE} from origin failed (${String(e?.stderr ?? e?.message ?? e).trim().split("\n")[0]}), so ${STABLE} does not move. Nothing changed.`);
   }
   const p = plan({ git, ci, tasks, findings, refuse });
-  if (!p.sha) refuse(`${STABLE} has no target now, so it stays at ${short(p.stable)}. Nothing changed.\n${describe(p)}`);
+  if (!p.sha && sha === p.stable) return `${STABLE} is already at ${short(sha)}, the newest commit that the rule passes. Nothing changed.\n${describe(p)}`;
+  if (!p.sha) refuse(`${short(sha)} is not the target: no commit after ${STABLE} ${short(p.stable)} passes the rule yet, so ${STABLE} stays. Nothing changed.\n${describe(p)}`);
   if (p.sha !== sha) refuse(`${short(sha)} is not the target of the rule: the target is ${p.sha}. Nothing changed.\n${describe(p)}`);
   try { git(["merge-base", "--is-ancestor", p.stable, sha]); } catch { refuse(`${short(sha)} does not come after ${STABLE} ${short(p.stable)}, and ${STABLE} moves only forward. Nothing changed.`); }
   try {
