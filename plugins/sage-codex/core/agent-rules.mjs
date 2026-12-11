@@ -131,7 +131,7 @@ const PLUGIN_HOMES = { claude: [".claude", "CLAUDE_CONFIG_DIR"], "claude-code": 
 const PLUGIN_FIX = "Set the homes in the same command, as literal folders under the temp folder (or $TMPDIR), outside your home: HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>/.claude claude plugin ..., or HOME=<scratch> CODEX_HOME=<scratch>/.codex codex plugin .... An export, a sourced env file, a bash -c inside or a variable that the hook cannot read does not count.";
 const NO_PLUGIN = (word, why) => `an agent runs a claude or codex plugin command only with a scratch home, so ${quoted(word)} is refused: ${why}. With the real home, it changes the owner's installed plugins and marketplace clones. ${PLUGIN_FIX}`;
 function pluginHomeProblem(command, cwd, path, env) {
-  if (!/claude|codex/i.test(command)) return undefined;
+  if (!/claude|codex/i.test(command) || !/plugin/i.test(command)) return undefined;
   let runs;
   try {
     runs = programsRun(literalNames(command, { TMPDIR: env.TMPDIR }), cwd, path);
