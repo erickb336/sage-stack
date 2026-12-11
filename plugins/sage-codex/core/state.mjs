@@ -11,7 +11,7 @@ import { homedir, hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -31,7 +31,7 @@ import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
-import { readCi, stableMove, stableView } from "./stable.mjs";
+import { STABLE, STABLE_OFF, stableMove, stableView } from "./stable.mjs";
 import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
 import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
@@ -2148,7 +2148,7 @@ function planTaskChanges(before, id, changes, at, facts) {
   const matches = tasks.filter(row => row.id === id);
   if (matches.length !== 1) refuse("The task is missing or ambiguous.");
   let note = "";
-  const task = matches[0], from = task.state, decided = [], graph = waitGraph(tasks, facts.milestones, facts.gates, decisions), had = prsOf(task, decisions, facts.ledger);
+  const task = matches[0], decided = [], graph = waitGraph(tasks, facts.milestones, facts.gates, decisions), had = prsOf(task, decisions, facts.ledger);
   const approvals = changes.filter(kv => kv.startsWith("approval="));
   const states = changes.filter(kv => kv.startsWith("state="));
   if (states.length > 1) refuse(`${task.id} takes one state= in each command: name the state that it should reach, and the state tool walks the steps on the way. Nothing changed.`);
@@ -2222,7 +2222,7 @@ function planTaskChanges(before, id, changes, at, facts) {
       reasoned ||= back || skipped;
       walked = path;
     } else if (k === "pr") {
-      decided.push(...(notHeld(task, "pr="), setPr(task, v, "task set", at, from)));
+      decided.push(...(notHeld(task, "pr="), setPr(task, v, "task set", at)));
       if (v) apartFromPilot(task, graph, [...decisions, ...decided], facts.ledger, "pr", had);
     }
     else if (k === "branch") notHeld(task, "branch="), task.branch = v && (mayName(tasks, task, branchOf(v)) ? v : refuse(`${JSON.stringify(v)} is not a branch of ${task.id}: use [<prefix>/]${task.id.toLowerCase()}[-<words>], for example sage task ${task.id} set branch=sage/${task.id.toLowerCase()}, or the branch of another task of this logbook, to share its pull request`));
@@ -2382,8 +2382,7 @@ function move(task, to) {
   task.state = to;
 }
 
-function setPr(task, pr, why, at = now(), state = task.state) {
-  if (ENDED.includes(state) && pr && pr !== task.pr) refuse(`${task.id} is ${state}: an ended task keeps its pull request${task.pr ? ` (PR ${task.pr})` : ""}, so no other pull request counts as its reviewed work. For another pull request, add a new task for it (sage task add), or tell the owner. Nothing changed.`);
+function setPr(task, pr, why, at = now()) {
   const adoption = adoptionOf(task);
   if (adoption?.pr !== undefined && pr !== adoption.pr) refuse(`${task.id}'s adoption keeps PR ${adoption.pr}. Nothing changed.`);
   if (pr && !builds(task)) refuse(`${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size tiny, small or large, then give that task the PR.`);
@@ -2931,7 +2930,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -2951,7 +2950,7 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths= and team_review= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
@@ -2963,14 +2962,14 @@ function logbookConfig(dir, pairs) {
     else if (k === "docs_paths") {
       const globs = globsOf(v).join(","), why = docsPathsProblem(globs);
       set.docs_paths = why ? refuse(`docs_paths only adds to the documentation files (${DOCS_RULE}), and ${why}. Nothing changed.`) : globs || undefined;
-    } else if (k === "team_review") set.team_review = v === "yes" ? true : v === "no" ? undefined : refuse(`team_review is yes or no, not "${visible(v)}". Nothing changed.`);
+    } else if (k === "team_review" || k === "stable") set[k] = v === "yes" ? true : v === "no" ? undefined : refuse(`${k} is yes or no, not "${visible(v)}". Nothing changed.`);
     else if (k === "start") set.start = v === START_SAGE_MODE ? v : v === "normal" ? undefined : refuse(`start is ${START_SAGE_MODE} or normal, not "${visible(v)}". Nothing changed.`);
     else set.archived = v === "yes" ? true : v === "no" ? undefined : refuse(`archived is yes or no, not "${visible(v)}". Nothing changed.`);
   }
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}`;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}`;
   return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
 }
 function archiveChange(dir, was, archiving) {
@@ -4318,10 +4317,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     }
     case "stable": {
       if (!(sub === undefined || (sub === "move" && id === undefined))) refuse("stable takes no words, or move --sha <sha>: sage stable prints the target, then the chief runs sage stable move --sha <the target>.");
-      const root = projectRoot(project);
-      const [decisions, ledger] = [read(dir, "decisions"), read(dir, "ledger")];
-      const tasks = read(dir, "tasks").flatMap((t) => [...prsOf(t, decisions, ledger)].map((pr) => ({ ...t, pr })));
-      const input = { git: (args, input) => git(["-C", root, ...args], env, input), ci: readCi(githubReads(root, env)), tasks, findings: read(dir, "findings"), refuse };
+      if (!stableOn(dir)) return sub === "move" ? refuse(`${STABLE_OFF} Nothing changed.`) : `Nothing to do: ${STABLE_OFF}`;
+      const root = projectRoot(project), repo = prRepository(root) ?? refuse(`origin of ${visible(root)} is not a GitHub repository (https://github.com/<owner>/<name>), so GitHub cannot say which pull request each commit of main came from, and ${STABLE} stays. Nothing changed.`);
+      const clean = (head, pr) => judgeMerge(head, env, { pr, readOnly: true, project: root }, null, [], {});
+      const input = { git: (args, input) => git(["-C", root, ...args], env, input), gh: githubReads(root, env), repo, clean, refuse };
       return sub === "move" ? stableMove({ ...input, sha: opt.sha?.toLowerCase() }) : stableView(input);
     }
     case "storage": {

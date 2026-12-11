@@ -1980,16 +1980,19 @@ test("in sage mode a push takes core's push form, as in the Claude hook; outside
   spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
   const pushes = { "git push --force origin sage/t1": /^sage: sage mode never force-pushes/, "git push origin main": /^sage: work reaches main only through a pull request/,
     "git push": /^sage: name the remote and the branch/, "git push upstream sage/t1": /^sage: push to a remote of this checkout/, "git push origin HEAD:main": /^sage: work reaches main only through a pull request/,
-    "bash -c 'git push -f origin sage/t1'": /^sage: /, "git push origin +sage/t1": /^sage: sage mode never force-pushes/,
-    "git push origin stable": /^sage: stable is the branch that users install/, "git push origin HEAD:refs/heads/stable": /^sage: stable is the branch that users install/,
-    "git push origin +stable": /^sage: sage mode never force-pushes/ };
-  for (const mode of [{ sage: true, autopilot: false }, { sage: true, autopilot: true }]) {
-    w.mode(mode);
-    w.typed("sage mode", "autopilot on");
-    for (const extra of [{}, w.child("/root/sage_implementer_t1")]) {
-      for (const [command, why] of Object.entries(pushes)) assert.match(denied(w.send(pre("Bash", command, extra))) ?? "runs", why, command);
-      assert.equal(w.send(pre("Bash", "git push -u origin sage/t1", extra)), undefined, "the push form runs");
-      assert.equal(w.send(pre("Bash", "git push --delete origin sage/t9", extra)), undefined, "a branch delete");
+    "bash -c 'git push -f origin sage/t1'": /^sage: /, "git push origin +sage/t1": /^sage: sage mode never force-pushes/, "git push origin +stable": /^sage: sage mode never force-pushes/ };
+  const toStable = ["git push origin stable", "git push origin HEAD:refs/heads/stable"], TO_STABLE = /^sage: stable is the branch that users install/;
+  for (const on of [false, true]) {
+    if (on) for (const args of [["init"], ["config", "stable=yes"]]) assert.equal(w.sage(...args).status, 0, args.join(" "));
+    for (const mode of [{ sage: true, autopilot: false }, { sage: true, autopilot: true }]) {
+      w.mode(mode);
+      w.typed("sage mode", "autopilot on");
+      for (const extra of [{}, w.child("/root/sage_implementer_t1")]) {
+        for (const [command, why] of Object.entries(pushes)) assert.match(denied(w.send(pre("Bash", command, extra))) ?? "runs", why, command);
+        for (const command of toStable) assert[on ? "match" : "doesNotMatch"](denied(w.send(pre("Bash", command, extra))) ?? "runs", TO_STABLE, `${command}, the setting stable ${on ? "on" : "off"}`);
+        assert.equal(w.send(pre("Bash", "git push -u origin sage/t1", extra)), undefined, "the push form runs");
+        assert.equal(w.send(pre("Bash", "git push --delete origin sage/t9", extra)), undefined, "a branch delete");
+      }
     }
   }
   w.mode({ sage: false, autopilot: false });

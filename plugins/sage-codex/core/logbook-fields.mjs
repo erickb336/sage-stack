@@ -142,6 +142,7 @@ export function startsInSageMode(logbook) {
 
 export const COMMIT_EMAIL = /^[^\s<>"'`$\\@]+@[^\s<>"'`$\\@]+$/;
 export const COMMIT_NAME = /^[^\p{Cc}\p{Cf}'<>]{1,100}$/u;
+export const stableOn = (logbook) => logbookConfigFile(logbook, { strict: true })?.stable === true;
 export function commitIdentity(logbook) {
   const config = logbookConfigFile(logbook, { strict: true });
   const email = config?.commit_email, name = config?.commit_name;

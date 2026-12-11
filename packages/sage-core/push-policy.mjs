@@ -33,11 +33,11 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   if (typeof gitReader !== "function") throw new TypeError("readGit must be a function");
   if (typeof ghReader !== "function") throw new TypeError("readGh must be a function");
   if (typeof mainReason !== "string" || !mainReason.trim() || mainReason.length > 2048 || /[\x00-\x1f\x7f]/.test(mainReason)) throw new TypeError("mainReason must be a bounded message without control characters");
-  const PUSH_FORM = `git [-C <dir>] push [-u] [--no-follow-tags] [-o <option>] <remote> <branch>, with the name of a remote of the checkout and the literal name of the task's branch (or <branch>:refs/heads/<branch>, the same name on both sides): not the default branch, main or master, HEAD, @, ${STABLE}, a pattern, a variable, or another refspec with ":" or "+". To delete a branch: git push [--no-follow-tags] --delete <remote> <branch>`;
+  const PUSH_FORM = 'git [-C <dir>] push [-u] [--no-follow-tags] [-o <option>] <remote> <branch>, with the name of a remote of the checkout and the literal name of the task\'s branch (or <branch>:refs/heads/<branch>, the same name on both sides): not the default branch, main or master, HEAD, @, a pattern, a variable, or another refspec with ":" or "+". To delete a branch: git push [--no-follow-tags] --delete <remote> <branch>';
   const pushText = (text) => /\bpush\b/i.test(/\bgit\b([\s\S]*)/i.exec(text)?.[1] ?? "");
   const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
   const refuse = (why) => `${why} Push only with ${PUSH_FORM}.`;
-  function pushProblem(command, cwd, { owner, identity } = {}) {
+  function pushProblem(command, cwd, { owner, identity, stable } = {}) {
     let programs;
     try {
       ({ programs } = programsRun(command, cwd, undefined, { contextEvidence: true }));
@@ -49,7 +49,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       for (const { run, wrapper, uncertainDirectory } of programs) {
         if (wrapper) continue;
         if (programName(run.word) === "git" && /^push$/i.test(gitSubcommand(run.args, 0))) {
-          const form = pushForm(run.args, uncertainDirectory ? undefined : run.dir ?? cwd);
+          const form = pushForm(run.args, uncertainDirectory ? undefined : run.dir ?? cwd, stable);
           if (typeof form === "string") return refuse(form);
           const bar = ownerWhy(form, owner) ?? authorWhy(form, identity);
           if (bar) return bar;
@@ -184,7 +184,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   const FORCE = "sage mode never force-pushes. Push a new commit instead.";
   const FOLLOW = { why: "a push that follows tags (--follow-tags, or the git setting push.followTags) also sends annotated tags that it does not name, and the hook checks the email of a tag only when the push names it", fix: "without the tags that it does not name", flag: "--no-follow-tags" };
   const SUBMODULES = { why: "a push that recurses into submodules (the git setting push.recurseSubmodules or submodule.recurse) also pushes new commits of the submodules, and the hook does not check them", fix: "without the commits of the submodules", flag: "--recurse-submodules=no" };
-  function pushForm(words, dir) {
+  function pushForm(words, dir, guardsStable) {
     let force = false;
     let main = false;
     let stable = false;
@@ -224,7 +224,12 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     }
     if (force) return FORCE;
     if (main) return mainReason;
-    if (stable) return TO_STABLE;
+    if (stable && dir !== undefined && guardsStable) {
+      try { if (guardsStable(dir)) return TO_STABLE; } catch (e) {
+        if (e instanceof SlowRead) throw e;
+        return `the hook cannot read the project's setting stable (${e?.message ?? e}), so it cannot tell if ${STABLE} is the branch that users install, and it refuses the push. Nothing was sent. ${capital(REPORT)}.`;
+      }
+    }
     if (other) return other;
     if (names.length < 2) return "name the remote and the branch: a push with no branch pushes what the checkout's settings say, which can be main.";
     if (dir === undefined) return "the hook cannot tell which checkout this push runs in, after a cd that it cannot follow (cd $X, cd -). Name the checkout with git -C <dir>.";

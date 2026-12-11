@@ -1679,12 +1679,14 @@ test("T1212: a Codex lead records checks-fail on its own head and PR, never chec
   assert.match(await lead("run_add", { task: "T1", role: "qa" }).then((r) => String(r.error)), /^sage: T1's head [0-9a-f]{7} has checks-fail in the ledger/, "T980: no QA on the failed head");
 });
 
-test("T1429: the stable tool reads the target for any caller; only the chief moves stable, never a role agent or a lead", async (t) => {
+test("T1429: the stable tool reads for any caller; only the chief moves stable, never a role agent or a lead; with the setting off it does nothing", async (t) => {
   const w = await leadWorld(t);
-  const noMain = /^sage: this checkout has no origin\/main\. Run git fetch origin, then try again\. Nothing changed\.$/;
-  assert.match((await w.call("stable", {})).error, noMain, "the chief reads it");
-  assert.match((await w.call("stable", {}, { agent: "/root/sage_qa_t1_r9" })).error, noMain, "a role agent reads it: a read form");
+  const off = /^Nothing to do: the stable rule is off for this project/;
+  assert.match(await w.call("stable", {}), off, "the chief reads it");
+  assert.match(await w.call("stable", {}, { agent: "/root/sage_qa_t1_r9" }), off, "a role agent reads it: a read form");
   assert.equal((await w.call("stable", { move: true, sha: "a".repeat(40) }, { agent: "/root/sage_qa_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report");
   assert.equal((await w.lead("stable", { move: true, sha: "a".repeat(40) })).denied, OFF_LIST("stable"));
-  assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: git fetch of main and stable from origin failed/, "the chief's move runs, and stops at the fetch");
+  assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: the stable rule is off for this project[^]*Nothing changed\.$/, "the chief's move runs, and stops at the setting");
+  assert.match(await w.call("config", { settings: { stable: "yes" } }), / stable=yes$/);
+  assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: origin of .* is not a GitHub repository/, "with the setting on, the move reads origin");
 });

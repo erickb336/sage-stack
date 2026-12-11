@@ -178,12 +178,40 @@ A risk flag adds the security review, and then a tiny task needs 2 clean cycles 
 
 Both plugin catalogs (Claude Code and Codex) take sage from the `stable` branch of the repository, not from `main`. A change merges into `main`, and `stable` follows only after the change passed its reviews. So when you update sage, you get only reviewed versions.
 
-- **The rule.** The target of `stable` is the newest commit of `main` where each change since `stable` has its reviews clean (its task is merged and has no open medium or high finding), or is reverted by a commit at or before the target whose change is its exact reverse (the same `git patch-id`, so a partial or mixed revert counts as none). CI must have passed on `main` for that commit.
-- **What holds it.** A commit with no task, a change that waits for its reviews, and a revert after the target hold `stable` before them.
-- **The move.** Only the chief moves `stable`, with the state tool: `sage stable` prints the target, and `sage stable move --sha <target>` pushes it. The move checks that the commit is the target and comes after `stable`, and it never force-pushes.
+- **The rule.** The chief moves `stable` to the newest commit of `main` where each commit since `stable` passes, with CI passed on `main` for that commit.
+- **A commit that passes.** GitHub says which pull request merged it, and the merge check finds that pull request's head clean: the same clean cycles and checks-pass that a merge needs, with no open medium or high finding of its tasks. A commit also passes when a commit at or before the target reverts it exactly (the same `git patch-id`, so a partial or mixed revert counts as none).
+- **What holds it.** A commit that GitHub links to no merged pull request (for example a direct push), a pull request whose head has no clean cycles (for example a hand merge), and a revert after the target hold `stable` before them. The task records of the logbook do not count: only GitHub's link and the verdicts on the head.
+- **The move.** Only the chief moves `stable`, with the state tool: `sage stable` fetches `main` and `stable` from origin and prints the target, and `sage stable move --sha <target>` pushes it. The move checks that the commit is the target and comes after `stable`, and it never force-pushes.
+- **When GitHub cannot answer.** When `gh` is offline, at a rate limit or not logged in, `stable` stays, and the line of the first commit that it could not read says what to do.
 - **Other pushes.** In sage mode, the hook refuses any other push to `stable`.
 - **Your update.** In Claude Code, run `claude plugin marketplace update sage`, then `claude plugin update sage@sage`, then start a new session ([why two commands](using-sage.md#to-update-sage)). In Codex, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
-- **GitHub's rule.** A rule on GitHub blocks a force push and a delete of `stable`. The owner of the repository sets it once.
+
+### The setting
+
+The stable rule is for a project that installs from a `stable` branch, such as sage's own repository. It is off by default. With it off, `sage stable` says that there is nothing to do, `sage stable move` is refused, the hook leaves pushes to a `stable` branch alone, and the chief does not move `stable` after a merge.
+
+To turn it on for a project, the chief runs `sage config stable=yes` in that project. `sage config stable=no` turns it off.
+
+### Set up stable once
+
+The owner of the repository does these steps once:
+
+1. Create the `stable` branch at the tip of `main` on GitHub.
+2. Add a ruleset for `stable` on GitHub that restricts deletions and blocks force pushes. Do not select "Restrict updates": the chief's move is a normal push.
+3. The chief merges the change that adds the stable rule, and CI passes on `main`.
+4. The owner moves `stable` forward once by hand (see the next section), to the merge of that change.
+5. The chief turns the setting on: `sage config stable=yes`.
+
+### Move stable by hand
+
+A waits line can say that the owner moves `stable` by hand, for example for a direct push to `main` that no pull request reviewed. Do this only after you read the change and accept it. Or revert the change in a new pull request, which sage reviews.
+
+In a terminal, in your clone of the repository:
+
+1. Run `git fetch origin`.
+2. Read the commits that `stable` gets: `git log --oneline origin/stable..<sha>`, where `<sha>` is the commit that you accept.
+3. Run `git push origin <sha>:refs/heads/stable`. The push is a normal push, so git refuses it when `stable` would move back.
+4. Tell the chief. The next `sage stable` starts after that commit.
 
 ## The arena
 

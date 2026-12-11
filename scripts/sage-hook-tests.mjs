@@ -636,13 +636,18 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
 });
 
-test("T1429: a push to stable, or to a tag named stable, is refused in every form: only the state tool's stable move moves it", () => {
+test("T1429: with the project's setting stable=yes, a push to stable, or to a tag named stable, is refused in every form; with the setting off, the hook leaves stable alone", () => {
   const s = session();
   s.send(prompt("sage mode"));
+  const tool = (...args) => spawnSync("node", [TOOL, ...args, "--project", FEATURE], { encoding: "utf8", env: s.vars });
   const TO_STABLE = /^sage: stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs, and no tag takes its name\. .*Push only with git \[-C <dir>\] push/;
   const toStable = ["git push origin stable", "git push origin refs/heads/stable", "git push origin HEAD:stable", "git push origin feat:refs/heads/stable",
     "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "sudo git push origin stable",
     "git push origin refs/tags/stable", "git push origin stable:refs/tags/stable", "git push origin v1:refs/tags/stable", "git push --delete origin refs/tags/stable"];
+  assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "no logbook: the setting is off");
+  assert.equal(tool("init").status, 0);
+  assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "a logbook with the setting off");
+  assert.equal(tool("config", "stable=yes").status, 0);
   assert.deepEqual([...wrongRefusals(s, toStable, TO_STABLE), ...wrongRefusals(s, ["git push origin +stable", "git push -f origin feat:stable"], FORCE)], []);
 });
 
