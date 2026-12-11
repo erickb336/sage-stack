@@ -17,7 +17,7 @@ export function landingRule(sources, logbookKey = null) {
     const root = roots.get(id), missed = outsideCounts().misses, result = logbookKey === null
       ? mergeCheck(sha, { SAGE_HOME: root }, { pr, readOnly: true, checkout })
       : boardLandingCheck(sha, { SAGE_HOME: root }, logbookKey.slice(id.length + 1), pr, checkout);
-    return outsideCounts().misses > missed ? { ok: false, scope, unread: true, reason: "the board is still reading the project's checkout" } : { ok: result.ok, scope, reason: result.reason.split(`${root}${sep}`).join("") };
+    return outsideCounts().misses > missed ? { ok: false, scope, unread: true, reason: "the board is still reading the project's checkout" } : { ok: result.ok, scope, ...(result.review && { review: true }), reason: result.reason.split(`${root}${sep}`).join("") };
   };
 }
 
