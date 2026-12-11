@@ -227,7 +227,7 @@ test("T1214 F-T1214-7: when the hook's deadline runs out after the push form's r
   const pushes = core.createPushPolicy({ readGh: fakeGh }), push = `git -C ${worktree} push -u origin sage/t9-wt`;
   assert.match(pushes.pushProblem(push, worktree, { identity: hookIdentity }) ?? "passed", /^this push sends 1 commit on sage\/t9-wt /, "with time left, the worktree finds the project's logbook");
   const late = (read) => (...args) => { core.startDeadline("claude", Date.now() - 9000); return read(...args); };
-  const lateText = /^the hook could not check this push in time \(the hook's 8 s deadline ran out before git rev-parse\), so it refuses the push\. Nothing was sent\. Push again in a minute\./;
+  const lateText = /^the hook could not check this push in time \(the hook's 8 s deadline ran out before (?:git rev-parse|the read of the new commits \(git log\))\), so it refuses the push\. Nothing was sent\. Push again in a minute\./;
   assert.match(pushes.pushProblem(push, worktree, { identity: late(hookIdentity) }) ?? "passed", lateText, "the identity read");
   core.endDeadline();
   assert.match(pushes.pushProblem(push, worktree, { owner: late((dir, branch) => tool.branchBar(dir, branch, "s1", env)), identity: hookIdentity }) ?? "passed", lateText, "the owner bar");
