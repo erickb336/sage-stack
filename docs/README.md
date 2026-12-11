@@ -8,6 +8,7 @@ This is the index of sage's documentation, by reader. Start with the [README](..
 - [Learn sage in 5 minutes](guide/learn-sage.md): one small task from your first message to a merged pull request.
 - [How sage works](guide/how-it-works.md): the loops, the team, the routes and a task's life.
 - [FAQ and credits](guide/faq.md): cost, safety, which projects fit, and the work that sage comes from.
+- [Eval results](evals/README.md): what sage measured about its own work, with the numbers and what changed because of them.
 
 ## If you use sage
 
