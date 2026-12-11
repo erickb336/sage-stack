@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
 import { canonical } from "./protected-paths.mjs";
-import { commandWritePart, gitDestroysWork, removalOutsideRun, scratchTarget } from "./shell-write-policy.mjs";
+import { commandWritePart, gitDestroysWork, literalNames, removalOutsideRun, scratchTarget } from "./shell-write-policy.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
 
 const fold = (text) => text.normalize("NFKC").toLowerCase();
@@ -127,7 +127,35 @@ function identityProblem(args, vars, identity) {
   return NO_IDENTITY(wanted, sub, used);
 }
 
-export function agentCommandProblem(command, cwd, path = process.env.PATH ?? "", { identity = () => undefined, looks = true } = {}) {
+const PLUGIN_HOMES = { claude: [".claude", "CLAUDE_CONFIG_DIR"], "claude-code": [".claude", "CLAUDE_CONFIG_DIR"], codex: [".codex", "CODEX_HOME"] };
+const PLUGIN_FIX = "Set the homes in the same command, as literal folders under the temp folder (or $TMPDIR), outside your home: HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>/.claude claude plugin ..., or HOME=<scratch> CODEX_HOME=<scratch>/.codex codex plugin .... An export, a sourced env file, a bash -c inside or a variable that the hook cannot read does not count.";
+const NO_PLUGIN = (word, why) => `an agent runs a claude or codex plugin command only with a scratch home, so ${quoted(word)} is refused: ${why}. With the real home, it changes the owner's installed plugins and marketplace clones. ${PLUGIN_FIX}`;
+function pluginHomeProblem(command, cwd, path, env) {
+  if (!/claude|codex/i.test(command)) return undefined;
+  let runs;
+  try {
+    runs = programsRun(literalNames(command, { TMPDIR: env.TMPDIR }), cwd, path);
+  } catch (e) {
+    return /\bplugins?\b/i.test(bare(command)) ? `${unreadable(e, "a claude or codex plugin command")} ${PLUGIN_FIX}` : undefined;
+  }
+  const home = resolve(env.HOME || homedir());
+  const scratch = (value) => typeof value === "string" && isAbsolute(value) && resolve(value) !== home && !resolve(value).startsWith(`${home}/`) && scratchTarget(value, cwd, TEMP);
+  for (const { word, args, vars = [] } of runs) {
+    const [dot, setting] = PLUGIN_HOMES[programName(word).replace(/(?<=.)@.*$/, "")] ?? [];
+    if (!setting || !args.some((a) => /^plugins?$/.test(a))) continue;
+    const set = Object.fromEntries(vars.map((v) => [v.slice(0, v.indexOf("=")), v.slice(v.indexOf("=") + 1)]));
+    const folder = (setting in set ? set[setting] : env[setting]) || join(set.HOME ?? home, dot);
+    const shown = [word, ...args].join(" ");
+    if (!("HOME" in set)) return NO_PLUGIN(shown, "the command does not set HOME, so it runs with your real home");
+    if (!scratch(set.HOME)) return NO_PLUGIN(shown, `HOME=${set.HOME} is not a literal folder under the temp folder, outside your home and the project`);
+    if (!scratch(folder)) return NO_PLUGIN(shown, `its ${setting} would be ${folder}, which is not a literal folder under the temp folder, outside your home and the project`);
+  }
+  return undefined;
+}
+
+export function agentCommandProblem(command, cwd, path = process.env.PATH ?? "", { identity = () => undefined, looks = true, env = process.env } = {}) {
+  const plugin = pluginHomeProblem(command, cwd, path, env);
+  if (plugin) return plugin;
   const refuse = (word, ...names) => (names.some((n) => isProcess(n)) ? NO_PROCESS : NO_LOOK)(word);
   let runs;
   try {
