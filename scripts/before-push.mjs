@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -118,21 +118,16 @@ function runOne(root, logs, command, args, env) {
     child.stderr.on("data", (chunk) => { out += chunk; });
     child.on("close", (code) => {
       writeFileSync(log, out);
-      resolve({ ok: code === 0, time: seconds(start), log, tail: out.trimEnd().split("\n").slice(-30).join("\n") });
+      resolve({ ok: code === 0, time: seconds(start), tail: out.trimEnd().split("\n").slice(-30).join("\n") });
     });
   });
 }
 
 async function pool(items, size, work) {
-  const results = new Array(items.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length) {
-      const k = next++;
-      results[k] = await work(items[k]);
-    }
+    while (next < items.length) await work(items[next++]);
   }));
-  return results;
 }
 
 export async function beforePush(root, { base, list = false, print = console.log } = {}) {
@@ -155,21 +150,18 @@ export async function beforePush(root, { base, list = false, print = console.log
     }
   }
   const changed = changedFiles(root, from);
-  const picked = selectTests(root, from, changed);
+  const picked = selectTests(root, from, changed, logs);
   print(`${changed.length} files changed since ${from.slice(0, 12)}; ${picked.length} test files read them:`);
   if (list) {
     for (const { file, why } of picked) print(`  ${file}: ${why}`);
     return { failed, logs, picked };
   }
   const browserReady = !picked.some((p) => p.browser) || spawnSync(process.execPath, ["scripts/browser-prerequisite.mjs", "check"], { cwd: root, env, stdio: "ignore" }).status === 0;
-  const runs = await pool(picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
-    if (p.browser && !browserReady) return { skipped: true };
+  await pool(picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
+    if (p.browser && !browserReady) return print(`- ${p.file}: skipped, no pinned browser (node scripts/browser-prerequisite.mjs setup); CI's static job runs it. It ${p.why}`);
     const shard = ciShard(root, p.file);
-    return runOne(root, logs, process.execPath, ["--test", p.file], shard ? { ...env, TEST_SHARD: shard } : env);
-  });
-  picked.forEach((p, k) => {
-    if (runs[k].skipped) print(`- ${p.file}: skipped, no pinned browser (node scripts/browser-prerequisite.mjs setup); CI's static job runs it. It ${p.why}`);
-    else step(runs[k].ok, `${p.file} (${runs[k].time}): ${p.why}`, runs[k].tail);
+    const done = await runOne(root, logs, process.execPath, ["--test", p.file], shard ? { ...env, TEST_SHARD: shard } : env);
+    step(done.ok, `${p.file} (${done.time}): ${p.why}`, done.tail);
   });
   const open = lines(git(root, "status", "--porcelain"));
   step(!open.length, open.length ? `no commit holds ${open.length} of the changes (git status), so a push would not carry what this run tested: commit them` : "every change is in a commit");
@@ -177,7 +169,7 @@ export async function beforePush(root, { base, list = false, print = console.log
   return { failed, logs, picked };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const args = process.argv.slice(2), options = {};
   for (let k = 0; k < args.length; k++) {
     if (args[k] === "--list") options.list = true;
