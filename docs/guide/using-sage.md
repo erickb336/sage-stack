@@ -1351,6 +1351,12 @@ Every speed change runs as a trial on the speed-quality scorecard. Half of the t
 - Each trial has its own split, so several trials run on the same tasks at the same time (a factorial): each trial compares half of all its tasks with the other half.
 - `trial stop <T> --why "<reason>"` ends the trial: new tasks get no arm of it.
 
+**The first trial: a tighter brief (T1433).** It starts after you update the plugin, when the chief runs `trial start T1433`.
+
+- **Trial arm:** the BUDGET field of the build brief also names the files to change, the test that proves the change and a line budget. The line budget is a guide: the implementer may go past it, and says why in its report.
+- **Base arm:** the brief stays as before.
+- **Expected gain:** about 5 to 10 of a small build's 22 minutes, 1.2x to 1.6x (estimate; T1425 research, part 4).
+
 **Your line.** `scorecard` prints one line for each trial: its task and name, its result (trial, keep, drop or harm stop), then the measured numbers, base arm first: the PRs merged in each arm, each bar's value in the base arm and the trial arm and its state (holding, held or harm), the build minutes and output tokens, and the next check. A line with sample data:
 
 ```text

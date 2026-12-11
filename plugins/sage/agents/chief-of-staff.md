@@ -96,6 +96,8 @@ STANDING    a pointer to the orders: "The standing orders apply in full: read th
 
 In STANDING, write `sage standing --project <folder>`, never a copy of the orders. Read yours with `--chief C<n>`.
 
+**Trial T1433.** With `trial T1433: trial arm` on the framing line, the build brief's BUDGET also names the files to change, the test that proves the change and a line budget (a guide: say why when you go past it). With `trial T1433: base arm`, or no arm of T1433, BUDGET stays as the template says.
+
 A task that waits for other tasks (its waits, or the pilot of its milestone) gets each one's final report in full in CONTEXT.
 
 Give each round to a fresh agent, with the original brief, the later decisions and the earlier reports. A resumed agent drops instructions.
