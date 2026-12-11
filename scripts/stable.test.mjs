@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { stableTarget } from "../packages/sage-core/stable.mjs";
+import { stableMove, stableTarget } from "../packages/sage-core/stable.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TOOL = join(ROOT, "plugins/sage/skills/sage/sage.mjs");
@@ -204,6 +204,54 @@ test("T1429: sage stable prints the target; stable move moves a bare remote's st
   const side = w.run("stable", "move", "--sha", c2);
   assert.equal(side.status, 1);
   assert.match(side.stderr, /is not in main's history, so it cannot move forward on main/);
+});
+
+test("T1429: each waits line gives the next action: gh that cannot read CI names gh auth status; a commit with no pull request number or no task names who acts", (t) => {
+  const w = world(t);
+  w.merge(0);
+  w.git(w.project, "push", "-q", "origin", "main:stable");
+  assert.equal(w.run("init").status, 0);
+  w.tasks(["merged"]);
+  const c1 = w.merge(1), c2 = w.land("a direct commit", { "d.txt": "d" }), c3 = w.merge(3);
+  w.git(w.project, "fetch", "-q", "origin");
+  writeFileSync(join(w.base, "gh.json"), JSON.stringify({ fail: "commits/" }));
+  const view = w.run("stable");
+  assert.equal(view.status, 0, view.stderr);
+  assert.deepEqual(view.stdout.split("\n").filter((l) => l.startsWith("waits:")), [
+    `waits: ${c1.slice(0, 7)} PR 1 T1: gh could not read CI on main for it. Check gh auth status, then run sage stable again`,
+    `waits: ${c2.slice(0, 7)}: no pull request number in its subject, so no task. Next: tell the owner, who moves stable past it by hand or reverts it`,
+    `waits: ${c3.slice(0, 7)} PR 3: no task of the logbook has this pull request. Next: set it on its task (task <T> set pr=3), or tell the owner`,
+  ]);
+});
+
+test("T1429: stable move shows the remote's reason when origin rejects the push, and says already at when origin holds the SHA", (t) => {
+  const w = world(t);
+  const start = w.merge(0);
+  w.git(w.project, "push", "-q", "origin", "main:stable");
+  assert.equal(w.run("init").status, 0);
+  w.tasks(["merged"]);
+  const c1 = w.merge(1);
+  w.ci({ [c1]: "success" });
+  const hook = join(w.origin, "hooks/pre-receive");
+  writeFileSync(hook, "#!/bin/sh\necho 'stable is locked today' >&2\nexit 1\n", { mode: 0o755 });
+  const refused = w.run("stable", "move", "--sha", c1);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /git push of [0-9a-f]{7} to stable failed \(\[remote rejected\] \(pre-receive hook declined\)\)/);
+  assert.equal(w.remoteStable(), start);
+  rmSync(hook);
+
+  const raced = (to) => (args, input) => {
+    if (args[0] === "push") w.git(w.origin, "update-ref", "refs/heads/stable", to);
+    return execFileSync("git", ["-C", w.project, ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+  };
+  const refuse = (text) => { throw new Error(text); };
+  const move = (git) => stableMove({ git, ci: () => "pass", tasks: [{ id: "T1", pr: "1", state: "merged" }], findings: [], refuse, sha: c1 });
+  assert.equal(move(raced(c1)), `stable on origin is already at ${c1.slice(0, 7)}: another move put it there after the fetch. Nothing changed.`);
+  assert.equal(w.remoteStable(), c1);
+  w.git(w.origin, "update-ref", "refs/heads/stable", start);
+  const c2 = w.merge(2);
+  assert.throws(() => move(raced(c2)), /git push of [0-9a-f]{7} to stable failed \(\[rejected\] \(non-fast-forward\)\)/, "origin's stable moved past the SHA after the fetch");
+  assert.equal(w.remoteStable(), c2);
 });
 
 test("T1429: both plugin catalogs install sage from the stable branch of the repository", () => {

@@ -14,7 +14,8 @@ const short = (sha) => sha.slice(0, 7);
 function changeOf({ sha, message }, i, byPr, open, reverted) {
   const m = PULL.exec(message.split("\n")[0]), pr = m?.[1] ?? m?.[2], task = pr && byPr.get(pr);
   const label = `${short(sha)}${pr ? ` PR ${pr}` : ""}${task ? ` ${task.id}` : ""}`;
-  const why = !pr ? "no pull request number in its subject, so no task" : !task ? "no task of the logbook has this pull request"
+  const why = !pr ? "no pull request number in its subject, so no task. Next: tell the owner, who moves stable past it by hand or reverts it"
+    : !task ? `no task of the logbook has this pull request. Next: set it on its task (task <T> set pr=${pr}), or tell the owner`
     : !REVIEWED.includes(task.state) ? `${task.id} is ${task.state}, not merged after its reviews` : open.has(task.id) ? `${task.id} has an open medium or high finding` : null;
   const by = reverted.get(sha);
   return { sha, label, why, revertedAt: by !== undefined && by > i ? by : undefined };
@@ -38,14 +39,14 @@ export function stableTarget(mainCommits, tasks, findings, ci) {
 function waitWhy(c) {
   if (c.revertedAt !== undefined) return `reverted by a later commit; stable passes it only with its revert`;
   if (c.why) return c.why;
-  if (c.ci) return c.ci === "none" ? "no CI check ran on main for it" : `CI on main: ${c.ci}`;
+  if (c.ci) return c.ci === "none" ? "no CI check ran on main for it" : c.ci === "unread" ? "gh could not read CI on main for it. Check gh auth status, then run sage stable again" : `CI on main: ${c.ci}`;
   return "waits for an earlier commit";
 }
 
 export function readCi(gh) {
   return (sha) => {
     let runs;
-    try { runs = gh(["api", `${REPO}/commits/${sha}/check-runs?per_page=100`, "--paginate", "--jq", ".check_runs[] | {status, conclusion} | @json"], `gh api commits/${short(sha)}/check-runs`); } catch { return "unknown"; }
+    try { runs = gh(["api", `${REPO}/commits/${sha}/check-runs?per_page=100`, "--paginate", "--jq", ".check_runs[] | {status, conclusion} | @json"], `gh api commits/${short(sha)}/check-runs`); } catch { return "unread"; }
     if (!Array.isArray(runs) || runs.some((r) => typeof r?.status !== "string")) return "unknown";
     if (!runs.length) return "none";
     if (runs.some((r) => r.status !== "completed")) return "pending";
@@ -96,10 +97,14 @@ export function stableMove({ git, ci, tasks, findings, refuse, sha }) {
   if (!p.sha) refuse(`${short(sha)} is not the target: no commit after ${STABLE} ${short(p.stable)} passes the rule yet, so ${STABLE} stays. Nothing changed.\n${describe(p)}`);
   if (p.sha !== sha) refuse(`${short(sha)} is not the target of the rule: the target is ${p.sha}. Nothing changed.\n${describe(p)}`);
   try { git(["merge-base", "--is-ancestor", p.stable, sha]); } catch { refuse(`${short(sha)} does not come after ${STABLE} ${short(p.stable)}, and ${STABLE} moves only forward. Nothing changed.`); }
+  let pushed;
   try {
-    git(["push", "--quiet", "--no-follow-tags", "--no-verify", "origin", `${sha}:refs/heads/${STABLE}`]);
+    pushed = git(["push", "--porcelain", "--no-follow-tags", "--no-verify", "origin", `${sha}:refs/heads/${STABLE}`]);
   } catch (e) {
-    refuse(`git push of ${short(sha)} to ${STABLE} failed (${String(e?.stderr ?? e?.message ?? e).trim().split("\n")[0]}). A push that is not a forward move is refused by git, with no force. Run sage stable again. Nothing changed.`);
+    const said = `${e?.stdout ?? ""}\n${e?.stderr ?? e?.message ?? e}`.split("\n").map((l) => l.trim());
+    const why = said.find((l) => /^!\t/.test(l))?.split("\t").slice(2).join(" ") || said.find((l) => /rejected|denied|error|fatal|refus/i.test(l)) || said.filter(Boolean).at(-1);
+    refuse(`git push of ${short(sha)} to ${STABLE} failed (${why}). A push that is not a forward move is refused by git, with no force. Run sage stable again. Nothing changed.`);
   }
+  if (/^=\t/m.test(pushed)) return `${STABLE} on origin is already at ${short(sha)}: another move put it there after the fetch. Nothing changed.`;
   return `${STABLE} moved ${short(p.stable)} → ${short(sha)}: ${p.index + 1} commit${p.index ? "s" : ""}. Users get it at their next update.`;
 }
