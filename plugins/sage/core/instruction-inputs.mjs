@@ -9,8 +9,9 @@ import { createRequire } from "node:module";
 const FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
 let reader;
 const importWords = markdown => {
-  try { reader ??= createRequire(import.meta.url)("./import-words.mjs"); } catch { reader = {}; }
-  if (!reader.pinned) throw Error("no Markdown lexer", { cause: "install the pinned marked package (npm ci), or use the built plugin" });
+  try { reader ??= createRequire(import.meta.url)("./import-words.mjs"); }
+  catch (error) { reader = error.code === "ERR_REQUIRE_ESM" ? { cause: "sage needs Node 20.19 or later, or 22.12 or later; you run " + process.version } : {}; }
+  if (!reader.pinned) throw Error("no Markdown lexer", { cause: reader.cause ?? "install the pinned marked package (npm ci), or use the built plugin" });
   return reader.importWords(markdown.slice(FRONTMATTER.exec(markdown)?.[0].length ?? 0));
 };
 

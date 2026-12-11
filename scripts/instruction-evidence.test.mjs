@@ -1196,6 +1196,22 @@ test("F-T1407-8: a copy of the core sources with no node_modules (the board's st
   assert.deepEqual(instructionExposure(h.project,head).unresolved,[],"the built plugin carries the lexer and reads the import");
 });
 
+test("F-T1407-26: on a Node that cannot require an ES module, the built plugin's merge check names the Node version and the fix", t => {
+  const w = flows(t, h => {
+    const main = h.commit({"CLAUDE.md":"# Harbor\n\n@docs/rules.md\n","docs/rules.md":"Keep UTC.\n"});
+    h.git("update-ref","refs/remotes/origin/main",main);
+    return main;
+  });
+  const tool = new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url).pathname;
+  const run = child_process.spawnSync(process.execPath, ["--no-experimental-require-module", tool, "merge-check", "--sha", w.head, "--pr", "41", "--project", w.project], { env: w.env, encoding: "utf8" });
+  const said = run.stdout + run.stderr;
+  assert.notEqual(run.status, 0, "the merge check holds the PR: " + said);
+  assert.ok(said.includes("CLAUDE.md: sage cannot read the @ imports of this file with Claude Code's Markdown grammar: sage needs Node 20.19 or later, or 22.12 or later; you run " + process.version), "the hold names the version and the fix: " + said);
+  assert.ok(!said.includes("install the pinned marked package"), "the hold does not send a user of the built plugin to npm ci");
+  const here = w.check();
+  assert.equal(here.ok, true, "the same PR merges on a Node that requires ES modules: " + here.reason);
+});
+
 const UNREAD = "sage cannot read the @ imports of this file";
 const READS = [
   ["F-T1407-9 a copy of the core sources with no node_modules, when the PR changes only a file that CLAUDE.md imports", {"CLAUDE.md":"# Harbor\n\n@docs/rules.md\n","docs/rules.md":"Keep UTC.\n"}, {}, {"docs/rules.md":RULE}, {hold:"CLAUDE.md",why:"install the pinned marked package"}, "copy"],
