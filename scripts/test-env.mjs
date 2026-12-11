@@ -1,9 +1,13 @@
-const LEAKS = /^(?:SAGE_(?!HOME$)|GIT_|GH_(?!CONFIG_DIR$)|GITHUB_|CLAUDE_|AGENT_KIT_|FAKE_GH_)/;
+const LEAKS = /^(?:SAGE_|GIT_|GH_(?!CONFIG_DIR$)|GITHUB_|CLAUDE_|AGENT_KIT_|FAKE_GH_|CODEX_HOME$|XDG_CONFIG_HOME$)/;
 for (const name of Object.keys(process.env)) if (LEAKS.test(name)) delete process.env[name];
-import { realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 process.env.TMPDIR = realpathSync(tmpdir());
+const startHome = process.env.HOME;
+const scratchHome = mkdtempSync(join(tmpdir(), "sage-test-home-"));
+process.env.HOME = scratchHome;
+process.on("exit", () => rmSync(scratchHome, { recursive: true, force: true }));
 process.env.SAGE_SHARED_HOME = join(tmpdir(), `sage-test-shared-${process.pid}`);
 process.on("exit", () => rmSync(process.env.SAGE_SHARED_HOME, { recursive: true, force: true }));
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
@@ -19,7 +23,7 @@ import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 const homedir = os.homedir, reached = [];
 const account = (() => { try { return os.userInfo().homedir; } catch { return undefined; } })();
-const realHomes = new Set([homedir(), account].filter(Boolean));
+const realHomes = new Set([startHome, account].filter(Boolean).map((home) => resolve(home)));
 const callerOf = (stack) => (stack.split("\n")[2] ?? "").trim();
 const refuse = (what, caller) => {
   reached.push(caller);
@@ -33,7 +37,10 @@ for (const name of ["spawn", "spawnSync", "execFile", "execFileSync", "exec", "e
   const call = childProcess[name];
   childProcess[name] = function (...args) {
     const options = args.find((arg) => arg && typeof arg === "object" && !Array.isArray(arg)), caller = callerOf(new Error().stack);
-    if (options?.env && !options.env.HOME && !caller.includes("/node_modules/")) refuse(`${name}() with an env that has no HOME`, caller);
+    if (options?.env && !caller.includes("/node_modules/")) {
+      if (!options.env.HOME) refuse(`${name}() with an env that has no HOME`, caller);
+      if (realHomes.has(resolve(options.env.HOME))) refuse(`${name}() with an env whose HOME is the real home`, caller);
+    }
     if (options?.env) { options.env.NODE_OPTIONS = withGuard(options.env.NODE_OPTIONS ?? ""); options.env[LOG] ??= process.env[LOG]; }
     if (options?.env && !["NODE_TEST_CONTEXT", "SAGE_TEST_PIDS", "SAGE_TEST_MACHINE_ID"].some((mark) => Object.hasOwn(options.env, mark))) options.env.SAGE_TEST_PIDS = "{}";
     return call.apply(this, args);

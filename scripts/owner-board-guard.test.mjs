@@ -69,7 +69,7 @@ async function decoyHome(t) {
   const holder = createServer((socket) => { accepted.push(socket.remotePort); socket.destroy(); });
   await new Promise((done) => holder.listen(port, "127.0.0.1", done));
   t.after(async () => { await new Promise((done) => holder.close(done)); rmSync(home, { recursive: true, force: true }); });
-  const setup = (body) => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${JSON.stringify(SETUP)};\nimport { spawnSync } from "node:child_process";\n${body}`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, SAGE_TEST_GUARDED_PORTS: String(port) } });
+  const setup = (body) => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${JSON.stringify(SETUP)};\nimport { spawnSync } from "node:child_process";\n${body}`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
   return { home, accepted, setup };
 }
 
