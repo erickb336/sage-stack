@@ -107,6 +107,8 @@ export function frameLines(node, width) {
   return { lines: rows, problems, here };
 }
 
+export const pickFirst = (b) => (Number.isInteger(b.pick) && b.pick > 0 && b.pick < b.rows.length ? { ...b, rows: [b.rows[b.pick], ...b.rows.filter((_, i) => i !== b.pick)], pick: 0 } : b);
+
 export function prepareMessage(input) {
   const problems = [];
   const msg = input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -136,7 +138,7 @@ export function prepareMessage(input) {
       problems.push(...pictureProblems(lines.lines, width).map((p) => `${path}[${k}] (${b.title}): ${p}`));
       return { ...b, lines: lines.lines };
     }
-    if (b.t === "table" && b.pick) return { ...b, rows: [b.rows[b.pick], ...b.rows.filter((_, i) => i !== b.pick)], pick: 0 };
+    if (b.t === "table") return pickFirst(b);
     if (b.t === "toggle") for (const p of [...b.after, ...b.today]) problems.push(...pictureProblems(p.lines, width).map((x) => `${path}[${k}] (${p.title}): ${x}`));
     return b;
   });

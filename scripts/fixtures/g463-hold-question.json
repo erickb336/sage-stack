@@ -1,0 +1,14 @@
+{"kind":"question","title":"Import reader: raise sage's minimum Node version to fix the last problem?","blocks":[
+{"t":"field","label":"Where","text":"The import reader makes the merge check read Claude Code's rule files the way Claude Code reads them. It was reviewed clean. Its merge with today's main then failed one CI test on a slow runner, and the repair made the reader load only when it is needed. That repair breaks on older Node versions: on Node 20.0-20.18 and 22.0-22.11 the plugin would hold every pull request of a project with a CLAUDE.md, and its message names a wrong fix. The three repair rounds are used up, so the task is held."},
+{"t":"field","label":"Approve","text":"One more round that raises sage's minimum Node to 20.19 or 22.12, in the package settings, the README and the guides, and names the Node version in the hold message. Node 20 reached its end of life in April 2026. Your Mac runs Node 26, so nothing changes for you."},
+{"t":"field","label":"Choice","text":"How to fix it?"},
+{"t":"table","head":["Answer","Next","Cost"],"pick":1,"rows":[
+["One more round: raise the minimum Node","Smallest change. A user on an older Node gets a clear message that names the version.","About 1-2 agent h (estimate), then a review cycle."],
+["One more round: keep Node 20.0+","A second build output for the reader in the older module format, to keep in step.","About 2-3 agent h (estimate), and one more file to maintain."],
+["One more round: undo the lazy load","Works on every Node 20+, but the reader loads at each hook start again, which brings back part of the slow-start risk.","About 1 agent h (estimate)."]]},
+{"t":"field","label":"Default","text":"Raise the minimum Node."},
+{"t":"field","label":"Due","text":"No date. The merge check task that lists every gap waits for this one."},
+{"t":"field","label":"Judged by","text":"A code review found it, and a proof check reproduced it by turning off the newer Node feature on Node 26."},
+{"t":"field","label":"Weak points","text":"No one ran a real Node 20.18 or 22.11. A slow CI runner can still fail a hook test on its 8-second start limit; that is a separate task."},
+{"t":"field","label":"Next","text":"After the fix: a fresh review cycle, then the merge."}],
+"ref":"T1407 · PR 765 · F-T1407-26 · R7150"}

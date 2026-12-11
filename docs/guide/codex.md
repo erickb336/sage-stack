@@ -304,7 +304,7 @@ Send each phrase alone, as the whole message, in any letter case.
 - A damaged mode file turns sage mode and autopilot off. The hook replaces the file with a clean one and gives one warning line. Send `sage mode` to turn sage mode on again.
 - A forked thread starts with sage mode and autopilot off, because Codex does not tell the hook which thread it came from. If the fork shows the chief's role, the chief tells you this in one line. Send `sage mode` in the fork to turn it on there.
 - With `SAGE_HOOKS=off`, a phrase switches nothing, and the hook gives one warning line that says so.
-- The hook keeps the mode of each session in `~/.codex/sage/.hooks/codex/` (or under `SAGE_HOME`).
+- The hook keeps the mode of each session in `~/.codex/sage/.hooks/codex/` (or under `SAGE_HOME`). Its `cache/` folder keeps the project root of each checkout (used only while its git files are unchanged) and the Mac's id; you may delete it at any time.
 - To start every new session of a project in sage mode, ask the chief to set `start=sage-mode` with the `config` tool. With a shared logbook, Claude reads the same setting ([Start every session in sage mode](using-sage.md#start-every-session-in-sage-mode)).
 - With the setting, a new session and `/clear` start in sage mode, and the start status says so. A resumed session keeps its own mode, and `sage mode off` still gives a normal session for the rest of the session.
 

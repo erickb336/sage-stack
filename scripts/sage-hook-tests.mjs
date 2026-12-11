@@ -1851,7 +1851,7 @@ test("F1: the forge flow ends refused at the hook step: an agent's rows never re
   const forge = `printf '${rows}' >> ${ledger}`;
   assert.match(denied(s.send(bash(forge, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, "the hook refuses the forgery");
   assert.equal(readFileSync(ledger, "utf8"), before, "the ledger is unchanged");
-  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${B}`))) ?? "", /^sage: the merge check refuses: no verdicts recorded for b{40}/);
+  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${B}`))) ?? "", /^sage: the merge check refuses: T1 has 3 gaps on this SHA:\\u000a- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\. .*\\u000a- T1: chief's step: checks-pass \(no checks-pass on this SHA\)/, "no forged row counts: every verdict of T1 is missing on the head");
 });
 
 test("S-CASE: a file tool's path under the sage root in another case or Unicode form is refused, for an agent and the chief (T83)", () => {
@@ -1903,7 +1903,7 @@ test("S-PRZERO: a PR number with a leading zero is refused by the hook and the s
   assert.match(denied(s.send(bash(`gh pr merge 040 --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /no leading zero/);
   const tasks = readdirSync(s.vars.SAGE_HOME).map((d) => join(s.vars.SAGE_HOME, d, "tasks.tsv")).find(existsSync);
   writeFileSync(tasks, readFileSync(tasks, "utf8").replace(/\t40\t/, "\t040\t"));
-  assert.match(denied(s.send(bash(`gh pr merge 40 --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /T2 is a task of PR 40 but has no verdicts on this SHA/);
+  assert.match(denied(s.send(bash(`gh pr merge 40 --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /belong to PR 40, and each must pass; 1 fails\. \S+ T2 has 2 gaps on this SHA:\\u000a- T2: 0 of 2 clean cycles on this SHA; never recorded: review-clean, security-clean, ux-clean, qa-pass\. .*\\u000a- T2: chief's step: checks-pass \(no checks-pass on this SHA\)/, "the 040 row still puts T2 on PR 40, so its missing verdicts are named");
 });
 
 test("S-OWNCOPY: an agent runs only the copy of the state tool that the hook loads (T83)", () => {
