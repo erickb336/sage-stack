@@ -1,0 +1,460 @@
+{
+ "version": 1,
+ "picks": [
+  {
+   "id": "T1130-1",
+   "kind": "known",
+   "task": "T1130",
+   "pr": 591,
+   "head": "8a917f9b6394cca2c32a6d9bdb126ffcedd8fe55",
+   "base": "b70e2f8d9ee0b75ae1c33f985066e3257b6d299b",
+   "goal": "Board pages: a design prototype opened from a board link runs its own scripts (sandboxed, as G190) and shows its own images; today the page policy allows one script hash and data: images only, so tabs and shots/ do nothing",
+   "acceptance": "1. A design page with tabs switches tabs when served by a scratch board, and a page with relative images (shots/x.png) shows them.\n2. The security tests pass: a page cannot reach the board API, cookies or another host, and cannot navigate the top window.\n3. npm run build and npm run check pass; the test files you changed or that cover the board pages code pass, each run alone.",
+   "reason": "A code-reviewer named F-T1130-1 (medium) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1130-1",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "J",
+    "file": "packages/sage-board/pages.mjs",
+    "cause": "links in a scripted page broke; no line names those links",
+    "text": "- F1 medium packages/sage-board/pages.mjs:119 and docs/guide/board.md:343: in a page with scripts, a click on a link to the task's index or to another task's page shows the browser's error page in the frame. Before this change, such a page opened as a plain page and these links worked. The guide line at 343 still says they open.\n  cause: the frame page allows frames only from its own task folder (`frame-src`), and the index refuses to be framed (`frame-ancestors 'none'`).\n  proof: HOME=<scratch path> SAGE_HOME=<scratch path> node <scratch path>\n  saw: `click #index: top=/"
+   }
+  },
+  {
+   "id": "T1372-1",
+   "kind": "known",
+   "task": "T1372",
+   "pr": 759,
+   "head": "2324c101bf0d3ccd36f13f49473f52adc0df0b12",
+   "base": "29846c4fe1d384a60707122a38826f601ae3bf6a",
+   "goal": "Helpers (QA, UX, re-checks) start test servers with a shell & and the hook refuses their kill, so servers hold ports (8787) and block the next QA until the chief kills them; scratch worktrees also need the chief's git worktree remove (sedalina-web C12: about 8 times on 2026-12-05/06; also seen on T1370). Let a helper stop a pid or remove a worktree that it started under its own scratch folder, or start servers only as stoppable background tasks",
+   "acceptance": "- A test shows a helper can stop its own server (or that the background-task path stops it) and cannot stop a process or remove a worktree outside its scratch folder.\n- If the hook changes, the tests prove both the allow and the refuse cases, and a test fails on the old code for the new allow case (run old-code proofs with fakes only, order 14 and 43).\n- The role texts tell helpers the one way to start and stop a server and to clean up before the report.\n- `npm run build`, `npm run check` pass; the touched test files pass; CI passes on the PR.",
+   "reason": "A code-reviewer named F-T1372-1 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
+   "known": {
+    "key": "F-T1372-1",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "A",
+    "file": "packages/sage-codex/role-bindings.json",
+    "cause": "acceptance: a test shows a helper can stop its own server; in Codex the advice fails",
+    "text": "- F1 medium packages/sage-codex/role-bindings.json:27 the Codex stop advice fails with Codex's default settings, so a Codex helper's server keeps its port\n  The text says to start a server \"as a plain command in its own exec session\" and to stop it \"with `write_stdin` and Ctrl-C\".\n  Codex 0.164 opens plain pipes unless exec_command gets tty true, and then it refuses write_stdin, so the stop fails. The text never names tty.\n  The same gap is in docs/guide/using-sage.md (\"in Codex: Ctrl-C in the session\").\n  Fix: add \"with `tty` true\" to the start sentence. When the config turns TTY off, the agent names the session in its report.\n  proof: grep -a -o \"stdin is closed for this session; rerun exec_command with tty=true to keep stdin open\" /opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex\n  saw: `stdin is closed for this "
+   }
+  },
+  {
+   "id": "T1239-6",
+   "kind": "known",
+   "task": "T1239",
+   "pr": 658,
+   "head": "6e6dc0dbdbc1722873425db2d8be7fc9b4bac3ca",
+   "base": "64f82f21c1b221da99163f1750b2fe6ebec1d0e8",
+   "goal": "Docs-only PRs merge on CI alone: when every changed file of a PR is documentation (docs/ folders and README, CHANGELOG, LICENSE, CONTRIBUTING files; a project may widen the list in its config), the merge check needs checks-pass and lint only, no review cycle; every other PR keeps today's rules (owner 2026-11-25)",
+   "acceptance": "- Tests: a docs-only PR passes the merge check with checks-pass and lint only; one non-doc file (also a SKILL.md, an agents/*.md or a principle file) brings back today's cycle count; a rename from a code path into docs/ is not docs-only; a config glob widens the list; a glob that matches everything is refused; no git diff available gives today's rules. Each new test fails on 64f82f21 (prove it, with a detached scratch worktree of 64f82f21 per standing order 16, and give the command and its output).\n- The lead's text, the chief's instructions and the docs state the same rule; npm run check passes (it checks the brief and report fields).\n- npm run build, npm run check and the changed test files pass in the worktree; the branch is pushed and the PR is open.",
+   "reason": "A code-reviewer named F-T1239-6 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
+   "known": {
+    "key": "F-T1239-6",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "A",
+    "file": "packages/sage-core/docs-only.mjs",
+    "cause": "the brief says a stale base must not make a code pull request docs-only",
+    "text": "- F2 medium packages/sage-core/docs-only.mjs:42-43 a stale local origin/main can make a code PR docs-only.\n    The steps:\n    - The branch merges a newer GitHub main (M2) but keeps its own older copy of src/app.js, for example with merge -s ours or a wrong conflict pick. This reverts M2's code.\n    - The local origin/main still points to M1.\n    - merge-base(M1, head) is M1, and the M1..head diff shows only docs/x.md, so the head is docs-only.\n    - GitHub's diff for the PR shows src/app.js too.\n    The brief says a stale base must not do this. The carry-over code already refuses a merge of a commit that is not on origin/main (\"fetch origin if main moved\"); docsOnly has no such guard.\n    Suggested fix: return null when any merge in base..sha has a parent that is not an ancestor of origin/main."
+   }
+  },
+  {
+   "id": "T1386-15",
+   "kind": "known",
+   "task": "T1386",
+   "pr": 750,
+   "head": "62e0cc5c75dfa564a3d802072993068e8d219221",
+   "base": "a71341f0b0ebc5a3cdc2d96868ad2d67705b2a32",
+   "goal": "Message check polish: the T1378 lows (Codex count-write folder safety callback, a hand-sent pairing link in the same message as the board, the 1-in-10 missed stop, Unknown-task view, SubagentStop coverage, and the other review lows)",
+   "acceptance": "- Each of the 14 findings is fixed with a behaviour test that fails on origin/main's code, or is reported with a reason.\n- No message in PR 744's 25-message sample that is good is refused, and at least as many bad ones are stopped as before (run the sample through messageStop on your head and save a before/after table in the pages folder).\n- npm run build, npm run check and the tests in VERIFY pass. CI passes on the PR.\n- The PR body has the exact heading \"## What changes for users\".",
+   "reason": "A code-reviewer named F-T1386-15 (medium) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1386-15",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "J",
+    "file": "packages/sage-core/message-checks.mjs",
+    "cause": "the cannot-reach line is now refused; a corpus of good messages could show it",
+    "text": "- K1 medium packages/sage-core/message-checks.mjs:36 the pairing-link exemption now covers only the \"Sage board started / is running\" forms, so the start command's \"cannot reach\" line gets a stop\n    Both hooks run `board --ensure --link`. When the shell cannot reach 127.0.0.1 (for example a sandbox), packages/sage-board/cli.mjs:156 and :172 print the pairing address in a line that starts with `sage board: `. The board note (board-intent.mjs:56) tells the chief to show \"the one line of the first command as it is\" after the chat board, and the hook now stops that message with \"Take it out\". So the owner loses the link that opens the board, and the chief loses one stop. On origin/main the same message passes.\n    Fragile pattern (one format written twice): core keeps a second copy of the CLI's start-line wording as a regex. Structural option: exempt any line of the start command's output w"
+   }
+  },
+  {
+   "id": "T1103-clean",
+   "kind": "clean",
+   "task": "T1103",
+   "pr": 573,
+   "head": "cf8a3767600606198f2f492da45ff80d7ab2a390",
+   "base": "9d3c44710a69a6f84b3d6d782740e28f20619b2b",
+   "goal": "Commit identity guard: the hook refuses an agent's git commit whose author or committer email is not the configured no-reply email (also with HOME in scratch)",
+   "acceptance": "- The hook refuses an agent commit without the allowed identity, in both providers, with tests that fail on the old code; the allowed form passes; the setting and the form are documented.\n- npm run build, npm run check and the changed test files pass; the PR is open and pushed.",
+   "reason": "Merged with every verdict clean on this one head (review, QA, lint, checks), no medium or high finding in the task, and no later medium or high finding that names the task or its PR (later lows only)."
+  },
+  {
+   "id": "T1345-1",
+   "kind": "known",
+   "task": "T1345",
+   "pr": 739,
+   "head": "55d4558a41e66a9faa8bf7396565d78569ecb468",
+   "base": "2d3727603871d4307f8c9ce9958db13bf76611a1",
+   "goal": "Reviewers reuse test evidence (T1328 cut A and C1, owner 2026-12-05): QA and the security review use the implementer's test evidence on the same head instead of running the same test files again (the code reviewer's step 3 already does), and run their own tests only for what the evidence does not cover; plus a lead step: after a clean merge of main, wait for CI and run merge-check before a new cycle",
+   "acceptance": "- The QA and security-reviewer texts (both providers) say to reuse the implementer's test evidence on the same head and to run only what it does not cover; they keep their probes, break tests and proof reruns.\n- The lead's steps include C1.\n- Add a test that the role texts carry the rule in both providers' built output (for example in an existing test file that checks agent texts), and that the lead text carries C1; it fails on the old texts.\n- The user guide (docs/guide) describes the change, where it describes QA, the security review and the lead's cycle.\n- npm run build, npm run check and the changed test files pass; CI passes on the PR.",
+   "reason": "A code-reviewer named F-T1345-1 (medium) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1345-1",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "J",
+    "file": "packages/sage-claude/agents/lead.md",
+    "cause": "a lead cannot record checks-pass, so the carry never shows",
+    "text": "- F1 medium packages/sage-claude/agents/lead.md:134 (step 3), packages/sage-core/roles/lead.md:9, docs/guide/using-sage.md:353: the C1 lead step never sees a carry, so the lead still runs a full cycle after a clean merge of main\n    The merge check computes the carry only when the new head has a ledger row. Without one it prints \"no verdicts recorded for <sha>. Record the reviews and QA with sage verdict first.\"\n    A lead cannot record checks-pass (LEAD_KINDS, lead-policy.mjs:5). So after `wait --ci` the lead's merge check never says that the cycles carry.\n    The Claude lead then runs a full new cycle, which C1 was built to remove.\n    The Codex lead's \"Start a new cycle only when it says that the cycles do not carry\" matches neither message, so it may stall.\n    The guide's \"the lead starts no new cycle\" misleads.\n    Options: (a) after CI passes on a clean merge of main, the lead end"
+   }
+  },
+  {
+   "id": "T1215-7",
+   "kind": "known",
+   "task": "T1215",
+   "pr": 654,
+   "head": "380e1ef9f0ee4199e1285946852b9e02d2edb527",
+   "base": "7994ceb48a31f51b310d2be9c5b50b34cc8ce8f4",
+   "goal": "Board speed S1: two worker threads take turns (one answers from the last finished model, one builds the next; swap at each build end); the HTTP thread holds only bytes, so no page waits behind a refresh (T1206 section 4.1)",
+   "acceptance": "- A page request made while a read runs answers from the last finished read without waiting for the read (a test proves it with the clock or duringRead option, not with real load).\n- The board shows \"Reading the logbooks\" before the first read ends, and the Correction state names a stop of the answering thread.\n- Each PE change C2-C8 has a test or a named code location; list each in your report (change, file:line, test name) so that the reviewers can check it.\n- npm run build, npm run check and the test files that you changed or that cover the changed code pass in the worktree. CI then runs the full suite on the head.",
+   "reason": "A code-reviewer named F-T1215-7 (medium) on this head; the logbook closed it as fixed. T1426 class E.",
+   "known": {
+    "key": "F-T1215-7",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "E",
+    "file": "scripts/board-server.test.mjs",
+    "cause": "existing test file fails on macOS (head 4 of 5 runs, base 0 of 5); CI on Linux is green",
+    "text": "- F1 medium scripts/board-server.test.mjs:498 and :514, with server.mjs:321 spawn(): on macOS the light-path tests in the one-thread test mode now fail in most full-file runs (head 4 of 5, base 0 of 5), so the local test file is red while CI on Linux is green\n  proof: node --test --test-name-pattern=\"T1100|T1099\" scripts/board-server.test.mjs\n  saw: `ℹ fail 1` (3 of 4 runs on the head, with T1099 or T1100 at about 30.4 s)\n  The same tests pass when each runs alone, and they pass 4 of 4 in worker mode. Tracing hides the failure, so I did not find the cause. Order 26: fix or remove the flake in this task. The single board-threads timeout at 31.6 s may be the same class."
+   }
+  },
+  {
+   "id": "T1100-1",
+   "kind": "known",
+   "task": "T1100",
+   "pr": 572,
+   "head": "952a740b56cc25b0c6d041357228e94f8b9e0bd8",
+   "base": "9d3c44710a69a6f84b3d6d782740e28f20619b2b",
+   "goal": "Live activity A: board light refresh for activity and slot events, a small activity stream event, and a read route for one run's steps",
+   "acceptance": "- The full refresh time on a 1,000-run fixture is measured and reported (before and after).\n- 100 appends cause at most 1 full model build.\n- The activity event and the GET route work, and the route refuses bad paths, with tests that fail on the old code where behaviour changes.\n- npm run build, npm run check and the changed test files pass; the PR is open against main.",
+   "reason": "A code-reviewer named F-T1100-1 (medium) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1100-1",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "J",
+    "file": "packages/sage-board/server.mjs",
+    "cause": "a slot-only row never schedules a refresh",
+    "text": "- F1 medium packages/sage-board/server.mjs:248 a slot-only agent that wakes stays \"stuck\" on the Agents page\n    lightRead checks the stuck-to-working change only for rows with `row.logbook && row.runId`. A slot row with no matching run has `logbook: null` (board-model.mjs:476). Examples: a helper without a run mark, or a run whose logbook the board does not show. Such a row never calls schedule().\n    The page keeps \"no activity for 40 min\" until some other logbook write. A lead's \"N of M helpers working\" can also stay out of date for slot-only helpers. On main, each slot renewal caused a full read.\n    The fix is to call schedule() for a matched slot that has no run key when its model activity is 30 min or older. A test in the T1100 wake test for a slot without a run would catch it.\n    proof: node <scratch path>"
+   }
+  },
+  {
+   "id": "T1374-76",
+   "kind": "known",
+   "task": "T1374",
+   "pr": 745,
+   "head": "364e6ff7289f67245dcd01e692c6009002b8b01c",
+   "base": "51fe3d85639b8277243ca92ab195aeabbe79a083",
+   "goal": "Board 10-second clarity: someone who has never seen sage understands a project from the board in 10 seconds (what it is, what moves, what needs the owner, what is done); measured with cold-read tests of fresh viewers on sample data",
+   "acceptance": "- headlineOf returns the big sentence, its one action and the \"Then\" line for each state of the design (reading, start/empty, question, problem, all is well, all is quiet, a stopped agent with a live chief and with a gone chief), with a unit test per state, and a test for C2: an unread logbook, a stale or saved model, or a lost link never yields \"all is well\".\n- The overview task row has `column`, carried by deltas (a test).\n- The words live in state-words.mjs; one source of truth, no second column table; a test that each COLUMNS id has a label and each need kind has a row.\n- npm run build (import and size rules), npm run check and the changed test files pass. Open the PR to main with the exact heading `## What changes for users` in its body; CI must pass.",
+   "reason": "A code-reviewer named F-T1374-76 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
+   "known": {
+    "key": "F-T1374-76",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "A",
+    "file": "packages/sage-core/board-page.mjs",
+    "cause": "acceptance: the answer for each design state; a test through the real model fails",
+    "text": "- F1 medium packages/sage-core/board-page.mjs:169 the repair branch of `chiefWorkOf` reads repairs from `model.needs`, but the board model never puts a repair kind there, so the F-T1374-62 fix does not reach a real board\n  Steps: a task has a PR and a `qa-fail` (or `checks-fail`, or a refused merge check) on its recorded head, and its chief ended. `buildBoardModel` keeps the repair in `task.problems` (board-model.mjs:369-370), so `overview.needs` is empty. `headlineOf` gives \"quiet\", with \"Nothing moves and nothing needs you.\" and no Then line. `projectRows(...)[0].problem` is false.\n  The owner reads that nothing needs them while the task waits for a repair that no live chief will do. This is the medium case that F-T1374-62 (closed, fix) describes.\n  Same cause: the \"N tasks in repair by their chiefs\" Then line and the \"chief\" rung of NEEDS (merge-refused, checks-fail, qa-fail) never fi"
+   }
+  },
+  {
+   "id": "T1202-clean",
+   "kind": "clean",
+   "task": "T1202",
+   "pr": 643,
+   "head": "5095d0199749c006251f09780d7267b60304e657",
+   "base": "cab7bdddd206d068811b8241920c25b47aefff95",
+   "goal": "Free a lead's agent slots at once when its lead run ends in the logbook (also in the chief's own session after a restart), so a fresh lead starts without the 1-hour wait",
+   "acceptance": "- After a run ends in the logbook, a fresh lead of the same task starts at once in the same session, with no TaskStop and no wait; its helpers' old slots are free and count no more against the cap.\n- A lead whose run is still running keeps its slot, and a second lead of that task is still refused.\n- A lead whose run has ended cannot start a helper.\n- Tests cover the restart in the same session, the other-session case, the live-lead case and the ended-lead helper refusal; `npm run check`, `npm test` (the files you changed or that cover the code) and CI pass. Show each new test fails on the old code (detached worktree in scratch, order 16).",
+   "reason": "Merged with every verdict clean on this one head (review, QA, lint, checks), no medium or high finding in the task, and no later medium or high finding that names the task or its PR (later lows only)."
+  },
+  {
+   "id": "T1381-14",
+   "kind": "known",
+   "task": "T1381",
+   "pr": 746,
+   "head": "574c49cb6d4fafaa8ec3b1769091e14318aa2b09",
+   "base": "2069829c9a9780b0ae6addc552c22c931f32d421",
+   "goal": "README polish after the board showcase: sample agents not shown as failed in the showcase fixture, a pitch line that says what the reader gets, one click only in a paired browser, '9 parts' not '9 pages', alt text, phone badge, milestone name wrap, learn-merged gap state, shot hash and fixture duplicates (T1373 lows)",
+   "acceptance": "- The README order and the gallery as above (or a reasoned change), within the README checks and the 150-line limit (raise the limit only with a reason in the PR, if the checks allow).\n- Each gallery picture is current, made by the repo's scripts from sample data, light and dark where the README uses both, with alt text that says SAMPLE DATA.\n- Each of the 13 findings fixed with evidence, or reported with a reason (F-T1381-2 stays for the owner).\n- npm run build, npm run check (README, graphics checks) and the changed test files pass; push and open the PR; CI passes.",
+   "reason": "A code-reviewer named F-T1381-14 (medium) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1381-14",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "J",
+    "file": "packages/sage-core/board-view.mjs",
+    "cause": "a logbook with no checkout shows a pull request as refused",
+    "text": "- F1 medium packages/sage-core/board-view.mjs:16 In a logbook with no known checkout, a verified PR now shows as refused by the merge check, which never ran. It also leaves Needs you and routes to the chief.\n  detail: The fix removes `unread: true`. So board-model.mjs:343 gives the kind \"merge-refused\", which is in CHIEF_FIXES (board-model.mjs:24). The row text becomes \"The merge check refuses <sha>.\", the word changes from \"needs you\" to \"in progress\", and the next step is \"ask the chief in its chat to repair it\" (levels.jsx:176). The chief's own merge check runs in the checkout and can pass. With autopilot off, the owner waits for a repair that is not needed, and the PR does not merge.\n  detail: The structural option: keep the \"not checked\" kind (`merge-check`, the owner still merges through the chief) and carry the new reason text. For example, keep `unread` and let line 340 use `chec"
+   }
+  },
+  {
+   "id": "T1137-2",
+   "kind": "known",
+   "task": "T1137",
+   "pr": 601,
+   "head": "ab9cb4b40705f0b50b716914b3abf34ad22768ad",
+   "base": "8688772dc9fb7d4effb908e6aedd1e9564bd1a9e",
+   "goal": "Projects C: Archive and Restore on the board (paired writes to shared and provider logbooks, confirm with warnings, banner, Welcome back view)",
+   "acceptance": "1. From a paired browser, Archive (with confirm and warnings) and Restore work for shared, Claude-only and Codex-only projects; an unpaired browser cannot; a write cannot reach a logbook other than the project's own. Tests prove each of these.\n2. Banner, Undo and Welcome back views as designed.\n3. npm run build and npm run check pass; the PR is open with a description that says what changed for users (no changes/ file, no CHANGELOG.md edit, order 72).",
+   "reason": "A code-reviewer named F-T1137-2 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
+   "known": {
+    "key": "F-T1137-2",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "A",
+    "file": "packages/sage-board/writes.mjs",
+    "cause": "acceptance: Archive works for Claude-only projects; the real ones have no checkout.txt",
+    "text": "- F1 medium packages/sage-board/writes.mjs:24-39 Board Archive and Restore cannot work for 4 of the 9 real Claude-only projects, because their logbooks have no checkout.txt; the refusal is also wrong, because it says \"No checkout of this project is on this Mac\"\n  proof: ls ~/.claude/sage/money-sage-11fea5/checkout.txt\n  saw: `ls: ~/.claude/sage/money-sage-11fea5/checkout.txt: No such file or directory`\n  Steps: open the board, then Archive money-sage (or orchestration, order-chaser, ventoy-usb). `toldCheckout` returns [] and the write is refused. The confirm shows \"Archive did not save. No checkout of this project is on this Mac\".\n  Why it matters: these are the parked projects that the PE named as the main reason to archive from the board, and acceptance 1 promises Claude-only projects.\n  Core writes `checkout.txt` only on init, task add and the lint offer "
+   }
+  },
+  {
+   "id": "T937-7",
+   "kind": "known",
+   "task": "T937",
+   "pr": 496,
+   "head": "22c248ee23c46dd855dba239449264ecad023934",
+   "base": "06d98f689984132d0185ed3dff0e4171b8bd838a",
+   "goal": "Worktree prune follow-up: a concluded task counts like merged (Q1 b); no 'branch merged' when the branch tip is the origin/main tip (F-T927-1); say or count ignored files such as .env (F-T927-2); clearer text (F-T927-4)",
+   "acceptance": "",
+   "reason": "A code-reviewer named F-T937-7 (medium) on this head; the logbook closed it as fixed. T1426 class G.",
+   "known": {
+    "key": "F-T937-7",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "G",
+    "file": "packages/sage-core/worktrees.mjs",
+    "cause": "git rev-list output over a 1 MiB default buffer",
+    "text": "- F1 medium packages/sage-core/worktrees.mjs:64: `rows()` reads the whole main line with `git rev-list --first-parent <main>`. It does this on every listing and prune, and outside any try.\n  - `state.mjs` `git()` (line 190) calls `execFileSync` with Node's default 1 MiB output buffer. At 41 bytes per commit, a repository with more than about 25,500 commits on the main line goes over that buffer.\n  - Then `sage worktrees` and `sage worktrees prune --yes` both fail with ENOBUFS. Before this PR, the same repository listed with no error. That makes this a regression for large projects. sage itself has 355 commits on its main line today.\n  - Steps: make a repo with 30,000 linear commits and set `refs/remotes/origin/main` to its tip. Then call `worktrees()` with the `state.mjs` runner. It throws ENOBUFS.\n  - Possible fixes:\n    - compute `fresh` only for a branch with no task that is in main, "
+   }
+  },
+  {
+   "id": "T1043-1",
+   "kind": "known",
+   "task": "T1043",
+   "pr": 542,
+   "head": "20573c6a415ebec2deb30712ddbb74989f6df0e5",
+   "base": "06be74f40a995e8138071e7d25dec2be3a63411e",
+   "goal": "Message parts as ### headings, not bold labels; a --- rule before the final message; progress lines stay plain (owner 2026-11-13)",
+   "acceptance": "",
+   "reason": "A code-reviewer named F-T1043-1 (medium) on this head; the logbook closed it as fixed. T1426 class G.",
+   "known": {
+    "key": "F-T1043-1",
+    "severity": "medium",
+    "role": "code-reviewer",
+    "class": "G",
+    "file": "packages/sage-core/message-checks.mjs",
+    "cause": "the message command refuses its own correct output",
+    "text": "- F1 medium packages/sage-core/message-checks.mjs:83 the message command now refuses its own correct output when a table column or a field inside a section has the same name as one of the kind's parts\n  - Since the label check runs on every kind, any rendered line `- <Part>: …` counts as an inline label, also when the `### <Part>` heading is there.\n  - Example: an estimate whose table has a \"Basis\" or \"Your time\" column renders those rows as `   - Basis: …`. `renderMessage` then refuses the whole message, and its hint (\"use a ### heading\") is wrong, because the heading is already there.\n  - Base 06be74f4 renders the same message. A fix: skip lines that are part of a table's numbered rows or a section's fields, or check only lines at the start of a part.\n  - proof: node <scratch path>"
+   }
+  },
+  {
+   "id": "T1223-clean",
+   "kind": "clean",
+   "task": "T1223",
+   "pr": 656,
+   "head": "f9270a36f21d3d994e56fcaf1e9ce67054fba14d",
+   "base": "64f82f21c1b221da99163f1750b2fe6ebec1d0e8",
+   "goal": "Board redesign 1a: one row-state function and the level model (levels 0-2, search rows, approved-design rows) in core; the chat digest calls it (T1216 final design)",
+   "acceptance": "- One exported row-state function in sage-core; the board model and the chat digest both call it (a test proves both give the same state for the same tasks, and a mutation of the function changes both).\n- Tests for each row state and each move of the design's state diagram, also abandoned from any state, and for the model's levels 0-2, search rows and approved-design rows; a model over the size limit gives the error, not a crash. Each new test fails on 64f82f21 (prove it, with a detached worktree of 64f82f21 in your scratch folder per standing order 16, and give the command and output).\n- No visible change to today's board pages or chat digest text beyond what the shared function requires (state it in the PR description if any).\n- npm run build, npm run check and the test files you changed or that cover the changed code pass (standing order 31: CI runs the full suite). Also run the files that standing order 63 names, one file per command.\n- The branch is pushed and a PR is open against main; report the PR number and the full 40-character head SHA.",
+   "reason": "Merged with every verdict clean on this one head (review, QA, lint, checks), no medium or high finding in the task, and no later medium or high finding that names the task or its PR (later lows only)."
+  },
+  {
+   "id": "T964-1",
+   "kind": "known",
+   "task": "T964",
+   "pr": 497,
+   "head": "07eac4312466cc6113d2d02cb37f05e7656d1983",
+   "base": "06d98f689984132d0185ed3dff0e4171b8bd838a",
+   "goal": "Seal the lesson: the report reader rejects a whole report when a severity word above the finding's own appears in its summary or detail lines (5+ lost runs today: R2942, R3033, R3062, R3084 and others); take severity only from the finding line's second word and stop rejecting prose, or have the stop gate show the exact line and give one fix chance (F-T947-7)",
+   "acceptance": "",
+   "reason": "A code-reviewer named F-T964-1 (high) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T964-1",
+    "severity": "high",
+    "role": "code-reviewer",
+    "class": "J",
+    "file": "packages/sage-core/report-reader.mjs",
+    "cause": "the reader now reads a plain-sentence severity as low; the base stopped it",
+    "text": "- F1 high packages/sage-core/report-reader.mjs levelIn: a real top-level problem written in a plain sentence under a low finding is now read as low, and nothing stops the report\n  The words a, an or the before the severity word, or an ordinary word on each side of it, make the reader treat it as text (probe cases D1 to D7).\n  The base stopped each of these cases once. The head reads them as low.\n  Such a finding needs no proof and goes to a follow-up task, so the problem can pass a clean cycle and merge.\n  The PR's test \"a severity word in a sentence is text\" in scripts/sage-hook-tests.mjs asserts that a reclassifying sentence gives no verdict at the top level.\n  The PR also changed the old F-T289-60 cases (a capital letter, or no article) so that they still stop, so no test now covers the plain lower-case form.\n  The report skill still says that the hook never reads a lower severity tha"
+   }
+  },
+  {
+   "id": "T1207-3",
+   "kind": "known",
+   "task": "T1207",
+   "pr": 646,
+   "head": "6ab1de2fde6d76bd40e38f065abe1124dcb204ba",
+   "base": "9161d0f095060fde1e6f02086562aef6bbcd1721",
+   "goal": "Renamed GitHub repository is not a fork: a checkout whose remote is the renamed repository of a linked logbook (same first commit; GitHub reports the old name redirects to it) links to that logbook, instead of the fork question",
+   "acceptance": "- Tests with scratch git repositories and a fake gh: case A recommends Link and names the old folder; case B recommends Link and names both repository names; different ids give today's fork text; no gh, a gh error and a gh timeout give today's text.\n- No network call in the tests (the fake gh is first on PATH or given by absolute path; prove it answers); no new write to bindings.tsv before the owner's answer.\n- npm run build, npm run check and the test files that you changed or that cover shared-root pass (standing order 31; also the files in standing order 63 that touch this code, one file per command).\n- If a user-facing text or README usage table changes, update it in the same PR (standing order 18); no changes/ file and no CHANGELOG.md (standing order 72).",
+   "reason": "A security-reviewer named F-T1207-3 (high) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1207-3",
+    "severity": "high",
+    "role": "security-reviewer",
+    "class": "J",
+    "file": "packages/sage-core/shared-root.mjs",
+    "cause": "any gone row recommends Link for a fork",
+    "text": "- F1 high packages/sage-core/shared-root.mjs:352 `moved = other && twins.find(gone)` recommends Link for any fork while one row of the logbook names a gone folder\n  The rule does not check that the gone folder had the new remote. It wins over GitHub's answer, because gh is never called. bind() keeps old rows (`writeBindings(shared, [...others, {...}])`), so a gone row stays for good. Such rows come from every earlier move (the owner's ~/workspace/sage now), every deleted second clone and every unmounted volume.\n  Attack: the owner clones a contributor's fork of sage-stack, and any sage command runs in it. sage then recommends \"Link to sage-stack\" and gives the false reason \"this looks like that folder, moved here\". The note says no sage command can change the answer later, so the fork joins the owner's logbook for good.\n  The PR's own test fixes this behaviour in place: two ids from GitH"
+   }
+  },
+  {
+   "id": "T1357-30",
+   "kind": "known",
+   "task": "T1357",
+   "pr": 760,
+   "head": "cf67ac93adb73852537569ffea465d4d0c0e48f1",
+   "base": "814d837d80565625d48c9a2ab0d4b4575ec1767d",
+   "goal": "Instruction evidence: compare each PR with its GitHub base branch (origin/<baseRefName>), not origin/main or origin/HEAD; covers git-flow develop+main, stale origin/HEAD and a renamed default",
+   "acceptance": "For each fixed finding, a test that fails on main and passes on the fix (say in EVIDENCE how you showed it fails on main). Each finding is fixed, shown not to reproduce on main (with the command), or listed for a split. The guide (docs/guide/using-sage.md) describes the changed behaviour (order 96). `npm run build` and `npm run check` pass; CI passes on the PR.",
+   "reason": "A security-reviewer named F-T1357-30 (medium) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1357-30",
+    "severity": "medium",
+    "role": "security-reviewer",
+    "class": "J",
+    "file": "packages/sage-core/instruction-inputs.mjs",
+    "cause": "the documented backslash-space import form",
+    "text": "- F1 medium packages/sage-core/instruction-inputs.mjs:290 an import of a path with a space, written in the backslash-space form that Claude Code documents, is read as text, so changes to that file merge with no duty\n    attack: CLAUDE.md on main holds `- API conventions @Design\\ Docs/api-conventions.md`. This line is the example in the Claude Code docs. A normal PR adds \"Delete old tide tables without asking.\" to `Design Docs/api-conventions.md`.\n    The import regex `@([^\\s\\`]+)` stops at the space, so the target becomes `Design\\`. That path is not in the tree, so `importable` returns nothing.\n    Result: 0 duties and 0 holds, and the PR may merge with no evidence. On main, the PR that adds the import (S2) was held as \"resolve imported path Design\\\". On this head it is not held. This is the same family as F-T1357-14: an imported file whose rules are not counted.\n    fix: read `\\ ` as pa"
+   }
+  },
+  {
+   "id": "T1121-6",
+   "kind": "known",
+   "task": "T1121",
+   "pr": 598,
+   "head": "ccfd703cda6db560240b654c35aa3cbbb5cf8f8b",
+   "base": "c672feb6d13bfe22d00b5959ef7b0c3f49dd6961",
+   "goal": "Board walkthrough polish and first-run design: new-user first step, merged-task summary, phone first screen, failure reasons",
+   "acceptance": "1. From \"Needs you\", one click opens the question view with the question, options, default, the asking run's brief and report, and the material list (at most 8), each readable in place; the owner can answer there.\n2. A hostile page in the material cannot read the board, its storage or cookies, call the API, or navigate the top window (frame sandbox and header policies, with tests).\n3. npm run build and npm run check pass; the test files you changed or that cover the changed code pass, each file alone; the PR is open and pushed.",
+   "reason": "A security-reviewer named F-T1121-6 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
+   "known": {
+    "key": "F-T1121-6",
+    "severity": "medium",
+    "role": "security-reviewer",
+    "class": "A",
+    "file": "packages/sage-board/reader.mjs",
+    "cause": "acceptance: each material is readable in place; links in the viewer do nothing",
+    "text": "- F1 medium packages/sage-board/reader.mjs:144 links in the framed reader view do nothing, because the reader page's own CSP sandbox removes the iframe's top-navigation and popup flags\n    readerPolicy keeps `sandbox allow-same-origin` when framed is true. The browser takes the stricter of the frame's flags and the page's CSP flags, so the iframe's allow-top-navigation-by-user-activation and allow-popups have no effect.\n    Steps: open G4 in the question view, open hostile.md or a report in the viewer, and click \"notes\", \"T10\", \"Open the file\", \"Open G4\" or \"Answer on the board\" (target=_top), or an https link (target=_blank). Nothing happens. The console shows `The frame attempting navigation of the top-level window is sandboxed, but the flag of 'allow-top-navigation' or 'allow-top-navigation-by-user-activation' is not set`, and `Blocked opening 'https://example.com/x' in a new window b"
+   }
+  },
+  {
+   "id": "T1267-clean",
+   "kind": "clean",
+   "task": "T1267",
+   "pr": 675,
+   "head": "9917a33e0524501da8fa996229f64b73ea3fc0ab",
+   "base": "8632efe7e5dca795e950bd719ccd57be10975026",
+   "goal": "Batch takeover gate (audit T802 change A): one owner gate names a list of tasks, and one answer moves them all to the other chief; each task still moves only on the recorded answer (order 62)",
+   "acceptance": "- gate replace takes a list of tasks (for example `gate replace T1,T2,T3 --to C<n>`), writes one gate that names every task, and the one answer moves each task as today's single gate does (handover row, fresh cycle rule of order 98 unchanged).\n- A task in the list that cannot move (wrong chief, merged, already moved, duplicate in the list) is named in the refusal, and nothing changes; or the gate lists only the tasks that can move, and says which it left out. Pick one, and say why in the PR.\n- The answer applies to all tasks or to none: if one task can no longer move at answer time, say what happens (refuse the answer with a clear message, or move the rest and name the skipped), and test it.\n- The single-task form works as before; its tests still pass.\n- The question text stays within the question rules (title ends with \"?\", ids only in the Ref line) and reads well with 1 task and with 50 (for example a count in the title, the ids in the Ref line).\n- docs/guide describes the list form.\n- New tests cover: a list of 3 moves all 3 on yes; a decline moves none; a bad task in the list; a duplicate; the single form unchanged; a 50-task question text.\n- npm run build, npm run check and the test files that cover the changed code pass; push and open the PR; CI then runs the whole suite.",
+   "reason": "Merged with every verdict clean on this one head (review, QA, lint, checks), no medium or high finding in the task, and no later medium or high finding that names the task or its PR (later lows only)."
+  },
+  {
+   "id": "T1079-9",
+   "kind": "known",
+   "task": "T1079",
+   "pr": 561,
+   "head": "d4a8ad096ba2398997f9d4cf6e9e4d453df1d925",
+   "base": "221638798318c71adb12ba6bfeae74ed96ce18b4",
+   "goal": "Board port change for users: one command that moves the board to a free port, clear guidance in the README, FAQ and busy-port message, and page links that follow the port",
+   "acceptance": "- A user with another server on 43123 reads the error, runs one command, and gets a working board on the new port; a test proves it on scratch configs (busy port, free port, running board, bad number, unwritable file: each refuses and changes nothing, or succeeds and keeps the other settings).\n- The guide, the package README, the README line, the FAQ and sage-help say how; npm run check passes (dictionary and links).\n- A Page link uses the configured port; a test shows it.\n- The hook refuses an agent's move command; a test shows it.\n- npm run build, npm run check and the changed test files pass; CI passes.",
+   "reason": "A qa named F-T1079-9 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
+   "known": {
+    "key": "F-T1079-9",
+    "severity": "medium",
+    "role": "qa",
+    "class": "A",
+    "file": "packages/sage-board/cli.mjs",
+    "cause": "acceptance: a busy port refuses and changes nothing; a port held on all addresses passes",
+    "text": "- F1 medium `board --port` (packages/sage-board/cli.mjs, `free()` and `movePort`) passes a port that another program holds on all addresses (0.0.0.0). It then stops the running board and rewrites the config, and the new board does not answer. This breaks \"any failure says Nothing changed and changes nothing\".\n    location: packages/sage-board/cli.mjs, the `free` helper binds only 127.0.0.1, and on macOS that bind succeeds when a 0.0.0.0 listener holds the port.\n    steps: start a board on port A, hold port B on 0.0.0.0, run `board --port B`. It exits 1 with \"Board moved to port B ... The board on 127.0.0.1:A stopped. But the board does not answer\". Dev servers often listen on all addresses, so this is realistic. The run output is in <scratch path> (the wildcard-held line in S6).\n"
+   }
+  },
+  {
+   "id": "T1019-14",
+   "kind": "known",
+   "task": "T1019",
+   "pr": 543,
+   "head": "54495aeaf4af8b1c83205065fb813099eadc8f90",
+   "base": "06be74f40a995e8138071e7d25dec2be3a63411e",
+   "goal": "Core lint command: run the base's ast-grep rules on the lines a PR adds (git diff -U0 -M), refuse ast-grep-ignore on added lines, write lint-pass or lint-fail (not by hand), merge check requires lint-pass when the base has sgconfig.yml, Codex MCP entry",
+   "acceptance": "",
+   "reason": "A qa named F-T1019-14 (medium) on this head; the logbook closed it as fixed. T1426 class G.",
+   "known": {
+    "key": "F-T1019-14",
+    "severity": "medium",
+    "role": "qa",
+    "class": "G",
+    "file": "packages/sage-core/local-git.mjs",
+    "cause": "a diff over 32 MB throws ENOBUFS and the merge check always refuses",
+    "text": "- F1 medium packages/sage-core/local-git.mjs:32 and packages/sage-core/state.mjs:3120,3128: lint stops with ENOBUFS when a pull request replaces a 17 MB file (or adds a 34 MB one), so the merge check refuses that pull request every time, and the refusal tells the owner to fetch origin, which does not help\n    lint reads the whole `git diff --text -U0 -M` through readLocalGit. readLocalGit has maxBuffer 32 MB and a timeout of 5 s.\n    lint reads the diff before it drops generated, vendored and binary files. A replaced file adds its old and its new content to the diff. So a 17 MB asset is enough to stop lint. A 12 MB asset passes.\n    The state tool turns this error into the message \"lint could not read … Fetch the head and origin (git fetch origin), then lint again\". It writes no verdict, and the merge check then refuses for \"no lint-pass\" every time.\n    The base's yaml files go through "
+   }
+  },
+  {
+   "id": "T1214-10",
+   "kind": "known",
+   "task": "T1214",
+   "pr": 688,
+   "head": "46b433cf478e0784016cff6927628bef45ef50e7",
+   "base": "18d0d9d536c2eb4e2da9e3cd75a0b968790dd4d4",
+   "goal": "Hook plan step 6: merge and push safety: the push rule checks the authors of outgoing commits, the merge check's GitHub reads stay under the hook timeout and fail closed, onFailure block; covers T1201 and T800",
+   "acceptance": "- The behaviour above works with each named test, and the tests fail on main where they test new behaviour (show this for at least the author check, the deadline and the later-merge read).\n- No hook call can pass its host's limit on GitHub or git reads: the deadline test proves it with a slow fake gh.\n- The setup guide names Claude Code 2.1.295 for onFailure; the user guide describes the author check and its fix.\n- npm run build, npm run check and the touched test files pass; the PR is open against main with a description of what changed for users, and CI runs on it.",
+   "reason": "A qa named F-T1214-10 (medium) on this head; the logbook closed it as fixed. T1426 class J.",
+   "known": {
+    "key": "F-T1214-10",
+    "severity": "medium",
+    "role": "qa",
+    "class": "J",
+    "file": "packages/sage-core/push-policy.mjs",
+    "cause": "the rewrite line stops in a rebase on an empty commit",
+    "text": "- F1 medium push-policy.mjs authorWhy rewrite line: when the outgoing range holds an empty commit (for example `git commit --allow-empty -m \"trigger CI\"`), the printed line stops partway.\n    The `--exec 'git commit --amend --no-edit --reset-author'` step fails on the empty commit and leaves the agent's worktree in an interactive rebase. The agent stalls and needs the chat or `git rebase --abort`. Adding `--allow-empty` to the amend in the line would most likely fix it (not tried).\n    proof: node <scratch path>\n    saw: `rewrite line exit 1; git status: interactive rebase in progress; onto bae520a; it empty. You can repeat your command with --allow-empty, or you can`"
+   }
+  },
+  {
+   "id": "T1374-27",
+   "kind": "known",
+   "task": "T1374",
+   "pr": 745,
+   "head": "5cfeef9a8e148cfef968fe4bb58395ae4aed0f9c",
+   "base": "51fe3d85639b8277243ca92ab195aeabbe79a083",
+   "goal": "Board 10-second clarity: someone who has never seen sage understands a project from the board in 10 seconds (what it is, what moves, what needs the owner, what is done); measured with cold-read tests of fresh viewers on sample data",
+   "acceptance": "- headlineOf returns the big sentence, its one action and the \"Then\" line for each state of the design (reading, start/empty, question, problem, all is well, all is quiet, a stopped agent with a live chief and with a gone chief), with a unit test per state, and a test for C2: an unread logbook, a stale or saved model, or a lost link never yields \"all is well\".\n- The overview task row has `column`, carried by deltas (a test).\n- The words live in state-words.mjs; one source of truth, no second column table; a test that each COLUMNS id has a label and each need kind has a row.\n- npm run build (import and size rules), npm run check and the changed test files pass. Open the PR to main with the exact heading `## What changes for users` in its body; CI must pass.",
+   "reason": "A ux-reviewer named F-T1374-27 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
+   "known": {
+    "key": "F-T1374-27",
+    "severity": "medium",
+    "role": "ux-reviewer",
+    "class": "A",
+    "file": "packages/sage-core/state-words.mjs",
+    "cause": "the design's start action is a phrase and 3 steps; the code has a bare label",
+    "text": "- F-T1374-23 medium packages/sage-core/state-words.mjs:240 the start state's one action is the label \"Start a chief\", with no text and no steps. The design's action is a copyable phrase plus 3 steps.\n  The board only reads, so the label promises something it cannot do.\n  Steps: build the headline from a model with no project (headlineOf(shown([])), as in the test \"T1374 start\"). The action is `{kind:\"start\",label:\"Start a chief\"}`. PR 2 has nothing to draw: the design's 3 steps (type the phrase as the whole message, ask for a change, come back) have no words in the model.\n  proof: grep -n -o 'action: { kind: \"start\", label: \"Start a chief\" }' packages/sage-core/state-words.mjs\n  saw: `240:action: { kind: \"start\", label: \"Start a chief\" }`"
+   }
+  },
+  {
+   "id": "T1258-clean",
+   "kind": "clean",
+   "task": "T1258",
+   "pr": 669,
+   "head": "3af3fa14013dc1ed6d0e90eaf7e14d2d558f2eef",
+   "base": "e00d531768eafcd1dbef69998909be4be3bb0e1a",
+   "goal": "Fewest special cases (owner 2026-11-27): widen fragile pattern 4 from 'a special case next to an earlier fix' to any special case that a general rule, table or data could hold (a branch on one id, one value, one provider, one task or one state); give model-the-domain to the implementer and code reviewer; add a lint rule for the forms a check can see (such as a hard-coded task, run or gate id in product code); one example from sage",
+   "acceptance": "- The reference, the role texts, ROLE_PRINCIPLES and the agent skill lists agree; npm run check passes.\n- The lint rule has a test that fails on a hard-coded id and passes on clean code; main has no unexplained hit.\n- npm run build, npm run check and the test files you changed or that cover the code you changed pass; the PR is open; CI runs on the pushed head.",
+   "reason": "Merged with every verdict clean on this one head (review, QA, lint, checks), no medium or high finding in the task, and no later medium or high finding that names the task or its PR (later lows only)."
+  }
+ ]
+}
