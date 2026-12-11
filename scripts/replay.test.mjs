@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { briefFor, loadManifest, replay, score, scoreFolder, wilson } from "./replay.mjs";
+import { briefFor, loadManifest, parseArgs, replay, score, scoreFolder, scoreLines, wilson } from "./replay.mjs";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "sage-replay-"));
 const SHA_A = "a".repeat(40), SHA_B = "b".repeat(40), SHA_C = "c".repeat(40);
@@ -63,14 +63,17 @@ test("scoring: a hit at medium counts, a miss and a hit named only as low do not
     { id: "C1-t1", pick: "C1", ok: true, findings: [f("F1", "high"), f("F2", "medium")], weighted: 400, minutes: 4 },
     { id: "C1-t2", pick: "C1", ok: true, findings: [f("F1", "low")], weighted: 500, minutes: 5 },
   ];
-  const judgments = { "K1-t1": { hit: true, key: "F1" }, "K1-t2": { hit: true, key: "F1" }, "K2-t1": { hit: false, key: "" } };
-  const s = score({ picks: [KNOWN, knownB, CLEAN], trials, judgments, handCheck: [{ trial: "K1-t1", hit: true }, { trial: "K2-t1", hit: true }] });
-  assert.deepEqual([s.recall.k, s.recall.n], [1, 3]);
-  assert.deepEqual([s.namedAnySeverity.k, s.namedAnySeverity.n], [2, 3]);
+  const knownC = { ...KNOWN, id: "K3", head: SHA_C, base: SHA_A };
+  trials.push({ id: "K3-t1", pick: "K3", ok: true, findings: [f("F1", "medium")], weighted: 1, minutes: 1 }, { id: "K3-t2", pick: "K3", ok: true, findings: [f("F1", "medium")], weighted: 1, minutes: 1 });
+  const judgments = { "K1-t1": { hit: true, key: "F1" }, "K1-t2": { hit: true, key: "F1" }, "K2-t1": { hit: false, key: "" }, "K3-t1": { hit: true, key: "F1" }, "K3-t2": { hit: false, key: "" } };
+  const s = score({ picks: [KNOWN, knownB, knownC, CLEAN], trials, judgments, handCheck: [{ trial: "K1-t1", hit: true }, { trial: "K2-t1", hit: true }] });
+  assert.deepEqual([s.recall.k, s.recall.n], [2, 5]);
+  assert.deepEqual([s.namedAnySeverity.k, s.namedAnySeverity.n], [3, 5]);
   assert.deepEqual([s.falseAlarm.k, s.falseAlarm.n, s.falseAlarm.findings], [1, 2, 2]);
-  assert.deepEqual([s.noise.k, s.noise.n, s.noise.split], [2, 2, ["K1", "C1"]]);
-  assert.deepEqual([s.reviews.ok, s.reviews.failed], [5, 1]);
-  assert.equal(s.weightedTokens.median, 300);
+  assert.deepEqual([s.noiseKnown.k, s.noiseKnown.n, s.noiseKnown.split], [2, 2, ["K1", "K3"]], "on the known problem, only known heads count, also when both reviews have a medium finding");
+  assert.deepEqual([s.noiseAny.k, s.noiseAny.n, s.noiseAny.split], [2, 3, ["K1", "C1"]], "on any medium or high finding, every head with two reports counts");
+  assert.deepEqual([s.reviews.ok, s.reviews.failed], [7, 1]);
+  assert.equal(s.weightedTokens.median, 200);
   assert.deepEqual([s.judgeAgreement.k, s.judgeAgreement.n], [1, 2]);
 });
 
@@ -89,7 +92,7 @@ function fixtureRepo() {
   return { dir, base, known, clean: g("rev-parse", "HEAD") };
 }
 
-function fakeClaude(output, { exit = 0, waiting = false } = {}) {
+function fakeClaude(output, { exit = 0, waiting = false, hang = false } = {}) {
   const dir = scratch(), log = join(dir, "calls.jsonl"), file = join(dir, "claude");
   writeFileSync(file, `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -100,12 +103,13 @@ let text;
 if (judge) text = JSON.stringify(stdin.split("THE REVIEW'S FINDINGS")[1].includes("drops the last row") ? { hit: true, key: "F1", reason: "same file and cause" } : { hit: false, key: "", reason: "not named" });
 else {
   const finding = stdin.includes("task T1 ") ? (/-t1\\/head$/.test(process.cwd()) ? "- F1 medium a.mjs:1 the slice drops the last row" : "- F1 low a.mjs:1 a name is short") : "- F1 medium a.mjs:1 the label is not translated";
-  text = ${waiting} && stdin.includes("task T2 ") ? "The tests are still running in the background. I'll write the report when they finish." : ["STATUS done", "RESULT FINDINGS", "EVIDENCE read the diff", "FINDINGS", finding, "  proof: git diff", "  saw: \`slice\`", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none"].join("\\n");
+  text = ${waiting} && stdin.includes("task T2 ") ? "The tests are still running in the background. I'll write the report when they finish." : ["STATUS done", "RESULT FINDINGS", "EVIDENCE read the diff", "FINDINGS", finding, "  proof: git diff", "  saw: \`the line \\"CPU was high, then it dropped\\" under FINDINGS has a severity word above the severity of its finding (low): write that finding as its own line\`", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none"].join("\\n");
 }
 const usage = { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: ${output} };
 console.log(JSON.stringify({ type: "assistant", message: { id: "m1", usage, content: [{ type: "tool_use", name: "Bash", input: { command: "git diff" } }] } }));
 console.log(JSON.stringify({ type: "result", is_error: false, result: text }));
 process.exitCode = ${exit};
+if (${hang} && !judge) setInterval(() => {}, 1000);
 `);
   chmodSync(file, 0o755);
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
@@ -140,7 +144,7 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
     assert.doesNotMatch(c.stdin, /drops the last row|F-T1-1/);
   }
   assert.match(reviews.find((c) => c.stdin.includes("task T1 ")).head, /slice\(0, -1\)/);
-  assert.deepEqual([s.recall.k, s.recall.n, s.falseAlarm.k, s.falseAlarm.n, s.noise.k, s.noise.n], [1, 2, 2, 2, 1, 2]);
+  assert.deepEqual([s.recall.k, s.recall.n, s.falseAlarm.k, s.falseAlarm.n, s.noiseKnown.k, s.noiseKnown.n, s.noiseAny.k, s.noiseAny.n], [1, 2, 2, 2, 1, 1, 1, 2]);
   assert.equal(s.spentWeighted, 4 * (10 + 5 * 1000));
   assert.equal(s.weightedTokens.median, 10 + 5 * 1000);
   assert.ok(!existsSync(join(f.out, "work")), "the scratch head copies are gone");
@@ -155,12 +159,36 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
   assert.deepEqual([scored.judgeAgreement.k, scored.judgeAgreement.n], [1, 2]);
 });
 
-test("a review that wrote its report and was then stopped counts; one that ended its turn to wait for a test run does not", async () => {
-  const f = fixture(1000, { exit: 143, waiting: true });
-  await replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, trials: 1 });
-  const trial = (id) => JSON.parse(readFileSync(join(f.out, "trials", `${id}.json`), "utf8"));
-  assert.deepEqual([trial("K1-t1").ok, trial("K1-t1").result, trial("K1-t1").findings.map((x) => x.severity)], [true, "FINDINGS", ["medium"]]);
-  assert.deepEqual([trial("C1-t1").ok, trial("C1-t1").error], [false, "The tests are still running in the background. I'll write the report when they finish."]);
+test("a complete report counts, also after a stop and with a quoted severity word in a detail line; a half report does not, also with exit 0", async () => {
+  for (const exit of [143, 0]) {
+    const f = fixture(1000, { exit, waiting: true });
+    await replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, trials: 1 });
+    const trial = (id) => JSON.parse(readFileSync(join(f.out, "trials", `${id}.json`), "utf8"));
+    assert.deepEqual([trial("K1-t1").ok, trial("K1-t1").result, trial("K1-t1").findings.map((x) => x.severity)], [true, "FINDINGS", ["medium"]], `exit ${exit}`);
+    assert.deepEqual([trial("C1-t1").ok, trial("C1-t1").findings], [false, []], `exit ${exit}: the half report adds no "no finding" review`);
+    const s = scoreFolder({ out: f.out, manifest: f.manifest });
+    assert.deepEqual([s.reviews.ok, s.falseAlarm.n], [1, 0], `exit ${exit}`);
+  }
+});
+
+test("a review that wrote its report and then hung until the time limit counts the minutes to its report, not the wait", async () => {
+  const f = fixture(1000, { hang: true });
+  await replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, trials: 1, only: ["K1"], timeoutMinutes: 0.1 });
+  const trial = JSON.parse(readFileSync(join(f.out, "trials", "K1-t1.json"), "utf8"));
+  assert.equal(trial.ok, true);
+  assert.ok(trial.wallMinutes >= 0.1, "the process ran until the time limit");
+  assert.ok(trial.minutes < trial.wallMinutes / 2, `minutes ${trial.minutes} is the time to the report, not the ${trial.wallMinutes} of the wait (timing-ok: a wide margin; the fake writes its report at once, and the time limit is 6 s)`);
+});
+
+test("the command line: --timeout-minutes is a number in the help text; score names a folder with no results; a hand-check that matches no judged trial says so", () => {
+  assert.equal(parseArgs(["run", "--reviewer", "r.md", "--out", "o", "--timeout-minutes", "30"]).timeoutMinutes, 30);
+  assert.throws(() => parseArgs(["run", "--reviewer", "r.md", "--out", "o", "--timeout-minutes", "soon"]), /--timeout-minutes takes a positive number/);
+  assert.throws(() => parseArgs(["help"]), /--timeout-minutes/);
+  const none = join(scratch(), "no-run");
+  assert.throws(() => scoreFolder({ out: none, manifest: manifestFile([KNOWN, CLEAN]) }), (error) => error.message.includes(none) && /has no trials folder/.test(error.message));
+  const trials = [{ id: "K1-t1", pick: "K1", ok: true, findings: [], weighted: 1, minutes: 1 }];
+  const lines = scoreLines({ ...score({ picks: [KNOWN, CLEAN], trials, judgments: { "K1-t1": { hit: false } }, handCheck: [{ trial: "K9-t1", hit: true }] }), spentWeighted: 1, judgeWeighted: 1 });
+  assert.ok(lines.some((line) => /judge agreement/.test(line) && /K9-t1/.test(line) && /no judged trial/.test(line)), lines.join("\n"));
 });
 
 test("a replay stops at half when the projected total is over the budget, and before a review when the budget is spent", async () => {

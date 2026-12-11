@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readReport } from "../packages/sage-core/report-reader.mjs";
+import { fieldsOf, readReport } from "../packages/sage-core/report-reader.mjs";
 import { transcriptSpend } from "../packages/sage-claude/hooks/transcript-spend.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -111,19 +111,21 @@ export function score({ picks, trials, judgments = {}, handCheck = [] }) {
     return { pick, named: Boolean(j.hit), blocking: Boolean(j.hit) && BLOCKING.includes(matched?.severity) };
   };
   const rows = ok.map((t) => ({ t, ...outcome(t) })), known = rows.filter((r) => r.pick.kind === "known" && r.named !== undefined), clean = rows.filter((r) => r.pick.kind === "clean");
-  const flag = (r) => (r.pick.kind === "clean" ? r.alarms > 0 : r.blocking);
-  const heads = Map.groupBy(rows.filter((r) => r.pick.kind === "clean" || r.named !== undefined), (r) => r.pick.id);
-  const paired = [...heads.values()].filter((g) => g.length >= 2), split = paired.filter((g) => new Set(g.map(flag)).size > 1);
+  const differ = (counted, flag) => {
+    const paired = [...Map.groupBy(rows.filter(counted), (r) => r.pick.id).values()].filter((g) => g.length >= 2), split = paired.filter((g) => new Set(g.map(flag)).size > 1);
+    return { ...rate(split.length, paired.length), split: split.map((g) => g[0].pick.id) };
+  };
   const agreeing = handCheck.filter((h) => judgments[h.trial]), agree = agreeing.filter((h) => Boolean(judgments[h.trial].hit) === Boolean(h.hit));
   return {
     reviews: { run: trials.length, ok: ok.length, failed: trials.length - ok.length, judged: known.length },
     recall: rate(known.filter((r) => r.blocking).length, known.length),
     namedAnySeverity: rate(known.filter((r) => r.named).length, known.length),
     falseAlarm: { ...rate(clean.filter((r) => r.alarms > 0).length, clean.length), findings: clean.reduce((n, r) => n + r.alarms, 0) },
-    noise: { ...rate(split.length, paired.length), split: split.map((g) => g[0].pick.id) },
+    noiseKnown: differ((r) => r.named !== undefined, (r) => r.blocking),
+    noiseAny: differ(() => true, (r) => r.t.findings.some((f) => BLOCKING.includes(f.severity))),
     weightedTokens: quantiles(ok.map((t) => t.weighted)),
     minutes: quantiles(ok.map((t) => t.minutes)),
-    judgeAgreement: rate(agree.length, agreeing.length),
+    judgeAgreement: { ...rate(agree.length, agreeing.length), unmatched: handCheck.filter((h) => !judgments[h.trial]).map((h) => h.trial) },
   };
 }
 
@@ -150,18 +152,24 @@ function runClaude({ claude, args, input, cwd, env, transcript, timeoutMinutes }
   return new Promise((done) => {
     const started = Date.now(), lines = [];
     const child = spawn(claude, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], timeout: timeoutMinutes * 60_000 });
-    let out = "", err = "";
-    child.stdout.on("data", (chunk) => { out += chunk; });
+    let out = "", err = "", reportAt;
+    child.stdout.on("data", (chunk) => { const from = out.lastIndexOf("\n") + 1; out += chunk; if (out.slice(from).includes('"type":"result"')) reportAt = Date.now(); });
     child.stderr.on("data", (chunk) => { err += chunk; });
     child.on("error", (error) => { err += String(error); });
     child.on("close", (code) => {
       writeFileSync(transcript, out);
       for (const line of out.split("\n")) { try { lines.push(JSON.parse(line)); } catch { } }
       const result = lines.findLast((l) => l?.type === "result");
-      done({ code, minutes: (Date.now() - started) / 60_000, result, spend: transcriptSpend(transcript), error: code === 0 && result && !result.is_error ? undefined : (result?.result ?? err.trim().slice(-500)) || `exit ${code}` });
+      const ended = Date.now();
+      done({ code, minutes: ((reportAt ?? ended) - started) / 60_000, wallMinutes: (ended - started) / 60_000, result, spend: transcriptSpend(transcript), error: code === 0 && result && !result.is_error ? undefined : (result?.result ?? err.trim().slice(-500)) || `exit ${code}` });
     });
     child.stdin.end(input);
   });
+}
+
+export function complete(text, report = readReport(text)) {
+  return fieldsOf(text, ["FINDINGS"]).length > 0 &&
+    (["CLEAN", "PASS"].includes(report.result) || (["FINDINGS", "FAIL"].includes(report.result) && report.findings.length > 0));
 }
 
 const REMOTE = /\b(?:git\s+(?:fetch|pull|clone|ls-remote|remote\s+add)|gh\s|curl\s|wget\s)|github\.com/;
@@ -203,9 +211,9 @@ async function review(item, o) {
     const transcript = join(o.out, "transcripts", `${id}.jsonl`);
     const run = await runClaude({ claude: o.claude, args: reviewArgs(o.reviewer, o.model, join(dir, "settings.json")), input: briefFor(item.pick, copy.folder), cwd: copy.folder, env: childEnv(dir, o.env), transcript, timeoutMinutes: o.timeoutMinutes });
     const text = run.result?.result ?? "", report = readReport(text);
-    const ok = !run.error || (run.result?.is_error === false && !report.unreadable);
+    const ok = run.result?.is_error === false && complete(text, report);
     const trial = { id, pick: item.pick.id, n: item.n, ok, error: ok ? undefined : run.error, exit: run.code, reviewer: o.reviewer.path, model: o.model,
-      weighted: run.spend?.weighted ?? null, spend: run.spend ?? null, minutes: run.minutes, result: report.result, unreadable: report.unreadable,
+      weighted: run.spend?.weighted ?? null, spend: run.spend ?? null, minutes: run.minutes, wallMinutes: run.wallMinutes, result: report.result, unreadable: report.unreadable, problem: report.problem,
       findings: report.findings.map(({ key, severity, summary, details }) => ({ key, severity, summary, details })), remote: remoteCalls(transcript), report: text };
     writeFileSync(file, `${JSON.stringify(trial, null, 1)}\n`);
     return trial;
@@ -274,6 +282,7 @@ export async function replay(options) {
 }
 
 export function scoreFolder({ out, manifest = MANIFEST, handCheck, stop, budget, reviewer }) {
+  if (!existsSync(join(out, "trials"))) throw new Error(`${resolve(out)} has no trials folder: give the --out folder of a replay run`);
   const { picks } = loadManifest(manifest), trials = listJson(join(out, "trials"));
   const judgments = Object.fromEntries(listJson(join(out, "judge")).map((j) => [j.trial, j]));
   const hand = handCheck ? readJson(handCheck) : existsSync(join(out, "hand-check.json")) ? readJson(join(out, "hand-check.json")) : [];
@@ -292,22 +301,23 @@ export function scoreLines(s) {
     `recall (named at medium or high): ${pct(s.recall)}`,
     `named at any severity: ${pct(s.namedAnySeverity)}`,
     `false alarms (clean reviews with a medium or high finding): ${pct(s.falseAlarm)}; ${s.falseAlarm.findings} such findings`,
-    `noise floor (heads whose two trials disagree): ${pct(s.noise)}`,
+    `heads whose two reviews differ on the known problem at medium or high: ${pct(s.noiseKnown)}`,
+    `heads whose two reviews differ on any medium or high finding (the stop rule's measure): ${pct(s.noiseAny)}`,
     `weighted tokens per review: ${spread({ ...s.weightedTokens, ...Object.fromEntries(["p25", "median", "p90"].map((k) => [k, s.weightedTokens[k] / 1e6])) }, "M")}`,
     `minutes per review: ${spread(s.minutes, "min")}`,
-    `judge agreement with the hand-check: ${pct(s.judgeAgreement)}`,
+    `judge agreement with the hand-check: ${pct(s.judgeAgreement)}${s.judgeAgreement.unmatched?.length ? `; ${s.judgeAgreement.unmatched.length} hand-check trials match no judged trial: ${s.judgeAgreement.unmatched.join(", ")}` : ""}`,
     `spent: ${(s.spentWeighted / 1e6).toFixed(2)} M weighted tokens on reviews, ${(s.judgeWeighted / 1e6).toFixed(2)} M on the judge`,
   ];
 }
 
 const USAGE = `usage:
-  node scripts/replay.mjs run --reviewer <agent definition .md> --out <folder> [--manifest <file>] [--only <id,id>] [--trials ${DEFAULTS.trials}] [--parallel ${DEFAULTS.parallel}] [--budget ${DEFAULTS.budget}] [--model ${DEFAULTS.model}] [--judge-model ${DEFAULTS.judgeModel}] [--claude <program>]
+  node scripts/replay.mjs run --reviewer <agent definition .md> --out <folder> [--manifest <file>] [--only <id,id>] [--trials ${DEFAULTS.trials}] [--parallel ${DEFAULTS.parallel}] [--budget ${DEFAULTS.budget}] [--model ${DEFAULTS.model}] [--judge-model ${DEFAULTS.judgeModel}] [--timeout-minutes ${DEFAULTS.timeoutMinutes}] [--claude <program>]
   node scripts/replay.mjs score --out <folder> [--manifest <file>] [--hand-check <file>]
   node scripts/replay.mjs check [--manifest <file>]`;
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv, o = {};
-  const NUMBERS = ["trials", "parallel", "budget"];
+  const NUMBERS = ["trials", "parallel", "budget", "timeoutMinutes"];
   for (let i = 0; i < rest.length; i += 2) {
     const name = /^--([a-z-]+)$/.exec(rest[i])?.[1], value = rest[i + 1];
     if (!name || value === undefined) throw new Error(`${rest[i]} is not an option with a value\n${USAGE}`);
