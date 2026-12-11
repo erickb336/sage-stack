@@ -86,6 +86,7 @@ test("the Claude hook keeps each refusal in the logbook with its time, rule, rol
     { provider: "claude", event: "PreToolUse", tool: "Agent", rule: "reserved-name", role: "qa", task: "", run: "" },
   ]);
   for (const row of kept) assert.ok(Math.abs(Date.parse(row.at) - Date.now()) < 10 * 60_000, "the time of the refusal");
+  t.diagnostic(`refusals.jsonl:\n${readFileSync(join(p.logbook, "refusals.jsonl"), "utf8")}`);
   assert.ok(!readFileSync(join(p.logbook, "refusals.jsonl"), "utf8").includes(MARK), "no word of a refused call");
 });
 
@@ -139,6 +140,7 @@ test("run done keeps each review run's own result and the head that it read, fro
   const runs = table(p.logbook, "runs");
   assert.deepEqual(ids.map((id) => runs.find((r) => r.id === id)).map((r) => [r.result, r.result_sha]),
     [["clean", sha], ["medium", sha], ["low", sha], ["high", sha], ["unreadable", ""]]);
+  t.diagnostic(`runs.tsv id, role, status, result, result_sha:\n${ids.map((id) => runs.find((r) => r.id === id)).map((r) => [r.id, r.role, r.status, r.result, r.result_sha].join("\t")).join("\n")}`);
 });
 
 test("a push that replaces a reviewed head keeps one row with the head's verdicts, the open fixes and the cause that the state tool reads from git and the logbook", (t) => {
@@ -164,6 +166,7 @@ test("a push that replaces a reviewed head keeps one row with the head's verdict
     { task: "T1", pr: "", from: second, to: third, cause: "main merge", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(0), merges: 1, ancestor: true },
     { task: "T1", pr: "", from: third, to: fourth, cause: "rewrite", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(0), merges: 0, ancestor: false },
   ]);
+  t.diagnostic(`heads.jsonl:\n${readFileSync(join(p.logbook, "heads.jsonl"), "utf8")}`);
 });
 
 test("task set cause= keeps the merged task or pull request that let in the bug that a task fixes", (t) => {

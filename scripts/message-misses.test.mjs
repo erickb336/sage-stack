@@ -91,6 +91,7 @@ test("misses counts the caught messages by reason in both providers' hook folder
     assert.equal(r.stdout.trimEnd(), EXPECTED(w.env.SAGE_HOME), tool);
     assert.equal(r.stderr, "", tool);
     assert.ok(!`${r.stdout}${r.stderr}`.includes(MARK), `${tool}: a word of a message reached the output`);
+    if (tool === "claude") t.diagnostic(`misses:\n${r.stdout}`);
   }
   assert.equal(digest(w.dir), before, "misses wrote, moved or removed no file");
 });
