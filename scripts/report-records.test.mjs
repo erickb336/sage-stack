@@ -5,26 +5,32 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chiefFor, keepReport, recordReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
+import { fixClock } from "./fixed-clock.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
-const temps = [];
+const CLOCK = fileURLToPath(new URL("fixed-clock.mjs", import.meta.url));
+const temps = [], undo = [];
 after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+afterEach(() => undo.splice(0).forEach((f) => f()));
 
 const report = ({ result, findings = "none", evidence = "the test's review", sha, status = "done" }) =>
   [`STATUS ${status}`, `RESULT ${result}`, `EVIDENCE ${evidence}`, `FINDINGS ${findings}`, "QUESTIONS none", "NOT VERIFIED none", `BRANCH sage/t1 head ${sha}`].join("\n");
 const MEDIUM = "\n- K1 medium src/app.js:12 an empty name saves a blank row\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
 const LOW = "\n- K2 low src/app.js:30 the label is long";
 
-function setup() {
+function setup({ oneSecond = false } = {}) {
   const base = mkdtempSync(join(tmpdir(), "sage-records-"));
   temps.push(base);
   const project = join(base, "project");
   mkdirSync(project);
-  const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` };
+  const clock = oneSecond && new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
+  if (clock) undo.push(fixClock(clock));
+  const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"),
+    NODE_OPTIONS: [SPY, ...(clock ? [CLOCK] : [])].map((file) => `--import=${JSON.stringify(file)}`).join(" "), ...(clock && { SAGE_TEST_CLOCK: clock }) };
   const git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=Sage", "-c", "user.email=sage@example.test", ...args], { encoding: "utf8", env }).trim();
   git("init", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "main");
@@ -171,8 +177,8 @@ test("T1411 cut 3: round takes no low finding as a fix key, also a low one triag
 
 const proofFix = (s, key, sha) => s.asLead("finding", "triage", "T1", key, "fix", "--proof", s.stop("qa", report({ result: "PASS", evidence: `\n- ${key} reproduced`, sha }), sha).run);
 
-test("F-T1411-6: a report that names a key closed before it is a new problem, so no hand-recorded clean verdict passes over it", () => {
-  const s = setup();
+for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-15, all in one second" : ""}: a report that names a key closed before it is a new problem, so no hand-recorded clean verdict passes over it`, () => {
+  const s = setup({ oneSecond });
   s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
   proofFix(s, "F-T1-1", s.h1);
   s.asLead("round", "T1");
@@ -191,8 +197,8 @@ test("F-T1411-6: a report that names a key closed before it is a new problem, so
   assert.doesNotMatch(s.no("merge-check", "--sha", h2), /may merge/);
 });
 
-test("F-T1411-6: a fix key that a report names again while it is open, and a later cycle closes, stays on record for that report", () => {
-  const s = setup();
+for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-15, all in one second" : ""}: a fix key that a report names again while it is open, and a later cycle closes, stays on record for that report`, () => {
+  const s = setup({ oneSecond });
   const two = MEDIUM + "\n- K3 medium src/list.js:3 the list drops a row\n  proof: `node list.mjs`\n  saw: `not ok 2 row`";
   s.stop("code-reviewer", report({ result: "FINDINGS", findings: two, sha: s.h1 }), s.h1);
   proofFix(s, "F-T1-1", s.h1);
@@ -229,8 +235,8 @@ test("F-T1411-1: a QA report with no finding whose EVIDENCE says reproduced of n
 
 const AGAIN = (key) => `\n- ${key} medium src/app.js:12 on this head a blank row saves again\n  proof: \`node test.mjs\`\n  saw: \`not ok 1 empty name\``;
 
-test("F-T1411-6: a key dismissed before a report does not hold that report's finding, so no hand-recorded clean verdict passes over it", () => {
-  const s = setup();
+for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-15, all in one second" : ""}: a key dismissed before a report does not hold that report's finding, so no hand-recorded clean verdict passes over it`, () => {
+  const s = setup({ oneSecond });
   s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
   const proof = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-1 not reproduced", sha: s.h1 }), s.h1);
   s.asLead("finding", "triage", "T1", "F-T1-1", "dismiss", "--proof", proof.run);
@@ -244,8 +250,8 @@ test("F-T1411-6: a key dismissed before a report does not hold that report's fin
   assert.doesNotMatch(s.no("merge-check", "--sha", h2), /may merge/);
 });
 
-test("F-T1411-6: a plain key dismissed by hand does not hold a later report's finding of that key; a dismissal after the report does", () => {
-  const s = setup();
+for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-15, all in one second" : ""}: a plain key dismissed by hand does not hold a later report's finding of that key; a dismissal after the report does`, () => {
+  const s = setup({ oneSecond });
   s.ok("finding", "add", "T1", "--key", "F1", "--source", "lead", "--severity", "medium", "--summary", "an-old-note");
   s.ok("finding", "triage", "T1", "F1", "dismiss", "--reason", "the old note is out of scope");
   const review = s.stop("code-reviewer", report({ result: "FINDINGS", status: "blocked", findings: AGAIN("F1"), sha: s.h1 }), s.h1);
