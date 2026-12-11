@@ -340,3 +340,24 @@ test("T937: the listing and the prune read one line of git for each branch, so a
   ]);
   assert.deepEqual(["back", "side", "tip", "merged"].map((n) => existsSync(join(base, "wt", n))), [true, true, true, false]);
 });
+
+test("T1432: the prune reads a worktree whose file list is longer than 1 MiB, the default output buffer of a git read, and removes it when it is clean", (t) => {
+  const w = world(t), { project } = w;
+  const names = Array.from({ length: 5300 }, (_, k) => `${String(k).padStart(5, "0")}-${"a".repeat(190)}.txt`);
+  const stream = `blob\nmark :1\ndata 1\nx\ncommit refs/heads/main\ncommitter t <t@example.com> 1700000000 +0000\ndata 3\nbig\n${names.map((name) => `M 100644 :1 ${name}\n`).join("")}`;
+  execFileSync("git", ["-C", project, "fast-import", "--quiet"], { input: stream, env: gitEnv });
+  git(project, "push", "-q", "-u", "origin", "main");
+  w.ok(["init"]);
+  w.ok(["task", "add", "--name", tname(), "--title", "a large file list", "--size", "small", "--priority", "P2"]);
+  const big = w.add("big", "claude/t1-big");
+  w.ok(["task", "T1", "set", "state=briefed", "branch=claude/t1-big"]);
+  w.cell("T1", "state", "concluded");
+  assert.ok(execFileSync("git", ["-C", big, "ls-files", "-v", "-z"], { maxBuffer: 2 ** 24 }).length > 2 ** 20);
+
+  assert.deepEqual(w.ok(["worktrees", "prune", "--yes"]).split("\n").slice(1).sort(), [
+    "Removed 1, kept 1, pruned 0 entries with no folder. No branch was deleted.",
+    "kept <base>/project · the primary checkout",
+    "removed <base>/wt/big · concluded",
+  ]);
+  assert.equal(existsSync(big), false);
+});

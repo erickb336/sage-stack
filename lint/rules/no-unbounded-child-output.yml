@@ -1,0 +1,32 @@
+id: no-unbounded-child-output
+language: JavaScript
+severity: error
+message: "This call keeps the child's output in a buffer of 1 MiB by default. More output (a long git log, a large diff) throws ENOBUFS, so the command fails on a large repository (F-T937-7). Write the bound in an options object in the call: maxBuffer: 2 ** 28 for output that grows with the repository, or maxBuffer: 2 ** 20 for a short answer. When you do not read the output, set stdout to ignore or inherit in stdio. To read output of any size, stream it with spawn."
+files: ["packages/**"]
+utils:
+  output-not-kept:
+    kind: pair
+    has: { field: key, regex: '^stdio$' }
+    any:
+      - has: { field: value, kind: string, regex: '^.(ignore|inherit).$' }
+      - has:
+          field: value
+          kind: array
+          has: { nthChild: 2, kind: string, regex: '^.(ignore|inherit).$' }
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - { kind: identifier, regex: '^(execFileSync|execSync|spawnSync)$' }
+      - { kind: member_expression, has: { field: property, regex: '^(execFileSync|execSync|spawnSync)$' } }
+  not:
+    has:
+      field: arguments
+      has:
+        kind: object
+        has:
+          any:
+            - { kind: pair, has: { field: key, regex: '^maxBuffer$' } }
+            - { kind: shorthand_property_identifier, regex: '^maxBuffer$' }
+            - matches: output-not-kept
