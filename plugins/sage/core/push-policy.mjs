@@ -4,6 +4,7 @@ import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
 import { identityWords, sh } from "./agent-rules.mjs";
 import { GH_READ_MS, GIT_READ_MS, readTime, SlowRead, timedOut } from "./host-limits.mjs";
+import { STABLE } from "./stable.mjs";
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
@@ -36,7 +37,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   const pushText = (text) => /\bpush\b/i.test(/\bgit\b([\s\S]*)/i.exec(text)?.[1] ?? "");
   const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
   const refuse = (why) => `${why} Push only with ${PUSH_FORM}.`;
-  function pushProblem(command, cwd, { owner, identity } = {}) {
+  function pushProblem(command, cwd, { owner, identity, stable } = {}) {
     let programs;
     try {
       ({ programs } = programsRun(command, cwd, undefined, { contextEvidence: true }));
@@ -48,7 +49,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       for (const { run, wrapper, uncertainDirectory } of programs) {
         if (wrapper) continue;
         if (programName(run.word) === "git" && /^push$/i.test(gitSubcommand(run.args, 0))) {
-          const form = pushForm(run.args, uncertainDirectory ? undefined : run.dir ?? cwd);
+          const form = pushForm(run.args, uncertainDirectory ? undefined : run.dir ?? cwd, stable);
           if (typeof form === "string") return refuse(form);
           const bar = ownerWhy(form, owner) ?? authorWhy(form, identity);
           if (bar) return bar;
@@ -169,6 +170,8 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     return { name: names[0] };
   }
   const MAIN_REF = /^(?:refs\/)?(?:heads\/)?(?:main|master)$/i;
+  const STABLE_REF = new RegExp(`^(?:refs/)?(?:(?:heads|tags)/)?${STABLE}$`, "i");
+  const TO_STABLE = `${STABLE} is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs, and no tag takes its name. Push the task's branch and open a pull request.`;
   const LITERAL = /^(?!-)(?!(?:.*\/)?HEAD$)[^$`*?[\]:+~^\\{}<>|&;!@'"()]+$/i;
   const FULL = /^([^:]+):refs\/(heads|tags)\/\1$/;
   const PUSH_OPTIONS = /^(?:-u|--set-upstream|--no-follow-tags|-q|--quiet|--no-verify|--delete|-d|-n|--dry-run|-o.*|--push-option=.*|--no-recurse-submodules|--recurse-submodules=(?:no|check))$/;
@@ -181,9 +184,10 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
   const FORCE = "sage mode never force-pushes. Push a new commit instead.";
   const FOLLOW = { why: "a push that follows tags (--follow-tags, or the git setting push.followTags) also sends annotated tags that it does not name, and the hook checks the email of a tag only when the push names it", fix: "without the tags that it does not name", flag: "--no-follow-tags" };
   const SUBMODULES = { why: "a push that recurses into submodules (the git setting push.recurseSubmodules or submodule.recurse) also pushes new commits of the submodules, and the hook does not check them", fix: "without the commits of the submodules", flag: "--recurse-submodules=no" };
-  function pushForm(words, dir) {
+  function pushForm(words, dir, guardsStable) {
     let force = false;
     let main = false;
+    let stable = false;
     let remove = false;
     let other;
     let follows = false;
@@ -208,6 +212,7 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
       kept.push(w);
       if (w.startsWith("--") ? longOption(w, ["--force", "--force-with-lease", "--force-if-includes"]) : /^-[^-o]*f/.test(w) || w.startsWith("+")) force = true;
       else if (longOption(w, ["--mirror", "--all", "--branches"]) || (!w.startsWith("-") && MAIN_REF.test(w.slice(w.indexOf(":") + 1)))) main = true;
+      else if (!w.startsWith("-") && STABLE_REF.test(w.slice(w.indexOf(":") + 1))) stable = true;
       else if (w === "--delete" || w === "-d") remove = true;
       else if (w === "-o" || w === "--push-option") kept.push(words[++k]);
       else if (w === "--tags") other ??= `"--tags" sends every tag, and the push form names each one. Push each tag by its name: git -C ${dir === undefined ? "<dir>" : sh(dir)} push --no-follow-tags <remote> <tag>.`;
@@ -219,6 +224,12 @@ export function createPushPolicy({ readGit: gitReader = readGit, readGh: ghReade
     }
     if (force) return FORCE;
     if (main) return mainReason;
+    if (stable && dir !== undefined && guardsStable) {
+      try { if (guardsStable(dir)) return TO_STABLE; } catch (e) {
+        if (e instanceof SlowRead) throw e;
+        return `the hook cannot read the project's setting stable (${e?.message ?? e}), so it cannot tell if ${STABLE} is the branch that users install, and it refuses the push. Nothing was sent. ${capital(REPORT)}.`;
+      }
+    }
     if (other) return other;
     if (names.length < 2) return "name the remote and the branch: a push with no branch pushes what the checkout's settings say, which can be main.";
     if (dir === undefined) return "the hook cannot tell which checkout this push runs in, after a cd that it cannot follow (cd $X, cd -). Name the checkout with git -C <dir>.";

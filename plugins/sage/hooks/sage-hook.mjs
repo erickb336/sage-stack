@@ -952,8 +952,8 @@ function gitGate(event, command, state, cwd, main, session) {
     return decision === "deny" ? deny(event, "default-branch-move", reason) : decide(event, decision, reason);
   }
   const owner = session === undefined ? undefined : (dir, branch) => stateTool.branchBar(realpathSync.native(dir), branch, session);
-  const identity = (dir) => core.commitIdentity(stateTool.storeDir(dir));
-  const push = pushProblem(command, cwd, { owner, identity });
+  const identity = (dir) => core.commitIdentity(stateTool.storeDir(dir)), stable = (dir) => core.stableOn(stateTool.storeDir(dir));
+  const push = pushProblem(command, cwd, { owner, identity, stable });
   if (push) return deny(event, "push", push);
   const merge = mergeRun(command, cwd);
   if (!merge) return undefined;

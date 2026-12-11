@@ -46,9 +46,9 @@ For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 4. Say what you want in the next message, for example `Fix the crash on an empty search.`
    You see: the chief frames the task, asks its product questions in one batch, then brings evidence and a pull request.
 
-To update sage, run this in a terminal, then start a new session. To stop a task or uninstall sage, see [Using sage](docs/guide/using-sage.md).
+To update sage, run this line of two commands in a terminal, then start a new session. You get the newest version on sage's `stable` branch, which holds only reviewed changes ([how](docs/guide/how-it-works.md#where-you-get-sage-the-stable-branch)); an install from before that branch moves to it only after the first command. To stop a task or uninstall sage, see [Using sage](docs/guide/using-sage.md).
 ```sh
-claude plugin update sage@sage
+claude plugin marketplace update sage && claude plugin update sage@sage
 ```
 
 > **Warning:** before you use milestones (tasks of one goal) or tasks that wait for other tasks, update sage and restart every session that was already open. An older session still merges a waiting task, or a task of a milestone that you did not approve.
@@ -57,7 +57,7 @@ claude plugin update sage@sage
 
 The same phrases, logbook and board work in Codex. You need Codex 0.164 or later and its CLI (also for the desktop app), a multi-agent v2 model for the chief and its agents, and two lines in your Codex config: `[agents]` and `max_concurrent_threads_per_session = 10`. You also need Node.js 20.19 or later (or 22.12 or later on Node 22), `gh` logged in, and a GitHub remote for the project (see [What you need](docs/guide/codex.md#what-you-need)).
 
-1. Add the sage marketplace and install sage, in a terminal:
+1. Add the sage marketplace and install sage, in a terminal. To update later, run `codex plugin marketplace upgrade sage`, then the second command again, then start a new session ([Update and remove](docs/guide/codex.md#update-and-remove)):
    ```sh
    codex plugin marketplace add https://github.com/erickb336/sage-stack.git
    ```

@@ -26,6 +26,7 @@ export const FORMS = [
   { form: "sandbox [entries]", when: (pos) => !pos.length || (one(pos) && pos[0] === "entries"), need: READ },
   { form: "trial list", when: (pos) => one(pos) && pos[0] === "list", need: READ },
   { form: "scorecard", when: (pos) => !pos.length, need: READ },
+  { form: "stable", when: (pos) => !pos.length, need: READ },
 
   { form: "run add <T>", when: ([sub]) => sub === "add", need: ([, id]) => onTask(id), lead: "run add" },
   { form: "run done <R>", when: ([sub]) => sub === "done", need: ([, id]) => ({ kind: "task", run: id }), lead: "run done" },
@@ -66,6 +67,7 @@ export const FORMS = [
   { form: "message <T>", when: () => true, need: FREE },
   { form: "misses", when: () => true, need: FREE },
   { form: "worktrees prune --yes", when: ([sub]) => sub === "prune", need: FREE },
+  { form: "stable move --sha <sha>", when: () => true, need: ANY },
   { form: "board", when: () => true, need: FREE },
   { form: "prior-art <topic> add", when: () => true, need: FREE },
   { form: "trial start|stop <T>", when: () => true, need: ANY },

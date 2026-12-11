@@ -172,6 +172,7 @@ export { sessionsLine } from "./chief-live.mjs";
 export { sharedRoot } from "./shared-root.mjs";
 export { shellCommands } from "./command-reader.mjs";
 export { shellWriteEvidence } from "./shell-write-policy.mjs";
+export { stableOn } from "./logbook-fields.mjs";
 export { startDeadline } from "./host-limits.mjs";
 export { startsInSageMode } from "./logbook-fields.mjs";
 export { stateToolRun } from "./command-runs.mjs";

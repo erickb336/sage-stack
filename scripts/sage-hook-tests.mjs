@@ -636,6 +636,21 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
 });
 
+test("T1429: with the project's setting stable=yes, a push to stable, or to a tag named stable, is refused in every form; with the setting off, the hook leaves stable alone", () => {
+  const s = session();
+  s.send(prompt("sage mode"));
+  const tool = (...args) => spawnSync("node", [TOOL, ...args, "--project", FEATURE], { encoding: "utf8", env: s.vars });
+  const TO_STABLE = /^sage: stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs, and no tag takes its name\. .*Push only with git \[-C <dir>\] push/;
+  const toStable = ["git push origin stable", "git push origin refs/heads/stable", "git push origin HEAD:stable", "git push origin feat:refs/heads/stable",
+    "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "sudo git push origin stable",
+    "git push origin refs/tags/stable", "git push origin stable:refs/tags/stable", "git push origin v1:refs/tags/stable", "git push --delete origin refs/tags/stable"];
+  assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "no logbook: the setting is off");
+  assert.equal(tool("init").status, 0);
+  assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "a logbook with the setting off");
+  assert.equal(tool("config", "stable=yes").status, 0);
+  assert.deepEqual([...wrongRefusals(s, toStable, TO_STABLE), ...wrongRefusals(s, ["git push origin +stable", "git push -f origin feat:stable"], FORCE)], []);
+});
+
 test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
   const s = session();
   s.send(prompt("sage mode"));
@@ -1139,7 +1154,7 @@ test("T240: the help phrase switches nothing and lists every phrase that the hoo
       assert.notEqual(core.parseBoardIntent(form.replace("<project>", "sage-bot").replace("<task id>", "T197")), null, form);
     }
   }
-  assert.match(note, /"claude plugin update sage@sage"/);
+  assert.match(note, /\n- "claude plugin marketplace update sage", then "claude plugin update sage@sage": updates sage from its stable branch;/);
   assert.match(note, /\nSwitches: send the phrase alone, as the whole message, in any letter case\. Spaces at the ends and one full stop are fine\. Any other message switches nothing\.\nA phrase also works in a message that you send while Claude works: Claude Code gives the hook that message bare, as it gives a new one\.\n/);
   assert.equal((await modesAfter(["sage help"], { notes: true })).note.split("\n")[1], "Now: sage mode is off, and autopilot is off.");
   assert.equal((await modesAfter(["sage help me with the board"], { notes: true })).note, "", "more words: no help, and no note");

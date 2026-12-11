@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { activeVersion, LAUNCHER_VERSION, launchCommand, launcherFolder, planHooks, pluginOff, readText, sageGroup, TIMEOUTS, tomlValue, uninstall, versionsFolder, writeAtomic } from "./launch.mjs";
+import { activeVersion, LAUNCHER_VERSION, localCopyWarning, launchCommand, launcherFolder, planHooks, pluginOff, readText, sageGroup, TIMEOUTS, tomlValue, uninstall, versionsFolder, writeAtomic } from "./launch.mjs";
 
 export const EVENTS = {
   SessionStart: { timeout: TIMEOUTS.SessionStart, additionalContextLimit: 6000 },
@@ -87,6 +87,8 @@ export function install(codexHome) {
       : `Wrote sage's ${Object.keys(EVENTS).length} entries in ${file}; the other hooks there stay as they were. A copy of the old file is in ${file}.sage-backup.`);
   }
   if (!lines.length) lines.push(`sage's hooks are already installed in ${file}. Nothing changed.`);
+  const local = localCopyWarning(codexHome);
+  if (local) lines.push(local);
   const { present, trusted } = hookState(codexHome);
   const left = present - trusted;
   if (left) lines.push(`Next: in the Codex CLI, type /hooks and trust the ${left} sage ${left === 1 ? "hook that is" : "hooks that are"} not trusted yet (the hooks of ${file}). Codex runs a hook only after this.`);
@@ -104,7 +106,7 @@ export function status(codexHome, env = process.env) {
     `Launcher: ${launcher === undefined ? `none in ${launcherFolder(codexHome)}` : `version ${launcher} in ${launcherFolder(codexHome)}`}; this sage version's launcher is version ${LAUNCHER_VERSION}.`,
     `Installed sage: ${version === undefined ? `none in ${versionsFolder(codexHome)}` : join(versionsFolder(codexHome), version)}${pluginOff(codexHome) ? ", turned off in config.toml" : ""}.`,
     ...(bad.length || launcher !== LAUNCHER_VERSION ? [`To fix: ${ASK_INSTALL}`] : []),
-    ...[pinWarning(codexHome)].filter(Boolean),
+    ...[pinWarning(codexHome), localCopyWarning(codexHome)].filter(Boolean),
   ];
 }
 

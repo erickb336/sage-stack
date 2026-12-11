@@ -44,7 +44,9 @@ From a checkout of this branch, first build:
 npm run build
 ```
 
-Register the local marketplace from that checkout:
+The repository's catalog takes the plugin from the `stable` branch on GitHub, not from the files of the checkout. So `codex plugin marketplace add .` alone installs `stable`, not your branch. To test the branch, first point the catalog at the checkout's own folder: in `.agents/plugins/marketplace.json`, set the `source` of the sage entry to `{ "source": "local", "path": "./plugins/sage-codex" }`. Do not commit that edit: `scripts/stable.test.mjs` fails on it.
+
+Then register the local marketplace from that checkout:
 
 ```sh
 codex plugin marketplace add .

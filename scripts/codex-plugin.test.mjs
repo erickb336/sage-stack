@@ -20,7 +20,7 @@ const marketplace = z.object({
   interface: z.object({ displayName: z.string().min(1) }),
   plugins: z.array(z.object({
     name: z.string().min(1),
-    source: z.object({ source: z.literal("local"), path: inside(ROOT) }),
+    source: z.object({ source: z.literal("git-subdir"), url: z.string().url(), path: inside(ROOT), ref: z.string().min(1) }).strict(),
     policy: z.object({ installation: z.enum(["AVAILABLE", "INSTALLED_BY_DEFAULT", "NOT_AVAILABLE"]), authentication: z.enum(["ON_INSTALL", "ON_USE"]) }),
     category: z.string().min(1),
   }).strict()).min(1),
@@ -48,6 +48,7 @@ test("the sage marketplace and the Codex manifest match the documented formats",
   const market = marketplace.parse(json(".agents/plugins/marketplace.json"));
   assert.equal(`${market.plugins[0].name}@${market.name}`, "sage@sage");
   assert.equal(market.plugins[0].source.path, "./plugins/sage-codex");
+  assert.equal(existsSync(join(ROOT, market.plugins[0].source.path, ".codex-plugin/plugin.json")), true, "the path is the built Codex plugin of this repository");
   const parsed = manifest(PLUGIN).parse(json("plugins/sage-codex/.codex-plugin/plugin.json"));
   assert.equal(parsed.name, market.plugins[0].name);
   assert.equal(manifest(PLUGIN).safeParse({ ...parsed, hooks: "./hooks/hooks.json" }).success, false);
@@ -277,7 +278,7 @@ test("T470: the Codex guide and the README carry the owner's copy before the pil
       "| Send `autopilot off` with Enter while Codex works | No merge starts from Codex's next step on.",
       "| Queue `autopilot off` with Tab | It waits until the turn ends.",
       "The off phrase always counts, and nothing blocks it",
-      "For a local clone, run `git pull` in the clone instead of the upgrade command.",
+      "To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. You get the newest version on `stable`.",
       "The Codex logbook in `~/.codex/sage` stays; delete that folder yourself to remove it.",
       "- Under full access (`danger-full-access`), sage mode gives no guarantee",
     ],
