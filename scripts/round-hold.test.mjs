@@ -185,5 +185,5 @@ test("T1362 (F-T1362-11): \"merge as it is\" moves to verifying on one clean cyc
   const { two, tip } = w.hold({ clean: true, cycles: 2 });
   w.as("finding", "triage", "T1", two, "dismiss", "--reason", "the-owner-merges-as-it-is");
   assert.equal(w.answer(w.ask(), 1).split(" · ").at(-1), "T1 held → verifying: no repair round");
-  assert.match(w.refused("merge-check", "7", "--sha", tip), /^T1: 1 of 2 clean cycles on this SHA\./);
+  assert.match(w.refused("merge-check", "7", "--sha", tip), /^T1 has 2 gaps on this SHA:\n- T1: 1 of 2 clean cycles on this SHA\./);
 });

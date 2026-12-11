@@ -109,6 +109,8 @@ $ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R11
 $ gh pr checks 12
 → build pass
 $ sage task T1 set state=verifying
+$ sage merge-check --sha <sha> --pr 12 --ready
+→ Ready for the chief: every gap left is the chief's step.
 < lead-T1 ready: none
 ! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12
 ! sage task T1 set state=verified
