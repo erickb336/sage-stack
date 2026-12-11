@@ -580,7 +580,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     const run = /_r([1-9]\d*)$/.exec(thread.parts?.findLast(sageName) ?? "")?.[1], removal = role && mode(f, env).sage ? helperRemovalProblem(role, [f.command], f.cwd, run && `R${run}`) : undefined;
     if (removal) return refuse(thread, "helper-removal", `sage: ${removal}`);
     const identity = () => { try { return commitIdentity(tool.storeDir(f.cwd, env)); } catch { return undefined; } };
-    const agent = underSage(thread) !== false || mode(f, env).sage ? agentCommandProblem(f.command, f.cwd, env.PATH ?? "", { identity }) : undefined;
+    const agent = underSage(thread) !== false || mode(f, env).sage ? agentCommandProblem(f.command, f.cwd, env.PATH ?? "", { identity, env }) : undefined;
     if (agent) return refuse(thread, "agent-command", `sage: ${agent}`);
   }
   if (writeEvidence ? namesReference(writeEvidence.writes, namesCodexSettings) : commandWrites(f.command, f.cwd) && namesCodexSettings(f.command, env, f.cwd)) return deny("codex-settings", CODEX_SETTINGS);
