@@ -57,7 +57,7 @@ claude plugin marketplace update sage && claude plugin update sage@sage
 
 The same phrases, logbook and board work in Codex. You need Codex 0.164 or later and its CLI (also for the desktop app), a multi-agent v2 model for the chief and its agents, and two lines in your Codex config: `[agents]` and `max_concurrent_threads_per_session = 10`. You also need Node.js 20.19 or later (or 22.12 or later on Node 22), `gh` logged in, and a GitHub remote for the project (see [What you need](docs/guide/codex.md#what-you-need)).
 
-1. Add the sage marketplace and install sage, in a terminal:
+1. Add the sage marketplace and install sage, in a terminal. To update later, run `codex plugin marketplace upgrade sage`, then the second command again, then start a new session ([Update and remove](docs/guide/codex.md#update-and-remove)):
    ```sh
    codex plugin marketplace add https://github.com/erickb336/sage-stack.git
    ```

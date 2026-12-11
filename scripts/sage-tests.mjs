@@ -3732,7 +3732,7 @@ test("R1128-3: a hand-edited waits cell is read with the ids parser: its other t
 
 test("R1130-1, R1140-2, R1140-3, R1157-2, R1157-3, T381, T439: the rules page gives the update command and the restart first, and teaches a pair on one PR; the README warns before waits", () => {
   const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
-  const warn = "Before you use waits, run `claude plugin update sage@sage` (see To update sage), then restart every session that was already open: an older session still merges a waiting task.";
+  const warn = "Before you use waits, run `claude plugin marketplace update sage`, then `claude plugin update sage@sage` (see To update sage), then restart every session that was already open: an older session still merges a waiting task.";
   const pair = "To merge two tasks on one pull request, build both under the first task. The waiting task takes the same `pr=` and records its own verdicts with `--pr`, and gets its wait after its build. It moves to merged after the first one.";
   const shared = " The chief gives the waiting task the first task's `branch=` too, and autopilot merges the pull request when each task passes on its own verdicts.";
   const rule = read("docs/design/rules-in-code.md").split("\n").filter((l) => l.includes(warn));
