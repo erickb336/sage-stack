@@ -228,3 +228,84 @@ test("T1301: an https origin on a port matches its own job links, which carry th
   assert.deepEqual(other.apis, [], "a port does not open another repository");
   assert.equal(other.lines[1], "\"build\" fail · job 7 is in another repository than origin, ghe.example.com/o/r, so the wait reads no log: see its link in gh pr checks 12");
 });
+
+const NO_CHECKS = null, EARLIER = "e".repeat(40);
+function gateGh(looks, { mergeable = "MERGEABLE", commits = [] } = {}) {
+  const left = [...looks], calls = [];
+  const gh = (args) => {
+    calls.push(args);
+    if (args.join(" ") === "pr view 12 --json headRefOid") return { status: 0, stdout: JSON.stringify({ headRefOid: SHA }), stderr: "" };
+    if (args.join(" ") === "pr checks 12") {
+      const rows = left.length > 1 ? left.shift() : left[0];
+      return rows ? { status: 0, stdout: rows.map((cells) => cells.join("\t")).join("\n"), stderr: "" } : { status: 1, stdout: "", stderr: "no checks reported on the 'sage/t1-example' branch\n" };
+    }
+    if (args[0] === "api" && args[1] === "graphql" && args.includes("pr=12")) {
+      const nodes = commits.map(([oid, state]) => ({ commit: { oid, statusCheckRollup: state ? { state } : null } }));
+      return { status: 0, stdout: JSON.stringify({ data: { repository: { pullRequest: { mergeable, commits: { nodes } } } } }), stderr: "" };
+    }
+    throw new Error(`the CI wait ran gh ${args.join(" ")}`);
+  };
+  return { gh, calls };
+}
+async function gateWait(looks, history, { ms = 540_000 } = {}) {
+  let t = 0;
+  const { gh, calls } = gateGh(looks, history);
+  const out = await waitForChecks("12", SHA, gh, { ms, now: () => t, sleep: async (step) => { t += step; } });
+  return { ...result(out, calls), minutes: t / 60_000 };
+}
+const ran = [EARLIER, "FAILURE"], head = [SHA, null], pending = [actions("build", "pending", 7)];
+
+test("T1431: a pull request whose earlier head had CI waits for CI on its new head, and does not answer CI none (T1362: reviews ran on a head whose CI started 33 minutes late, then failed)", async () => {
+  const late = await gateWait([...Array(8).fill(NO_CHECKS), pending, pending, [actions("build", "fail", 7)]], { commits: [ran, head] });
+  assert.equal(late.lines[0], `CI fail · PR 12 · ${SHA}`, late.lines.join("\n"));
+  assert.ok(late.lines.includes("gate: held this head 2 min with no CI on it, because an earlier head had CI"), late.lines.join("\n"));
+  const runs = await gateWait([...Array(8).fill(NO_CHECKS), pending], { commits: [ran, head] });
+  assert.equal(runs.lines[0], `CI runs · PR 12 · ${SHA}`);
+  assert.match(runs.lines.at(-1), /^CI still runs after 9 minutes: run this command again\.$/);
+  const quick = await gateWait([NO_CHECKS, [actions("build", "pass", 7)]], { commits: [ran, head] });
+  assert.deepEqual(quick.lines, [`CI pass · PR 12 · ${SHA}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it."], "CI that starts within the minute that the old wait gave it: no gate line");
+});
+
+test("T1431: a pull request with no CI on any head answers CI none after the minute's grace, and goes on", async () => {
+  for (const commits of [[head], [[EARLIER, null], head], []]) {
+    const { lines, minutes } = await gateWait([NO_CHECKS], { commits });
+    assert.equal(lines[0], `CI none · PR 12 · ${SHA}`);
+    assert.match(lines.at(-1), /\bgo on\b/);
+    assert.ok(!lines.some((line) => line.startsWith("gate: ")), "the gate held nothing");
+    assert.equal(minutes, 1, "it waited the grace for checks that come late, and no longer");
+  }
+});
+
+test("T1431: a pass and a fail on the head end the wait at once, with no read of the earlier heads", async () => {
+  for (const bucket of ["pass", "fail"]) {
+    const { lines, calls } = await gateWait([[actions("build", bucket, 7)]], { commits: [ran, head] });
+    assert.equal(lines[0], `CI ${bucket} · PR 12 · ${SHA}`);
+    assert.deepEqual(calls.filter((args) => args[1] === "graphql"), []);
+  }
+});
+
+test("T1431: a merge conflict ends the wait at once and names it, also on a pull request that never had CI", async () => {
+  for (const commits of [[ran, head], [head]]) {
+    const { lines, reads } = await gateWait([NO_CHECKS], { mergeable: "CONFLICTING", commits });
+    assert.equal(reads, 1);
+    assert.equal(lines[0], `CI conflict · PR 12 · ${SHA}`);
+    assert.match(lines.at(-1), /^merge conflict: merge main first\. .*start no review: end blocked, .*Left: merge main\.$/);
+  }
+  const unknown = await gateWait([...Array(3).fill(NO_CHECKS), [actions("build", "pass", 7)]], { mergeable: "UNKNOWN", commits: [ran, head] });
+  assert.equal(unknown.lines[0], `CI pass · PR 12 · ${SHA}`, "a merge state that GitHub has not worked out yet is no conflict");
+});
+
+test("T1431: no check on the head for the whole wait, while an earlier head had CI, ends as a possible stall with its next step", async () => {
+  const { lines } = await gateWait([NO_CHECKS], { commits: [ran, head] });
+  assert.equal(lines[0], `CI stall · PR 12 · ${SHA}`);
+  assert.equal(lines[1], "gate: held this head 9 min with no CI on it, because an earlier head had CI");
+  assert.match(lines[2], /^possible stall: no check started on this head in 9 minutes, .*GitHub Actions may stall, .*end blocked, with this output in EVIDENCE and Left: the checks\.$/);
+});
+
+test("T1431: a GraphQL read that fails ends the wait as unknown, with gh's first line", async () => {
+  let t = 0;
+  const gh = (args) => (args[1] === "graphql" ? { status: 1, stdout: "", stderr: "gh: Could not resolve to a PullRequest\n" } : gateGh([NO_CHECKS]).gh(args));
+  const lines = (await waitForChecks("12", SHA, gh, { now: () => t, sleep: async (step) => { t += step; } })).split("\n");
+  assert.equal(lines[0], `CI unknown · PR 12 · ${SHA}`);
+  assert.ok(lines.includes("gh api graphql (the merge state and the CI of PR 12's commits) failed: gh: Could not resolve to a PullRequest"), lines.join("\n"));
+});
