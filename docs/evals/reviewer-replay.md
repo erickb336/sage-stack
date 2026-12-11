@@ -6,8 +6,8 @@ This page gives the first replay of sage's code reviewer on past heads. Main poi
 | --- | --- |
 | **Study** | Task T1412 |
 | **Data** | 25 past heads from pull requests 496 to 760 (10 Nov to 10 Dec 2026); 50 reviews on 11 Dec 2026 |
-| **Concluded** | 11 Dec 2026 |
-| **Status** | Concluded. Its harness fix is in review in [PR 767](https://github.com/erickb336/sage-stack/pull/767); the next reviewer changes (T1413 to T1415) start from these numbers. |
+| **Scored** | 11 Dec 2026 |
+| **Status** | Scored. Its harness fix is in review in [PR 767](https://github.com/erickb336/sage-stack/pull/767); the next reviewer changes (T1413 to T1415) start from these numbers. |
 
 Each number has its kind: **measured** or **estimate**. See [the index](README.md#how-to-read-the-numbers). A rate has its 95% Wilson range.
 
@@ -62,11 +62,11 @@ All counts are measured; the classes come from the hand sort of the [check-first
 | The whole run | 8.93 M weighted tokens for the reviews (1.24 M of them in the 8 failed reviews) and 0.10 M for the judge, of a 32 M budget | measured |
 | Agent time, all 50 reviews | 13.5 h: 7.5 h in the 42 reviews with a report, 6 h in the 8 that reached the time limit | measured |
 
-The reviews ran 4 at a time on the owner's computer, with other agents at work.
+The reviews ran 4 at a time on the owner's computer, and the times include that load.
 
 ### The 8 failed reviews
 
-Each failed review reached the harness's time limit of 45 minutes. Each one was running the project's long test files on the head: the hook test parts, and the providers and dictionary tests.
+Each failed review reached the harness's time limit of 45 minutes. Each one was running the project's long test files on the head, such as the hook test parts and the providers and dictionary tests.
 
 | What the transcript shows | Reviews |
 | --- | --- |
@@ -84,7 +84,7 @@ The scoring script listed 39 reviews with a remote call. The transcripts show th
 | --- | --- | --- |
 | `gh pr view`, `gh pr checks` | 36, in 36 reviews | Refused before any request: the review's home folder had no GitHub login. |
 | `npm ci --ignore-scripts` | 42, in 41 reviews | Package downloads from the npm registry: a read. |
-| `git ls-remote origin` | 3, in 2 reviews | Failed on the computer: the head copy has no remote. |
+| `git ls-remote origin` | 3, in 2 reviews | Failed with no network call: the head copy has no remote. |
 | `git push` | 2, in 1 review | To a test repository in the review's temporary folder. |
 
 The script's other matches are text, not calls: for example a search for "gh" in the code, or a test email address at github.com. Its pattern also misses `npm ci`.
@@ -108,7 +108,7 @@ One of the 5 heads has more evidence. Its failed review is the one that wrote a 
 - The heads are picked, not a random set of tasks: 20 of 25 have a known problem.
 - Each known head has one known problem. A review can find other real problems; they count as neither a hit nor a false alarm.
 - A medium or high finding on a clean head counts as a false alarm. Both such findings name a specific cause and a proof, so they can be real problems that the first review missed. Nobody checked them.
-- 7 known problems came from the security reviewer, QA or the UX reviewer. This replay asks only the code reviewer, so it is not that role's miss alone.
+- 7 known problems came from the security reviewer, QA or the UX reviewer. This replay asks only the code reviewer, so a miss of such a problem is not a fault of the code reviewer alone.
 - The judge is a model. The hand check agreed in 10 of 10, but 10 reviews give a wide range (72 to 100%).
 - 6 known reviews failed, so recall counts 34 reviews, not 40. The 3 heads with two failed reviews are heads whose test files run long, so the missing reviews are not a random sample.
 - The measured reviewer is the definition of 5 Dec 2026. PR 778 changed it on 11 Dec 2026.
