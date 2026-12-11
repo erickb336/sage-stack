@@ -194,7 +194,7 @@ test("the transfer commands through the server: unclaim, pickup and a Replace by
   assert.equal(await s.call("gate_answer", { gate: "G2", option: 1 }), "G2 answered · approve · T1 chief C1 · R1 failed");
   assert.match((await s.call("task_set", { task: "T1", fields: { title: "x" } }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\./);
   assert.match(await s.call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), /^T1 checks-pass/);
-  assert.match((await s.call("merge_check", { sha: SHA }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\./);
+  assert.match((await s.call("merge_check", { sha: SHA }, as)).error, /^sage: T1 has 2 gaps on this SHA:\n- T1: 0 of 1 clean cycles on this SHA.*\n- T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\./);
   assert.match((await s.call("merge_check", { sha: SHA })).error, /^sage: T1: 0 of 1 clean cycles on this SHA/, "the owning chief gets the cycle rule");
   assert.match(await s.call("gate_replace", { task: "T1,T2", to: "C2" }, as), /^G3 open · Hand 2 tasks from its owning chief to another Codex chief\? No run ends as failed\. .* Ref: T1, T2 · C1 \(codex\) → C2 \(codex\) · runs none\nAsk the owner to answer G3, in either chat\. Nothing changes until then\.$/, "T1267: a list of tasks in one gate");
   assert.match((await s.call("gate_replace", { task: "T1, T2", to: "C2" }, as)).error ?? "", /task ids joined by commas/, "a list with a space is no task id");
@@ -897,7 +897,7 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
   assert.equal(tool.read(dest, 'tasks')[0].round, '4');
   assert.equal(readFileSync(tasks, 'utf8'), before);
   assert.match(await s.call('task_set', { task: 'T1', fields: { branch: 'sage/t536-adopt', state: 'briefed' } }), /T1 briefed.*round 4/);
-  assert.match((await s.call('merge_check', { sha: SHA, pr: 362, head: 'sage/t536-adopt' })).error, /no verdicts/);
+  assert.match((await s.call('merge_check', { sha: SHA, pr: 362, head: 'sage/t536-adopt' })).error, /0 of 2 clean cycles on this SHA; never recorded: review-clean, security-clean, qa-pass/);
   for (const state of ['building', 'reviewing']) await s.call('task_set', { task: 'T1', fields: { state } });
   const run = (await s.call('run_add', { task: 'T1', role: 'qa' })).split(' ')[0];
   await s.call('run_done', { run, status: 'done', tokens: 1 });
@@ -1163,7 +1163,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match((await call("verdict", { task: "T1", kind: "checks-pass", sha: "abc" })).error, /^sage: "abc" is not a full commit SHA/);
   assert.equal(await call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), "T1 checks-pass · 1111111 · cycle 1");
   assert.match(readFileSync(join(logbook, "ledger.tsv"), "utf8"), new RegExp(`\\nT1\\t\\t${SHA}\\tchecks-pass\\t1\\t`));
-  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has open findings: F-T1-2. Triage and close them first.");
+  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage and close them first.\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
 
   assert.equal(await call("log", { task: "T1", decision: "T1 kept", why: "a test" }), "logged");
   assert.match((await call("log", { task: "T1", decision: "--why=x", why: "y" })).error, /^Input validation error: .*does not start with --/);
