@@ -707,6 +707,13 @@ const GRAPHICS = {
     notes: ["Measured: a hand sort of 98 review catches (fixed medium or", "high findings). Checkable in all: 31%."],
     label: "What could have caught each review catch, measured by a hand sort of 98 review catches, which are fixed medium or high findings: only judgment 69%, a contract test from the acceptance lines 23%, a generic check such as a lint, a replay or a size check 5%, a check that exists 2%. Checkable in all: 31%.",
   }),
+  "eval-replay-rates": evalBarChart({
+    title: "THE CODE REVIEWER ON 25 PAST HEADS",
+    max: 100,
+    rows: [["Known problem named at medium or high", 7 / 0.34, "7 of 34 (21%; range 10 to 37%)"], ["Known problem named at any severity", 12 / 0.34, "12 of 34 (35%; range 21 to 52%)"], ["Clean head: a medium or high finding", 25, "2 of 8 (25%; range 7 to 59%)"], ["Heads whose two reviews differ", 40, "8 of 20 (40%; range 22 to 61%)"]],
+    notes: ["Measured: 42 reviews with a report, 11 Dec 2026. Range: 95% Wilson.", "Differ: one review has a medium or high finding, the other has none."],
+    label: "The code reviewer on 25 past heads, measured over 42 reviews with a report on 11 December 2026, with 95% Wilson ranges: known problem named at medium or high 7 of 34 (21%, range 10 to 37%); known problem named at any severity 12 of 34 (35%, range 21 to 52%); clean head with a medium or high finding 2 of 8 (25%, range 7 to 59%); heads whose two reviews differ on any medium or high finding 8 of 20 (40%, range 22 to 61%).",
+  }),
   "tip-start": tip(["Send “sage mode” alone to switch it on,", "and “sage mode off” alone to switch it off.", "With any other words, it does nothing."], "The toad sage's tip: send sage mode alone to switch it on, and sage mode off alone to switch it off. With any other words, it does nothing."),
   "tip-try": tip(["Try it on one small, real bug, from your phone.", "Then look at the result, not the code."], "The toad sage's tip: try it on one small, real bug from your phone, then look at the result, not the code."),
   "tip-seal": tip(["Seal the lesson: give a mistake that comes back twice", "a lasting fix, at the highest level that works: the", "architecture, a type, a check whose error names the fix,", "a test, and a written rule last. Prove that each new", "check fails on the past mistake. That's how the dojo", "gets stronger."], "The toad sage's tip: seal the lesson. Give a mistake that comes back twice a lasting fix, at the highest level that works: the architecture, a type, a check whose error names the fix, a test, and a written rule last. Prove that each new check fails on the past mistake. That is how the dojo gets stronger."),
