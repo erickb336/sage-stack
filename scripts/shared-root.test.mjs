@@ -11,7 +11,7 @@ import { actorOptions, locate as claudeLocate, sage as claudeRun, sageRoot as cl
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { buildBoardModel, createStateTool, readBoardSources, renderBoardText, renderTaskText, sharedRoot } from "../packages/sage-core/index.mjs";
 import { githubRemote } from "../packages/sage-core/shared-root.mjs";
-import { QUESTION } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { ownerWrite } from "../packages/sage-board/writes.mjs";
 
 const acting = (run, options) => (argv, env) => run([...argv, ...options(argv[argv.indexOf("--project") + 1], argv, { native: "test-chief" }, env)], env);
@@ -1890,7 +1890,7 @@ test("a moved repair approval gate names the new task, so the owner's approve an
   w.codex("init");
   setStates(claudeDir, { T1: "merged" });
   setCells(claudeDir, "T2", { state: "held", hold: "round", round: "3" });
-  w.claude("gate", "add", "--message", QUESTION, "T2", "--hold", "--recommend", "2");
+  w.claude("gate", "add", "--message", HOLD_QUESTION, "T2", "--hold", "--recommend", "1");
   w.claude("move", "--gate", askPlain(w));
   const dir = join(w.shared, w.folder()), moved = rowsIn(join(dir, "gates.tsv")).find((g) => g.kind === "hold");
   assert.deepEqual([moved.id, moved.task, moved.question], ["G3", "T3", "T3 is held after 3 repair rounds (limit 3). What next?"]);

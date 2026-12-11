@@ -37,7 +37,7 @@ import { missesText } from "./message-misses.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
-import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl } from "./message.mjs";
+import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
 import { boardPort, pageFile, pageTaskFolder } from "./page-files.mjs";
 import { DESIGN_GATE, copyDesign, designFiles, designPathOk } from "./design-copy.mjs";
 import { boardAnswers, boardDownLine } from "./board-probe.mjs";
@@ -146,7 +146,7 @@ const OPTIONS = {
   lint: ["sha"],
   "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
-  "gate answer": ["option", "other-hex", "via", "seen"],
+  "gate answer": ["option", "other-hex", "via", "seen", "confirm"],
   log: ["why"],
   "merge-check": ["sha", "pr", "cycles", "head", "duties", "ready"],
   board: ["name-hex", "view"],
@@ -3448,7 +3448,14 @@ function questionMessage(file, project, taskId, env) {
   if (given.input?.kind !== "question") refuse(`--message is the file of a question message ({ kind: "question", title, blocks }), not of ${JSON.stringify(given.input?.kind ?? null)}. Nothing written.`);
   const pages = taskId && !given.named.length ? workPages(pagesDir(project, taskId, env)) : [];
   if (pages.length) refuse(`${taskId}'s pages folder holds ${pages.length === 1 ? "a page" : `${pages.length} pages`} (${pages.slice(0, 5).join(", ")}${pages.length > 5 ? ", …" : ""}), so the question names the main one: add a Page block ${PAGE_FORM.replace("<T>", taskId)} to the message's blocks; it may name another task's page. Nothing written.`);
-  return { message: given.input, text: writeMessage(project, taskId, given, "the gate keeps no message in another shape", env) };
+  return given;
+}
+function holdAnswers(input) {
+  const tables = (Array.isArray(input?.blocks) ? input.blocks : []).filter((b) => b?.t === "table" && Array.isArray(b.rows) && b.rows.every(Array.isArray));
+  const said = tables.length === 1 ? pickFirst(tables[0]).rows.map((r) => String(r[0] ?? "").replace(/\(my\s+pick\)/i, "")) : [];
+  const answers = said.map((a) => HOLD_OPTIONS.find((o) => looks(o) === looks(a)));
+  if (answers.length === HOLD_OPTIONS.length && new Set(answers).size === answers.length && !answers.includes(undefined)) return answers;
+  refuse(`a hold question has three fixed answers: ${HOLD_OPTIONS.map((o) => `"${o}"`).join(", ")}. So its message has one table, and its Answer column holds each of them once, word for word, and nothing else; the gate numbers them in the order that the owner reads them (the pick first), so the owner's answer n is --option n. ${tables.length === 1 ? `The message's answers are ${said.map((a) => `"${visible(a.trim())}"`).join(", ")}.` : `The message has ${tables.length} tables.`} Put the details of each answer, such as what one more round fixes, in its Next cell. Nothing changed.`);
 }
 function keepGateMessage(dir, g, { message, text, design }) {
   const folder = join(dir, "gates"), file = gateMessageFile(dir, g.id), temp = join(folder, `.${g.id}-${randomUUID()}.tmp`);
@@ -4207,13 +4214,16 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (sub === "add") {
         const design = opt.design === undefined ? undefined : designGate(dir, project, id, opt, env);
         const hold = opt.hold === undefined ? undefined : holdGate(dir, id, opt, env);
-        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? HOLD_OPTIONS.join("|") : flat(need(opt.options, "--options"));
+        const ask = () => questionMessage(opt.message, project, id === undefined ? "" : taskOf(dir, id).task.id, env);
+        const held = hold && ask();
+        const flatOptions = design ? DESIGN_OPTIONS.join("|") : hold ? holdAnswers(held.input).join("|") : flat(need(opt.options, "--options"));
         const options = optionsOf({ options: flatOptions });
         const twin = options.find((o, i) => options.findIndex((x) => looks(x) === looks(o)) !== i);
         if (twin !== undefined) refuse(`two options look the same: ${JSON.stringify(twin)} and ${JSON.stringify(options.find((x) => looks(x) === looks(twin)))}. Make them differ in more than case.`);
         if (options.some((o) => /^other ?:/.test(looks(o)))) refuse(`an option may not start with "other:": it marks an answer in the owner's own words.`);
         const pick = (raw, what, v = flat(raw)) => options.find((o) => o === v) ?? options.find((o) => looks(o) === looks(v)) ?? (/^[1-9]\d*$/.test(v) ? options[Number(v) - 1] : undefined) ?? refuse(`${what} is one of the options, by its text or its number (1 to ${options.length}): ${options.map((o) => JSON.stringify(o)).join(", ")}.`);
         const recommendation = pick(need(opt.recommend, "--recommend"), "--recommend");
+        if (hold && recommendation !== options[0]) refuse(`--recommend names "${recommendation}", but the message's pick, its answer 1, is "${options[0]}": the board and the message must recommend the same answer. Give --recommend 1, or make "${recommendation}" the message's pick. Nothing changed.`);
         const question = hold ?? flat(need(opt.question, "--question"));
         if (readsAsBreakdown(question)) refuse(`a question that starts with "Approve milestone" or "Approve program" is a breakdown gate, and only milestone propose opens one. Ask it in other words.`);
         if (looks(question).startsWith("move · plan")) refuse(`a question that starts with "move · plan" is a move gate, and only sage move --plan opens one. Ask it in other words.`);
@@ -4224,8 +4234,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           if (run.task !== g.task) refuse(`--run ${run.id} is a run of ${run.task}, not of ${g.task}: name the run of ${g.task} that asked this question. Nothing changed.`);
           g.run = run.id;
         }
-        const message = questionMessage(opt.message, project, g.task, env);
-        keepGateMessage(dir, g, { ...message, design });
+        const asked = held || ask();
+        keepGateMessage(dir, g, { message: asked.input, text: writeMessage(project, g.task, asked, "the gate keeps no message in another shape", env), design });
         write(dir, "gates", [...gates, g]);
         return `${g.id} open · ${g.question}`;
       }
@@ -4259,6 +4269,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const answer = g.kind === DESIGN_GATE ? designAnswerText(g, opt.option, words)
           : (opt.option === undefined) === (own === undefined) ? refuse(how)
           : own !== undefined ? `other: ${need(words, "the owner's own words: --other-hex gives only spaces")}` : (/^[1-9]\d*$/.test(opt.option) && options[Number(opt.option) - 1]) || refuse(how);
+        if (opt.confirm !== undefined && looks(opt.confirm) !== looks(answer)) refuse(`--confirm "${visible(String(opt.confirm))}" is not the answer that ${g.id} would record: "${visible(answer)}". Check the owner's answer against the options of ${g.id} (${options.map((o, i) => `${i + 1} ${o}`).join(", ")}). Nothing changed.`);
+        if (opt.confirm === undefined && via !== "board" && g.kind === HOLD_GATE && answer === HOLD_OPTIONS[0]) refuse(`${g.id} option ${opt.option} is "${answer}": it moves ${g.task} on to its merge with no repair round, so the answer names it too: --confirm "${answer}". Check first that the owner chose "${answer}", not only the number. Nothing changed.`);
         const at = now();
         if (via === "board") {
           g.answered = JSON.stringify({ at, via, answer });
