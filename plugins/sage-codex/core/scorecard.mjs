@@ -29,9 +29,18 @@ export function chances(bar, trial, base) {
   const [mt, vt] = posterior(bar.kind, trial), [mb, vb] = posterior(bar.kind, base), sd = Math.sqrt(vt + vb), d = mt - mb;
   return { worse: phi(d / sd), within: phi((bar.margin - d) / sd) };
 }
-const sums = (prs, key) => ({ sum: prs.reduce((s, p) => s + p[key], 0), squares: prs.reduce((s, p) => s + p[key] ** 2, 0), n: prs.length });
+const NOT_COUNTED_YET = undefined, NOT_READ = null;
+const counted = (prs, key) => prs.map((p) => p[key]).filter((x) => x !== NOT_COUNTED_YET);
+const sums = (prs, key) => { const v = counted(prs, key); return { sum: v.reduce((s, x) => s + x, 0), squares: v.reduce((s, x) => s + x ** 2, 0), n: v.length }; };
 
-export function trialData({ tasks, decisions, ledger, runs }, trial, { failed, reverts }) {
+export function failedBranches(pages) {
+  const whole = Array.isArray(pages) && pages.length > 0 && pages.every((p) => Number.isInteger(p?.total) && Array.isArray(p.branches) && p.branches.every((b) => b === null || typeof b === "string"));
+  if (!whole) return null;
+  const branches = pages.flatMap((p) => p.branches);
+  return branches.length < Math.max(...pages.map((p) => p.total)) ? null : new Set(branches);
+}
+
+export function trialData({ tasks, decisions, ledger, runs }, trial, { failed, reverts, now = Date.now() }) {
   const arms = new Map(), merged = new Map(), added = new Map();
   for (const d of decisions) {
     const m = ARM_ROW.exec(d.decision);
@@ -48,7 +57,7 @@ export function trialData({ tasks, decisions, ledger, runs }, trial, { failed, r
     if (!arm) continue;
     out.tasks[arm]++;
     const at = merged.get(t.id);
-    if (t.state === "merged" && at) out.prs[arm].push({ at, repair: Number(t.round) > 0 ? 1 : 0, findings: findings(t.id), ciFail: failed ? (failed.has(t.branch) ? 1 : 0) : null, after: after(t, at) ? 1 : 0 });
+    if (t.state === "merged" && at) out.prs[arm].push({ at, repair: Number(t.round) > 0 ? 1 : 0, findings: findings(t.id), ciFail: failed ? (failed.has(t.branch) ? 1 : 0) : NOT_READ, after: at + FIX_DAYS * DAY > now ? NOT_COUNTED_YET : after(t, at) ? 1 : 0 });
   }
   for (const r of runs) {
     const arm = arms.get(r.task), minutes = (Date.parse(r.ended) - Date.parse(r.started)) / 6e4;
@@ -75,7 +84,7 @@ function tokenRatio(base, trial) {
 
 export function decide({ prs, builds }) {
   const n = Math.min(prs.base.length, prs.trial.length);
-  const read = BARS.map((bar) => [...prs.base, ...prs.trial].every((p) => p[bar.key] !== null));
+  const read = BARS.map((bar) => [...prs.base, ...prs.trial].every((p) => p[bar.key] !== NOT_READ));
   const look = (m) => BARS.map((bar, i) => (read[i] ? chances(bar, sums(prs.trial.slice(0, m), bar.key), sums(prs.base.slice(0, m), bar.key)) : null));
   const states = BARS.map((_, i) => (read[i] ? "holding" : "not read"));
   const card = (result, at, reason) => ({ result, at, reason, n, states });
@@ -93,7 +102,7 @@ export function decide({ prs, builds }) {
 }
 
 const pct = (x) => `${Math.round(x * 100)}%`;
-const shown = (bar, prs) => (prs.length ? (bar.kind === "rate" ? (prs.every((p) => p[bar.key] !== null) ? pct(mean(prs.map((p) => p[bar.key]))) : "not read") : mean(prs.map((p) => p[bar.key])).toFixed(2)) : "none");
+const shown = (bar, prs) => { const v = counted(prs, bar.key); return v.includes(NOT_READ) ? "not read" : !v.length ? "none" : bar.kind === "rate" ? pct(mean(v)) : mean(v).toFixed(2); };
 const minutesOf = (builds) => (builds.length ? `${Math.round(median(builds.map((b) => b.minutes)))}` : "none");
 const tokensOf = (builds) => { const t = builds.map((b) => b.tokens).filter(Boolean); return t.length ? `${Math.round(median(t) / 1000)}k` : "none"; };
 const names = (bars) => bars.map((b) => b.label).join(" and ");

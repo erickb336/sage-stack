@@ -171,7 +171,7 @@ export const TOOLS = {
     pos: ["prune"], argv: (i) => ["worktrees", ...(i.prune ? ["prune", "--yes"] : [])],
   },
   trial: {
-    describe: "Start or end the trial of a speed change on the speed-quality scorecard. task is the task of the change and the trial's id. start: the trial covers the tasks of sizes (small,tiny when left out) and risk (any: with or without a risk flag, the default; none: only tasks with no risk flag); each covered task framed from now on gets its arm at framing, and task_add prints it. A trial runs once. stop, with why: new tasks get no arm; the arms stay on the scorecard.",
+    describe: "Start or end the trial of a speed change on the speed-quality scorecard. task is the task of the change and the trial's id. start: the trial covers the tasks of sizes (small,tiny when left out) and risk (any: with or without a risk flag, the default; none: only tasks with no risk flag); each covered task framed from now on gets its arm at framing, and the tool that frames it prints it. A trial runs once. stop, with why: new tasks get no arm; the arms stay on the scorecard.",
     input: { action: z.enum(["start", "stop"]).describe("start or stop"), task, sizes: optional("the sizes, joined by a comma, for example small,tiny"),
       risk: z.enum(["any", "none"]).optional().describe("any, or none for only the tasks with no risk flag"), why: optional("the reason, with stop") },
     pos: ["action", "task"], argv: (i) => ["trial", i.action, i.task],

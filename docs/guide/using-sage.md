@@ -1315,7 +1315,7 @@ sage keeps the facts that a measurement of its own work needs, such as an eval t
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder: the old and the new head, the old head's verdicts, the task's round and state, the open findings to fix by severity, the merge commits between the heads, and a cause | The state tool, at the first push after a review verdict (the push note of the hook). The cause is the first that holds of: rewrite (the new head does not contain the old one), fix of medium or high findings, main merge, ci repair, fix of low findings only, not recorded. |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` | The Claude hook from the agent's transcript; the Codex report check from the session record (see [Sage on Codex](codex.md)). |
 | The cause of a bug | The `cause` column of `tasks.tsv`: the merged task (`T12`), the pull request (`PR 44`) or `unknown` | The chief, with `task <T> set cause=...` on the task that fixes the bug. `task add --kind bug-fix` reminds the chief. |
-| The trials of speed changes, and each task's arm | `trials.json` in the logbook folder: each trial's task, the sizes and risk flags that it covers, its start and its end; a decision row `trial <T> arm base` or `trial <T> arm trial` for each task | The chief, with `trial start` and `trial stop`; the state tool writes the arm at `task add`. See [Speed trials](#speed-trials). |
+| The trials of speed changes, and each task's arm | `trials.json` in the logbook folder: each trial's task, the sizes and risk flags that it covers, its start and its end; a decision row `trial <T> arm base` or `trial <T> arm trial` for each task | The chief, with `trial start` and `trial stop`; the state tool writes the arm when it frames a task (`task add`, `finding move --to` and the lint task), and prints it. See [Speed trials](#speed-trials). |
 
 The results of CI stay on GitHub: the logbook keeps each task's branch and pull request, so a measurement reads them with `gh run list --branch <branch>`.
 
@@ -1366,8 +1366,8 @@ The harm stop in counts, with the base arm at its base (trial arm minus base arm
 
 **Limits.**
 
-- Failed CI comes from one read of GitHub's failed pull_request runs. When GitHub does not answer, the line says "not read", and no trial can keep.
-- The bar after the merge counts a fix task only when the chief records its `cause`.
+- Failed CI comes from one read of GitHub's failed pull_request runs since the first trial's start. GitHub lists at most 1,000 of them (about 236 days at 4.2 failed runs a day, estimate). When GitHub does not answer, gives a list that sage cannot read, or lists fewer runs than its count, the line says "not read", and no trial can keep.
+- The bar after the merge counts a PR only after the 14 days that follow its merge, so a PR merged less than 14 days ago is not in that bar yet. It counts a fix task only when the chief records its `cause`.
 - A build replay of past tasks (choice D of the research) is not built. Its size would come from the measured count of its switch test: tasks = 6.18 × d ÷ 0.07², where d is the share of the 36 test tasks whose two runs differ.
 - At the switch line, 9 of 36 (a measured 25%), a build replay needs about 316 replayed tasks. Over 10% to 30%, it needs about 130 to 380 tasks, 250 to 1,500 agent hours (estimate: 2 runs a task, 1 to 2 agent hours each).
 - One code reviewer's noise (T1412: two trials of each of 25 fixed heads) is not surely a floor of the repair bar of the whole chain: a cycle has more reviewers, and more reviewers can lower the share of tasks whose two runs differ. So when 9 or more of the 25 heads differ, a build replay likely cannot reach the switch line; it is not certain.

@@ -47,7 +47,7 @@ import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./li
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES } from "./routes.mjs";
-import { armOf, armRow, ARM_ROW, covers, coverText, decide, resultLine, trialData } from "./scorecard.mjs";
+import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
 
@@ -2313,14 +2313,12 @@ function taskFrame(id, title, size, risk, add) {
 }
 function frame(dir, title, size, risk, add, tags = {}) {
   if (archivedIn(dir)) refuse(archivedBar("new task", "give the same command again"));
-  const task = { ...taskFrame(nextId(dir, "T"), title, size, risk, add), ...tags };
+  const task = { ...taskFrame(nextId(dir, "T"), title, size, risk, add), ...tags }, trials = trialsIn(dir);
+  const at = now(), arms = trials.filter((t) => !t.ended && covers(t, task)).map((t) => ({ at, task: task.id, decision: armRow(t.task, armOf(t.task, task.id)), why: "the split of the task id, at framing" }));
   write(dir, "tasks", [...read(dir, "tasks"), task]);
-  const at = now(), arms = trialsIn(dir).filter((t) => !t.ended && covers(t, task)).map((t) => ({ at, task: task.id, decision: armRow(t.task, armOf(t.task, task.id)), why: "the split of the task id, at framing" }));
   write(dir, "decisions", [...read(dir, "decisions"), { at, task: task.id, decision: TASK_ADDED, why: "framed" }, ...arms]);
   return task;
 }
-const armNote = (dir, id) => read(dir, "decisions").filter((d) => d.task === id && ARM_ROW.test(d.decision)).map((d) => { const [, trial, arm] = ARM_ROW.exec(d.decision);
-  return ` · trial ${trial}: ${arm} arm, so brief it ${arm === "trial" ? "with" : "without"} the change of ${trial}`; }).join("");
 
 const TRIALS_FILE = "trials.json";
 function trialsIn(dir) {
@@ -2360,13 +2358,15 @@ function scorecard(dir, project, env) {
   let failed = null, reverts = new Set();
   if (needed) {
     const since = trials.map((t) => t.started).sort()[0].slice(0, 10);
-    try { failed = new Set(githubReads(project, env)(["api", `repos/{owner}/{repo}/actions/runs?event=pull_request&status=failure&created=${encodeURIComponent(`>=${since}`)}&per_page=100`, "--paginate", "--jq", ".workflow_runs[] | .head_branch | @json"])); } catch {}
+    try { failed = failedBranches(githubReads(project, env)(["api", `repos/{owner}/{repo}/actions/runs?event=pull_request&status=failure&created=${encodeURIComponent(`>=${since}`)}&per_page=100`, "--paginate", "--jq", "{total: .total_count, branches: [.workflow_runs[].head_branch]} | @json"])); } catch {}
     try { reverts = new Set(readLocalGit(project, ["log", "--format=%s", "-i", "--grep=^revert", "origin/main"]).toString().split("\n").map((subject) => /\(#(\d+)\)/.exec(subject)?.[1]).filter(Boolean)); } catch {}
   }
   return trials.map((t) => { const data = trialData(tables, t, { failed, reverts }); return resultLine(t, trialName(tables.tasks, t.task), data, decide(data)); }).join("\n");
 }
 const tagsOf = (task) => `${task.priority ? ` · ${task.priority}` : ""}${task.kind ? ` · kind ${task.kind}` : ""}${task.milestone ? ` · milestone ${task.milestone}` : task.release ? ` · release ${oneLine(task.release)}` : ""}${task.chief ? ` · chief ${task.chief}` : ""}`;
-const framed = (task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}`;
+const armNote = (dir, id) => read(dir, "decisions").filter((d) => d.task === id && ARM_ROW.test(d.decision)).map((d) => { const [, trial, arm] = ARM_ROW.exec(d.decision);
+  return ` · trial ${trial}: ${arm} arm, so brief it ${arm === "trial" ? "with" : "without"} the change of ${trial}`; }).join("");
+const framed = (dir, task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}${armNote(dir, task.id)}`;
 
 const noMove = (task, to) => refuse(`${task.id} cannot go from ${task.state} to ${to}. Next: ${(NEXT[task.state] ?? []).join(", ") || "none"}`);
 function move(task, to) {
@@ -2574,7 +2574,7 @@ function adoptTask(dir, g, opt, project, env) {
   const folder = pagesDir(project, task.id, env), page = join(folder, "brief.md");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(page, adoptBrief({ task: task.id, gate: g.id, top: at.top, main: at.main, languages, binary: own ?? join(tools, "node_modules", ".bin", "ast-grep"), standing: `sage standing --project ${shell(at.top)}` }), { mode: 0o600 });
-  return `\n${framed(task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
+  return `\n${framed(dir, task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
 }
 
 const lintNeed = (checkout) => (checkout === undefined ? null : checkoutFact("lint", [checkout], null));
@@ -3767,7 +3767,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
         const arenaNote = arena ? ` · arena of ${count} by default for a large ${tags.kind} task (one designer instead: frame it with --no-arena "<reason>")` : "";
         const causeNote = task.kind === "bug-fix" ? ` · if the bug came in with a merged task, record it: sage task ${task.id} set cause=<T>, cause="PR <n>" or cause=unknown` : "";
-        return `${framed(task)}${arenaNote}${joined.note}${causeNote}${armNote(dir, task.id)}`;
+        return `${framed(dir, task)}${arenaNote}${joined.note}${causeNote}`;
       }
       if (sub === "names") {
         if (id !== undefined || opt.file === undefined) refuse(`task names takes --file <a file with one task id and its name on each line, such as T12 Board names>. Nothing changed.`);
@@ -4073,7 +4073,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           move(to, "reviewing");
           write(dir, "tasks", tasks);
         }
-        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
+        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(dir, to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
       } else refuse("finding add, triage, close or move");
       write(dir, "findings", findings);
       return `${f.key} ${f.status} · ${f.triage}`;

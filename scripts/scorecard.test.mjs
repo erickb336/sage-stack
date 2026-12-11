@@ -80,7 +80,7 @@ test("T1428: a trial that goes on names each bar's state and the next check; fai
   assert.doesNotMatch(line(d), /\b[RGF]\d+\b/, "no raw id but the task id");
 });
 
-test("T1428: trial start, the arm at framing, trial list and scorecard work on a scratch logbook with a fake gh", (t) => {
+function scratchLogbookWithFakeGh(t) {
   const dir = mkdtempSync(join(tmpdir(), "sage-scorecard-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, "project"), answers = join(dir, "gh.json"), log = join(dir, "gh.log");
@@ -94,8 +94,24 @@ test("T1428: trial start, the arm at framing, trial list and scorecard work on a
     said.push(`$ sage ${args.join(" ")}\n${r.stdout.trim()}`);
     return r.stdout.trim();
   };
+  const refused = (...args) => {
+    const r = run(...args);
+    assert.equal(r.status, 1, `sage ${args.join(" ")} is refused: ${r.stdout}`);
+    said.push(`$ sage ${args.join(" ")}\n(refused) ${r.stderr.trim()}`);
+    return r.stderr.trim();
+  };
   const add = (name, size = "small", risk) => cli("task", "add", "--name", name, "--title", name, "--size", size, "--priority", "P2", ...(risk ? ["--risk", risk] : []));
+  const gh = (value) => writeFileSync(answers, JSON.stringify({ log, ...value }));
   cli("init");
+  const book = cli("logbook");
+  const table = (name) => { const [head, ...rows] = readFileSync(join(book, `${name}.tsv`), "utf8").trimEnd().split("\n"); const cols = head.split("\t"); return { cols, rows: rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r.split("\t")[i] ?? ""]))) }; };
+  const save = (name, { cols: had, rows }) => { const cols = [...new Set([...had, ...rows.flatMap(Object.keys)])]; writeFileSync(join(book, `${name}.tsv`), [cols.join("\t"), ...rows.map((r) => cols.map((c) => r[c] ?? "").join("\t"))].join("\n") + "\n"); };
+  return { project, log, book, said, run, cli, refused, add, gh, table, save };
+}
+const hour = (h) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19) + "Z";
+
+test("T1428: trial start, the arm at framing, trial list and scorecard work on a scratch logbook with a fake gh", (t) => {
+  const { project, log, book, said, run, cli, add, gh, table, save } = scratchLogbookWithFakeGh(t);
   add("Brief budget");
   add("Lighter model");
   assert.doesNotMatch(add("Framed before"), /trial/, "a task framed before a trial starts is in neither arm");
@@ -120,28 +136,28 @@ test("T1428: trial start, the arm at framing, trial list and scorecard work on a
   assert.equal(Number(b1) + Number(t1), 41, "the flagged task and the 40 small tasks; not the task framed before, nor the large one");
   assert.match(list[1], /^T2 Lighter model · .* · covers small and tiny tasks, with no risk flag · tasks in each arm: base \d+, trial \d+ · running$/);
 
-  const book = cli("logbook");
-  const table = (name) => { const [head, ...rows] = readFileSync(join(book, `${name}.tsv`), "utf8").trimEnd().split("\n"); const cols = head.split("\t"); return { cols, rows: rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r.split("\t")[i] ?? ""]))) }; };
-  const save = (name, { cols: had, rows }) => { const cols = [...new Set([...had, ...rows.flatMap(Object.keys)])]; writeFileSync(join(book, `${name}.tsv`), [cols.join("\t"), ...rows.map((r) => cols.map((c) => r[c] ?? "").join("\t"))].join("\n") + "\n"); };
   const t1Arm = new Map(table("decisions").rows.flatMap((d) => (/^trial T1 arm (base|trial)$/.exec(d.decision) ? [[d.task, d.decision.split(" ").at(-1)]] : [])));
-  const tasks = table("tasks"), decisions = table("decisions"), runs = table("runs"), hour = (h) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19) + "Z";
+  const tasks = table("tasks"), decisions = table("decisions"), runs = table("runs");
   let n = 0;
   for (const task of tasks.rows.filter((r) => t1Arm.has(r.id))) {
     const arm = t1Arm.get(task.id);
     Object.assign(task, { state: "merged", branch: `claude/${task.id.toLowerCase()}`, pr: String(100 + ++n), round: arm === "trial" ? "1" : "0" });
-    decisions.rows.push({ at: hour(2), task: task.id, decision: "state merged", why: "task set" });
-    runs.rows.push({ id: `R${n}`, task: task.id, role: "implementer", round: "0", status: "done", started: hour(3), ended: hour(3 - (arm === "trial" ? 0.25 : 0.5)), spend_output: "40000" });
+    decisions.rows.push({ at: hour(480), task: task.id, decision: "state merged", why: "task set" });
+    runs.rows.push({ id: `R${n}`, task: task.id, role: "implementer", round: "0", status: "done", started: hour(481), ended: hour(481 - (arm === "trial" ? 0.25 : 0.5)), spend_output: "40000" });
   }
   const ledger = table("ledger"), [firstBase] = tasks.rows.filter((r) => t1Arm.get(r.id) === "base"), [firstTrial] = tasks.rows.filter((r) => t1Arm.get(r.id) === "trial");
   for (const kind of ["findings", "qa-fail", "review-clean"]) ledger.rows.push({ task: firstBase.id, pr: firstBase.pr, sha: "a".repeat(40), kind, cycle: "1", run: "", at: hour(2.5) });
   save("tasks", tasks); save("decisions", decisions); save("runs", runs); save("ledger", ledger);
   const fix = /^(T\d+) framed/.exec(cli("task", "add", "--name", "A fix", "--title", "A fix", "--size", "tiny", "--priority", "P1", "--kind", "bug-fix"))[1];
   cli("task", fix, "set", `cause=PR ${firstTrial.pr}`);
+  const later = table("decisions");
+  Object.assign(later.rows.find((d) => d.task === fix && d.decision === "task added"), { at: hour(470) });
+  save("decisions", later);
   const [, secondTrial] = tasks.rows.filter((r) => t1Arm.get(r.id) === "trial"), git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
   git("commit", "-q", "--allow-empty", "-m", `Revert "Small task (#${firstBase.pr})" (#${secondTrial.pr})`);
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   const nb = tasks.rows.filter((r) => t1Arm.get(r.id) === "base").length, nt = tasks.rows.filter((r) => t1Arm.get(r.id) === "trial").length;
-  writeFileSync(answers, JSON.stringify({ log, failedBranches: tasks.rows.filter((r) => t1Arm.get(r.id) === "base").map((r) => r.branch) }));
+  gh({ failedBranches: tasks.rows.filter((r) => t1Arm.get(r.id) === "base").map((r) => r.branch) });
   const card = cli("scorecard").split("\n");
   assert.match(card[0], new RegExp(String.raw`^T1 Brief budget: harm stop at 10 PRs in each arm: repair rounds worse in the trial arm, chance \d+\.\d\d% \(estimate\) · measured, base and trial: \d+ and \d+ PRs merged of \d+ and \d+ tasks · repair rounds 0% and 100% harm · medium or high verdicts a PR ${(2 / nb).toFixed(2)} and 0.00 holding · failed CI 100% and 0% holding · after the merge ${Math.round(100 / nb)}% and ${Math.round(100 / nt)}% holding · build minutes 30 and 15, output tokens 40k and 40k \(medians\)$`));
   assert.match(card[1], /^T2 Lighter model: (trial|harm stop) · /, "T2 has its own split, so T1's harm is not its own");
@@ -150,6 +166,89 @@ test("T1428: trial start, the arm at framing, trial list and scorecard work on a
   assert.match(cli("trial", "stop", "T1", "--why", "a harm stop"), /^trial T1 ended/);
   assert.doesNotMatch(add("After the stop"), /trial T1/, "a task framed after the stop gets no arm of it");
   assert.match(cli("scorecard").split("\n")[0], / · ended \d{4}-\d\d-\d\d: a harm stop$/);
+  if (OUTPUT) appendFileSync(OUTPUT, `${said.join("\n\n")}\n`);
+});
+
+test("T1428 flow: refused trial commands change nothing; no trials, and a trial with no merged PR, read no GitHub; every framing prints the arm; a size change keeps the arm; a damaged trials.json adds no task", (t) => {
+  const { log, book, said, cli, refused, add, table, save } = scratchLogbookWithFakeGh(t);
+  assert.equal(cli("scorecard"), "no trials");
+  assert.equal(cli("trial", "list"), "no trials");
+  add("Speed change");
+  assert.match(refused("trial", "start", "T1", "--sizes", "medium"), /--sizes takes tiny, small or large/);
+  assert.match(refused("trial", "start", "T1", "--sizes", ""), /--sizes takes tiny, small or large/);
+  assert.match(refused("trial", "start", "T1", "--risk", "some"), /--risk takes any .* or none/);
+  assert.match(refused("trial", "stop", "T1", "--why", "done"), /T1 has no running trial/);
+  assert.match(refused("trial", "stop", "T99", "--why", "done"), /T99/);
+  assert.equal(cli("trial", "list"), "no trials", "a refused start writes no trial");
+  cli("trial", "start", "T1");
+  assert.match(refused("trial", "start", "T1"), /a trial runs once/);
+  assert.match(refused("trial", "stop", "T1"), /--why/);
+  assert.match(cli("trial", "list"), / · running$/, "a stop with no reason does not end the trial");
+
+  const [a, b] = [add("First"), add("Second")].map((out) => /^(T\d+) framed .* · trial T1: (base|trial) arm/.exec(out).slice(1));
+  const tasks = table("tasks");
+  tasks.rows.find((r) => r.id === a[0]).size = "large";
+  save("tasks", tasks);
+  const arms = () => table("decisions").rows.filter((d) => /^trial T1 arm /.test(d.decision)).map((d) => `${d.task} ${d.decision}`);
+  assert.deepEqual(arms(), [`${a[0]} trial T1 arm ${a[1]}`, `${b[0]} trial T1 arm ${b[1]}`], "a task keeps the arm of its framing when its size changes");
+  const n = { base: 0, trial: 0 };
+  for (const [, arm] of [a, b]) n[arm]++;
+  assert.match(cli("trial", "list"), new RegExp(`tasks in each arm: base ${n.base}, trial ${n.trial} · running$`));
+  assert.equal(cli("scorecard"), `T1 Speed change: trial · measured, base and trial: 0 and 0 PRs merged of ${n.base} and ${n.trial} tasks · repair rounds none and none holding · medium or high verdicts a PR none and none holding · failed CI none and none holding · after the merge none and none holding · build minutes none and none, output tokens none and none (medians) · next check at 10 PRs in each arm, hold check at 160`);
+  assert.throws(() => readFileSync(log), /ENOENT/, "with no merged PR in an arm, the scorecard reads nothing from GitHub");
+
+  cli("finding", "add", b[0], "--source", "owner", "--severity", "low", "--summary", "a later fix");
+  assert.match(cli("finding", "move", b[0], `F-${b[0]}-1`, "--to", "Later fix", "--why", "after the merge"), /moved to (T\d+) as F-T\d+-1 · T\d+ framed · small · route [^·]+ · P2 · trial T1: (base|trial) arm, so brief it with(out)? the change of T1/, "finding move --to prints the arm of the task that it frames");
+
+  const before = ["tasks", "decisions"].map((name) => readFileSync(join(book, `${name}.tsv`), "utf8"));
+  writeFileSync(join(book, "trials.json"), "{ not json");
+  assert.match(refused("task", "add", "--name", "Damaged", "--title", "Damaged", "--size", "small", "--priority", "P2"), /trials\.json is damaged, so sage cannot read the trials\. Nothing changed\./);
+  assert.deepEqual(["tasks", "decisions"].map((name) => readFileSync(join(book, `${name}.tsv`), "utf8")), before, "nothing changed: no task row and no decision row");
+  if (OUTPUT) appendFileSync(OUTPUT, `${said.join("\n\n")}\n`);
+});
+
+function cleanFastTrialOf160MergedPRsAnArm(t, mergedDaysAgo) {
+  const s = scratchLogbookWithFakeGh(t), days = mergedDaysAgo;
+  s.add("Speed change");
+  s.cli("trial", "start", "T1");
+  const tasks = s.table("tasks"), decisions = s.table("decisions"), runs = s.table("runs"), route = tasks.rows[0].route;
+  for (let i = 0; i < 320; i++) {
+    const id = `T${i + 2}`, arm = i % 2 ? "trial" : "base";
+    tasks.rows.push({ id, title: `Small ${i}`, size: "small", risk: "", route, state: "merged", branch: `claude/${id.toLowerCase()}`, pr: String(100 + i), round: "0" });
+    decisions.rows.push({ at: hour(days * 24 + 2), task: id, decision: "task added", why: "framed" }, { at: hour(days * 24 + 2), task: id, decision: `trial T1 arm ${arm}`, why: "the split" }, { at: hour(days * 24), task: id, decision: "state merged", why: "task set" });
+    const minutes = (arm === "trial" ? 15 : 30) + (i % 5);
+    runs.rows.push({ id: `R${i + 1}`, task: id, role: "implementer", round: "0", status: "done", started: hour(days * 24 + 1), ended: new Date(Date.parse(hour(days * 24 + 1)) + minutes * 6e4).toISOString().slice(0, 19) + "Z", spend_output: "40000" });
+  }
+  s.save("tasks", tasks); s.save("decisions", decisions); s.save("runs", runs);
+  return s;
+}
+const CLEAN = "repair rounds 0% and 0% held · medium or high verdicts a PR 0.00 and 0.00 held";
+
+test("T1428 flow: failed CI that GitHub does not give in full is not read, and the trial never keeps: gh fails, gives garbage, or lists fewer runs than its count (its cap of 1,000)", (t) => {
+  const { gh, cli, said } = cleanFastTrialOf160MergedPRsAnArm(t, 30);
+  gh({ failedBranches: [] });
+  assert.equal(cli("scorecard"), `T1 Speed change: keep at 160 PRs in each arm: all four bars held, and the build minutes are lower (one-sided 5%) · measured, base and trial: 160 and 160 PRs merged of 160 and 160 tasks · ${CLEAN} · failed CI 0% and 0% held · after the merge 0% and 0% held · build minutes 32 and 17, output tokens 40k and 40k (medians)`, "the control: a full list keeps");
+  gh({ runPages: [{ total: 150, branches: Array(100).fill("claude/elsewhere") }, { total: 150, branches: Array(50).fill(null) }] });
+  assert.match(cli("scorecard"), /^T1 Speed change: keep at 160 /, "a full list over two pages keeps too");
+  const cases = {
+    "gh fails": { fail: "actions/runs" },
+    "gh gives text that is not JSON": { runsText: "502 Bad Gateway\n" },
+    "gh gives JSON that is not a page": { runsText: "5\n" },
+    "gh gives a page with no count": { runsText: `${JSON.stringify({ branches: ["claude/t2"] })}\n` },
+    "gh gives no page": { runsText: "" },
+    "GitHub lists 1,000 of its 1,500 failed runs": { runPages: Array.from({ length: 10 }, () => ({ total: 1500, branches: Array(100).fill("claude/elsewhere") })) },
+  };
+  for (const [what, answer] of Object.entries(cases)) {
+    gh(answer);
+    assert.equal(cli("scorecard"), `T1 Speed change: trial · measured, base and trial: 160 and 160 PRs merged of 160 and 160 tasks · ${CLEAN} · failed CI not read and not read not read · after the merge 0% and 0% held · build minutes 32 and 17, output tokens 40k and 40k (medians) · next check at 170 PRs in each arm, hold check at 320`, what);
+  }
+  if (OUTPUT) appendFileSync(OUTPUT, `${said.join("\n\n")}\n`);
+});
+
+test("T1428 flow: the bar after the merge counts a PR only after the 14 days that follow its merge, so a trial of PRs merged 3 days ago does not keep yet", (t) => {
+  const { gh, cli, said } = cleanFastTrialOf160MergedPRsAnArm(t, 3);
+  gh({ failedBranches: [] });
+  assert.equal(cli("scorecard"), `T1 Speed change: trial · measured, base and trial: 160 and 160 PRs merged of 160 and 160 tasks · ${CLEAN} · failed CI 0% and 0% held · after the merge none and none holding · build minutes 32 and 17, output tokens 40k and 40k (medians) · next check at 170 PRs in each arm, hold check at 320`);
   if (OUTPUT) appendFileSync(OUTPUT, `${said.join("\n\n")}\n`);
 });
 
