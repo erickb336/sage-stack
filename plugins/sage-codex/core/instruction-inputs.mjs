@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { defaultBranch, mergedTree, NO_BASE_BRANCH, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
-import { CLAUDE_CODE_FRONTMATTER, importWords } from "./import-words.mjs";
+import { FRONTMATTER, importWords } from "./import-words.mjs";
 
 const inputMap = name => JSON.parse(readFileSync(new URL(`../instruction-inputs/${name}.json`, import.meta.url), "utf8"));
 const INSTALLED = [inputMap("codex"), inputMap("claude")];
@@ -15,7 +15,7 @@ const PRINCIPLE_TABLE = /^export const ROLE_PRINCIPLES = Object\.freeze\(\{([\s\
 const text = value => typeof value === "string" && value.length > 0 && value.length < 1024 && !/[\x00-\x1f]/.test(value);
 const safePath = value => text(value) && !value.includes("\\") && !value.startsWith("/") && value.split("/").every(s => s && s !== ".." && s !== ".");
 const directory = path => posix.dirname(path);
-const body = lines => (CLAUDE_CODE_FRONTMATTER.exec(lines.join("\n"))?.[0] ?? "").split("\n").length - 1;
+const body = lines => (FRONTMATTER.exec(lines.join("\n"))?.[0] ?? "").split("\n").length - 1;
 const exclusions = data => {
   const paths = data.excludeImports ?? [];
   if (!Array.isArray(paths) || paths.length > 1024 || !paths.every(safePath)) throw Error("expected excludeImports to be a list of repository paths");
