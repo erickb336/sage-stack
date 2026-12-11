@@ -62,6 +62,7 @@ export const FORMS = [
   { form: "chief name <C> [<name>]", when: ([sub]) => sub === "name", need: OWNER },
   { form: "storage clean <token>", when: ([sub]) => sub === "clean", need: ANY },
   { form: "message <T>", when: () => true, need: FREE },
+  { form: "misses", when: () => true, need: FREE },
   { form: "worktrees prune --yes", when: ([sub]) => sub === "prune", need: FREE },
   { form: "board", when: () => true, need: FREE },
   { form: "prior-art <topic> add", when: () => true, need: FREE },

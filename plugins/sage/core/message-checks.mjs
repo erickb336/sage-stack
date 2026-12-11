@@ -131,6 +131,10 @@ function questions(lines) {
 
 export const textProblems = (text, options) => namedProblems(text, options).problems.map(([, problem]) => problem);
 
+export const PART_PROBLEMS = ["missing", "out of order", "bold label", "inline label"];
+export const PROBLEM_NAMES = new Set(["pairing link", "picture", "tree marks", "raw ids", "hidden ask", "missing picture", "no pick", "pick not first", "table",
+  ...Object.keys(KINDS).flatMap((kind) => partsOf(kind).flatMap((part) => PART_PROBLEMS.map((name) => `${name}: ${part.name}`)))]);
+
 const asks = (lines) => lines.some((l, i) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*\*\*[^*]*\*\*:?\s*$/.test(l)
   && ASKED.test(l.replace(CODE_SPAN, "").replace(LINK_OR_PATH, "").replace(QUOTED, "").trimEnd()) && (i + 1 === lines.length || NEW_BLOCK.test(lines[i + 1])));
 

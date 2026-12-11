@@ -6,7 +6,7 @@ import { dutiesWithoutEvidence, dutyPlace, instructionBinding, missingInstructio
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
@@ -32,6 +32,7 @@ import { storageClean, storagePlan, storageView } from "./storage.mjs";
 import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
 import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
+import { missesText } from "./message-misses.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
@@ -112,12 +113,12 @@ const CHIEF_COLUMN = "chief";
 const CHECKOUT_COLUMN = "checkout";
 const ADMITTED_COLUMN = "admitted";
 const RELEASE_COLUMN = "release";
-const SPARSE = { tasks: ["name", CHIEF_COLUMN, "offer", RELEASE_COLUMN, "request"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, "failure", ...SPEND_FIELDS], gates: ["kind", CHIEF_COLUMN, "answered", "picked", "run"], milestones: [RELEASE_COLUMN], decisions: ["handover", "by"], findings: ["by"] };
+const SPARSE = { tasks: ["name", CHIEF_COLUMN, "offer", RELEASE_COLUMN, "request", "cause"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, "failure", ...SPEND_FIELDS, "result", "result_sha"], gates: ["kind", CHIEF_COLUMN, "answered", "picked", "run"], milestones: [RELEASE_COLUMN], decisions: ["handover", "by"], findings: ["by"] };
 const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...PLAIN_TABLES[t], ...cols]])) };
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses"];
 const OPTIONS = {
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
@@ -884,7 +885,26 @@ function observeFiles(dir, project, task, env) {
     if (paths.length === FILES_MAX || size > OBSERVATION_DATA_MAX_BYTES) break;
     paths.push(path);
   }
+  keepReplacedHead(dir, folder, task, head);
   return addObservation(dir, task, (captured) => ({ kind: "files", source: "git diff origin/main", basis: "observed", observedAt: new Date(captured).toISOString(), data: { head, paths, truncated: paths.length < all.length } }));
+}
+
+const HEADS_FILE = "heads.jsonl";
+function keepReplacedHead(dir, folder, task, head) {
+  const ledger = read(dir, "ledger").filter((r) => r.task === task.id && r.sha), from = ledger.filter((r) => REVIEWED.includes(r.kind)).at(-1)?.sha;
+  if (!from || from === head) return;
+  const file = join(dir, HEADS_FILE), kept = (readRegular(file, { link: false }) ?? "").split("\n").some((line) => {
+    try { const row = JSON.parse(line); return row.task === task.id && row.from === from; } catch { return false; }
+  });
+  if (kept) return;
+  const asks = (args) => { try { return readLocalGit(folder, args).toString().trim(); } catch { return null; } };
+  const known = asks(["cat-file", "-e", `${from}^{commit}`]) !== null;
+  const ancestor = known ? asks(["merge-base", "--is-ancestor", from, head]) !== null : null, merges = known ? asks(["rev-list", "--merges", `${from}..${head}`]) : null;
+  const fixing = { high: 0, medium: 0, low: 0 };
+  for (const f of read(dir, "findings")) if (f.task === task.id && f.status === "open" && f.triage === "fix" && Object.hasOwn(fixing, f.severity)) fixing[f.severity]++;
+  const verdicts = [...new Set(ledger.filter((r) => r.sha === from).map((r) => r.kind))], ciFailed = verdicts.includes("checks-fail");
+  const cause = ancestor === false ? "rewrite" : fixing.high + fixing.medium ? "fix of medium or high findings" : merges ? "main merge" : ciFailed ? "ci repair" : fixing.low ? "fix of low findings only" : "not recorded";
+  appendFileSync(file, `${JSON.stringify({ at: now(), task: task.id, pr: task.pr ?? "", from, to: head, cause, verdicts, round: task.round, state: task.state, fixing, merges: merges === null ? null : merges ? merges.split("\n").length : 0, ancestor })}\n`, { mode: 0o600 });
 }
 
 function observePush(command, cwd, env = process.env) {
@@ -929,6 +949,16 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
     return run;
   });
 }
+const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
+function keepRefusal(project, fields = {}, env = process.env) {
+  const dir = storeDir(project, env);
+  if (!existsSync(join(dir, "tasks.tsv")) || lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) return undefined;
+  const row = Object.fromEntries(Object.keys(REFUSAL_FIELDS).map((key) => [key, String(fields[key] ?? "")]));
+  const bad = Object.keys(REFUSAL_FIELDS).find((key) => !REFUSAL_FIELDS[key].test(row[key]));
+  if (bad) refuse(`a kept refusal has fixed words only, and its ${bad} is not one. No refusal is kept.`);
+  appendFileSync(join(dir, "refusals.jsonl"), `${JSON.stringify({ at: now(), ...row })}\n`, { mode: 0o600 });
+  return join(dir, "refusals.jsonl");
+}
 function keptUsage(dir, run) {
   try {
     const kept = JSON.parse(readRegular(usageFile(dir, run.id), { link: false, max: 16384 }) ?? "null");
@@ -938,6 +968,12 @@ function keptUsage(dir, run) {
   } catch { return undefined; }
 }
 
+function keptResult(dir, run) {
+  const kept = keptOf(dir, run);
+  if (!kept || kept.damaged) return {};
+  const { unreadable, severities } = readReport(kept.text), worst = ["high", "medium", "low"].find((level) => severities.includes(level));
+  return { result: unreadable ? "unreadable" : worst ?? "clean", result_sha: kept.sha };
+}
 function keptOf(dir, run) {
   const text = readRegular(keptFile(dir, run), { link: false, max: KEPT_FILE_MAX });
   if (text === undefined) return undefined;
@@ -2178,6 +2214,10 @@ function planTaskChanges(before, id, changes, at, facts) {
       if (to !== was) decided.push({ at, task: task.id, decision: `name ${was || "none"} → ${(task.name = to)}`, why: "task set" });
     }
     else if (k === "request") task.request = v === "none" ? "" : v;
+    else if (k === "cause") {
+      const [, id, pr] = /^(?:(T[1-9]\d*)|PR ?([1-9]\d*)|unknown|none)$/.exec(v) ?? refuse(`cause= names the merged task or pull request that let in the bug that ${task.id} fixes: T<n>, PR <n> or unknown; none clears it. Not ${JSON.stringify(v)}. Nothing changed.`);
+      task.cause = id ?? (pr ? `PR ${pr}` : v === "none" ? "" : v);
+    }
     else if (k === "priority") task.priority = priorityOf(v, task);
     else if (k === "kind") {
       task.kind = tag(k, v);
@@ -2219,7 +2259,7 @@ function planTaskChanges(before, id, changes, at, facts) {
         task.release = to;
         decided.push({ at, task: task.id, decision: `release ${was || "none"} → ${to || "none"}`, why: "task set" });
       }
-    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, priority=, kind=, waits=, milestone=, release=, drop= or approval=`);
+    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop= or approval=`);
   }
   for (let i = 1; i < walked.length; i++) {
     const bar = moveBar(walked[i], task, runs);
@@ -2892,6 +2932,10 @@ function sageCommand(argv, env) {
     }
     if (pos.length) refuse("sandbox takes no words, or the word entries. sandbox prints one line for Claude Code and one for Codex: the sandbox state, the folders that a command may write, the network and what is missing. sandbox entries prints the excludedCommands lines for this machine. Both read only and change nothing.");
     return sandboxPlaces ? sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin }) : refuse("this plugin names no settings files for the sandbox, so sandbox cannot read them. Update the sage plugin.");
+  }
+  if (cmd === "misses") {
+    if (pos.length) refuse("misses takes no words. It counts, by reason, the messages to the owner that the message check caught, from the hook folders of each sage root. It reads only the reason names and changes nothing.");
+    return missesText([...new Set([sageRoot(env), ...legacyRoots(env)])], env.SAGE_HOOKS_STATE ? [resolve(env.SAGE_HOOKS_STATE)] : []);
   }
   if ((opt.chief !== undefined || opt.lead !== undefined || chiefOnly(cmd, pos)) && !locate(project, env).shared) refuse(chiefOnly(cmd, pos) ? `${visible(project)} has no shared logbook, so it has no chiefs to hand a task to. Nothing changed.` : `${visible(project)} has no shared logbook, and only a shared logbook has chiefs: leave out --chief and --lead. Nothing changed.`);
   if (cmd === "board") {
@@ -3658,7 +3702,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           ...waitsDecision(task, "", at, "task add"), ...joined.rows];
         if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
         const arenaNote = arena ? ` · arena of ${count} by default for a large ${tags.kind} task (one designer instead: frame it with --no-arena "<reason>")` : "";
-        return `${framed(task)}${arenaNote}${joined.note}`;
+        const causeNote = task.kind === "bug-fix" ? ` · if the bug came in with a merged task, record it: sage task ${task.id} set cause=<T>, cause="PR <n>" or cause=unknown` : "";
+        return `${framed(task)}${arenaNote}${joined.note}${causeNote}`;
       }
       if (sub === "names") {
         if (id !== undefined || opt.file === undefined) refuse(`task names takes --file <a file with one task id and its name on each line, such as T12 Board names>. Nothing changed.`);
@@ -3869,6 +3914,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         else if (unavailable) Object.assign(run, { usage_status: "unavailable", usage_source: opt["usage-source"], usage_evidence: opt["usage-evidence"] });
         else if (opt.tokens !== undefined) Object.assign(run, { usage_status: "measured", usage_source: opt["usage-source"] ?? "", usage_evidence: opt["usage-evidence"] ?? "" });
         Object.assign(run, { status: st, tokens: opt.tokens ?? run.tokens, report: opt.report ?? run.report, ended: now(), ...(opt.why !== undefined && { failure: opt.why }) });
+        if (CHECKERS.includes(run.role)) Object.assign(run, keptResult(dir, run.id));
         const admitted = admit(dir, project, env, runs);
         write(dir, "runs", runs);
         return [`${run.id} ${st}`, ...admitted].join("\n");
@@ -4371,5 +4417,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

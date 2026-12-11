@@ -324,6 +324,8 @@ A message that breaks a rule is stopped once:
 - The hook stops the end of the turn and gives the chief the problems: at most 20, and then the count of the rest. The chief writes the whole message again, so you see the first message and then the one that keeps the rules.
 - The stop after that one ends the turn as it is, also when the message still breaks a rule. So the chief never loops.
 - The hook counts each message that breaks a rule in `message-misses.jsonl`, in its state folder: `~/.claude/sage/.hooks/` in Claude Code by default, and `~/.codex/sage/.hooks/codex` in Codex (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none), the names of the problems and whether the hook stopped the message (`stopped`: false for the message after a stop), with no text of the message.
+- The chief's command `misses` counts these lines by reason, for each file: how many messages the check stopped and how many it let through. It also counts the older `shape-misses.jsonl`, from before the check stopped messages. An agent cannot run it.
+- `misses` prints only the reason names that this sage's check can write: any other value counts as an unknown reason, and a line that is not a row counts as unreadable. So no word of a message reaches its output, and it changes no file.
 
 Known limits:
 
@@ -1245,6 +1247,20 @@ After a restore, the old move gate moves nothing: to move again, ask the chief f
 - **The board's config**: `~/.config/sage-board/`, when you use the board server. It holds `board.json`, `board.log` and `board.pid`, and `board.lock` while `board --ensure` starts the board.
 - **The board's login service**, when you install it ([Optional login startup](../../packages/sage-board/README.md#optional-login-startup)): the login file `~/Library/LaunchAgents/dev.sage.board.plist`, and the installed copy of the board in `~/.local/share/sage-board/service/`.
 - **The board's old export folder**: `~/.local/share/sage-board/pages/`, when an older board's setup named it. An older board saved its HTML file exports there; the board of today exports nothing.
+
+## The record for measurements
+
+sage keeps the facts that a measurement of its own work needs, such as an eval that replays past reviews. The hooks and the state tool fill them by themselves; only the cause of a bug comes from the chief. No row keeps a command, a message or a secret.
+
+| Fact | Where | Who fills it |
+| --- | --- | --- |
+| Each hook refusal | `refusals.jsonl` in the logbook folder: the time, the provider, the event, the tool, the rule id, and the role, task and run of the agent | The Claude hook and the Codex gate, at each refusal. The rule id is a fixed name for each check, such as `logbook-write-lead`. |
+| Each review run's own result | The `result` and `result_sha` columns of `runs.tsv`: clean, low, medium, high or unreadable, from the report, and the head that the report read | The state tool, at `run done` of a review, QA or evidence-review run, from the report that the hook kept. So a cycle's result stays also when no verdict was recorded. |
+| Why a reviewed head was replaced | `heads.jsonl` in the logbook folder: the old and the new head, the old head's verdicts, the task's round and state, the open findings to fix by severity, the merge commits between the heads, and a cause | The state tool, at the first push after a review verdict (the push note of the hook). The cause is the first that holds of: rewrite (the new head does not contain the old one), fix of medium or high findings, main merge, ci repair, fix of low findings only, not recorded. |
+| The weighted tokens of each run | The `spend_*` columns of `runs.tsv` | The Claude hook from the agent's transcript; the Codex report check from the session record (see [Sage on Codex](codex.md)). |
+| The cause of a bug | The `cause` column of `tasks.tsv`: the merged task (`T12`), the pull request (`PR 44`) or `unknown` | The chief, with `task <T> set cause=...` on the task that fixes the bug. `task add --kind bug-fix` reminds the chief. |
+
+The results of CI stay on GitHub: the logbook keeps each task's branch and pull request, so a measurement reads them with `gh run list --branch <branch>`.
 
 ## Troubleshooting
 
