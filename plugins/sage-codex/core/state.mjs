@@ -16,6 +16,7 @@ import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { PR, USERS_FOLDER, USERS_TITLE, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
+import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
@@ -195,16 +196,18 @@ const realPath = (path) => {
   try { return realpathSync(path); } catch { return resolve(path); }
 };
 function projectRoot(path) {
-  try {
-    const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
-    const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
-    const main = realGit === realCommon && dirname(realCommon) === realTop;
-    const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
-    return main || linked ? dirname(realCommon) : realPath(path);
-  } catch (e) {
-    if (e instanceof SlowRead) throw e;
-    return realPath(path);
-  }
+  return cachedRoot(path, () => {
+    try {
+      const [common, gitDir, top] = gitPaths(path, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
+      const [realCommon, realGit, realTop] = [common, gitDir, top].map((p) => realpathSync(p));
+      const main = realGit === realCommon && dirname(realCommon) === realTop;
+      const linked = dirname(realGit) === join(realCommon, "worktrees") && realpathSync(resolve(realGit, readFileSync(join(realGit, "gitdir"), "utf8").trim())) === join(realTop, ".git");
+      return main || linked ? { root: dirname(realCommon), top: realTop, common: realCommon, gitDir: realGit } : { root: realPath(path) };
+    } catch (e) {
+      if (e instanceof SlowRead) throw e;
+      return { root: realPath(path) };
+    }
+  });
 }
 
 const unhex = (hex) => {
@@ -4348,6 +4351,10 @@ function machineIdentity(dir) {
     return /^[A-Za-z0-9-]{1,128}$/.test(process.env.SAGE_TEST_MACHINE_ID ?? "") ? process.env.SAGE_TEST_MACHINE_ID : null;
   }
   if (Object.hasOwn(process.env, "SAGE_TEST_MACHINE_ID")) return null;
+  return cachedMachine(bootTime(), machineRead);
+}
+
+function machineRead() {
   try {
     if (platform() === "linux") {
       const id = readFileSync("/etc/machine-id", "utf8").trim();
