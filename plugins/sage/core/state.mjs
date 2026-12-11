@@ -2342,7 +2342,7 @@ function trialCommand(dir, [sub, id, ...more], opt) {
   if (!["any", "none"].includes(risk)) refuse("--risk takes any (tasks with or without a risk flag) or none (only tasks with no risk flag). Nothing changed.");
   const trial = { task: task.id, sizes, risk, started: now() };
   save([...trials, trial]);
-  return `trial ${task.id} started · ${coverText(trial)} framed from now on · each one gets its arm at framing; a task framed before now is in neither arm`;
+  return `trial ${task.id} started · it ${coverText(trial)}: each one framed from now on gets its arm at framing; a task framed before now is in neither arm`;
 }
 function scorecard(dir, project, env) {
   const trials = trialsIn(dir);
@@ -2354,7 +2354,7 @@ function scorecard(dir, project, env) {
   if (needed) {
     const since = trials.map((t) => t.started).sort()[0].slice(0, 10);
     try { failed = new Set(githubReads(project, env)(["api", `repos/{owner}/{repo}/actions/runs?event=pull_request&status=failure&created=${encodeURIComponent(`>=${since}`)}&per_page=100`, "--paginate", "--jq", ".workflow_runs[] | .head_branch | @json"])); } catch {}
-    try { reverts = new Set([...readLocalGit(project, ["log", "--format=%s", "-i", "--grep=^revert", "origin/main"]).toString().matchAll(/\(#(\d+)\)/g)].map((m) => m[1])); } catch {}
+    try { reverts = new Set(readLocalGit(project, ["log", "--format=%s", "-i", "--grep=^revert", "origin/main"]).toString().split("\n").map((subject) => /\(#(\d+)\)/.exec(subject)?.[1]).filter(Boolean)); } catch {}
   }
   return trials.map((t) => { const data = trialData(tables, t, { failed, reverts }); return resultLine(t, trialName(tables.tasks, t.task), data, decide(data)); }).join("\n");
 }

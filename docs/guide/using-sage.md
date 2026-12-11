@@ -1331,10 +1331,10 @@ Every speed change runs as a trial on the speed-quality scorecard. Half of the t
 - Each trial has its own split, so several trials run on the same tasks at the same time (a factorial): each trial compares half of all its tasks with the other half.
 - `trial stop <T> --why "<reason>"` ends the trial: new tasks get no arm of it.
 
-**Your line.** `scorecard` prints one line for each trial: its task and name, its result (trial, keep, drop or harm stop), the PRs merged in each arm, each bar's value in the base arm and the trial arm and its state (holding, held or harm), the build minutes and output tokens, and the next check. A line with sample data:
+**Your line.** `scorecard` prints one line for each trial: its task and name, its result (trial, keep, drop or harm stop), then the measured numbers, base arm first: the PRs merged in each arm, each bar's value in the base arm and the trial arm and its state (holding, held or harm), the build minutes and output tokens, and the next check. A line with sample data:
 
 ```text
-T1433 Brief budget: trial · PRs merged, base and trial: 12 and 11 of 15 and 14 tasks (measured) · repair rounds 42% and 45% holding · medium or high verdicts a PR 0.33 and 0.36 holding · failed CI 33% and 27% holding · after the merge 0% and 9% holding · build minutes 26 and 19, output tokens 48k and 30k (measured medians) · next check at 20 PRs in each arm, hold check at 160
+T1433 Brief budget: trial · measured, base and trial: 12 and 11 PRs merged of 15 and 14 tasks · repair rounds 42% and 45% holding · medium or high verdicts a PR 0.33 and 0.36 holding · failed CI 33% and 27% holding · after the merge 0% and 9% holding · build minutes 26 and 19, output tokens 48k and 30k (medians) · next check at 20 PRs in each arm, hold check at 160
 ```
 
 **The bars.** Each bar counts merged PRs of the arm; higher is worse. The base and the margin are measured on the 212 small and tiny PRs of the 30 days to 11 December (the T1425 research, part 7).

@@ -105,7 +105,7 @@ export function resultLine(trial, name, data, card) {
       : card.result === "drop" ? (card.reason.tokens !== undefined ? `: output tokens base ÷ trial ${card.reason.tokens.toFixed(2)} after ${TOKEN_BUILDS} builds in each arm (measured; the floor is ${TOKEN_FLOOR})`
         : card.reason.slow ? ` at ${END} PRs in each arm: the build minutes are not lower` : ` at ${END} PRs in each arm: ${names(card.reason.unheld)} did not hold`) : "";
   const bars = BARS.map((bar, i) => `${bar.label} ${shown(bar, prs.base)} and ${shown(bar, prs.trial)} ${card.states[i]}`).join(" · ");
-  const speed = `build minutes ${minutesOf(builds.base)} and ${minutesOf(builds.trial)}, output tokens ${tokensOf(builds.base)} and ${tokensOf(builds.trial)} (measured medians)`;
+  const speed = `build minutes ${minutesOf(builds.base)} and ${minutesOf(builds.trial)}, output tokens ${tokensOf(builds.base)} and ${tokensOf(builds.trial)} (medians)`;
   const next = card.result !== "trial" || trial.ended ? "" : ` · next check at ${(Math.floor(card.n / LOOK) + 1) * LOOK} PRs in each arm${HOLDS.some((h) => h > card.n) ? `, hold check at ${HOLDS.find((h) => h > card.n)}` : ""}`;
-  return `${trial.task} ${name}: ${card.result}${why} · PRs merged, base and trial: ${prs.base.length} and ${prs.trial.length} of ${tasks.base} and ${tasks.trial} tasks (measured) · ${bars} · ${speed}${next}${ended}`;
+  return `${trial.task} ${name}: ${card.result}${why} · measured, base and trial: ${prs.base.length} and ${prs.trial.length} PRs merged of ${tasks.base} and ${tasks.trial} tasks · ${bars} · ${speed}${next}${ended}`;
 }

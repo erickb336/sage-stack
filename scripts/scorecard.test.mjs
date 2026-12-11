@@ -46,7 +46,7 @@ test("T1428: a harm stop comes at the first check of 10 PRs in each arm where a 
   const d = data([...prs(10, {}), ...prs(10, {})], [...prs(10, {}), ...prs(10, { repair: 1 })]);
   assert.equal(decide(d).result, "harm stop");
   assert.equal(decide(d).at, 20, "the first 10 PRs of each arm are the same, so the stop comes at 20");
-  assert.match(line(d), /^T9 Brief budget: harm stop at 20 PRs in each arm: repair rounds worse in the trial arm, chance \d+\.\d\d% \(estimate\) · PRs merged, base and trial: 20 and 20 of 20 and 20 tasks \(measured\) · repair rounds 0% and 50% harm · /);
+  assert.match(line(d), /^T9 Brief budget: harm stop at 20 PRs in each arm: repair rounds worse in the trial arm, chance \d+\.\d\d% \(estimate\) · measured, base and trial: 20 and 20 PRs merged of 20 and 20 tasks · repair rounds 0% and 50% harm · /);
 });
 
 test("T1428: keep needs all four bars held at a hold check and lower build minutes; with no speed gain, the trial is dropped at 630 PRs", () => {
@@ -76,7 +76,7 @@ test("T1428: the trial is dropped when, after 30 builds in each arm, base ÷ tri
 
 test("T1428: a trial that goes on names each bar's state and the next check; failed CI that GitHub did not give is not read, never 0%", () => {
   const d = data(prs(13, { ciFail: null }), prs(12, { ciFail: null }), builds(3, 30), builds(2, 20));
-  assert.equal(line(d), "T9 Brief budget: trial · PRs merged, base and trial: 13 and 12 of 13 and 12 tasks (measured) · repair rounds 0% and 0% holding · medium or high verdicts a PR 0.00 and 0.00 holding · failed CI not read and not read not read · after the merge 0% and 0% holding · build minutes 31 and 21, output tokens 40k and 40k (measured medians) · next check at 20 PRs in each arm, hold check at 160");
+  assert.equal(line(d), "T9 Brief budget: trial · measured, base and trial: 13 and 12 PRs merged of 13 and 12 tasks · repair rounds 0% and 0% holding · medium or high verdicts a PR 0.00 and 0.00 holding · failed CI not read and not read not read · after the merge 0% and 0% holding · build minutes 31 and 21, output tokens 40k and 40k (medians) · next check at 20 PRs in each arm, hold check at 160");
   assert.doesNotMatch(line(d), /\b[RGF]\d+\b/, "no raw id but the task id");
 });
 
@@ -99,8 +99,8 @@ test("T1428: trial start, the arm at framing, trial list and scorecard work on a
   add("Brief budget");
   add("Lighter model");
   assert.doesNotMatch(add("Framed before"), /trial/, "a task framed before a trial starts is in neither arm");
-  assert.match(cli("trial", "start", "T1"), /^trial T1 started · covers small and tiny tasks, with or without a risk flag framed from now on/);
-  assert.match(cli("trial", "start", "T2", "--risk", "none"), /^trial T2 started · covers small and tiny tasks, with no risk flag framed from now on/);
+  assert.match(cli("trial", "start", "T1"), /^trial T1 started · it covers small and tiny tasks, with or without a risk flag: each one framed from now on gets its arm at framing; a task framed before now is in neither arm$/);
+  assert.match(cli("trial", "start", "T2", "--risk", "none"), /^trial T2 started · it covers small and tiny tasks, with no risk flag: /);
   assert.equal(run("trial", "start", "T1").status, 1, "a trial runs once");
   const flagged = add("Flagged task", "small", "data");
   assert.match(flagged, / · trial T1: (base|trial) arm, so brief it with(out)? the change of T1$/, "a task with a risk flag joins a trial for any task");
@@ -137,10 +137,13 @@ test("T1428: trial start, the arm at framing, trial list and scorecard work on a
   save("tasks", tasks); save("decisions", decisions); save("runs", runs); save("ledger", ledger);
   const fix = /^(T\d+) framed/.exec(cli("task", "add", "--name", "A fix", "--title", "A fix", "--size", "tiny", "--priority", "P1", "--kind", "bug-fix"))[1];
   cli("task", fix, "set", `cause=PR ${firstTrial.pr}`);
+  const [, secondTrial] = tasks.rows.filter((r) => t1Arm.get(r.id) === "trial"), git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+  git("commit", "-q", "--allow-empty", "-m", `Revert "Small task (#${firstBase.pr})" (#${secondTrial.pr})`);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
   const nb = tasks.rows.filter((r) => t1Arm.get(r.id) === "base").length, nt = tasks.rows.filter((r) => t1Arm.get(r.id) === "trial").length;
   writeFileSync(answers, JSON.stringify({ log, failedBranches: tasks.rows.filter((r) => t1Arm.get(r.id) === "base").map((r) => r.branch) }));
   const card = cli("scorecard").split("\n");
-  assert.match(card[0], new RegExp(String.raw`^T1 Brief budget: harm stop at 10 PRs in each arm: repair rounds worse in the trial arm, chance \d+\.\d\d% \(estimate\) · PRs merged, base and trial: \d+ and \d+ of \d+ and \d+ tasks \(measured\) · repair rounds 0% and 100% harm · medium or high verdicts a PR ${(2 / nb).toFixed(2)} and 0.00 holding · failed CI 100% and 0% holding · after the merge 0% and ${Math.round(100 / nt)}% holding · build minutes 30 and 15, output tokens 40k and 40k \(measured medians\)$`));
+  assert.match(card[0], new RegExp(String.raw`^T1 Brief budget: harm stop at 10 PRs in each arm: repair rounds worse in the trial arm, chance \d+\.\d\d% \(estimate\) · measured, base and trial: \d+ and \d+ PRs merged of \d+ and \d+ tasks · repair rounds 0% and 100% harm · medium or high verdicts a PR ${(2 / nb).toFixed(2)} and 0.00 holding · failed CI 100% and 0% holding · after the merge ${Math.round(100 / nb)}% and ${Math.round(100 / nt)}% holding · build minutes 30 and 15, output tokens 40k and 40k \(medians\)$`));
   assert.match(card[1], /^T2 Lighter model: (trial|harm stop) · /, "T2 has its own split, so T1's harm is not its own");
   assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), [`actions/runs?event=pull_request&status=failure&created=${encodeURIComponent(">=")}${list[0].slice(list[0].indexOf("started ") + 8, list[0].indexOf("started ") + 18)}&per_page=100`], "one read of GitHub's failed runs");
 
