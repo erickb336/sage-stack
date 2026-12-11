@@ -729,7 +729,13 @@ The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
 
-An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. Sage reads the path of an `@` word as Claude Code does:
+An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`.
+
+Sage finds the `@` words of a file with Claude Code's own grammar: the Markdown lexer `marked`, with GitHub's extensions off. So a word in bold, italic or link text, such as `**@docs/rules.md**`, is an import. A word in a code span, a code block (fenced or indented), an HTML block or an HTML comment is not.
+
+One exception comes from Claude Code's reader: it also reads the whole text of a list item. So in a list item, a word after a space counts, also in a comment.
+
+Then Sage reads the path of each word as Claude Code does:
 
 - A backslash before a space is part of the path: `@Design\ Docs/api-conventions.md`.
 - Another backslash ends the path: `@docs/rules.md\x` imports `docs/rules.md`.
@@ -737,9 +743,13 @@ An `@` import in a `CLAUDE.md` counts when its target is a file of the repositor
 
 An `@` word that names no file of the repository, on the base branch or on the head, is unresolved, so the merge check holds the PR. The hold says how to clear it: correct the import or add the file. If the word is no import, such as `@alice`, put it in a code span, or put its path in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
 
-These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`.
+A word that differs from a file only in letter case, such as `@docs/readme` for `docs/README`, holds too, because Claude Code loads the file only from a disk that ignores letter case.
 
-When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file. An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
+These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test` or `@playwright/test@1.49`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`. Claude Code also imports nothing from `@@name` or `@<name>`.
+
+When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file.
+
+An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR, also when the path has no extension. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first. A hold that the base branch already has stays when the pull request changes the link or the file behind a symlink.
 
 An imported file that holds no rules for agents, such as `package.json`, makes a duty on each change. To stop this, exclude it in `.sage/instruction-inputs.json`: put its path, from the repository root, in the `excludeImports` list. An exclusion counts only when the base branch and the head both have it, so the pull request that adds it still needs evidence for its own changes to that file.
 

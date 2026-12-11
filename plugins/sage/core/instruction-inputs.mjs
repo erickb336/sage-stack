@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { defaultBranch, mergedTree, NO_BASE_BRANCH, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
+import { importWords } from "./import-words.mjs";
 
 const inputMap = name => JSON.parse(readFileSync(new URL(`../instruction-inputs/${name}.json`, import.meta.url), "utf8"));
 const INSTALLED = [inputMap("codex"), inputMap("claude")];
@@ -185,12 +186,21 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
   return { rows, loaders };
 }
 
+const PACKAGE_NAME = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9_-]*(?:@[\w.-]+)?$/;
 const LINK_KINDS = { "120000": "symlink", "160000": "submodule" };
-function importHold(files, row) {
+const linkOf = (files, path) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
+const sameLetters = (files, path) => [...files.keys()].find(file => file !== path && file.toLowerCase() === path.toLowerCase());
+function importHold(git, files, row) {
   if (!row.imports || !row.via) return;
-  const link = row.path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
-  if (link) return "the import goes through the " + LINK_KINDS[files.get(link).mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
-  return row.via + " imports it, but the repository has no such file: correct the import or add the file; if the @ word is no import, put it in a code span, or list " + row.path + " in excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
+  const link = linkOf(files, row.path), exclude = " in excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
+  if (link) {
+    const { mode, id } = files.get(link), symlinkTarget = mode === "120000" ? git(["cat-file", "blob", id]).toString() : "/";
+    const pathBehindSymlink = symlinkTarget.startsWith("/") ? [] : [posix.join(directory(link), symlinkTarget, row.path.slice(link.length))];
+    return { why: "the import goes through the " + LINK_KINDS[mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first", dependencies: [link, ...pathBehindSymlink] };
+  }
+  const named = sameLetters(files, row.path);
+  if (named) return { why: row.via + " imports it, but the repository has only " + named + ", which differs in letter case, and Claude Code loads it only from a disk that ignores letter case: write the exact name; if the @ word is no import, put it in a code span, or list " + row.path + exclude };
+  return { why: row.via + " imports it, but the repository has no such file: correct the import or add the file; if the @ word is no import, put it in a code span, or list " + row.path + exclude };
 }
 
 function snapshot(git, files, cache, importable) {
@@ -233,7 +243,11 @@ function snapshot(git, files, cache, importable) {
       if (seen.size > 8192) throw Error("too many delivered instruction sections");
       let raw = get(path);
       const unknownAt = (why, dependencies = []) => problem(key, path + ": " + why, [path, row.via, ...dependencies].filter(Boolean));
-      if (raw === undefined) { unknownAt(valueOf(path)?.message ?? importHold(files, row) ?? "resolve the missing or non-regular instruction input"); continue; }
+      if (raw === undefined) {
+        const hold = importHold(git, files, row);
+        unknownAt(valueOf(path)?.message ?? hold?.why ?? "resolve the missing or non-regular instruction input", hold?.dependencies);
+        continue;
+      }
       if (!row.heading) for (const target of required(path, files, adapters))
         rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", via: path });
       const sourceText = raw;
@@ -292,13 +306,14 @@ function snapshot(git, files, cache, importable) {
           block.push(line);
         }
         if (tableRow) finish(title + "\n" + header);
-        if (!open[i] || !row.imports) continue;
-        for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@((?:\\ |[^\s\\`])+)/g))
-          for (const file of importable(directory(path), ref[1].split("#")[0].replaceAll("\\ ", " ")))
-            rows.push({ provider, role, scope, path: file, imports: true, via: path });
       }
       finish();
       delivered.set(groupKey, { path: canonical, provider, role, scope, heading, activation, bindingSource, sourceDigest: sha(canonicalText), parts });
+      if (!row.imports) continue;
+      let words;
+      try { words = importWords(lines.slice(Math.max(from, front), to).join("\n")); }
+      catch { unknownAt("sage cannot read the @ imports of this file with Claude Code's Markdown grammar: simplify its Markdown, such as block quotes or lists nested thousands deep"); continue; }
+      for (const word of words) for (const file of importable(directory(path), word)) rows.push({ provider, role, scope, path: file, imports: true, via: path });
     }
   }
   return { delivered, unknown, loaderCode };
@@ -348,7 +363,9 @@ function compare(git, main, merged, found) {
     const bare = word.replace(/[.,;:!?)\]]+$/, "");
     if (!bare || /^~?\//.test(bare)) return [];
     const [target, marked] = [word, bare].map(w => posix.join(folder, w)), files = [...new Set([target, marked])].filter(path => present.has(path));
-    return files.length || !counted(marked) || /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9_-]*$/.test(bare) ? files : [marked];
+    if (files.length || !counted(marked)) return files;
+    const namesTreeEntry = trees.some(tree => linkOf(tree, marked) || sameLetters(tree, marked));
+    return namesTreeEntry || !PACKAGE_NAME.test(bare) ? [marked] : [];
   };
   const [before, after] = trees.map(files => snapshot(git, files, cache, importable));
   const unresolved = [];
