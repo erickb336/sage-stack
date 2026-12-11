@@ -16,6 +16,7 @@ const git = (root, ...args) => {
   return run.stdout;
 };
 const lines = (text) => text.split("\n").filter(Boolean);
+const paths = (text) => text.split("\0").filter(Boolean);
 const readText = (path) => {
   const text = statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path, "utf8") : "";
   return text.includes("\0") ? "" : text;
@@ -29,7 +30,7 @@ const phrases = (text) => {
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function changedFiles(root, base) {
-  return [...new Set([...lines(git(root, "diff", "--name-only", "--no-renames", base)), ...lines(git(root, "ls-files", "--others", "--exclude-standard"))])].sort();
+  return [...new Set([...paths(git(root, "diff", "--name-only", "-z", "--no-renames", base)), ...paths(git(root, "ls-files", "-z", "--others", "--exclude-standard"))])].sort();
 }
 
 export function nameOf(path, tracked) {
@@ -77,7 +78,7 @@ function helperText(root, file, sharedOf, seen = new Set()) {
 }
 
 export function selectTests(root, base, changed, scratch = mkdtempSync(join(tmpdir(), "before-push-"))) {
-  const tracked = lines(git(root, "ls-files"));
+  const tracked = paths(git(root, "ls-files", "-z"));
   const bodies = new Map();
   const partOf = (file) => {
     const [, name, number] = /^scripts\/([\w-]+)-(\d+)\.test\.mjs$/.exec(file) ?? [];
@@ -100,6 +101,7 @@ export function selectTests(root, base, changed, scratch = mkdtempSync(join(tmpd
     return limits.some((pattern) => pattern.test(text)) ? "runs the size limits of npm run check, which a copy with more text can cross" : undefined;
   };
   const pick = (file) => {
+    if (changed.includes(file)) return { why: "changed on this branch" };
     const part = partOf(file);
     const whole = why(helperText(root, file, (path) => (path === part?.body ? part.shared : undefined)));
     if (whole) return { why: whole };
@@ -139,17 +141,22 @@ async function pool(items, size, work) {
 }
 
 export async function beforePush(root, { base, list = false, print = console.log } = {}) {
-  const from = base ?? git(root, "merge-base", "HEAD", "origin/main").trim();
-  const logs = mkdtempSync(join(tmpdir(), "before-push-"));
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  delete env.TEST_SHARD;
   const failed = [];
   const step = (ok, text, tail) => {
     print(`${ok ? "✔" : "✖"} ${text}`);
     if (!ok) failed.push(text);
     if (!ok && tail) print(tail.replace(/^/gm, "    | "));
   };
+  const merge = base ? undefined : spawnSync("git", ["merge-base", "HEAD", "origin/main"], { cwd: root, encoding: "utf8" });
+  if (merge && merge.status !== 0) {
+    step(false, "no merge base with origin/main: run git fetch origin, or pass --base <commit>");
+    return { failed };
+  }
+  const from = base ?? merge.stdout.trim();
+  const logs = mkdtempSync(join(tmpdir(), "before-push-"));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.TEST_SHARD;
   if (!list) {
     for (const name of ["build", "check"]) {
       const done = await runOne(root, logs, process.execPath, [`scripts/${name}.mjs`], env);

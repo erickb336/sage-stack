@@ -25,7 +25,7 @@ const FILES = {
   "scripts/big-2.test.mjs": "globalThis.BIG_PART = 2;\nawait import(\"./big-tests.mjs\");\n",
 };
 
-function project(t) {
+function project(t, base = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-before-push-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const root = join(dir, "project");
@@ -37,7 +37,7 @@ function project(t) {
   };
   mkdirSync(join(root, "scripts"), { recursive: true });
   for (const name of ["before-push.mjs", "test-commands.mjs", "test-list.mjs", "test-split.mjs"]) copyFileSync(join(import.meta.dirname, name), join(root, "scripts", name));
-  put(FILES);
+  put({ ...FILES, ...base });
   const git = (...args) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
   git("init", "-q", "-b", "main");
   const commit = (files) => {
@@ -48,12 +48,12 @@ function project(t) {
   commit({});
   git("update-ref", "refs/remotes/origin/main", "main");
   git("checkout", "-q", "-b", "work");
-  const run = () => {
+  const run = (...args) => {
     const env = { ...process.env, HOME: join(dir, "home"), TMPDIR: dir };
-    const r = spawnSync(process.execPath, ["scripts/before-push.mjs"], { cwd: root, encoding: "utf8", env, timeout: 120_000 });
+    const r = spawnSync(process.execPath, ["scripts/before-push.mjs", ...args], { cwd: root, encoding: "utf8", env, timeout: 120_000 });
     return { status: r.status, out: r.stdout + r.stderr };
   };
-  return { put, commit, run };
+  return { put, commit, run, git };
 }
 
 test("a change that keeps every test green passes, and runs only the tests that name the changed file", (t) => {
@@ -110,4 +110,40 @@ test("a selected browser test that stops on the missing pinned browser is listed
   const { status, out } = p.run();
   assert.equal(status, 0, out);
   assert.match(out, /^- scripts\/sum-browser\.test\.mjs: skipped, no pinned browser/m);
+});
+
+test("F-T1409-1: a test file that the branch changed runs, also when it names no changed file, and a changed part file runs whole", (t) => {
+  const p = project(t);
+  p.commit({
+    "scripts/other.test.mjs": FILES["scripts/other.test.mjs"] + "test(\"a new test of old code\", () => {});\n",
+    "scripts/big-2.test.mjs": FILES["scripts/big-2.test.mjs"] + "\n",
+  });
+  const { status, out } = p.run();
+  assert.equal(status, 1, out);
+  assert.match(out, /^✖ scripts\/other\.test\.mjs \([\d.]+ s\): changed on this branch$/m);
+  assert.match(out, /^✖ scripts\/big-2\.test\.mjs \([\d.]+ s\): changed on this branch$/m);
+  assert.doesNotMatch(out, /big-1\.test\.mjs|sum\.test\.mjs/, "a test file that the branch did not change and that reads no change does not run");
+});
+
+test("F-T1409-3: a changed file with a non-ASCII name picks the tests that name it and the tests that read its removed phrases", (t) => {
+  const p = project(t, {
+    "docs/café.md": "Read this page before a push.\nA test reads this line when the cafe phrase holds.\n",
+    "scripts/cafe-name.test.mjs": "import { test } from \"node:test\";\nimport { readFileSync } from \"node:fs\";\ntest(\"the page\", () => readFileSync(\"docs/café.md\", \"utf8\"));\n",
+    "scripts/cafe-phrase.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { readFileSync } from \"node:fs\";\ntest(\"the page\", () => assert.match(readFileSync(\"docs/caf\\u00e9.md\", \"utf8\"), /when the cafe phrase holds/));\n",
+  });
+  p.commit({ "docs/café.md": "Read this page before a push.\nA test reads this line when the new wording holds.\n" });
+  const { status, out } = p.run();
+  assert.equal(status, 1, out);
+  assert.match(out, /^✔ scripts\/cafe-name\.test\.mjs \([\d.]+ s\): names docs\/café\.md$/m);
+  assert.match(out, /^✖ scripts\/cafe-phrase\.test\.mjs \([\d.]+ s\): reads "when the cafe phrase holds", which docs\/café\.md no longer has$/m);
+});
+
+test("F-T1409-4: with no origin/main and no --base, the run ends with one line that names the next step, not a stack trace", (t) => {
+  const p = project(t);
+  p.git("update-ref", "-d", "refs/remotes/origin/main");
+  for (const args of [[], ["--list"]]) {
+    const { status, out } = p.run(...args);
+    assert.equal(status, 1, out);
+    assert.equal(out, "✖ no merge base with origin/main: run git fetch origin, or pass --base <commit>\n");
+  }
 });
