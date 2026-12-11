@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fieldsOf, readReport } from "../packages/sage-core/report-reader.mjs";
 import { transcriptSpend } from "../packages/sage-claude/hooks/transcript-spend.mjs";
@@ -86,6 +86,11 @@ export function reviewerFrom(definition) {
   return { path, plugin, skills, prompt, disallowed: [...new Set([...NO_WRITE_TOOLS, ...blocked])] };
 }
 
+function frozenReviewer(reviewer, dir) {
+  cpSync(reviewer.plugin, join(dir, "plugin"), { recursive: true, dereference: true });
+  return reviewerFrom(join(dir, "plugin", relative(reviewer.plugin, reviewer.path)));
+}
+
 export function wilson(k, n, z = 1.96) {
   if (!n) return [0, 1];
   const p = k / n, d = 1 + z * z / n, mid = (p + z * z / (2 * n)) / d, half = (z / d) * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
@@ -143,7 +148,7 @@ export function childEnv(dir, env) {
   return {
     PATH: env.PATH, LANG: "en_US.UTF-8", HOME: join(dir, "home"), CLAUDE_CONFIG_DIR: join(dir, "home", ".claude"), SAGE_HOME: join(dir, "home", ".sage"),
     TMPDIR: join(dir, "tmp"), DO_NOT_TRACK: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
-    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
     [auth[0]]: env[auth[0]],
   };
 }
@@ -209,11 +214,12 @@ async function review(item, o) {
   try {
     writeFileSync(join(dir, "settings.json"), JSON.stringify(sandbox(dir)));
     const transcript = join(o.out, "transcripts", `${id}.jsonl`);
-    const run = await runClaude({ claude: o.claude, args: reviewArgs(o.reviewer, o.model, join(dir, "settings.json")), input: briefFor(item.pick, copy.folder), cwd: copy.folder, env: childEnv(dir, o.env), transcript, timeoutMinutes: o.timeoutMinutes });
-    const text = run.result?.result ?? "", report = readReport(text);
-    const ok = run.result?.is_error === false && complete(text, report);
-    const trial = { id, pick: item.pick.id, n: item.n, ok, error: ok ? undefined : run.error, exit: run.code, reviewer: o.reviewer.path, model: o.model,
-      weighted: run.spend?.weighted ?? null, spend: run.spend ?? null, minutes: run.minutes, wallMinutes: run.wallMinutes, result: report.result, unreadable: report.unreadable, problem: report.problem,
+    const run = await runClaude({ claude: o.claude, args: reviewArgs(frozenReviewer(o.reviewer, dir), o.model, join(dir, "settings.json")), input: briefFor(item.pick, copy.folder), cwd: copy.folder, env: childEnv(dir, o.env), transcript, timeoutMinutes: o.timeoutMinutes });
+    const text = run.result?.result ?? "", report = readReport(text), answered = run.result?.is_error === false;
+    const ok = answered && complete(text, report);
+    const error = ok ? undefined : answered ? `incomplete report: ${report.problem ?? "it has no FINDINGS field"}` : run.error;
+    const trial = { id, pick: item.pick.id, n: item.n, ok, error, exit: run.code, reviewer: o.reviewer.path, model: o.model,
+      weighted: run.spend?.weighted ?? null, spend: run.spend ?? null, minutes: run.minutes, wallMinutes: run.wallMinutes, result: report.result,
       findings: report.findings.map(({ key, severity, summary, details }) => ({ key, severity, summary, details })), remote: remoteCalls(transcript), report: text };
     writeFileSync(file, `${JSON.stringify(trial, null, 1)}\n`);
     return trial;
@@ -246,14 +252,18 @@ async function judge(trial, pick, o) {
 
 async function pool(items, size, work) {
   const queue = [...items];
-  await Promise.all(Array.from({ length: Math.min(size, queue.length) }, async () => { while (queue.length) await work(queue.shift()); }));
+  const lanes = await Promise.allSettled(Array.from({ length: Math.min(size, queue.length) }, async () => { while (queue.length) await work(queue.shift()); }));
+  const failed = lanes.find((lane) => lane.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 export async function replay(options) {
   const o = { ...DEFAULTS, ...options, env: options.env ?? process.env, repo: options.repo ?? ROOT };
-  o.out = resolve(o.out); o.work = resolve(o.work ?? join(o.out, "work"));
+  o.out = resolve(o.out);
   const manifest = loadManifest(o.manifest ?? MANIFEST);
-  childEnv(o.work, o.env);
+  const unknown = (o.only ?? []).filter((id) => !manifest.picks.some((p) => p.id === id));
+  if (unknown.length) throw new Error(`--only names no pick of the manifest: ${unknown.join(", ")}`);
+  childEnv(o.out, o.env);
   o.reviewer = reviewerFrom(o.reviewer);
   for (const sub of ["trials", "transcripts", "judge"]) mkdirSync(join(o.out, sub), { recursive: true });
   const picks = manifest.picks.filter((p) => !o.only || o.only.includes(p.id));
@@ -264,6 +274,7 @@ export async function replay(options) {
   const spent = () => listJson(join(o.out, "trials")).reduce((sum, t) => sum + (t.weighted ?? 0), 0);
   const half = Math.ceil(queue.length / 2);
   let stop;
+  o.work = mkdtempSync(join(o.out, "work-"));
   const step = async (item) => {
     if (stop || has(item)) return;
     if (spent() >= o.budget) { stop = `spent ${spent()} weighted tokens, at or over the budget of ${o.budget}`; return; }
@@ -315,17 +326,25 @@ const USAGE = `usage:
   node scripts/replay.mjs score --out <folder> [--manifest <file>] [--hand-check <file>]
   node scripts/replay.mjs check [--manifest <file>]`;
 
+const OPTIONS = {
+  run: ["reviewer", "out", "manifest", "only", "trials", "parallel", "budget", "model", "judge-model", "timeout-minutes", "claude"],
+  score: ["out", "manifest", "hand-check"],
+  check: ["manifest"],
+};
+
 export function parseArgs(argv) {
   const [command, ...rest] = argv, o = {};
   const NUMBERS = ["trials", "parallel", "budget", "timeoutMinutes"];
+  if (!OPTIONS[command]) throw new Error(USAGE);
   for (let i = 0; i < rest.length; i += 2) {
     const name = /^--([a-z-]+)$/.exec(rest[i])?.[1], value = rest[i + 1];
     if (!name || value === undefined) throw new Error(`${rest[i]} is not an option with a value\n${USAGE}`);
+    if (!OPTIONS[command].includes(name)) throw new Error(`--${name} is not an option of ${command}\n${USAGE}`);
     const key = name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
     o[key] = NUMBERS.includes(key) ? Number(value) : key === "only" ? value.split(",") : value;
     if (NUMBERS.includes(key) && !(o[key] > 0)) throw new Error(`--${name} takes a positive number`);
   }
-  if (!["run", "score", "check"].includes(command) || (command !== "check" && !o.out) || (command === "run" && !o.reviewer)) throw new Error(USAGE);
+  if ((command !== "check" && !o.out) || (command === "run" && !o.reviewer)) throw new Error(USAGE);
   return { command, ...o };
 }
 

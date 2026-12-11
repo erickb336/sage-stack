@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { briefFor, loadManifest, parseArgs, replay, score, scoreFolder, scoreLines, wilson } from "./replay.mjs";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "sage-replay-"));
@@ -92,13 +93,19 @@ function fixtureRepo() {
   return { dir, base, known, clean: g("rev-parse", "HEAD") };
 }
 
-function fakeClaude(output, { exit = 0, waiting = false, hang = false } = {}) {
+function fakeClaude(output, { exit = 0, waiting = false, hang = false, failFirst = false } = {}) {
   const dir = scratch(), log = join(dir, "calls.jsonl"), file = join(dir, "claude");
   writeFileSync(file, `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2), stdin = fs.readFileSync(0, "utf8"), judge = args.includes("--system-prompt");
-const head = fs.existsSync("a.mjs") ? fs.readFileSync("a.mjs", "utf8") : "";
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, stdin, cwd: process.cwd(), head, home: process.env.HOME, env: Object.keys(process.env).sort(), background: process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, judge }) + "\\n");
+const head = fs.existsSync("a.mjs") ? fs.readFileSync("a.mjs", "utf8") : "", addDir = args[args.indexOf("--add-dir") + 1];
+const frozen = !judge && ["agents/reviewer.md", "skills/report/SKILL.md", "core/references/rules.md"].every((file) => fs.existsSync(addDir + "/" + file));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, stdin, cwd: process.cwd(), head, home: process.env.HOME, env: Object.keys(process.env).sort(), background: process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, scrub: process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, frozen, judge }) + "\\n");
+if (${failFirst} && !judge) {
+  const out = require("node:path").resolve(process.cwd(), "../../.."), id = require("node:path").basename(require("node:path").dirname(process.cwd()));
+  if (id === "K1-t1") fs.mkdirSync(out + "/trials/K1-t1.json");
+  else { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500); fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ end: id, headAtEnd: fs.existsSync(process.cwd() + "/a.mjs") }) + "\\n"); }
+}
 let text;
 if (judge) text = JSON.stringify(stdin.split("THE REVIEW'S FINDINGS")[1].includes("drops the last row") ? { hit: true, key: "F1", reason: "same file and cause" } : { hit: false, key: "", reason: "not named" });
 else {
@@ -121,12 +128,14 @@ function fixture(output = 1000, fake = {}) {
   mkdirSync(join(plugin, "agents")); mkdirSync(join(plugin, "skills", "report"), { recursive: true });
   writeFileSync(join(plugin, "agents", "reviewer.md"), "---\nname: reviewer\ndisallowedTools: Skill, Agent\nskills:\n  - sage:report\n---\n\n# Reviewer body\n\nFind problems.\n");
   writeFileSync(join(plugin, "skills", "report", "SKILL.md"), "---\nname: report\n---\n\n# Report skill body\n");
+  mkdirSync(join(plugin, "core", "references"), { recursive: true }); writeFileSync(join(plugin, "core", "references", "rules.md"), "a file that the definition names\n");
   const picks = [{ ...KNOWN, head: repo.known, base: repo.base }, { ...CLEAN, head: repo.clean, base: repo.base }];
   return { repo, reviewer: join(plugin, "agents", "reviewer.md"), manifest: manifestFile(picks), out: scratch(), fake: fakeClaude(output, fake), env: { PATH: process.env.PATH, CLAUDE_CODE_OAUTH_TOKEN: "test-token", CLAUDE_CODE_SESSION_ID: "host-session" } };
 }
 
 test("a replay reviews each head blind in a scratch copy, judges the known heads, scores them, and a rerun does no review again", async () => {
-  const f = fixture();
+  const f = fixture(), plugin = dirname(dirname(f.reviewer));
+  mkdirSync(join(f.out, "work")); writeFileSync(join(f.out, "work", "keep.txt"), "the owner's file");
   const run = () => replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, parallel: 4 });
   const s = await run();
   const calls = f.fake.calls(), reviews = calls.filter((c) => !c.judge);
@@ -134,7 +143,10 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
   assert.equal(calls.filter((c) => c.judge).length, 2);
   for (const c of reviews) {
     assert.ok(c.cwd.startsWith(f.out) && c.home.startsWith(f.out), "the review runs and keeps its home in the output folder");
-    assert.deepEqual(c.env.filter((name) => name.startsWith("CLAUDE_")), ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"]);
+    assert.deepEqual(c.env.filter((name) => name.startsWith("CLAUDE_")), ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CONFIG_DIR"]);
+    assert.equal(c.scrub, "1", "Claude Code removes the login token from the review's commands");
+    assert.ok(c.args.every((arg) => !arg.includes(plugin)), "no review can read or write the shared plugin folder");
+    assert.ok(c.frozen && c.args[c.args.indexOf("--add-dir") + 1].startsWith(`${dirname(c.cwd)}/`), "the review gets its own copy of the plugin folder (the definition, its skills and the files they name), in its scratch folder");
     assert.equal(c.background, "1", "a review cannot start background work, so it cannot end its turn to wait for it");
     assert.ok(c.args.includes("--no-session-persistence"));
     const banned = c.args[c.args.indexOf("--disallowedTools") + 1].split(",");
@@ -147,7 +159,8 @@ test("a replay reviews each head blind in a scratch copy, judges the known heads
   assert.deepEqual([s.recall.k, s.recall.n, s.falseAlarm.k, s.falseAlarm.n, s.noiseKnown.k, s.noiseKnown.n, s.noiseAny.k, s.noiseAny.n], [1, 2, 2, 2, 1, 1, 1, 2]);
   assert.equal(s.spentWeighted, 4 * (10 + 5 * 1000));
   assert.equal(s.weightedTokens.median, 10 + 5 * 1000);
-  assert.ok(!existsSync(join(f.out, "work")), "the scratch head copies are gone");
+  assert.deepEqual(readdirSync(f.out).sort(), ["judge", "scores.json", "transcripts", "trials", "work"], "the scratch head copies are gone");
+  assert.deepEqual(readdirSync(join(f.out, "work")), ["keep.txt"], "a folder that the replay did not make stays");
   assert.equal(readdirSync(join(f.out, "transcripts")).length, 6);
   await run();
   assert.equal(f.fake.calls().length, 6);
@@ -165,7 +178,7 @@ test("a complete report counts, also after a stop and with a quoted severity wor
     await replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, trials: 1 });
     const trial = (id) => JSON.parse(readFileSync(join(f.out, "trials", `${id}.json`), "utf8"));
     assert.deepEqual([trial("K1-t1").ok, trial("K1-t1").result, trial("K1-t1").findings.map((x) => x.severity)], [true, "FINDINGS", ["medium"]], `exit ${exit}`);
-    assert.deepEqual([trial("C1-t1").ok, trial("C1-t1").findings], [false, []], `exit ${exit}: the half report adds no "no finding" review`);
+    assert.deepEqual([trial("C1-t1").ok, trial("C1-t1").findings, trial("C1-t1").error], [false, [], "incomplete report: it has no RESULT"], `exit ${exit}: the half report adds no "no finding" review, and its error says why`);
     const s = scoreFolder({ out: f.out, manifest: f.manifest });
     assert.deepEqual([s.reviews.ok, s.falseAlarm.n], [1, 0], `exit ${exit}`);
   }
@@ -189,6 +202,25 @@ test("the command line: --timeout-minutes is a number in the help text; score na
   const trials = [{ id: "K1-t1", pick: "K1", ok: true, findings: [], weighted: 1, minutes: 1 }];
   const lines = scoreLines({ ...score({ picks: [KNOWN, CLEAN], trials, judgments: { "K1-t1": { hit: false } }, handCheck: [{ trial: "K9-t1", hit: true }] }), spentWeighted: 1, judgeWeighted: 1 });
   assert.ok(lines.some((line) => /judge agreement/.test(line) && /K9-t1/.test(line) && /no judged trial/.test(line)), lines.join("\n"));
+});
+
+test("when one review fails, the reviews that still run keep their head copies until they end", async () => {
+  const f = fixture(1000, { failFirst: true });
+  await assert.rejects(replay({ manifest: f.manifest, reviewer: f.reviewer, out: f.out, repo: f.repo.dir, claude: f.fake.file, env: f.env, parallel: 2, trials: 4, only: ["K1"] }), /EISDIR/);
+  assert.deepEqual(f.fake.calls().filter((c) => c.end), [{ end: "K1-t2", headAtEnd: true }]);
+  assert.deepEqual(readdirSync(f.out).sort(), ["judge", "transcripts", "trials"], "the replay removes its head copies after the last review ends");
+});
+
+test("the command line refuses an unknown option and an unknown pick id by name, with exit 1", () => {
+  assert.throws(() => parseArgs(["run", "--reviewer", "r.md", "--out", "o", "--trial", "1"]), (error) => /--trial is not an option of run/.test(error.message) && /usage:/.test(error.message));
+  assert.throws(() => parseArgs(["score", "--out", "o", "--trials", "1"]), /--trials is not an option of score/);
+  const f = fixture(), cli = fileURLToPath(new URL("./replay.mjs", import.meta.url));
+  const env = { ...f.env, HOME: scratch(), SAGE_HOME: scratch() };
+  const unknownOption = spawnSync(process.execPath, [cli, "run", "--reviewer", f.reviewer, "--out", f.out, "--trial", "1"], { env, encoding: "utf8" });
+  assert.deepEqual([unknownOption.status, /--trial is not an option of run/.test(unknownOption.stderr)], [1, true], unknownOption.stderr);
+  const unknownPick = spawnSync(process.execPath, [cli, "run", "--reviewer", f.reviewer, "--out", f.out, "--manifest", f.manifest, "--claude", f.fake.file, "--only", "K1,NOPE"], { env, encoding: "utf8" });
+  assert.deepEqual([unknownPick.status, /--only names no pick of the manifest: NOPE/.test(unknownPick.stderr)], [1, true], unknownPick.stderr + unknownPick.stdout);
+  assert.equal(f.fake.calls().length, 0, "no review starts");
 });
 
 test("a replay stops at half when the projected total is over the budget, and before a review when the budget is spent", async () => {
