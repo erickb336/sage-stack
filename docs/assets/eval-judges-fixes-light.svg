@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 513" width="1100" height="513" role="img" aria-label="Review runs that led to a blocking fix, measured from 8 November to 10 December 2026: code review 83 of 636 (13%), UX review 18 of 186 (10%), security review 30 of 349 (9%), QA 41 of 616 (7%).">
+<style>.pulse{animation:pulse 5s ease-in-out infinite}@keyframes pulse{50%{opacity:.55}}@media (prefers-reduced-motion:reduce){.pulse{animation:none}}</style>
+<defs>
+
+<clipPath id="eval-judges-fixes-l-frame"><rect width="1100" height="513" rx="24"/></clipPath>
+</defs>
+<g clip-path="url(#eval-judges-fixes-l-frame)">
+<rect width="1100" height="513" rx="24" fill="#FAF6F0"/>
+<text x="36" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="800" fill="#B4470C" text-anchor="start" letter-spacing="2"><tspan x="36" dy="0">REVIEW RUNS THAT LED TO A BLOCKING FIX</tspan></text>
+<text x="36" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">Code review</tspan></text>
+<rect x="36" y="108" width="537.7" height="30" rx="4" fill="#E5600B"/>
+<text x="585.7" y="132" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="585.7" dy="0">83 of 636 (13%)</tspan></text>
+<text x="36" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">UX review</tspan></text>
+<rect x="36" y="188" width="398.7" height="30" rx="4" fill="#E5600B"/>
+<text x="446.7" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="446.7" dy="0">18 of 186 (10%)</tspan></text>
+<text x="36" y="256" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">Security review</tspan></text>
+<rect x="36" y="268" width="354.2" height="30" rx="4" fill="#E5600B"/>
+<text x="402.2" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="402.2" dy="0">30 of 349 (9%)</tspan></text>
+<text x="36" y="336" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">QA</tspan></text>
+<rect x="36" y="348" width="274.2" height="30" rx="4" fill="#E5600B"/>
+<text x="322.2" y="372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="322.2" dy="0">41 of 616 (7%)</tspan></text>
+<text x="36" y="426" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#6B5242" text-anchor="start"><tspan x="36" dy="0">Measured: 8 Nov to 10 Dec 2026. A blocking fix is a fixed</tspan><tspan x="36" dy="33.599999999999994">medium or high finding of the run.</tspan></text>
+</g>
+<rect x="0.75" y="0.75" width="1098.5" height="511.5" rx="23.25" fill="none" stroke="#E8D9C6" stroke-width="1.5"/>
+</svg>
