@@ -6,7 +6,7 @@ import { dutiesWithoutEvidence, dutyPlace, instructionBinding, missingInstructio
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
@@ -929,6 +929,16 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
     write(dir, "runs", runs);
     return run;
   });
+}
+const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
+function keepRefusal(project, fields = {}, env = process.env) {
+  const dir = storeDir(project, env);
+  if (!existsSync(join(dir, "tasks.tsv")) || lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) return undefined;
+  const row = Object.fromEntries(Object.keys(REFUSAL_FIELDS).map((key) => [key, String(fields[key] ?? "")]));
+  const bad = Object.keys(REFUSAL_FIELDS).find((key) => !REFUSAL_FIELDS[key].test(row[key]));
+  if (bad) refuse(`a kept refusal has fixed words only, and its ${bad} is not one. No refusal is kept.`);
+  appendFileSync(join(dir, "refusals.jsonl"), `${JSON.stringify({ at: now(), ...row })}\n`, { mode: 0o600 });
+  return join(dir, "refusals.jsonl");
 }
 function keptUsage(dir, run) {
   try {
@@ -4374,5 +4384,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }
