@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 process.env.TMPDIR = realpathSync(tmpdir());
 const startHome = process.env.HOME;
+if (startHome && !process.env.PLAYWRIGHT_BROWSERS_PATH && process.platform !== "win32") process.env.PLAYWRIGHT_BROWSERS_PATH = join(process.platform === "darwin" ? join(startHome, "Library", "Caches") : process.env.XDG_CACHE_HOME || join(startHome, ".cache"), "ms-playwright");
 const scratchHome = mkdtempSync(join(tmpdir(), "sage-test-home-"));
 process.env.HOME = scratchHome;
 process.on("exit", () => rmSync(scratchHome, { recursive: true, force: true }));
