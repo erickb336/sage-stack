@@ -256,3 +256,32 @@ test("T1428: Codex's trial tool gives the same command as Claude's", () => {
   assert.deepEqual(argvFor("trial", { project: "/p", action: "start", task: "T5", sizes: "small", risk: "none" }), ["trial", "start", "T5", "--sizes=small", "--risk=none", "--project=/p"]);
   assert.deepEqual(argvFor("trial", { project: "/p", action: "stop", task: "T5", why: "kept" }), ["trial", "stop", "T5", "--why=kept", "--project=/p"]);
 });
+
+test("T1433: the chief's brief guidance keys on the arm that the framing line prints: in the trial arm of T1433, BUDGET names the files, the test and a line budget; in the base arm it stays as the template says; the lead passes them on (Claude and Codex)", async (t) => {
+  const { cli, add, table, save } = scratchLogbookWithFakeGh(t);
+  add("Brief budget");
+  const tasks = table("tasks");
+  tasks.rows[0].id = "T1433";
+  save("tasks", tasks);
+  cli("trial", "start", "T1433");
+  const printed = new Map();
+  for (let i = 0; printed.size < 2 && i < 30; i++) {
+    const [, line, arm] = / · (trial T1433: (base|trial) arm)/.exec(add(`Small ${i}`)) ?? assert.fail("a small task framed in the trial prints its arm of T1433");
+    printed.set(arm, `\`${line}\``);
+  }
+  const { handle } = await import("../plugins/sage-codex/hooks/sage-codex-hook.mjs");
+  const built = (rel) => readFileSync(fileURLToPath(new URL(`../plugins/${rel}`, import.meta.url)), "utf8");
+  const chiefs = {
+    claude: built("sage/agents/chief-of-staff.md"),
+    codex: handle({ hook_event_name: "UserPromptSubmit", session_id: "t1433", prompt: "sage mode" }, {}).hookSpecificOutput.additionalContext,
+  };
+  for (const [provider, text] of Object.entries(chiefs)) {
+    const paragraph = text.split(/\n\s*\n/).find((p) => p.includes(printed.get("trial"))) ?? assert.fail(`${provider}: the chief's text names the trial arm as the framing line prints it, ${printed.get("trial")}`);
+    const trialRule = paragraph.slice(paragraph.indexOf(printed.get("trial")), paragraph.indexOf(printed.get("base")));
+    for (const part of [/\bBUDGET\b/, /\bfiles\b/, /\btest\b/, /\bline budget\b/]) assert.match(trialRule, part, `${provider}: in the trial arm, the brief's BUDGET names the files, the test and a line budget`);
+    assert.match(paragraph, new RegExp(`${printed.get("base").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^.]*BUDGET stays as the template says`), `${provider}: in the base arm, BUDGET stays as today`);
+  }
+  assert.match(built("sage/agents/lead.md"), /the implementer's run: [^\n]*, and the sage's brief for the task\./, "claude: the lead gives the implementer the chief's brief whole, with its BUDGET");
+  assert.match(built("sage-codex/core/roles/lead.md"), /BUDGET names files, a test and a line budget, put them in its BUDGET unchanged/, "codex: the lead, which writes the implementer's brief, passes the trial arm's BUDGET on");
+  assert.match(built("sage-codex/skills/sage/references/briefs.md"), /^BUDGET .*trial arm of T1433.*files, the test and a line budget/m, "codex: the brief reference's BUDGET line points to the trial arm");
+});
