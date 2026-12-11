@@ -79,6 +79,12 @@ Each task gets the least route for its size. The chief can add steps, and remove
 
 A large task's design goes to you after the PE check. It waits for your approval when it changes what you see or data that you keep. An internal shape goes ahead as recommended when you do not answer.
 
+**An eval publishes its page.** An investigation that measures sage itself is of kind eval: a new eval, a rerun, the score of a replay or the result of a trial. Its result counts only when the [eval pages](../evals/README.md) show it. So the state tool refuses its move to concluded until a pull request that adds or changes its page under `docs/evals/` is open or merged and names the task:
+
+- The chief concludes with the number of that pull request (`sage task <T> set state=concluded page=<n>`), and the state tool reads the pull request on GitHub.
+- When GitHub cannot answer, the move is refused, with the command to run again. It never passes without the check.
+- A task with a build takes no kind eval: the build is its own task.
+
 ## A task's life
 
 <a href="../assets/lifecycle-light.svg">

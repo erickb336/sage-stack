@@ -14,7 +14,7 @@ import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
-import { PR, USERS_FOLDER, USERS_TITLE, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
@@ -2200,7 +2200,7 @@ function planTaskChanges(before, id, changes, at, facts) {
   }
   for (const kv of changes) {
     const [k, v] = [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)];
-    if (k === "approval") continue;
+    if (k === "approval" || k === "page") continue;
     const adoption = adoptionOf(task);
     if (adoption && ((k === "branch" && adoption.branch !== undefined && v !== adoption.branch) || (k === "pr" && adoption.pr !== undefined && v !== adoption.pr))) refuse(`${task.id}'s adoption keeps ${[adoption.pr && `PR ${adoption.pr}`, adoption.branch && `branch ${adoption.branch}`].filter(Boolean).join(" and ")}. Nothing changed.`);
     if (k === "state") {
@@ -2234,6 +2234,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     else if (k === "priority") task.priority = priorityOf(v, task);
     else if (k === "kind") {
       task.kind = tag(k, v);
+      if (task.kind === "eval" && builds(task)) refuse(EVAL_BUILDS(task.id));
       if (task.size === "large" && ARENA_KINDS.includes(task.kind) && !list(task.route).includes("ux-review")) refuse(`${task.id} is large and its route has no ux-review, and a large task of kind ${task.kind} keeps its ux-review. Nothing changed.`);
     } else if (k === "drop") {
       const bar = v !== "ux-review" ? `${visible(v)} is not ux-review` : task.size !== "large" ? `${task.id} is ${task.size}` : ARENA_KINDS.includes(task.kind) ? `${task.id} is of kind ${task.kind}`
@@ -2272,7 +2273,7 @@ function planTaskChanges(before, id, changes, at, facts) {
         task.release = to;
         decided.push({ at, task: task.id, decision: `release ${was || "none"} → ${to || "none"}`, why: "task set" });
       }
-    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop= or approval=`);
+    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop=, approval= or page=`);
   }
   for (let i = 1; i < walked.length; i++) {
     const bar = moveBar(walked[i], task, runs);
@@ -3360,6 +3361,25 @@ function usersPartBar(project, task, env) {
   catch (error) { refuse(`${task.id} reaches verified only when the description of PR ${task.pr} has its "${USERS_TITLE}" part, and sage cannot read the description: ${error.message}. Check gh (gh auth status), ${again}`); }
   if (!text) refuse(`PR ${task.pr} of ${task.id} has no "${USERS_TITLE}" part (at most 64 KiB) in its description, so the board would have no text for this change. Add the heading "## ${USERS_TITLE}" with what the user can now see or do (or one line that says that nothing changes for users): gh pr edit ${task.pr} --body-file <file>, ${again}`);
 }
+const EVAL_BUILDS = (who) => `${who} has a build block, and the kind eval is for an investigation: it measures sage and ends at concluded, when a pull request changes its page under ${EVALS_FOLDER}. Frame the build as its own task with another kind. Nothing changed.`;
+function evalPageBar(project, { task, walked }, changes, env) {
+  const given = changes.filter((kv) => kv.startsWith("page=")).map((kv) => kv.slice(5)), concludes = walked.slice(1).includes("concluded");
+  if (given.length > 1) refuse(`give page= once: the number of the one pull request that changes the eval's page. Nothing changed.`);
+  if (given.length && (!concludes || task.kind !== "eval")) refuse(`page= names the pull request of an eval's page, only with the move to concluded of a task of kind eval: sage task <T> set state=concluded page=<PR>. ${task.id} ${task.kind === "eval" ? "does not move to concluded here" : "is not of kind eval"}. Nothing changed.`);
+  if (!concludes || task.kind !== "eval") return undefined;
+  const pr = given[0], rule = `${task.id} is of kind eval, so its result counts only when a pull request that adds or changes its page under ${EVALS_FOLDER} is open or merged and names ${task.id} in its title or body`;
+  const again = `then run again: sage task ${task.id} set state=concluded page=${pr ?? "<PR>"}. Nothing changed.`;
+  if (pr === undefined) refuse(`${rule}. Open that pull request (docs/evals/README.md gives the rules of the pages), ${again}`);
+  if (!PR.test(pr)) refuse(`page= takes a pull request number, with only its digits and no leading zero, for example page=5; not ${JSON.stringify(pr)}. Nothing changed.`);
+  if (!prRepository(project)) refuse(`${rule}, and this project has no GitHub remote origin, so sage cannot read PR ${pr}. Add the remote (git remote add origin <the GitHub URL>), ${again}`);
+  let pull;
+  try { pull = evalPagePull(pr, project, env); }
+  catch (error) { refuse(`${rule}, and sage cannot read PR ${pr} from GitHub: ${error.message}. Check gh (gh auth status) and the network, ${again}`); }
+  if (pull.state === "closed") refuse(`${rule}, and PR ${pr} is closed without a merge. Reopen it or open a new one, ${again}`);
+  if (!pull.pages.length) refuse(`${rule}, and PR ${pr} changes no file under ${EVALS_FOLDER}. Add the page or its change to PR ${pr}, ${again}`);
+  if (!new RegExp(`(^|[^A-Za-z0-9_])${task.id}(?![0-9])`).test(pull.text)) refuse(`${rule}, and PR ${pr} does not name ${task.id}. Add ${task.id} to its title or body (gh pr edit ${pr} --body-file <file>), ${again}`);
+  return { pr, ...pull };
+}
 function keepUsersText(dir, project, task, env) {
   const repository = prRepository(project);
   if (!repository || !task.pr) return "";
@@ -3771,6 +3791,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const tags = { priority: priorityOf(opt.priority), name: taskNameOf(opt.name, [...graph.byId.values()]), ...(opt.kind !== undefined ? { kind: tag("kind", opt.kind) } : {}), ...chiefTag(opt) };
         if (opt.waits !== undefined) tags.waits = waitsValue(next, opt.waits, [...graph.byId.values()]);
         if (opt.milestone !== undefined) tags.milestone = milestoneValue(next, opt.milestone, graph);
+        if (tags.kind === "eval" && size !== "investigate") refuse(EVAL_BUILDS("an eval task"));
         const byDefault = size === "large" && ARENA_KINDS.includes(tags.kind) && !list(opt.add).includes("arena");
         const noArena = opt["no-arena"] === undefined ? undefined : cell(opt["no-arena"]);
         if (noArena !== undefined && !byDefault) refuse(`--no-arena takes the arena out of a large task of kind ${ARENA_KINDS.join(" or ")}, which gets it by default, and this task ${list(opt.add).includes("arena") ? "adds it with --add arena" : "has no arena by default"}. Nothing changed.`);
@@ -3801,11 +3822,13 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (planned.same && ["tasks", "runs", "decisions"].every((t) => JSON.stringify(planned[t]) === JSON.stringify(before[t]))) return `${task.id} is ${task.state} already. Nothing changed.`;
         const merging = task.state !== "merged" && planned.task.state === "merged";
         if (planned.walked.slice(1).includes("verified") || (planned.task.state === "verified" && planned.task.pr !== task.pr)) usersPartBar(project, planned.task, env);
+        const page = evalPageBar(project, planned, more, env);
+        if (page) planned.decisions.push({ at: now(), task: task.id, decision: `eval page PR ${page.pr}`, why: "task set" });
         if (JSON.stringify(planned.decisions) !== JSON.stringify(before.decisions)) write(dir, "decisions", planned.decisions);
         if (JSON.stringify(planned.runs) !== JSON.stringify(before.runs)) write(dir, "runs", planned.runs);
         write(dir, "tasks", planned.tasks);
         Object.assign(task, planned.task);
-        note = planned.note + (merging ? keepUsersText(dir, project, task, env) : "");
+        note = planned.note + (page ? ` · eval page: PR ${page.pr} (${page.state}) changes ${page.pages.join(", ")}` : "") + (merging ? keepUsersText(dir, project, task, env) : "");
       }
       return `${task.id} ${task.state} · ${task.size} · round ${task.round} · route ${task.route}${task.branch ? ` · ${task.branch}` : ""}${task.pr ? ` · PR ${task.pr}` : ""}${tagsOf(task)}${waitsText(task, shownOf(dir, tasks))}${briefText(read(dir, "findings"), task)}${note}${keptLines(dir, task.id)}`;
     }
