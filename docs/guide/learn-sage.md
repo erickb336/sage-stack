@@ -105,3 +105,4 @@ Pick one small, real bug in a project that has tests and a GitHub remote. Send `
 - [How sage works](how-it-works.md): the team, the routes for each task size, and a task's life.
 - [The board](board.md): the Overview, Tasks, the task page, Agents and Pull requests.
 - [Team review on GitHub](team-review.md): hold each merge until a teammate approves, and the GitHub settings to set.
+- [Eval results](../evals/README.md): what sage measured about its own work, and what changed because of it.

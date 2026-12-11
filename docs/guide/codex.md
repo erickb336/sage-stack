@@ -40,7 +40,7 @@ The board in the browser shows every logbook by default, and each task shows its
 
 - Codex 0.164 or later. sage was checked with the Codex CLI 0.164.0 and 0.166.0 on macOS, with a test model. The desktop app carries its own Codex, which changes with the app: sage was checked with the Codex of desktop 0.166.0-alpha.6 and 0.167.0-alpha.3.2, not with other versions.
 - The Codex CLI on your PATH, in that range, also when you use only the desktop app: the install commands below are CLI commands. To get it, run `npm install -g @openai/codex@0.164.0`.
-- Node.js 20 or later, on your PATH: the sage hooks are Node scripts.
+- Node.js 20.19 or later (or 22.12 or later on Node 22), on your PATH: the sage hooks are Node scripts.
 - `gh`, logged in (`gh auth login`), and a GitHub remote for the project. sage uses them for pull requests and the merge check; without them, work stops at a verified branch.
 - A multi-agent v2 model for the chief and each child. In Codex 0.164.0's bundled catalog, the `gpt-6-sol` models are v2, and `gpt-5.6-luna` is not ([limits](#the-rules-in-codex)).
 - Codex's thread limit at sage's agent cap (`max_agents`, 10 by default). A sage plugin cannot set it, so add these lines to your Codex config file, `config.toml` in your Codex home (`$CODEX_HOME/config.toml`, by default `~/.codex/config.toml`):

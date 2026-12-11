@@ -284,7 +284,7 @@ test("T470: the Codex guide and the README carry the owner's copy before the pil
     readme: [
       "**sage-stack is a multi-agent development stack for Claude Code and Codex",
       "in Codex (the CLI and the desktop app), sage mode, autopilot, the shared logbook and the board phrases work through the sage plugin ([sage in Codex](docs/guide/codex.md))",
-      "You also need Node.js 20 or later, `gh` logged in, and a GitHub remote for the project (see [What you need](docs/guide/codex.md#what-you-need)).",
+      "You also need Node.js 20.19 or later (or 22.12 or later on Node 22), `gh` logged in, and a GitHub remote for the project (see [What you need](docs/guide/codex.md#what-you-need)).",
     ],
   };
   const missing = Object.entries(lines).flatMap(([name, list]) => list.filter((line) => !texts[name].includes(line)).map((line) => `${name}: ${line}`));
