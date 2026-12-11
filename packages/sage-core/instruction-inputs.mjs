@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { readFileSync } from "node:fs";
-import { defaultBranch, mergedTree, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
+import { defaultBranch, mergedTree, NO_BASE_BRANCH, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
 import { fillRoleText } from "./roles.mjs";
 
@@ -15,6 +15,11 @@ const text = value => typeof value === "string" && value.length > 0 && value.len
 const safePath = value => text(value) && !value.includes("\\") && !value.startsWith("/") && value.split("/").every(s => s && s !== ".." && s !== ".");
 const directory = path => posix.dirname(path);
 const body = lines => lines[0] === "---" ? lines.indexOf("---", 1) + 1 : 0;
+const exclusions = data => {
+  const paths = data.excludeImports ?? [];
+  if (!Array.isArray(paths) || paths.length > 1024 || !paths.every(safePath)) throw Error("expected excludeImports to be a list of repository paths");
+  return new Set(paths);
+};
 function* ancestors(scope) {
   for (;;) {
     yield scope;
@@ -23,7 +28,7 @@ function* ancestors(scope) {
   }
 }
 const tree = (git, rev) => {
-  const entries = git(["ls-tree", "-lrz", rev]).toString().split("\0").filter(Boolean);
+  const entries = git(["ls-tree", "--full-tree", "-lrz", rev]).toString().split("\0").filter(Boolean);
   return new Map(entries.map(row => {
     const cut = row.indexOf("\t"), [mode, , id, size] = row.slice(0, cut).split(/\s+/);
     return [row.slice(cut + 1), { mode, id, size: Number(size) }];
@@ -134,6 +139,7 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
     try {
       const data = JSON.parse(get(MANIFEST));
       if (!Array.isArray(data.inputs) || data.version !== 1 || data.inputs.length > 1024) throw Error("expected version 1 and an inputs list");
+      exclusions(data);
       for (const [path, digest] of Object.entries(data.loaders ?? {})) {
         if (!safePath(path) || !/^[a-f0-9]{64}$/.test(digest)) throw Error("invalid loader path or SHA-256");
         loaders.set(path, digest);
@@ -179,8 +185,16 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
   return { rows, loaders };
 }
 
-function snapshot(git, rev, cache) {
-  const files = tree(git, rev), valueOf = path => cache.get(files.get(path)?.id);
+const LINK_KINDS = { "120000": "symlink", "160000": "submodule" };
+function importHold(files, row) {
+  if (!row.imports || !row.via) return;
+  const link = row.path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find(part => LINK_KINDS[files.get(part)?.mode]);
+  if (link) return "the import goes through the " + LINK_KINDS[files.get(link).mode] + " " + link + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
+  return row.via + " imports it, but the repository has no such file: correct the import or add the file; if the @ word is no import, put it in a code span, or list " + row.path + " in excludeImports in " + MANIFEST + " in its own pull request, and merge that pull request first";
+}
+
+function snapshot(git, files, cache, importable) {
+  const valueOf = path => cache.get(files.get(path)?.id);
   const get = path => typeof valueOf(path) === "string" ? valueOf(path) : undefined;
   const unknown = new Map(), problem = (path, message, dependencies = []) => unknown.set(path, { message, dependencies });
   readBlobs(git, files, [MANIFEST, ...INSTALLED.map(mapPath)], cache);
@@ -219,7 +233,7 @@ function snapshot(git, rev, cache) {
       if (seen.size > 8192) throw Error("too many delivered instruction sections");
       let raw = get(path);
       const unknownAt = (why, dependencies = []) => problem(key, path + ": " + why, [path, row.via, ...dependencies].filter(Boolean));
-      if (raw === undefined) { unknownAt(valueOf(path)?.message ?? "resolve the missing or non-regular instruction input"); continue; }
+      if (raw === undefined) { unknownAt(valueOf(path)?.message ?? importHold(files, row) ?? "resolve the missing or non-regular instruction input"); continue; }
       if (!row.heading) for (const target of required(path, files, adapters))
         rows.push({ provider, role, scope, path: target, front: posix.basename(target) === "SKILL.md", via: path });
       const sourceText = raw;
@@ -279,11 +293,9 @@ function snapshot(git, rev, cache) {
         }
         if (tableRow) finish(title + "\n" + header);
         if (!open[i] || !row.imports) continue;
-        for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@([^\s\`]+)/g)) {
-          const target = posix.join(directory(path), ref[1]);
-          if (ref[1].startsWith("/") || !safePath(target)) unknownAt("resolve imported path " + ref[1]);
-          else rows.push({ provider, role, scope, path: target, imports: true, via: path });
-        }
+        for (const ref of line.replace(/(`+).*?\1/g, "").matchAll(/(?:^|\s)@((?:\\ |[^\s\\`])+)/g))
+          for (const file of importable(directory(path), ref[1].split("#")[0].replaceAll("\\ ", " ")))
+            rows.push({ provider, role, scope, path: file, imports: true, via: path });
       }
       finish();
       delivered.set(groupKey, { path: canonical, provider, role, scope, heading, activation, bindingSource, sourceDigest: sha(canonicalText), parts });
@@ -294,7 +306,7 @@ function snapshot(git, rev, cache) {
 
 export function instructionTestCommands(project, head) {
   const registry = revision => {
-    const file = readLocalGit(project, ["ls-tree", "-l", revision, "--", MANIFEST]).toString();
+    const file = readLocalGit(project, ["ls-tree", "--full-tree", "-l", revision, "--", MANIFEST]).toString();
     const match = /^100[0-7]{3} blob ([0-9a-f]{40})\s+(\d+)\t/.exec(file);
     if (!match || Number(match[2]) > (1 << 20)) return new Map();
     const manifest = JSON.parse(readLocalGit(project, ["cat-file", "blob", match[1]]).toString("utf8"));
@@ -325,7 +337,20 @@ function compare(git, main, merged, found) {
     }
   }
   if (!changed.size) return { ...found, duties: [] };
-  const cache = new Map(), before = snapshot(git, main, cache), after = snapshot(git, merged, cache);
+  const cache = new Map(), trees = [main, merged].map(rev => tree(git, rev));
+  const excluded = trees.map(files => {
+    readBlobs(git, files, [MANIFEST], cache);
+    try { return exclusions(JSON.parse(cache.get(files.get(MANIFEST)?.id))); } catch { return new Set(); }
+  });
+  const counted = path => !excluded.every(paths => paths.has(path));
+  const present = new Set(trees.flatMap(files => [...files.keys()]).filter(counted));
+  const importable = (folder, word) => {
+    const bare = word.replace(/[.,;:!?)\]]+$/, "");
+    if (!bare || /^~?\//.test(bare)) return [];
+    const [target, marked] = [word, bare].map(w => posix.join(folder, w)), files = [...new Set([target, marked])].filter(path => present.has(path));
+    return files.length || !counted(marked) || /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9_-]*$/.test(bare) ? files : [marked];
+  };
+  const [before, after] = trees.map(files => snapshot(git, files, cache, importable));
   const unresolved = [];
   for (const [key, issue] of after.unknown) {
     if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => changed.has(p))) unresolved.push(issue.message);
@@ -352,13 +377,13 @@ function compare(git, main, merged, found) {
   return { ...found, duties, unresolved };
 }
 
-export function instructionExposure(project, head) {
+export function instructionExposure(project, head, baseBranch) {
   try {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
     const git = (args, input) => readLocalGit(project, args, input);
     const read = args => git(args).toString().trim();
-    const at = defaultBranch(project);
-    if (!at) throw Error(NO_DEFAULT_BRANCH);
+    const at = defaultBranch(project, baseBranch);
+    if (!at) throw Error(baseBranch ? NO_BASE_BRANCH(baseBranch) : NO_DEFAULT_BRANCH);
     const { name, sha: main } = at, branch = name.slice("origin/".length);
     const base = read(["merge-base", main, head]), found = { main, base, head };
     if (base === main) return compare(git, main, head, found);
@@ -367,5 +392,5 @@ export function instructionExposure(project, head) {
       if (merge.oldGit) throw Error(`the branch lacks the tip of ${name}, and this Git cannot merge them with the attributes of ${branch}: take in ${branch} (merge ${name} into the branch), then check again`);
       return compare(merge.git, main, merge.tree, found);
     });
-  } catch (e) { return { error: ("cannot compare the instruction inputs with the default branch: " + (e.status ? "Git exit " + e.status : e.message)).replace(/[^.]$/, "$&.") }; }
+  } catch (e) { return { error: ("cannot compare the instruction inputs with the base branch: " + (e.status ? "Git exit " + e.status : e.message)).replace(/[^.]$/, "$&.") }; }
 }

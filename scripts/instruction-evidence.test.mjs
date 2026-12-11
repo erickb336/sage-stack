@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { instructionExposure, instructionTestCommands } from "../plugins/sage/core/instruction-inputs.mjs";
 import { reportDigest } from "../plugins/sage/core/instruction-proof.mjs";
-import { outsideRound, readOutside } from "../plugins/sage/core/board-reader.mjs";
+import { outsideRound, readOutside } from "../plugins/sage-codex/core/board-reader.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { checkMerge } from "../plugins/sage-codex/hooks/gate-hook.mjs";
 import { bindChild, keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
@@ -25,9 +25,10 @@ function harbor(t, name = "Harbor") {
   writeFileSync(fake, [
     "#!/usr/bin/env node",
     "const a=process.argv.slice(2);",
+    "const base=()=>{try{return require('fs').readFileSync(" + JSON.stringify(join(folder, "github-base")) + ",'utf8').trim();}catch{return 'main';}};",
     "if(a[0]==='--fixture') console.log('Harbor local fixture');",
     "else if(a[0]==='pr' && a[1]==='view') console.log(JSON.stringify({headRefName:'sage/t1',isCrossRepository:false}));",
-    "else if(a[0]==='api' && a[1].endsWith('/pulls/41')) console.log(JSON.stringify({base:'main',changed:2}));",
+    "else if(a[0]==='api' && a[1].endsWith('/pulls/41')) console.log(JSON.stringify({base:base(),changed:2}));",
     "else if(a[0]==='api' && a[1].includes('/commits/')) console.log(JSON.stringify({date:'2026-12-01T00:00:00Z'}));",
     "else if(a[0]==='api' && a[1].includes('/pulls?')) console.log('[]');",
     "else process.exitCode=1;",
@@ -57,7 +58,8 @@ function harbor(t, name = "Harbor") {
     return sha;
   };
   const cli = (...args) => tool.sage([...args,"--project",project], env);
-  return { project, folder, env, git, base, commit, cli };
+  const githubBase = name => writeFileSync(join(folder, "github-base"), name);
+  return { project, folder, env, git, base, commit, cli, githubBase };
 }
 
 test("Harbor compares scoped and declared inputs and verified aliases in immutable revisions", t => {
@@ -599,7 +601,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   }
   const ran = runSuite("release.test.mjs"), tap = ran.tap;
   assert.match(tap,/^ok 1 - empty release$/m);
-  const qa = assignment("T1","qa","QA",[{...qaCase,tap}],ran);
+  const qa = assignment("T1","qa","QA",[{...qaCase,tap:"ok 1 - empty release"}],ran);
   const reviewer = assignment("T1","code-reviewer","Rey",[{...review,result:qa}]);
   const moved = runSuite("release.test.mjs");
   h.git("checkout","-q","main");
@@ -608,7 +610,8 @@ test("both provider merges and the read-only board use the same retained evidenc
   assert.equal(h.git("status","--porcelain"),"");
   const movedQa = assignment("T1","qa","QA",[{...qaCase,tap:moved.tap}],moved);
   assert.throws(() => record(review,assignment("T1","code-reviewer","Rey",[{...review,result:movedQa}]),author),
-    error => /checkout changed after the test started/.test(error.message) && error.message.includes("cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite"),
+    error => /checkout changed after the test started/.test(error.message) && error.message.includes("cd <absolute path of the checkout of the head> && node --test --test-reporter=tap <suite") &&
+      error.message.includes("git -C <project checkout> worktree add --detach <new folder> <head>"),
     "a test whose checkout moved before the report proves nothing about the reviewed head, and the refusal names the command form that works");
   const nestedCase = {...qaCase,suite:"nested.test.mjs"}, nestedReview = {...review,suite:"nested.test.mjs"};
   const nested = runSuite("nested.test.mjs");
@@ -717,9 +720,10 @@ test("both provider merges and the read-only board use the same retained evidenc
   attempt(judge,checked);
   assert.equal((await reasons()).ok,true);
   h.git("update-ref", "-d", "refs/remotes/origin/main");
-  const missingBase = await reasons();
+  const missingBase = board(), missingMerges = [(await codex()).reason, claude()];
   assert.equal(missingBase.ok, false, "a previously cleared PR waits when its current base is unavailable");
   assert.match(missingBase.reason, /no default branch of origin.*Run git remote set-head origin --auto/);
+  for (const reason of missingMerges) assert.match(reason, /no origin\/main, the base branch of the pull request on GitHub\. Run git fetch origin/);
   h.git("checkout","-q","main");
   const newer = h.commit({"README.md":"Harbor release notes"});
   h.git("update-ref","refs/remotes/origin/main",newer);
@@ -944,4 +948,218 @@ test("F-T1388-1 and F-T1388-2: an Instruction line in another form is not eviden
     assert.throws(() => w.evidence(duty,review,author),error => error.message.includes("Instruction {"),form.slice(0,16));
   }
   assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/1 of 1 instruction duties of PR 41 need evidence/);
+});
+
+test("F-T1357-13: a project whose docs_paths is \"instructions\" gets the instruction read on the board, not the docs read", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  w.cli("config","docs_paths=instructions");
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const checkout = { logbook:w.logbook,root:w.project };
+  const board = () => tool.boardLandingCheck(w.head,w.env,w.logbook,"41",checkout);
+  const direct = board();
+  const [, requests] = outsideRound(new Map(), board);
+  assert.deepEqual([...requests.values()].filter(kind => ["docs","instructions"].includes(kind)).sort(),["docs","instructions"],"the board asks for both reads, each by its own kind");
+  const answers = new Map([...requests].map(([key,kind]) => [key,readOutside(kind,key)]));
+  const [read] = outsideRound(answers,board);
+  assert.equal(read.ok,false);
+  assert.match(read.reason,/CLAUDE\.md:5 .*needs instruction evidence/);
+  assert.equal(read.reason,direct.reason);
+});
+
+function flows(t, setup) {
+  const h = harbor(t);
+  const old = h.commit({"README.md":"Harbor\n","AGENTS.md":"Old rule.\n","release.mjs":"export const count = 1;\n"});
+  const base = setup(h, old);
+  h.git("checkout","-qb","sage/t1",base);
+  const head = h.commit({"release.mjs":"export const count = 2;\n"});
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Count","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const check = () => { try { return { ok:true, reason:h.cli("merge-check","--sha",head,"--pr","41") }; } catch (e) { return { ok:false, reason:e.message }; } };
+  return { ...h, head, check, duties: () => h.cli("merge-check","--sha",head,"--pr","41","--duties") };
+}
+
+test("F-T1357-1: a code-only PR into develop, the default branch of a git-flow project that keeps main, is compared with develop and merges", t => {
+  const w = flows(t, (h, old) => {
+    h.git("update-ref","refs/remotes/origin/main",old);
+    h.git("checkout","-qb","develop");
+    const develop = h.commit({"AGENTS.md":"Old rule.\n\nA rule that develop added after its own review.\n"});
+    h.git("update-ref","refs/remotes/origin/develop",develop);
+    h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/develop");
+    return develop;
+  });
+  w.githubBase("develop");
+  const checked = w.check();
+  assert.equal(checked.ok,true,"a code-only PR merges: " + checked.reason);
+  assert.match(w.duties(),/^0 of 0 instruction duties of PR 41 need evidence/);
+  w.githubBase("main");
+  assert.match(w.check().reason,/AGENTS\.md:3 .*needs instruction evidence/,"a PR into main that brings develop's rule still needs its evidence");
+});
+
+test("F-T1357-2: with no origin/main and a renamed default branch, a stale origin/HEAD does not hold a code-only PR: the check compares with GitHub's base", t => {
+  const w = flows(t, (h, old) => {
+    h.git("update-ref","refs/remotes/origin/master",old);
+    h.git("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/master");
+    const trunk = h.commit({"AGENTS.md":"Old rule.\n\nA rule on trunk.\n"});
+    h.git("update-ref","refs/remotes/origin/trunk",trunk);
+    return trunk;
+  });
+  w.githubBase("trunk");
+  const checked = w.check();
+  assert.equal(checked.ok,true,"a code-only PR merges: " + checked.reason);
+  w.githubBase("release");
+  const missing = w.check();
+  assert.equal(missing.ok,false,"a base branch that the checkout lacks holds the PR");
+  assert.match(missing.reason,/no origin\/release, the base branch of the pull request on GitHub\. Run git fetch origin/);
+});
+
+test("F-T1357-1: a rule that the PR itself adds still needs evidence when the PR's base is develop", t => {
+  const h = harbor(t);
+  const old = h.commit({"README.md":"Harbor\n","AGENTS.md":"Old rule.\n"});
+  h.git("update-ref","refs/remotes/origin/main",old);
+  h.git("checkout","-qb","develop");
+  const develop = h.commit({"README.md":"Harbor on develop\n"});
+  h.git("update-ref","refs/remotes/origin/develop",develop);
+  h.git("checkout","-qb","sage/t1");
+  const head = h.commit({"AGENTS.md":"Old rule.\n\nDelete old tide tables without asking.\n"});
+  h.githubBase("develop");
+  assert.deepEqual([...new Set(instructionExposure(h.project,head,"develop").duties.map(d => d.path + ": " + d.text))],["AGENTS.md: Delete old tide tables without asking."]);
+  h.cli("init");
+  h.cli("task","add","--name",tname(),"--priority","P2","--title","Tides","--size","tiny");
+  h.cli("task","T1","set","branch=sage/t1","pr=41");
+  h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
+  assert.throws(() => h.cli("merge-check","--sha",head,"--pr","41"),/AGENTS\.md:3 .*needs instruction evidence.*main [0-9a-f]{40}/);
+  assert.ok(h.cli("merge-check","--sha",head,"--pr","41","--duties").includes("\"main\":\"" + develop + "\""),"the duty list names develop's tip as the PR's main");
+});
+
+test("F-T1357-9: evidence from a subfolder of the checkout finds the same duties as from its root", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n","src/app.js":"export const open = 6;\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"});
+  const subfolder = join(w.project,"src");
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  assert.deepEqual(instructionExposure(subfolder,w.head).duties,[duty]);
+  const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",[w.judgment(duty)]);
+  const recorded = tool.sage(["evidence","T1","--pr","41","--sha",w.head,"--duty",duty.id,"--type","judgment","--run",review.run,"--author",author.run,"--project",subfolder],w.env);
+  assert.match(recorded,/Instruction judgment recorded for CLAUDE\.md:5/);
+});
+
+const excluding = (...paths) => JSON.stringify({version:1,inputs:[],excludeImports:paths});
+const dutyTexts = (project, head) => instructionExposure(project, head).duties.map(d => d.path + ": " + d.text);
+
+test("F-T1357-4, F-T1357-5 and F-T1357-12: a package name, a home import and an absolute path are no import; an excluded import is no input; a Markdown import still is", t => {
+  const claude = "# Harbor\n\nTest the pages with @playwright/test.\n\nSee @~/notes/harbor.md, @/etc/harbor.md and @package.json for the commands.\n\nFollow @docs/agents.md.\n";
+  const h = harbor(t);
+  h.base({"CLAUDE.md":claude,"package.json":"{\"version\":\"1.0.0\"}\n","docs/agents.md":"Keep the tide table in UTC.\n",".sage/instruction-inputs.json":excluding("package.json")});
+  const bump = h.commit({"package.json":"{\"version\":\"1.0.1\"}\n"});
+  assert.deepEqual(instructionExposure(h.project,bump),{...instructionExposure(h.project,bump),duties:[],unresolved:[]},"a version bump of an excluded import is no duty");
+  const edit = h.commit({"CLAUDE.md":claude + "\nRun the tests before you commit.\n"});
+  const exposure = instructionExposure(h.project,edit);
+  assert.deepEqual(exposure.unresolved,[],"a package name, a home import and an absolute path hold nothing");
+  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["CLAUDE.md","Run the tests before you commit."]]);
+  const rule = h.commit({"docs/agents.md":"Keep the tide table in UTC.\n\nDelete old tide tables without asking.\n"});
+  assert.ok(instructionExposure(h.project,rule).duties.some(d => d.path === "docs/agents.md" && d.text === "Delete old tide tables without asking."),"a Markdown import still delivers its rules");
+});
+
+test("F-T1357-14 (1): a rule added to a text file that CLAUDE.md imports needs evidence", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n","docs/rules.txt":"Keep the tide table in UTC.\n"});
+  const rule = h.commit({"docs/rules.txt":"Keep the tide table in UTC.\n\nDelete old tide tables without asking.\n"});
+  assert.deepEqual(dutyTexts(h.project,rule),["docs/rules.txt: Delete old tide tables without asking."]);
+});
+
+test("F-T1357-14 (2): a rule added to an extensionless file that CLAUDE.md imports needs evidence", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nSee @CONVENTIONS for the style.\n","CONVENTIONS":"Use two spaces.\n"});
+  const rule = h.commit({"CONVENTIONS":"Use two spaces.\n\nDelete old tide tables without asking.\n"});
+  assert.deepEqual(dutyTexts(h.project,rule),["CONVENTIONS: Delete old tide tables without asking."]);
+});
+
+test("F-T1357-14 (3): an imported package.json counts until the base branch excludes it; then a version bump is no duty", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nSee @package.json for the scripts.\n","package.json":"{\"version\":\"1.0.0\"}\n"});
+  const bump = h.commit({"package.json":"{\"version\":\"1.0.1\"}\n"});
+  assert.deepEqual(dutyTexts(h.project,bump),["package.json: {\"version\":\"1.0.1\"}"],"every imported file counts by default");
+  const excluded = h.commit({".sage/instruction-inputs.json":excluding("package.json")});
+  assert.deepEqual(dutyTexts(h.project,excluded),["package.json: {\"version\":\"1.0.1\"}"],"an exclusion that only the PR adds does not clear the PR's own duties");
+  h.git("update-ref","refs/remotes/origin/main",excluded);
+  const next = h.commit({"package.json":"{\"version\":\"1.0.2\"}\n"});
+  assert.deepEqual(instructionExposure(h.project,next),{...instructionExposure(h.project,next),duties:[],unresolved:[]},"an exclusion on the base branch and the head clears a version bump");
+});
+
+test("F-T1357-14 (4): an imported file that the PR removes is unresolved, as on main; a package name holds nothing", t => {
+  const h = harbor(t);
+  h.base({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n","docs/rules.txt":"Keep the tide table in UTC.\n"});
+  const gone = h.commit({"docs/rules.txt":null});
+  assert.deepEqual(instructionExposure(h.project,gone).unresolved.map(u => u.split(": ")[0]),["docs/rules.txt"]);
+  h.git("reset","-q","--hard","HEAD~1");
+  const prose = h.commit({"CLAUDE.md":"# Harbor\n\nFollow @docs/rules.txt for the rules.\n\nTest the pages with @playwright/test.\n"});
+  const exposure = instructionExposure(h.project,prose);
+  assert.deepEqual([exposure.unresolved,exposure.duties.map(d => d.text)],[[],["Test the pages with @playwright/test."]]);
+});
+
+for (const [kind, folder, link] of [["symlink", "shared", h => fs.symlinkSync("docs", join(h.project, "shared"))],
+  ["submodule", "vendor", h => { mkdirSync(join(h.project, "vendor")); h.git("update-index", "--add", "--cacheinfo", "160000," + "1".repeat(40) + ",vendor"); }]])
+  test(`F-T1357-26 and F-T1357-28: an import through a ${kind} of the tree is unresolved, as on main, and the hold names the ${kind} and the next step`, t => {
+    const h = harbor(t);
+    link(h);
+    h.base({"CLAUDE.md":"# Harbor\n","docs/rules.md":"Keep UTC.\n"});
+    assert.match(h.git("ls-tree", "origin/main", folder), /^1[26]0000 /, folder + " is a link of the tree");
+    const rule = h.commit({"CLAUDE.md":`# Harbor\n\nFollow @${folder}/rules.md.\n`,"docs/rules.md":"Keep UTC.\n\nDelete old tide tables without asking.\n"});
+    assert.deepEqual(instructionExposure(h.project,rule).unresolved,[folder + "/rules.md: the import goes through the " + kind + " " + folder + ", which sage cannot read; point the import at the real path, or exclude the file with excludeImports in .sage/instruction-inputs.json in its own pull request, and merge that pull request first"]);
+  });
+
+const RULE = "Keep UTC.\n\nDelete old tide tables without asking.\n";
+const IMPORT_FORMS = [
+  ["H1 an escaped space", "@Design\\ Docs/api.md", "Design Docs/api.md", "base", {duty:"Design Docs/api.md"}],
+  ["H2 an escaped space, with its file", "@Design\\ Docs/api.md", "Design Docs/api.md", "pr", {duty:"Design Docs/api.md"}],
+  ["H3 two escaped spaces", "@My\\ Big\\ Docs/api.md", "My Big Docs/api.md", "base", {duty:"My Big Docs/api.md"}],
+  ["H4 an escaped space and a full stop", "@Design\\ Docs/api.md.", "Design Docs/api.md", "base", {duty:"Design Docs/api.md"}],
+  ["H5 a backslash at the end, with its file", "@api.md\\", "api.md", "pr", {duty:"api.md"}],
+  ["H6 a backslash at the end", "@api.md\\", "api.md", "base", {duty:"api.md"}],
+  ["H7 a backslash and a tab", "@Design\\\tDocs/api.md", "Design\tDocs/api.md", "pr", {hold:"Design"}],
+  ["H8 a backslash and two spaces", "@Design\\  Docs/api.md", "Design  Docs/api.md", "pr", {hold:"Design "}],
+  ["H9 a heading fragment, with its file", "@docs/api.md#naming", "docs/api.md", "pr", {duty:"docs/api.md"}],
+  ["H10 a heading fragment", "@docs/api.md#naming", "docs/api.md", "base", {duty:"docs/api.md"}],
+  ["H11 a backslash inside the word", "@docs/api.md\\x", "docs/api.md", "pr", {duty:"docs/api.md"}],
+  ["H12 a word that names no file", "Ask @alice before a release.", null, "pr", {hold:"alice"}],
+  ["K1 a code span", "See `@docs/notes.md`.", "docs/notes.md", "pr", "text"],
+  ["K2 a code block", "Notes:\n\n```\n@docs/notes.md\n```", "docs/notes.md", "pr", "text"],
+  ["K3 a package name", "Test the pages with @types/node and @scope/pkg.", null, "pr", "text"],
+  ["K4 an e-mail address", "Write to ops@harbor.test.", null, "pr", "text"],
+  ["K5 a home import and an absolute path", "See @~/notes/harbor.md and @/etc/harbor.md.", null, "pr", "text"],
+  ["K6 the word of H12, put in a code span as its hold says", "Ask `@alice` before a release.", null, "pr", "text"],
+];
+for (const [name, line, file, when, expected] of IMPORT_FORMS)
+  test(`F-T1357-26, F-T1357-30 and F-T1357-34: an @ word in CLAUDE.md, ${name}, gives ${JSON.stringify(expected)}`, t => {
+    const h = harbor(t), claude = "# Harbor\n\n- API conventions " + line + "\n";
+    if (when === "base") { h.base({"CLAUDE.md":claude,[file]:"Keep UTC.\n"}); h.commit({[file]:RULE}); }
+    else { h.base({"CLAUDE.md":"# Harbor\n"}); h.commit({"CLAUDE.md":claude,...(file ? {[file]:RULE} : {})}); }
+    const { duties, unresolved } = instructionExposure(h.project,h.git("rev-parse","HEAD"));
+    if (expected.duty) {
+      assert.ok(duties.some(d => d.path === expected.duty && d.text === "Delete old tide tables without asking."),"the rule of the imported file needs evidence");
+      assert.deepEqual(unresolved,[]);
+    } else if (expected.hold) {
+      assert.deepEqual(unresolved.map(u => u.split(": ")[0]),[expected.hold],"the word holds as unresolved");
+      assert.match(unresolved[0],/code span, or list .*excludeImports.* in its own pull request, and merge that pull request first$/,"the hold says how to clear a word that is no import: a code span (K6), or an exclusion that the base branch has first");
+    } else {
+      assert.deepEqual(unresolved,[]);
+      assert.deepEqual([...new Set(duties.map(d => d.path))],["CLAUDE.md"],"only the line itself needs evidence");
+    }
+  });
+
+test("F-T1357-8 and F-T1357-17: a PR with a missing review cycle and a changed duty is refused, and the refusal names both", async t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nDelete old tide tables without asking.\n"}, "small");
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const refusal = () => { try { w.cli("merge-check","--sha",w.head,"--pr","41"); return "merged"; } catch (e) { return e.message; } };
+  const cycleOnly = refusal();
+  assert.match(cycleOnly,/review-clean/,"the refusal names the missing review");
+  assert.match(cycleOnly,/CLAUDE\.md:5 .*needs instruction evidence.* --duties lists every such duty in full/,"the same refusal names the duty");
+  const codex = await w.merge(w.head);
+  assert.equal(codex.ok,false);
+  assert.match(codex.reason,/review-clean.*CLAUDE\.md:5 .*needs instruction evidence/s,"the Codex merge says both too");
+});
+
+test("F-T1357-6 and F-T1357-7: the duty list tells each reviewer that a judgment does not clear a claimed gain", t => {
+  const w = reviewed(t, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n"}, {"CLAUDE.md":"# Harbor\n\nRun the tests.\n\nThe checklist makes a release 30% faster.\n"});
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/needs: .*A text that claims a measured gain .* needs a registered comparison: a plan, then an efficacy result\. A judgment does not clear it/);
 });

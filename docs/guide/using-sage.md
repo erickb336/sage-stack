@@ -706,7 +706,9 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
+The merge check names the first affected file, line, role, duty ID and revisions. It names them also when another check holds the PR, such as a missing review, so the lead sees the duties in the first cycle.
+
+The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
@@ -719,9 +721,33 @@ A new head needs a fresh check. Two cases keep a record:
 
 The clean verdict of a review that gives instruction evidence on a merged head does not stop the carry of the clean cycles. So after a merge of main, the review of the new duties alone does not make the head need a new QA run.
 
-Sage compares the head with one main branch in each part of the merge check (instruction evidence, docs-only, lint and the carry of cycles): `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
+The instruction evidence compares the head with the base branch that GitHub names for the pull request: `origin/<base>`, for example `origin/develop` in a git-flow project. The merge check, `merge-check --duties` and `evidence` read that name from GitHub with `gh`. When the checkout has no `origin/<base>`, the merge check holds the PR and says what to do: run `git fetch origin`, then check again.
+
+The other parts of the merge check (docs-only, lint and the carry of cycles) compare the head with one main branch: `origin/main`, else `origin/HEAD` when the checkout has no `origin/main`, for example in a project whose default branch is master. The instruction evidence uses that branch too when GitHub does not answer, for example in a project with no GitHub remote.
+
+A clone writes `origin/HEAD`, but a later change of the default branch on the remote does not change it, so `origin/main` comes first. When the checkout records neither, the merge check holds the PR and says what to do: run `git remote set-head origin --auto` in the project's checkout, then check again.
+
+The board never asks GitHub, so it always uses `origin/main`, else `origin/HEAD`. For a pull request into another branch, the board can show a duty that the merge check does not hold, or miss a duty that the merge check holds.
 
 By default Sage reads scoped root instructions, project skills, scoped rules and the built Sage role inputs from both Git revisions. Declare additional inputs in `.sage/instruction-inputs.json`. Give one row per provider, role and directory.
+
+An `@` import in a `CLAUDE.md` counts when its target is a file of the repository, of any type, because Claude Code loads it: for example `@docs/rules.md`, `@docs/rules.txt`, `@CONVENTIONS` or `@package.json`. Sage reads the path of an `@` word as Claude Code does:
+
+- A backslash before a space is part of the path: `@Design\ Docs/api-conventions.md`.
+- Another backslash ends the path: `@docs/rules.md\x` imports `docs/rules.md`.
+- A heading fragment names its file: `@docs/api.md#naming` imports `docs/api.md`.
+
+An `@` word that names no file of the repository, on the base branch or on the head, is unresolved, so the merge check holds the PR. The hold says how to clear it: correct the import or add the file. If the word is no import, such as `@alice`, put it in a code span, or put its path in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
+
+These `@` words hold nothing, because they import no file of the repository: a word in a code span or a code block, a package name such as `@playwright/test`, a home import such as `@~/notes.md`, and an absolute path. An e-mail address such as `ops@harbor.test` is no `@` word, because a space must come before the `@`.
+
+When the pull request removes an imported file, the merge check holds the PR: remove the import too, or keep the file. An import through a symlink or a submodule of the repository, such as `@shared/rules.md` when `shared` is a symlink, is unresolved, so the merge check holds the PR. The hold names the symlink or the submodule and the next step: point the import at the real path, or exclude the file in the `excludeImports` list (see below) in its own pull request, and merge that pull request first.
+
+An imported file that holds no rules for agents, such as `package.json`, makes a duty on each change. To stop this, exclude it in `.sage/instruction-inputs.json`: put its path, from the repository root, in the `excludeImports` list. An exclusion counts only when the base branch and the head both have it, so the pull request that adds it still needs evidence for its own changes to that file.
+
+```json
+{"version":1,"inputs":[],"excludeImports":["package.json"]}
+```
 
 An optional `heading` selects the content under one Markdown heading. An optional `source` identifies an identical copy. Both paths start at the repository root.
 
@@ -748,13 +774,17 @@ Give the exact delivered text in `claim`. Anonymous agent output and judge score
 | Type | Evidence in the retained report |
 | --- | --- |
 | `judgment` or `editorial` | Give the agent's concrete `decision`, its `consequence` for the user and the `reason` that a test cannot decide the case or the meaning stayed the same. |
-| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and the digest of the QA report (`digest`). The QA report, not the `result` object, holds the `case` entry: a separate `Instruction {…}` line in its EVIDENCE with the same suite, case, input and expected result, plus `observed` and `tap`. |
+| `executable` | Give the test file (`suite`), case (`test`), `input`, `expected` and `relevance`. The `result` object names the QA `run` and the digest of the QA report (`digest`). The QA report, not the `result` object, holds the `case` entry: a separate `Instruction {…}` line in its EVIDENCE with the same suite, case, input and expected result, plus `observed`, and no copy of the test output: the hook keeps it. |
 | `plan` | Register the claim, measure, `controlInstruction`, `treatmentInstruction`, positive `minimumGain` and `pairs` before the agents start. Each pair gives its task, two anonymous labels of 16 hex digits and the treatment position (0 or 1, alternating). |
 | `efficacy` | Give the claim, measure, uncertainty, named run and digest for the `judge` and the QA `audit`, and one `work` reference per label. Each reference gives the run and report digest. |
 
-A text that claims a measured gain, such as better performance, speed, cost or quality, needs a `plan` made before the measure and an `efficacy` result. A judgment alone does not clear such a claim. Sage does not find such a claim in the text by itself yet, so the reviewer and QA report it as a finding and write no judgment entry for it.
+A text that claims a measured gain, such as better performance, speed, cost or quality, needs a `plan` made before the measure and an `efficacy` result. A judgment alone does not clear such a claim.
 
-QA runs the test as a command of its own, at the root of a clean checkout of the reviewed head. Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
+Sage does not find such a claim in the text by itself, so the merge check and the `--duties` list say this rule with each duty. Each reviewer and QA that gets the duty reports such a claim as a finding and writes no judgment entry for it.
+
+QA runs the test as a command of its own, at the root of a clean checkout of the reviewed head. The checkout is a worktree of the project, not a clone: make it with `git -C <project checkout> worktree add --detach <new folder> <head>`.
+
+Sage recognizes `node --test --test-reporter=tap <suite>` for a tracked test file. The hook checks the completed command output and the named case.
 
 A Claude agent's shell starts each command in the project's folder, so QA names its checkout in the same command:
 
