@@ -1,0 +1,24 @@
+id: no-unbounded-child-output
+valid:
+  - 'const out = execFileSync("git", ["-C", root, "rev-list", "--first-parent", main], { encoding: "utf8", maxBuffer: 2 ** 28 });'
+  - 'return execFileSync(trustedGit(), ["-C", project, ...args], { env, input, timeout, maxBuffer, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });'
+  - 'const r = child_process.spawnSync("gh", args, { encoding: "utf8", maxBuffer: 2 ** 24, stdio: ["ignore", "pipe", "pipe"] });'
+  - 'const child = spawn("git", ["log", "--first-parent", "origin/main"], { stdio: ["ignore", "pipe", "pipe"] });'
+  - 'const child = childProcess.spawn("git", ["diff", base, head]);'
+  - 'execFileSync(gh, ["pr", "merge", pr, "--squash"], { argv0: "gh", cwd, env, stdio: "inherit" });'
+  - 'spawnSync("git", ["fetch", "origin"], { stdio: "ignore" });'
+  - 'const run = spawnSync(process.execPath, ["--test", ...files], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });'
+  - "execSync('make all', { stdio: ['pipe', 'ignore', 'pipe'] });"
+  - 'const diff = readLocalGit(project, ["diff", base, sha], undefined, BIG);'
+invalid:
+  - 'return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, stdio: ["ignore", "pipe", "pipe"] });'
+  - 'const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();'
+  - 'execFileSync("git", ["fetch", "origin"]);'
+  - 'const r = spawnSync("gh", args, { encoding: "utf8", timeout: 3000 });'
+  - 'const log = execSync("git log", { encoding: "utf8" });'
+  - 'const log = child_process.execFileSync("git", ["log"], { encoding: "utf8" });'
+  - 'const r = cp.spawnSync("git", ["diff"], { stdio: "pipe" });'
+  - 'const r = spawnSync("git", ["diff", base, head], { stdio: ["ignore", "pipe", "ignore"] });'
+  - 'const r = spawnSync("git", ["diff", base, head], { stdio: ["inherit", "pipe", "inherit"] });'
+  - 'const out = execFileSync("git", args, options);'
+  - 'const out = execFileSync("git", args, { env: { ...process.env, maxBuffer: "1" } });'

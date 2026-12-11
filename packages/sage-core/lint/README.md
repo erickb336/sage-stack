@@ -126,6 +126,7 @@ In sage, `scripts/lint-rules.test.mjs` also changes the rules in a copy, one mut
 
 - `no-hard-coded-ids` fails on a task, run or gate id, such as `"T1216"`, as a whole string or an object key in `packages/`, outside tests and fixtures: such an id is a special case for one record (pattern 4 of `packages/sage-core/references/fragile-patterns.md`).
 - `no-system-picked-test-port` fails on a server on port 0 in `scripts/` (`port: 0` or `listen(0, …)`), except inside `assert.throws`. On Linux the system can pick 43123, the owner's board port, and the owner-port guard then refuses the test's own connection. A test takes a free port from `scripts/fixtures/board-port.mjs` instead.
+- `no-unbounded-child-output` fails on an `execFileSync`, `execSync` or `spawnSync` call in `packages/` (also as `child_process.spawnSync` and the like) whose options object sets no `maxBuffer` and does not set the child's stdout to `ignore` or `inherit`. Such a call keeps the output in a buffer of 1 MiB by default, and more output throws `ENOBUFS`, so the command fails on a large repository (F-T937-7). Write the bound in the call, or stream the output with `spawn`. The rule cannot see options that come from a variable, so it fails on them too.
 
 The strip removes only comments, never a match of these rules. The code of the scan is in `scripts/lint-rules.mjs`. It fails on a comment, and on a file that ast-grep skips. When the check fails on a comment:
 
