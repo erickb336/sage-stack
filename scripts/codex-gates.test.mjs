@@ -918,6 +918,23 @@ test("T931: a sage child, and every child in sage mode, runs no git stash and no
   assert.match(denied(await fixed({ sage: true }).run(pre("Bash", "git stash 'pop", sageChild))) ?? "", /^sage: the hook cannot read this command .*Its text names git stash\. An agent never runs git stash/);
 });
 
+test("T1446: a sage child, and every child in sage mode, runs a claude plugin command only with a scratch HOME and config folder; the chief is not held", async (t) => {
+  const thread = (path) => ({ ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: path, source: { subagent: { thread_spawn: { depth: 1 } } } }) });
+  const sageChild = thread("/root/sage_qa_t1_r1"), worker = thread("/root/worker_1");
+  const R7185 = ["claude plugin marketplace add /work/sage-stack", "claude plugin install sage@sage", "claude plugin list"];
+  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: the command does not set HOME, so it runs with your real home\. .*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin /;
+  for (const sage of [true, false]) {
+    const g = fixed({ sage });
+    for (const command of R7185) {
+      assert.match(denied(await g.run(pre("Bash", command, sageChild))) ?? "passed", FIX, `sage mode ${sage}: ${command}`);
+      assert.equal(denied(await g.run(pre("Bash", `HOME=/tmp/r7185/home CLAUDE_CONFIG_DIR=/tmp/r7185/home/.claude ${command}`, sageChild))), undefined, `sage mode ${sage}: scratch homes: ${command}`);
+      assert.equal(denied(await g.run(pre("Bash", command))), undefined, `sage mode ${sage}: the chief runs ${command}`);
+    }
+  }
+  assert.match(denied(await fixed({ sage: true }).run(pre("Bash", "claude plugin list", worker))) ?? "passed", FIX);
+  assert.equal(denied(await fixed({ sage: false }).run(pre("Bash", "claude plugin list", worker))), undefined);
+});
+
 test("T931, T1059, T1079: the board config rule and the pairing rule hold every thread in every mode, for a shell command and a patch; the port rule holds every agent", async (t) => {
   const CONFIG = "sage: the board config rule (T229): no agent reads, copies or replaces the board config (~/.config/sage-board/board.json), or lists, searches, copies or moves the board's folder or a folder that holds it, because only the owner and the board command change the board's state. The board command's own output (board --ensure, the chat board) says what you need. The rule covers the board's state folder (~/.config/sage-board/state) too, because it holds the browser pairing (T1059)";
   const MOVE = "sage: the board port rule (T1079): no agent runs board --port. It moves the owner's board to another port: it stops the board, changes the board config and starts the board again. The owner runs it in Terminal, or asks the chief to run it; give the owner the command, and do not run it";
