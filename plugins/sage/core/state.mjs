@@ -764,7 +764,6 @@ function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, en
 
 const instructionFile = dir => join(dir, "instruction-evidence.json");
 const instructionRecords = dir => JSON.parse(readRegular(instructionFile(dir), { link: false, max: 4 << 20 }) ?? "[]");
-const carryEvidence = dir => { try { return instructionRecords(dir); } catch { return []; } };
 function instructionContext(dir, runs, verdicts, checkout) {
   const once = read => {
     const files = new Map();
@@ -776,7 +775,7 @@ function instructionContext(dir, runs, verdicts, checkout) {
   const rootOf = once(path => projectRoot(path)), movesOf = once(key => checkoutFact("mainMoves", [checkout, ...JSON.parse(key)], null));
   const carriesOf = once(key => {
     const [from, to, tasks] = JSON.parse(key);
-    return !!checkout && !carryProblem(checkout, from, to, verdicts.filter(v => tasks.includes(v.task)), carryEvidence(dir));
+    return !!checkout && !carryProblem(checkout, from, to, verdicts.filter(v => tasks.includes(v.task)));
   });
   return {
     runs, verdicts, retained: once(run => keptOf(dir, run)),
@@ -2189,7 +2188,7 @@ function planTaskChanges(before, id, changes, at, facts) {
       const tip = task.branch && branchTip(facts.project, task.branch, facts.env);
       const head = tip || rows.at(-1)?.sha || refuse(`${task.id} has no verdicts yet`);
       const dir = storeDir(facts.project, facts.env), checkout = tip ? branchCheckout(dir, facts.project, task.branch, facts.env) : undefined;
-      const carry = carryOver(checkout, task, head, rows, carryEvidence(dir));
+      const carry = carryOver(checkout, task, head, rows);
       const r = judge("", task, facts.findings, decisions, task.id, carry.rows, 1, { docs: docsOf(dir, checkout, head) });
       if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}`);
     }
@@ -2452,7 +2451,7 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
     const unused = cleared && !credit ? `, and ${cleared} cleared cycle${cleared === 1 ? "" : "s"}: ${task.risk ? "a task with a risk flag counts only fully clean cycles" : "a cleared cycle counts only next to one fully clean cycle"}` : "";
     const chief = [...new Set(rows.filter((r, i) => by[i] === "chief").map((r) => Number(r.cycle)))].sort((a, b) => a - b);
     const alone = chief.length && !task.risk ? `; ${chief.length === 1 ? `cycle ${chief[0]} does` : `cycles ${chief.join(", ")} do`} not count: a move or dismissal above low of its runs has no owner's answer on its record (finding triage or finding move with --gate G<n>)` : "";
-    gaps.push({ text: `${who}: ${clean} of ${want} clean cycles on this SHA${unused}${alone}${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `A review or QA verdict on this SHA replaces the carried cycles of ${from}, so this SHA then needs all ${want} clean cycles of its own: run them on this SHA, or run the missing cycles on ${from}.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` });
+    gaps.push({ text: `${who}: ${clean} of ${want} clean cycles on this SHA${unused}${alone}${high ? ` (${high} is ${want} in config.json; the config command takes 1 to 10)` : ""}${missing.length ? `; never recorded: ${missing.join(", ")}` : ""}. ${from ? `The carried cycles of ${from} and the cycles of this SHA never add up: run the missing cycles on ${from}, or all ${want} on this SHA.` : "Run the next cycle of its reviews on this SHA and record each verdict."}` });
   }
   if (gaps.length) return gapResult(who, gaps);
   return { ok: true, gaps: [], reason: `${task.id} may merge: ${docs?.only ? docsNote(docs) : `${full} clean cycle${full === 1 ? "" : "s"}${credit ? " and 1 cleared cycle" : ""} on this SHA`}` };
@@ -2463,23 +2462,23 @@ const kindsOf = (task, docs) => (docs?.only ? [] : cleanKinds(task));
 const cleanCycles = (task, rows, docs) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
 const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths], null));
 
-function carryProblem(checkout, from, head, rows, evidence = []) {
+function carryProblem(checkout, from, head, rows) {
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
-  const ends = (r) => REVIEWED.includes(r.kind) && !(CLEAN.includes(r.kind) && evidence.some((e) => e.run === r.run && same(e.head, r.sha)));
-  if (rows.some((r) => same(r.sha, head) && ends(r))) return "it has review or QA verdicts of its own, so only its own cycles count";
+  const ends = (r) => FOUND.includes(r.kind);
+  if (rows.some((r) => same(r.sha, head) && ends(r))) return "it has a findings or qa-fail verdict of its own, so only its own cycles count";
   const between = new Set(rows.filter((r) => ends(r) && /^[0-9a-f]{40}$/.test(r.sha) && !same(r.sha, from) && !same(r.sha, head)).map((r) => r.sha));
   return checkoutFact("carry", [checkout, from, head, [...between]], "the board has not read the checkout yet");
 }
 
-function carryOver(checkout, task, head, all, evidence) {
+function carryOver(checkout, task, head, all) {
   const own = all.filter((r) => String(r.sha).toLowerCase() === String(head).toLowerCase());
   if (!task || checkout === undefined) return { rows: own };
   const earlier = new Map();
   for (const r of all) if (r.sha !== head && /^[0-9a-f]{40}$/.test(r.sha) && REVIEWED.includes(r.kind)) (earlier.get(r.sha) ?? earlier.set(r.sha, []).get(r.sha)).push(r);
   const [best] = [...earlier].reverse().map(([sha, rows]) => ({ sha, rows, n: cleanCycles(task, rows) })).filter((c) => c.n).sort((a, b) => b.n - a.n);
-  if (!best) return { rows: own };
-  const why = carryProblem(checkout, best.sha, head, all, evidence);
-  return why ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${why}.` } : { rows: [...own, ...best.rows], from: best.sha };
+  if (!best || cleanCycles(task, own) >= best.n) return { rows: own };
+  const why = carryProblem(checkout, best.sha, head, all);
+  return why ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${why}.` } : { rows: [...own.filter((r) => !REVIEWED.includes(r.kind)), ...best.rows], from: best.sha };
 }
 
 function takenAt(decisions, id) {
@@ -2695,10 +2694,10 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       }
       const lint = lintNeed(checkoutRoot), shut = archivedIn(dir), docs = docsAt(dir);
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
-        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? [], carryEvidence(dir)), own = carry.rows;
+        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? []), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates });
-        const note = carry.from ? `cycles from ${carry.from} carried to ${sha}: clean merge of main, same patch-id` : carry.why;
+        const note = carry.from ? (own.some((r) => r.kind === "checks-pass") ? `cycles carried from ${carry.from}: same PR diff, clean remerge, CI passed` : `cycles of ${carry.from} carry once CI passes: same PR diff, clean remerge`) : carry.why;
         const done = note && judged.ok && carry.from ? judged.reason.replace(/ on this SHA$/, `, ${note}`) : judged.reason;
         const tail = note && !judged.ok ? ` ${carry.from ? `(${note})` : note}` : "";
         const near = judged.gaps.every((g) => g.chief);
@@ -2914,7 +2913,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       const task = one(rows("tasks").filter((t) => t.id === id));
       if (!task) return 0;
       const checkout = branchCheckout(dir, project, task.branch, env), docs = docsOf(dir, checkout, sha);
-      const carry = carryOver(checkout, task, sha, rows("ledger").filter((r) => r.task === id), carryEvidence(dir));
+      const carry = carryOver(checkout, task, sha, rows("ledger").filter((r) => r.task === id));
       if (carry.from && !judge(dir, task, rows("findings"), rows("decisions"), id, carry.rows, 1, { docs }).ok) return 0;
       return kindsOf(task, docs).length ? cleanCycles(task, carry.rows, docs) : null;
     },

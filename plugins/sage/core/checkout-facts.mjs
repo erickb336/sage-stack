@@ -20,16 +20,16 @@ export const CHECKOUT_FACTS = {
       return readLocalGit(checkout, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", from, to, "--"]).toString().split("\0").filter(Boolean);
     } catch { return null; }
   },
-  carry(checkout, from, head, reviewed) {
+  carry(checkout, from, head, found) {
     try {
-      return cleanMergesOfMain(checkout, from, head, new Set(reviewed));
+      return cleanMergesOfMain(checkout, from, head, new Set(found));
     } catch (e) {
       return `git could not read it (${e?.code ?? (typeof e?.status === "number" ? `exit ${e.status}` : e?.signal ?? e?.message)})${e?.status === 128 ? ": the folder is not a git clone, or it lacks a head (fetch origin)" : ""}`;
     }
   },
 };
 
-function cleanMergesOfMain(project, from, head, reviewed) {
+function cleanMergesOfMain(project, from, head, found) {
   const out = (args, input) => readLocalGit(project, args, input).toString();
   const yes = (args) => {
     try {
@@ -45,8 +45,8 @@ function cleanMergesOfMain(project, from, head, reviewed) {
   const line = out(["rev-list", "--first-parent", "--parents", `${from}..${head}`]).trim().split("\n").filter(Boolean).map((l) => l.split(" "));
   if (!line.length) return `${head} is not a later commit than ${from}`;
   if (line.some(([, first], i) => first !== (line[i + 1]?.[0] ?? from))) return `${from} is not on the first-parent line of ${head} (a rebase or an amended commit)`;
-  const skipped = out(["rev-list", `${from}..${head}`]).split("\n").find((commit) => reviewed.has(commit));
-  if (skipped) return `${skipped}, between them, has a review or QA verdict of the task, which the carry would skip`;
+  const skipped = out(["rev-list", `${from}..${head}`]).split("\n").find((commit) => found.has(commit));
+  if (skipped) return `${skipped}, between them, has a findings or qa-fail verdict of the task, which the carry would skip`;
   for (const [commit, first, other, ...more] of line) {
     if (!other || more.length) return `${commit} is not a merge of two parents`;
     if (!yes(["merge-base", "--is-ancestor", other, main])) return `${commit} merges ${other}, which is not on ${name} (fetch origin if main moved)`;
@@ -55,12 +55,12 @@ function cleanMergesOfMain(project, from, head, reviewed) {
     if (tree === "old git") return "this Git has no --attr-source option, so it cannot read the merge with the attributes of main (update Git)";
     if (tree !== out(["rev-parse", "--verify", `${commit}^{tree}`]).trim()) return `${commit} is not the clean merge of its parents (it resolves a conflict or adds an edit)`;
   }
-  const patchId = (sha) => {
+  const ownDiff = (sha) => {
     const base = out(["merge-base", main, sha]).trim();
-    const diff = readLocalGit(project, ["diff-tree", "-r", "-p", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, sha]);
+    const diff = readLocalGit(project, ["diff-tree", "-r", "-p", "-U0", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, sha]);
     return out(["patch-id", "--stable"], diff).split(" ")[0];
   };
-  const [before, after] = [patchId(from), patchId(head)];
+  const [before, after] = [ownDiff(from), ownDiff(head)];
   if (!before) return `${from} has no diff of its own from ${name}`;
-  return before === after ? "" : "the pull request's own diff changed (its patch-id is not the same)";
+  return before === after ? "" : "the pull request's own diff changed (its changed lines, git diff -U0, are not the same)";
 }

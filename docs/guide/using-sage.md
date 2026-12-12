@@ -430,7 +430,7 @@ The second row holds for every role except the implementer, which may change its
 **A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
 
 1. When CI passes, the lead ends blocked, with RESULT `main merged. Left: the checks`. When CI fails, the CI repair above holds.
-2. The chief records `checks-pass` on the new head and runs the merge check. When the merge keeps the pull request's own change the same, the clean cycles carry to the new head.
+2. The chief records `checks-pass` on the new head and runs the merge check. When the merge is clean and keeps the pull request's own changed lines the same, the clean cycles and the instruction evidence carry: `cycles carried from <sha>: same PR diff, clean remerge, CI passed`. A clean review that the chief adds on the new head keeps the carry; only a findings or qa-fail verdict there ends it.
 3. When they do not carry, the chief starts a fresh lead. The new head now has `checks-pass`, so that lead runs a new cycle.
 
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
@@ -782,7 +782,7 @@ A new head needs a fresh check. Two cases keep a record:
 - **A new tip of main** keeps a record when the commits of main since the record do not change the duty's file. When they change it, the duty needs a fresh review.
 - **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same file, place, readers and text. A duty that the merge moves or changes gets a new ID and needs a fresh review.
 
-The clean verdict of a review that gives instruction evidence on a merged head does not stop the carry of the clean cycles. So after a merge of main, the review of the new duties alone does not make the head need a new QA run.
+A clean verdict on a merged head, also of a review that gives instruction evidence, does not stop the carry of the clean cycles or of the evidence. So after a merge of main, a review of the new duties or of the merge does not make the head need a new QA run, or a fresh judgment of the duties that kept their IDs.
 
 The instruction evidence compares the head with the base branch that GitHub names for the pull request: `origin/<base>`, for example `origin/develop` in a git-flow project. The merge check, `merge-check --duties` and `evidence` read that name from GitHub with `gh`. When the checkout has no `origin/<base>`, the merge check holds the PR and says what to do: run `git fetch origin`, then check again.
 

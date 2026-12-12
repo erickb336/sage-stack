@@ -64,7 +64,7 @@ function world(t, name = "project") {
 
 const GONE = "git could not read it (exit 128): the folder is not a git clone, or it lacks a head (fetch origin)";
 const NO_MAIN = "the checkout records no default branch of origin (no origin/main and no origin/HEAD). Run git remote set-head origin --auto in the project's checkout, then check again";
-const carried = (h1, h2) => `T1 may merge: 1 clean cycle, cycles from ${h1} carried to ${h2}: clean merge of main, same patch-id`;
+const carried = (h1) => `T1 may merge: 1 clean cycle, cycles carried from ${h1}: same PR diff, clean remerge, CI passed`;
 const NO_BASE = "cannot compare the instruction inputs with the base branch: the checkout has no origin/main, the base branch of the pull request on GitHub. Run git fetch origin in the project's checkout, then check again.";
 const withNoBase = (refusal) => `sage: T1 has 2 gaps on this SHA:\n- ${refusal.replace(/^sage: /, "")}\n- ${NO_BASE}`;
 const notCarried = (h1, why) => `sage: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. The cycles of ${h1} do not carry to this SHA: ${why}.`;
@@ -76,13 +76,13 @@ test("a: the clean cycle of the reviewed head counts after a clean merge of main
   w.main({ "other.js": "m\n", "a.txt": "1\n2\n3\n4\n5\n6\n7\n8\n9m\n" });
   const h2 = w.merge();
   w.verdicts(h2, "checks-pass");
-  assert.equal(w.check(h2), carried(h1, h2));
+  assert.equal(w.check(h2), carried(h1));
   w.main({ "more.js": "n\n" });
   const h3 = w.merge();
   w.verdicts(h3, "checks-pass");
-  assert.equal(w.check(h3), carried(h1, h3), "each step is a clean merge of main, so the cycles of h1 still count");
+  assert.equal(w.check(h3), carried(h1), "each step is a clean merge of main, so the cycles of h1 still count");
   w.verdicts(h3, "review-clean");
-  assert.equal(w.refused(h3), `sage: T1: 0 of 1 clean cycles on this SHA; never recorded: qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. The cycles of ${h1} do not carry to this SHA: it has review or QA verdicts of its own, so only its own cycles count.`);
+  assert.equal(w.check(h3), carried(h1), "T1430: a clean review on h3 keeps the carry, so the QA of h1 still counts");
 });
 
 test("b: no carry when the pull request's own diff changed, also when every merge is clean", (t) => {
@@ -92,7 +92,7 @@ test("b: no carry when the pull request's own diff changed, also when every merg
   w.main({ "a.txt": "1p\n2\n3\n4\n5\n6\n7\n8\n9\n" });
   const h2 = w.merge();
   w.verdicts(h2, "checks-pass");
-  assert.equal(w.refused(h2), notCarried(h1, "the pull request's own diff changed (its patch-id is not the same)"));
+  assert.equal(w.refused(h2), notCarried(h1, "the pull request's own diff changed (its changed lines, git diff -U0, are not the same)"));
 });
 
 test("c: no carry with an edit in the merge, an extra commit, a merge of another branch, a rebase or a conflict resolution", (t) => {
@@ -146,9 +146,9 @@ test("d: no carry without checks-pass on the new head, and a checks-fail there r
   w.reviewed(h1);
   w.main({ "other.js": "m\n" });
   const h2 = w.merge();
-  assert.equal(w.refused(h2), `sage: T1: chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass. (cycles from ${h1} carried to ${h2}: clean merge of main, same patch-id)`, "the checks-pass of h1 does not count for h2: the chief's step is left");
+  assert.equal(w.refused(h2), `sage: T1: chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass. (cycles of ${h1} carry once CI passes: same PR diff, clean remerge)`, "the checks-pass of h1 does not count for h2: the chief's step is left");
   w.verdicts(h2, "checks-fail");
-  assert.equal(w.refused(h2), `sage: T1 has 2 gaps on this SHA:\n- T1: cycle 1 found problems on this SHA (checks-fail). Repair, then review the new SHA. (cycles from ${h1} carried to ${h2}: clean merge of main, same patch-id)\n- T1: chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass.`, "CI failed on h2");
+  assert.equal(w.refused(h2), `sage: T1 has 2 gaps on this SHA:\n- T1: cycle 1 found problems on this SHA (checks-fail). Repair, then review the new SHA. (cycles of ${h1} carry once CI passes: same PR diff, clean remerge)\n- T1: chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass.`, "CI failed on h2");
 });
 
 test("e: a git failure refuses: no origin/main, or an earlier head that the clone does not have", (t) => {
@@ -161,7 +161,7 @@ test("e: a git failure refuses: no origin/main, or an earlier head that the clon
   w.git("update-ref", "-d", "refs/remotes/origin/main");
   assert.equal(w.refused(h2), withNoBase(notCarried(h1, NO_MAIN)), "the merge check names the missing base of the instruction evidence too");
   w.fetch();
-  assert.equal(w.check(h2), carried(h1, h2), "the same history carries once origin/main is back");
+  assert.equal(w.check(h2), carried(h1), "the same history carries once origin/main is back");
   const gone = "0123456789abcdef0123456789abcdef01234567";
   w.reviewed(gone);
   assert.equal(w.refused(h2), notCarried(gone, GONE));
@@ -175,7 +175,7 @@ test("f: both boards agree with the merge check on a head whose cycles carry, an
   w.main({ "other.js": "m\n" });
   const h2 = w.merge();
   w.verdicts(h2, "checks-pass");
-  assert.equal(w.check(h2), carried(h1, h2));
+  assert.equal(w.check(h2), carried(h1));
   const sources = [{ id: "current", path: w.env.SAGE_HOME }];
   const card = () => buildBoardModel(readBoardSources(sources), { landing: landingRule(sources) }).tasks.find((c) => c.id === "T1").mergeCheck;
   assert.deepEqual(card(), { ok: true, text: `The merge check passes on ${h2.slice(0, 7)}. The board does not check the PR's head branch.` }, "the rich board");
@@ -191,16 +191,16 @@ test("f: both boards agree with the merge check on a head whose cycles carry, an
   assert.doesNotMatch(chat, /review and merge/, "the chat board");
 });
 
-test("g: a carried refusal says that a verdict on this SHA replaces the carried cycles, and the next refusal says why (F-T805-2)", (t) => {
+test("g: a carried refusal says that the carried cycles and the cycles of this SHA never add up (F-T805-2, T1430)", (t) => {
   const w = world(t);
   const h1 = w.work({ "src.js": "x\n" });
   w.reviewed(h1);
   w.main({ "other.js": "m\n" });
   const h2 = w.merge();
   w.verdicts(h2, "checks-pass");
-  assert.equal(w.refused(h2, "--cycles", "2"), `sage: T1: 1 of 2 clean cycles on this SHA. A review or QA verdict on this SHA replaces the carried cycles of ${h1}, so this SHA then needs all 2 clean cycles of its own: run them on this SHA, or run the missing cycles on ${h1}. (cycles from ${h1} carried to ${h2}: clean merge of main, same patch-id)`);
+  assert.equal(w.refused(h2, "--cycles", "2"), `sage: T1: 1 of 2 clean cycles on this SHA. The carried cycles of ${h1} and the cycles of this SHA never add up: run the missing cycles on ${h1}, or all 2 on this SHA. (cycles carried from ${h1}: same PR diff, clean remerge, CI passed)`);
   w.verdicts(h2, "review-clean", "qa-pass");
-  assert.equal(w.refused(h2, "--cycles", "2"), `sage: T1: 1 of 2 clean cycles on this SHA. Run the next cycle of its reviews on this SHA and record each verdict. The cycles of ${h1} do not carry to this SHA: it has review or QA verdicts of its own, so only its own cycles count.`);
+  assert.equal(w.refused(h2, "--cycles", "2"), `sage: T1: 1 of 2 clean cycles on this SHA. Run the next cycle of its reviews on this SHA and record each verdict.`, "h2's own clean cycle counts, alone: it does not add to the carried one");
 });
 
 test("h: a merge attribute of the pull request cannot make a conflict with main look clean (F-T805-4)", (t) => {
@@ -213,7 +213,7 @@ test("h: a merge attribute of the pull request cannot make a conflict with main 
   assert.equal(w.refused(h2), notCarried(h1, `${h2} merges ${m} with a conflict`));
 });
 
-test("i: no carry over a middle head with a review or QA verdict of the task, and a carry while no middle head has one (F-T805-9)", (t) => {
+test("i: no carry over a middle head with a findings verdict of the task, and a carry while no middle head has one (F-T805-9)", (t) => {
   const w = world(t);
   const h1 = w.work({ "src.js": "x\n" });
   w.reviewed(h1);
@@ -223,7 +223,7 @@ test("i: no carry over a middle head with a review or QA verdict of the task, an
   w.main({ "m2.js": "n\n" });
   const h3 = w.merge();
   w.verdicts(h3, "checks-pass");
-  assert.equal(w.check(h3), carried(h1, h3), "h2 has only its checks, so the cycles of h1 carry over it");
+  assert.equal(w.check(h3), carried(h1), "h2 has only its checks, so the cycles of h1 carry over it");
   const run = w.cli("run", "add", "T1", "--role", "code-reviewer").split(" ")[0];
   keepReport(w.project, { task: "T1", run, role: "code-reviewer", sha: h2, text: reportFor("findings") }, w.env);
   w.cli("run", "done", run, "--status", "done", "--tokens", "1");
@@ -231,7 +231,7 @@ test("i: no carry over a middle head with a review or QA verdict of the task, an
   w.cli("verdict", "T1", "--sha", h2, "--kind", "findings", "--cycle", "1", "--pr", "41", "--run", run);
   w.cli("finding", "triage", "T1", "F-T1-1", "fix");
   w.cli("finding", "close", "T1", "F-T1-1");
-  assert.equal(w.refused(h3), notCarried(h1, `${h2}, between them, has a review or QA verdict of the task, which the carry would skip`));
+  assert.equal(w.refused(h3), notCarried(h1, `${h2}, between them, has a findings or qa-fail verdict of the task, which the carry would skip`));
 });
 
 function forgeGraph(w, commit, extra) {
@@ -290,7 +290,7 @@ test("F-T1168-4: the cycles carry when the checkout path has a colon (the list s
   w.main({ "other.js": "m\n" });
   const h2 = w.merge();
   w.verdicts(h2, "checks-pass");
-  assert.equal(w.check(h2), carried(h1, h2));
+  assert.equal(w.check(h2), carried(h1));
 });
 
 test("T1197: a merge into main after the head's last CI that changed the same file refuses the head; after a clean merge of main and CI on the new head, the cycles carry and the check passes", (t) => {
@@ -304,7 +304,34 @@ test("T1197: a merge into main after the head's last CI that changed the same fi
   w.env.SAGE_TEST_GH = answers;
   assert.match(w.refused(h1), /^sage: PR 41 changes files that a merge into main after its last CI also changed: PR 50 \(a\.txt\)\. .*Merge main into the branch, wait for CI to pass on the new head/);
   w.verdicts(h2, "checks-pass");
-  assert.equal(w.check(h2), carried(h1, h2));
+  assert.equal(w.check(h2), carried(h1));
   writeFileSync(answers, JSON.stringify({ fail: "pulls?state=closed" }));
   assert.match(w.refused(h2), /^sage: the merge check cannot read from GitHub .*fake gh: pulls\?state=closed failed.*so it refuses the merge/);
+});
+
+test("T1430 k: the cycles carry when main changes a line near the pull request's change, so only the context of its diff moved (as PR 763 on 2026-12-11)", (t) => {
+  const w = world(t);
+  const h1 = w.work({ "src.js": "x\n", "a.txt": "1p\n2\n3\n4\n5\n6\n7\n8\n9\n" });
+  w.reviewed(h1);
+  w.main({ "a.txt": "1\n2\n3m\n4\n5\n6\n7\n8\n9\n" });
+  const h2 = w.merge();
+  assert.equal(w.git("show", "--remerge-diff", "--format=", h2), "", "a clean merge: no hand resolution");
+  w.verdicts(h2, "checks-pass");
+  assert.equal(w.check(h2), carried(h1));
+});
+
+test("T1430 l: a clean review verdict on the merged head keeps the carried cycles; a findings verdict there ends the carry", (t) => {
+  const w = world(t);
+  const h1 = w.work({ "src.js": "x\n" });
+  w.reviewed(h1);
+  w.main({ "other.js": "m\n" });
+  const h2 = w.merge();
+  w.verdicts(h2, "checks-pass", "review-clean");
+  assert.equal(w.check(h2), carried(h1), "the extra clean review adds to the evidence: the QA of h1 still counts");
+  const run = w.cli("run", "add", "T1", "--role", "qa").split(" ")[0];
+  keepReport(w.project, { task: "T1", run, role: "qa", sha: h2, text: reportFor("qa-fail") }, w.env);
+  w.cli("run", "done", run, "--status", "done", "--tokens", "1");
+  w.cli("finding", "add", "T1", "--source", "qa", "--severity", "medium", "--summary", "main broke the feature", "--run", run, "--class", "other");
+  w.cli("verdict", "T1", "--sha", h2, "--kind", "qa-fail", "--cycle", "1", "--pr", "41", "--run", run);
+  assert.match(w.refused(h2), new RegExp(`The cycles of ${h1} do not carry to this SHA: it has a findings or qa-fail verdict of its own, so only its own cycles count\\.`));
 });

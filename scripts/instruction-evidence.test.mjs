@@ -892,6 +892,9 @@ test("T1388: evidence of a head carries to a clean merge of main when the duty i
   assert.match(w.duties(h2),/^0 of 1 instruction duties of PR 41 need evidence on /);
   w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
   assert.deepEqual(await w.merge(h2),{ok:true},"the merge check takes the carried evidence");
+  w.assignment("code-reviewer","Rey",[],h2);
+  assert.match(w.duties(h2),/^0 of 1 instruction duties of PR 41 need evidence on /,"T1430: a clean review of the merged head keeps the carried evidence (R7231 judged 13 duties again)");
+  assert.deepEqual(await w.merge(h2),{ok:true});
 });
 
 test("T1388: a duty that the merge of main moves or changes needs fresh evidence", async t => {
@@ -924,7 +927,7 @@ test("T1388: a merge with an edit of its own, or a commit that changes the pull 
   assert.match(w.duties(next),/^1 of 1 instruction duties of PR 41 need evidence on /,"a new commit of the pull request changes its patch-id");
 });
 
-test("T1388: the clean verdict of an evidence-only review on a clean merge does not end the carry of the cycles; another review's verdict still does", t => {
+test("T1388: the clean verdict of an evidence-only review on a clean merge does not end the carry of the cycles; T1430: another clean review's verdict does not either", t => {
   const w = merged(t,"small");
   const qa = w.assignment("qa","Quinn");
   w.cli("verdict","T1","--sha",w.head,"--kind","qa-pass","--cycle","1","--pr","41","--run",qa.run);
@@ -933,10 +936,10 @@ test("T1388: the clean verdict of an evidence-only review on a clean merge does 
   w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
   const [moved] = instructionExposure(w.project,h2).duties;
   w.evidence(moved,w.assignment("code-reviewer","Ivy",[w.judgment(moved,h2,{base:main})],h2),w.author,h2);
-  assert.match(w.cli("merge-check","--sha",h2,"--pr","41"),new RegExp("T1 may merge: 1 clean cycle, cycles from " + w.head + " carried to " + h2));
+  assert.match(w.cli("merge-check","--sha",h2,"--pr","41"),new RegExp("T1 may merge: 1 clean cycle, cycles carried from " + w.head + ": same PR diff, clean remerge, CI passed"));
   w.assignment("code-reviewer","Rey",[],h2);
-  assert.throws(() => w.cli("merge-check","--sha",h2,"--pr","41"),/The cycles of [0-9a-f]{40} do not carry to this SHA: it has review or QA verdicts of its own/,
-    "a review verdict without evidence on this head still ends the carry");
+  assert.match(w.cli("merge-check","--sha",h2,"--pr","41"),new RegExp("T1 may merge: 1 clean cycle, cycles carried from " + w.head + ": same PR diff, clean remerge, CI passed"),
+    "a clean review verdict without evidence on this head keeps the carry");
 });
 
 test("F-T1388-1 and F-T1388-2: an Instruction line in another form is not evidence, and the refusal names the expected form", t => {
