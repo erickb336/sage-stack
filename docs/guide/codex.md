@@ -11,7 +11,7 @@ The design of the two provider plugins is in [Separate provider packages](../des
 | Part of sage | Claude Code | Codex today |
 | --- | --- | --- |
 | Install from the sage marketplace | Yes | Yes: `codex plugin marketplace add`, then `codex plugin add sage@sage` |
-| A status at the start of each session | No | Yes: the chief gets the sage version, the Codex version, how many sage hooks are trusted and the on phrase. You see a warning only when a sage hook entry is missing or changed, a sage hook is not trusted or turned off, the hook launcher is old, the sage marketplace is pinned to one commit, or your Codex is outside the tested range |
+| A status at the start of each session | No | Yes. The chief gets the sage and Codex versions, the count of trusted hooks and the current mode or the on phrase. You see [startup warnings](#install) and advice if sage estimates that Codex can run fewer agents than the project allows. |
 | Principles and the writing skills | Yes | Yes: the same skills, including the `sage` skill for manual logbook commands |
 | The principles of each role | Yes: each agent file preloads them | Yes: `role.mjs` puts them in each role's text. The spawn keeps that whole text unchanged, and the agent first reads its installed role under the [canonical first-read procedure](../../packages/sage-codex/skills/sage/references/roles.md#canonical-first-read). A lead reads the principle and reference paths that its role names; the mode hook gives the chief its principle paths. |
 | The logbook and the board | Yes | Yes: the plugin's `sage` MCP tools write the logbook, and the board phrases show the board ([The board in Codex](#the-board-in-codex)) |
@@ -26,7 +26,7 @@ The design of the two provider plugins is in [Separate provider packages](../des
 | The message check of the chief's messages | See [Sage's messages](using-sage.md#sages-messages) | Yes, in the Stop entry: the same check reads the chief's last message of each turn, also one with no kind. A message that breaks a rule is stopped once, and the chief gets the problems and writes it again; the next stop ends the turn. Each such message adds one line to `message-misses.jsonl` in the hooks' folder (`~/.codex/sage/.hooks/codex`, or under `SAGE_HOME`): the time, the kind (or none), the names of the problems and whether the hook stopped it, never the message's text. The hook writes the line only into a private folder (not a link, and not writable by others) |
 | The board link check of the chief's messages | Yes ([Board links in the chief's messages](board.md#board-links-in-the-chiefs-messages)) | Yes, in the Stop entry: the same check, with a wait of at most 6 seconds for the board, because Codex stops a hook after 10 seconds. A bad board link stops the message once, and the chief gets one line with the reason |
 | sage mode: the push rule in code | Yes | Yes: the same push form as in Claude Code ([The rules in Codex](#the-rules-in-codex)) |
-| sage mode: agent caps in code | Yes | Yes: when the project already has its cap of running runs (`max_agents`, 10 by default), the state tool queues the next run and the gate refuses its spawn with its place, as in Claude Code. A run that ends admits the oldest queued run. The chief gets the notice at its next turn, because Codex's hooks cannot wake an idle chief (a limit): an admitted run whose agent does not start within 10 minutes ends as failed. Codex's own thread limit must hold as many agents ([What you need](#what-you-need)) |
+| sage mode: agent caps in code | Yes | Yes. At the project cap (`max_agents`, 10 by default), the state tool queues the next run and the gate gives its place. Codex can reach its own [thread limit](#what-you-need) first. |
 | Autopilot | Yes | Yes, in Codex 0.164 and later: autopilot merges verified work with sage's merge command, with no prompt for the merge ([Autopilot in Codex](#autopilot-in-codex)). The hook refuses `gh pr merge` in every mode |
 | The merge rule, the no-edit rules and the `.codex` rule | Yes | Yes, in the plugin's hooks ([The rules in Codex](#the-rules-in-codex)) |
 | The mode phrases (`sage mode`, `sage mode off`, `autopilot on`, `autopilot off`, `sage help`) | Yes | Yes |
@@ -43,16 +43,18 @@ The board in the browser shows every logbook by default, and each task shows its
 - Node.js 20.19 or later (or 22.12 or later on Node 22), on your PATH: the sage hooks are Node scripts.
 - `gh`, logged in (`gh auth login`), and a GitHub remote for the project. sage uses them for pull requests and the merge check; without them, work stops at a verified branch.
 - A multi-agent v2 model for the chief and each child. In Codex 0.164.0's bundled catalog, the `gpt-6-sol` models are v2, and `gpt-5.6-luna` is not ([limits](#the-rules-in-codex)).
-- Codex's thread limit at sage's agent cap (`max_agents`, 10 by default). A sage plugin cannot set it, so add these lines to your Codex config file, `config.toml` in your Codex home (`$CODEX_HOME/config.toml`, by default `~/.codex/config.toml`):
+- At startup, sage uses your user and project settings to estimate how many agents Codex can run. If the estimate is below the project's cap (`max_agents`, 10 by default), sage names the file and setting to change. Overrides, profiles and managed settings can change the actual limit.
+
+  **Act on this advice only if you reach the thread limit.** For example, to allow 10 agents, set this value in your Codex config (`$CODEX_HOME/config.toml`, by default `~/.codex/config.toml`).
 
   ```toml
   [agents]
   max_concurrent_threads_per_session = 10
   ```
 
-  - This value counts the agents only: Codex adds one thread for the chief. The default of 4 threads holds the chief and 3 agents, for example a lead and 2 helpers.
-  - If your config has `max_concurrent_threads_per_session` under `[features.multi_agent_v2]`, that value wins over the `[agents]` value, and it counts the chief's thread too: set it to 11.
-  - When the limit that applies is below the project's agent cap, the sage start status warns you and names the line to change. Start a new session after the change.
+  - The value under `[agents]` counts only agents. The default estimate for multi-agent v2 is 4 threads, enough for the chief, a lead and 2 helpers.
+  - If the advice names `[features.multi_agent_v2]`, its limit includes the chief. Set `max_concurrent_threads_per_session` there to 11 for 10 agents.
+  - Start a new session after the change.
 
 ## Install
 
@@ -90,16 +92,20 @@ The board in the browser shows every logbook by default, and each task shows its
 
    > **Note:** `codex exec` skips hooks without your trust, and it gives no warning.
 
-4. Send the on phrase alone (see [Turn on sage mode](#turn-on-sage-mode)). When all is well, you see no sage line: the chief gets the status (the sage version, the Codex version, how many of the 8 sage hooks are trusted, and how to start sage mode). You see a warning line only for a limit, for example:
+4. Send the on phrase alone (see [Turn on sage mode](#turn-on-sage-mode)). When all is well, you see no sage line. The chief gets the startup status.
+
+   You see only [advice about the thread limit](#what-you-need) and warnings like this one.
 
    ```text
    sage: 3 of the 8 sage hooks are not trusted or turned off, so they do not run. To trust them or turn them on, type /hooks in the Codex CLI.
    ```
 
-   When a sage entry of your hooks file is missing or changed, or the launcher is older than the installed sage, the warning names the command that fixes it (`hooks install`). Run it yourself in a terminal, or tell the chief yes, and then the chief runs it. The chief does not run it without your yes, because it writes your hooks file. When your Codex config pins the sage marketplace to one commit, the warning gives the 3 commands that end the pin (see [Update and remove](#update-and-remove)). The other limit is a Codex version outside the tested range (0.164 to 0.167), for example:
+   If a sage hook entry is missing or changed, or the launcher is old, the warning names the `hooks install` command. Run it in a terminal or give the chief permission to run it. The chief asks first because the command writes your hooks file. If your config pins the sage marketplace to one commit, the warning gives the [3 commands that end the pin](#update-and-remove).
+
+   A newer Codex alone causes no warning. The hook warns if it cannot read the Codex version or if sage cannot use that version for autopilot merges. For example, with an older Codex you see this warning.
 
    ```text
-   sage: sage was not tested with Codex 0.168.0, so some sage rules may not run. Autopilot merges in Codex 0.164 and later.
+   sage: this session runs Codex 0.163.0. Autopilot merges only in Codex 0.164 and later.
    ```
 
    Codex starts a session at your first message, so a warning comes then. The status counts the trust records in your Codex config: a changed entry or a hook that you turned off in `/hooks` does not count. Codex itself checks the hash of each entry, and it runs a hook only when they match.
@@ -359,7 +365,7 @@ To turn autopilot on again, send `autopilot on` alone in the main thread of a se
 Limits of autopilot in Codex:
 
 - Codex 0.164 or later only. With an older version, merges wait for you: merge the pull request in GitHub. The hook asks the Codex that runs for its version, because a resume by a newer Codex writes no version into its record.
-- sage was tested with Codex 0.164 to 0.167, and a newer Codex also merges. When a newer Codex changes the form of its record, sage cannot read it: merges wait for you, and the refusal says so.
+- The [versions checked](#what-you-need) set no upper limit. If sage cannot read the session record, merges wait for you and the refusal says why.
 - A newer Codex can also change what a record line means with no change of its form. sage cannot see that change (owner decision of 2026-11-10).
 - Codex puts a folder of its own on the hook's `PATH`, and the hook finds the Codex that runs there. If the hook cannot find it, the merge refuses with "sage cannot tell which Codex runs this session": merge the pull request in GitHub.
 - Codex runs the hook in a login shell. So a login profile (such as `~/.zprofile`) that sets `PATH` without its earlier value drops that folder: keep the earlier value there (`export PATH="<folder>:$PATH"`), then ask for the merge again.
@@ -699,7 +705,8 @@ Limits:
   - If the chief stops all the same, its last line says so. Send any message, and one more if the report has not come.
 - Codex v2 allows 4 threads in a session by default: the chief and 3 children. So a lead and 2 helpers fill the default, and a third helper at the same time fails with `collab spawn failed: agent thread limit reached`.
   - A finished or interrupted agent frees its thread, and the agent then tries again with the same name.
-  - The state tool holds at most `max_agents` running runs for a project, in both providers together (the value is in the project's logbook), so set Codex's limit to that cap ([What you need](#what-you-need)). The start status warns while it is lower. Codex counts the threads of one session; the state tool counts the runs of the project's logbook, in all sessions.
+  - Codex counts threads in one session. The project's `max_agents` cap counts active runs across all sessions of both providers. If you reach the thread limit, follow the [startup advice](#what-you-need).
+  - When a run ends, the state tool admits the oldest queued run. Codex's hooks cannot wake an idle chief, so the chief gets the notice on its next turn. If the agent does not start within 10 minutes of admission, the run fails.
 - The reviewer's limits above hold for a lead too: its shell write is blocked only in the plain forms. A lead sends the branch and opens the pull request from the shell, under the same push and `gh` rules as the chief, and it never merges. It starts no lead, PE, designer or arena judge.
 - A lead records every finding of a helper's report. In Claude and in Codex, the state tool refuses the lead's next run of that role, its run done of that run, its state move and its round while a medium or high finding of a kept report has no row with the run (the gap rule), and it refuses a review or QA verdict that such a report backs.
 - The chief's own `resume_agent` is not blocked. The chief's text says to start a fresh agent.
