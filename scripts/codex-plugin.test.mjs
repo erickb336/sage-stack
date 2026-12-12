@@ -132,22 +132,23 @@ test("T677 lifecycle: startup and resume turn autopilot off in the mode file; a 
   }
 });
 
-test("the SessionStart hook gives a trusted install on a tested Codex no warning: the status goes to the chief only (R1665-3)", (t) => {
+test("the SessionStart hook gives a trusted install no warning for a newer Codex either (R1665-3, T1454)", (t) => {
   const { run } = installed(t, { trust: ALL, cliVersion: "0.164.0" });
   for (const source of ["startup", "resume", "clear"]) {
     assert.deepEqual(run({ hook_event_name: "SessionStart", source }), output(`sage 0.1.0 is installed. Codex 0.164.0. sage hooks: 8 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`), source);
   }
-  for (const version of ["0.167.0", "0.167.0-alpha.3.2"]) {
+  for (const version of ["0.167.0", "0.167.0-alpha.3.2", "0.177.1", "0.178.0-alpha.1"]) {
     assert.deepEqual(installed(t, { trust: ALL, cliVersion: version }).run({ hook_event_name: "SessionStart", source: "startup" }), output(`sage 0.1.0 is installed. Codex ${version}. sage hooks: 8 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`), version);
   }
 });
 
-test("the SessionStart hook warns the user for hooks without trust and outside the tested Codex range", (t) => {
+test("the SessionStart hook still warns about missing trust and a Codex that cannot merge", (t) => {
   const { run } = installed(t, { trust: ["session_start:0:0"], cliVersion: "0.168.0" });
   assert.deepEqual(run({ hook_event_name: "SessionStart", source: "resume" }), output(`sage 0.1.0 is installed. Codex 0.168.0. sage hooks: 1 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`,
-    "sage: 7 of the 8 sage hooks are not trusted or turned off, so they do not run. To trust them or turn them on, type /hooks in the Codex CLI.\n" +
-    "sage: sage was not tested with Codex 0.168.0, so some sage rules may not run. Autopilot merges in Codex 0.164 and later."));
-  assert.match(installed(t, { trust: ALL, cliVersion: "0.163.0" }).run({ hook_event_name: "SessionStart", source: "startup" }).systemMessage, /^sage: sage was not tested with Codex 0\.163\.0, so some sage rules may not run\. Autopilot merges in Codex 0\.164 and later\.$/);
+    "sage: 7 of the 8 sage hooks are not trusted or turned off, so they do not run. To trust them or turn them on, type /hooks in the Codex CLI."));
+  const old = installed(t, { trust: ALL, cliVersion: "0.163.0" }).run({ hook_event_name: "SessionStart", source: "startup" });
+  assert.match(old.systemMessage, /Autopilot merges only in Codex 0\.164 and later/);
+  assert.doesNotMatch(JSON.stringify(old), /not tested/);
 });
 
 test("on resume of a session over Node's string limit, the SessionStart hook still reads the Codex version (F-T473-1)", (t) => {
@@ -156,7 +157,7 @@ test("on resume of a session over Node's string limit, the SessionStart hook sti
   assert.deepEqual(run({ hook_event_name: "SessionStart", source: "resume" }), output(`sage 0.1.0 is installed. Codex 0.164.0. sage hooks: 8 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`));
 });
 
-test("T952: the SessionStart hook warns when Codex's thread limit runs fewer agents than the project's agent cap, and names the setting to change", (t) => {
+test("T952, T1454: the SessionStart hook estimates capacity from config and names the setting to change", (t) => {
   const warning = (threads, files = {}, folder = "") => {
     const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads });
     for (const [path, text] of Object.entries(typeof files === "function" ? files(basename(home).toLowerCase().replace(/[^a-z0-9]+/g, "-")) : files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
@@ -164,31 +165,31 @@ test("T952: the SessionStart hook warns when Codex's thread limit runs fewer age
   };
   const [none, file] = warning("");
   assert.equal(none.split("\n").length, 1, none);
-  assert.match(none, /^sage: Codex runs at most 3 agents at once in this session \(Codex's default of 4 threads, the chief's own included\), and this project's agent cap is 10 /);
+  assert.match(none, /Codex config estimate: 3 agents .*default of 4 threads.*project cap is 10/);
+  assert.doesNotMatch(none, /runs at most|in this session|fails to start/);
   assert.ok(none.includes(`set max_concurrent_threads_per_session = 10 under [agents] in ${file}, then start a new session.`), none);
-  assert.ok(none.includes(`sage reads only ${file} and the project's .codex/config.toml`), none);
-  assert.match(none, /not a -c override, a profile or a managed config\.$/);
+  assert.match(none, /If you reach the thread limit/);
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 6\n", "[agents]\nmax_threads = 6 # an alias\n", "agents.max_concurrent_threads_per_session = 6\n", "agents = { max_concurrent_threads_per_session = 6 }\n"]) {
-    assert.match(warning(threads)[0], /^sage: Codex runs at most 6 agents at once in this session \(agents\.max_concurrent_threads_per_session = 6\), and this project's agent cap is 10 .* set max_concurrent_threads_per_session = 10 under \[agents\] in /, threads);
+    assert.match(warning(threads)[0], /config estimate: 6 agents .*project cap is 10.* set max_concurrent_threads_per_session = 10 under \[agents\] in /, threads);
   }
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 20\n[features.multi_agent_v2]\nenabled = true\nmax_concurrent_threads_per_session = 10\n", "[agents]\nmax_concurrent_threads_per_session = 20\n[features]\nmulti_agent_v2 = { enabled = true, max_concurrent_threads_per_session = 10 }\n",
     "agents = { max_concurrent_threads_per_session = 20 }\nfeatures = { multi_agent_v2 = { enabled = true, max_concurrent_threads_per_session = 10 } }\n"]) {
-    assert.match(warning(threads)[0], /^sage: Codex runs at most 9 agents at once in this session \(features\.multi_agent_v2\.max_concurrent_threads_per_session = 10, which counts the chief's own thread\), and this project's agent cap is 10 .* set max_concurrent_threads_per_session = 11 under \[features\.multi_agent_v2\] in /, threads);
+    assert.match(warning(threads)[0], /config estimate: 9 agents .*counts the chief's own thread.*project cap is 10.* set max_concurrent_threads_per_session = 11 under \[features\.multi_agent_v2\] in /, threads);
   }
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 10\n", "[agents]\nmax_concurrent_threads_per_session = 2\n[features.multi_agent_v2]\nenabled = true\nmax_concurrent_threads_per_session = 11\n", "[features]\nmulti_agent_v2 = true\n[agents]\nmax_concurrent_threads_per_session = 12\n"]) {
     assert.equal(warning(threads)[0], undefined, threads);
   }
   assert.equal(warning("", { "sage/config.json": JSON.stringify({ max_agents: 3 }) })[0], undefined, "3 agents fit in Codex's default");
   const project = (name) => ({ "sage/config.json": JSON.stringify({ max_agents: 3, [`cap.${name}`]: 5 }) });
-  assert.match(warning("[agents]\nmax_concurrent_threads_per_session = 4\n", project)[0] ?? "", /at most 4 agents .* this project's agent cap is 5 /);
+  assert.match(warning("[agents]\nmax_concurrent_threads_per_session = 4\n", project)[0] ?? "", /config estimate: 4 agents .* project cap is 5/);
 
   for (const value of ["1_0", "+10", "+1_0"]) assert.equal(warning(`[agents]\nmax_concurrent_threads_per_session = ${value}\n`)[0], undefined, value);
-  for (const value of ["1__0", "10_", "_10", "0_6"]) assert.match(warning(`[agents]\nmax_concurrent_threads_per_session = ${value}\n`)[0] ?? "", /at most 3 agents /, `${value} is not a TOML integer`);
+  for (const value of ["1__0", "10_", "_10", "0_6"]) assert.match(warning(`[agents]\nmax_concurrent_threads_per_session = ${value}\n`)[0] ?? "", /config estimate: 3 agents /, `${value} is not a TOML integer`);
 
   for (const off of ["enabled = false\n", ""]) {
-    assert.match(warning(`[features.multi_agent_v2]\n${off}max_concurrent_threads_per_session = 11\n`)[0] ?? "", /^sage: Codex runs at most 6 agents at once in this session \(Codex's default of 6 agents in multi-agent v1, .* set max_concurrent_threads_per_session = 10 under \[agents\] in /, off);
+    assert.match(warning(`[features.multi_agent_v2]\n${off}max_concurrent_threads_per_session = 11\n`)[0] ?? "", /config estimate: 6 agents .*multi-agent v1.* set max_concurrent_threads_per_session = 10 under \[agents\] in /, off);
     assert.equal(warning(`[features.multi_agent_v2]\n${off}max_concurrent_threads_per_session = 11\n[agents]\nmax_concurrent_threads_per_session = 10\n`)[0], undefined, `${off}: both limits hold 10 agents`);
-    assert.match(warning(`[agents]\nmax_concurrent_threads_per_session = 20\n[features.multi_agent_v2]\n${off}max_concurrent_threads_per_session = 5\n`)[0] ?? "", /at most 4 agents .*features\.multi_agent_v2\.max_concurrent_threads_per_session = 5/, `${off}: the v2 limit still counts when it is the lower`);
+    assert.match(warning(`[agents]\nmax_concurrent_threads_per_session = 20\n[features.multi_agent_v2]\n${off}max_concurrent_threads_per_session = 5\n`)[0] ?? "", /config estimate: 4 agents .*features\.multi_agent_v2\.max_concurrent_threads_per_session = 5/, `${off}: the v2 limit still counts when it is the lower`);
   }
   for (const on of ["[features.multi_agent_v2]\nenabled = true\nmax_concurrent_threads_per_session = 11\n", "[features]\nmulti_agent_v2 = { enabled = true, max_concurrent_threads_per_session = 11 }\n"]) assert.equal(warning(on)[0], undefined, on);
 });
@@ -204,7 +205,7 @@ test("T1056: the thread warning reads the agent limit of a shared project from i
   const warning = () => run({ hook_event_name: "SessionStart", source: "startup", cwd: repo }).systemMessage;
   assert.equal(warning(), undefined, "3 agents fit in 6");
   writeFileSync(join(tool.storeDir(repo, env), "config.json"), JSON.stringify({ max_agents: 8, max_leads: 5 }));
-  assert.match(warning() ?? "", /^sage: Codex runs at most 6 agents .* this project's agent cap is 8 /);
+  assert.match(warning() ?? "", /config estimate: 6 agents .* project cap is 8/);
 });
 
 test("F-T952-2: the thread warning also reads the project's .codex/config.toml, from the project root to the session's folder, and counts it only where it lowers the limit", (t) => {
@@ -215,14 +216,14 @@ test("F-T952-2: the thread warning also reads the project's .codex/config.toml, 
   };
   const TEN = "[agents]\nmax_concurrent_threads_per_session = 10\n", FOUR = "[agents]\nmax_concurrent_threads_per_session = 4\n";
   const lower = warning(TEN, { ".codex/config.toml": FOUR });
-  assert.match(lower.said ?? "", /^sage: Codex runs at most 4 agents .* under \[agents\] in /);
+  assert.match(lower.said ?? "", /config estimate: 4 agents .* under \[agents\] in /);
   assert.ok(lower.said.includes(`in ${join(lower.home, ".codex/config.toml")}, then`), lower.said);
-  assert.match(lower.said, /not a -c override, a profile or a managed config\.$/, "the warning says what it does not see");
-  assert.match(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", "repo/.codex/config.toml": FOUR }, "repo/src").said ?? "", /at most 4 agents /, "the project root's file");
-  assert.match(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", "repo/.codex/config.toml": TEN, "repo/src/.codex/config.toml": FOUR }, "repo/src").said ?? "", /at most 4 agents /, "a nearer file wins");
+  assert.match(lower.said, /Overrides, profiles and managed settings/, "the warning says what it does not see");
+  assert.match(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", "repo/.codex/config.toml": FOUR }, "repo/src").said ?? "", /config estimate: 4 agents /, "the project root's file");
+  assert.match(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", "repo/.codex/config.toml": TEN, "repo/src/.codex/config.toml": FOUR }, "repo/src").said ?? "", /config estimate: 4 agents /, "a nearer file wins");
   assert.equal(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", ".codex/config.toml": FOUR }, "repo/src").said, undefined, "a .codex folder above the project root is not the project's");
   const raise = warning(FOUR, { ".codex/config.toml": TEN });
-  assert.match(raise.said ?? "", /at most 4 agents /);
+  assert.match(raise.said ?? "", /config estimate: 4 agents /);
   assert.ok(raise.said.includes(`in ${join(raise.home, "config.toml")}, then`), raise.said);
 });
 
