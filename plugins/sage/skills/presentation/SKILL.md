@@ -12,6 +12,8 @@ metadata:
 
 Each message to the owner has one kind, and each kind has a fixed shape. The owner reads results after time away, often on a narrow screen. So a message names its kind first, says the news in its title, and ends with what you need. Write the text at 80% of Simplified Technical English, with sage's dictionary words.
 
+Before you draft a task reply, find its row in **The kinds** below. Use the same shape when a tool fails or work stops. Say what failed, what you checked and what can happen next. Use an incident for a mistake by sage. When work waits for a choice, ask a question with your pick and the default. Keep a switch reply to one line and give a board view as printed.
+
 ## The cold-read test
 
 Before you send a message, read it as the owner would after a week away, with no other context. Rewrite it until each answer is yes:
@@ -59,11 +61,11 @@ A page loads nothing and runs only its own switch. Known limit: a page that the 
 
 For a message with a picture, a long message, or any message where the shape matters, write it as JSON and let the state tool render it:
 
-1. Make a temp folder, and write the JSON in it, for example `mkdir -p /tmp/sage-message`, then `cat > /tmp/sage-message/T12.json <<'EOF'` … `EOF`.
-2. Run `sage message <task> --file /tmp/sage-message/T12.json`. In Codex, call the `message` tool with the task and the message.
+1. In Claude, or for a gate on either host, make a folder and save the JSON. For example, in your scratch folder, run `mkdir -p messages`, then `cat > messages/T12.json <<'EOF'` … `EOF`. A gate takes the absolute file path.
+2. In Claude, run `sage message <task> --file <path>`. In Codex, call the sage MCP tool `message` with `project`, `task` and `message` (the JSON object).
 3. Send the text that it prints, word for word, after a `---` line when the turn had progress lines. It ends with the Page block when the message has a page.
 
-The command refuses a message that is not in its kind's shape, and names each problem: fix them and run it again. Write a short message with no picture by hand, in the same shape: the checks read the text in the same way.
+The command names each problem with the shape. Fix the message and run the command again. For a short reply without a picture, or when you have no task or tool yet, write the same shape by hand. Never promise a page you could not save.
 
 The JSON: `{ "kind", "title", "blocks": [ … ], "ref" }`, and `"status"` for an incident. A long message adds `"long": { "title", "main" }`: the title and the main point for the chat. Each block has its type in `t`:
 
