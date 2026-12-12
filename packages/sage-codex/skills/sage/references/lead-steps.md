@@ -1,5 +1,7 @@
 ## Your steps in Codex
 
+On `Transport closed`, stop polling sage. Pause new work, keep each exact report and follow [recovery](roles.md#recover-a-closed-connection). Never repeat a repair to recover a write.
+
 Your task name is `sage_lead_t<n>_r<k>`, where `<n>` is the number of your task. Give `project`, the absolute project folder of your brief, in each sage tool call. When your task is framed, move it to briefed, then to building, with `task_set` before your first helper.
 
 **Start a helper.** Do these steps for each implementer, code reviewer, security reviewer, UX reviewer and QA agent:

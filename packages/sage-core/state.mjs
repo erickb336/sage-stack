@@ -1003,13 +1003,57 @@ function keptOf(dir, run) {
 const keptLines = (dir, task) => read(dir, "runs").filter((r) => r.task === task && ["blocked", "failed"].includes(r.status) && keptOf(dir, r.id)?.at)
   .map((r) => `\n${r.id} ${r.status} · report kept ${keptOf(dir, r.id).at} · backs no verdict · ${keptFile(dir, r.id)}`).join("");
 
+const PAGE_REASON = "the chief recorded a page";
+const pageDecision = (file, sha) => `page ${file} sha256 ${sha}`;
+
+function recordPage(dir, task, file, sha, decisions, recorded = false) {
+  if (!recorded) write(dir, "decisions", [...decisions, { at: now(), task, decision: pageDecision(file, sha), why: PAGE_REASON }]);
+  return `page ${file} · sha256 ${sha}`;
+}
+
+function inlinePage(dir, run, env) {
+  const book = basename(dir), folder = join(pagesFolder(book, env), run.task);
+  const safe = pageTaskFolder(book, run.task, env);
+  if (!safe && lstatSync(folder, { throwIfNoEntry: false })) return { page: "damaged" };
+  const file = join(safe ?? folder, `${run.id}-report.md`);
+  const decisions = read(dir, "decisions");
+  const digests = decisions.flatMap(row => {
+    if (row.task !== run.task || row.why !== PAGE_REASON) return [];
+    const digest = row.decision.slice(-64);
+    return row.decision === pageDecision(file, digest) ? [digest] : [];
+  });
+  let bytes;
+  try { bytes = readRegular(file, { link: false, max: PAGE_MAX, encoding: null }); }
+  catch (error) {
+    if (error instanceof Refusal) return { page: "damaged" };
+    throw error;
+  }
+  const sha = bytes && reportDigest(bytes);
+  const page = digests.length ? (digests.every(digest => digest === sha) ? "recorded" : "damaged") : bytes ? "unrecorded" : "missing";
+  return { file, decisions, digests, sha, page };
+}
+
+function saveReportPage(dir, run, text, env) {
+  const { file, decisions, digests, sha } = inlinePage(dir, run, env);
+  if (!file || cell(file) !== file || /\p{Cc}/u.test(file)) refuse(`The report page of ${run.id} needs a regular file in its task folder. Nothing changed.`);
+  const expected = reportDigest(text);
+  if ((sha && sha !== expected) || digests.some(digest => digest !== expected))
+    refuse(`${file} already holds another report of ${run.id}, and a report is saved once. Nothing changed.`);
+  if (!sha) {
+    const temporary = join(dirname(file), `.report-${randomUUID()}`);
+    writeFileSync(temporary, text, { flag: "wx", mode: 0o600 });
+    try { linkSync(temporary, file); } finally { unlinkSync(temporary); }
+  }
+  return recordPage(dir, run.task, file, expected, decisions, digests.length > 0);
+}
+
 function compareRetainedReport(input, env = process.env) {
-  if (!updateKeys(input, ["project", "task", "run", "sha256"])
+  const inspect = updateKeys(input, ["project", "task", "run"]);
+  if ((!inspect && !updateKeys(input, ["project", "task", "run", "sha256"]))
     || typeof input.project !== "string" || !isAbsolute(input.project)
     || typeof input.task !== "string" || !/^T[1-9]\d*$/.test(input.task)
     || typeof input.run !== "string" || !/^R[1-9]\d*$/.test(input.run)
-    || typeof input.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(input.sha256)) refuse("Invalid retained report comparison input.");
-  const result = status => ({ status });
+    || (!inspect && (typeof input.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(input.sha256)))) refuse("Invalid retained report comparison input.");
   try {
     const project = projectRoot(input.project), dir = storeDir(project, env);
     if (realpathSync(dir) !== resolve(dir)
@@ -1019,6 +1063,14 @@ function compareRetainedReport(input, env = process.env) {
     const runs = read(dir, "runs").filter(row => row.id === input.run);
     if (tasks.length !== 1 || runs.length !== 1 || runs[0].task !== input.task || !RUN_ROLES.includes(runs[0].role))
       refuse("Invalid retained report comparison task or run association.");
+    const result = (status, digest) => {
+      if (!inspect) return { status: digest ? (digest === input.sha256 ? "match" : "mismatch") : status };
+      assertNoPendingWrite(dir);
+      const [run] = runs, { page, sha } = inlinePage(dir, run, env);
+      const runStatus = ["queued", "running", ...RUN_ENDS].includes(run.status) ? run.status : "unknown";
+      const comparison = digest && sha ? (digest === sha ? "match" : "mismatch") : "unavailable";
+      return { runStatus, retained: status, page, comparison, reportAttached: !!run.report };
+    };
     const folder = join(dir, "kept"), folderStat = lstatSync(folder, { throwIfNoEntry: false });
     if (!folderStat) return result("missing");
     if (!folderStat.isDirectory()) return result("damaged");
@@ -1039,8 +1091,7 @@ function compareRetainedReport(input, env = process.env) {
       || !Number.isFinite(Date.parse(kept.at)) || new Date(kept.at).toISOString() !== kept.at.replace("Z", ".000Z")
       || typeof kept.text !== "string" || Buffer.byteLength(kept.text, "utf8") > KEPT_TEXT_MAX
       || Buffer.from(kept.text, "utf8").toString("utf8") !== kept.text) return result("damaged");
-    const digest = createHash("sha256").update(kept.text, "utf8").digest("hex");
-    return result(digest === input.sha256 ? "match" : "mismatch");
+    return result("present", reportDigest(kept.text));
   } catch (error) {
     if (error instanceof Refusal && /^Invalid retained report comparison/.test(error.message)) throw error;
     refuse("Retained report comparison cannot read the project or report; check access and permissions.");
@@ -4336,17 +4387,11 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (id !== "record" || more.length !== (saves ? 0 : 1)) refuse(`pages takes <task>, <task> record <file>, or <task> record --run <R> --text <report>`);
       if (saves) {
         const run = read(dir, "runs").find((r) => r.id === opt.run);
-        if (!run || run.task !== taskId) refuse(`--run is a run of ${taskId}, for example R7; not ${JSON.stringify(opt.run ?? "")}. Nothing changed.`);
+        if (!run || run.task !== taskId || !/^R[1-9]\d*$/.test(run.id)) refuse(`--run is a run of ${taskId}, for example R7; not ${JSON.stringify(opt.run ?? "")}. Nothing changed.`);
         if (!opt.text?.trim()) refuse("--text is the run's whole report, and it is empty. Nothing changed.");
+        if (!opt.text.isWellFormed()) refuse("--text must be a valid UTF-8 report. Nothing changed.");
         if (Buffer.byteLength(opt.text) > PAGE_MAX) refuse("--text is the run's whole report, at most 16 MiB. Nothing changed.");
-        const path = join(folder, `${run.id}-report.md`);
-        try {
-          writeFileSync(path, opt.text, { flag: "wx", mode: 0o600 });
-        } catch (e) {
-          if (e.code !== "EEXIST") throw e;
-          if (readRegular(path, { link: false, max: PAGE_MAX, encoding: "utf8" }) !== opt.text) refuse(`${path} already holds another report of ${run.id}, and a report is saved once. Nothing changed.`);
-        }
-        more[0] = path;
+        return saveReportPage(dir, run, opt.text, env);
       }
       if (/\p{Cc}/u.test(more[0])) refuse(`${JSON.stringify(more[0])} has a control character (a tab, a line break or another): give the page a name without one.`);
       const path = resolve(more[0]);
@@ -4360,9 +4405,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         refuse(`${file} is not a page that pages record takes: it takes only a regular file of at most 16 MiB, not a link, a named pipe, a folder or a device. Save the page itself in ${folder}.`);
       }
       if (bytes === undefined) refuse(`${file} does not exist. Save the page in ${folder} first.`);
-      const sha = createHash("sha256").update(bytes).digest("hex");
-      write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: sub, decision: `page ${file} sha256 ${sha}`, why: "the chief recorded a page" }]);
-      return `page ${file} · sha256 ${sha}`;
+      return recordPage(dir, taskId, file, reportDigest(bytes), read(dir, "decisions"));
     }
   }
 }
