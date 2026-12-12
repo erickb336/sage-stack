@@ -556,7 +556,39 @@ test("F-T1026-12: a plain list item with bold text later in the line gets no inl
   assert.deepEqual(messageMiss(progress.replace("### Next\n\nQA.", "- **Next:** QA, with a **big** test set.")).names, ["inline label: Next"]);
 });
 
-test("T1043: a message after a --- rule keeps its kind, so the check still reads it; a message with no kind is not checked", () => {
+test("a multi-part reply needs a kind, with or without a rule, even when it asks no direct question", () => {
+  for (const text of [
+    "---\n\nI found three startup issues.\n\nTwo answers are pending.\n- Keep the first change.\n- Start the second change.",
+    "The export failed.\n\nThe next checks are ready.\n1. Try a small file.\n2. Check the saved rows.",
+    "***\n\nThe upload failed.\n\n- No file arrived.\n- The copy is safe.",
+    "---\n\nI found three problems.\n\n### Two choices\n\n- Keep the copy.\n- Remove it.",
+    "---\n\nThe build stopped.\n\nThe disk is full.\n\nThe next build waits for space.",
+  ]) {
+    const miss = messageMiss(text);
+    assert.deepEqual(miss?.names, ["missing kind"], text);
+    assert.match(miss.note, /QUESTION.*pick.*default/);
+  }
+  for (const name of ALL) {
+    const text = render(fixture(name)).text;
+    assert.ok(messageMiss(text.slice(text.indexOf("\n")))?.names.includes("missing kind"), name);
+  }
+});
+
+test("an incident needs its status in chat, as it does in the JSON", () => {
+  const text = render(fixture("06-incident.json")).text;
+  assert.deepEqual(messageMiss(text.replace(/^INCIDENT .+/, "INCIDENT"))?.names, ["missing status"]);
+});
+
+test("plain replies, short notes, quoted lists and the message beside either choice card pass", () => {
+  for (const text of [
+    "---\n\nThe build is done.", "Yes.\n\nThe copy stays here.", "The two files are\n- one\n- two",
+    "---\n\nA sample follows.\n\n> - One\n> - Two", "---\n\nA sample follows.\n\n```\n- One\n- Two\n```",
+    "---\n\n### Where\n\nSetup.\n\n### Approve\n\nThe folder.\n\n### Choice\n\nHere or there.\n\n### Default\n\nHere.\n\n### Due\n\nToday.\n\n### Next\n\nI record it.\n\nRef: G7",
+    "### Action\n\nRemove the copy.\n\n### Unchanged\n\nThe file.\n\n### If yes\n\nI remove it.\n\n### If not\n\nIt stays.",
+  ]) assert.equal(messageMiss(text), undefined, text);
+});
+
+test("T1043: a message after a --- rule keeps its kind, so the check still reads it", () => {
   const question = render(fixture("02-question.json")).text, report = render(fixture("03-report.json")).text;
   for (const rule of ["---", "***", "___"]) {
     assert.equal(kindOf(`${rule}\n\n${question}`), "question", rule);

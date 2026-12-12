@@ -423,6 +423,7 @@ The hook holds each agent to its own things:
 | --- | --- | --- |
 | `TaskStop` (Claude) | A background task that the hook saw this agent start: the task id from the result of its own Bash call with `run_in_background` true, or of its own Monitor call. | Any other task id, and every agent. A lead stops no task. |
 | `rm -r`, `rm -rf`, `git worktree remove --force` (Claude and Codex) | A path in its run's own scratch folder: a folder named after its run id in the temp folder, such as `<scratch>/R12/` (standing order 20). | Any other path, a pattern or a variable. Every such removal when the hook cannot tell the run: the brief has no run line, or the Codex name no `_r<n>`. |
+| `claude plugin ...` or `codex plugin ...` (Claude and Codex; T1446) | The same command sets `HOME` to a literal folder under the temp folder, outside your home and the project, and the config folder (`CLAUDE_CONFIG_DIR`, or `CODEX_HOME`, or the one under that `HOME`) is there too. For example `HOME=/tmp/R12/home CLAUDE_CONFIG_DIR=/tmp/R12/home/.claude claude plugin list`. | The real home, or a home that the hook cannot read: an `export` or a sourced env file before it, a variable, or a `bash -c` inside. Your installed plugins and marketplace clones stay as you set them. `claude --version` and `codex --version` pass. |
 
 The second row holds for every role except the implementer, which may change its own worktree, and the lead. `git worktree remove` without `--force` passes as before: git refuses a worktree with changes.
 

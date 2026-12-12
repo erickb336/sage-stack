@@ -1107,10 +1107,10 @@ test("T240: the autopilot on phrase outside sage mode gets a note that names the
   assert.equal(note, 'sage: autopilot did not switch on, because it turns on only while sage mode is on. Ask the user to send "sage mode" first, then "autopilot on", each as a message alone.');
 });
 
-test("T240: a message that starts like a phrase gets the strong note; a mention in a sentence gets the soft one (F-T240-7)", async () => {
+test("T240: a message that starts like a phrase gets the strong note and a switch request gets the soft one (F-T240-7)", async () => {
   const strong = await modesAfter(["sage mode please"], { notes: true });
   assert.equal(strong.note, 'sage: the user\'s message did not switch, because a switch needs the exact phrase as the whole message. Ask the user to send "sage mode" or "sage mode off" alone, as a message of its own. Tell the user only if the message was not a question.');
-  const soft = await modesAfter([...S, "what does turning autopilot on do?"], { notes: true });
+  const soft = await modesAfter([...S, "please turn autopilot on"], { notes: true });
   assert.equal(soft.note, 'sage: the user\'s message names sage mode or autopilot with an on or off word, and did not switch. Only if the user meant a switch, ask the user to send "autopilot on" alone, as a message of its own. Tell the user only if the message was not a question.');
 });
 
@@ -2482,6 +2482,51 @@ const FAKES = (() => {
   symlinkSync("/bin/ps", join(dir, "links", "ps"));
   return dir;
 })();
+
+test("T1446: an agent runs a claude or codex plugin command only with a scratch HOME and config folder in the same command (the R7185 replay)", () => {
+  const s = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}` });
+  const home = s.vars.HOME, scratch = join(mkdtempSync(join(tmpdir(), "sage-r7185-")), "home");
+  const R7185 = [`claude plugin marketplace add ${FEATURE}`, "claude plugin marketplace add erickb336/sage-stack", "claude plugin install sage@sage", "claude plugin list"];
+  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: .*With the real home, it changes the owner's installed plugins and marketplace clones\. Set the homes in the same command.*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin .*HOME=<scratch> CODEX_HOME=<scratch>\/\.codex codex plugin /;
+  const refused = (command, why) => assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "passed", why ?? FIX, command);
+  const passes = (command) => assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, command);
+  s.send(prompt("sage mode"));
+  for (const command of R7185) {
+    refused(command, /the command does not set HOME, so it runs with your real home/);
+    refused(command);
+    passes(`HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude ${command}`);
+    assert.equal(denied(s.send(bash(command))), undefined, `the chief is not held: ${command}`);
+  }
+  for (const command of [
+    `env HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin install sage@sage`,
+    `cd ${FEATURE} && HOME=${scratch} /opt/homebrew/bin/claude plugin list; echo done`,
+    `HOME=${scratch} claude plugin list`,
+    `HOME=/tmp/r7185/home CODEX_HOME=/tmp/r7185/home/.codex codex plugin marketplace add ${FEATURE}`,
+    "HOME=$TMPDIR/r7185/home claude plugin update sage@sage",
+    "S=/tmp/r7185/home; HOME=$S CLAUDE_CONFIG_DIR=$S/.claude claude plugin uninstall sage@sage",
+    "claude --version", "codex --version", "echo claude plugin list", "grep -n 'claude plugin' README.md",
+  ]) passes(command);
+  for (const command of [
+    "/opt/homebrew/bin/claude plugin update sage@sage", "npx -y @anthropic-ai/claude-code@2.1.0 plugin list", "claude plugins list",
+    "codex plugin marketplace upgrade sage", "codex plugin add sage@sage", `cd /tmp && claude plugin marketplace remove sage`, "npm test && claude plugin list",
+    `export HOME=${scratch}; claude plugin list`, `HOME=${scratch} bash -c 'claude plugin list'`, "source /tmp/r7185/env.sh && claude plugin list",
+  ]) refused(command);
+  for (const [command, why] of [
+    [`HOME=$SCRATCH CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, /HOME=\$SCRATCH is not a literal folder under the temp folder/],
+    [`HOME=${home} claude plugin list`, /is not a literal folder under the temp folder, outside your home/],
+    [`HOME=${home}/scratch claude plugin list`, /is not a literal folder under the temp folder, outside your home/],
+    [`HOME=~/scratch claude plugin list`, /is not a literal folder under the temp folder/],
+    [`HOME=${FEATURE}/home claude plugin list`, /is not a literal folder under the temp folder/],
+    [`HOME=r7185/home claude plugin list`, /is not a literal folder under the temp folder/],
+    [`CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, /does not set HOME/],
+    [`HOME=${scratch} CLAUDE_CONFIG_DIR=${home}/.claude claude plugin list`, new RegExp(`its CLAUDE_CONFIG_DIR would be ${home}/\\.claude`)],
+    [`HOME=${scratch} CODEX_HOME=/Users/someone/.codex codex plugin list`, /its CODEX_HOME would be \/Users\/someone\/\.codex/],
+    ["claude plugin list 'open", /^sage: the hook cannot read this command .*Its text names a claude or codex plugin command\. Set the homes in the same command/],
+  ]) refused(command, why);
+  const inherited = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: "/Users/someone/.claude" });
+  assert.match(denied(inherited.send(bash(`HOME=${scratch} claude plugin list`, FEATURE, AGENT))) ?? "passed", /its CLAUDE_CONFIG_DIR would be \/Users\/someone\/\.claude/, "a config folder that the session already names");
+  assert.equal(denied(inherited.send(bash(`HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, FEATURE, AGENT))), undefined);
+});
 
 test("an agent never runs git stash in any form; the chief may, and git status and git log pass", () => {
   const s = session();

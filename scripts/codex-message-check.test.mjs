@@ -40,8 +40,24 @@ function setup(t) {
   const stop = (message, again = false) => launch("Stop", { turn_id: `turn-${turns}`, stop_hook_active: again, last_assistant_message: message });
   const note = (output) => output?.hookSpecificOutput?.additionalContext;
   const misses = join(dir, "sage-home/.hooks/codex/message-misses.jsonl");
-  return { dir, prompt, stop, note, misses, count: () => (existsSync(misses) ? readFileSync(misses, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
+  return { dir, prompt, stop, note, misses, launch, count: () => (existsSync(misses) ? readFileSync(misses, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
 }
+
+test("the chief gets the presentation skill and message tool on entry and after compaction, and Stop catches an untyped reply once", (t) => {
+  const s = setup(t), first = s.note(s.prompt("sage mode"));
+  const restored = s.note(s.launch("SessionStart", { source: "compact" }));
+  const reply = "---\n\nThe export failed.\n\nTwo answers are pending.\n- Keep the file.\n- Try the copy.";
+  assert.equal(s.stop(reply)?.decision, "block");
+  assert.equal(s.stop(reply, true), undefined);
+  const incident = renderMessage(fixture("06-incident.json")).text;
+  assert.equal(s.stop(incident), undefined);
+  assert.equal(s.stop(incident.replace("### Cause", ""))?.decision, "block");
+  assert.deepEqual(s.count().map((m) => m.problems), [["missing kind"], ["missing kind"], ["missing: Cause"]]);
+  for (const text of [first, restored]) {
+    assert.match(text, /The tools are [^.]*`message`/);
+    assert.ok(text.includes(join(s.dir, ".codex/plugins/cache/sage/sage/0.1.0/skills/presentation/SKILL.md")));
+  }
+});
 
 test("sage's entries include Stop: hooks install writes it, and the launcher runs the check at Stop", (t) => {
   const s = setup(t);

@@ -40,6 +40,23 @@ function session(plugin = PLUGIN) {
 
 const problemLines = (reason) => reason.split("\n").filter((line) => line.startsWith("- "));
 
+test("the chief gets the presentation skill on entry and after compaction, and Stop catches an untyped reply once", () => {
+  const s = session(), first = s.prompt("sage mode");
+  s.send({ hook_event_name: "PostCompact" });
+  const restored = s.prompt("continue");
+  const reply = "---\n\nThe export failed.\n\nTwo answers are pending.\n- Keep the file.\n- Try the copy.";
+  assert.equal(s.stop(reply)?.decision, "block");
+  assert.equal(s.stop(reply, true), undefined);
+  const incident = renderMessage(fixture("06-incident.json")).text;
+  assert.equal(s.stop(incident), undefined);
+  assert.equal(s.stop(incident.replace("### Cause", ""))?.decision, "block");
+  assert.deepEqual(s.misses().map((m) => m.problems), [["missing kind"], ["missing kind"], ["missing: Cause"]]);
+  for (const text of [first, restored]) {
+    assert.match(text, /skills\/presentation\/SKILL\.md/);
+    assert.ok(text.includes(PLUGIN));
+  }
+});
+
 test("a chief's message that names its kind and misses its shape is stopped once, with the kind and each problem, and is counted with no text of the message", () => {
   const s = session();
   assert.match(s.prompt("sage mode"), /sage mode is on/);

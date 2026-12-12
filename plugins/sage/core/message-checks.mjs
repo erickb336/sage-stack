@@ -62,8 +62,11 @@ const VIEWS = [
   { name: "unknown task", head: (lines, i) => /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/.test(lines[i]), last: (lines, i) => i },
 ];
 
+const firstLine = (lines) => lines.find((l) => l.trim() && !RULE.test(l)) ?? "";
+const headingText = (line) => line.trim().replace(/^#+\s*|\*\*/g, "");
+
 export function kindOf(text) {
-  const first = (Array.isArray(text) ? text : String(text).split("\n")).find((l) => l.trim() && !RULE.test(l))?.trim().replace(/^#+\s*|\*\*/g, "") ?? "";
+  const first = headingText(firstLine(Array.isArray(text) ? text : String(text).split("\n")));
   const hit = HEADS.find(([, head]) => first === head || (head === "INCIDENT" && INCIDENT_STATUS.some((s) => first === `${head} · ${s}`)));
   return hit ? hit[0] : null;
 }
@@ -132,11 +135,35 @@ function questions(lines) {
 export const textProblems = (text, options) => namedProblems(text, options).problems.map(([, problem]) => problem);
 
 export const PART_PROBLEMS = ["missing", "out of order", "bold label", "inline label"];
-export const PROBLEM_NAMES = new Set(["pairing link", "picture", "tree marks", "raw ids", "hidden ask", "missing picture", "no pick", "pick not first", "table",
+export const PROBLEM_NAMES = new Set(["pairing link", "picture", "tree marks", "raw ids", "hidden ask", "missing kind", "missing status", "missing picture", "no pick", "pick not first", "table",
   ...Object.keys(KINDS).flatMap((kind) => partsOf(kind).flatMap((part) => PART_PROBLEMS.map((name) => `${name}: ${part.name}`)))]);
 
 const asks = (lines) => lines.some((l, i) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*\*\*[^*]*\*\*:?\s*$/.test(l)
   && ASKED.test(l.replace(CODE_SPAN, "").replace(LINK_OR_PATH, "").replace(QUOTED, "").trimEnd()) && (i + 1 === lines.length || NEW_BLOCK.test(lines[i + 1])));
+
+const PART_LABELS = new Set(Object.keys(KINDS).flatMap(partsOf).map((p) => p.name).filter((name) => /^[A-Z]/.test(name)));
+const CARD_LABELS = Object.keys(KINDS).filter((kind) => KINDS[kind].card)
+  .map((kind) => partsOf(kind).filter((p) => p.need && PART_LABELS.has(p.name)).map((p) => p.name));
+
+function needsKind(own, pictures) {
+  const first = firstLine(own);
+  const labels = own.filter((l) => HEADING.test(l)).map((l) => headingText(l).replace(/:$/, "")).filter((l) => PART_LABELS.has(l));
+  if (HEADING.test(first) && CARD_LABELS.some((parts) => labelAt(first, parts[0]) && parts.every((name) => labels.includes(name)))) return false;
+  if (labels.length >= 2 || (labels.length && pictures.length)) return true;
+
+  const rule = RULE.test(own.find((l) => l.trim()) ?? "");
+  let paragraphs = 0, items = 0, separateList = false, previous = "";
+  for (const [i, line] of own.entries()) {
+    if (!line.trim() || RULE.test(line)) continue;
+    const start = !i || !own[i - 1].trim() || RULE.test(own[i - 1]);
+    if (/^\s*(?:[-*+]|\d+[.)])\s+\S/.test(line)) {
+      items++;
+      if (start) separateList = true;
+    } else if (start && !NEW_BLOCK.test(line) && !HEADING.test(previous)) paragraphs++;
+    previous = line;
+  }
+  return (rule && paragraphs >= 3) || (items >= 2 && (paragraphs >= 2 || (rule && separateList && paragraphs >= 1)));
+}
 
 function namedProblems(text, { width = WIDTH } = {}) {
   const { lines, pictures, code } = partsOfText(text), kind = kindOf(lines), problems = [];
@@ -147,11 +174,14 @@ function namedProblems(text, { width = WIDTH } = {}) {
   const ids = [...new Set([own.join("\n").replace(CODE_SPAN, "").replace(LINK_OR_PATH, ""), ...(kind ? pictures.flat() : [])].flatMap((l) => [...l.matchAll(RAW_ID)].map((m) => m[0])))];
   const some = ids.length > SHOWN ? `${ids.slice(0, SHOWN).join(", ")} and ${ids.length - SHOWN} more` : ids.join(", ");
   if (ids.length) problems.push(["raw ids", `raw ids in the message: ${some}. Name the work in words; put its ids in the Ref line`]);
+  const long = lines.some((l) => /^Main point:/.test(l)) && lines.some((l) => /^Page · /.test(l));
   if (!kind) {
+    if (long || needsKind(own, pictures)) problems.push(["missing kind", "this reply has several parts. After any divider, give the kind, the title and the kind's ### headings. For a choice use QUESTION with your pick first and the default. For progress or a report, say what the owner must do under ### Needs you"]);
     if (asks(own) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
     return { kind, problems };
   }
-  if (lines.some((l) => /^Main point:/.test(l)) && lines.some((l) => /^Page · /.test(l))) return { kind, problems };
+  if (kind === "incident" && headingText(firstLine(lines)) === KINDS.incident.head) problems.push(["missing status", `add the incident status after the kind, one of ${INCIDENT_STATUS.join(", ")}`]);
+  if (long) return { kind, problems };
   let at = 0;
   for (const part of partsOf(kind).filter((p) => p.need)) {
     if (!/^[A-Z]/.test(part.name)) {

@@ -54,6 +54,7 @@ export function chiefText() {
     'sage: sage mode is on. You are the user\'s chief of staff until the user sends the message "sage mode off", alone.',
     `The state tool, for reads only: node "${TOOL}" <command> --project <path>. Write the logbook only with the sage MCP tools.`,
     `The principles of your role: read ${principles.join(" and ")} before you start.`,
+    `The presentation skill is at \`${join(ROOT, "skills/presentation/SKILL.md")}\`. To render a reply, use the sage MCP tool \`message\`.`,
     renderChiefInstructions(bindings),
   ].join("\n\n");
 }
