@@ -211,9 +211,11 @@ test("npm run check passes when the word is quoted, in a code span, in a code bl
 test("npm run build makes the dictionary skill and the concepts page's word table from writing/dictionary.md", () => {
   const c = copy();
   const source = c.read("writing/dictionary.md");
-  c.write("writing/dictionary.md", source.replace("kept on the owner's Mac. |", "kept on the owner's computer. |").replace("**Flagged:** store,", "**Flagged:** store, ledger book (say logbook),"));
+  c.write("writing/dictionary.md", source.replace("its tasks, runs, findings, verdicts, gates and decisions, kept on the owner's Mac. |", "its records, kept on the owner's computer. |").replace("**Flagged:** store,", "**Flagged:** store, ledger book (say logbook),"));
   assert.equal(c.run("check").status, 1, "the generated files are out of date before the build");
   assert.equal(c.run("build").status, 0);
+  const skill = "plugins/sage/skills/dictionary/SKILL.md";
+  assert.ok(Buffer.byteLength(c.read(skill)) <= Buffer.byteLength(readFileSync(join(ROOT, skill))), "the dictionary skill is part of the chief's start text, so this edit keeps it no longer than the real one: a longer copy fails START_LIMITS when the real start text is close to its limit");
   assert.match(c.read("plugins/sage/skills/dictionary/SKILL.md"), /\| \*\*logbook\*\* \| .*kept on the owner's computer\. \| store, database \|/);
   assert.match(c.read("docs/guide/concepts.md"), /\n\| \*\*Logbook\*\* \| .*kept on the owner's computer\. \|\n/);
   assert.equal(c.run("check").status, 0, c.run("check").stderr);

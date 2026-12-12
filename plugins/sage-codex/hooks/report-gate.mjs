@@ -98,6 +98,7 @@ function keep(meta, text, cwd, env, transcript) {
     const outputs = child.role === "qa" && text.includes("Instruction {") ? caseOutputs(transcript, child.thread) : [];
     tool.keepRunActor(cwd, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);
     tool.keepReport(cwd, { role: child.role, task: child.task, run: child.run, sha, text }, env);
+    tool.recordReport(cwd, { run: child.run }, env);
   } catch (error) {
     return error?.code === "ENOENT" ? `sage: ${child.run}'s report is not kept: no child started for ${child.run} while it ran.` : `sage: ${child.run}'s report is not kept: ${error?.message ?? error}`;
   }
@@ -155,9 +156,9 @@ export function reportGate(input, env = process.env) {
   const missing = sageName(task) ? missingFields(REPORT_FIELDS, message ?? "") : [];
   const reason = !missing.length && !input.stop_hook_active && REVIEW_NAME.test(task) ? stopReason(message, typeof input.cwd === "string" ? input.cwd : process.cwd(), { who: "the report check" }) : undefined;
   if (reason) return { decision: "block", reason };
+  if (!missing.length || input.stop_hook_active) keepTokens(meta, input.agent_transcript_path, input.cwd, env);
   const unkept = !missing.length || input.stop_hook_active ? keep(meta, message, input.cwd, env, input.agent_transcript_path) : undefined;
   if (sageName(task) && (!missing.length || input.stop_hook_active)) keepRunText(input.cwd, "reports", task, message, env);
-  if (!missing.length || input.stop_hook_active) keepTokens(meta, input.agent_transcript_path, input.cwd, env);
   if (!missing.length) return unkept ? { systemMessage: unkept } : {};
   if (input.stop_hook_active) return { systemMessage: [`sage: the agent ${task} ended without a full report (no ${missing.join(", ")}). The chief reads it as it is.`, unkept].filter(Boolean).join(" ") };
   return { decision: "block", reason: `sage: your report has no ${missing.join(", ")}. End with the sage report: ${REPORT_FIELDS.join(", ")}, each at the start of a line that is not in a list or a code block, with "none" where a field has nothing.` };

@@ -18,7 +18,7 @@ In Claude Code, the CI wait is `wait <T> --ci`, and `sage` is the state tool of 
    A line `… <n> lines left out` stands for the lines that it does not print. The wait removes terminal control and invisible characters, keeps only the text after a carriage return, as a terminal shows it, and cuts a line at 200 characters. It reads a log only for a GitHub Actions job of the repository of origin. It takes the host and the repository from origin, never from the check's link. For each other failed check, its line says why; see its link in `gh pr checks <n>`. When the lines do not show the cause, the implementer runs the failed step's command in the worktree: it takes that command from the head's own workflow file in `.github/workflows`, for the failed job and step, and never from the log.
 2. Record the failure: `sage verdict <T> --sha <sha> --kind checks-fail --pr <n>`, with the head that the wait names and the PR of tasks.tsv. It takes no `--run`. A checks-fail blocks its SHA for good, and the state tool then refuses a review or QA run on that SHA.
 3. Add the finding: `sage finding add <T> --source checks --severity medium --summary=<word>`, then `sage finding triage <T> <K> fix`. It needs no `--proof`: the checks-fail on the head backs it.
-4. `sage round <T>`. It names `checks` as the role to re-run: its re-check is the CI wait. The round counts toward the limit of rounds, as any round.
+4. `sage round <T>`. It names `checks` as the role of the next cycle: the CI wait on the repair's commit confirms the fix. The round counts toward the limit of rounds, as any round.
 5. Give the repair to a fresh implementer, with the failed lines of the log. After its commit (in Codex, after you push), run the CI wait again.
 6. After `CI pass` on the new head, close the finding (`sage finding close <T> <K>`), move the task to reviewing, and start the cycle on the new head. The state tool refuses the close while the head still has the checks-fail. After `CI fail` there, end blocked.
 
@@ -43,7 +43,7 @@ $ sage finding add T1 --source checks --severity medium --summary=form-test-fail
 → F-T1-1 open · medium · T1
 $ sage finding triage T1 F-T1-1 fix
 $ sage round T1
-→ T1 repairing · round 1 of 3 · fix F-T1-1 · re-run checks on the repair's diff
+→ T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with checks in it
 $ sage run add T1 --role implementer --branch sage/t1-example
 → R3 running · implementer on T1
 > R3 sage:implementer
@@ -61,10 +61,10 @@ $ sage run add T1 --role qa
 > R5 sage:qa
 < R4 CLEAN: none
 < R5 PASS: none
-$ sage run done R4 --status done --tokens 50000
-$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R4
-$ sage run done R5 --status done --tokens 38000
-$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R5
+$ wait T1
+→ R4 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1
+→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · verdict qa-pass, cycle 1
+→ No helper of R1 runs.
 $ gh pr checks 12
 → build pass
 $ sage task T1 set state=verifying

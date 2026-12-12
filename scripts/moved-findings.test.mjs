@@ -213,7 +213,7 @@ test("T1369 (3): when the first cycle does not confirm the brief item, it become
   assert.equal(s.triage("F-T2-1"), "fix");
   const next = s.review("qa", "qa-pass", { sha: "b".repeat(40) });
   assert.match(s.asLead.no(...next.verdict), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/);
-  assert.match(s.asLead.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · re-run code-reviewer on the repair's diff$/, "the moved-in finding is a fix of the round, and its source role re-checks it");
+  assert.match(s.asLead.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit, move T2 to reviewing: the next cycle confirms each fix, with code-reviewer in it$/, "the moved-in finding is a fix of the round, and the next cycle of its source role confirms it");
 });
 
 test("T1369 (4): a finding moved into a building task stays a fix as today, and a move before the build joins the brief", () => {
@@ -224,7 +224,7 @@ test("T1369 (4): a finding moved into a building task stays a fix as today, and 
     const code = s.review("code-reviewer", "review-clean");
     if (into === "building") {
       assert.match(s.asLead.no(...code.verdict), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/, into);
-      assert.match(s.asLead.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · re-run code-reviewer /, into);
+      assert.match(s.asLead.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit, move T2 to reviewing: the next cycle confirms each fix, with code-reviewer in it$/, into);
     } else assert.match(s.asLead.ok(...code.verdict), /closed, confirmed fixed$/, into);
   }
 });

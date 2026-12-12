@@ -18,7 +18,7 @@ import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads,
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
-import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
+import { cleanReport, fieldsOf, fixResults, proofResults, readReport } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
 import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
@@ -710,6 +710,8 @@ function enrichUsage(dir, id, opt) {
 }
 
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
+const recordedRef = (run) => `kept/${run}.json`;
+const IN_CYCLE = ["reviewing", "repairing", "verifying", "verified", "pr-ready"];
 
 function testedTree(checkout, sha, started) {
   return readLocalGit(checkout, ["ls-tree", "-r", "-z", "--name-only", sha]).toString().split("\0").filter(Boolean)
@@ -851,10 +853,10 @@ function keepReport(project, { task, run, role, sha = "", text } = {}, env = pro
   }
   const row = read(dir, "runs").find((r) => r.id === run);
   if (row?.task !== task || row.role !== role) refuse(`${run} is not ${article(role)} run of ${task}, so no report is kept.`);
-  if (!["running", "blocked", "failed"].includes(row.status)) refuse(`${run} ended as ${row.status} before this stop, so no report is kept.`);
+  if (!["running", "blocked", "failed"].includes(row.status) && row.report !== recordedRef(run)) refuse(`${run} ended as ${row.status} before this stop, so no report is kept.`);
   const folder = join(dir, "kept"), file = keptFile(dir, run), temporary = join(folder, `.kept-${randomUUID()}`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now() }), { flag: "wx", mode: 0o600 });
+  writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
   let kept = true;
   try { linkSync(temporary, file); } catch (e) { if (e.code !== "EEXIST") throw e; kept = false; } finally { unlinkSync(temporary); }
   if (!kept && keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
@@ -1032,7 +1034,7 @@ function compareRetainedReport(input, env = process.env) {
     let kept;
     try { kept = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
     catch { return result("damaged"); }
-    if (!updateKeys(kept, ["task", "run", "role", "sha", "text", "at"])
+    if (!(updateKeys(kept, ["task", "run", "role", "sha", "text", "at"]) || (updateKeys(kept, ["task", "run", "role", "sha", "text", "at", "decisions"]) && Number.isSafeInteger(kept.decisions) && kept.decisions >= 0))
       || kept.task !== input.task || kept.run !== input.run || kept.role !== runs[0].role
       || typeof kept.sha !== "string" || !/^(?:[0-9a-f]{40})?$/.test(kept.sha)
       || typeof kept.at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(kept.at)
@@ -1118,7 +1120,7 @@ function proofOf(dir, f, decision, id, head) {
   if (run.task !== f.task) no(`${run.id} is a run of ${run.task}, not of ${f.task}`);
   if (run.role !== "qa") no(`${run.id} is ${article(run.role)} run, not a qa run`);
   if (run.status !== "done") no(`${run.id} ${run.status === "running" ? "still runs" : `ended as ${run.status}`}, and only a done proof check backs a triage`);
-  const kept = keptOf(dir, run.id), outcome = kept && !kept.damaged ? proofResults(kept.text).get(f.key) : undefined;
+  const kept = keptOf(dir, run.id), outcome = kept && !kept.damaged ? proofCheck(dir, run, kept.text).get(f.key) : undefined;
   if (!outcome) no(`${run.id}'s kept report does not list ${f.key}: its EVIDENCE gives a line "- ${f.key} reproduced", "- ${f.key} not reproduced" or "- ${f.key} could not run"`);
   const from = f.run || /^(R[1-9]\d*)-/.exec(f.key)?.[1], source = from && keptOf(dir, from);
   const found = source && !source.damaged ? reportHead(source, from) : {}, checked = reportHead(kept, run.id);
@@ -1143,7 +1145,7 @@ function backingProblem(dir, task, kind, opt) {
   const kept = keptOf(dir, run.id);
   if (!kept) return `${run.id} has no kept report: sage keeps a helper's report at its stop only when it knows the helper's run, by the first line of its brief, "Run ${run.id} · task ${task.id}", or by its task name with the run (sage_<role>_t<n>_r<n>). ${again}`;
   if (kept.damaged || kept.task !== task.id || kept.role !== run.role) return `${run.id}'s kept report is damaged, so it backs no verdict. ${again}`;
-  if (proofResults(kept.text).size) return `${run.id}'s report is a proof check (its EVIDENCE lists findings as reproduced or not), so it backs no verdict: name it in the triage of each finding with --proof ${run.id}, and record the verdict from the report of the run that found it.`;
+  if (proofCheck(dir, run, kept.text).size) return `${run.id}'s report is a proof check (its EVIDENCE lists findings as reproduced or not), so it backs no verdict: name it in the triage of each finding with --proof ${run.id}, and record the verdict from the report of the run that found it.`;
   const report = readReport(kept.text, { requireComplete: true });
   if (report.unreadable) return `${run.id}'s kept report cannot be read (${report.problem}), so it backs no verdict: read it yourself. ${again}`;
   const { sha: seen, problem } = reportHead(kept, run.id), sha = String(opt.sha ?? "").toLowerCase();
@@ -1158,10 +1160,126 @@ function backingProblem(dir, task, kind, opt) {
   if (open.length && !found) return `${run.id}'s report has findings (${said}), and ${open.map((f) => `${f.key} (${f.severity})`).join(", ")} ${open.length === 1 ? "is" : "are"} still open: so it backs ${problemKind}, or ${cleanKind} after each one is dismissed with a reason, moved or closed.`;
   const decisions = read(dir, "decisions"), needed = report.severities.filter((s) => s !== "low");
   const held = heldOf(rows, decisions, task, run.id);
-  if (!unheld(held, report.findings).length) return undefined;
+  if (!unheld(held, onRecord(report.findings, read(dir, "findings"), decisions, task, kept)).length) return undefined;
   const tally = ["high", "medium"].map((s) => [held.filter((f) => f.severity === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`).join(" and ") || "none";
   const record = `record each one first (sage finding add ${task.id} --source ${run.role} --run ${run.id} --key ${run.id}-<its key> --class <class> --severity <its severity> --summary "<the problem>")`;
   return `${run.id}'s report has ${needed.length} medium or high finding${needed.length === 1 ? "" : "s"} (${said}), and ${task.id} holds ${tally} of ${run.id}, but each one needs a row at its severity or above: ${found ? `${record}, then record ${kind}.` : `so it backs ${problemKind}. For ${cleanKind}, ${record}, then dismiss it with a reason, move it or close it.`}`;
+}
+
+const LEVEL = { low: 1, medium: 2, high: 3 };
+const afterReport = (d, i, kept) => (Number.isSafeInteger(kept.decisions) ? i >= kept.decisions : d.at > kept.at);
+const onRecord = (reported, findings, decisions, task, kept) => reported.filter((f) => !findings.some((g) => g.task === task.id && g.key === f.key && LEVEL[g.severity] >= LEVEL[f.severity]
+  && (g.status === "open" || decisions.some((d, i) => d.task === task.id && afterReport(d, i, kept) && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])))));
+function proofCheck(dir, run, text) {
+  const results = run.role === "qa" ? proofResults(text) : new Map(), report = results.size ? readReport(text, { requireComplete: true }) : undefined;
+  return report && !report.unreadable && !report.findings.length && read(dir, "findings").some((f) => f.task === run.task && f.severity !== "low" && results.has(f.key)) ? results : new Map();
+}
+
+function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
+  const kept = run && keptOf(dir, run), text = kept && !kept.damaged ? kept.text : "", keys = roundKeys(task);
+  const named = new Set(readReport(text).findings.map((f) => f.key)), said = fixResults(text), found = FOUND.includes(kind);
+  const headOf = (f) => { const k = f.run && keptOf(dir, f.run); return k && !k.damaged ? reportHead(k, f.run).sha : undefined; };
+  const due = all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "fix" && f.source === role && keys.includes(f.key)
+    && Number(f.round) < Number(task.round) && BACKS[role]?.includes(kind) && !(sha && headOf(f) === sha));
+  for (const f of due) {
+    const fixed = !named.has(f.key) && said.get(f.key) !== "not fixed" && (!found || said.get(f.key) === "fixed");
+    if (fixed) f.status = "closed";
+    else f.round = task.round;
+    decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : "did not confirm the fix: it joins the next round"}` });
+  }
+  return due;
+}
+
+function addVerdict(dir, tasks, task, { kind, sha, cycle, run }, decided) {
+  const before = task.state, back = ["verified", "pr-ready"].includes(before) && NOT_CLEAN.includes(kind);
+  if (back) {
+    move(task, "reviewing");
+    decided.push({ at: now(), task: task.id, decision: `${before} → reviewing`, why: `${kind} verdict on ${sha}` });
+  }
+  const role = run ? read(dir, "runs").find((r) => r.id === run)?.role : undefined, all = read(dir, "findings"), found = FOUND.includes(kind);
+  const checked = all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief" && f.source === role && BACKS[role]?.includes(kind));
+  for (const f of checked) {
+    if (found) f.triage = "fix";
+    else f.status = "closed";
+    decided.push({ at: now(), task: task.id, decision: `${f.key} ${found ? "brief → fix" : "closed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7)}, the first ${role} verdict after the build, ${found ? "did not confirm" : "confirmed"} the moved-in fix` });
+  }
+  const fixes = confirmFixes(dir, task, all, { kind, sha, run, role }, decided);
+  if (checked.length || fixes.length) write(dir, "findings", all);
+  if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
+  write(dir, "tasks", tasks);
+  write(dir, "ledger", [...read(dir, "ledger"), { task: task.id, pr: task.pr, sha, kind, cycle, run, at: now() }]);
+  const closed = fixes.filter((f) => f.status === "closed"), kept = fixes.filter((f) => f.status !== "closed"), keys = (rows) => rows.map((f) => f.key).join(", ");
+  return `${back ? " · reviewing" : ""}${checked.length ? ` · ${keys(checked)} ${found ? `moved in before the build and ${checked.length === 1 ? "is" : "are"} not confirmed: a fix now, for a round (sage round ${task.id})` : "moved in before the build: closed, confirmed fixed"}` : ""}`
+    + `${closed.length ? ` · fixed: ${keys(closed)} closed` : ""}${kept.length ? ` · not confirmed: ${keys(kept)}, for the next round (sage round ${task.id})` : ""}`;
+}
+
+function reportVerdict(dir, tasks, task, run) {
+  const ledger = read(dir, "ledger");
+  if (!Object.hasOwn(BACKS, run.role) || run.status !== "done" || run.report !== recordedRef(run.id) || ledger.some((r) => r.task === task.id && r.run === run.id && !r.kind.startsWith("checks-"))) return "";
+  const kept = keptOf(dir, run.id);
+  if (!kept || kept.damaged || kept.task !== task.id || kept.role !== run.role || proofCheck(dir, run, kept.text).size) return "";
+  const report = readReport(kept.text, { requireComplete: true });
+  if (report.unreadable || (adoptionOf(task) && (run.round !== task.round || (run.branch && run.branch !== task.branch)))) return "";
+  const head = builds(task) ? reportHead(kept, run.id) : { sha: "" };
+  if (!head.sha && builds(task)) return `no verdict: ${head.problem ?? `${run.id}'s report names no full head SHA in BRANCH, and the hook saw none`}. Run the review again under a new run.`;
+  const findings = read(dir, "findings"), decisions = read(dir, "decisions"), named = new Set(report.findings.map((f) => f.key));
+  if (unheld(heldOf(findings, decisions, task, run.id), onRecord(report.findings, findings, decisions, task, kept)).length) return "";
+  const rows = findings.filter((f) => f.task === task.id && f.severity !== "low" && (ofRun(f, run.id) || named.has(f.key)));
+  const waiting = rows.filter((f) => f.status === "open" && !f.triage);
+  if (waiting.length) return `verdict waits for the triage of ${waiting.map((f) => `${f.key} (${f.severity})`).join(", ")}, after the proof check`;
+  const [clean, problem] = BACKS[run.role], kind = rows.some((f) => f.status === "open") ? problem : clean, runs = read(dir, "runs");
+  const cycle = String(1 + ledger.filter((r) => r.task === task.id && r.sha === head.sha && r.run && runs.find((x) => x.id === r.run)?.role === run.role).length);
+  return `verdict ${kind}${head.sha ? ` on ${head.sha.slice(0, 7)}` : ""}, cycle ${cycle}${addVerdict(dir, tasks, task, { kind, sha: head.sha, cycle, run: run.id }, [])}`;
+}
+
+function settled(dir, id, runId) {
+  const run = runId && read(dir, "runs").find((r) => r.id === runId);
+  if (!run) return "";
+  const { tasks, task } = taskOf(dir, id), out = reportVerdict(dir, tasks, task, run);
+  return out && ` · ${run.id}'s ${out}`;
+}
+
+function recordStop(dir, project, env, id) {
+  const runs = read(dir, "runs"), run = runs.find((r) => r.id === id), tasks = read(dir, "tasks"), task = tasks.find((t) => t.id === run?.task);
+  if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !(builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state))) return "";
+  const kept = keptOf(dir, run.id), text = kept && !kept.damaged && kept.task === task.id && kept.role === run.role ? kept.text : undefined;
+  if (text === undefined) return "";
+  const report = readReport(text, { requireComplete: true }), proof = proofCheck(dir, run, text);
+  const said = fieldsOf(text, REPORT_FIELDS).find((f) => f.name === "STATUS")?.rest ?? "";
+  if (report.unreadable || !/^\W*done\b/i.test(said)) return "";
+  Object.assign(run, keptUsage(dir, run) ?? {}, { status: "done", report: run.report || recordedRef(run.id), ended: now() }, keptResult(dir, run.id));
+  const admitted = admit(dir, project, env, runs);
+  write(dir, "runs", runs);
+  if (proof.size) return [`${run.id} done · a proof check: ${[...proof].map(([k, v]) => `${k} ${v}`).join(", ")}`, ...admitted].join("\n");
+  const findings = read(dir, "findings"), prefix = `F-${task.id}-`, added = [], again = [];
+  let n = BigInt(nextId(dir, prefix).slice(prefix.length));
+  for (const f of report.findings) {
+    const known = findings.find((g) => g.task === task.id && g.key === f.key && g.status === "open");
+    if (known) {
+      if (LEVEL[f.severity] > LEVEL[known.severity]) known.severity = f.severity;
+      again.push(known);
+    } else added.push({ task: task.id, key: `${prefix}${n++}`, round: task.round, source: run.role, severity: f.severity, summary: cell(f.summary) || f.key, status: "open", run: run.id, class: "other" });
+  }
+  if (added.length || again.length) write(dir, "findings", [...findings, ...added]);
+  const list = (rows) => rows.map((f) => `${f.key} (${f.severity})`).join(", ");
+  return [`${run.id} done · recorded from its report: ${added.length ? `findings ${list(added)}` : "no new finding"}${again.length ? ` · reported again: ${list(again)}` : ""}${((v) => (v ? ` · ${v}` : ""))(reportVerdict(dir, tasks, task, run))}`, ...admitted].join("\n");
+}
+
+function recordReport(project, { run } = {}, env = process.env) {
+  const dir = storeDir(project, env);
+  if (!existsSync(join(dir, "tasks.tsv"))) return "";
+  return withLock(dir, () => {
+    ready(dir, env);
+    const out = recordStop(dir, project, env, run);
+    if (out) status(dir, true);
+    return out;
+  });
+}
+
+function recordedFrom(dir, run, findings) {
+  if (run.report !== recordedRef(run.id)) return "";
+  const own = findings.filter((f) => f.task === run.task && ofRun(f, run.id));
+  return own.length ? own.map((f) => `${f.key} (${f.severity})`).join(", ") : "no finding";
 }
 
 function replaceDelta({ reference: { gate, task, tasks = [task], to, runs, offer, handover }, result: { at, answer, answered, picked } }, rows) {
@@ -2094,6 +2212,7 @@ function holdOutcome(dir, gates, g, answer, project, env) {
 
 const missing = (what, ids) => refuse(`no ${what}. ${ids.length ? `The latest: ${ids.slice(-10).join(", ")}.` : "There is none yet."}`);
 
+const POLISH = "A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason (sage finding triage <T> <K> dismiss --reason \"<r>\"), or move it to a follow-up task (sage finding move <T> <K> --to \"<title>\", the chief).";
 const roundKeys = (task) => String(task.keys ?? "").split(",").filter(Boolean);
 
 const NAME_RULE = `A task's name is 1 to 4 words of at most ${TASK_NAME_MAX} characters, such as "Board names", and no other open task has it.`;
@@ -2902,7 +3021,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       return !task ? [] : rows("runs").filter((r) => r.task === id && Object.hasOwn(BACKS, r.role)).flatMap((run) => {
         const kept = keptOf(dir, run.id);
         if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role) return [];
-        const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, report.findings);
+        const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, onRecord(report.findings, rows("findings"), rows("decisions"), task, kept));
         if (report.unreadable) return run.status === "running" ? [{ run: run.id, role: run.role, problem: report.problem }] : [];
         const low = rows("findings").filter((f) => f.task === id && ofRun(f, run.id) && f.severity === "low");
         return missing.length ? [{ run: run.id, role: run.role, missing, held, low }] : [];
@@ -2910,6 +3029,8 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     },
     shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha).map((r) => r.sha)),
     verdicts: (task) => rows("ledger").filter((r) => r.task === task),
+    recordedAtStop: (run) => rows("runs").some((r) => r.id === run && r.report === recordedRef(run)),
+    fixes: (task, run) => rows("decisions").filter((d) => d.task === task && d.why.startsWith(`${run}'s `)).map((d) => /^(F-T\d+-\d+) (closed|not confirmed)$/.exec(d.decision)).filter(Boolean).map(([, key, outcome]) => ({ key, closed: outcome === "closed" })),
     cleanCycles: (id, sha) => {
       const task = one(rows("tasks").filter((t) => t.id === id));
       if (!task) return 0;
@@ -3929,9 +4050,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const why = cell(opt.why), held = task.state === "held" && task.hold === "round";
       if (opt.why !== undefined && opt.lead !== undefined) refuse(`only the chief gives an extra repair round, so a lead runs round ${task.id} with no --why. Nothing changed.`);
       if (!["reviewing", "verifying", "repairing"].includes(task.state) && !(held && why)) refuse(`${task.id} is ${task.state}. A repair starts from reviewing, verifying or repairing${held ? `, or from this round hold with round ${task.id} --why "<reason>" while autopilot is on` : ""}.`);
-      const fix = read(dir, "findings").filter((f) => f.task === task.id && f.status === "open" && f.triage === "fix");
+      const fix = read(dir, "findings").filter((f) => f.task === task.id && f.status === "open" && f.triage === "fix" && f.severity !== "low");
       const keys = fix.map((f) => f.key).sort().join(",");
-      if (!keys) refuse(`${task.id} has no open findings marked fix`);
+      if (!keys) refuse(`${task.id} has no open findings marked fix that a round takes: a round takes only medium and high findings. ${POLISH}`);
       const round = Number(task.round) + 1;
       let limit = config(env, dir).max_rounds + extraOf(task), given;
       if (round > limit) {
@@ -3957,7 +4078,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       Object.assign(task, { state: "repairing", round, keys });
       save();
       const roles = [...new Set(fix.map((f) => f.source))].sort().join(",");
-      return `${task.id} repairing · round ${round} of ${limit} · fix ${keys} · re-run ${roles} on the repair's diff`;
+      return `${task.id} repairing · round ${round} of ${limit} · fix ${keys} · after the repair's commit, move ${task.id} to reviewing: the next cycle confirms each fix, with ${roles} in it`;
     }
     case "run": {
       const runs = read(dir, "runs");
@@ -3997,6 +4118,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const whyProblem = opt.why === undefined ? undefined : nameProblem(opt.why, FAILURE_MAX);
         if (whyProblem) refuse(`--why is one line of at most ${FAILURE_MAX} characters, the reason why ${run.id} failed; it ${whyProblem}. Nothing changed.`);
         if (opt.tokens !== undefined && !/^[1-9]\d{0,11}$/.test(opt.tokens)) refuse(`--tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not ${JSON.stringify(opt.tokens)}. Nothing changed.`);
+        if (run.report === recordedRef(run.id) && st === run.status) {
+          if (opt.tokens === undefined || run.tokens) return `${run.id} ${st} · the state tool recorded it at its stop, from its report. Nothing changed.`;
+          Object.assign(run, { tokens: opt.tokens, usage_status: "measured" });
+          write(dir, "runs", runs);
+          return `${run.id} ${st} · the state tool recorded it at its stop, from its report · added tokens`;
+        }
         const unavailable = opt.usage === "unavailable";
         if (opt.tokens !== undefined && run.usage_interface && (!usageText(opt["usage-source"]) || !usageText(opt["usage-evidence"]))) refuse("A declared interface needs its measured source and evidence. Nothing changed.");
         if (opt.usage !== undefined && !unavailable) refuse("--usage is unavailable. Nothing changed.");
@@ -4051,6 +4178,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (opt.run !== undefined) {
           const run = read(dir, "runs").find((r) => r.id === opt.run) ?? missing(`run ${opt.run}`, read(dir, "runs").filter((r) => r.task === task.id).map((r) => r.id));
           if (run.task !== task.id) refuse(`--run ${run.id} is a run of ${run.task}, not of ${task.id}: give the run whose report holds the finding. Nothing changed.`);
+          const on = opt.key === undefined && recordedFrom(dir, run, findings);
+          if (on) return `${run.id}'s findings are on record already: the state tool recorded them from its report at its stop: ${on}. Nothing changed.`;
         }
         if (opt.class !== undefined && !FINDING_CLASSES.includes(opt.class)) refuse(`--class is one of ${FINDING_CLASSES.join(", ")}; not ${JSON.stringify(opt.class)}. Nothing changed.`);
         const tags = { ...(opt.run !== undefined && { run: opt.run }), ...(opt.class !== undefined && { class: opt.class }) };
@@ -4072,14 +4201,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const t = need(more[1], "fix, dismiss or ask");
         if (!["fix", "dismiss", "ask"].includes(t)) refuse("triage is fix, dismiss or ask");
         if (t === "dismiss" && f.status === "closed") refuse(`${f.key} is closed: a closed finding is a fix, so it is not dismissed. A new head confirms it.`);
-        const big = t === "dismiss" && f.status === "open" && f.severity === "low" && roundKeys(taskOf(dir, id).task).includes(f.key)
-          ? findings.filter((g) => g.task === id && g.status === "open" && g.severity !== "low").map((g) => g.key) : [];
-        if (big.length) refuse(`${f.key} is a low fix of ${id}'s current round, and ${big.join(", ")} is open: ${f.key} joins the next round with it, so it is not dismissed now.`);
+        if (t === "fix" && f.severity === "low") refuse(`${f.key} is low, and a low finding never joins a repair round. ${POLISH} To repair it in a round, the chief raises it first (sage finding add ${id} --key ${f.key} --severity medium), then triages it fix. Nothing changed.`);
         if (opt.gate !== undefined) ownerGate(dir, id, f.key, t === "dismiss" && opt.proof === undefined ? "dismiss" : "", opt.gate);
         const proof = proofOf(dir, f, t, opt.proof, () => { const branch = taskOf(dir, id).task.branch; return branch ? branchTip(project, branch, env) : ""; });
         const reason = proof && proof.outcome === "not reproduced" ? `not reproduced in ${opt.proof}${opt.reason ? `: ${opt.reason}` : ""}` : opt.reason;
         if (t === "dismiss") Object.assign(f, { reason: need(reason, "--reason for a dismissal"), status: "dismissed" });
-        if (proof) write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` }]);
+        if (proof || t === "dismiss") write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: proof ? `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` : f.reason }]);
         const by = t === "dismiss" ? opt.gate ?? (proof ? opt.proof : "") : "";
         if (by) Object.assign(f, { triage: t, by });
         else delete Object.assign(f, { triage: t }).by;
@@ -4087,6 +4214,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (f.triage === "brief") refuse(`${f.key} is in the brief of ${id}: the first ${f.source} verdict on its build closes it when clean, or makes it a fix. Nothing changed.`);
         if (f.triage !== "fix" && f.triage !== "ask") refuse(`${f.key} is not triaged as fix or ask`);
         f.status = "closed";
+        write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} closed`, why: `finding close of a ${f.triage} finding` }]);
       } else if (sub === "move") {
         const into = opt.into === undefined ? undefined : cell(opt.into).toUpperCase();
         if (into !== undefined && (opt.to !== undefined || opt.size !== undefined)) refuse(`--into moves ${f.key} into an open task, so it takes no --to and no --size. Nothing changed.`);
@@ -4096,11 +4224,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const reason = cell(opt.why ?? "");
         if (opt.why !== undefined && !reason) refuse(`--why needs the reason: --why "<reason>". Nothing changed.`);
         if (opt.gate !== undefined) ownerGate(dir, id, f.key, "move", opt.gate);
-        if (roundKeys(taskOf(dir, id).task).includes(f.key)) {
-          if (f.severity === "low" && !reason) refuse(`${f.key} is a low fix of ${id}'s current round: it moves to a follow-up task with your reason, which the decision trail keeps: sage finding move ${id} ${f.key} --to "<title>" --why "<reason>". Nothing changed.`);
-          if (f.severity !== "low" && opt.gate === undefined) {
-            refuse(`${f.key} is a fix of ${id}'s current round, so it stays on ${id}: it is fixed in a round, or dismissed with a reason. It moves to a follow-up task only after the owner chose move in a gate of ${id} whose question names ${f.key}, and the move names that gate: sage gate add ${id} --question "Move ${f.key} to a follow-up task?" --options "move|keep" --recommend <move or keep> --message <the question message file>, then sage finding move ${id} ${f.key} --to "<title>" --gate G<n>. Only a low fix of the round moves with --why alone, and ${f.key} is ${f.severity}.`);
-          }
+        if (roundKeys(taskOf(dir, id).task).includes(f.key) && f.severity !== "low" && opt.gate === undefined) {
+          refuse(`${f.key} is a fix of ${id}'s current round, so it stays on ${id}: it is fixed in a round, or dismissed with a reason. It moves to a follow-up task only after the owner chose move in a gate of ${id} whose question names ${f.key}, and the move names that gate: sage gate add ${id} --question "Move ${f.key} to a follow-up task?" --options "move|keep" --recommend <move or keep> --message <the question message file>, then sage finding move ${id} ${f.key} --to "<title>" --gate G<n>.`);
         }
         let to, tasks;
         if (into === undefined) {
@@ -4124,10 +4249,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           move(to, "reviewing");
           write(dir, "tasks", tasks);
         }
-        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(dir, to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}`;
+        return `${was} moved to ${to.id} as ${f.key} · ${into === undefined ? framed(dir, to) : reopened ? `${to.id} was ${reopened}, now ${to.state}` : `${to.id} ${to.state}`}${f.triage === "brief" ? ` · in the brief: ${briefItem(to, f)}` : ""}${settled(dir, id, from)}`;
       } else refuse("finding add, triage, close or move");
       write(dir, "findings", findings);
-      return `${f.key} ${f.status} · ${f.triage}`;
+      return `${f.key} ${f.status} · ${f.triage}${sub === "triage" ? settled(dir, id, f.run) : ""}`;
     }
     case "evidence": {
       if (pos.length !== 1) refuse("evidence takes one task id.");
@@ -4160,33 +4285,18 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (opt.sha && notFull(opt.sha)) refuse(notFull(opt.sha));
       const check = (k) => k.startsWith("checks-");
       const backed = opt.run && !check(kind) && read(dir, "ledger").find((r) => r.task === task.id && r.run === opt.run && !check(r.kind));
-      if (backed) refuse(`${opt.run} already backs the ${backed.kind} verdict of ${task.id} on ${backed.sha.slice(0, 7) || "its task"}: one run backs one review or QA verdict. Run the review again under a new run.`);
       const sha = opt.sha?.toLowerCase() ?? "";
+      const recorded = backed && read(dir, "runs").find((r) => r.id === opt.run)?.report === recordedRef(opt.run);
+      if (recorded && backed.kind === kind && backed.sha === sha) return `${task.id} ${kind} · ${opt.run} backs it already${sha ? ` on ${sha.slice(0, 7)}` : ""}, cycle ${backed.cycle}: the state tool recorded it from the run's report. Nothing changed.`;
+      if (backed) refuse(`${opt.run} already backs the ${backed.kind} verdict of ${task.id} on ${backed.sha.slice(0, 7) || "its task"}${recorded ? ", which the state tool recorded from its report" : ""}: one run backs one review or QA verdict. Run the review again under a new run.`);
       const had = prsOf(task, read(dir, "decisions"), read(dir, "ledger"));
       const decided = opt.pr ? setPr(task, opt.pr, "verdict --pr") : [];
       if (opt.pr) apartFromPilot(task, graphOf(dir), read(dir, "decisions"), read(dir, "ledger"), "pr", had);
       const unbacked = backingProblem(dir, task, kind, opt);
       if (unbacked) refuse(`${unbacked} Nothing changed.`);
-      const beforeReview = task.state;
-      const backToReview = ["verified", "pr-ready"].includes(beforeReview) && NOT_CLEAN.includes(kind);
-      if (backToReview) {
-        move(task, "reviewing");
-        decided.push({ at: now(), task: task.id, decision: `${beforeReview} → reviewing`, why: `${kind} verdict on ${sha}` });
-      }
-      const role = opt.run === undefined ? undefined : read(dir, "runs").find((r) => r.id === opt.run)?.role, all = read(dir, "findings"), found = FOUND.includes(kind);
-      const checked = all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief" && f.source === role && BACKS[role]?.includes(kind));
-      for (const f of checked) {
-        if (found) f.triage = "fix";
-        else f.status = "closed";
-        decided.push({ at: now(), task: task.id, decision: `${f.key} ${found ? "brief → fix" : "closed"}`, why: `${opt.run}'s ${kind} verdict on ${sha.slice(0, 7)}, the first ${role} verdict after the build, ${found ? "did not confirm" : "confirmed"} the moved-in fix` });
-      }
-      if (checked.length) write(dir, "findings", all);
-      if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
-      write(dir, "tasks", tasks);
-      write(dir, "ledger", [...read(dir, "ledger"), { task: task.id, pr: task.pr, sha, kind, cycle: opt.cycle ?? "1", run: opt.run ?? "", at: now() }]);
-      const open = NOT_CLEAN.includes(kind) ? [] : findings.filter((f) => f.triage === "fix");
-      const brief = checked.length ? ` · ${checked.map((f) => f.key).join(", ")} ${found ? `moved in before the build and ${checked.length === 1 ? "is" : "are"} not confirmed: a fix now, for a round (sage round ${task.id})` : `moved in before the build: closed, confirmed fixed`}` : "";
-      return `${task.id} ${kind}${sha ? ` · ${sha.slice(0, 7)}` : ""} · cycle ${opt.cycle ?? "1"}${backToReview ? " · reviewing" : ""}${open.length ? ` · still open: ${open.map((f) => f.key).join(", ")}. Close the ones that this review confirmed fixed.` : ""}${brief}`;
+      const added = addVerdict(dir, tasks, task, { kind, sha, cycle: opt.cycle ?? "1", run: opt.run ?? "" }, decided);
+      const open = NOT_CLEAN.includes(kind) ? [] : read(dir, "findings").filter((f) => f.task === task.id && f.status === "open" && f.triage === "fix");
+      return `${task.id} ${kind}${sha ? ` · ${sha.slice(0, 7)}` : ""} · cycle ${opt.cycle ?? "1"}${added}${open.length ? ` · still open: ${open.map((f) => f.key).join(", ")}` : ""}`;
     }
     case "lint": {
       if (pos.length !== 1) refuse("lint takes one task id and --sha: sage lint <T> --sha <sha>. Nothing changed.");
@@ -4547,5 +4657,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

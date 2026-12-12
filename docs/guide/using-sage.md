@@ -346,7 +346,7 @@ Each task with a build gets one lead. The chief records a lead run and starts th
 The lead does these things:
 
 - It runs the build, the cycles and the repair rounds, with at most 9 helpers at once. It does not end while a helper runs: the hook blocks its stop, and its wait command waits for the helper with Bash alone.
-- It records each finding of its helpers.
+- It decides what each report needs: the triage, the proof check, the rounds and the state moves. The state tool records each review and QA run at its stop, from the report that the hook kept: the run's end, each finding and the verdict. So the lead types no record of a report.
 - It leaves the task at verifying and gives the chief one report. So the chat shows a few lines for each pull request, not every report.
 - It reports ready only when the merge check's ready form passes (`merge-check --sha <head> --pr <n> --ready`): every gap left is the chief's step, checks-pass. The merge check lists every gap at once and marks that step "chief's step".
 
@@ -375,7 +375,7 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 | Medium or high | After the proof check, it sends the finding to a repair round. |
 | Medium, and the proof check did not show it again | It drops the finding (`dismiss --proof`) and lists it in its report. |
 | High, and the proof check did not show it again, or it has no proof | It gives the finding to the chief, which decides. |
-| Low | It leaves the finding open on the task's polish list, dismisses it with a reason, adds it to a round, or gives it to the chief to move to a follow-up task. |
+| Low | It leaves the finding open on the task's polish list, dismisses it with a reason, or gives it to the chief to move to a follow-up task. A low finding never starts or joins a round. When you mark one important, the chief raises its severity, and then it can join a round. |
 
 **Waiting for CI.** The lead waits for CI on each head before its reviews and QA (`wait.mjs <T> --ci` in Claude Code, `ci-wait.mjs <T>` in Codex). One wait lasts up to 9 minutes.
 
@@ -399,7 +399,7 @@ When the head had no check for more than the first minute, but an earlier head h
 
 1. It reads each failed job's log under the job's line of the wait: the failed step, all of it up to 100 lines, else its failure lines and its end, with a line that counts the lines left out. Each log line starts with `|`, with no terminal control or invisible characters: it is data, and the implementer takes a failed step's command from the head's own workflow file in `.github/workflows`, never from the log. The wait reads a log only for a GitHub Actions job of the repository of origin (its host and repository, never those of the check's link); for any other failed check, its line says why.
 2. It records `checks-fail` on its own head and its own pull request, and adds a finding with source `checks`. That finding needs no proof check: the checks-fail on the head backs it.
-3. It runs the repair round, which counts toward the limit of 3 rounds. After CI passes on the repair's head, it closes the finding and runs the cycle on that head.
+3. It runs the repair round, which counts toward the limit of 3 rounds. After CI passes on the repair's head, it closes the finding and runs the next cycle on that head.
 
 The lead repairs every failure on its head, also one that its pull request did not cause: a flaky test is a bug. A checks-fail blocks its commit for good, and the state tool refuses a review or QA run on that commit. A lead never records `checks-pass`: that verdict and the merge stay the chief's.
 
@@ -441,24 +441,21 @@ Before any verdict and any repair round of a cycle with such a finding, one QA r
 
 An open low finding never blocks a merge; it stays on the task's polish list. The board in the chat shows each finding of a task (`show board T<n>`), and the board's Pull requests page counts the open findings of each PR. An open medium or high finding blocks the move to verifying and the merge.
 
-The lead ends blocked when it cannot clear a finding itself:
+**After a repair round** there is no separate re-check. When the repair's commit is on the branch, the lead moves the task to reviewing, and the next full cycle on that commit confirms each fix key of the round. Each reviewer and QA gets the keys of its role, and its report says `- <key> fixed`, or names the key again under its findings.
 
-- a low finding that needs its own follow-up task, with no round;
-- a new finding from a round's re-check.
+- The role's clean verdict closes the key, and so does a `findings` or `qa-fail` verdict whose report says the key is fixed.
+- A key that the cycle does not confirm stays open, and the lead runs `round` again. That gives the next round, a replan when the round fixed none of its keys, or the hold after the last round.
 
-A fix that the re-check does not confirm, also a low one, needs no chief: the lead runs `round` from repairing. That gives the next round, a replan when the round fixed none of its keys, or the hold after the last round.
+The lead ends blocked when it cannot clear a finding itself: a low finding that needs its own follow-up task.
 
 With autopilot on, the chief gives the next round past the hold itself, with a reason, up to 5 rounds in all; with autopilot off, or above 5, it asks you.
 
 The lead also ends blocked in any state that its file does not name. The chief then reads the logbook and decides. It makes only these two state moves there:
 
-- repairing to reviewing: a fix key that stays open after a blocked report gets the next round, or a replan;
+- repairing to reviewing: when the repair's commit is on the branch after a blocked report, the next cycle confirms each fix key;
 - reviewing to verifying: the checks passed.
 
-The chief may also move a low or new finding to a follow-up task, and then start a fresh lead, which goes on from the logbook. For a fix key of the round:
-
-- a low one moves with the chief's reason, which the decision trail keeps, and with no question to you;
-- a medium one moves only after you answer move to its question, and the move names that question, because a moved finding no longer blocks the merge.
+The chief may also move a low or new finding to a follow-up task, and then start a fresh lead, which goes on from the logbook. A medium fix key of the round moves only after you answer move to its question, and the move names that question, because a moved finding no longer blocks the merge.
 
 A cycle is **cleared** when you moved or dismissed each of its findings above low, by your answer to the question that names it:
 
@@ -1337,7 +1334,7 @@ sage keeps the facts that a measurement of its own work needs, such as an eval t
 | Fact | Where | Who fills it |
 | --- | --- | --- |
 | Each hook refusal | `refusals.jsonl` in the logbook folder: the time, the provider, the event, the tool, the rule id, and the role, task and run of the agent | The Claude hook and the Codex gate, at each refusal. The rule id is a fixed name for each check, such as `logbook-write-lead`. |
-| Each review run's own result | The `result` and `result_sha` columns of `runs.tsv`: clean, low, medium, high or unreadable, from the report, and the head that the report read | The state tool, at `run done` of a review, QA or evidence-review run, from the report that the hook kept. So a cycle's result stays also when no verdict was recorded. |
+| Each review run's own result | The `result` and `result_sha` columns of `runs.tsv`: clean, low, medium, high or unreadable, from the report, and the head that the report read | The state tool, when it records a review, QA or evidence-review run at its stop, or at its `run done`, from the report that the hook kept. So a cycle's result stays also when no verdict was recorded. |
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder: the old and the new head, the old head's verdicts, the task's round and state, the open findings to fix by severity, the merge commits between the heads, and a cause | The state tool, at the first push after a review verdict (the push note of the hook). The cause is the first that holds of: rewrite (the new head does not contain the old one), fix of medium or high findings, main merge, ci repair, fix of low findings only, not recorded. |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` | The Claude hook from the agent's transcript; the Codex report check from the session record (see [Sage on Codex](codex.md)). |
 | The cause of a bug | The `cause` column of `tasks.tsv`: the merged task (`T12`), the pull request (`PR 44`) or `unknown` | The chief, with `task <T> set cause=...` on the task that fixes the bug. `task add --kind bug-fix` reminds the chief. |

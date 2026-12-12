@@ -104,7 +104,7 @@ export const TOOLS = {
     pos: ["run"], argv: (i) => ["run", "done", i.run],
   },
   finding_add: {
-    describe: "Record a finding of a review or QA. A known key opens it again. A review or QA finding needs run and class.",
+    describe: "Record a finding. The report gate records each finding of a review or QA report at its stop, so use this only for a report that it did not record, or for a checks failure. A known key opens it again, or raises its severity (the chief). A review or QA finding needs run and class.",
     input: { task, source: z.string().describe("the role that found it, for example code-reviewer"), severity: z.enum(["high", "medium", "low"]),
       summary: optional("the location and the steps that show it"), key: optional("a known finding key, to open it again"),
       run: optional("the run whose report holds the finding; needed for a review or QA source"),
@@ -112,23 +112,23 @@ export const TOOLS = {
     pos: ["task"], argv: (i) => ["finding", "add", i.task],
   },
   finding_triage: {
-    describe: "Triage a finding: fix, dismiss (needs a reason, or proof) or ask the owner. proof names the done proof check (a qa run) whose report reran the finding's proof on its head: reproduced or could not run backs fix, not reproduced backs dismiss. gate names the owner's answered gate behind a dismissal: a gate of the task whose question names the key, answered dismiss. Only a dismissal with the owner's gate (or a proof check) counts toward the merge's cycles.",
+    describe: "Triage a finding: fix (medium or high only: a low finding never joins a round), dismiss (needs a reason, or proof) or ask the owner. When each medium and high finding of a review or QA run has its triage, the state tool records that run's verdict. proof names the done proof check (a qa run) whose report reran the finding's proof on its head: reproduced or could not run backs fix, not reproduced backs dismiss. gate names the owner's answered gate behind a dismissal: a gate of the task whose question names the key, answered dismiss. Only a dismissal with the owner's gate (or a proof check) counts toward the merge's cycles.",
     input: { task, key: z.string().describe("the finding key, for example F-T7-1"), decision: z.enum(["fix", "dismiss", "ask"]), reason: optional("the reason, needed to dismiss without proof"),
       proof: id("R", "the run id of the proof check").optional(), gate: id("G", "the owner's gate whose answer is dismiss").optional() },
     pos: ["task", "key", "decision"], argv: (i) => ["finding", "triage", i.task, i.key, i.decision],
   },
   finding_close: {
-    describe: "Close a fixed finding. In a repair round, close each fix key after the repair's commit, before the task moves to reviewing.",
+    describe: "Close a fixed finding, such as a checks finding after CI passes on the repair's head. The next cycle after a round closes each review and QA fix key that it confirms.",
     input: { task, key: z.string().describe("the finding key") }, pos: ["task", "key"], argv: (i) => ["finding", "close", i.task, i.key],
   },
   finding_move: {
-    describe: "Move an open medium or low finding to a new follow-up task, which the tool frames (to, the title, and size), or into an open task of this logbook (into, the task id). Give to or into. The finding arrives triaged fix: close it after a re-check confirms the fix. A review or QA finding that moves into a task before its build (a new follow-up task, or a task at framed to briefed) arrives triaged brief: it asks for no round, and the first verdict of its source role closes it or makes it a fix. A fix key of the task's current round moves with why when it is low, and with gate when it is medium. gate names the owner's answered gate behind the move: a gate of the task whose question names the key, answered move. Only a move with the owner's gate counts toward the merge's cycles.",
+    describe: "Move an open medium or low finding to a new follow-up task, which the tool frames (to, the title, and size), or into an open task of this logbook (into, the task id). Give to or into. The finding arrives triaged fix: the first cycle after its round confirms the fix. A review or QA finding that moves into a task before its build (a new follow-up task, or a task at framed to briefed) arrives triaged brief: it asks for no round, and the first verdict of its source role closes it or makes it a fix. A medium fix key of the task's current round moves only with gate. gate names the owner's answered gate behind the move: a gate of the task whose question names the key, answered move. Only a move with the owner's gate counts toward the merge's cycles.",
     input: { task, key: z.string().describe("the finding key"), to: optional("the title of a new follow-up task, never a task id"), into: id("T", "an open task to move the finding into").optional(), size: optional("tiny, small or large (small by default); not with into"),
-      why: optional("the reason of the move, which the decision trail keeps; needed for a low fix key of the current round"), gate: id("G", "the owner's gate whose answer is move").optional() },
+      why: optional("the reason of the move, which the decision trail keeps"), gate: id("G", "the owner's gate whose answer is move").optional() },
     pos: ["task", "key"], argv: (i) => ["finding", "move", i.task, i.key],
   },
   verdict: {
-    describe: "Record a verdict of checks, a review or QA on a head SHA. Record medium and high findings before a problem verdict.",
+    describe: "Record a verdict of checks on a head SHA, or a review or QA verdict that the report gate did not record. The gate records each review and QA verdict from the kept report; a second verdict of the same run changes nothing.",
     input: { task, kind: z.enum(tool.KINDS), sha: sha.optional(), cycle: count("the cycle number"), pr: count("the pull request number"), run: optional("the run id of the review or QA") },
     pos: ["task"], argv: (i) => ["verdict", i.task],
   },
@@ -151,7 +151,7 @@ export const TOOLS = {
     describe: "Take the work of each stopped session (open tasks, runs, queued runs, open gates) and the tasks with no owning chief, in one locked write. Every write of yours does this first; call it alone to see what passes to you. Tell the owner in one line what you picked up, and start each lost run again.",
     argv: () => ["pickup"],
   },
-  round: { describe: "Start a repair round on the open findings marked fix, also on low findings only. It names the roles to run again. Past max_rounds it holds the task; while autopilot is on, the chief gives the next round itself with why, up to 5 rounds in all, also from that hold.",
+  round: { describe: "Start a repair round on the open medium and high findings marked fix; a low finding never joins a round. It names the roles of the next cycle, which confirms each fix. Past max_rounds it holds the task; while autopilot is on, the chief gives the next round itself with why, up to 5 rounds in all, also from that hold.",
     input: { task, why: optional("the chief's reason for an extra round past max_rounds") }, pos: ["task"], argv: (i) => ["round", i.task] },
   merge_check: {
     describe: "Check whether this chief may merge the reviewed head. It lists every gap at once, the chief's step (checks-pass) last. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",

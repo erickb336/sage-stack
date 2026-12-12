@@ -1,6 +1,6 @@
 # A helper with no report, or a report that the hook cannot read
 
-A lead reads this page when a helper ends with no report, or when the hook cannot read a review or QA report.
+A lead reads this page when a helper ends with no report, or when the hook cannot read a review or QA report, or when the state tool did not record one.
 
 ## A report that the hook cannot read
 
@@ -8,6 +8,16 @@ A lead reads this page when a helper ends with no report, or when the hook canno
 - Do not end that run, and do not stop for it. Name the run in FINDINGS of your report as a gap, and go on with your other helpers.
 - The wait does not return for that run, because only the sage ends it. The wait names the run once, in the first output that has it. It lists each such run again when no helper of yours runs.
 - End blocked only when no helper of yours runs. The sage reads the report and ends the run.
+
+## A report that the state tool did not record
+
+The state tool records a review or QA run at its stop only when the hook can read its report and its STATUS is done. When the wait says that such a run still runs after its stop, and the hook can read its report, record it yourself as before, in this order:
+
+1. Add each finding of its report: `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`.
+2. End the run: `sage run done <R> --status done --tokens <n>`.
+3. After the proof check and the triage, record its verdict on the commit that the report names: `sage verdict <T> --sha <sha> --kind <kind> --cycle <n> --pr <n> --run <R>`.
+
+In Codex, the tools of the same names do the same (`finding_add`, `run_done`, `verdict`).
 
 ## A helper with no report
 

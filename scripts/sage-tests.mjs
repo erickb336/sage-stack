@@ -172,7 +172,9 @@ test("T671: an open low finding, at any triage, never blocks verifying, verified
   }
   finding(s, "T1", "--source", "qa", "--severity", "low", "--summary", "a vague name");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a typo");
-  s.ok("finding", "triage", "T1", "F-T1-2", "fix");
+  const file = join(s.dir, "findings.tsv");
+  writeFileSync(file, readFileSync(file, "utf8").replace("\tlow\ta typo\t\t\topen\t", "\tlow\ta typo\tfix\t\topen\t"));
+  assert.equal(rows(s.dir, "findings")[1].triage, "fix", "an older logbook has a low finding marked fix (T1411: a new low is never marked fix)");
   assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1"), "T1 may merge: 1 clean cycle on this SHA", "two open lows, one marked fix, do not block the merge");
   assert.match(s.ok("task", "T1", "set", "state=verifying"), /^T1 verifying/);
   assert.match(s.ok("task", "T1", "set", "state=verified"), /^T1 verified/);
@@ -218,12 +220,12 @@ test("repair rounds are bounded, and a round that fixes nothing re-plans the tas
   toReviewing(s, "T1");
   assert.match(s.no("round", "T1"), /no open findings marked fix/);
   finding(s, "T1", "--source", "qa", "--severity", "low", "--summary", "a typo in the error");
-  s.ok("finding", "triage", "T1", "F-T1-1", "fix");
+  assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /^sage: F-T1-1 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason \(sage finding triage <T> <K> dismiss --reason "<r>"\)/, "T1411 cut 3: the triage of a low to fix is refused, and the line names the polish list and the dismissal");
   finding(s, "T1", "--source", "qa", "--severity", "high", "--summary", "crash");
   s.ok("finding", "triage", "T1", "F-T1-2", "fix");
-  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2 · re-run qa on the repair's diff", "the low finding joins the round");
+  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-2 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "the low finding stays out of the round");
   s.ok("task", "T1", "set", "state=reviewing");
-  assert.equal(s.ok("round", "T1"), "T1 replan: round 1 did not fix F-T1-1,F-T1-2. Attack the premise, then brief again.");
+  assert.equal(s.ok("round", "T1"), "T1 replan: round 1 did not fix F-T1-2. Attack the premise, then brief again.");
 
   const b = store();
   b.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
@@ -1109,16 +1111,15 @@ test("T54: one rule reads every count in config.json: cycles round up, other cou
   assert.match(s.ok("merge-check", "--sha", SHA), /^T1 may merge: 1 clean cycle on this SHA$/, "sage config fixes it");
 });
 
-test("round names the roles to re-run on the repair's diff: the sources of the findings it fixes", () => {
+test("round names the roles of the next cycle: the sources of the medium and high findings it fixes", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
   toReviewing(s, "T1");
   finding(s, "T1", "--source", "qa", "--severity", "medium", "--summary", "the empty search crashes");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a typo in the error");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the date is off by one");
-  for (const k of ["F-T1-1", "F-T1-2"]) s.ok("finding", "triage", "T1", k, "fix");
-  s.ok("finding", "triage", "T1", "F-T1-3", "ask");
-  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2 · re-run code-reviewer,qa on the repair's diff");
+  for (const k of ["F-T1-1", "F-T1-3"]) s.ok("finding", "triage", "T1", k, "fix");
+  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-3 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer,qa in it");
 });
 
 test("finding move: a medium or low finding goes to a follow-up task, which holds it, and no longer blocks the merge; a high one cannot move", () => {
@@ -1399,24 +1400,23 @@ test("T294 F-T294-5: a moved finding that comes back on its task under its old k
   assert.equal(s.ok("merge-check", "--sha", SHA), MERGES);
 });
 
-const KEY_STAYS = (k) => `sage: ${k} is a fix of T1's current round, so it stays on T1: it is fixed in a round, or dismissed with a reason. It moves to a follow-up task only after the owner chose move in a gate of T1 whose question names ${k}, and the move names that gate: sage gate add T1 --question "Move ${k} to a follow-up task?" --options "move|keep" --recommend <move or keep> --message <the question message file>, then sage finding move T1 ${k} --to "<title>" --gate G<n>. Only a low fix of the round moves with --why alone, and ${k} is medium.`;
+const KEY_STAYS = (k) => `sage: ${k} is a fix of T1's current round, so it stays on T1: it is fixed in a round, or dismissed with a reason. It moves to a follow-up task only after the owner chose move in a gate of T1 whose question names ${k}, and the move names that gate: sage gate add T1 --question "Move ${k} to a follow-up task?" --options "move|keep" --recommend <move or keep> --message <the question message file>, then sage finding move T1 ${k} --to "<title>" --gate G<n>.`;
 
-test("F-T301-40: an open medium fix of the current round never moves without the gate, and a low one not without --why, also after the move back to reviewing; a new finding of the round still moves", () => {
+test("F-T301-40, T1411: an open medium fix of the current round never moves without the gate, also after the move back to reviewing; a low finding is no key and moves freely; a new finding of the round still moves", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix the crash", "--size", "small");
   toReviewing(s, "T1");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the export skips the last row");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a typo in the error");
-  for (const k of ["F-T1-1", "F-T1-2"]) s.ok("finding", "triage", "T1", k, "fix");
-  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2 · re-run code-reviewer on the repair's diff");
+  s.ok("finding", "triage", "T1", "F-T1-1", "fix");
+  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.equal(s.no("finding", "move", "T1", "F-T1-1", "--to", "later"), KEY_STAYS("F-T1-1"));
-  assert.match(s.no("finding", "move", "T1", "F-T1-2", "--to", "later"), /^sage: F-T1-2 is a low fix of T1's current round: it moves to a follow-up task with your reason/, "T1269: a low key needs --why");
+  assert.match(s.ok("finding", "move", "T1", "F-T1-2", "--to", "Typo"), /^F-T1-2 moved to T2 as F-T2-1 /, "a low finding is no fix key, so it moves with no reason and no gate");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the fix saves a blank row");
-  assert.match(s.ok("finding", "move", "T1", "F-T1-3", "--to", "Blank rows"), /^F-T1-3 moved to T2 as F-T2-1 /, "a new finding of the round is not a key");
-  s.ok("finding", "close", "T1", "F-T1-2");
+  assert.match(s.ok("finding", "move", "T1", "F-T1-3", "--to", "Blank rows"), /^F-T1-3 moved to T3 as F-T3-1 /, "a new finding of the round is not a key");
   s.ok("task", "T1", "set", "state=reviewing");
   assert.equal(s.no("finding", "move", "T1", "F-T1-1", "--to", "later"), KEY_STAYS("F-T1-1"), "after the move back to reviewing, the key is still the round's");
-  assert.deepEqual(rows(s.dir, "findings").filter((f) => f.task === "T1").map((f) => `${f.key} ${f.status}`), ["F-T1-1 open", "F-T1-2 closed"], "the refused moves left the keys on T1");
+  assert.deepEqual(rows(s.dir, "findings").filter((f) => f.task === "T1").map((f) => `${f.key} ${f.status}`), ["F-T1-1 open"], "the refused moves left the key on T1");
 });
 
 test("F-T301-65, T1368: a fix key of the round moves only with --gate, a gate of its task that names it and whose answer is move, in every state, also held and replan", () => {
@@ -1451,35 +1451,33 @@ test("F-T301-65, T1368: a fix key of the round moves only with --gate, a gate of
   }
 });
 
-test("F-T301-59, F-T301-66: a low fix key of the round is not dismissed while a medium or high finding of the task is open, in any triage and any state; a low that is no key is", () => {
-  const setup = (severity = "medium") => {
-    const s = store();
-    s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix the crash", "--size", "small");
-    toReviewing(s, "T1");
-    finding(s, "T1", "--source", "code-reviewer", "--severity", severity, "--summary", "m");
-    finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "l");
-    for (const k of ["F-T1-1", "F-T1-2"]) s.ok("finding", "triage", "T1", k, "fix");
-    s.ok("round", "T1");
-    s.ok("task", "T1", "set", "state=reviewing");
-    return s;
-  };
-  const dismiss = (s, k = "F-T1-2") => s.run("finding", "triage", "T1", k, "dismiss", "--reason", "unconfirmed low fix, carried by follow-up T2");
-  const s = setup();
-  assert.equal(s.no("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "unconfirmed low fix, carried by follow-up T2"),
-    "sage: F-T1-2 is a low fix of T1's current round, and F-T1-1 is open: F-T1-2 joins the next round with it, so it is not dismissed now.");
-  assert.match(s.ok("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1,F-T1-2\./, "R1020 probe A: the round fixed nothing, so a replan");
-  assert.notEqual(dismiss(s).status, 0, "in replan too (F-T301-66)");
-  assert.notEqual(dismiss(setup("high")).status, 0, "a high finding blocks it too");
-  const fresh = setup();
-  fresh.ok("finding", "close", "T1", "F-T1-1");
-  finding(fresh, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "new");
-  assert.notEqual(dismiss(fresh).status, 0, "a new medium finding that is not triaged blocks it (F-T301-66)");
-  fresh.ok("finding", "triage", "T1", "F-T1-3", "ask");
-  assert.notEqual(dismiss(fresh).status, 0, "so does one triaged ask");
-  finding(fresh, "T1", "--source", "qa", "--severity", "low", "--summary", "other");
-  assert.equal(dismiss(fresh, "F-T1-4").status, 0, "a low finding that is no key of the round is dismissed while the medium is open");
-  fresh.ok("finding", "triage", "T1", "F-T1-3", "dismiss", "--reason", "not a problem");
-  assert.equal(fresh.ok("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "unconfirmed low fix, carried by follow-up T2"), "F-T1-2 dismissed · dismiss", "with no medium or high finding open, the low key is dismissed");
+test("F-T301-59, F-T301-66, T1411: a low finding is never triaged fix, so no low key joins a round, and a low finding is dismissed with its reason while a medium fix key is open", () => {
+  const s = store();
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix the crash", "--size", "small");
+  toReviewing(s, "T1");
+  finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "m");
+  finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "l");
+  s.ok("finding", "triage", "T1", "F-T1-1", "fix");
+  assert.match(s.no("finding", "triage", "T1", "F-T1-2", "fix"), /^sage: F-T1-2 is low, and a low finding never joins a repair round\. .* To repair it in a round, the chief raises it first \(sage finding add T1 --key F-T1-2 --severity medium\), then triages it fix\. Nothing changed\.$/);
+  assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /, "the round takes only the medium finding");
+  s.ok("task", "T1", "set", "state=reviewing");
+  assert.equal(s.ok("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "polish only"), "F-T1-2 dismissed · dismiss", "the low finding is dismissed while the medium key is open");
+  assert.match(s.ok("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1\./, "the round fixed none of its keys: a replan");
+});
+
+test("T1411 cut 3: a low fix row of an older logbook joins no round; the chief raises it to medium, and then it can", () => {
+  const s = store();
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix the crash", "--size", "small");
+  toReviewing(s, "T1");
+  finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "l");
+  const file = join(s.dir, "findings.tsv");
+  writeFileSync(file, readFileSync(file, "utf8").replace("\tlow\tl\t\t\topen\t", "\tlow\tl\tfix\t\topen\t"));
+  assert.equal(rows(s.dir, "findings")[0].triage, "fix", "the older logbook has a low finding triaged fix");
+  assert.match(s.no("round", "T1"), /^sage: T1 has no open findings marked fix that a round takes: a round takes only medium and high findings\. A low finding stays open on the task's polish list/);
+  assert.match(s.ok("finding", "add", "T1", "--key", "F-T1-1", "--severity", "medium"), /^F-T1-1 open again · medium · T1$/);
+  assert.equal(rows(s.dir, "findings")[0].triage, "", "a raise opens the finding again, with no triage");
+  s.ok("finding", "triage", "T1", "F-T1-1", "fix");
+  assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /, "once raised and triaged fix, it joins a round");
 });
 
 test("F-T301-49: a task at verifying goes back to reviewing, so that the cycles run again on a head that moved", () => {
@@ -1539,7 +1537,7 @@ test("fixes from dry run 1: a value may start with --, status.md never lags, and
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "--since=DATE is ignored");
   assert.match(readFileSync(join(s.dir, "findings.tsv"), "utf8"), /\t--since=DATE is ignored\t/);
   s.ok("finding", "triage", "T1", "F-T1-1", "fix");
-  assert.match(s.ok("verdict", "T1", "--sha", SHA, "--kind", "review-clean"), /still open: F-T1-1\. Close the ones that this review confirmed fixed\./);
+  assert.match(s.ok("verdict", "T1", "--sha", SHA, "--kind", "review-clean"), / · still open: F-T1-1$/);
   assert.doesNotMatch(s.ok("verdict", "T1", "--sha", SHA, "--kind", "findings"), /still open/, "a findings verdict does not remind");
 });
 
@@ -2582,8 +2580,7 @@ test("clean-rule: a cycle is clean when no medium or high finding is open, and a
   assert.deepEqual([s.no("verdict", "T1", "--sha", SHA, "--kind", "findings"), s.no("verdict", "T1", "--sha", SHA, "--kind", "qa-fail")], [clean("findings", "review-clean"), clean("qa-fail", "qa-pass")]);
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "review-clean");
   assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1"), "T1 may merge: 1 clean cycle on this SHA", "an open low finding never blocks the merge");
-  s.ok("finding", "triage", "T1", "F-T1-1", "fix");
-  assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1"), "T1 may merge: 1 clean cycle on this SHA", "nor does a low one marked fix");
+  assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /a low finding never joins a repair round/, "a low finding is never marked fix (T1411)");
 
   const other = "0123456789abcdef0123456789abcdef01234567";
   for (const kind of ["checks-pass", "qa-pass"]) s.ok("verdict", "T2", "--sha", other, "--kind", kind);
@@ -5407,7 +5404,7 @@ test("F-T284-14: an approved move out of held gives the task exactly one more re
   assert.match(s.ok("round", "T1"), /^T1 held: 2 repair rounds did not make it clean/, "and then it holds again");
 });
 
-test("T600: round starts from repairing for a fix key that stays open, also for a low key alone (T804), and a task before reviewing still refuses", () => {
+test("T600: round starts from repairing for a fix key that stays open, also for one key alone, and a task before reviewing still refuses", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   for (const state of ["briefed", "building"]) s.ok("task", "T1", "set", `state=${state}`);
@@ -5418,12 +5415,12 @@ test("T600: round starts from repairing for a fix key that stays open, also for 
     s.ok("finding", "triage", "T1", key, "fix");
     return key;
   };
-  const medium = fix("medium", "one"), other = (fix("low", "two"), fix("medium", "three"));
+  const medium = fix("medium", "one"), other = (fix("medium", "two"), fix("medium", "three"));
   assert.match(s.ok("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2,F-T1-3 /);
   s.ok("finding", "close", "T1", medium);
   assert.match(s.ok("round", "T1"), /^T1 repairing · round 2 of 3 · fix F-T1-2,F-T1-3 /, "the open keys go on, and the round counts");
   s.ok("finding", "close", "T1", other);
-  assert.match(s.ok("round", "T1"), /^T1 repairing · round 3 of 3 · fix F-T1-2 /, "a low key alone gets its round too (T804)");
+  assert.match(s.ok("round", "T1"), /^T1 repairing · round 3 of 3 · fix F-T1-2 /, "a key alone gets its round too");
 });
 
 function roundStore() {
@@ -6016,21 +6013,19 @@ test("T1269: a designer outside an arena needs no --branch; an arena candidate a
   assert.deepEqual(rows(s.dir, "runs").map((r) => r.id), ["R1", "R2"], "a refused run is not written");
 });
 
-test("T1269: the chief moves a low fix key of the round with --why and no gate; a medium key still needs the owner's gate, so the merge check still blocks on it", () => {
+test("T1269, T1411: a low finding is no fix key, so the chief moves it with no gate; a medium key still needs the owner's gate, so the merge check still blocks on it", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix the crash", "--size", "small");
   toReviewing(s, "T1");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the export skips the last row");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a typo in the error");
-  for (const k of ["F-T1-1", "F-T1-2"]) s.ok("finding", "triage", "T1", k, "fix");
+  s.ok("finding", "triage", "T1", "F-T1-1", "fix");
   s.ok("round", "T1");
-  assert.match(s.no("finding", "move", "T1", "F-T1-2", "--to", "Typo"), /F-T1-2 is a low fix of T1's current round: it moves to a follow-up task with your reason, which the decision trail keeps: sage finding move T1 F-T1-2 --to "<title>" --why "<reason>"\./);
-  assert.match(s.no("finding", "move", "T1", "F-T1-2", "--to", "Typo", "--why", " "), /--why needs the reason/);
   assert.match(s.ok("finding", "move", "T1", "F-T1-2", "--to", "Typo", "--why", "polish only: order 34"), /^F-T1-2 moved to T2 as F-T2-1 /);
   const moved = trail(s.dir).find((d) => d.decision.startsWith("F-T1-2 moved to T2"));
   assert.match(moved.why, /^the follow-up task \(from R\d+, low\): Typo · polish only: order 34$/, "the reason is in the decision trail, after the tool's own part (T1364)");
   assert.deepEqual(rows(s.dir, "gates"), [], "no gate");
-  assert.match(s.no("finding", "move", "T1", "F-T1-1", "--to", "Export", "--why", "later"), /^sage: F-T1-1 is a fix of T1's current round, so it stays on T1: .* Only a low fix of the round moves with --why alone, and F-T1-1 is medium\.$/, "a medium key keeps the gate");
+  assert.equal(s.no("finding", "move", "T1", "F-T1-1", "--to", "Export", "--why", "later"), KEY_STAYS("F-T1-1"), "a medium key keeps the gate");
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   assert.match(s.no("merge-check", "--sha", SHA, "--cycles", "1"), /T1 has open findings: F-T1-1\./, "the medium key stays on T1, so the merge check still sees it");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "high", "--summary", "a crash");

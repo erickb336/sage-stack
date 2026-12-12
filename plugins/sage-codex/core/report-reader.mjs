@@ -145,13 +145,16 @@ export function stopReason(text, cwd, { who, proof = true }) {
   return [problem && `sage: ${who} cannot read your report: ${problem}. ${READ_RULE}`, unproved && `sage: ${unproved}. ${PROOF_RULE}`].filter(Boolean).join(" ") || undefined;
 }
 const PROOF_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run)(?![\p{L}\p{N}])/iu;
-export function proofResults(text) {
+const FIX_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+fixed|fixed)(?![\p{L}\p{N}])/iu;
+function outcomes(text, form) {
   const results = new Map();
   for (const line of fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines])) {
-    const [, key, outcome] = PROOF_LINE.exec(line.slice(0, LINE_MAX)) ?? [];
+    const [, key, outcome] = form.exec(line.slice(0, LINE_MAX)) ?? [];
     if (/\d/.test(key) && !results.has(key)) results.set(key, outcome.toLowerCase().replace(/[ \t]+/g, " "));
   }
   return results;
 }
+export const proofResults = (text) => outcomes(text, PROOF_LINE);
+export const fixResults = (text) => outcomes(text, FIX_LINE);
 export const cleanReport = ({ result, severities, unreadable } = {}) => !unreadable && Array.isArray(severities) && severities.every((v) => v === "low") &&
   (["CLEAN", "PASS"].includes(result) || (["FINDINGS", "FAIL"].includes(result) && severities.length > 0));

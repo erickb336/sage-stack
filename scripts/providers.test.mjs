@@ -70,12 +70,16 @@ test("T91: comparison validates stored identities, integrity and legacy records 
   const original = JSON.parse(readFileSync(f.file, "utf8"));
   assert.deepEqual(f.compare(), { status: "match" });
   for (const changed of [{ task: "T2" }, { run: "R2" }, { role: "designer" }, { sha: "bad" }, { at: "yesterday" },
-    { text: 1 }, { text: "x".repeat((1 << 20) + 1) }, { reportHash: "0".repeat(64) }]) {
+    { text: 1 }, { text: "x".repeat((1 << 20) + 1) }, { reportHash: "0".repeat(64) }, { decisions: -1 }, { decisions: "3" }]) {
     writeFileSync(f.file, JSON.stringify({ ...original, ...changed }));
     const before = f.snapshot();
     assert.deepEqual(f.compare(), { status: "damaged" }, JSON.stringify(Object.keys(changed)));
     assert.deepEqual(f.snapshot(), before);
   }
+  const { decisions, ...legacy } = original;
+  assert.equal(typeof decisions, "number", "a kept report keeps the count of decision rows before it");
+  writeFileSync(f.file, JSON.stringify(legacy));
+  assert.deepEqual(f.compare(), { status: "match" }, "a report kept before the count existed still compares");
   for (const value of [null, [], { text: original.text }, { ...original, at: undefined }, { ...original, text: "\ud800" }]) {
     writeFileSync(f.file, JSON.stringify(value));
     assert.deepEqual(f.compare(), { status: "damaged" });
@@ -1129,9 +1133,11 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
       const links = [...result.stdout.matchAll(/\]\(<([^>]+)>\)/g)].map(([, target]) => target);
       assert.deepEqual(links, [
         `${join(f.plugin, "skills/sage/references/roles.md")}#canonical-first-read`,
+        join(f.plugin, "core/references/helper-gaps.md"),
         join(f.plugin, "skills/sage/references/commands.md"),
         join(f.plugin, "core/references/ci-repair.md"),
         join(f.plugin, "core/references/proof-check.md"),
+        join(f.plugin, "core/references/helper-gaps.md"),
         join(f.plugin, "core/references/ci-repair.md"),
       ]);
       for (const target of links) assert.ok(readFileSync(target.split("#")[0], "utf8").length > 0, target);
