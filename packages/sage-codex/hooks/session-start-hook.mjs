@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 import { agentCaps, PHRASES, readModeFile, startsInSageMode } from "sage-core";
 import { privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
-import { RECORD_RANGE } from "./owner-record.mjs";
-import { modeDirectory, TESTED_CODEX } from "./sage-codex-hook.mjs";
+import { RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
+import { modeDirectory } from "./sage-codex-hook.mjs";
 import { saveStartMark } from "./start-mark.mjs";
 import { ASK_INSTALL, hookState, pinWarning } from "./entries.mjs";
 import { LAUNCHER_VERSION, launcherFolder } from "./launch.mjs";
@@ -15,12 +15,11 @@ const ON_PHRASE = Object.keys(PHRASES).find((phrase) => PHRASES[phrase].sage ===
 const RESET_UNAVAILABLE = 'sage: the hook could not turn autopilot off in the saved mode of this session. Autopilot still merges nothing until the owner sends "autopilot on" again in this session.';
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-const minor = (version) => /^(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number);
 
 function codexVersion(transcriptPath) {
   try {
     const version = sessionMeta(transcriptPath).cli_version;
-    return typeof version === "string" && minor(version) ? version : null;
+    return typeof version === "string" && /^\d+\.\d+/.test(version) ? version : null;
   } catch { return null; }
 }
 
@@ -70,11 +69,11 @@ function agentLimit(values, need, user) {
   const V2 = "features.multi_agent_v2.max_concurrent_threads_per_session", get = (key) => values.get(key)?.value;
   const agentsKey = ["agents.max_concurrent_threads_per_session", "agents.max_threads"].find((key) => get(key) !== undefined);
   const agentsFix = `max_concurrent_threads_per_session = ${need} under [agents]`;
-  const agents = agentsKey && { allowed: get(agentsKey), from: `agents.max_concurrent_threads_per_session = ${get(agentsKey)}`, fix: agentsFix, file: values.get(agentsKey).file };
+  const agents = agentsKey && { allowed: get(agentsKey), from: `${agentsKey} = ${get(agentsKey)}`, fix: agentsFix, file: values.get(agentsKey).file };
   const v2 = get(V2) !== undefined ? { allowed: Math.max(get(V2) - 1, 0), from: `${V2} = ${get(V2)}, which counts the chief's own thread`, fix: `max_concurrent_threads_per_session = ${need + 1} under [features.multi_agent_v2]`, file: values.get(V2).file }
     : agents ?? { allowed: 3, from: "Codex's default of 4 threads, the chief's own included", fix: agentsFix, file: user };
   if (get("features.multi_agent_v2") === true || get("features.multi_agent_v2.enabled") === true) return v2;
-  const v1 = agents ?? { allowed: 6, from: "Codex's default of 6 agents in multi-agent v1, which the model may run while features.multi_agent_v2 is not turned on", fix: agentsFix, file: user };
+  const v1 = agents ?? { allowed: 6, from: "Codex's default of 6 agents in multi-agent v1", fix: agentsFix, file: user };
   return v1.allowed < v2.allowed ? v1 : v2;
 }
 
@@ -87,7 +86,7 @@ function threadWarning(input, codexHome, env) {
   const [all, alone] = [new Map([...own, ...project.flatMap(layer)]), new Map(own)].map((values) => agentLimit(values, need, user));
   const { allowed, from, fix, file } = alone.allowed < all.allowed ? alone : all;
   if (allowed >= need) return undefined;
-  return `sage: Codex runs at most ${allowed} agents at once in this session (${from}), and this project's agent cap is ${need} (max_agents, or cap.<project>). An agent over Codex's limit fails to start with "agent thread limit reached". To raise it, set ${fix} in ${file}, then start a new session. sage reads only ${user} and the project's .codex/config.toml (it counts that file only where it lowers the limit, because Codex skips it in a project that Codex does not trust), not a -c override, a profile or a managed config.`;
+  return `sage: Codex config estimate: ${allowed} agents (${from}). The project cap is ${need}. Overrides, profiles and managed settings can change capacity. If you reach the thread limit, set ${fix} in ${file}, then start a new session.`;
 }
 
 function sageOn(input, env) {
@@ -134,9 +133,6 @@ export function sessionStatus(input, { pluginRoot, codexHome, launcherVersion, e
   const plugin = readJson(join(pluginRoot, ".codex-plugin/plugin.json")).version;
   const version = codexVersion(input.transcript_path);
   const hooks = hookState(codexHome, env), total = hooks.events.length;
-  const [low, high] = TESTED_CODEX.map(minor);
-  const at = version && minor(version);
-  const inRange = at && (at[0] - low[0] || at[1] - low[1]) >= 0 && (at[0] - high[0] || at[1] - high[1]) <= 0;
   const limits = [resetWarning, start.warning, markWarning].filter(Boolean);
   const stale = hooks.events.filter((e) => e.state !== "ok").length, untrusted = hooks.present - hooks.trusted;
   if (stale) limits.push(`sage: ${stale} of the ${total} sage hook entries in ${hooks.file} ${stale === 1 ? "is" : "are"} missing or changed, so some sage rules do not run. To fix them, ${ASK_INSTALL}`);
@@ -145,7 +141,8 @@ export function sessionStatus(input, { pluginRoot, codexHome, launcherVersion, e
   if (!(launcherVersion >= LAUNCHER_VERSION)) limits.push(`sage: the sage hook launcher in ${launcherFolder(codexHome)} is older than this sage version. To update it, ${ASK_INSTALL}`);
   const pin = pinWarning(codexHome);
   if (pin) limits.push(pin);
-  if (!inRange) limits.push(`sage: ${version ? `sage was not tested with Codex ${version}` : "the hook could not read the Codex version"}, so some sage rules may not run. Autopilot merges in Codex ${RECORD_RANGE}.`);
+  if (!version) limits.push(`sage: the hook could not read the Codex version, so some sage rules may not run. Autopilot merges in Codex ${RECORD_RANGE}.`);
+  else if (!RECORD_VERSION.test(version)) limits.push(`sage: this session runs Codex ${version}. Autopilot merges only in Codex ${RECORD_RANGE}.`);
   const threads = threadWarning(input, codexHome, env);
   if (threads) limits.push(threads);
   const status = [

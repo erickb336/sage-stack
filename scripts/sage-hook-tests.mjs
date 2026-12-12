@@ -1107,10 +1107,10 @@ test("T240: the autopilot on phrase outside sage mode gets a note that names the
   assert.equal(note, 'sage: autopilot did not switch on, because it turns on only while sage mode is on. Ask the user to send "sage mode" first, then "autopilot on", each as a message alone.');
 });
 
-test("T240: a message that starts like a phrase gets the strong note; a mention in a sentence gets the soft one (F-T240-7)", async () => {
+test("T240: a message that starts like a phrase gets the strong note and a switch request gets the soft one (F-T240-7)", async () => {
   const strong = await modesAfter(["sage mode please"], { notes: true });
   assert.equal(strong.note, 'sage: the user\'s message did not switch, because a switch needs the exact phrase as the whole message. Ask the user to send "sage mode" or "sage mode off" alone, as a message of its own. Tell the user only if the message was not a question.');
-  const soft = await modesAfter([...S, "what does turning autopilot on do?"], { notes: true });
+  const soft = await modesAfter([...S, "please turn autopilot on"], { notes: true });
   assert.equal(soft.note, 'sage: the user\'s message names sage mode or autopilot with an on or off word, and did not switch. Only if the user meant a switch, ask the user to send "autopilot on" alone, as a message of its own. Tell the user only if the message was not a question.');
 });
 
