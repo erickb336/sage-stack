@@ -47,6 +47,7 @@ sage's hooks run from the owner's Codex hooks file (`<CODEX_HOME>/hooks.json`) t
 | Tool | Command | Fields besides `project` |
 | --- | --- | --- |
 | `init`, `status` | `init`, `status` | none |
+| `message` | `message <T> --json <json>` | Give the MCP tool `task` and `message`, the JSON object from the presentation skill. Send the printed text word for word. The tool also writes the page for a long message or a picture. For `gate_add`, give the file path. |
 | `link` | `link --to <folder>`, `link --separate` | `to`, or `separate` as `true`. Call it only after the owner's answer in the chat. It adds this checkout's row to `bindings.tsv` in the shared root. A project with a legacy logbook refuses, because only the move takes it over. |
 | `move` | `move --preview`, `move --plan <plan>`, `move --gate <G>` | One of `preview` as `true`, `plan` (the 8 hex of the preview's plan) or `gate` (the move gate's id), when the owner asks to move the project into one shared logbook. Show the preview as it is. `plan` opens the move gate: put it to the owner word for word. Call it with `gate` only after the owner's answer in the chat. A plan that no longer matches moves nothing: show a new preview. While a move's plan is saved, every tool of the project refuses and names `sage move --gate <G>`: call `move` with that gate, from any checkout of the project. |
 | `task_add` | `task add` | `title`, `name`, `size`, `priority`, and `risk`, `add`, `why`, `no-arena`, `kind`, `waits`, `milestone` |
