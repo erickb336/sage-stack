@@ -244,6 +244,15 @@ test("on resume with sage mode on, the status says that sage mode is on, not how
   assert.deepEqual(run({ hook_event_name: "SessionStart", source: "resume" }), output(`sage 0.1.0 is installed. Codex 0.164.0. sage hooks: 8 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`));
 });
 
+test("the Codex guide shows the warnings that SessionStart gives for missing trust and an older Codex", (t) => {
+  const guide = readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8");
+  for (const options of [{ trust: ALL.slice(0, 5), cliVersion: "0.168.0" }, { trust: ALL, cliVersion: "0.163.0" }]) {
+    const { systemMessage } = installed(t, options).run({ hook_event_name: "SessionStart", source: "startup" });
+    assert.ok(systemMessage && guide.includes(systemMessage), systemMessage);
+  }
+  assert.doesNotMatch(guide, /sage was not tested with Codex|outside the tested range/);
+});
+
 test("the Codex guide carries the owner's lines for install, trust, removal, the tools and the push limit (R1670, R1671-1, R1671-3, R1665-8)", () => {
   const guide = readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8").replace(/\s+/g, " ");
   for (const line of [
@@ -254,7 +263,6 @@ test("the Codex guide carries the owner's lines for install, trust, removal, the
     "Codex keeps the trust records of the sage hooks in your Codex config",
     "An update needs no new trust. Codex trusts each sage entry of your hooks file by its text and its place, not by sage's files",
     "It removes the 8 sage entries from your hooks file and the `~/.codex/sage-hooks` folder. Your own hooks stay.",
-    "sage: sage was not tested with Codex 0.168.0, so some sage rules may not run. Autopilot merges in Codex 0.164 and later.",
     "Codex 0.164.0 runs no hook for text that an agent types into a shell that still runs (`write_stdin`, for example after `zsh -i`). That text passes every sage rule",
   ]) assert.ok(guide.includes(line), line);
   assert.doesNotMatch(guide, /the chief and the leads use/);
