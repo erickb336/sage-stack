@@ -619,6 +619,15 @@ async function carryWorld(t, cycles = [[1, 1], [2, 2]]) {
     assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
     assert.match(await w.lead("verdict", { task: "T1", kind, sha, cycle, pr: 5, run }), new RegExp(`^T1 ${kind}`));
   };
+  const found = async (sha) => {
+    const run = (await w.lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
+    w.tool.keepReport(w.project, { task: "T1", run, role: "code-reviewer", sha, text: FOUND.replaceAll(SHA, sha) }, w.env);
+    const key = (await w.lead("finding_add", { task: "T1", source: "code-reviewer", severity: "medium", summary: "a.js:1 a bad value", run, class: "other" })).split(" ")[0];
+    assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
+    assert.match(await w.lead("verdict", { task: "T1", kind: "findings", sha, cycle: 1, pr: 5, run }), /^T1 findings/);
+    await w.call("finding_triage", { task: "T1", key, decision: "fix" });
+    assert.match(await w.call("finding_close", { task: "T1", key }), new RegExp(`^${key} `), "a closed finding: only the findings verdict can refuse");
+  };
   await checks(h1);
   for (const [code, qa] of cycles) {
     await review(h1, code, "code-reviewer", "review-clean", "CLEAN");
@@ -630,7 +639,7 @@ async function carryWorld(t, cycles = [[1, 1], [2, 2]]) {
   git("checkout", "-q", "sage/t1-a");
   git("merge", "-q", "--no-ff", "--no-edit", "main");
   const h2 = git("rev-parse", "HEAD");
-  return { ...w, git, work, checks, review, h1, h2 };
+  return { ...w, git, work, checks, review, found, h1, h2 };
 }
 
 test("T1087: lead verifying carries two backed cycles after fresh target checks", async t => {
@@ -670,7 +679,29 @@ test("T1087: branchless direct verification keeps ledger evidence but cannot car
   assert.match(await w.call("task_set", { task: "T1", fields: { state: "verified" } }), /^T1 verified/, "direct evidence on the latest ledger SHA still verifies");
 });
 
-for (const scenario of ["absent checks", "failed checks", "stale checks", "incomplete cycles", "split cycles", "partial replacement", "changed patch", "merge edit", "missing Git", "intermediate review"]) {
+const mergeMainAgain = (w) => {
+  w.git("checkout", "-q", "main");
+  w.work("more", "more main\n");
+  w.git("update-ref", "refs/remotes/origin/main", "main");
+  w.git("checkout", "-q", "sage/t1-a");
+  w.git("merge", "-q", "--no-ff", "--no-edit", "main");
+  return w.git("rev-parse", "HEAD");
+};
+
+test("T1430: a clean review on a middle head and a partial clean cycle on the merged head keep the carry in both transitions; the cycles never add up", async t => {
+  const w = await carryWorld(t);
+  await w.review(w.h2, 1, "code-reviewer", "review-clean", "CLEAN");
+  const h3 = mergeMainAgain(w);
+  await w.checks(h3);
+  await w.review(h3, 3, "code-reviewer", "review-clean", "CLEAN");
+  assert.match(await w.lead("task_set", { task: "T1", fields: { state: "verifying" } }), /^T1 verifying/);
+  assert.match(await w.call("task_set", { task: "T1", fields: { state: "verified" } }), /^T1 verified/);
+  assert.match(await w.call("merge_check", { sha: h3, pr: 5, cycles: 2 }), new RegExp(`2 clean cycles, cycles carried from ${w.h1}`));
+  await w.review(h3, 3, "qa", "qa-pass", "PASS");
+  assert.match((await w.call("merge_check", { sha: h3, pr: 5, cycles: 3 })).error, /2 of 3 clean cycles/, "the head's own clean cycle does not add to the 2 carried ones");
+});
+
+for (const scenario of ["absent checks", "failed checks", "stale checks", "incomplete cycles", "split cycles", "own findings", "changed patch", "merge edit", "missing Git", "intermediate findings"]) {
   test(`T1087: both transitions refuse ${scenario}`, async t => {
     const w = await carryWorld(t, scenario === "incomplete cycles" ? [[1, 0], [2, 0]] : scenario === "split cycles" ? [[1, 2], [3, 4]] : undefined);
     let target = w.h2;
@@ -681,18 +712,13 @@ for (const scenario of ["absent checks", "failed checks", "stale checks", "incom
       w.git("commit", "-q", "--amend", "--no-edit");
       target = w.git("rev-parse", "HEAD");
     }
-    if (scenario === "intermediate review") {
-      await w.review(w.h2, 1, "code-reviewer", "review-clean", "CLEAN");
-      w.git("checkout", "-q", "main");
-      w.work("more", "more main\n");
-      w.git("update-ref", "refs/remotes/origin/main", "main");
-      w.git("checkout", "-q", "sage/t1-a");
-      w.git("merge", "-q", "--no-ff", "--no-edit", "main");
-      target = w.git("rev-parse", "HEAD");
+    if (scenario === "intermediate findings") {
+      await w.found(w.h2);
+      target = mergeMainAgain(w);
     }
     if (!["absent checks", "stale checks"].includes(scenario)) await w.checks(target, scenario === "failed checks" ? "checks-fail" : "checks-pass");
     if (scenario === "stale checks") await w.checks(w.h1);
-    if (scenario === "partial replacement") await w.review(target, 1, "code-reviewer", "review-clean", "CLEAN");
+    if (scenario === "own findings") await w.found(target);
     if (scenario === "missing Git") w.git("update-ref", "-d", "refs/remotes/origin/main");
     assert.ok((await w.lead("task_set", { task: "T1", fields: { state: "verifying" } })).denied, "lead must refuse");
     assert.match(await w.call("task_set", { task: "T1", fields: { state: "verifying" } }), /^T1 verifying/);
