@@ -1128,6 +1128,7 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
     if (role === "lead") {
       const links = [...result.stdout.matchAll(/\]\(<([^>]+)>\)/g)].map(([, target]) => target);
       assert.deepEqual(links, [
+        `${join(f.plugin, "skills/sage/references/roles.md")}#recover-a-closed-connection`,
         `${join(f.plugin, "skills/sage/references/roles.md")}#canonical-first-read`,
         join(f.plugin, "skills/sage/references/commands.md"),
         join(f.plugin, "core/references/ci-repair.md"),
@@ -1135,7 +1136,9 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
         join(f.plugin, "core/references/ci-repair.md"),
       ]);
       for (const target of links) assert.ok(readFileSync(target.split("#")[0], "utf8").length > 0, target);
-      assert.match(readFileSync(links[0].split("#")[0], "utf8"), /^## Canonical first read$/m);
+      const roles = readFileSync(join(f.plugin, "skills/sage/references/roles.md"), "utf8");
+      assert.match(roles, /^## Recover a closed connection$/m);
+      assert.match(roles, /^## Canonical first read$/m);
     }
   }
 });
