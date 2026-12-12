@@ -9,12 +9,13 @@ const calm = tables => {
   tables.tasks = tables.tasks.map(task => ["T10", "T30"].includes(task.id) ? { ...task, state: "building" } : task);
   tables.runs = tables.runs.map(run => run.id === "R1" ? { ...run, status: "done" } : run);
 };
+export const STOPPED_HOURS = 0.4;
 const EDITS = {
   asks: () => {},
   calm,
   quiet: (tables, at) => { calm(tables); tables.runs = tables.runs.map(run => ({ ...run, status: "done", ended: at(0.2) })); },
   empty: tables => { for (const name of Object.keys(tables)) tables[name] = []; },
-  stopped: (tables, at) => { calm(tables); tables.runs = tables.runs.map(run => run.id === "R2" ? { ...run, status: "failed", ended: at(0.4) } : run); },
+  stopped: (tables, at) => { calm(tables); tables.runs = tables.runs.map(run => run.id === "R2" ? { ...run, status: "failed", ended: at(STOPPED_HOURS) } : run); },
 };
 const CHIEF_AGE = { live: 0.02, quiet: 2, none: null };
 
