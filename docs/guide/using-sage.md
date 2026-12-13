@@ -385,8 +385,9 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 
 | A finding of a helper | What the lead does |
 | --- | --- |
-| Medium or high | After the proof check, it sends the finding to a repair round. |
-| Medium, and the proof check did not show it again | It drops the finding (`dismiss --proof`) and lists it in its report. |
+| Medium or high, reproduced | It sends the finding to a repair round (`fix --proof`). |
+| Medium or high, could not run | The report says `INCOMPLETE`. That key backs only `fix --proof`, even when setup was unavailable. |
+| Medium, not reproduced | It drops the finding (`dismiss --proof`) and lists it in its report. |
 | High, and the proof check did not show it again, or it has no proof | It gives the finding to the chief, which decides. |
 | Low | It leaves the finding open on the task's polish list, dismisses it with a reason, adds it to a round, or gives it to the chief to move to a follow-up task. |
 
@@ -451,7 +452,17 @@ The second row holds for every role except the implementer, which may change its
 - one command and the output line that shows the problem, or a screenshot and its steps;
 - the hook stops the agent once when a proof is missing, or when the command stops a process, uses git stash, runs inline code, runs git that does more than read, or writes outside the scratch folder.
 
-Before any verdict and any repair round of a cycle with such a finding, one QA run, the proof check, reruns each proof on a fresh copy of the head, after the project's dependency install. `finding triage --proof R<n>` names that run, and the state tool checks it. Its report backs no verdict, and a run whose medium findings were all dropped gives its clean verdict.
+Before any verdict or repair round of a cycle with such a finding, one QA run checks each proof on a fresh copy of the head. QA installs the project's dependencies there if needed.
+
+In Codex, the start hook checks the QA assignment and branch head. It gives QA a private, detached copy in that run's scratch folder. The copy reads the project's Git objects and has its own index and no remote.
+
+- In Codex, QA never creates a worktree. If setup is unavailable, for example because the tree has a link or submodule, QA runs no proof and lists every key as `could not run`.
+- The Codex stop hook removes only the copy it can verify. If cleanup fails or Codex stops early, tell the chief the remaining path. A lost or replaced copy, a changed branch head or a wrong head in the report leaves no proof for triage.
+- In Claude Code, QA creates and removes a detached worktree in its scratch folder.
+
+QA gives each assigned key one outcome. RESULT is `INCOMPLETE` if any proof could not run and `PASS` otherwise. Either result can end as done when all keys have an outcome.
+
+The state tool checks the run named by `finding triage --proof R<n>`. A blocked run backs no triage, and a proof report backs no verdict. A review whose only blocking findings were dropped gives its clean verdict.
 
 An open low finding never blocks a merge; it stays on the task's polish list. The board in the chat shows each finding of a task (`show board T<n>`), and the board's Pull requests page counts the open findings of each PR. An open medium or high finding blocks the move to verifying and the merge.
 
@@ -481,7 +492,7 @@ A cycle is **cleared** when you moved or dismissed each of its findings above lo
 - A large task without a risk flag counts one cleared cycle as its second clean cycle, so it needs no other full cycle.
 - The head still needs one fully clean cycle, and a task with a risk flag needs 2.
 - A low finding needs no question from you, and the chief's own move or dismissal clears no cycle. A clean verdict does not change this: a cycle whose finding the chief alone moved or dismissed is not fully clean.
-- A medium finding that the proof check did not reproduce is dropped, and its cycle stays fully clean.
+- A medium finding with the outcome `not reproduced` is dropped, and its cycle stays fully clean. A proof that could not run cannot drop a finding.
 
 **A finding moved in before the build.** When the chief moves a review or QA finding into a task that has not started its build (a new follow-up task, or a task at framed to briefed), the finding joins that task's brief:
 

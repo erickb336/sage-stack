@@ -147,11 +147,36 @@ export function stopReason(text, cwd, { who, proof = true }) {
 const PROOF_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run)(?![\p{L}\p{N}])/iu;
 export function proofResults(text) {
   const results = new Map();
+  let malformed;
   for (const line of fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines])) {
     const [, key, outcome] = PROOF_LINE.exec(line.slice(0, LINE_MAX)) ?? [];
-    if (/\d/.test(key) && !results.has(key)) results.set(key, outcome.toLowerCase().replace(/[ \t]+/g, " "));
+    if (/\d/.test(key)) results.set(key, results.has(key) ? undefined : outcome.toLowerCase().replace(/[ \t]+/g, " "));
+    else malformed ??= /^(?:[-*+]\s+)?(F-T\d+-\d+)\b/.exec(line)?.[1];
   }
+  if (malformed && results.size) results.set(malformed, undefined);
   return results;
+}
+
+export function branchCommits(text) {
+  const branch = fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "BRANCH").flatMap((f) => [f.rest, ...f.lines]).join("\n");
+  const full = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/gi;
+  const named = [...new Set((branch.match(full) ?? []).map((s) => s.toLowerCase()))];
+  const heads = [...branch.matchAll(/\bhead\b[^\n]{0,40}?(?<![0-9a-f])([0-9a-f]{40})(?![0-9a-f])/gi)].map(match => match[1].toLowerCase());
+  return { named, heads };
+}
+
+export function validProof(text, results, assignment) {
+  const outcomes = [...results.values()];
+  if (!outcomes.length || outcomes.includes(undefined)) return false;
+  const report = readReport(text, { requireComplete: true });
+  if (report.unreadable || report.findings.length || report.result !== (outcomes.includes("could not run") ? "INCOMPLETE" : "PASS")) return false;
+  const status = fieldsOf(text, REPORT_FIELDS).find(field => field.name === "STATUS");
+  if (status?.rest !== "done") return false;
+  if (!assignment) return true;
+  const { keys, head, ready } = assignment, { heads } = branchCommits(text);
+  return Array.isArray(keys) && keys.length === results.size && new Set(keys).size === keys.length &&
+    keys.every(key => results.has(key)) && heads.length > 0 && heads.every(sha => sha === head) &&
+    (ready === true || outcomes.every(value => value === "could not run"));
 }
 export const cleanReport = ({ result, severities, unreadable } = {}) => !unreadable && Array.isArray(severities) && severities.every((v) => v === "low") &&
   (["CLEAN", "PASS"].includes(result) || (["FINDINGS", "FAIL"].includes(result) && severities.length > 0));

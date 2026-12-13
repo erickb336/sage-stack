@@ -84,12 +84,12 @@ function proofAssignment(t) {
   writeFileSync(join(w.project, "tracked"), "dirty");
   w.ok("task", "T1", "set", "branch=sage/t1");
   w.add("qa");
-  const scope = (sha = head, who = name) => w.check(who, brief().replace("the scope of T1.", "Proof check " + sha + "\nF-T1-1"));
+  const scope = (sha = head, who = name, keys = "F-T1-1") => w.check(who, brief().replace("the scope of T1.", "Proof check " + sha + "\n" + keys));
   scope();
-  const stop = async (outcome = "reproduced", result = "PASS", extra = {}) => {
+  const stop = async (outcome = "reproduced", result = "PASS", extra = {}, reported = head) => {
     const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
     return reportGate({ hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: w.start(name).transcript_path,
-      stop_hook_active: false, last_assistant_message: `STATUS done\nRESULT ${result}\nEVIDENCE\n- F-T1-1 ${outcome}\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH sage/t1 head ${head}`, ...extra }, w.env);
+      stop_hook_active: false, last_assistant_message: `STATUS done\nRESULT ${result}\nEVIDENCE\n- F-T1-1 ${outcome}\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH sage/t1 head ${reported}`, ...extra }, w.env);
   };
   const copy = () => /^Proof copy: (.+)$/m.exec(w.note(name))?.[1];
   const root = join(w.env.SAGE_WORKTREES, basename(w.book), "scratch", "R1");
@@ -155,8 +155,64 @@ test("T1470: cleanup refuses a replacement folder and preserves unrelated scratc
   mkdirSync(path);
   writeFileSync(join(path, "keep"), "other");
   assert.match((await w.stop()).systemMessage, /could not verify or remove/);
+  assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
   assert.equal(readFileSync(join(path, "keep"), "utf8"), "other");
   assert.equal(readFileSync(join(saved, "tracked"), "utf8"), "reviewed");
+});
+
+for (const change of ["missing", "linked", "copy head", "branch head", "reported head"]) {
+  test("T1470: no proof survives a change to " + change, async t => {
+    const w = proofAssignment(t), copy = w.copy(), saved = join(w.root, "saved");
+    if (["missing", "linked"].includes(change)) renameSync(copy, saved);
+    if (change === "linked") symlinkSync(saved, copy);
+    if (change === "branch head") w.commit();
+    if (change === "copy head") writeFileSync(join(copy, ".git/HEAD"), "f".repeat(40) + "\n");
+    await w.stop("reproduced", "PASS", {}, change === "reported head" ? "f".repeat(40) : w.head);
+    assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
+    if (change === "linked") assert.equal(readFileSync(join(copy, "tracked"), "utf8"), "reviewed");
+    if (["branch head", "reported head"].includes(change)) assert.ok(!existsSync(copy));
+  });
+}
+
+const twoKeys = "F-T1-1\n  proof: git status\n  saw: F-T1-3\nF-T1-2\n  no proof";
+for (const [problem, outcomes] of [
+  ["missing", "reproduced"],
+  ["unassigned", "reproduced\n- F-T1-2 reproduced\n- F-T1-3 reproduced"],
+  ["twice", "reproduced\n- F-T1-2 reproduced\n- F-T1-2 reproduced"],
+  ["contradiction", "reproduced\n- F-T1-1 could not run\n- F-T1-2 reproduced"],
+  ["invalid", "reproduced\n- F-T1-2 not reproduced\n- F-T1-2 skipped"],
+  ["false pass", "reproduced\n- F-T1-2 could not run"],
+]) {
+  test("T1470: reject proof evidence with " + problem + " outcomes", async t => {
+    const w = proofAssignment(t);
+    w.scope(w.head, w.name, twoKeys);
+    const copy = w.copy();
+    assert.ok(copy);
+    await w.stop(outcomes);
+    assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
+    assert.ok(!existsSync(copy));
+  });
+}
+
+test("T1470: the checked assignment binds its keys even when the brief changes", async t => {
+  const w = proofAssignment(t);
+  for (const keys of ["", "F-T2-1", "F-T1-1\nF-T1-1"]) {
+    w.scope(w.head, w.name, keys);
+    stopped(w.note(w.name));
+  }
+  w.scope(w.head, w.name, twoKeys.replace("  proof:", "  - proof:").replace("  saw:", "  - saw:"));
+  assert.ok(w.copy());
+  w.scope();
+  assert.deepEqual(await w.stop("could not run\n  tool missing\n- F-T1-2 not reproduced", "INCOMPLETE"), {});
+  assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.json"))).sha, w.head);
+});
+
+test("T1470: no proof outcome without a checked proof assignment", async t => {
+  const w = proofAssignment(t);
+  w.check(w.name);
+  assert.match(w.note(w.name), /Your current assignment/);
+  await w.stop();
+  assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
 });
 
 test("T1470: the proof root cannot be inside the project, and setup failure cannot pass", async t => {

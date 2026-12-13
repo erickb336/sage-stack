@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { proofResults, readReport } from "sage-core";
+import { proofAssignment, proofResults, validProof } from "sage-core";
 import { tool } from "../skills/sage/sage.mjs";
 import { privateDirectory, readState, saveState } from "./hook-state.mjs";
 
@@ -31,11 +31,12 @@ function checkoutWithBorrowedObjects(project, path, head, env) {
 }
 
 export function startProof(project, child, scope, tip, session, env) {
-  if (!/^Proof check\b/i.test(scope)) return {};
-  const head = /^Proof check ([a-f0-9]{40})$/.exec(scope.split("\n")[0])?.[1];
-  if (child.role !== "qa" || !head || tip !== head) return { why: "A proof check needs the assigned QA run and its full branch head." };
+  const assignment = proofAssignment(scope, child.task);
+  if (!assignment) return {};
+  const { head } = assignment;
+  if (child.role !== "qa" || !head || tip !== head) return { why: "A proof check needs the assigned QA run, its full branch head and each finding key once on its own line." };
   const file = receipt(project, child.run, env), root = runFolder(project, child.run, env);
-  const record = { ...child, head, session, name: "proof-" + randomUUID() };
+  const record = { ...child, ...assignment, session, name: "proof-" + randomUUID() };
   try { writeFileSync(file, JSON.stringify(record), { flag: "wx", mode: 0o600 }); }
   catch { return { why: "The proof check could not claim a fresh copy for this run." }; }
   try {
@@ -48,7 +49,7 @@ export function startProof(project, child, scope, tip, session, env) {
     record.identity = identity(path);
     saveState(file, record);
     checkoutWithBorrowedObjects(project, path, head, env);
-    saveState(file, { ...record, ready: true });
+    saveState(file, { ...record, ready: true, git: identity(join(path, ".git")) });
     return { note: `Proof copy: ${path}\nDetached head ${head}. Sage removes this copy at stop.` };
   } catch {
     return { note: "Proof copy unavailable. Run no proofs. Give RESULT INCOMPLETE and could not run for every key." };
@@ -56,24 +57,27 @@ export function startProof(project, child, scope, tip, session, env) {
 }
 
 export function finishProof(project, child, input, env) {
+  const text = input.last_assistant_message, results = proofResults(text);
   let record;
   try { record = readState(receipt(project, child.run, env)); }
-  catch (error) { if (error.code === "ENOENT") return {}; throw error; }
+  catch (error) { if (error.code === "ENOENT") return results.size ? { valid: false } : {}; throw error; }
   if (input.session_id !== record.session || (input.agent_id !== undefined && input.agent_id !== child.thread) ||
     Object.keys(child).some(key => record[key] !== child[key]) || !/^proof-[0-9a-f-]{36}$/.test(record.name))
     throw Error("the proof receipt does not match this child");
-  const text = input.last_assistant_message;
-  const outcomes = [...proofResults(text ?? "").values()];
-  const valid = outcomes.length > 0 && (record.ready === true || outcomes.every(value => value === "could not run")) &&
-    readReport(text).result === (outcomes.includes("could not run") ? "INCOMPLETE" : "PASS");
-  if (record.identity) {
+  if (record.ready || record.identity) {
     const path = join(runFolder(project, child.run, env), record.name);
     try {
       if (identity(path) !== record.identity) throw Error("the proof folder changed");
+      if (record.ready) {
+        const git = join(path, ".git"), head = join(git, "HEAD");
+        if (identity(git) !== record.git) throw Error("the Git folder changed");
+        const info = lstatSync(head);
+        if (!info.isFile() || info.size !== 41 || readFileSync(head, "utf8") !== record.head + "\n") throw Error("the detached head changed");
+      }
       rmSync(path, { recursive: true });
     } catch {
-      return { valid, warning: `sage: could not verify or remove the proof copy at ${path}. Tell the chief.` };
+      return { valid: false, warning: `sage: could not verify or remove the proof copy at ${path}. This report backs no triage. Tell the chief.` };
     }
   }
-  return { valid };
+  return { valid: validProof(text, results, record), head: record.head };
 }

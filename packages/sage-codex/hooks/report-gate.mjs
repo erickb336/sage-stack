@@ -118,6 +118,8 @@ function keep(meta, name, text, env, input) {
     if (child.role === "lead" || typeof text !== "string") return proof.warning;
     if (proof.valid === false) return proof.warning ?? "sage: this proof report has no valid outcomes for its setup. It backs no triage.";
     const head = branchHead(project, child.run, env);
+    if (proof.valid && (proof.head !== bound.tip || proof.head !== head))
+      return "sage: the proof head no longer matches the assigned branch. This report backs no triage.";
     const sha = WRITERS.includes(child.role) || bound.tip === head ? head : "";
     const outputs = child.role === "qa" && text.includes("Instruction {") ? caseOutputs(transcript, child.thread) : [];
     tool.keepRunActor(project, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);

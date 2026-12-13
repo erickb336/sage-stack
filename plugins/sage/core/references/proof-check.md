@@ -33,7 +33,7 @@ The state tool checks each `--proof`: a done `qa` run of the same task, whose ke
 Use the ten fields. Put these in them:
 
 - GOAL: rerun the proof of each finding below on a fresh copy of the head, and give each one an outcome.
-- SCOPE: start with `SCOPE: Proof check <sha>` on its own line. Replace `<sha>` with the full 40-character head of the task branch. On the next lines give each key (`F-T<n>-<k>`) with its proof lines, copied word for word from the review's report. A finding with no proof line gets the line `no proof`.
+- SCOPE: start with `SCOPE: Proof check <sha>` on its own line. Replace `<sha>` with the full 40-character head of the task branch. Give each key (`F-T<n>-<k>`) once on its own line. Under each key copy the proof lines word for word from the review's report. A finding with no proof line gets the line `no proof`.
 - ACCEPTANCE: one EVIDENCE line for each key. Give RESULT INCOMPLETE if any proof could not run, otherwise RESULT PASS. Give FINDINGS none.
 - FORBIDDEN: no fix, no change of a proof, no command beyond the required reads, setup, proofs and cleanup below.
 
@@ -47,7 +47,7 @@ The QA agent's own text gives it the steps. In short:
    - reproduced: the problem shows again;
    - not reproduced: the command ran, and the problem does not show; also a finding with no proof;
    - could not run: the command did not run (a refusal, yours or a hook's, a missing tool, a setup step that the proof does not give).
-6. In Codex, the stop hook removes only the copy it made. In Claude Code, remove your worktree.
+6. In Codex, the stop hook removes only the copy it made. If it cannot verify a copy it supplied, or the head changed, the report backs no triage. Tell the chief about any copy left behind. In Claude Code, remove your worktree.
 
 ## Limits
 
