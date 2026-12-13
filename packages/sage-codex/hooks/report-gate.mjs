@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPORT_FIELDS, TEAM, missingFields, stopReason } from "sage-core";
 import { tool } from "../skills/sage/sage.mjs";
-import { briefProject } from "./hook-state.mjs";
+import { modeDirectory, readState } from "./hook-state.mjs";
 
 const UNREAD = "sage: the report check could not read this agent's stop, so it did not check its report.";
 
@@ -44,17 +45,26 @@ export function reviewChild(meta, roles = REPORT_ROLES) {
   return { role: roles[role], task: `T${number}`, run: run.toUpperCase(), thread: meta.id };
 }
 const REVIEW_NAME = /^sage_(?:code_reviewer|security_reviewer|ux_reviewer|qa)(?:_|$)/i;
-const bindingOf =(cwd, run, env) => join(tool.storeDir(cwd, env), "kept", `${run}.child`);
-export function bindChild(child, view, cwd, env) {
-  const path = bindingOf(cwd, child.run, env);
+const bindingOf = (cwd, run, env) => join(tool.storeDir(cwd, env), "kept", `${run}.child`);
+function childProjectFile({ thread, role, task, run }, env) {
+  const key = createHash("sha256").update(JSON.stringify([thread, role, task, run])).digest("hex");
+  return join(modeDirectory(env), "children", key + ".json");
+}
+
+function claim(path, record, key) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   try {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    const tip = child.role === "lead" ? "" : branchHead(cwd, child.run, env, view);
-    writeFileSync(path, JSON.stringify({ thread: child.thread, tip }), { flag: "wx", mode: 0o600 });
+    writeFileSync(path, JSON.stringify(record), { flag: "wx", mode: 0o600 });
     return true;
   } catch (error) {
-    return error.code === "EEXIST" && JSON.parse(readFileSync(path, "utf8"))?.thread === child.thread;
+    return error.code === "EEXIST" && readState(path)?.[key] === record[key];
   }
+}
+
+export function bindChild(child, view, cwd, env) {
+  if (!claim(childProjectFile(child, env), { project: cwd }, "project")) return false;
+  const tip = child.role === "lead" ? "" : branchHead(cwd, child.run, env, view);
+  return claim(bindingOf(cwd, child.run, env), { thread: child.thread, tip }, "thread");
 }
 const WRITERS = ["implementer", "arena-judge", "designer"];
 function branchHead(cwd, run, env, view = tool.logbookView(cwd, env)) {
@@ -89,18 +99,24 @@ function caseOutputs(path, thread) {
   } finally { closeSync(fd); }
 }
 
-function keep(meta, text, cwd, env, transcript) {
-  const child = reviewChild(meta);
-  if (!child || typeof text !== "string" || typeof cwd !== "string") return undefined;
+function keep(meta, name, text, env, transcript) {
+  const child = reviewChild(meta, CHILD_ROLES);
+  if (!child) return;
   try {
-    const bound = JSON.parse(readFileSync(bindingOf(cwd, child.run, env), "utf8"));
+    const { project } = readState(childProjectFile(child, env));
+    if (typeof project !== "string" || !isAbsolute(project)) throw Error("the child's project is missing");
+    const bound = readState(bindingOf(project, child.run, env));
     if (bound?.thread !== child.thread) return `sage: ${child.run}'s report is not kept: this agent is not the child that started for ${child.run}.`;
-    const head = branchHead(cwd, child.run, env);
+    keepRunText(project, "reports", name, text, env);
+    keepTokens(child, transcript, project, env);
+    if (child.role === "lead" || typeof text !== "string") return;
+    const head = branchHead(project, child.run, env);
     const sha = WRITERS.includes(child.role) || bound.tip === head ? head : "";
     const outputs = child.role === "qa" && text.includes("Instruction {") ? caseOutputs(transcript, child.thread) : [];
-    tool.keepRunActor(cwd, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);
-    tool.keepReport(cwd, { role: child.role, task: child.task, run: child.run, sha, text }, env);
+    tool.keepRunActor(project, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);
+    tool.keepReport(project, { role: child.role, task: child.task, run: child.run, sha, text }, env);
   } catch (error) {
+    if (child.role === "lead" && error?.code === "ENOENT") return;
     return error?.code === "ENOENT" ? `sage: ${child.run}'s report is not kept: no child started for ${child.run} while it ran.` : `sage: ${child.run}'s report is not kept: ${error?.message ?? error}`;
   }
   return undefined;
@@ -136,9 +152,7 @@ export function tokenTotal(path, thread) {
   }
   return { reason: `the session record has no token_usage_record line of this agent in its last ${TAIL_BYTES >> 20} MiB` };
 }
-function keepTokens(meta, path, cwd, env) {
-  const child = reviewChild(meta, CHILD_ROLES);
-  if (!child || typeof cwd !== "string") return;
+function keepTokens(child, path, cwd, env) {
   const { tokens, spend, reason } = tokenTotal(path, child.thread);
   try { if (spend) tool.keepSpend(cwd, { run: child.run, spend }, env); } catch {}
   try {
@@ -156,13 +170,7 @@ export function reportGate(input, env = process.env) {
   const missing = sageName(task) ? missingFields(REPORT_FIELDS, message ?? "") : [];
   const reason = !missing.length && !input.stop_hook_active && REVIEW_NAME.test(task) ? stopReason(message, typeof input.cwd === "string" ? input.cwd : process.cwd(), { who: "the report check" }) : undefined;
   if (reason) return { decision: "block", reason };
-  let unkept;
-  if (sageName(task) && (!missing.length || input.stop_hook_active)) {
-    const project = briefProject(input.cwd, input.session_id, task, env);
-    unkept = keep(meta, message, project, env, input.agent_transcript_path);
-    keepRunText(project, "reports", task, message, env);
-    keepTokens(meta, input.agent_transcript_path, project, env);
-  }
+  const unkept = !missing.length || input.stop_hook_active ? keep(meta, task, message, env, input.agent_transcript_path) : undefined;
   if (!missing.length) return unkept ? { systemMessage: unkept } : {};
   if (input.stop_hook_active) return { systemMessage: [`sage: the agent ${task} ended without a full report (no ${missing.join(", ")}). The chief reads it as it is.`, unkept].filter(Boolean).join(" ") };
   return { decision: "block", reason: `sage: your report has no ${missing.join(", ")}. End with the sage report: ${REPORT_FIELDS.join(", ")}, each at the start of a line that is not in a list or a code block, with "none" where a field has nothing.` };

@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,12 +17,12 @@ const FIELDS = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY",
 const brief = (skip = []) => FIELDS.filter((f) => !skip.includes(f)).map((f) => (f === "FORBIDDEN" ? "FORBIDDEN: never push to main.\nNever run real ps." : `${f}: the ${f.toLowerCase()} of T1.`)).join("\n");
 const NO_BRIEF = "sage: no checked brief for this task.";
 
-function world(t) {
+function world(t, shared) {
   const dir = mkdtempSync(join(tmpdir(), "sage-codex-brief-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, "project");
   spawnSync("git", ["init", "-q", "-b", "sage/t1", project]);
-  const env = { ...process.env, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_HOME: join(dir, "codex-home", "sage"), SAGE_WORKTREES: join(dir, "worktrees") };
+  const env = shared ?? { ...process.env, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_HOME: join(dir, "codex-home", "sage"), SAGE_WORKTREES: join(dir, "worktrees") };
   const sage = (...args) => spawnSync(process.execPath, [TOOL, ...args, "--project", project], { encoding: "utf8", env });
   const threads = new Map();
   const child = (name) => {
@@ -45,8 +45,8 @@ function world(t) {
   return { dir, project, env, sage, start, spawned, send, context, session: common.session_id };
 }
 
-function assignment(t) {
-  const w = world(t);
+function assignment(t, shared) {
+  const w = world(t, shared);
   const ok = (...args) => {
     const r = w.sage(...args);
     assert.equal(r.status, 0, r.stderr);
@@ -85,6 +85,9 @@ test("T1463: the current assignment precedes full standing orders and the exact 
   for (const [run, decision] of [
     ["R1", "The earlier stop ended idle checks. The owner later approved a local review."],
     ["R2", "The owner still forbids this review. Stop before reading the change."],
+    ["R3", "The owner paused dispatch for a quiet restart. After the restart the owner explicitly resumed this review and assigned it again."],
+    ["R4", "After that resume the owner paused this review again. Stop until the owner resumes it."],
+    ["R5", "The scope of the owner's pause is unclear. Stop and report the conflict."],
   ]) {
     assert.equal(w.add("code-reviewer"), run);
     const name = "sage_code_reviewer_t1_" + run.toLowerCase();
@@ -177,6 +180,77 @@ test("T1463: the assigned project supplies the start and retained report without
   assert.deepEqual(reportGate({ hook_event_name: "SubagentStop", session_id: w.session, cwd, agent_transcript_path: input.transcript_path, stop_hook_active: false, last_assistant_message: text }, w.env), {});
   assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.json"), "utf8")).text, text);
   assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.child"), "utf8")).thread, input.agent_id);
+});
+
+function captures(book) {
+  const read = file => existsSync(join(book, file)) ? readFileSync(join(book, file), "utf8") : undefined;
+  const [columns, row] = read("runs.tsv").split("\n").map(line => line.split("\t"));
+  return {
+    report: JSON.parse(read("kept/R1.json") ?? "null")?.text,
+    actor: !!read("kept/R1.actor"),
+    markdown: read("reports/R1.md"),
+    usage: JSON.parse(read("kept/R1.usage.json") ?? "null")?.tokens,
+    spend: row[columns.indexOf("spend_weighted")],
+  };
+}
+
+for (const role of ["qa", "lead"]) test(`F-T1463-2/4/6: a second project checks the same ${role} name before the first child stops`, async t => {
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const a = assignment(t), b = assignment(t, a.env), name = `sage_${role}_t1_r1`, cwd = a.dir;
+  const start = (w, earlier) => {
+    assert.equal(w.add(role), "R1");
+    w.check(name);
+    if (earlier) stopped(w.context(w.send({ hook_event_name: "SubagentStart", session_id: w.session, cwd,
+      transcript_path: earlier.agent_transcript_path })));
+    const input = { ...w.start(name), cwd };
+    assert.ok(w.context(w.send(input)).startsWith(`sage: Your current assignment is ${role} on T1 R1 for ${w.project}.`));
+    appendFileSync(input.transcript_path, JSON.stringify({ type: "token_usage_record", payload: {
+      thread_id: input.agent_id, thread_token_usage: { input_tokens: 11, output_tokens: 2, total_tokens: 13 },
+    } }) + "\n");
+    return { hook_event_name: "SubagentStop", session_id: w.session, cwd, agent_transcript_path: input.transcript_path,
+      stop_hook_active: false, last_assistant_message: `STATUS ${role === "qa" ? "done\nRESULT PASS" : "blocked\nRESULT interrupted"}\nEVIDENCE ${w.project}\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED live delivery\nBRANCH none` };
+  };
+  const first = start(a), second = start(b, first), before = captures(b.book);
+  const stop = reportGate(first, a.env);
+  assert.deepEqual(captures(b.book), before, "the first child must leave the second project untouched");
+  assert.deepEqual(stop, {});
+  const expected = text => ({ report: role === "qa" ? text : undefined, actor: role === "qa", markdown: text, usage: "13", spend: "27" });
+  assert.deepEqual(captures(a.book), expected(first.last_assistant_message));
+  assert.deepEqual(reportGate(second, b.env), {});
+  assert.deepEqual(captures(b.book), expected(second.last_assistant_message));
+  assert.deepEqual(captures(a.book), expected(first.last_assistant_message));
+});
+
+test("T1463: an interrupted lead keeps its partial report only after a matching start", async t => {
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const w = assignment(t), name = "sage_lead_t1_r1";
+  w.add("lead");
+  w.check(name);
+  const input = w.start(name), before = captures(w.book);
+  const stop = { hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: input.transcript_path,
+    stop_hook_active: true, last_assistant_message: "STATUS blocked\nRESULT interrupted" };
+  reportGate(stop, w.env);
+  assert.deepEqual(captures(w.book), before);
+  assert.match(w.context(w.send(input)), /^sage: Your current assignment/);
+  w.ok("run", "done", "R1", "--status", "failed", "--why", "interrupted");
+  assert.match(reportGate(stop, w.env).systemMessage, /ended without a full report/);
+  assert.deepEqual(captures(w.book), { ...before, markdown: stop.last_assistant_message });
+});
+
+test("F-T1463-4: a different child cannot write a report, actor, usage or spend", async t => {
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const w = assignment(t), name = "sage_qa_t1_r1";
+  w.add("qa");
+  w.check(name);
+  assert.match(w.note(name), /^sage: Your current assignment/);
+  const before = captures(w.book), file = w.start(name).transcript_path;
+  writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { agent_path: "/root/" + name, id: "other" } }) + "\n" +
+    JSON.stringify({ type: "token_usage_record", payload: { thread_id: "other", thread_token_usage: { total_tokens: 42, input_tokens: 42 } } }) + "\n");
+  stopped(w.context(w.send({ hook_event_name: "SubagentStart", session_id: w.session, cwd: w.project, transcript_path: file })));
+  const stop = reportGate({ hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: file,
+    stop_hook_active: false, last_assistant_message: "STATUS done\nRESULT PASS\nEVIDENCE other\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH none" }, w.env);
+  assert.match(stop.systemMessage, /not the child that started/);
+  assert.deepEqual(captures(w.book), before);
 });
 
 test("core reads a brief's fields at the start of a line, as the report check does, and names each missing or empty one", () => {
