@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer, serveStdio, z } from "../runtime/mcp-sdk.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 import { BRIEF_FIELDS } from "sage-core";
 import { BRIEF_LIMIT, NAME_RULE, recordBrief } from "../hooks/brief-hook.mjs";
-import { callerRefusal, NO_GATE, takeProof } from "../hooks/gate-hook.mjs";
+import { callerRefusal, NO_GATE, takeProof, verifyCapacity } from "../hooks/gate-hook.mjs";
+import { capacityEstimate } from "../hooks/session-start-hook.mjs";
 import { TASK_NAME } from "../hooks/report-gate.mjs";
 import { TOOLS, argvFor, id, task } from "./tools.mjs";
 import { readPlan, requiredDocuments } from "./required-reads.mjs";
@@ -43,8 +44,11 @@ export function createStateServer({ env = process.env } = {}) {
             return { isError: true, content: [{ type: "text", text: `sage: ${error.message}` }] };
         }
       }
-      const { code, text } = tool.command(argvFor(name, input), env, { project: input.project, native, leadTask: caller.role === "lead" ? caller.task : undefined });
-      return { ...(code ? { isError: true } : {}), content: [{ type: "text", text }] };
+      const { capacity } = caller;
+      const { code, text, saved } = tool.command(argvFor(name, input), env, { project: input.project, native, leadTask: caller.role === "lead" ? caller.task : undefined,
+        capacity, verifyCapacity: () => verifyCapacity(capacity, env) });
+      const estimate = saved ? "\n" + capacityEstimate(capacity.cwd, env.CODEX_HOME ?? resolve(env.HOME, ".codex"), saved) : "";
+      return { ...(code ? { isError: true } : {}), content: [{ type: "text", text: text + estimate }] };
     });
   }
   registerTool("report_compare", {

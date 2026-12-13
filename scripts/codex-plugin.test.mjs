@@ -163,11 +163,11 @@ test("T952, T1454: the SessionStart hook estimates capacity from config and name
     for (const [path, text] of Object.entries(typeof files === "function" ? files(basename(home).toLowerCase().replace(/[^a-z0-9]+/g, "-")) : files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return [run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, join(home, "config.toml"), home];
   };
-  const [none, file] = warning("");
+  const [none, , folder] = warning("");
   assert.equal(none.split("\n").length, 1, none);
   assert.match(none, /Codex config estimate: 3 agents .*default of 4 threads.*project cap is 10/);
   assert.doesNotMatch(none, /runs at most|in this session|fails to start/);
-  assert.ok(none.includes(`set max_concurrent_threads_per_session = 10 under [agents] in ${file}, then start a new session.`), none);
+  assert.ok(none.includes(`set max_concurrent_threads_per_session = 10 under [agents] in ${join(folder, ".codex/config.toml")}, then start a new session.`), none);
   assert.match(none, /If you reach the thread limit/);
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 6\n", "[agents]\nmax_threads = 6 # an alias\n", "agents.max_concurrent_threads_per_session = 6\n", "agents = { max_concurrent_threads_per_session = 6 }\n"]) {
     assert.match(warning(threads)[0], /config estimate: 6 agents .*project cap is 10.* set max_concurrent_threads_per_session = 10 under \[agents\] in /, threads);
@@ -208,13 +208,16 @@ test("T1056: the thread warning reads the agent limit of a shared project from i
   assert.match(warning() ?? "", /config estimate: 6 agents .* project cap is 8/);
 });
 
-test("F-T952-2: the thread warning also reads the project's .codex/config.toml, from the project root to the session's folder, and counts it only where it lowers the limit", (t) => {
+test("T1468: Codex normalises aliases in each layer before merging and shows estimates conditional on project trust", (t) => {
   const warning = (threads, files, folder = "") => {
     const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads });
     for (const [path, text] of Object.entries(files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return { said: run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, home };
   };
   const TEN = "[agents]\nmax_concurrent_threads_per_session = 10\n", FOUR = "[agents]\nmax_concurrent_threads_per_session = 4\n";
+  const alias = warning(TEN, { ".codex/config.toml": "[agents]\nmax_threads = 6\n" });
+  assert.match(alias.said ?? "", /config estimate: 6 agents .*if trusted.*10 agents/i);
+  assert.equal(warning(TEN, { ".codex/config.toml": TEN + "max_threads = 4\n" }).said, undefined);
   const lower = warning(TEN, { ".codex/config.toml": FOUR });
   assert.match(lower.said ?? "", /config estimate: 4 agents .* under \[agents\] in /);
   assert.ok(lower.said.includes(`in ${join(lower.home, ".codex/config.toml")}, then`), lower.said);
@@ -223,8 +226,8 @@ test("F-T952-2: the thread warning also reads the project's .codex/config.toml, 
   assert.match(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", "repo/.codex/config.toml": TEN, "repo/src/.codex/config.toml": FOUR }, "repo/src").said ?? "", /config estimate: 4 agents /, "a nearer file wins");
   assert.equal(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", ".codex/config.toml": FOUR }, "repo/src").said, undefined, "a .codex folder above the project root is not the project's");
   const raise = warning(FOUR, { ".codex/config.toml": TEN });
-  assert.match(raise.said ?? "", /config estimate: 4 agents /);
-  assert.ok(raise.said.includes(`in ${join(raise.home, "config.toml")}, then`), raise.said);
+  assert.match(raise.said ?? "", /config estimate: 10 agents .*if trusted.*4 agents/i);
+  assert.ok(!raise.said.includes(`in ${join(raise.home, "config.toml")}, then`), raise.said);
 });
 
 test("the SessionStart hook says when it cannot read the Codex version, and ignores other events", (t) => {
