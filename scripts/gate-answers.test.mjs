@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { markFile, modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 import { readBoardSources } from "../plugins/sage/core/board-reader.mjs";
 import { buildBoardModel } from "../plugins/sage/core/board-model.mjs";
 import { readerPage, readerUrl } from "../plugins/sage/board/reader.mjs";
@@ -86,6 +87,117 @@ function shared(t) {
   return { ...w, dir, chiefs, as, owner, refused, gate, task, decisions };
 }
 const other = (provider) => (provider === "claude" ? "codex" : "claude");
+
+function waiting(t, provider) {
+  const w = shared(t);
+  const send = provider === "claude" ? claudeEvent : codexEvent;
+  const turn_id = "owner-turn", prompt = "autopilot on";
+  if (provider === "codex") {
+    const mark = markFile(modeDirectory(w.env), "codex-1");
+    mkdirSync(dirname(mark), { recursive: true });
+    writeFileSync(mark, JSON.stringify({ session: "codex-1", source: "startup", pid: process.pid, lines: 1, sage: true }));
+    const records = [
+      { type: "event_msg", payload: { type: "task_started", turn_id, turn_attribution: { turn_id, turn_trigger: "user" } } },
+      { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: prompt }],
+        internal_chat_message_metadata_passthrough: { turn_id, content_item_kinds: ["user.text"], content_item_metadata: [{ provenance: { type: "user" } }] } } },
+    ];
+    writeFileSync(join(w.base, "rollout.jsonl"), records.map(row => JSON.stringify(row) + "\n").join(""), { flag: "a" });
+  }
+  assert.match(contextOf(send(w, { hook_event_name: "UserPromptSubmit", turn_id, prompt })), /autopilot is on/i);
+  const stop = (extra) => send(w, { hook_event_name: "Stop", turn_id: "turn-1", stop_hook_active: false,
+    last_assistant_message: "The name awaits your decision.", ...provider === "claude" && { background_tasks: [] }, ...extra });
+  const add = (who = provider, ...args) => w.as(who, "task", "add", "--title", "a change", "--name", tname(), ...ADD, ...args);
+  add();
+  w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--question", "Which name?", "--options", "short|long", "--recommend", "short");
+  return { ...w, add, stop };
+}
+for (const provider of ["claude", "codex"]) {
+  test(`T1462 ${provider}: an open question holds only its task at Stop`, t => {
+    const w = waiting(t, provider);
+    w.add();
+    const out = w.stop();
+    assert.equal(out?.decision, "block");
+    assert.match(out.reason, /\bT2\b/);
+    assert.doesNotMatch(out.reason, /--gates/);
+    assert.equal(w.stop({ stop_hook_active: true })?.decision, undefined);
+    assert.equal(w.gate("G1").answer, "");
+    assert.deepEqual(claude.read(w.dir, "runs"), []);
+    assert.equal(w.stop({ agent_id: "agent-1" })?.decision, undefined);
+    w.as(provider, "gate", "answer", "G1", "--option", "1");
+    assert.equal(w.stop()?.decision, undefined, "the answer ended the wait");
+  });
+  test(`T1462 ${provider}: only the chief's independent work counts`, t => {
+    const w = waiting(t, provider);
+    const first = w.stop();
+    if (provider === "claude") assert.match(first.reason, /--gates C1/);
+    else assert.equal(first?.decision, undefined);
+    w.add(other(provider));
+    w.add(provider, "--waits", "T1");
+    w.add();
+    w.as(provider, "task", "T4", "set", "state=abandoned");
+    assert.equal(w.stop()?.decision, undefined);
+    w.as(provider, "task", "T3", "set", "waits=none");
+    assert.match(w.stop().reason, /\bT3\b/);
+    w.as(provider, "run", "add", "T3", "--role", "lead");
+    assert.equal(w.stop()?.decision, undefined, "no second lead");
+    w.as(provider, "run", "done", "R1", "--status", "failed", "--why", "required read failed");
+    assert.equal(w.stop()?.decision, undefined, "do not repeat a failed run");
+  });
+  test(`T1462 ${provider}: limits, an explicit off and disabled mode`, t => {
+    const w = waiting(t, provider);
+    const stop = () => w.stop({ background_tasks: [{ status: "running" }] });
+    w.add();
+    w.add(other(provider));
+    w.as(other(provider), "run", "add", "T3", "--role", "lead");
+    w.as(provider, "config", "max_agents=1");
+    assert.equal(stop()?.decision, undefined, "the project is full");
+    w.as(provider, "config", "max_agents=4", "max_leads=1");
+    assert.equal(stop()?.decision, undefined, "no place for a lead");
+    w.as(provider, "config", "max_leads=2");
+    assert.match(stop().reason, /\bT2\b/);
+    HOOKS[provider].say(w, "autopilot off");
+    assert.equal(stop()?.decision, undefined);
+    HOOKS[provider].say(w, "sage mode off");
+    assert.equal(w.stop()?.decision, undefined);
+  });
+  test(`T1462 ${provider}: a required logbook read fails`, t => {
+    const w = waiting(t, provider);
+    w.add();
+    writeFileSync(join(w.dir, "runs.tsv"), "broken");
+    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
+  });
+  test(`T1462 ${provider}: a disconnected lead stays blocked after its helper finished`, t => {
+    const w = waiting(t, provider);
+    w.add();
+    w.as(provider, "run", "add", "T2", "--role", "lead");
+    w.as(provider, "run", "add", "T2", "--role", "qa");
+    w.as(provider, "run", "done", "R2", "--status", "done", "--tokens", "100");
+    w.as(provider, "run", "done", "R1", "--status", "blocked", "--tokens", "100", "--report", "tools disconnected");
+    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
+  });
+}
+
+test("T1462 Codex: an aborted turn or a missing owner record cannot continue work", t => {
+  const w = waiting(t, "codex");
+  w.add();
+  const file = join(w.base, "rollout.jsonl");
+  writeFileSync(file, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "turn-1" } }) + "\n", { flag: "a" });
+  assert.equal(w.stop()?.decision, undefined);
+  writeFileSync(file, "");
+  assert.equal(w.stop({ turn_id: "turn-2" })?.decision, undefined);
+});
+
+test("T1462 Claude: use text when a choice card would hold independent work", t => {
+  const w = waiting(t, "claude");
+  const ask = () => claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput;
+  assert.equal(ask()?.permissionDecision, undefined);
+  w.add();
+  const answer = ask();
+  assert.equal(answer?.permissionDecision, "deny");
+  assert.match(answer.permissionDecisionReason, /text/);
+  w.as("claude", "run", "add", "T2", "--role", "lead");
+  assert.equal(ask()?.permissionDecision, "deny", "a running lead still needs the chief");
+});
 
 test("both chiefs are registered at sage mode on: C1 in Claude and C2 in Codex", (t) => {
   const w = shared(t);

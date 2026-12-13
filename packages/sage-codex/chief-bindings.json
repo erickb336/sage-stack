@@ -13,5 +13,5 @@
   "TINY_ROUTE": "a tiny task goes through a lead to an implementer, with a short brief.",
   "CARD_RULE": "on a choice card (`request_user_input_async` when you have it) when the batch fits (at most 4 questions of at most 4 options), also while work runs, because it does not hold your turn; else in the text form",
   "CARD_VIA": "codex-card",
-  "BOARD_ANSWER": "The first answer wins, also on the board: tell the user which one counts. The hook applies a board answer at your next turn and tells you."
+  "BOARD_ANSWER": "The first answer wins, also on the board: tell the user which one counts. An async question leaves the turn open. In autopilot, continue agreed independent work in this turn. Codex cannot wake an idle chief for a board answer. The hook applies it at your next step or turn and tells you."
 }

@@ -108,7 +108,7 @@ function switchModes(prompt, state, cwd) {
 
 function boardText(intent, cwd) {
   if (stateTool.error) return "sage: the owner asked for the board, but the state tool cannot load, so there is no board. Tell the owner so, and record no answer.";
-  return core.boardNote(intent, cwd, { state: stateCommand, ensure: nodeCommand(BOARD, "board --ensure --link"), prefix: SPACE_NOTE, choice: "a choice card (AskUserQuestion), but in the text form while a run of yours works in the background, because the card holds your turn" });
+  return core.boardNote(intent, cwd, { state: stateCommand, ensure: nodeCommand(BOARD, "board --ensure --link"), prefix: SPACE_NOTE, choice: "a choice card (AskUserQuestion), but in the text form when other work runs or can start, because the card holds your turn" });
 }
 
 const running = (n) => `${n} sage ${n === 1 ? "agent is" : "agents are"} running`;
@@ -209,7 +209,7 @@ function handleEvent(input, state, slots) {
   if (event === "Stop" && main && state.sage) {
     let miss;
     try { miss = core.messageStop(input, stateDir()); } catch {}
-    const gates = pickupNote(input, state) || (!input.stop_hook_active && gatesWaitNote(input, state));
+    const gates = pickupNote(input, state) || stateTool.workBeforeWait?.(input, state) || (!input.stop_hook_active && gatesWaitNote(input, state));
     const reason = [miss?.reason, gates].filter(Boolean).join("\n\n");
     if (reason) return { decision: "block", reason };
   }
@@ -244,6 +244,10 @@ function handleEvent(input, state, slots) {
   }
   if (event === "PostToolUse" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.result(input.tool_use_id, main ? undefined : input.agent_id, input.tool_response);
   if (event === "PostToolUseFailure" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.drop(input.tool_use_id, main ? undefined : input.agent_id);
+  if (event === "PreToolUse" && main && input.tool_name === "AskUserQuestion") {
+    const work = stateTool.workBeforeWait?.(input, state, process.env, true);
+    if (work) return deny(event, "question-card", `Use the text form for this question. A card holds your turn. ${work}`);
+  }
   if (event === "PreToolUse" && input.tool_name === "TaskStop") {
     const { task_id, shell_id } = input.tool_input ?? {}, id = task_id ?? shell_id;
     if (!main && input.agent_type === "sage:lead") return deny(event, "lead-task-stop", "a lead stops no task, also no shell task: only the main session stops one. Wait for the helper's stop, or ask the sage (SendMessage to main) to stop it.");

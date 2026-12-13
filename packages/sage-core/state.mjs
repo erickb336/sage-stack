@@ -47,7 +47,7 @@ import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lint
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
-import { NEXT, SIZES } from "./routes.mjs";
+import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
@@ -2048,9 +2048,9 @@ function releaseValue(value, releases, who) {
 }
 
 const ROUND_CEILING = 5;
-const autopilotOf = (dir, chief, env) => {
+const autopilotOf = (dir, chief, env, turn) => {
   const row = chief === undefined ? undefined : chiefs(dir).find((r) => r.id === chief);
-  return row?.provider === provider && autopilot(row.native, env) === true;
+  return row?.provider === provider && autopilot(row.native, env, turn) === true;
 };
 const extraOf = (task) => (/^\d+$/.test(task.extra ?? "") && Number.isSafeInteger(Number(task.extra)) ? Number(task.extra) : 0);
 
@@ -3317,6 +3317,36 @@ function ownGates(project, { native, chief } = {}, env = process.env) {
   return { dir, me, gates, open: gates.filter((g) => !pendingOf(g)).map((g) => g.id), pending: pickable(dir, gates).map((g) => ({ id: g.id, task: g.task, ...pendingOf(g) })) };
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
+
+function workBeforeWait(input, state, env = process.env, holdsTurn = false) {
+  if (!state.sage || !state.autopilot || input.stop_hook_active || !input.session_id || !input.cwd) return "";
+  try {
+    const project = realpathSync.native(input.cwd);
+    const { dir, me, open } = ownGates(project, { native: input.session_id }, env);
+    if (!me || !open.length || archivedIn(dir)) return "";
+    const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
+    if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
+    const limits = config(env, dir);
+    if (live.length >= Math.min(projectCap(dir, project, env), limits.cap_total)) return "";
+    const full = live.filter(r => r.role === "lead").length >= limits.max_leads;
+    const tasks = read(dir, "tasks"), gates = read(dir, "gates");
+    const graph = waitGraph(tasks, read(dir, "milestones"), gates, read(dir, "decisions"));
+    const waiting = new Set(gates.filter(g => !g.answer).map(g => g.task));
+    const last = new Map();
+    for (const run of runs) {
+      const prev = last.get(run.task);
+      if (!prev || run.ended > prev.ended || (run.ended === prev.ended && run.status !== "done")) last.set(run.task, run);
+    }
+    const available = tasks.filter(t => t.chief === me && STATES.includes(t.state)
+      && !STOP_STATES.includes(t.state) && t.state !== "awaiting-you" && !offerOf(t)
+      && !waiting.has(t.id) && !openTakeovers(gates, t).length && !unmetWaits(t, graph).length
+      && !live.some(r => r.task === t.id) && (!last.has(t.id) || last.get(t.id).status === "done")
+      && !(full && builds(t)));
+    if (!available.length || !autopilotOf(dir, me, env, input.turn_id)) return "";
+    return `sage: Keep ${open.join(", ")} open until answered. Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. If the owner stopped work, a required read failed, tools disconnected or nothing is eligible, end the turn without retrying. Otherwise continue the agreed work now, within the agent limits. Keep all approvals, reviews and merge checks. Never repeat a repair.`;
+  } catch { return ""; }
+}
+
 function pickupAnswers(project, native, env = process.env) {
   const { dir, me, pending } = ownGates(project, { native }, env);
   if (!pending.length) return [];
@@ -4547,5 +4577,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }
