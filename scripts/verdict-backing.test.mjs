@@ -247,8 +247,9 @@ test("T947: a triage with --proof needs a done proof check of the task, on the h
   const other = s.reviewed("T2", "qa", proofCheck(lines));
   const running = s.ok("run", "add", "T1", "--role", "qa").split(" ")[0];
   keepReport(s.project, { task: "T1", run: running, role: "qa", sha: SHA, text: proofCheck(lines) }, s.env);
-  const moved = s.reviewed("T1", "qa", proofCheck(lines, OTHER), OTHER);
-  const check = s.reviewed("T1", "qa", proofCheck(lines));
+  const moved = s.reviewed("T1", "qa", proofCheck(lines, OTHER).replace("RESULT PASS", "RESULT INCOMPLETE"), OTHER);
+  const check = s.reviewed("T1", "qa", proofCheck(lines).replace("RESULT PASS", "RESULT INCOMPLETE"));
+  assert.match(s.no("verdict", "T1", "--kind", "qa-pass", "--sha", SHA, "--run", check), /backs no verdict/);
   const before = readFileSync(join(s.dir, "findings.tsv"), "utf8");
   assert.match(s.no("finding", "triage", "T1", gone, "dismiss", "--proof", other), new RegExp(`^sage: ${other} is a run of T2, not of T1\\. A proof check is the done qa run`));
   assert.match(s.no("finding", "triage", "T1", gone, "dismiss", "--proof", running), new RegExp(`^sage: ${running} still runs, and only a done proof check backs a triage`));
@@ -267,6 +268,18 @@ test("T947: a triage with --proof needs a done proof check of the task, on the h
   assert.match(rows, new RegExp(`\\t${gone}\\t.*\\tnot reproduced in ${check}(?:\\t|$)`, "m"), "the dismissal's reason names the proof check");
   assert.match(decisions, new RegExp(`\\t${gone} dismiss --proof ${check}\\t${check} not reproduced on ${SHA}`), "the decision trail keeps the proof check, its outcome and the head");
   assert.match(decisions, new RegExp(`\\t${high} fix --proof ${check}\\t${check} could not run on ${SHA}`));
+});
+
+test("T1470: an ambiguous or falsely passing proof report backs neither triage nor a verdict", () => {
+  const s = logbook();
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
+  const review = s.reviewed("T1", "code-reviewer", proven("K1 medium a", "K2 medium b"));
+  const [gone, real] = [found(s, review, "medium", "a"), found(s, review, "medium", "b")];
+  for (const last of [`- ${real} could not run`, `- ${real} reproduced\n- ${real} not reproduced`]) {
+    const check = s.reviewed("T1", "qa", proofCheck([`- ${gone} not reproduced`, last]));
+    assert.match(s.no("verdict", "T1", "--kind", "qa-pass", "--sha", SHA, "--run", check), /backs no verdict/);
+    assert.match(s.no("finding", "triage", "T1", gone, "dismiss", "--proof", check), /proof check/);
+  }
 });
 
 test("T947: a proof check's report backs no verdict, and a run whose medium findings were all dropped by it backs review-clean", () => {
