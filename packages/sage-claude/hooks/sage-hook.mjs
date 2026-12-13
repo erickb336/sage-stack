@@ -151,6 +151,10 @@ function queueNote(input, state, out, slots) {
 
 function handleEvent(input, state, slots) {
   const event = input.hook_event_name;
+  const stoppedSessions = () => {
+    try { return stateTool.stoppedSessions(realpathSync.native(input.cwd)); } catch { return []; }
+  };
+  const hasSlot = () => slots.hasSlot(stoppedSessions);
   if (modePolicy.error) state.autopilot = false;
   if (event === "PreToolUse" && SHELL_TOOLS.test(input.tool_name ?? "") && (commandReader.error || commandPolicy.error)) {
     return deny(event, "command-modules-missing", "the command modules could not load, so the hook refuses this command. Restore the complete plugin and try again.");
@@ -210,7 +214,7 @@ function handleEvent(input, state, slots) {
     let miss;
     try { miss = core.messageStop(input, stateDir()); } catch {}
     const picked = pickupNote(input, state);
-    const work = !picked && stateTool.workBeforeWait?.(input, state, process.env, { hasSlot: slots.hasSlot });
+    const work = !picked && stateTool.workBeforeWait?.(input, state, process.env, { hasSlot });
     const wait = !picked && !input.stop_hook_active && gatesWaitNote(input, state, work);
     const reason = [miss?.reason, picked, work, wait].filter(Boolean).join("\n\n");
     if (reason) return { decision: "block", reason };
@@ -247,7 +251,7 @@ function handleEvent(input, state, slots) {
   if (event === "PostToolUse" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.result(input.tool_use_id, main ? undefined : input.agent_id, input.tool_response);
   if (event === "PostToolUseFailure" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.drop(input.tool_use_id, main ? undefined : input.agent_id);
   if (event === "PreToolUse" && main && input.tool_name === "AskUserQuestion") {
-    const work = stateTool.workBeforeWait?.(input, state, process.env, { holdsTurn: true, hasSlot: slots.hasSlot });
+    const work = stateTool.workBeforeWait?.(input, state, process.env, { holdsTurn: true, hasSlot });
     if (work) return deny(event, "question-card", `Use the text form for this question. A card holds your turn. ${work}`);
   }
   if (event === "PreToolUse" && input.tool_name === "TaskStop") {
@@ -357,9 +361,7 @@ function handleEvent(input, state, slots) {
     } catch (e) {
       return deny(event, "state-tool-missing", `the state tool cannot load (${e?.message ?? e}), so sage starts no new agent: reinstall or update the sage plugin, and tell the user.`);
     }
-    let gone = [];
-    try { gone = stateTool.stoppedSessions(realpathSync.native(input.cwd)); } catch {}
-    const r = slots.take(project, caps.cap_total, input.tool_use_id ?? (main && spawned !== "sage:lead" ? String(Date.now()) : undefined), { role: spawned, caller: main ? undefined : input.agent_id, input: ti, lead: leadMark, helper: helperKey, brief: main && spawned !== "sage:lead" ? briefMark(ti.prompt, spawned, input.cwd) : undefined, gone });
+    const r = slots.take(project, caps.cap_total, input.tool_use_id ?? (main && spawned !== "sage:lead" ? String(Date.now()) : undefined), { role: spawned, caller: main ? undefined : input.agent_id, input: ti, lead: leadMark, helper: helperKey, brief: main && spawned !== "sage:lead" ? briefMark(ti.prompt, spawned, input.cwd) : undefined, gone: stoppedSessions() });
     if (r.refused) {
       slots.log(`${project} ${r.project} total ${r.total}/${caps.cap_total}`);
       const helperWait = `Wait for one of your helpers to stop: run ${waitStep(main ? undefined : slots.leadOf(input.agent_id)?.task)}, then start this helper again.`;
@@ -1289,16 +1291,18 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       removeSeenLock(lock, { folder: true, names: [file] });
     }
   };
-  const expired = slots => {
+  const reclaimable = (slots, gone) => {
+    const goneScopes = new Set(gone.filter(native => native !== rawSession).map(hash));
     const age = slot => has(slot, "possible-launch") || mark(slot, "agent-") !== undefined || mark(slot, "bound-") !== undefined ? STALE.agent : STALE.pending;
-    const stale = slots.filter(slot => now - statSync(join(dir, slot)).mtimeMs > age(slot));
-    const parents = new Set(slots.filter(slot => !stale.includes(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
+    const stale = new Set(slots.filter(slot => now - statSync(join(dir, slot)).mtimeMs > age(slot)));
+    const parents = new Set(slots.filter(slot => !stale.has(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
     const running = slot => {
       if (!inSession(slot) || mark(slot, "role-") !== "sage_lead" || !has(slot, "ok") || stopped(mark(slot, "bound-") ?? "", true)) return false;
       try { return leadRuns(readFileSync(join(dir, slot, "folder"), "utf8"), mark(slot, "task-"), mark(slot, "run-")); }
       catch { return false; }
     };
-    return stale.filter(slot => !parents.has(mark(slot, "bound-")) && !running(slot));
+    return slots.filter(slot => (goneScopes.size && goneScopes.has(mark(slot, "scope-")))
+      || (stale.has(slot) && !parents.has(mark(slot, "bound-")) && !running(slot)));
   };
   const counts = project => ({ total: list().length, project: list().filter(slot => (mark(slot, "project-") ?? project) === project).length });
   const matching = (slot, role) => !role || !mark(slot, "role-") || mark(slot, "role-") === safe(String(role).toLowerCase());
@@ -1365,17 +1369,15 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
     renew(candidates);
   };
   return {
-    hasSlot: () => {
+    hasSlot: stoppedSessions => {
       const cap = stateTool.config().cap_total, slots = list();
       const withinCap = slot => num(slot) <= cap;
-      return slots.filter(withinCap).length < cap || expired(slots).some(withinCap);
+      return slots.filter(withinCap).length < cap || reclaimable(slots, stoppedSessions()).some(withinCap);
     },
     take: transaction((project, capTotal, toolUseId, { role: raw, caller, input, lead, helper, brief, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
       mkdirSync(dir, { recursive: true });
-      for (const slot of expired(list())) free(slot);
-      const goneScopes = new Set(gone.filter((native) => native !== rawSession).map(hash));
-      for (const slot of list()) if (goneScopes.has(mark(slot, "scope-"))) free(slot);
+      for (const slot of reclaimable(list(), gone)) free(slot);
       const exact = caller !== undefined || role === "sage:lead";
       if (exact && (!valid(rawSession) || !valid(toolUseId) || (caller !== undefined && !valid(caller)))) return { refused: "identity", ...counts(project) };
       const tu = valid(toolUseId) ? toolUseId : String(now);

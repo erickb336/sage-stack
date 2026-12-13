@@ -276,6 +276,35 @@ test("T1462 Claude: another project can fill the last slot for Stop and the choi
   assert.match(stop()?.reason ?? "", /\bT2\b/);
 });
 
+for (const current of [false, true]) {
+  test(`T1462 Claude: a stopped ${current ? "current" : "other"} session with a fresh slot at Stop, card and admission`, t => {
+    const w = waiting(t, "claude");
+    w.ready();
+    w.as("claude", "config", "cap_total=1");
+    const session_id = current ? "claude-1" : "claude-3";
+    if (!current) claudeEvent(w, { session_id, hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+    const slots = slotsFor(join(w.env.SAGE_HOOKS_STATE, "slots"), session_id);
+    assert.ok(slots.take("app", 1, "first", { role: "sage:qa" }).ok);
+    slots.result("first", undefined, { status: "async_launched", agentId: "qa" });
+    const decision = () => [
+      /\bT2\b/.test(w.stop({ background_tasks: [{ id: "qa", status: "running" }] })?.reason ?? ""),
+      claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision,
+    ];
+    assert.deepEqual(decision(), [false, undefined]);
+    claudeEvent(w, { session_id, hook_event_name: "SessionEnd", reason: "logout" });
+    assert.ok(claude.stoppedSessions(w.project, w.env).includes(session_id));
+    const after = decision();
+    assert.ok(slots.holds("qa"), "neither check reclaims a slot");
+    assert.equal(w.gate("G1").answer, "");
+    assert.deepEqual(claude.read(w.dir, "runs"), []);
+    const start = claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: "next",
+      tool_input: { subagent_type: "sage:investigate", prompt: brief("R1", "T2") } });
+    assert.equal(start?.hookSpecificOutput?.permissionDecision, current ? "deny" : undefined);
+    assert.equal(slots.holds("qa"), current, "only admission drops the other session's slot");
+    assert.deepEqual(after, current ? [false, undefined] : [true, "deny"]);
+  });
+}
+
 for (const bound of [false, true]) {
   test(`T1462 Claude: Stop and card see an expired ${bound ? "agent" : "pending"} slot without releasing it`, t => {
     const w = waiting(t, "claude");
