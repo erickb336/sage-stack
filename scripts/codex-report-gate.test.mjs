@@ -675,7 +675,7 @@ test("T954, T1408: at its stop, a Codex run's own token total from its session r
     Object.assign(lines[0].payload, { agent_path: path });
     const file = join(dir, `tokens-${id}.jsonl`);
     writeFileSync(file, edit(lines, thread).map((line) => typeof line === "string" ? line : JSON.stringify(line)).join("\n") + "\n");
-    if (role !== "lead") assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
+    assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
     return file;
   };
   const fallback = ["--usage", "unavailable", "--usage-source", "codex collaboration-tools", "--usage-evidence", "wait_agent gives no token count", "--report", "pages/report.md"];
@@ -752,6 +752,7 @@ test("T969: a later stop whose record ends in a half-written line keeps the coun
   Object.assign(lines[0].payload, { agent_path: `/root/sage_lead_t1_${lead.toLowerCase()}` });
   const file = join(dir, `tokens-later-${lead}.jsonl`);
   writeFileSync(file, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
   gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: FULL }));
   writeFileSync(file, readFileSync(file, "utf8") + '{"timestamp":"2026-11-10T17:07:00.000Z","type":"token_usage_rec');
   assert.deepEqual(gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: FULL })), {});

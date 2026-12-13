@@ -1244,7 +1244,7 @@ test("brief checks a brief's fields, keeps it by task name in the logbook, and t
   }
   assert.equal(await s.call("brief", { task_name: "sage_implementer_t1", brief: text() }), "brief sage_implementer_t1 checked: all 10 fields. Spawn the agent with this task name and this brief.");
   const kept = JSON.parse(readFileSync(join(logbook, "briefs", "sage_implementer_t1.json"), "utf8"));
-  assert.deepEqual({ ...kept, checked: typeof kept.checked }, { task: "sage_implementer_t1", text: text(), checked: "number" });
+  assert.deepEqual({ ...kept, checked: typeof kept.checked }, { task: "sage_implementer_t1", text: text(), session: "019a0000-0000-7000-8000-0000000000aa", checked: "number" });
   assert.match((await s.call("brief", { task_name: "../x", brief: text() })).error, /^Input validation error: .*sage_, the role with _ for -/);
   assert.match((await s.call("brief", { task_name: "sage_qa_t1", brief: "x".repeat(32 * 1024 + 1) })).error, /^Input validation error: /);
   assert.equal(await s.call("brief", { task_name: "sage_code_reviewer_t1_r12", brief: text() }), "brief sage_code_reviewer_t1_r12 checked: all 10 fields. Spawn the agent with this task name and this brief.");
@@ -1252,7 +1252,7 @@ test("brief checks a brief's fields, keeps it by task name in the logbook, and t
 
   const meta = join(s.dir, "child.jsonl");
   writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/sage_implementer_t1" } }) + "\n");
-  const start = { session_id: "s1", turn_id: "t1", transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart", model: "m", permission_mode: "default", agent_id: "c1", agent_type: "default" };
+  const start = { session_id: kept.session, turn_id: "t1", transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart", model: "m", permission_mode: "default", agent_id: "c1", agent_type: "default" };
   const out = JSON.parse(execFileSync(process.execPath, [join(s.dir, "plugin/hooks/brief-hook.mjs")], { input: JSON.stringify(start), env: s.env, encoding: "utf8" }));
   assert.ok(out.hookSpecificOutput.additionalContext.endsWith(`Your checked brief (sage_implementer_t1), as it was recorded:\n\n${text()}`));
   assert.match(out.hookSpecificOutput.additionalContext, /\n\nFORBIDDEN, from your checked brief\. Never do these:\nThe forbidden of T1\.\n\n/);
@@ -1279,7 +1279,7 @@ test("T1459: brief plans every required range before dispatch from metadata alon
   assert.match(plan, /outer 24000.*inner 20000/);
   const meta = join(s.dir, "child.jsonl");
   writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/" + task_name } }) + "\n");
-  const start = { session_id: "s1", transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart" };
+  const start = { session_id: kept.session, transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart" };
   const out = JSON.parse(execFileSync(process.execPath, [join(s.dir, "plugin/hooks/brief-hook.mjs")],
     { input: JSON.stringify(start), env: s.env, encoding: "utf8" }));
   assert.ok(out.hookSpecificOutput.additionalContext.endsWith(kept.text));
@@ -1682,7 +1682,8 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
     assert.deepEqual([row.branch, row.candidate], [branch, String(candidate ?? "")]);
     const file = join(s.dir, `${run}-synthetic-transcript.jsonl`);
     writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: `sample-${run}`, agent_path: `/root/${name}`, source: { subagent: { thread_spawn: {} } } } }) + "\n");
-    briefHook({ hook_event_name: "SubagentStart", session_id: "sample-root", transcript_path: file, cwd: s.project }, s.env);
+    const start = briefHook({ hook_event_name: "SubagentStart", session_id: "019a0000-0000-7000-8000-0000000000aa", transcript_path: file, cwd: s.project }, s.env);
+    assert.ok(start.hookSpecificOutput.additionalContext.startsWith(`sage: Your current assignment is ${role} on T1 ${run}`));
     const edit = await gate(hookEvent("apply_patch", { command: "*** Begin Patch\n*** Add File: sample.txt\n+SAMPLE\n*** End Patch" }, file), sageOn);
     assert.equal(edit, undefined, `${role} writes its own branch`);
     assert.match((await gate(hookEvent("collaborationspawn_agent", { task_name: "sage_qa_t1_r9", message: "SAMPLE" }, file), sageOn)).hookSpecificOutput.permissionDecisionReason, /role agents start no agents/);

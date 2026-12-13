@@ -1,7 +1,8 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,21 +17,22 @@ const FIELDS = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY",
 const brief = (skip = []) => FIELDS.filter((f) => !skip.includes(f)).map((f) => (f === "FORBIDDEN" ? "FORBIDDEN: never push to main.\nNever run real ps." : `${f}: the ${f.toLowerCase()} of T1.`)).join("\n");
 const NO_BRIEF = "sage: no checked brief for this task.";
 
-function world(t) {
+function world(t, shared) {
   const dir = mkdtempSync(join(tmpdir(), "sage-codex-brief-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, "project");
   spawnSync("git", ["init", "-q", "-b", "sage/t1", project]);
-  const { SAGE_HOME, ...inherited } = process.env;
-  const env = { ...inherited, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_WORKTREES: join(dir, "worktrees") };
+  const env = shared ?? { ...process.env, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_HOME: join(dir, "codex-home", "sage"), SAGE_WORKTREES: join(dir, "worktrees") };
   const sage = (...args) => spawnSync(process.execPath, [TOOL, ...args, "--project", project], { encoding: "utf8", env });
+  const threads = new Map();
   const child = (name) => {
-    const file = join(dir, `rollout-${name}.jsonl`);
-    writeFileSync(file, JSON.stringify({ timestamp: "2026-10-25T04:16:57.000Z", type: "session_meta", payload: { id: "01a172c7-2925-7dc2-b8f3-9e601eab16f1", agent_path: `/root/${name}`, source: { subagent: { thread_spawn: { depth: 1, agent_path: `/root/${name}`, agent_role: null } } } } }) + "\n");
+    const file = join(dir, `rollout-${name.replaceAll("/", "-")}.jsonl`);
+    if (!threads.has(name)) threads.set(name, randomUUID());
+    writeFileSync(file, JSON.stringify({ timestamp: "2026-10-25T04:16:57.000Z", type: "session_meta", payload: { id: threads.get(name), agent_path: `/root/${name}`, source: { subagent: { thread_spawn: { depth: name.split("/").length, agent_path: `/root/${name}`, agent_role: null } } } } }) + "\n");
     return file;
   };
   const common = { session_id: "01a172c7-2843-7653-b62d-eba16eeff35d", cwd: project, model: "gpt-6.1-sol", permission_mode: "bypassPermissions" };
-  const start = (name) => ({ ...common, turn_id: "01a172c7-294a-7b50-8504-8a134c07d15e", transcript_path: child(name), hook_event_name: "SubagentStart", agent_id: "01a172c7-2925-7dc2-b8f3-9e601eab16f1", agent_type: "default" });
+  const start = (name) => ({ ...common, turn_id: "01a172c7-294a-7b50-8504-8a134c07d15e", transcript_path: child(name), hook_event_name: "SubagentStart", agent_id: threads.get(name), agent_type: "default" });
   const spawned = (task_name) => ({ ...common, turn_id: "01a172c7-287b-7bb2-b962-3d0f44aa69b2", transcript_path: join(dir, "rollout-root.jsonl"), hook_event_name: "PostToolUse",
     tool_name: "collaborationspawn_agent", tool_input: { task_name, message: "# Implementer\n\nGOAL echo ok, then report.\n", fork_turns: "none" }, tool_response: JSON.stringify({ task_name: `/root/${task_name}` }), tool_use_id: "call_1" });
   const send = (input) => {
@@ -40,8 +42,216 @@ function world(t) {
     return JSON.parse(r.stdout);
   };
   const context = (out) => out?.hookSpecificOutput?.additionalContext;
-  return { dir, project, env, sage, start, spawned, send, context };
+  return { dir, project, env, sage, start, spawned, send, context, session: common.session_id };
 }
+
+function assignment(t, shared) {
+  const w = world(t, shared);
+  const ok = (...args) => {
+    const r = w.sage(...args);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  ok("init");
+  ok("task", "add", "--name", "Review", "--title", "Sample change", "--size", "small", "--priority", "P2");
+  ok("task", "T1", "set", "state=briefed");
+  const book = ok("logbook");
+  const add = role => ok("run", "add", "T1", "--role", role).split(" ")[0];
+  const check = (name, text = brief()) => recordBrief(w.project, name, text, w.env, w.session);
+  const note = (name, extra) => w.context(w.send({ ...w.start(name), ...extra }));
+  return { ...w, ok, book, add, check, note };
+}
+
+function stopped(note) {
+  assert.match(note, /^sage: Stop and report /);
+  assert.doesNotMatch(note, /^sage: Your current assignment/m);
+}
+
+test("T1463: a checked brief alone never identifies a current assignment", t => {
+  const w = assignment(t);
+  assert.equal(w.add("qa"), "R1");
+  for (const name of ["sage_qa_t1", "sage_qa_t1_r9", "sage_qa_t2_r1", "sage_pe_t1_r1", "sage_unknown_t1_r1"]) {
+    w.check(name);
+    stopped(w.note(name));
+  }
+  w.ok("run", "done", "R1", "--status", "failed", "--why", "ended");
+  w.check("sage_qa_t1_r1");
+  stopped(w.note("sage_qa_t1_r1"));
+});
+
+test("T1463: the current assignment precedes full standing orders and the exact checked brief, including stop scope", t => {
+  const w = assignment(t);
+  const orders = w.ok("standing");
+  for (const [run, decision] of [
+    ["R1", "The earlier stop ended idle checks. The owner later approved a local review."],
+    ["R2", "The owner still forbids this review. Stop before reading the change."],
+    ["R3", "The owner paused dispatch for a quiet restart. After the restart the owner explicitly resumed this review and assigned it again."],
+    ["R4", "After that resume the owner paused this review again. Stop until the owner resumes it."],
+    ["R5", "The scope of the owner's pause is unclear. Stop and report the conflict."],
+  ]) {
+    assert.equal(w.add("code-reviewer"), run);
+    const name = "sage_code_reviewer_t1_" + run.toLowerCase();
+    const text = "Required reads for this run\n\n" + brief().replace("the decisions of T1.", decision);
+    assert.deepEqual(w.check(name, text), []);
+    const note = w.note(name);
+    assert.ok(note.startsWith(`sage: Your current assignment is code-reviewer on T1 ${run} for ${w.project}.`), note);
+    const before = note.slice(0, note.indexOf(orders));
+    assert.match(before, /completed work .*background/);
+    assert.match(before, /earlier stop still in force/);
+    assert.match(before, /unclear, stop and report/);
+    assert.match(before, /mcp__sage__standing/);
+    assert.match(before, /reference only/);
+    assert.ok(note.includes(orders));
+    assert.ok(note.endsWith(`FORBIDDEN, from your checked brief. Never do these:\nnever push to main.\nNever run real ps.\n\nYour checked brief (${name}), as it was recorded:\n\n${text}`));
+  }
+});
+
+test("T1463: only a current lead and its own team qualify, and neither can switch threads", async t => {
+  const w = assignment(t), lead = "sage_lead_t1_r1", qa = "sage_qa_t1_r2";
+  assert.equal(w.add("lead"), "R1");
+  assert.equal(w.add("qa"), "R2");
+  assert.equal(w.add("pe"), "R3");
+  w.check(lead);
+  w.check(qa);
+  w.check("sage_pe_t1_r3");
+  for (const path of ["sage_lead_t1_r9/" + qa, "sage_lead_t2_r1/" + qa, "sage_lead_t1/" + qa, "helper/" + qa, lead + "/sage_pe_t1_r3"]) stopped(w.note(path));
+  for (const [path, identity] of [[lead, "lead on T1 R1"], [lead + "/" + qa, "qa on T1 R2"]]) {
+    const note = w.note(path);
+    assert.ok(note.startsWith("sage: Your current assignment is " + identity), note);
+    assert.equal(w.note(path), note, "the same child can repeat its start");
+    const input = w.start(path);
+    stopped(w.context(w.send({ ...input, agent_id: "different" })));
+    const meta = JSON.parse(readFileSync(input.transcript_path, "utf8"));
+    meta.payload.id = "other-thread";
+    writeFileSync(input.transcript_path, JSON.stringify(meta));
+    stopped(w.context(w.send({ ...input, agent_id: meta.payload.id })));
+    assert.equal(w.note(path), note, "a conflict cannot replace the original binding");
+  }
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const text = "STATUS blocked\nRESULT lead stopped\nEVIDENCE fixture\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED live delivery\nBRANCH none";
+  assert.deepEqual(reportGate({ hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: w.start(lead).transcript_path, stop_hook_active: false, last_assistant_message: text }, w.env), {});
+  assert.equal(existsSync(join(w.book, "kept", "R1.json")), false, "the lead still cannot supply a retained report");
+  w.ok("task", "T1", "set", "state=abandoned");
+  for (const name of [lead, lead + "/" + qa, qa]) stopped(w.note(name));
+});
+
+test("T1463: no current assignment without a matching project and readable child binding", t => {
+  const w = assignment(t), name = "sage_qa_t1_r1";
+  w.add("qa");
+  recordBrief(w.project, name, brief(), w.env);
+  stopped(w.note(name));
+  w.check(name);
+  const binding = join(w.book, "kept", "R1.child");
+  writeFileSync(binding, "unreadable");
+  stopped(w.note(name));
+  assert.equal(readFileSync(binding, "utf8"), "unreadable");
+});
+
+test("T1463: a missing, incomplete, expired, future or untimed brief cannot be current", t => {
+  const w = assignment(t), name = "sage_qa_t1_r1";
+  w.add("qa");
+  stopped(w.note(name));
+  w.check(name, brief(["BUDGET"]));
+  stopped(w.note(name));
+  w.check(name);
+  const path = join(w.book, "briefs", name + ".json"), saved = JSON.parse(readFileSync(path, "utf8"));
+  for (const checked of [Date.now() - 31 * 60_000, Date.now() + 60_000, undefined, "today"]) {
+    writeFileSync(path, JSON.stringify({ ...saved, checked }));
+    assert.equal(briefChecked(w.project, name, w.env), false);
+    stopped(w.note(name));
+  }
+});
+
+test("T1463: the assigned project supplies the start and retained report without a sage executable", async t => {
+  const w = assignment(t), name = "sage_qa_t1_r1", cwd = join(w.dir, "outside");
+  mkdirSync(cwd);
+  w.add("qa");
+  w.check(name);
+  const other = { session_id: "other" };
+  stopped(w.note(name, other));
+  stopped(w.note(name, { cwd, ...other }));
+  w.env.PATH = "";
+  const input = { ...w.start(name), cwd };
+  const note = w.context(w.send(input));
+  assert.ok(note.startsWith(`sage: Your current assignment is qa on T1 R1 for ${w.project}.`), note);
+  assert.match(note, /# Standing orders/);
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const text = "STATUS done\nRESULT PASS\nEVIDENCE synthetic fixture\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED live delivery\nBRANCH none";
+  assert.deepEqual(reportGate({ hook_event_name: "SubagentStop", session_id: w.session, cwd, agent_transcript_path: input.transcript_path, stop_hook_active: false, last_assistant_message: text }, w.env), {});
+  assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.json"), "utf8")).text, text);
+  assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.child"), "utf8")).thread, input.agent_id);
+});
+
+function captures(book) {
+  const read = file => existsSync(join(book, file)) ? readFileSync(join(book, file), "utf8") : undefined;
+  const [columns, row] = read("runs.tsv").split("\n").map(line => line.split("\t"));
+  return {
+    report: JSON.parse(read("kept/R1.json") ?? "null")?.text,
+    actor: !!read("kept/R1.actor"),
+    markdown: read("reports/R1.md"),
+    usage: JSON.parse(read("kept/R1.usage.json") ?? "null")?.tokens,
+    spend: row[columns.indexOf("spend_weighted")],
+  };
+}
+
+for (const role of ["qa", "lead"]) test(`F-T1463-2/4/6: a second project checks the same ${role} name before the first child stops`, async t => {
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const a = assignment(t), b = assignment(t, a.env), name = `sage_${role}_t1_r1`, cwd = a.dir;
+  const start = (w, earlier) => {
+    assert.equal(w.add(role), "R1");
+    w.check(name);
+    if (earlier) stopped(w.context(w.send({ hook_event_name: "SubagentStart", session_id: w.session, cwd,
+      transcript_path: earlier.agent_transcript_path })));
+    const input = { ...w.start(name), cwd };
+    assert.ok(w.context(w.send(input)).startsWith(`sage: Your current assignment is ${role} on T1 R1 for ${w.project}.`));
+    appendFileSync(input.transcript_path, JSON.stringify({ type: "token_usage_record", payload: {
+      thread_id: input.agent_id, thread_token_usage: { input_tokens: 11, output_tokens: 2, total_tokens: 13 },
+    } }) + "\n");
+    return { hook_event_name: "SubagentStop", session_id: w.session, cwd, agent_transcript_path: input.transcript_path,
+      stop_hook_active: false, last_assistant_message: `STATUS ${role === "qa" ? "done\nRESULT PASS" : "blocked\nRESULT interrupted"}\nEVIDENCE ${w.project}\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED live delivery\nBRANCH none` };
+  };
+  const first = start(a), second = start(b, first), before = captures(b.book);
+  const stop = reportGate(first, a.env);
+  assert.deepEqual(captures(b.book), before, "the first child must leave the second project untouched");
+  assert.deepEqual(stop, {});
+  const expected = text => ({ report: role === "qa" ? text : undefined, actor: role === "qa", markdown: text, usage: "13", spend: "27" });
+  assert.deepEqual(captures(a.book), expected(first.last_assistant_message));
+  assert.deepEqual(reportGate(second, b.env), {});
+  assert.deepEqual(captures(b.book), expected(second.last_assistant_message));
+  assert.deepEqual(captures(a.book), expected(first.last_assistant_message));
+});
+
+test("T1463: an interrupted lead keeps its partial report only after a matching start", async t => {
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const w = assignment(t), name = "sage_lead_t1_r1";
+  w.add("lead");
+  w.check(name);
+  const input = w.start(name), before = captures(w.book);
+  const stop = { hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: input.transcript_path,
+    stop_hook_active: true, last_assistant_message: "STATUS blocked\nRESULT interrupted" };
+  reportGate(stop, w.env);
+  assert.deepEqual(captures(w.book), before);
+  assert.match(w.context(w.send(input)), /^sage: Your current assignment/);
+  w.ok("run", "done", "R1", "--status", "failed", "--why", "interrupted");
+  assert.match(reportGate(stop, w.env).systemMessage, /ended without a full report/);
+  assert.deepEqual(captures(w.book), { ...before, markdown: stop.last_assistant_message });
+});
+
+test("F-T1463-4: a different child cannot write a report, actor, usage or spend", async t => {
+  const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+  const w = assignment(t), name = "sage_qa_t1_r1";
+  w.add("qa");
+  w.check(name);
+  assert.match(w.note(name), /^sage: Your current assignment/);
+  const before = captures(w.book), file = w.start(name).transcript_path;
+  writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { agent_path: "/root/" + name, id: "other" } }) + "\n" +
+    JSON.stringify({ type: "token_usage_record", payload: { thread_id: "other", thread_token_usage: { total_tokens: 42, input_tokens: 42 } } }) + "\n");
+  stopped(w.context(w.send({ hook_event_name: "SubagentStart", session_id: w.session, cwd: w.project, transcript_path: file })));
+  const stop = reportGate({ hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: file,
+    stop_hook_active: false, last_assistant_message: "STATUS done\nRESULT PASS\nEVIDENCE other\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH none" }, w.env);
+  assert.match(stop.systemMessage, /not the child that started/);
+  assert.deepEqual(captures(w.book), before);
+});
 
 test("core reads a brief's fields at the start of a line, as the report check does, and names each missing or empty one", () => {
   assert.deepEqual(missingBriefFields(brief()), []);
@@ -67,7 +277,8 @@ test("F-T552-9: the start note of a sage child: the standing orders, the FORBIDD
   const note = w.context(w.send(w.start("sage_implementer_t1")));
   assert.equal(w.send(w.start("sage_implementer_t1")).hookSpecificOutput.hookEventName, "SubagentStart");
   const [orders, forbidden, recorded] = note.split(/\n\n(?=FORBIDDEN, from|Your checked brief)/);
-  assert.match(orders, /^sage: the standing orders of this project, from its logbook\. Follow each one\.\n\n# Standing orders\n/);
+  stopped(note);
+  assert.match(orders, /\n\nsage: the standing orders of this project, from its logbook\. Follow each one\.\n\n# Standing orders\n/);
   assert.equal(forbidden, "FORBIDDEN, from your checked brief. Never do these:\nnever push to main.\nNever run real ps.");
   assert.equal(recorded, `Your checked brief (sage_implementer_t1), as it was recorded:\n\n${brief()}`);
   assert.doesNotMatch(note, /no checked brief/);
@@ -87,14 +298,18 @@ test("the start note says that no checked brief is on record: for no brief, and 
   const w = world(t);
   assert.equal(w.sage("init").status, 0);
   const none = w.context(w.send(w.start("sage_code_reviewer_t1")));
-  assert.match(none, /^sage: the standing orders of this project, from its logbook\./);
+  stopped(none);
+  assert.match(none, /\n\nsage: the standing orders of this project, from its logbook\./);
   assert.ok(none.endsWith(`\n\n${NO_BRIEF}`), none);
   assert.deepEqual(recordBrief(w.project, "sage_qa_t1", brief(["VERIFY"]), w.env), ["VERIFY"]);
   assert.ok(w.context(w.send(w.start("sage_qa_t1"))).endsWith(`\n\n${NO_BRIEF}`));
   assert.doesNotMatch(w.context(w.send(w.start("sage_qa_t1"))), /the verify of T1/, "an unchecked brief is not given as the brief");
   assert.deepEqual(w.send(w.start("worker_1")), {}, "a child that is not a sage role agent gets no note");
   rmSync(join(w.env.CODEX_HOME, "sage"), { recursive: true, force: true });
-  assert.equal(w.context(w.send(w.start("sage_implementer_t1"))), NO_BRIEF, "with no logbook, the one line alone");
+  const absent = w.context(w.send(w.start("sage_implementer_t1")));
+  stopped(absent);
+  assert.ok(absent.endsWith(NO_BRIEF));
+  assert.doesNotMatch(absent, /# Standing orders/);
 });
 
 test("after a spawn with no checked brief, the chief gets a warning that names the missing fields; a checked brief gives none", (t) => {
@@ -132,14 +347,15 @@ test("F-T950-1: the start note and the spawn warning read the brief in the proje
   mkdirSync(outside);
   const from = (input) => ({ ...input, cwd: outside });
   recordBrief(w.project, "sage_qa_t1_r2", brief(), w.env);
-  assert.equal(w.context(w.send(from(w.start("sage_qa_t1_r2")))), NO_BRIEF, "a check that names no session: only the session's folder counts");
+  assert.ok(w.context(w.send(from(w.start("sage_qa_t1_r2")))).endsWith(NO_BRIEF), "a check that names no session: only the session's folder counts");
   assert.match(w.context(w.send(from(w.spawned("sage_qa_t1_r2")))) ?? "", /^sage: sage_qa_t1_r2 started with no checked brief/);
   recordBrief(w.project, "sage_qa_t1_r2", brief(), w.env, session);
   const note = w.context(w.send(from(w.start("sage_qa_t1_r2"))));
-  assert.ok(note.startsWith("sage: the standing orders of this project, from its logbook."), "the project's standing orders");
+  stopped(note);
+  assert.ok(note.includes("sage: the standing orders of this project, from its logbook."), "the project's standing orders");
   assert.ok(note.endsWith(`Your checked brief (sage_qa_t1_r2), as it was recorded:\n\n${brief()}`), note);
   assert.deepEqual(w.send(from(w.spawned("sage_qa_t1_r2"))), {}, "no warning after the spawn");
-  assert.equal(w.context(w.send(from({ ...w.start("sage_qa_t1_r2"), session_id: "01a172c7-2843-7653-b62d-000000000000" }))), NO_BRIEF, "another session's start reads its own folder");
+  assert.ok(w.context(w.send(from({ ...w.start("sage_qa_t1_r2"), session_id: "01a172c7-2843-7653-b62d-000000000000" }))).endsWith(NO_BRIEF), "another session's start reads its own folder");
 });
 
 test("an input that the hook cannot read gives one plain line and no note", (t) => {

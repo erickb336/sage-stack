@@ -1504,6 +1504,25 @@ const leadOnT1 = (w) => {
   }
 };
 
+test("T1463: Sage spawns by the chief and lead require an explicit clean start", t => {
+  const w = world(t);
+  leadOnT1(w);
+  w.mode({ sage: true, autopilot: false });
+  const name = "sage_qa_t1_r3";
+  briefed(w, name);
+  for (const caller of [{}, w.child("/root/sage_lead_t1_r1")]) {
+    const event = leadSpawn(caller, name);
+    assert.equal(w.send(event), undefined);
+    event.tool_input.fork_turns = "all";
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+    delete event.tool_input.fork_turns;
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+  }
+  const ordinary = leadSpawn({}, "ordinary");
+  delete ordinary.tool_input.fork_turns;
+  assert.equal(w.send(ordinary), undefined);
+});
+
 test("T551: under a lead the leaf sage name decides the edit rule: an implementer edits, a reviewer or QA stays read-only, and the lead edits nothing", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
