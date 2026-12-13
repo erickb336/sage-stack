@@ -209,8 +209,10 @@ function handleEvent(input, state, slots) {
   if (event === "Stop" && main && state.sage) {
     let miss;
     try { miss = core.messageStop(input, stateDir()); } catch {}
-    const gates = pickupNote(input, state) || stateTool.workBeforeWait?.(input, state, process.env, { hasSlot: slots.hasSlot }) || (!input.stop_hook_active && gatesWaitNote(input, state));
-    const reason = [miss?.reason, gates].filter(Boolean).join("\n\n");
+    const picked = pickupNote(input, state);
+    const work = !picked && stateTool.workBeforeWait?.(input, state, process.env, { hasSlot: slots.hasSlot });
+    const wait = !picked && !input.stop_hook_active && gatesWaitNote(input, state, work);
+    const reason = [miss?.reason, picked, work, wait].filter(Boolean).join("\n\n");
     if (reason) return { decision: "block", reason };
   }
   if (event === "SubagentStop" && ours) keepRunText(input.cwd, "reports", () => slots.runOf(input.agent_id)?.run, input.last_assistant_message);
@@ -779,7 +781,7 @@ function pickupNote(input, state) {
 }
 const ASKED = /^(G[1-9]\d*) open · /m;
 const busy = (task) => task?.status === undefined || ["running", "pending"].includes(task.status);
-function gatesWaitNote(input, state) {
+function gatesWaitNote(input, state, work) {
   if (!Array.isArray(input.background_tasks) || input.background_tasks.some(busy) || stateTool.error || typeof input.cwd !== "string") return "";
   let own;
   try { own = stateTool.ownGates(realpathSync.native(input.cwd), { native: input.session_id }, process.env); } catch { return ""; }
@@ -787,8 +789,11 @@ function gatesWaitNote(input, state) {
   if (legacy) state.asked = (state.asked ?? []).filter((id) => own.open.includes(id) || own.pending.some((p) => p.id === id));
   if (!key) delete state.gatesTold;
   if (!key || state.gatesTold === key) return "";
-  state.gatesTold = key;
-  return `sage: ${open.join(", ")} ${open.length === 1 ? "waits" : "wait"} for the owner, and no agent or command of yours runs, so nothing wakes you when the owner answers on the board. Before you end the turn, start the gates wait, as a Bash command of its own with run_in_background true and the timeout 7200000, in the project's folder: ${nodeCommand(WAIT, `--gates ${legacy ? key : own.me}`)}. It ends when an answer comes, and then this hook applies a board answer at your next step. It does not end every few minutes: it ends with no answer only after a day, or when Claude Code stops it. Then start it again, in the background with the timeout 7200000, and send the owner no message.`;
+  if (!work) state.gatesTold = key;
+  const when = work
+    ? `Respect the owner's stop. Before you end the turn, start the gates wait only if no work can proceed, no agent or command runs and you still await an answer to ${open.join(", ")}`
+    : `${open.join(", ")} ${open.length === 1 ? "waits" : "wait"} for the owner, and no agent or command of yours runs, so nothing wakes you when the owner answers on the board. Before you end the turn, start the gates wait`;
+  return `sage: ${when}, as a Bash command of its own with run_in_background true and the timeout 7200000, in the project's folder: ${nodeCommand(WAIT, `--gates ${legacy ? key : own.me}`)}. It ends when an answer comes, and then this hook applies a board answer at your next step. It does not end every few minutes: it ends with no answer only after a day, or when Claude Code stops it. Then start it again, in the background with the timeout 7200000, and send the owner no message.`;
 }
 export async function waitForGates(chief, cwd, { ms = GATES_WAIT_MS, every = 5_000 } = {}) {
   const usage = "usage: node wait.mjs --gates [C<n>], in the project's folder; a shared logbook needs your chief id, for example node wait.mjs --gates C1; a logbook that is not shared takes the ids of the gates that you asked, for example node wait.mjs --gates G3,G4";
@@ -1212,7 +1217,8 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
   const mark = (slot, prefix) => marks(slot).find(m => m.startsWith(prefix))?.slice(prefix.length);
   const has = (slot, name) => marks(slot).includes(name);
   const add = (slot, name) => writeFileSync(join(dir, slot, name), "");
-  const ofSession = () => list().filter(slot => has(slot, "exact") || mark(slot, "bound-") !== undefined ? mark(slot, "scope-") === scope : mark(slot, "session-") === session);
+  const inSession = slot => has(slot, "exact") || mark(slot, "bound-") !== undefined ? mark(slot, "scope-") === scope : mark(slot, "session-") === session;
+  const ofSession = () => list().filter(inSession);
   const noted = (name) => {
     try { return statSync(join(events, name)).isFile(); }
     catch (error) { if (error.code === "ENOENT") return false; throw error; }
@@ -1283,17 +1289,16 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       removeSeenLock(lock, { folder: true, names: [file] });
     }
   };
-  const expire = () => {
+  const expired = slots => {
     const age = slot => has(slot, "possible-launch") || mark(slot, "agent-") !== undefined || mark(slot, "bound-") !== undefined ? STALE.agent : STALE.pending;
-    const stale = list().filter(slot => now - statSync(join(dir, slot)).mtimeMs > age(slot));
-    const parents = new Set(list().filter(slot => !stale.includes(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
-    const own = new Set(ofSession());
+    const stale = slots.filter(slot => now - statSync(join(dir, slot)).mtimeMs > age(slot));
+    const parents = new Set(slots.filter(slot => !stale.includes(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
     const running = slot => {
-      if (!own.has(slot) || mark(slot, "role-") !== "sage_lead" || !has(slot, "ok") || stopped(mark(slot, "bound-") ?? "", true)) return false;
+      if (!inSession(slot) || mark(slot, "role-") !== "sage_lead" || !has(slot, "ok") || stopped(mark(slot, "bound-") ?? "", true)) return false;
       try { return leadRuns(readFileSync(join(dir, slot, "folder"), "utf8"), mark(slot, "task-"), mark(slot, "run-")); }
       catch { return false; }
     };
-    for (const slot of stale) if (!parents.has(mark(slot, "bound-")) && !running(slot)) free(slot);
+    return stale.filter(slot => !parents.has(mark(slot, "bound-")) && !running(slot));
   };
   const counts = project => ({ total: list().length, project: list().filter(slot => (mark(slot, "project-") ?? project) === project).length });
   const matching = (slot, role) => !role || !mark(slot, "role-") || mark(slot, "role-") === safe(String(role).toLowerCase());
@@ -1361,13 +1366,14 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
   };
   return {
     hasSlot: () => {
-      const cap = stateTool.config().cap_total;
-      return list().filter(slot => num(slot) <= cap).length < cap;
+      const cap = stateTool.config().cap_total, slots = list();
+      const withinCap = slot => num(slot) <= cap;
+      return slots.filter(withinCap).length < cap || expired(slots).some(withinCap);
     },
     take: transaction((project, capTotal, toolUseId, { role: raw, caller, input, lead, helper, brief, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
       mkdirSync(dir, { recursive: true });
-      expire();
+      for (const slot of expired(list())) free(slot);
       const goneScopes = new Set(gone.filter((native) => native !== rawSession).map(hash));
       for (const slot of list()) if (goneScopes.has(mark(slot, "scope-"))) free(slot);
       const exact = caller !== undefined || role === "sage:lead";

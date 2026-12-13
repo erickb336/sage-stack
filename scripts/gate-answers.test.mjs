@@ -2,12 +2,13 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
+import { slotsFor } from "../plugins/sage/hooks/sage-hook.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { markFile, modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 import { readBoardSources } from "../plugins/sage/core/board-reader.mjs";
@@ -177,7 +178,10 @@ for (const provider of ["claude", "codex"]) {
     const out = w.stop();
     assert.equal(out?.decision, "block");
     assert.match(out.reason, /\bT2\b/);
-    assert.doesNotMatch(out.reason, /--gates/);
+    if (provider === "claude") {
+      assert.match(out.reason, /\bT2\b[\s\S]*only if[\s\S]*--gates C1/i, "keep the wait if the chief finds a missing tool");
+      assert.equal(out.reason.match(/--gates/g).length, 1);
+    } else assert.doesNotMatch(out.reason, /--gates/);
     assert.equal(w.stop({ stop_hook_active: true })?.decision, undefined);
     assert.equal(w.gate("G1").answer, "");
     assert.deepEqual(claude.read(w.dir, "runs"), []);
@@ -238,6 +242,21 @@ for (const provider of ["claude", "codex"]) {
   });
 }
 
+test("T1462 Claude: a conditional wait leaves the normal wait available after independent work", t => {
+  const w = waiting(t, "claude");
+  w.ready();
+  const busy = { background_tasks: [{ status: "running" }] };
+  assert.doesNotMatch(w.stop(busy).reason, /--gates/);
+  assert.match(w.stop().reason, /--gates C1/);
+  w.as("claude", "run", "add", "T2", "--role", "lead");
+  assert.equal(w.stop(busy)?.decision, undefined);
+  w.as("claude", "run", "done", "R1", "--status", "blocked", "--tokens", "100", "--report", "Missing tool");
+  const idle = w.stop();
+  assert.match(idle.reason, /--gates C1/);
+  assert.doesNotMatch(idle.reason, /\bT2\b/);
+  assert.equal(w.stop()?.decision, undefined, "no second wait");
+});
+
 test("T1462 Claude: another project can fill the last slot for Stop and the choice card", t => {
   const w = waiting(t, "claude");
   w.ready();
@@ -255,6 +274,46 @@ test("T1462 Claude: another project can fill the last slot for Stop and the choi
   assert.equal(claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision, undefined);
   claudeEvent(w, { ...elsewhere, hook_event_name: "PostToolUseFailure" });
   assert.match(stop()?.reason ?? "", /\bT2\b/);
+});
+
+for (const bound of [false, true]) {
+  test(`T1462 Claude: Stop and card see an expired ${bound ? "agent" : "pending"} slot without releasing it`, t => {
+    const w = waiting(t, "claude");
+    w.ready();
+    w.as("claude", "config", "cap_total=1");
+    const dir = join(w.env.SAGE_HOOKS_STATE, "slots"), slot = join(dir, "slot-1");
+    const slots = slotsFor(dir, "other");
+    assert.ok(slots.take("other", 1, "elsewhere", { role: "sage:qa" }).ok);
+    if (bound) slots.result("elsewhere", undefined, { status: "async_launched", agentId: "qa" });
+    const age = minutes => {
+      const when = new Date(Date.now() - minutes * 60_000);
+      utimesSync(slot, when, when);
+    };
+    const decision = () => [
+      /\bT2\b/.test(w.stop()?.reason ?? ""),
+      claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision,
+    ];
+    age(bound ? 45 : 5);
+    assert.deepEqual(decision(), [false, undefined]);
+    age(bound ? 75 : 15);
+    assert.deepEqual(decision(), [true, "deny"]);
+    assert.ok(existsSync(slot), "only admission reclaims the slot");
+    assert.ok(slotsFor(dir, "claude-1").take("here", 1, "next").ok);
+  });
+}
+
+test("T1462 Claude: a live helper protects its stale parent at Stop and admission", t => {
+  const w = waiting(t, "claude");
+  w.ready();
+  w.as("claude", "config", "cap_total=2");
+  const dir = join(w.env.SAGE_HOOKS_STATE, "slots"), slots = slotsFor(dir, "other");
+  assert.ok(slots.take("other", 2, "parent").ok);
+  slots.result("parent", undefined, { status: "async_launched", agentId: "agent" });
+  assert.ok(slots.take("other", 2, "child", { caller: "agent", role: "sage:qa" }).ok);
+  const stale = new Date(Date.now() - 75 * 60_000);
+  utimesSync(join(dir, "slot-1"), stale, stale);
+  assert.doesNotMatch(w.stop().reason, /\bT2\b/);
+  assert.equal(slotsFor(dir, "claude-1").take("here", 2, "next").refused, "total");
 });
 
 test("T1462 Codex: a Claude total of one does not cap Codex", t => {
