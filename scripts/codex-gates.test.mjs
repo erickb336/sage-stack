@@ -67,6 +67,7 @@ function fixed({ sage = true, autopilot = false, ok = true } = {}) {
 test("T1330: the documented complete-read recipe delivers every byte and preserves read-only restrictions", async t => {
   const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
   const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
+  const measurement = doc.match(/^LC_ALL=C awk '[^']+' "\/absolute\/path\/document\.md"$/m)[0];
   assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
   const dir = mkdtempSync(join(tmpdir(), "sage-long-read-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -114,7 +115,7 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
   for (const role of ["lead", "qa", "code_reviewer"]) {
     const transcript_path = record(t, { id: "child", agent_path: `/root/sage_${role}_t1330_r1`, source: { subagent: { thread_spawn: { depth: 1 } } } });
     const extra = { ...CHILD, transcript_path, cwd: dir };
-    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
+    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
     for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
