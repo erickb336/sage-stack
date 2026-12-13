@@ -17,8 +17,8 @@ import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
-import { BACKS, REPORT_FIELDS } from "./report.mjs";
-import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
+import { BACKS } from "./report.mjs";
+import { branchCommits, cleanReport, proofResults, readReport, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
 import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
@@ -1095,9 +1095,7 @@ function clearedBy(verdict, task, findings, decisions, gates = []) {
 }
 
 function reportHead(kept, run) {
-  const branch = fieldsOf(kept.text, REPORT_FIELDS).filter((f) => f.name === "BRANCH").flatMap((f) => [f.rest, ...f.lines]).join("\n");
-  const full = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/gi, named = [...new Set((branch.match(full) ?? []).map((s) => s.toLowerCase()))];
-  const afterHead = /\bhead\b[^\n]{0,40}?(?<![0-9a-f])([0-9a-f]{40})(?![0-9a-f])/i.exec(branch)?.[1]?.toLowerCase();
+  const { named, heads: [afterHead] } = branchCommits(kept.text);
   const head = named.length < 2 ? named[0] : afterHead ?? named.find((s) => s === kept.sha);
   if (named.length > 1 && !head) return { problem: `${run}'s report names ${named.length} commits in BRANCH and none as its head (the word head before it)` };
   if (kept.sha && head && kept.sha !== head) return { problem: `${run}'s report names ${head.slice(0, 7)} as its head, and the hook saw it review ${kept.sha.slice(0, 7)}: the report and the hook disagree` };
@@ -1118,7 +1116,9 @@ function proofOf(dir, f, decision, id, head) {
   if (run.task !== f.task) no(`${run.id} is a run of ${run.task}, not of ${f.task}`);
   if (run.role !== "qa") no(`${run.id} is ${article(run.role)} run, not a qa run`);
   if (run.status !== "done") no(`${run.id} ${run.status === "running" ? "still runs" : `ended as ${run.status}`}, and only a done proof check backs a triage`);
-  const kept = keptOf(dir, run.id), outcome = kept && !kept.damaged ? proofResults(kept.text).get(f.key) : undefined;
+  const kept = keptOf(dir, run.id), results = kept && !kept.damaged ? proofResults(kept.text) : undefined;
+  if (results?.size && !validProof(kept.text, results)) no("The proof check needs one outcome per key, RESULT INCOMPLETE for any proof that could not run and PASS otherwise");
+  const outcome = results?.get(f.key);
   if (!outcome) no(`${run.id}'s kept report does not list ${f.key}: its EVIDENCE gives a line "- ${f.key} reproduced", "- ${f.key} not reproduced" or "- ${f.key} could not run"`);
   const from = f.run || /^(R[1-9]\d*)-/.exec(f.key)?.[1], source = from && keptOf(dir, from);
   const found = source && !source.damaged ? reportHead(source, from) : {}, checked = reportHead(kept, run.id);
