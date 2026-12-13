@@ -237,6 +237,20 @@ const fullWithAdmission = (w) => {
   assert.match(w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped"), /\nR4 admitted · qa on T2 · chief C2: /);
 };
 
+test("T1463: the start note cannot certify queued or lapsed runs", t => {
+  const w = world(t);
+  fullWithAdmission(w);
+  const note = name => {
+    const file = join(w.base, name + ".jsonl");
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: name, agent_path: "/root/" + name } }));
+    recordBrief(w.project, name, BRIEF, w.env, CODEX);
+    return context(briefHook({ hook_event_name: "SubagentStart", session_id: CODEX, transcript_path: file, cwd: w.project }, w.env));
+  };
+  assert.match(note("sage_qa_t1_r5"), /^sage: Stop and report .*queued/);
+  backdate(w, "R4", 11 * 60_000);
+  assert.match(note("sage_qa_t2_r4"), /^sage: Stop and report .*lost its place/);
+});
+
 test("T1057 F-T1057-1: with no write after a lapse, wait --slot fails the lapsed admission and admits the waiting run; a wait on the lapsed run names the next step", async (t) => {
   const w = world(t);
   fullWithAdmission(w);

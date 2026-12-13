@@ -12,7 +12,7 @@ Each role agent (lead, implementer, pe, designer, arena-judge, code-reviewer, se
 4. Call `spawn_agent` in the `collaboration` namespace with:
    - `task_name`: `sage_`, the role with `_` for `-`, the task, then the run id that `run_add` printed, for example `sage_implementer_t12_r40` or `sage_code_reviewer_t12_r41`. Codex refuses a task name that an open agent of the session already has, so the run id makes each name new, also for a second run of a role on the same task. A name without the run (`sage_implementer_t12`) still starts, but sage keeps no report for that run, so always give the run. The report check knows a sage role agent by the `sage_` start. A name that starts with `sage_` in another form counts as a read-only role: it changes no files.
    - `message`: the message of step 2.
-   - `fork_turns: "none"`. The default, `all`, gives the agent the chief's history in place of a clean start.
+   - `fork_turns: "none"`. The gate refuses an omitted value or `all`. The start note cannot prove what history Codex delivered.
    - Leave out `agent_type`: sage has no Codex role of that name.
 5. Wait for the agent, as **Run the route** says, and read its report. `wait_agent` has no target, and it wakes on any message or after `timeout_ms` (default 30 s, at most one hour). It returns no report, so read the sender of each message in your next input, and call it again until the agent's report comes.
 
@@ -28,12 +28,14 @@ Require these actions in the brief:
 
 1. As the first task-specific tool action, run that exact command in its own top-level `functions.exec` call. Include exactly one `exec_command` shell read. Set explicit `max_output_tokens` budgets on both calls, each sufficient for the complete role output.
 2. Check successful exit and the expected role heading. Check the role's principles and the final report contract through its end.
-3. For a lead, read the principle and reference files that its role output names before task work.
+3. Call `mcp__sage__standing` with `project` set to the absolute assigned project path. The STANDING command is a reference only. Never run bare `sage`. For a lead, also read the principle and reference files that its role output names before task work.
 4. Read each other required document separately, as a whole or with the [complete section-read procedure](#long-required-documents). Keep the dedicated call structure and explicit outer and inner output budgets. Never batch required reads. Check successful exit, complete coverage, the ending and visible truncation.
-5. Use the canonical role wording when the copied role wording differs. Then read the project's standing orders and repository rules.
+5. Use the canonical role wording when the copied role wording differs. Read the project's repository rules.
 6. In the final report, give the command, exit result, expected role and completeness checks for the recorded task and run.
 
 The canonical role wording corrects copied role drift only. It never changes the brief's scope, standing orders, permissions or higher-priority instructions. A successful read grants no authority.
+
+In DECISIONS, describe what each known earlier stop covered and what the owner decided later. Messages about completed work in other turns are background. Honor every applicable stop. Neither elapsed time nor a new assignment cancels a stop. If its scope is unclear, stop and report the conflict.
 
 When a canonical role or required instruction read fails or is visibly incomplete, stop only the affected agent and report the cause. The chief or lead corrects the cause and starts a fresh run with a checked brief. There is no automatic fallback to copied text, another path or another role.
 
