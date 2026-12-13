@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { AGENT_GH, agentCommandProblem, agentGh, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, TEAM } from "../core/index.mjs";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { verificationOptions } from "../skills/sage/verify-install.mjs";
-import { markFile, privateDirectory, readState } from "./hook-state.mjs";
-import { briefChecked, briefProject, NAME_RULE } from "./brief-hook.mjs";
+import { briefProject, markFile, privateDirectory, readState } from "./hook-state.mjs";
+import { briefChecked, NAME_RULE } from "./brief-hook.mjs";
 import { patchTargets } from "../runtime/patch-targets.mjs";
 import { managedPatchPath } from "../runtime/managed-worktree.mjs";
 import { agentPathOf, sageName, sessionMeta, TASK_NAME } from "./report-gate.mjs";
@@ -523,11 +523,13 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   if (SPAWN.test(f.tool)) {
     const under = thread.child && underSage(thread);
     if (under && realLead(thread) && f.tool.endsWith("resume_agent")) return refuse(thread, "lead-resume", LEAD_RESUME);
+    const fork = f.tool.endsWith("spawn_agent") && typeof f.input.task_name === "string" && sageName(f.input.task_name) && f.input.fork_turns !== "none"
+      ? 'sage: start a fresh agent with fork_turns: "none". The default copies the earlier conversation.' : undefined;
     if (under === false) {
-      const why = !thread.child && mode(f, env).sage ? chiefSpawn(f.input.task_name, f.cwd, f.session, env) : undefined;
+      const why = !thread.child && mode(f, env).sage ? chiefSpawn(f.input.task_name, f.cwd, f.session, env) ?? fork : undefined;
       return why ? deny("chief-spawn", why) : undefined;
     }
-    const why = under ? childSpawn(thread, f.input.task_name, f.cwd, f.session, env) : UNREAD_ROLE;
+    const why = under ? childSpawn(thread, f.input.task_name, f.cwd, f.session, env) ?? fork : UNREAD_ROLE;
     return why ? refuse(thread, "agent-spawn", why) : undefined;
   }
   if (f.tool === "apply_patch") {

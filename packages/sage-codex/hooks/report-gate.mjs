@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPORT_FIELDS, TEAM, missingFields, stopReason } from "sage-core";
 import { tool } from "../skills/sage/sage.mjs";
+import { briefProject } from "./hook-state.mjs";
 
 const UNREAD = "sage: the report check could not read this agent's stop, so it did not check its report.";
 
@@ -25,9 +26,6 @@ export function sessionMeta(path) {
 }
 
 export const agentPathOf = (meta) => String(meta.agent_path ?? "").split("/").filter(Boolean);
-export const agentPath = (path) => agentPathOf(sessionMeta(path));
-
-export const childTask = (path) => agentPath(path).at(-1) ?? "";
 
 const RUN_NAME = /_t([1-9]\d*)(?:_r([1-9]\d*))?$/;
 export function keepRunText(project, kind, name, text, env = process.env) {
@@ -38,25 +36,29 @@ export function keepRunText(project, kind, name, text, env = process.env) {
 }
 
 const REPORT_ROLES = { implementer: "implementer", arena_judge: "arena-judge", pe: "pe", designer: "designer", investigate: "investigate", evidence_review: "evidence-review", code_reviewer: "code-reviewer", security_reviewer: "security-reviewer", ux_reviewer: "ux-reviewer", qa: "qa" };
+export const CHILD_ROLES = { ...REPORT_ROLES, lead: "lead" };
 export function reviewChild(meta, roles = REPORT_ROLES) {
   const path = agentPathOf(meta), [, role, number, run] = /^sage_([a-z_]+)_t([1-9]\d*)_(r[1-9]\d*)$/.exec(path.at(-1) ?? "") ?? [];
   const underLead = path.length === 3 && TEAM.has(roles[role]) && new RegExp(`^sage_lead_t${number}(?:_r[1-9]\\d*)?$`).test(path[1]);
-  if (!roles[role] || (path.length !== 2 && !underLead) || path[0] !== "root" || typeof meta.id !== "string" || !meta.id) return undefined;
+  if (!Object.hasOwn(roles, role) || (path.length !== 2 && !underLead) || path[0] !== "root" || typeof meta.id !== "string" || !meta.id) return undefined;
   return { role: roles[role], task: `T${number}`, run: run.toUpperCase(), thread: meta.id };
 }
 const REVIEW_NAME = /^sage_(?:code_reviewer|security_reviewer|ux_reviewer|qa)(?:_|$)/i;
 const bindingOf =(cwd, run, env) => join(tool.storeDir(cwd, env), "kept", `${run}.child`);
-export function bindChild(transcript, cwd, env = process.env) {
+export function bindChild(child, view, cwd, env) {
+  const path = bindingOf(cwd, child.run, env);
   try {
-    const child = reviewChild(sessionMeta(transcript)), run = child && tool.logbookView(cwd, env).row(child.run);
-    if (!run || run.task !== child.task || run.role !== child.role || run.status !== "running") return;
-    mkdirSync(dirname(bindingOf(cwd, child.run, env)), { recursive: true, mode: 0o700 });
-    writeFileSync(bindingOf(cwd, child.run, env), JSON.stringify({ thread: child.thread, tip: branchHead(cwd, child.run, env) }), { flag: "wx", mode: 0o600 });
-  } catch {}
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const tip = child.role === "lead" ? "" : branchHead(cwd, child.run, env, view);
+    writeFileSync(path, JSON.stringify({ thread: child.thread, tip }), { flag: "wx", mode: 0o600 });
+    return true;
+  } catch (error) {
+    return error.code === "EEXIST" && JSON.parse(readFileSync(path, "utf8"))?.thread === child.thread;
+  }
 }
 const WRITERS = ["implementer", "arena-judge", "designer"];
-function branchHead(cwd, run, env) {
-  const view = tool.logbookView(cwd, env), row = view.row(run);
+function branchHead(cwd, run, env, view = tool.logbookView(cwd, env)) {
+  const row = view.row(run);
   const branch = WRITERS.includes(row?.role) ? row.branch : view.task(row?.task)?.branch;
   if (!branch) return "";
   const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("GIT_")));
@@ -134,9 +136,8 @@ export function tokenTotal(path, thread) {
   }
   return { reason: `the session record has no token_usage_record line of this agent in its last ${TAIL_BYTES >> 20} MiB` };
 }
-const USAGE_ROLES = { ...REPORT_ROLES, lead: "lead" };
 function keepTokens(meta, path, cwd, env) {
-  const child = reviewChild(meta, USAGE_ROLES);
+  const child = reviewChild(meta, CHILD_ROLES);
   if (!child || typeof cwd !== "string") return;
   const { tokens, spend, reason } = tokenTotal(path, child.thread);
   try { if (spend) tool.keepSpend(cwd, { run: child.run, spend }, env); } catch {}
@@ -155,9 +156,13 @@ export function reportGate(input, env = process.env) {
   const missing = sageName(task) ? missingFields(REPORT_FIELDS, message ?? "") : [];
   const reason = !missing.length && !input.stop_hook_active && REVIEW_NAME.test(task) ? stopReason(message, typeof input.cwd === "string" ? input.cwd : process.cwd(), { who: "the report check" }) : undefined;
   if (reason) return { decision: "block", reason };
-  const unkept = !missing.length || input.stop_hook_active ? keep(meta, message, input.cwd, env, input.agent_transcript_path) : undefined;
-  if (sageName(task) && (!missing.length || input.stop_hook_active)) keepRunText(input.cwd, "reports", task, message, env);
-  if (!missing.length || input.stop_hook_active) keepTokens(meta, input.agent_transcript_path, input.cwd, env);
+  let unkept;
+  if (sageName(task) && (!missing.length || input.stop_hook_active)) {
+    const project = briefProject(input.cwd, input.session_id, task, env);
+    unkept = keep(meta, message, project, env, input.agent_transcript_path);
+    keepRunText(project, "reports", task, message, env);
+    keepTokens(meta, input.agent_transcript_path, project, env);
+  }
   if (!missing.length) return unkept ? { systemMessage: unkept } : {};
   if (input.stop_hook_active) return { systemMessage: [`sage: the agent ${task} ended without a full report (no ${missing.join(", ")}). The chief reads it as it is.`, unkept].filter(Boolean).join(" ") };
   return { decision: "block", reason: `sage: your report has no ${missing.join(", ")}. End with the sage report: ${REPORT_FIELDS.join(", ")}, each at the start of a line that is not in a list or a code block, with "none" where a field has nothing.` };
