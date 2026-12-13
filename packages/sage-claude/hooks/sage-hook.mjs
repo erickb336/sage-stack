@@ -209,7 +209,7 @@ function handleEvent(input, state, slots) {
   if (event === "Stop" && main && state.sage) {
     let miss;
     try { miss = core.messageStop(input, stateDir()); } catch {}
-    const gates = pickupNote(input, state) || stateTool.workBeforeWait?.(input, state) || (!input.stop_hook_active && gatesWaitNote(input, state));
+    const gates = pickupNote(input, state) || stateTool.workBeforeWait?.(input, state, process.env, { hasSlot: slots.hasSlot }) || (!input.stop_hook_active && gatesWaitNote(input, state));
     const reason = [miss?.reason, gates].filter(Boolean).join("\n\n");
     if (reason) return { decision: "block", reason };
   }
@@ -245,7 +245,7 @@ function handleEvent(input, state, slots) {
   if (event === "PostToolUse" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.result(input.tool_use_id, main ? undefined : input.agent_id, input.tool_response);
   if (event === "PostToolUseFailure" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.drop(input.tool_use_id, main ? undefined : input.agent_id);
   if (event === "PreToolUse" && main && input.tool_name === "AskUserQuestion") {
-    const work = stateTool.workBeforeWait?.(input, state, process.env, true);
+    const work = stateTool.workBeforeWait?.(input, state, process.env, { holdsTurn: true, hasSlot: slots.hasSlot });
     if (work) return deny(event, "question-card", `Use the text form for this question. A card holds your turn. ${work}`);
   }
   if (event === "PreToolUse" && input.tool_name === "TaskStop") {
@@ -1360,6 +1360,10 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
     renew(candidates);
   };
   return {
+    hasSlot: () => {
+      const cap = stateTool.config().cap_total;
+      return list().filter(slot => num(slot) <= cap).length < cap;
+    },
     take: transaction((project, capTotal, toolUseId, { role: raw, caller, input, lead, helper, brief, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
       mkdirSync(dir, { recursive: true });

@@ -11,7 +11,7 @@ export function messageCheck(input, env = process.env) {
     const { state } = readModeFile(readState, join(dir, `${key}.json`));
     if (!state.sage) return undefined;
     const miss = messageStop(input, dir, privateDirectory);
-    const work = tool.workBeforeWait(input, state, env);
+    const work = input.turn_id && tool.workBeforeWait(input, state, env);
     return work ? { decision: "block", reason: [miss?.reason, work].filter(Boolean).join("\n\n") } : miss;
   } catch {}
   return undefined;

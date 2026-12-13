@@ -3318,16 +3318,16 @@ function ownGates(project, { native, chief } = {}, env = process.env) {
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
 
-function workBeforeWait(input, state, env = process.env, holdsTurn = false) {
+function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } = {}) {
   if (!state.sage || !state.autopilot || input.stop_hook_active || !input.session_id || !input.cwd) return "";
   try {
     const project = realpathSync.native(input.cwd);
     const { dir, me, open } = ownGates(project, { native: input.session_id }, env);
-    if (!me || !open.length || archivedIn(dir)) return "";
+    if (!me || archivedIn(dir)) return "";
     const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
     if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
     const limits = config(env, dir);
-    if (live.length >= Math.min(projectCap(dir, project, env), limits.cap_total)) return "";
+    if (live.length >= projectCap(dir, project, env) || (hasSlot && !hasSlot())) return "";
     const full = live.filter(r => r.role === "lead").length >= limits.max_leads;
     const tasks = read(dir, "tasks"), gates = read(dir, "gates");
     const graph = waitGraph(tasks, read(dir, "milestones"), gates, read(dir, "decisions"));
@@ -3337,13 +3337,15 @@ function workBeforeWait(input, state, env = process.env, holdsTurn = false) {
       const prev = last.get(run.task);
       if (!prev || run.ended > prev.ended || (run.ended === prev.ended && run.status !== "done")) last.set(run.task, run);
     }
-    const available = tasks.filter(t => t.chief === me && STATES.includes(t.state)
+    const available = tasks.filter(t => t.chief === me && STATES.includes(t.state) && t.priority !== "P3"
+      && (t.state !== "framed" || graph.milestones.get(t.milestone)?.state === "active")
       && !STOP_STATES.includes(t.state) && t.state !== "awaiting-you" && !offerOf(t)
       && !waiting.has(t.id) && !openTakeovers(gates, t).length && !unmetWaits(t, graph).length
       && !live.some(r => r.task === t.id) && (!last.has(t.id) || last.get(t.id).status === "done")
       && !(full && builds(t)));
     if (!available.length || !autopilotOf(dir, me, env, input.turn_id)) return "";
-    return `sage: Keep ${open.join(", ")} open until answered. Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. If the owner stopped work, a required read failed, tools disconnected or nothing is eligible, end the turn without retrying. Otherwise continue the agreed work now, within the agent limits. Keep all approvals, reviews and merge checks. Never repeat a repair.`;
+    const pending = open.length ? `Keep ${open.join(", ")} open until answered. ` : "";
+    return `sage: ${pending}Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. Respect the owner's stop. Skip any step that lacks approval, a required read, a tool or room under the host limits. Never retry a refusal or repeat a repair. Continue only agreed work in this turn. Keep all approvals, reviews and merge checks. If nothing can proceed, end the turn.`;
   } catch { return ""; }
 }
 
