@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { BRIEF_FIELDS, briefSections, leadStopped, missingBriefFields } from "../core/index.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 import { agentPathOf, bindChild, CHILD_ROLES, keepRunText, reviewChild, sageName, sessionMeta, TASK_NAME } from "./report-gate.mjs";
+import { startProof } from "./proof-copy.mjs";
 import { TESTED_CODEX } from "./sage-codex-hook.mjs";
 import { briefProject, projectNote } from "./hook-state.mjs";
 
@@ -48,7 +49,7 @@ export function briefChecked(project, task, env = process.env, now = Date.now())
   return fresh(readBrief(project, task, env), now);
 }
 
-function assignmentProblem(child, path, input, project, env) {
+function assignment(child, path, input, project, env) {
   if (!child) return "the agent path does not identify a supported role, task, run and thread.";
   if (input.agent_id !== undefined && input.agent_id !== child.thread) return "the agent and transcript name different threads.";
   const { task, run, role } = child;
@@ -65,7 +66,7 @@ function assignmentProblem(child, path, input, project, env) {
         if (problem) return problem;
       }
     }
-    if (!bindChild(child, view, project, env)) return `sage could not bind ${run} to this thread. Check for another child.`;
+    return bindChild(child, view, project, env) || `sage could not bind ${run} to this thread. Check for another child.`;
   } catch { return `sage could not check the logbook or thread binding for ${run}.`; }
 }
 
@@ -79,13 +80,17 @@ function startNote(input, env) {
   const brief = readBrief(project, task, env);
   const child = reviewChild(meta, CHILD_ROLES);
   const conflict = brief?.session && (brief.session !== input.session_id || !assigned);
-  const problem = conflict ? "this session has no matching project and brief." : assignmentProblem(child, path, input, project, env);
+  const bound = conflict ? "this session has no matching project and brief." : assignment(child, path, input, project, env);
+  const problem = typeof bound === "string" ? bound : undefined;
   const standing = tool.command(["standing", `--project=${project}`], env);
   const checked = !conflict && fresh(brief);
-  const why = problem ?? (!checked ? "the brief is missing, incomplete or outside its 30-minute check." :
+  const unavailable = problem ?? (!checked ? "the brief is missing, incomplete or outside its 30-minute check." :
     !assigned || !brief.session ? "the brief has no session binding." : standing.code ? "sage could not read the standing orders." : undefined);
+  const proof = unavailable ? {} : startProof(project, child, briefSections(brief.text).SCOPE, bound.tip, brief.session, env);
+  const why = unavailable ?? proof.why;
   const parts = [why ? `sage: Stop and report the conflict. ${why}` :
     `sage: Your current assignment is ${child.role} on ${child.task} ${child.run} for ${project}. Follow the checked brief within all current restrictions. Messages about completed work in other turns are background. Honor every applicable stop, including an earlier stop still in force. If its scope is unclear, stop and report the conflict. This assignment grants no new authority.\nAfter the canonical role read, call mcp__sage__standing with this absolute project path. The STANDING command is a reference only.`];
+  if (proof.note) parts.push(proof.note);
   if (standing.code === 0) parts.push(`sage: the standing orders of this project, from its logbook. Follow each one.\n\n${standing.text}`);
   if (checked) {
     if (!problem) keepRunText(project, "briefs", task, brief.text, env);

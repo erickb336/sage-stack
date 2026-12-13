@@ -2,9 +2,9 @@ import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -66,6 +66,117 @@ function stopped(note) {
   assert.match(note, /^sage: Stop and report /);
   assert.doesNotMatch(note, /^sage: Your current assignment/m);
 }
+
+function proofAssignment(t) {
+  const w = assignment(t), name = "sage_qa_t1_r1";
+  const git = (dir, ...args) => {
+    const result = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: w.env });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = () => {
+    git(w.project, "add", ".");
+    git(w.project, "-c", "user.name=Erick Benitez-Ramos", "-c", "user.email=141277478+erickb336@users.noreply.github.com", "commit", "-qm", "sample");
+    return git(w.project, "rev-parse", "HEAD");
+  };
+  writeFileSync(join(w.project, "tracked"), "reviewed");
+  const head = commit();
+  writeFileSync(join(w.project, "tracked"), "dirty");
+  w.ok("task", "T1", "set", "branch=sage/t1");
+  w.add("qa");
+  const scope = (sha = head, who = name) => w.check(who, brief().replace("the scope of T1.", "Proof check " + sha + "\nF-T1-1"));
+  scope();
+  const stop = async (outcome = "reproduced", result = "PASS", extra = {}) => {
+    const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
+    return reportGate({ hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: w.start(name).transcript_path,
+      stop_hook_active: false, last_assistant_message: `STATUS done\nRESULT ${result}\nEVIDENCE\n- F-T1-1 ${outcome}\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH sage/t1 head ${head}`, ...extra }, w.env);
+  };
+  const copy = () => /^Proof copy: (.+)$/m.exec(w.note(name))?.[1];
+  const root = join(w.env.SAGE_WORKTREES, basename(w.book), "scratch", "R1");
+  return { ...w, git, head, name, scope, stop, commit, copy, root };
+}
+
+test("T1470: QA gets the assigned commit in a private repository and only its stop removes the copy", async t => {
+  const w = proofAssignment(t);
+  const before = w.git(w.project, "worktree", "list", "--porcelain");
+  const copy = w.copy();
+  assert.ok(copy, "the verified start must deliver a proof copy");
+  assert.equal(dirname(copy), w.root);
+  assert.equal(w.git(copy, "rev-parse", "HEAD"), w.head);
+  assert.equal(w.git(copy, "branch", "--show-current"), "");
+  assert.equal(w.git(copy, "status", "--porcelain"), "");
+  assert.equal(readFileSync(join(copy, "tracked"), "utf8"), "reviewed");
+  assert.equal(w.git(w.project, "worktree", "list", "--porcelain"), before);
+  assert.equal((await w.stop("reproduced", "INCOMPLETE")).decision, "block");
+  for (const extra of [{ session_id: "another" }, { agent_id: "another" }])
+    assert.match((await w.stop("reproduced", "PASS", extra)).systemMessage, /not kept/);
+  const file = join(w.dir, "other.jsonl"), meta = JSON.parse(readFileSync(w.start(w.name).transcript_path));
+  meta.payload.id = "other-thread";
+  writeFileSync(file, JSON.stringify(meta));
+  assert.match((await w.stop("reproduced", "PASS", { agent_transcript_path: file })).systemMessage, /not kept/);
+  assert.ok(existsSync(copy));
+  assert.deepEqual(await w.stop(), {});
+  assert.ok(!existsSync(copy));
+  assert.equal(readFileSync(join(w.project, "tracked"), "utf8"), "dirty");
+  assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.json"))).sha, w.head);
+});
+
+test("T1470: only a current checked QA brief with the full assigned head can request a copy", t => {
+  const w = proofAssignment(t);
+  w.add("code-reviewer");
+  const other = "sage_code_reviewer_t1_r2";
+  w.scope(w.head, other);
+  stopped(w.note(other));
+  stopped(w.note(w.name, { session_id: "another-session" }));
+  for (const value of ["HEAD", w.head.slice(0, 7), "f".repeat(40), w.head + " /tmp/other", w.head + "^{commit}"]) {
+    w.scope(value);
+    stopped(w.note(w.name));
+  }
+  w.scope();
+  w.commit();
+  stopped(w.note(w.name));
+  assert.ok(!existsSync(w.root));
+  assert.ok(!existsSync(join(dirname(w.root), "R2")));
+});
+
+test("T1470: a linked scratch parent never yields a copy or a passing result", async t => {
+  const w = proofAssignment(t);
+  mkdirSync(dirname(dirname(w.root)), { recursive: true });
+  symlinkSync(w.project, dirname(w.root));
+  assert.match(w.note(w.name), /Proof copy unavailable/);
+  assert.ok(!existsSync(join(w.project, "R1")));
+  assert.deepEqual(await w.stop("could not run", "INCOMPLETE"), {});
+  assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.json"))).sha, w.head);
+});
+
+test("T1470: cleanup refuses a replacement folder and preserves unrelated scratch files", async t => {
+  const w = proofAssignment(t), path = w.copy(), saved = join(w.root, "saved");
+  renameSync(path, saved);
+  mkdirSync(path);
+  writeFileSync(join(path, "keep"), "other");
+  assert.match((await w.stop()).systemMessage, /could not verify or remove/);
+  assert.equal(readFileSync(join(path, "keep"), "utf8"), "other");
+  assert.equal(readFileSync(join(saved, "tracked"), "utf8"), "reviewed");
+});
+
+test("T1470: the proof root cannot be inside the project, and setup failure cannot pass", async t => {
+  const w = proofAssignment(t);
+  w.env.SAGE_WORKTREES = join(w.project, "worktrees");
+  assert.match(w.note(w.name), /Proof copy unavailable/);
+  assert.ok(!existsSync(w.env.SAGE_WORKTREES));
+  assert.match((await w.stop("could not run", "PASS")).systemMessage, /backs no triage/);
+  assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
+});
+
+test("T1470: checkout refuses a tracked link and a false dismissal", async t => {
+  const w = proofAssignment(t);
+  symlinkSync(w.project, join(w.project, "escape"));
+  w.scope(w.commit());
+  assert.match(w.note(w.name), /Proof copy unavailable/);
+  assert.match((await w.stop("not reproduced")).systemMessage, /backs no triage/);
+  assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
+  assert.deepEqual(readdirSync(w.root), []);
+});
 
 test("T1463: a checked brief alone never identifies a current assignment", t => {
   const w = assignment(t);

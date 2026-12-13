@@ -248,7 +248,8 @@ test("T947: a triage with --proof needs a done proof check of the task, on the h
   const running = s.ok("run", "add", "T1", "--role", "qa").split(" ")[0];
   keepReport(s.project, { task: "T1", run: running, role: "qa", sha: SHA, text: proofCheck(lines) }, s.env);
   const moved = s.reviewed("T1", "qa", proofCheck(lines, OTHER), OTHER);
-  const check = s.reviewed("T1", "qa", proofCheck(lines));
+  const check = s.reviewed("T1", "qa", proofCheck(lines).replace("RESULT PASS", "RESULT INCOMPLETE"));
+  assert.match(s.no("verdict", "T1", "--kind", "qa-pass", "--sha", SHA, "--run", check), /backs no verdict/);
   const before = readFileSync(join(s.dir, "findings.tsv"), "utf8");
   assert.match(s.no("finding", "triage", "T1", gone, "dismiss", "--proof", other), new RegExp(`^sage: ${other} is a run of T2, not of T1\\. A proof check is the done qa run`));
   assert.match(s.no("finding", "triage", "T1", gone, "dismiss", "--proof", running), new RegExp(`^sage: ${running} still runs, and only a done proof check backs a triage`));
