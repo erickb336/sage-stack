@@ -133,6 +133,48 @@ function verified(w, provider) {
   act("task", "T1", "set", "state=verified");
 }
 for (const provider of ["claude", "codex"]) {
+  test(`T1462 ${provider}: a designer can start while another chief holds the last lead slot`, t => {
+    const w = waiting(t, provider, { question: false });
+    const act = (...args) => w.as(provider, ...args);
+    act("task", "add", "--title", "new screen", "--name", tname(), "--size", "large", "--priority", "P2");
+    act("task", "T1", "set", "state=designing");
+    w.ready(other(provider));
+    w.as(other(provider), "run", "add", "T2", "--role", "lead");
+    act("config", "max_agents=4", "max_leads=1");
+    const card = () => claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision;
+    const design = w.stop();
+    const choice = provider === "claude" && card();
+    act("run", "add", "T1", "--role", "designer");
+    assert.equal(claude.read(w.dir, "runs")[1].status, "running");
+    assert.match(design?.reason ?? "", /\bT1\b/);
+    if (provider === "claude") assert.equal(choice, "deny");
+    act("run", "done", "R2", "--status", "done", "--tokens", "100");
+    act("config", "max_agents=1");
+    assert.equal(w.stop()?.decision, undefined, "the PE needs an agent slot");
+    if (provider === "claude") assert.equal(card(), undefined);
+    act("config", "max_agents=4");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "the PE needs no lead slot");
+    assert.match(act("run", "add", "T1", "--role", "pe"), /running · pe on T1/);
+  });
+  test(`T1462 ${provider}: the approved pilot can start its PE but must wait for a lead to build`, t => {
+    const w = waiting(t, provider, { question: false });
+    const act = (...args) => w.as(provider, ...args);
+    w.add(provider, "--add", "pe", "--why", "check the new rule before the build");
+    w.add();
+    act("milestone", "propose", "--name", "M", "--goal", "g", "--pilot", "T1", "--tasks", "T2");
+    act("gate", "answer", "G1", "--option", "1");
+    w.ready(other(provider));
+    w.as(other(provider), "run", "add", "T3", "--role", "lead");
+    act("config", "max_agents=4", "max_leads=1");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
+    act("task", "T1", "set", "state=briefed");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "the direct PE is still due");
+    act("run", "add", "T1", "--role", "pe");
+    act("run", "done", "R2", "--status", "done", "--tokens", "100");
+    assert.equal(w.stop()?.decision, undefined);
+    act("config", "max_leads=2");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
+  });
   test(`T1462 ${provider}: a new brief replaces the old lead but never retries a refusal`, t => {
     const w = waiting(t, provider, { question: false });
     w.ready();
@@ -292,13 +334,17 @@ for (const provider of ["claude", "codex"]) {
     writeFileSync(join(w.dir, "runs.tsv"), "broken");
     assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
   });
-  test(`T1462 ${provider}: a disconnected lead stays blocked after its helper finished`, t => {
+  for (const leadFirst of [true, false]) test(`T1462 ${provider}: a disconnected lead stays blocked when the ${leadFirst ? "lead" : "helper"} ends first`, t => {
     const w = waiting(t, provider);
     w.ready();
     w.as(provider, "run", "add", "T2", "--role", "lead");
     w.as(provider, "run", "add", "T2", "--role", "qa");
-    w.as(provider, "run", "done", "R2", "--status", "done", "--tokens", "100");
-    w.as(provider, "run", "done", "R1", "--status", "blocked", "--tokens", "100", "--report", "tools disconnected");
+    const lead = () => w.as(provider, "run", "done", "R1", "--status", "blocked", "--tokens", "100", "--report", "tools disconnected");
+    const helper = () => w.as(provider, "run", "done", "R2", "--status", "done", "--tokens", "100");
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    (leadFirst ? lead : helper)();
+    t.mock.timers.tick(2000);
+    (leadFirst ? helper : lead)();
     assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
   });
 }

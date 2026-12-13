@@ -543,6 +543,11 @@ function savedWriteColumns(tables, deny) {
   }));
 }
 
+function leadCapacity(runs, limits) {
+  const leads = runs.filter(r => r.role === "lead" && LIVE.includes(r.status));
+  return { leads, allows: role => role !== "lead" || leads.length < limits.max_leads };
+}
+
 function runFrame(dir, project, task, role, branch, candidate, env) {
   if (!RUN_ROLES.includes(role)) refuse(`${JSON.stringify(role)} is not a role of a run. Roles: ${RUN_ROLES.join(", ")}.`);
   if (WAIT_ROLES.includes(role)) waitsMet(task, graphOf(dir), `${role} run`);
@@ -551,10 +556,10 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
   if (role === "lead") {
     if (["merged", "abandoned", "concluded"].includes(task.state)) refuse(`${task.id} is ${task.state}, so it takes no lead run: the task has ended.`);
     if (!builds(task)) refuse(`${task.id} is an investigation: it has no build and no pull request, so it takes no lead run. The chief runs its steps.`);
-    const leads = read(dir, "runs").filter((r) => r.role === "lead" && LIVE.includes(r.status));
+    const { leads, allows } = leadCapacity(read(dir, "runs"), config(env, dir));
     const same = leads.find((r) => r.task === task.id);
     if (same) refuse(`${same.id} is the ${same.status} lead run of ${task.id}, and a task has one running lead. Finish ${same.id} first (sage run done ${same.id} --status done, blocked, question or failed).`);
-    if (leads.length >= config(env, dir).max_leads) refuse(`the project has ${leads.length} running${leads.some((r) => r.status === "queued") ? " or queued" : ""} lead runs, the most it holds: ${leads.map((r) => `${r.id} on ${r.task}`).join(", ")}. Finish one of them first (sage run done <R> --status done, blocked, question or failed).`);
+    if (!allows(role)) refuse(`the project has ${leads.length} running${leads.some((r) => r.status === "queued") ? " or queued" : ""} lead runs, the most it holds: ${leads.map((r) => `${r.id} on ${r.task}`).join(", ")}. Finish one of them first (sage run done <R> --status done, blocked, question or failed).`);
   }
   const pagesOnly = role === "designer" && !branch && !candidate && !arenaOpen(task, read(dir, "runs"));
   if (WRITERS.includes(role) && !pagesOnly) {
@@ -3254,9 +3259,13 @@ function firstAnswer(g) {
   return `${g.id} has the answer "${visible(answer)}" already, ${placeOf(answeredOf(g))}: the first answer wins, so this answer is not recorded.${after} Nothing changed.`;
 }
 function latestStops(runs) {
-  const last = new Map();
-  for (const r of runs) if (!last.has(r.task) || r.ended > last.get(r.task)) last.set(r.task, r.ended);
-  return runs.filter(r => r.status !== "done" && r.ended === last.get(r.task));
+  const last = new Map(), lead = new Map();
+  for (const r of runs) {
+    if (!last.has(r.task) || r.ended > last.get(r.task)) last.set(r.task, r.ended);
+    if (r.role === "lead") lead.set(r.task, r);
+  }
+  return runs.filter(r => r.status !== "done" &&
+    (r.role === "lead" ? r === lead.get(r.task) : r.ended === last.get(r.task)));
 }
 function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, env) {
   if (g.task && !g.run && (!g.kind || g.kind === DESIGN_GATE)) {
@@ -3330,6 +3339,16 @@ function ownGates(project, { native, chief } = {}, env = process.env) {
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
 
+function nextSlot(task, peDone) {
+  if (task.pr && ["verified", "pr-ready"].includes(task.state)) return "chief";
+  const route = list(task.route);
+  if (!route.includes("build") || task.state === "designing") return "agent";
+  if (task.state === "framed" && route.includes("design")) return "agent";
+  if (["framed", "briefed"].includes(task.state) && route.includes("pe") && !route.includes("design")
+    && !peDone.has(task.id)) return "agent";
+  return "lead";
+}
+
 function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } = {}) {
   if (!state.sage || !state.autopilot || input.stop_hook_active || !input.session_id || !input.cwd) return "";
   try {
@@ -3338,9 +3357,10 @@ function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } 
     if (!me || archivedIn(dir)) return "";
     const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
     if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
-    const limits = config(env, dir);
+    const { allows } = leadCapacity(live, config(env, dir));
+    const peDone = new Set(runs.filter(r => r.role === "pe" && r.status === "done").map(r => r.task));
     const room = live.length < projectCap(dir, project, env) && (!hasSlot || hasSlot());
-    const full = live.filter(r => r.role === "lead").length >= limits.max_leads;
+    const canStart = role => role === "chief" || (room && allows(role));
     const tasks = read(dir, "tasks"), gates = read(dir, "gates");
     const decisions = read(dir, "decisions");
     const graph = waitGraph(tasks, read(dir, "milestones"), gates, decisions);
@@ -3357,8 +3377,7 @@ function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } 
       && (t.state !== "framed" || graph.milestones.get(t.milestone)?.state === "active")
       && !STOP_STATES.includes(t.state) && t.state !== "awaiting-you" && !offerOf(t)
       && !waiting.has(t.id) && !openTakeovers(gates, t).length && !unmetWaits(t, graph).length
-      && !stopped.has(t.id)
-      && ((t.pr && ["verified", "pr-ready"].includes(t.state)) || (room && !(full && builds(t)))));
+      && !stopped.has(t.id) && canStart(nextSlot(t, peDone)));
     if (!available.length || !autopilotOf(dir, me, env, input.turn_id)) return "";
     const pending = open.length ? `Keep ${open.join(", ")} open until answered. ` : "";
     return `sage: ${pending}Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. Respect the owner's stop. Skip any step that lacks approval, a required read, a tool or room under the host limits. Never retry a refusal or repeat a repair. Continue only agreed work in this turn. Keep all approvals, reviews and merge checks. If nothing can proceed, end the turn.`;
