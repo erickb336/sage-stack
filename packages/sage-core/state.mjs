@@ -2141,6 +2141,8 @@ function taskOf(dir, id) {
   return { tasks, task };
 }
 
+const rebriefEnd = run => `${run.id} blocked: ${run.task} went back to briefed`;
+
 function planTaskChanges(before, id, changes, at, facts) {
   const { tasks, runs, decisions } = structuredClone(before);
   const matches = tasks.filter(row => row.id === id);
@@ -2172,7 +2174,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (v === "briefed" && earlier(v, was)) {
       for (const r of runs.filter((r) => r.task === task.id && r.role === "lead" && LIVE.includes(r.status))) {
         Object.assign(r, { status: "blocked", ended: at });
-        decided.push({ at: at, task: task.id, decision: `${r.id} blocked: ${task.id} went back to briefed`, why: "a re-plan: a new lead starts with the new brief" });
+        decided.push({ at, task: task.id, decision: rebriefEnd(r), why: "a re-plan: a new lead starts with the new brief" });
       }
     }
     const build = builds(task);
@@ -3251,7 +3253,17 @@ function firstAnswer(g) {
     : breakdownLine(g) ? ` ${g.id} is a breakdown gate, and a breakdown gate answers once: for a change of mind, the chief proposes the milestone again (sage milestone propose <M>) and the owner answers the new gate. A dropped milestone does not come back: propose a new one.` : "";
   return `${g.id} has the answer "${visible(answer)}" already, ${placeOf(answeredOf(g))}: the first answer wins, so this answer is not recorded.${after} Nothing changed.`;
 }
+function latestStops(runs) {
+  const last = new Map();
+  for (const r of runs) if (!last.has(r.task) || r.ended > last.get(r.task)) last.set(r.task, r.ended);
+  return runs.filter(r => r.status !== "done" && r.ended === last.get(r.task));
+}
 function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, env) {
+  if (g.task && !g.run && (!g.kind || g.kind === DESIGN_GATE)) {
+    const stops = latestStops(read(dir, "runs").filter(r => r.task === g.task));
+    const question = stops.findLast(r => r.status === "question");
+    if (question && g.at >= question.ended) picked.question = question.id;
+  }
   const options = optionsOf(g), marks = { answered: JSON.stringify(answered), picked: JSON.stringify(picked) };
   if (g.kind === "replace" && answer === options[0]) return replaceChief(dir, g, answer, project, env, marks);
   const ended = g.kind === "replace" && answer === options[1] && declineOffer(dir, g, answer, marks);
@@ -3327,22 +3339,26 @@ function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } 
     const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
     if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
     const limits = config(env, dir);
-    if (live.length >= projectCap(dir, project, env) || (hasSlot && !hasSlot())) return "";
+    const room = live.length < projectCap(dir, project, env) && (!hasSlot || hasSlot());
     const full = live.filter(r => r.role === "lead").length >= limits.max_leads;
     const tasks = read(dir, "tasks"), gates = read(dir, "gates");
-    const graph = waitGraph(tasks, read(dir, "milestones"), gates, read(dir, "decisions"));
+    const decisions = read(dir, "decisions");
+    const graph = waitGraph(tasks, read(dir, "milestones"), gates, decisions);
     const waiting = new Set(gates.filter(g => !g.answer).map(g => g.task));
-    const last = new Map();
-    for (const run of runs) {
-      const prev = last.get(run.task);
-      if (!prev || run.ended > prev.ended || (run.ended === prev.ended && run.status !== "done")) last.set(run.task, run);
+    const stopped = new Set(live.map(r => r.task));
+    for (const r of latestStops(runs)) {
+      if (r.status === "blocked" && r.role === "lead" && decisions.some(d =>
+        d.task === r.task && d.at === r.ended && d.decision === rebriefEnd(r))) continue;
+      if (r.status === "question" && gates.some(g => g.task === r.task && g.answer &&
+        (g.run || pickedOf(g)?.question) === r.id)) continue;
+      stopped.add(r.task);
     }
     const available = tasks.filter(t => t.chief === me && STATES.includes(t.state) && t.priority !== "P3"
       && (t.state !== "framed" || graph.milestones.get(t.milestone)?.state === "active")
       && !STOP_STATES.includes(t.state) && t.state !== "awaiting-you" && !offerOf(t)
       && !waiting.has(t.id) && !openTakeovers(gates, t).length && !unmetWaits(t, graph).length
-      && !live.some(r => r.task === t.id) && (!last.has(t.id) || last.get(t.id).status === "done")
-      && !(full && builds(t)));
+      && !stopped.has(t.id)
+      && ((t.pr && ["verified", "pr-ready"].includes(t.state)) || (room && !(full && builds(t)))));
     if (!available.length || !autopilotOf(dir, me, env, input.turn_id)) return "";
     const pending = open.length ? `Keep ${open.join(", ")} open until answered. ` : "";
     return `sage: ${pending}Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. Respect the owner's stop. Skip any step that lacks approval, a required read, a tool or room under the host limits. Never retry a refusal or repeat a repair. Continue only agreed work in this turn. Keep all approvals, reviews and merge checks. If nothing can proceed, end the turn.`;

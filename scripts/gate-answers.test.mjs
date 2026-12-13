@@ -125,7 +125,68 @@ function waiting(t, provider, { question = true, beforeSwitch } = {}) {
   }
   return { ...w, add, ready, say, stop };
 }
+function verified(w, provider) {
+  const act = (...args) => w.as(provider, ...args);
+  act("task", "add", "--title", "tiny change", "--name", tname(), "--size", "tiny", "--priority", "P2");
+  act("task", "T1", "set", "state=building", "pr=42");
+  act("verdict", "T1", "--kind", "checks-pass", "--sha", "a".repeat(40));
+  act("task", "T1", "set", "state=verified");
+}
 for (const provider of ["claude", "codex"]) {
+  test(`T1462 ${provider}: a new brief replaces the old lead but never retries a refusal`, t => {
+    const w = waiting(t, provider, { question: false });
+    w.ready();
+    w.as(provider, "task", "T1", "set", "state=building");
+    w.as(provider, "run", "add", "T1", "--role", "lead");
+    w.as(provider, "task", "T1", "set", "state=briefed", "--why", "the plan changed");
+    assert.equal(claude.read(w.dir, "runs")[0].status, "blocked");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
+    w.as(provider, "run", "add", "T1", "--role", "lead");
+    w.as(provider, "run", "done", "R2", "--status", "blocked", "--tokens", "100", "--report", "required read refused");
+    assert.equal(w.stop()?.decision, undefined);
+  });
+  test(`T1462 ${provider}: an applied answer releases only its question`, t => {
+    const w = waiting(t, provider, { question: false });
+    w.ready();
+    const question = (id, helper) => {
+      w.as(provider, "run", "add", "T1", "--role", "lead");
+      if (helper) {
+        w.as(provider, "run", "add", "T1", "--role", "qa");
+        w.as(provider, "run", "done", helper, "--status", "done", "--tokens", "100");
+      }
+      w.as(provider, "run", "done", id, "--status", "question", "--tokens", "100");
+    };
+    question("R1");
+    w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--run", "R1", "--question", "Which name?", "--options", "short|long", "--recommend", "short");
+    assert.doesNotMatch(w.stop({ background_tasks: [{ status: "running" }] })?.reason ?? "", /\bT1\b/);
+    w.as(provider, "gate", "answer", "G1", "--option", "1");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
+    question("R2", "R3");
+    assert.equal(w.stop()?.decision, undefined, "the first answer does not solve the next question");
+    w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--question", "Which color?", "--options", "red|blue", "--recommend", "red");
+    w.as(provider, "gate", "answer", "G2", "--option", "2");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "a question without --run");
+    question("R4");
+    assert.equal(w.stop()?.decision, undefined, "an answer without --run also applies only once");
+  });
+  test(`T1462 ${provider}: full capacity still allows the chief to check a verified PR`, t => {
+    const w = waiting(t, provider, { question: false });
+    verified(w, provider);
+    w.ready();
+    w.ready(other(provider));
+    w.as(other(provider), "run", "add", "T3", "--role", "lead");
+    for (const agents of [1, 4]) {
+      w.as(provider, "config", "max_agents=" + agents, "max_leads=1");
+      const out = w.stop();
+      assert.match(out?.reason ?? "", /\bT1\b/);
+      assert.doesNotMatch(out.reason, /\bT[23]\b/);
+      assert.equal(w.task("T1").state, "verified");
+    }
+    w.as(provider, "task", "T1", "set", "state=pr-ready");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
+    w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--question", "Which name?", "--options", "short|long", "--recommend", "short");
+    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
+  });
   test(`T1462 ${provider}: a switch acknowledgement alone leaves briefed work`, t => {
     const w = waiting(t, provider, { question: false, beforeSwitch: ready => ready() });
     const ack = { last_assistant_message: "Enabled." };
@@ -255,6 +316,19 @@ test("T1462 Claude: a conditional wait leaves the normal wait available after in
   assert.match(idle.reason, /--gates C1/);
   assert.doesNotMatch(idle.reason, /\bT2\b/);
   assert.equal(w.stop()?.decision, undefined, "no second wait");
+});
+
+test("T1462 Claude: a chief can check a verified PR while another project holds the last slot", t => {
+  const w = waiting(t, "claude", { question: false });
+  verified(w, "claude");
+  w.ready();
+  w.as("claude", "config", "cap_total=1");
+  const slots = slotsFor(join(w.env.SAGE_HOOKS_STATE, "slots"), "other");
+  assert.ok(slots.take("other", 1, "elsewhere", { role: "sage:qa" }).ok);
+  const out = w.stop();
+  assert.match(out?.reason ?? "", /\bT1\b/);
+  assert.doesNotMatch(out.reason, /\bT2\b/);
+  assert.equal(claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision, "deny");
 });
 
 test("T1462 Claude: another project can fill the last slot for Stop and the choice card", t => {
