@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentCaps, PHRASES, readModeFile, startsInSageMode } from "../core/index.mjs";
@@ -67,33 +67,56 @@ function configFiles(codexHome, cwd) {
   return [user, ...up.reverse().map((dir) => join(dir, ".codex", "config.toml")).filter((file) => file !== user)];
 }
 
+function separateConfigs(files) {
+  const checked = new Set();
+  const settings = new Set();
+  for (const file of files) {
+    const name = resolve(file).normalize().toLowerCase();
+    if (settings.has(name)) return false;
+    settings.add(name);
+    for (let dir = dirname(file); !checked.has(dir); dir = dirname(dir)) {
+      const parent = lstatSync(dir, { throwIfNoEntry: false });
+      if (parent && !parent.isDirectory()) return false;
+      checked.add(dir);
+    }
+    const entry = lstatSync(file, { throwIfNoEntry: false });
+    if (entry && (!entry.isFile() || entry.nlink !== 1)) return false;
+  }
+  return true;
+}
+
 function agentLimit(values, need) {
   const V2 = "features.multi_agent_v2.max_concurrent_threads_per_session", get = (key) => values.get(key);
   const agentsKey = "agents.max_concurrent_threads_per_session";
-  const agentsFix = `max_concurrent_threads_per_session = ${need} under [agents]`;
+  const agentsFix = `set max_concurrent_threads_per_session = ${need} under [agents]`;
   const agents = get(agentsKey) !== undefined ? { allowed: get(agentsKey), from: `${agentsKey} = ${get(agentsKey)}`, fix: agentsFix } : undefined;
-  const v2 = get(V2) !== undefined ? { allowed: Math.max(get(V2) - 1, 0), from: `${V2} = ${get(V2)}, which counts the chief's own thread`, fix: `max_concurrent_threads_per_session = ${need + 1} under [features.multi_agent_v2]` }
+  const v2 = get(V2) !== undefined ? { allowed: Math.max(get(V2) - 1, 0), from: `${V2} = ${get(V2)}, which counts the chief's own thread`, fix: `set max_concurrent_threads_per_session = ${need + 1} under [features.multi_agent_v2]` }
     : agents ?? { allowed: 3, from: "Codex's default of 4 threads, the chief's own included", fix: agentsFix };
-  if (get("features.multi_agent_v2") === true || get("features.multi_agent_v2.enabled") === true) return v2;
   const v1 = agents ?? { allowed: 6, from: "Codex's default of 6 agents in multi-agent v1", fix: agentsFix };
-  if (v1 === v2) return v1;
+  if (v1 === v2 || get("features.multi_agent_v2") === true || get("features.multi_agent_v2.enabled") === true) {
+    return { allowed: v2.allowed, from: v2.from, fixes: [v2.fix] };
+  }
   const [low, other] = v1.allowed < v2.allowed ? [v1, v2] : [v2, v1];
-  return { ...low, from: `${low.from} in ${low === v2 ? "v2/v3" : "v1"}, ${other.allowed} agents in ${other === v2 ? "v2/v3" : "v1"}` };
+  const mode = limit => limit === v2 ? "v2/v3" : "v1";
+  const fixes = v1.fix === v2.fix ? [v1.fix] : [v1, v2].filter(limit => limit.allowed < need).map(limit => `for ${mode(limit)}, ${limit.fix}`);
+  return { allowed: low.allowed, from: `${low.from} in ${mode(low)}, ${other.allowed} agents in ${mode(other)}`, fixes };
 }
 
 export function capacityEstimate(cwd, codexHome, need, warnOnly = false) {
-  const [user, ...project] = configFiles(codexHome, cwd);
   const layer = file => {
     try { return [...tomlValues(readFileSync(file, "utf8"))]; }
     catch (e) { if (e.code === "ENOENT") return []; throw e; }
   };
   try {
+    const files = configFiles(codexHome, cwd);
+    if (!separateConfigs(files)) return `sage: Codex capacity unknown. The project cap is ${need}. A settings path may be linked or shared. Check the settings in a new session here.`;
+    const [user, ...project] = files;
     const own = layer(user), alone = agentLimit(new Map(own), need);
-    const { allowed, from, fix } = agentLimit(new Map([...own, ...project.flatMap(layer)]), need);
+    const { allowed, from, fixes } = agentLimit(new Map([...own, ...project.flatMap(layer)]), need);
     if (warnOnly && Math.min(allowed, alone.allowed) >= need) return;
     const trust = alone.from === from ? "" : ` if trusted, otherwise ${alone.allowed} agents (${alone.from})`;
     const scope = project.findLast(file => existsSync(file)) ?? project[0];
-    const action = allowed < need && scope ? ` If you reach the thread limit in this trusted checkout, set ${fix} in ${scope}, then start a new session.`
+    const action = allowed < need && scope ? ` If you reach the thread limit in this trusted checkout, ${fixes.map(fix => `${fix} in ${scope}`).join(" or ")}, then start a new session.`
       : alone.allowed < need ? " Check which settings Codex loads in a new session here." : "";
     return `sage: Codex config estimate: ${allowed} agents (${from})${trust}. The project cap is ${need}. Overrides, profiles and managed settings can change capacity.${action}`;
   } catch { return `sage: Codex capacity unknown. The project cap is ${need}. Check the settings in a new session here.`; }
