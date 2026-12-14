@@ -1,6 +1,6 @@
 import { closeSync, constants, lstatSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { FINDING_CLASSES } from "../packages/sage-core/logbook-fields.mjs";
+import { FINDING_CLASSES, findingMoveOf } from "../packages/sage-core/logbook-fields.mjs";
 import { REVIEW_ROLES } from "../packages/sage-core/review.mjs";
 import { isMain } from "./is-main.mjs";
 
@@ -37,12 +37,13 @@ export function replay(dir, at = new Date().toISOString().slice(0, 10)) {
 
   const again = new Set(), moved = new Map(), from = new Map();
   for (const d of decisions) {
-    const m = /^(\S+) (?:opened again|moved to (T\d+) as (\S+):)/.exec(d.decision);
-    if (m?.[2]) {
-      (moved.get(d.task) ?? moved.set(d.task, []).get(d.task)).push({ key: m[1], to: m[2], as: m[3] });
-      from.set(`${m[2]}\t${m[3]}`, { task: d.task, key: m[1] });
-    } else if (m) again.add(`${d.task}\t${m[1]}`);
+    const move = findingMoveOf(d), opened = /^(\S+) opened again/.exec(d.decision);
+    if (move) {
+      (moved.get(d.task) ?? moved.set(d.task, new Map()).get(d.task)).set(move.was, { key: move.was, to: move.to, as: move.key });
+      from.set(`${move.to}\t${move.key}`, { task: d.task, key: move.was });
+    } else if (opened) again.add(`${d.task}\t${opened[1]}`);
   }
+  const movesOf = (id) => [...(moved.get(id)?.values() ?? [])];
   const originOf = (f) => {
     let o = from.get(`${f.task}\t${f.key}`);
     for (let n = 0, up; o && n < from.size && (up = from.get(`${o.task}\t${o.key}`)); n++) o = up;
@@ -113,7 +114,7 @@ export function replay(dir, at = new Date().toISOString().slice(0, 10)) {
       out.push(`- ${f.key} · ${f.severity} · ${f.source} · round ${Number(f.round) || 0} · ${classOf(f)} · run ${run ? `${run.id}${run.how === "key" ? " (from key)" : ""}` : "unknown"}${marks.length ? ` · ${marks.join(", ")}` : ""}: ${one(f.summary).slice(0, 90)}`);
     }
     if (!found.some(serious)) out.push("- none");
-    const later = namedBy(t.id), gone = moved.get(t.id) ?? [];
+    const later = namedBy(t.id), gone = movesOf(t.id);
     out.push("", `Moved to a follow-up task: ${gone.length ? gone.map((m) => { const f = movedRow.get(`${t.id}\t${m.key}`); return `${m.key} to ${m.to} as ${m.as}${f ? ` (${f.severity}, ${f.source})` : ""}`; }).join(", ") : "none"}.`);
     out.push(`Findings of other tasks whose summary names ${t.id}: ${later.length ? later.map((f) => `${f.task} ${f.key} (${f.severity})`).join(", ") : "none"}.`, "");
     for (const f of found) all.push([c, f]);
@@ -148,7 +149,7 @@ export function replay(dir, at = new Date().toISOString().slice(0, 10)) {
     out.push(`| ${n} | ${rr.length} | ${k(tk)} | ${pct(tk, total)} | ${found} | ${perM(found, tk)} |`);
   }
   const ser = all.filter(([, f]) => serious(f));
-  out.push("", `Medium or high kept: ${ser.length}. After round 0: ${ser.filter(([, f]) => Number(f.round) > 0).length}. Opened again after a fix: ${ser.filter(([c, f]) => again.has(`${c.t.id}\t${f.key}`)).length}. Moved to a follow-up task (any severity): ${sum(picked, (c) => (moved.get(c.t.id) ?? []).length)}. Findings of other tasks that name a picked task: ${sum(picked, (c) => namedBy(c.t.id).length)}.`, "");
+  out.push("", `Medium or high kept: ${ser.length}. After round 0: ${ser.filter(([, f]) => Number(f.round) > 0).length}. Opened again after a fix: ${ser.filter(([c, f]) => again.has(`${c.t.id}\t${f.key}`)).length}. Moved to a follow-up task (any severity): ${sum(picked, (c) => movesOf(c.t.id).length)}. Findings of other tasks that name a picked task: ${sum(picked, (c) => namedBy(c.t.id).length)}.`, "");
 
   const reviewFindings = allFindings.filter((f) => REVIEW_ROLES.includes(f.source));
   const doneRuns = runs.filter(ran);

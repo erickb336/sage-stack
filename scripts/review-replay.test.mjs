@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -107,6 +107,43 @@ test("a moved finding counts once, as kept, on the task and role where a review 
   assert.match(report, /^Findings of other tasks whose summary names T1: none\.$/m);
   assert.match(report, /^Medium or high kept: 6\. After round 0: 3\. Opened again after a fix: 1\. Moved to a follow-up task \(any severity\): 2\. Findings of other tasks that name a picked task: 0\.$/m);
   assert.match(report, /^- Moves: 2 findings in the logbook moved to a follow-up task\. Each counts once, as kept, on the task and key where a review found it/m);
+});
+
+function logbook(t, tables) {
+  const dir = mkdtempSync(join(tmpdir(), "sage-replay-moves-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [name, rows] of Object.entries(tables)) writeFileSync(join(dir, `${name}.tsv`), rows.map((r) => r.join("\t")).join("\n") + "\n");
+  return dir;
+}
+
+test("T1339: a move counts once with a reason, without one, into an open task and into a task that has ended; a row with no move's why is no move", (t) => {
+  const why = (form, sev, rest) => `the ${form} task (from R1, ${sev}): ${rest}`;
+  const dir = logbook(t, {
+    tasks: [["id", "title", "size", "risk", "route", "state", "branch", "pr", "round"],
+      ["T1", "Save names", "small", "", "build,code-review", "merged", "b/t1", "1", "0"],
+      ["T2", "Check the value later", "small", "", "build,code-review", "merged", "b/t2", "2", "0"],
+      ["T3", "Later", "small", "", "investigate", "concluded", "", "", "0"],
+      ["T4", "Polish", "small", "", "build", "abandoned", "", "", "0"]],
+    runs: [["id", "task", "role", "round", "status", "tokens"], ["R1", "T1", "code-reviewer", "0", "done", "1000"]],
+    findings: [["task", "key", "round", "source", "severity", "summary", "triage", "reason", "status", "run", "class"],
+      ["T2", "F-T2-1", "0", "code-reviewer", "medium", "a bad value", "fix", "moved from R1-1", "closed", "", "other"],
+      ["T3", "F-T3-1", "0", "code-reviewer", "medium", "a lost row", "fix", "moved from R1-2", "open", "", "other"],
+      ["T4", "F-T4-1", "0", "code-reviewer", "low", "a typo", "fix", "moved from R1-3", "open", "", "copy"],
+      ["T1", "R1-4", "0", "code-reviewer", "medium", "a late write", "fix", "", "closed", "R1", "other"]],
+    ledger: [["task", "pr", "sha", "kind", "cycle", "run", "at"]],
+    decisions: [["at", "task", "decision", "why"],
+      ["2026-12-01T10:00:00Z", "T1", "R1-1 moved to T2 as F-T2-1: a bad value", why("follow-up", "medium", "Check the value later · the owner chose a follow-up")],
+      ["2026-12-01T10:01:00Z", "T1", "R1-1 moved to T2 as F-T2-1: a bad value", why("follow-up", "medium", "Check the value later · the owner chose a follow-up")],
+      ["2026-12-01T10:02:00Z", "T1", "R1-2 moved to T3 as F-T3-1: a lost row", why("open", "medium", "Later · T3 reads that row")],
+      ["2026-12-01T10:03:00Z", "T1", "R1-3 moved to T4 as F-T4-1: a typo", why("follow-up", "low", "Polish")],
+      ["2026-12-01T10:04:00Z", "T1", "R1-4 moved to T5 as F-T5-1: a late write", "the owner moved it (from R1, medium)"]],
+  });
+  const r = replay(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^Moved to a follow-up task: R1-1 to T2 as F-T2-1 \(medium, code-reviewer\), R1-2 to T3 as F-T3-1 \(medium, code-reviewer\), R1-3 to T4 as F-T4-1 \(low, code-reviewer\)\.$/m);
+  assert.match(r.stdout, /^\| code-reviewer \| 1 \| r0 1k \| 0 · 3 · 1 \| 0 \| r0 4 \|$/m, "each moved finding counts once on T1, where the review found it");
+  assert.match(r.stdout, /Moved to a follow-up task \(any severity\): 3\./);
+  assert.match(r.stdout, /^- Moves: 3 findings in the logbook moved to a follow-up task\./m);
 });
 
 test("the data gaps give the rows whose cell count differs from the header, and say which counts are bounds", () => {
