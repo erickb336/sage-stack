@@ -782,12 +782,12 @@ test("F-T1046-2: a batch of questions in JSON needs a pick and one table in each
 test("F-T1046-3: the card rule holds the background condition only for Claude's card; in Codex the card may be used while work runs", () => {
   const bindings = (provider) => JSON.parse(readFileSync(join(HERE, "..", "packages", `sage-${provider}`, "chief-bindings.json"), "utf8"));
   const step4 = (provider) => /\n4\. \*\*Ask the product questions first:\*\*[^\n]*/.exec(renderChiefInstructions(bindings(provider)))[0];
-  assert.match(step4("claude"), /on a choice card \(`AskUserQuestion`\) only while no run of yours works in the background and the batch fits \(at most 4 questions of at most 4 options\), else in the text form;/);
+  assert.match(step4("claude"), /on a choice card \(`AskUserQuestion`\) only when no other work of yours runs or can start and the batch fits \(at most 4 questions of at most 4 options\), else in the text form/);
   assert.match(step4("codex"), /on a choice card \(`request_user_input_async` when you have it\) when the batch fits \(at most 4 questions of at most 4 options\), also while work runs, because it does not hold your turn; else in the text form;/);
-  assert.doesNotMatch(step4("codex"), /no run of yours works in the background/);
+  assert.doesNotMatch(step4("codex"), /no other work of yours runs or can start/);
   const skill = readFileSync(join(HERE, "..", "writing", "presentation.md"), "utf8");
   const rule = /\*\*The card rule\.\*\*[\s\S]*?\n\n1\. /.exec(skill)[0];
-  assert.match(rule, /In Claude, no lead or other background run of yours runs\./);
+  assert.match(rule, /In Claude, no other work of yours runs or can start\./);
   assert.match(rule, /Codex's card does not hold your turn, so in Codex you may use it while work runs\./);
 });
 
