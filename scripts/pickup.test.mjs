@@ -74,6 +74,8 @@ test("T1172 rule 2 (F-T1172-1): all holdings move: a stopped chief with no task,
   c1("task", "add", "--name", tname(), "--title", "mine", ...ADD);
   c1("run", "add", "T1", "--role", "qa");
   c1("run", "add", "T1", "--role", "code-reviewer");
+  c1("run", "add", "T1", "--role", "qa");
+  c1("config", "max_agents=1");
   w.set("runs", "R1", { chief: "C2" });
   w.set("runs", "R2", { chief: "C2", status: "queued" });
   c2("gate", "add", "--question", "A question of C2?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
@@ -82,7 +84,7 @@ test("T1172 rule 2 (F-T1172-1): all holdings move: a stopped chief with no task,
   const out = c1("pickup");
   assert.match(out, /^sage: pick-up from C2 \(codex\) to C1: lost runs R1; queued runs R2; open gates G1; its session stopped \(ended\) at \S+\.\nsage: tell the owner in one line what passed to C1, and start each lost run again now \(R1\), within the agent limit\.$/);
   const [r1, r2] = ["R1", "R2"].map((id) => row(w, "runs", id));
-  assert.deepEqual([r1.status, r1.chief, r2.status, r2.chief], ["failed", "C2", "queued", "C1"], "the running run is lost; the queued run waits for C1");
+  assert.deepEqual([r1.status, r1.chief, r2.status, r2.chief], ["failed", "C2", "queued", "C1"], "the running run is lost; the queued run waits for C1, as R3 holds the project's one place (T1072: a freed place admits at once)");
   assert.match(r1.failure, /^lost: its session stopped at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.equal(row(w, "gates", "G1").chief, "C1", "the open gate names the new chief");
   const decision = w.rows("decisions").at(-1);
