@@ -3,7 +3,7 @@ import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -52,10 +52,39 @@ function reviewed(findings) {
       ok("verdict", "T1", "--sha", SHA, "--kind", kind, "--run", clean, "--cycle", "1");
     }
   };
-  return { ok, no, run, add, nextReview, cycle };
+  const dir = ok("logbook");
+  const end = (id, state) => {
+    const file = join(dir, "tasks.tsv"), [head, ...rows] = readFileSync(file, "utf8").split("\n"), at = head.split("\t").indexOf("state");
+    writeFileSync(file, [head, ...rows.map((row) => row.startsWith(`${id}\t`) ? row.split("\t").with(at, state).join("\t") : row)].join("\n"));
+  };
+  return { ok, no, run, add, nextReview, cycle, end };
 }
 
 const MAY_MERGE = "T1 may merge: 1 clean cycle on this SHA";
+
+test("T1339: moves with a reason, without one and into an open task still count after each destination has ended", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value\n- K2 medium b.js:2 a lost row\n- K3 medium c.js:3 a late write");
+  for (const summary of ["a bad value", "a lost row", "a late write"]) s.add("medium", summary);
+  s.ok("verdict", "T1", "--sha", SHA, "--kind", "findings", "--run", s.run, "--cycle", "1");
+  s.cycle();
+  assert.match(s.ok("finding", "move", "T1", "F-T1-1", "--to", "Check the value later", "--why", "the owner chose a follow-up"), /^F-T1-1 moved to T3 as F-T3-1 /);
+  assert.match(s.ok("finding", "move", "T1", "F-T1-2", "--to", "Keep the row later"), /^F-T1-2 moved to T4 as F-T4-1 /);
+  assert.match(s.ok("finding", "move", "T1", "F-T1-3", "--into", "T2", "--why", "T2 changes that file"), /^F-T1-3 moved to T2 as F-T2-1 /);
+  for (const [id, state] of [["T2", "merged"], ["T3", "concluded"], ["T4", "abandoned"]]) s.end(id, state);
+  assert.match(s.ok("task", "T4"), /^T4 abandoned /, "the destinations have ended");
+  assert.equal(s.ok("merge-check", "--sha", SHA), MAY_MERGE, "the findings verdict of the moved findings no longer blocks");
+  assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/, "the three moves hold K1, K2 and K3");
+});
+
+test("T1339: a second row of one move counts once, and a row with a move's words but no move's why holds nothing", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value\n- K2 medium b.js:2 a lost row");
+  s.add("medium", "a bad value");
+  s.ok("finding", "move", "T1", "F-T1-1", "--into", "T2", "--why", "T2 changes that file");
+  s.ok("log", "T1", "F-T1-1 moved to T2 as F-T2-1: a bad value", "--why", `the open task (from ${s.run}, medium): Later · T2 changes that file`);
+  s.ok("log", "T1", "F-T1-2 moved to T2 as F-T2-2: a lost row", "--why", `the owner moved it (from ${s.run}, medium)`);
+  s.end("T2", "merged");
+  assert.match(s.nextReview.no(), new RegExp(`with no row on T1: K2 \\(medium\\)\\. .* T1 counts 1 row of ${s.run} at medium or above: F-T1-1 \\(medium, moved\\)\\. `));
+});
 
 test("T1355 (1): a medium finding moved with --why holds its report finding for the lead, and its findings verdict stops blocking the merge", () => {
   const s = reviewed("\n- K1 medium a.js:1 a bad value");
