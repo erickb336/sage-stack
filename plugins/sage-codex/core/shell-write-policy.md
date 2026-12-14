@@ -47,14 +47,31 @@ from (T1485, F-T1485-2): the operands (`rm`, `rmdir`, `unlink`, `shred`,
 `ln`, `link`, `install`, `rsync` when it is local), an option (`dd of=`,
 `sort -o`, `less -o`, `tar -C` and `-f`, `unzip -d`, `patch -o` and `-d`,
 `find -fprint`), the file operands of an in-place edit (`sed -i`, `perl -i`,
-`ruby -i`, `gawk -i inplace`), the second operand of `uniq`, `chmod`,
-`chown`, `chgrp` and `chflags`, `ghTargets`, `curlTargets`, and the git forms
+`ruby -i`, also in a bundle such as `-0pi` or `-lpi`, because `-0` and `-l`
+take only digits, F-T1485-25; `gawk -i inplace`), the second operand of `uniq`, `chmod`,
+`chown`, `chgrp` and `chflags`, each operand of the PowerShell write names
+(`set-content`, `remove-item` and the others), `ghTargets`, `curlTargets`,
+the programs of `OUTPUT_TARGETS` in `output-writes.mjs` (F-T1485-28: `ditto`
+and a local `scp` at the last operand, `wget` at `-O`, or else the folder of
+`-P` or the command's folder, and its log files, `sqlite3` at its database
+file unless `-readonly`, `openssl` at `-out`, `-keyout` and `-writerand`), and the git forms
 of `readOnly` below, with `git diff`, `show` and `log` with an absolute
 `--output`. A program that writes into its folder when it names no target
 gives its folder: `tar -x`, `unzip`, `patch`, `find -delete` or `find -exec`
-with a program that writes (the start folders, or `.`), and `ln` with one
+with a program that writes (the start folders, or `.`), `curl -O` and `wget`
+(the output folder, or `.`), and `ln` with one
 operand. A git form that the reader cannot tell gives the command's folder.
 A wrapper before the program (`env rm`, `sudo rm`) does not hide it.
+
+`WRITE_PROGRAMS` lists every program that a write rule of this module or of
+`output-writes.mjs` names: the write names, the in-place, awk and sort
+programs, `find`, `uniq`, `git` and each key of `WRITES`. `WRITES` takes the
+programs of `OUTPUT_TARGETS` from that table, so the shell-write rule and the
+read-only rule read one list of output programs. The read-only rule test
+(`scripts/read-only-rule.test.mjs`) has one sample for each program of
+`WRITE_PROGRAMS`, with a literal target in `~/.ssh`. It fails when a program
+has no sample, or when its sample passes, so a new write program cannot go
+without a target reader.
 
 A quoted word is literal, also with `[`, `{`, `~` or `!` in it
 (`'app/[id]/page.tsx'`, F-T1485-3). In a word that the shell expands, the
@@ -64,8 +81,12 @@ target passes as one that the reader cannot tell only when no such folder is
 left: a variable or substitution at the start (`$D/a`), `~user`, the `{}` of
 `find -exec`, a program with no target that the reader knows (`xargs rm`,
 code in `node -e` or `python -c`), or a `cd` into a folder that it cannot
-follow. A folder that is in no git checkout is no checkout of the project, so
-a write in a scratch folder outside git passes. The Claude hook's stop check (core's `checkoutMarks` and
+follow. When `cwd` is in no git checkout, the reader takes `cwd` itself as the
+project's checkout, as on main (F-T1485-21). So a write into `cwd`, or into a
+folder that holds it, is refused there. A write into scratch passes in these
+forms: an absolute path into another scratch folder, a `cd <scratch> && ...`
+from the project, and a write in a git worktree in a scratch folder (its main
+checkout is the project, and the worktree is the agent's own copy). The Claude hook's stop check (core's `checkoutMarks` and
 `changedCheckouts`, in `agent-rules.mjs`) is the backup: it names each checkout
 whose `git status --porcelain=v2 --branch` changed while a read-only helper ran.
 
@@ -145,8 +166,10 @@ with an `-exec`, `-execdir`, `-ok` or `-okdir` whose program is not a reader
 target of `-o` (in the folder of `--output-dir`, also an absolute one, as curl
 joins them, up to the next `--next` or `-:`, F-T1210-7, F-T1210-11), `-D`, `-c`, `--trace`,
 `--stderr` and the other file options; `-` and `/dev/null` are no file. `-O`,
-`-J`, `-K` and `-w` with `%output{` count as a write that the hook cannot tell
-(T1210). Each target counts like the target of a redirection.
+`--remote-name` and `-J` give the folder of `--output-dir`, or the command's
+folder (F-T1485-29). `-K` and `-w` with `%output{` count as a write that the
+hook cannot tell (T1210), and so does an option that the scanner does not
+know, but only when the scanner finds no other target. Each target counts like the target of a redirection.
 
 For a read-only role and the chief, `literalNames` also reads `$TMPDIR` and
 `${TMPDIR}` as the value of the hook's own `TMPDIR` (`readOnlyPlace` and
@@ -270,8 +293,11 @@ operand can expand to more words. `uniq in` and `uniq -c in` only read.
 
 Known output-file programs also count as writes. These include curl output and
 configuration options, Git diff/show/log output, OpenSSL output, and the ordinary
-operands of ditto, scp, wget, and sqlite3. The curl scanner preserves option
-case and skips known option values. Unknown curl and OpenSSL options count as writes.
+operands of ditto, scp, wget, and sqlite3 (`OUTPUT_TARGETS`). The curl scanner preserves option
+case and skips known option values. For curl, and for OpenSSL in the read-only
+rule, an unknown option gives a write that the hook cannot tell only when the
+scanner finds no target; otherwise the targets count. Without `protect`, an
+OpenSSL output option or unknown option counts as a write in every folder.
 The path check can permit an explicit scratch target while refusing a logbook
 target. This does not inspect configuration files or prove sandbox protection.
 

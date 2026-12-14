@@ -545,7 +545,7 @@ test("T1210: a read-only role writes into its temp folder by a literal path or b
   for (const command of ["echo x > $UNSET_PLACE/a", "echo x > ${TMPDIR:-.}/a"]) assert.deepEqual(await verdict(command), RUNS, `a target that the hook cannot tell passes (T1485): ${command}`);
 });
 
-test("T1210: a read-only role's curl -o into its temp folder passes; curl -o into a protected place, and a curl target that the hook cannot tell, stay refused, in both providers", async (t) => {
+test("T1210: a read-only role's curl -o into its temp folder passes; curl -o or -O into a protected place stays refused, and a curl target that the hook cannot tell passes, in both providers", async (t) => {
   const { scratch, places, verdict, named, REFUSED, RUNS } = await scratchPlaces(t);
   for (const command of [`curl -s -o ${scratch}/page.html https://example.invalid/`, "curl -sS -o $TMPDIR/page.html https://example.invalid/", `curl --output-dir ${scratch} -o page.html https://example.invalid/`,
     "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9/"]) {
@@ -557,9 +557,11 @@ test("T1210: a read-only role's curl -o into its temp folder passes; curl -o int
     }
     await named(target, ["curl -o $TMPDIR/a https://example.invalid/"]);
   }
-  for (const command of ["curl -O https://example.invalid/a", "curl -K /tmp/x/curlrc https://example.invalid/", "curl -w '%output{/tmp/x/a}' https://example.invalid/"]) {
+  for (const command of ["curl -K /tmp/x/curlrc https://example.invalid/", "curl -w '%output{/tmp/x/a}' https://example.invalid/"]) {
     assert.deepEqual(await verdict(command), RUNS, `a target that the hook cannot tell passes (T1485): ${command}`);
   }
+  assert.deepEqual(await verdict("curl -O https://example.invalid/a"), REFUSED, "curl -O writes into the command's folder, the project (F-T1485-29)");
+  assert.deepEqual(await verdict(`curl -O --output-dir ${scratch} https://example.invalid/a`), RUNS, "curl -O into the scratch folder");
 });
 
 test("T1210 F-T1210-7: curl joins each -o to --output-dir, also an absolute one, in both providers", async (t) => {

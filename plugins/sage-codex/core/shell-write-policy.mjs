@@ -1,12 +1,14 @@
 import { flowOf, shellCommands, programsRun } from "./command-reader.mjs";
-import { curlTargets, ghTargets, gitOutputEvidence, outputDispatchWrites } from "./output-writes.mjs";
+import { OUTPUT_TARGETS, curlTargets, ghTargets, given, gitOutputEvidence, optionsOf, outputDispatchWrites } from "./output-writes.mjs";
 import { GIT_VALUE, gitSubcommand, programName } from "./command-policy.mjs";
 import { pythonRead } from "./python-read.mjs";
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 const CODE = /^-(?:[a-z]*[ce]|p|-eval|-print|command)$/;
-const WRITE_NAMES = new Set(["less", "tee", "cp", "mv", "rm", "rmdir", "ln", "link", "install", "touch", "dd", "truncate", "rsync", "sponge", "patch", "unlink", "shred", "tar", "unzip", "set-content", "out-file", "add-content", "copy-item", "move-item", "remove-item", "rename-item", "new-item", "ni", "sc", "ac", "del"]);
+const POWERSHELL_WRITES = ["set-content", "out-file", "add-content", "copy-item", "move-item", "remove-item", "rename-item", "new-item", "ni", "sc", "ac", "del"];
+const WRITE_NAMES = new Set(["less", "tee", "cp", "mv", "rm", "rmdir", "ln", "link", "install", "touch", "dd", "truncate", "rsync", "sponge", "patch", "unlink", "shred", "tar", "unzip", ...POWERSHELL_WRITES]);
+const IN_PLACE = ["sed", "gsed", "perl", "ruby"], AWKS = ["awk", "gawk", "mawk", "nawk"], SORTS = ["sort", "gsort"];
 const READERS = /^(?:cat|grep|egrep|fgrep|rg|head|tail|wc|echo|printf|ls|diff|cut|stat|file|jq|cd|pushd)$/;
 const READER_OPTIONS = {
   rg: {
@@ -101,13 +103,13 @@ function writesIn({ words }, runs, placed) {
   const at = low.findIndex((w) => !/^\w+=/.test(w)), program = base[at] ?? "";
   if (READERS.test(program) || program === "gh") return false;
   if (program === "git") return /^(?:rm|mv)$/.test(gitSubcommand(words, at + 1));
-  const has = (re) => base.some((w) => re.test(w) && runs.has(w));
+  const has = (names) => base.some((w) => names.includes(w) && runs.has(w));
   return (
     base.some((w) => WRITE_NAMES.has(w) && runs.has(w) && !(placed && PLACED.has(w))) || (runs.has("uniq") && uniqWrites(words, base)) ||
-    (has(/^g?sed$|^perl$|^ruby$/) && low.some((w) => /^-[a-z]*i|^--in-place/.test(w))) ||
-    (has(/^[gmn]?awk$/) && (low.includes("inplace") || words.some(awkWrites))) ||
-    (has(/^g?sort$/) && low.some((w) => /^-[a-z]*o|^--o/.test(w))) ||
-    (has(/^find$/) && low.some((w, k) => /^-(?:delete|fprint|fprint0|fprintf|fls)$/.test(w) || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && !FIND_READS.test(programName(low[k + 1] ?? ""))))) ||
+    (has(IN_PLACE) && low.some((w) => /^-[a-z]*i|^--in-place/.test(w))) ||
+    (has(AWKS) && (low.includes("inplace") || words.some(awkWrites))) ||
+    (has(SORTS) && low.some((w) => /^-[a-z]*o|^--o/.test(w))) ||
+    (has(["find"]) && low.some((w, k) => /^-(?:delete|fprint|fprint0|fprintf|fls)$/.test(w) || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && !FIND_READS.test(programName(low[k + 1] ?? ""))))) ||
     writesCode(words) ||
     /^(?:eval|source|\.|exec)$/.test(base[low.findIndex((w) => !/^\w+=/.test(w))] ?? "")
   );
@@ -328,26 +330,7 @@ export function commandWritePart(text, cwd, scratch = [], { readOnly = false, pl
   const place = { home, guard }, part = writePart(text, cwd, scratch, { readOnly, placed, home, known }, place);
   return part === undefined ? undefined : { part, ...(place.error ? { error: place.error } : {}) };
 }
-function optionsOf(args, short = "", long = []) {
-  const operands = [], values = {};
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === "--") { operands.push(...args.slice(i + 1)); break; }
-    if (arg.startsWith("--")) {
-      const equals = arg.indexOf("="), name = arg.slice(2, equals < 0 ? undefined : equals);
-      values[name] = equals >= 0 ? arg.slice(equals + 1) : long.includes(name) ? args[++i] : true;
-    } else if (arg.startsWith("-") && arg !== "-") {
-      for (let k = 1; k < arg.length; k++) {
-        if (!short.includes(arg[k])) { values[arg[k]] = true; continue; }
-        values[arg[k]] = k < arg.length - 1 ? arg.slice(k + 1) : args[++i];
-        break;
-      }
-    } else operands.push(arg);
-  }
-  return { operands, values };
-}
 const inside = (dir, path) => (isAbsolute(path) || path.startsWith("~") ? path : join(dir, path));
-const given = (...values) => values.find((value) => typeof value === "string");
 const each = (short, long) => (args) => { const { operands } = optionsOf(args, short, long); return operands.length ? operands : true; };
 const copies = (short, folders = false) => (args) => {
   const { operands, values } = optionsOf(args, short, ["target-directory", "suffix", "mode", "owner", "group"]), into = given(values.t, values["target-directory"]);
@@ -392,7 +375,8 @@ function inPlaceTargets(args) {
       const flag = args[k][j], last = j === args[k].length - 1;
       if (flag === "i") { inPlace = true; break; }
       if ("eE".includes(flag)) { code = true; if (last) k++; break; }
-      if ("MIxCrl0".includes(flag)) { if (last && "MI".includes(flag)) k++; break; }
+      if ("0l".includes(flag)) { j += (flag === "0" ? /^(?:x[\da-f]+|[0-7]*)/i : /^[0-7]*/).exec(args[k].slice(j + 1))[0].length; continue; }
+      if ("MmIrCxdDF".includes(flag)) { if (last && "MmIr".includes(flag)) k++; break; }
     }
   }
   const files = args.slice(k + (code ? 0 : 1));
@@ -412,15 +396,17 @@ const WRITES = {
   rm: each(), rmdir: each(), unlink: each(), tee: each(), sponge: each(), touch: each("rdtA", ["reference", "date"]), truncate: each("sr", ["size", "reference"]), shred: each("ns", ["iterations", "size", "random-source"]),
   mv: (args) => { const { operands, values } = optionsOf(args, "St", ["target-directory", "suffix"]), into = given(values.t, values["target-directory"]), all = [...operands, ...(into === undefined ? [] : [into])]; return all.length ? all : true; }, cp: copies("St"), ln: (args) => { const targets = copies("St")(args); return targets === true && optionsOf(args, "St").operands.length === 1 ? ["."] : targets; }, link: copies(""), install: copies("mogtSBfN", true),
   dd: (args) => args.filter((arg) => arg.startsWith("of=")).map((arg) => arg.slice(3)),
-  sort: option("okStT", ["output", "key", "field-separator", "buffer-size", "temporary-directory", "files0-from", "random-source", "compress-program", "parallel", "batch-size"], ["o", "output"]),
+  ...Object.fromEntries(SORTS.map((name) => [name, option("okStT", ["output", "key", "field-separator", "buffer-size", "temporary-directory", "files0-from", "random-source", "compress-program", "parallel", "batch-size"], ["o", "output"])])),
   less: option("oObhjkpPtTxyz#", ["log-file", "LOG-FILE"], ["o", "O", "log-file", "LOG-FILE"]),
   uniq: (args) => optionsOf(args, "fsw", ["skip-fields", "skip-chars", "check-chars"]).operands.slice(1, 2),
   tar: tarTargets, unzip: unzipTargets, patch: patchTargets, find: findTargets, perl: inPlaceTargets, ruby: inPlaceTargets,
-  awk: awkTargets, gawk: awkTargets, rsync: rsyncTargets,
+  ...Object.fromEntries(AWKS.map((name) => [name, awkTargets])), rsync: rsyncTargets,
   sed: (args) => sedTargets(args, true), gsed: (args) => sedTargets(args, false),
   chmod: (args) => modeTargets("chmod", args), chown: (args) => modeTargets("chown", args), chgrp: (args) => modeTargets("chgrp", args), chflags: (args) => modeTargets("chflags", args),
-  gh: ghTargets, curl: curlTargets,
+  ...Object.fromEntries(POWERSHELL_WRITES.map((name) => [name, name === "copy-item" ? copies("") : each()])),
+  gh: ghTargets, curl: curlTargets, ...OUTPUT_TARGETS,
 };
+export const WRITE_PROGRAMS = [...new Set([...WRITE_NAMES, ...IN_PLACE, ...AWKS, ...SORTS, "find", "uniq", "git", ...Object.keys(WRITES)])].sort();
 const GLOB = "\u0001", UNKNOWN = "\u0002";
 function marked(arg, literal) {
   if (literal === null) return UNKNOWN;

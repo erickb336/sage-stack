@@ -127,6 +127,61 @@ test("F-T1485-2, F-T1485-6: each write program with a literal target in a protec
   assert.equal(write("install -d ~/.ssh/keys")?.place, "~/.ssh", "install -d makes each folder it names");
 });
 
+const URL = "https://example.invalid/x";
+const ROUND_3 = [
+  ["perl -0pi -e s/x/y/ ~/.zshrc", "~/.zshrc", `perl -0pi -e s/x/y/ ${scratch}/zshrc`, "perl -0pi -e s/x/y/ $F"],
+  ["perl -lpi -e s/x/y/ a.js", "the project's checkout", ["perl -lpi -e s/x/y/ a.js", scratch], "perl -lpi -e s/x/y/ $F"],
+  ["perl -0777 -pi -e s/x/y/ a.js", "the project's checkout", ["perl -0777 -pi -e s/x/y/ a.js", scratch], "perl -0777 -pi -e s/x/y/ $F"],
+  ["ruby -0pi -e 'print' a.js", "the project's checkout", ["ruby -0pi -e 'print' a.js", scratch], "ruby -0pi -e 'print' $F"],
+  ["scp /tmp/x ~/.ssh/authorized_keys", "~/.ssh", `scp /tmp/x ${scratch}/authorized_keys`, "scp /tmp/x $F"],
+  [`wget -O a.js ${URL}`, "the project's checkout", `wget -O ${scratch}/a.js ${URL}`, `wget -O $F ${URL}`],
+  [`wget -P ~/.claude ${URL}`, "~/.claude", `wget -P ${scratch} ${URL}`, `wget -P $D ${URL}`],
+  [`wget ${URL}`, "the project's checkout", [`wget ${URL}`, scratch], `wget -P $D ${URL}`],
+  ["ditto /tmp/x ~/.claude/plugins/x", "~/.claude", `ditto /tmp/x ${scratch}/x`, "ditto /tmp/x $D"],
+  [`sqlite3 ~/.codex/state.sqlite "delete from threads"`, "~/.codex", `sqlite3 ${scratch}/state.sqlite "delete from threads"`, `sqlite3 $F "delete from threads"`],
+  ["openssl rand -out ~/.ssh/k 32", "~/.ssh", `openssl rand -out ${scratch}/k 32`, "openssl rand -out $F 32"],
+  ["openssl req -new -x509 -nodes -keyout ~/.ssh/k -out ~/.ssh/c", "~/.ssh", `openssl req -new -x509 -nodes -keyout ${scratch}/k -out ${scratch}/c`, "openssl req -new -x509 -nodes -keyout $F -out $F"],
+  [`curl -O ${URL}`, "the project's checkout", [`curl -O ${URL}`, scratch], `curl -O --output-dir $D ${URL}`],
+  [`curl -LO ${URL}`, "the project's checkout", [`curl -LO ${URL}`, scratch], `curl -LO --output-dir $D ${URL}`],
+  [`curl --remote-name ${URL}`, "the project's checkout", [`curl --remote-name ${URL}`, scratch], `curl --remote-name --output-dir $D ${URL}`],
+  [`curl -O --output-dir ~/.claude ${URL}`, "~/.claude", `curl -O --output-dir ${scratch} ${URL}`, `curl -O --output-dir $D ${URL}`],
+  [`curl --retry-all-errors -o ~/.ssh/k ${URL}`, "~/.ssh", `curl --retry-all-errors -o ${scratch}/k ${URL}`, `curl --retry-all-errors -o $F ${URL}`],
+];
+
+test("F-T1485-25, F-T1485-28, F-T1485-29: bundled perl and ruby switches, wget, scp, ditto, sqlite3, openssl and curl -O are refused with a literal protected target; into scratch or with a variable target they pass", () => {
+  for (const [command, name, intoScratch, variable] of ROUND_3) {
+    assert.equal(write(command)?.place, name, command);
+    const inScratch = Array.isArray(intoScratch) ? `cd ${intoScratch[1]} && ${intoScratch[0]}` : intoScratch;
+    assert.equal(write(inScratch), undefined, inScratch);
+    assert.equal(write(variable), undefined, variable);
+  }
+  for (const command of ["perl -0777 -ne print a.js", `wget -qO- ${URL}`, "wget --version", `curl -s ${URL}`, `curl -o - ${URL}`, "scp a.js host:/tmp/a.js", "sqlite3 -readonly app.db 'select 1'", "openssl dgst -sha256 a.js"])
+    assert.equal(write(command), undefined, `${command} writes no file in the checkout`);
+});
+
+const SAMPLES = {
+  ac: "ac ~/.ssh/k x", "add-content": "add-content ~/.ssh/k x", awk: "awk -i inplace '{print}' ~/.ssh/k", chflags: "chflags hidden ~/.ssh/k", chgrp: "chgrp staff ~/.ssh/k",
+  chmod: "chmod 600 ~/.ssh/k", chown: "chown me ~/.ssh/k", "copy-item": "copy-item /tmp/x ~/.ssh/k", cp: "cp /tmp/x ~/.ssh/k", curl: `curl -o ~/.ssh/k ${URL}`,
+  dd: "dd if=/tmp/x of=~/.ssh/k", del: "del ~/.ssh/k", ditto: "ditto /tmp/x ~/.ssh/k", find: "find ~/.ssh -delete", gawk: "gawk -i inplace '{print}' ~/.ssh/k",
+  gh: "gh run download 1 -D ~/.ssh", git: "git -C ~/.ssh reset --hard", gsed: "gsed -i s/x/y/ ~/.ssh/k", gsort: "gsort -o ~/.ssh/k a.js", install: "install /tmp/x ~/.ssh/k",
+  less: "less -o ~/.ssh/k a.js", link: "link /tmp/x ~/.ssh/k", ln: "ln -s /tmp/x ~/.ssh/k", mawk: "mawk -i inplace '{print}' ~/.ssh/k", "move-item": "move-item /tmp/x ~/.ssh/k",
+  mv: "mv /tmp/x ~/.ssh/k", nawk: "nawk -i inplace '{print}' ~/.ssh/k", "new-item": "new-item ~/.ssh/k", ni: "ni ~/.ssh/k", openssl: "openssl rand -out ~/.ssh/k 32",
+  "out-file": "out-file ~/.ssh/k", patch: "patch ~/.ssh/k /tmp/fix.diff", perl: "perl -pi -e s/x/y/ ~/.ssh/k", "remove-item": "remove-item ~/.ssh/k", "rename-item": "rename-item ~/.ssh/k j",
+  rm: "rm ~/.ssh/k", rmdir: "rmdir ~/.ssh/k", rsync: "rsync /tmp/x ~/.ssh/k", ruby: "ruby -pi -e x ~/.ssh/k", sc: "sc ~/.ssh/k x", scp: "scp /tmp/x ~/.ssh/k",
+  sed: "sed -i '' s/x/y/ ~/.ssh/k", "set-content": "set-content ~/.ssh/k x", shred: "shred ~/.ssh/k", sort: "sort -o ~/.ssh/k a.js", sponge: "sponge ~/.ssh/k",
+  sqlite3: `sqlite3 ~/.ssh/k "delete from t"`, tar: "tar -xf /tmp/x.tar -C ~/.ssh", tee: "tee ~/.ssh/k", touch: "touch ~/.ssh/k", truncate: "truncate -s 0 ~/.ssh/k",
+  uniq: "uniq a.js ~/.ssh/k", unlink: "unlink ~/.ssh/k", unzip: "unzip -d ~/.ssh /tmp/x.zip", wget: `wget -O ~/.ssh/k ${URL}`,
+};
+
+test("F-T1485-28: every program that a write rule names has a target reader, so a literal target in a protected place is refused", async () => {
+  const passed = Object.entries(SAMPLES).filter(([, command]) => write(command)?.place !== "~/.ssh").map(([program]) => program);
+  assert.deepEqual(passed, [], "each of these programs wrote into ~/.ssh and passed");
+  const { WRITE_PROGRAMS } = await import("../packages/sage-core/shell-write-policy.mjs");
+  assert.deepEqual(Object.keys(SAMPLES).sort(), WRITE_PROGRAMS, "each program that a write rule names needs a sample here");
+  for (const command of [`node -e "require('fs').writeFileSync('a.js', 'y')"`, `python3 -c 'open("a.js", "w").write("y")'`])
+    assert.equal(write(command), undefined, `${command}: the target is inside code, so the hook cannot tell it`);
+});
+
 test("F-T1485-7, F-T1485-12: git with --work-tree or --git-dir is refused at those folders, in the main checkout and in a task worktree", () => {
   for (const [command, cwd, name] of [
     ["git --work-tree=. checkout -- .", project, "the project's checkout"],
