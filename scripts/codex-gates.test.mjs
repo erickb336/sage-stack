@@ -12,6 +12,7 @@ import { tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
+import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SCRATCH_HOME = mkdtempSync(join(tmpdir(), "sage-gates-home-"));
 process.env.HOME = SCRATCH_HOME;
@@ -122,6 +123,46 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
       assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
     }
   }
+});
+
+test("T1468: only one direct current owner message authorizes an exact cap change in this checkout", async t => {
+  const project = mkdtempSync(join(tmpdir(), "capacity-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const env = { ...process.env, SAGE_HOME: join(project, "sage"), SAGE_TEST_PIDS: "{}" };
+  assert.equal(spawnSync("git", ["init", "-q", project], { env }).status, 0);
+  const request = options => capacityRequest({ project, env }, base.session_id, "12", options);
+  const run = input => gate(input, { env });
+  assert.match(denied(await run(request())), /direct message/, "no shared logbook");
+  codexTool.sage(["link", "--separate", "--project", project], env);
+  const { takeProof } = await import(HOOK), meta = { callId: "call_raise", sessionId: base.session_id };
+  const file = join(codexTool.storeDir(project, env), "config.json"), old = readFileSync(file, "utf8");
+  const extra = (type, turn_id = "t1") => [{ type: "event_msg", payload: { type, turn_id } }];
+  for (const bad of [
+    { text: "Raise this project's Sage agent limit to 13" }, { text: "Raise the limit" }, { text: "Quote: Raise this project's Sage agent limit to 12" },
+    { origin: "agent" }, { origin: "harness" }, { trigger: "queue" }, { trigger: "automation_cron_scheduled" },
+    { attribution: { parent_turn_id: "parent" } }, { attribution: { initiating_agent_path: "/root" } },
+    { more: [{ type: "input_text", text: "" }] }, { extra: extra("turn_aborted") }, { extra: extra("task_started", "t2") },
+    { extra: [{ type: "event_msg", payload: { type: "user_message", message: "cancel" } }] },
+    { extra: [{ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "cancel" }] } }] },
+    { settings: { max_agents: "12", max_leads: "5" } }, { settings: { max_agents: "12", "cap.project": "12" } },
+    { settings: { "cap.other": "12" } }, { settings: { max_agents: "51" }, text: "Raise this project's Sage agent limit to 51" },
+  ]) {
+    const input = request(bad);
+    assert.match(denied(await run(input)), /direct message/, JSON.stringify(bad));
+    assert.equal(takeProof(meta, "config", env, input.tool_input), null);
+  }
+  assert.equal(denied(await run({ ...request(), ...CHILD })), LOGBOOK);
+  for (const key of ["max_agents", "cap.project"]) {
+    assert.match(denied(await run(pre("Bash", `node ${TOOL} config ${key}=12 --project ${project}`, { cwd: project }))), /direct message/);
+  }
+  const input = request({ trigger: "composer" });
+  for (const change of [{ project: SCRATCH_HOME }, { settings: { max_agents: "13" } }, { settings: { max_leads: "4" } }]) {
+    assert.equal(await run(input), undefined);
+    assert.equal(takeProof(meta, "config", env, { ...input.tool_input, ...change }), null);
+  }
+  assert.equal(await run(input), undefined);
+  assert.equal(takeProof({ ...meta, turnId: "t2" }, "config", env, input.tool_input), null);
+  assert.equal(readFileSync(file, "utf8"), old);
 });
 
 test("T91: retained report comparison admits only the chief's assigned project", async t => {

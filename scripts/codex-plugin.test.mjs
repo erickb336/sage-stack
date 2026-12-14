@@ -1,13 +1,13 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { z } from "zod";
 import { ROOT } from "./build.mjs";
-import { sessionStatus } from "../plugins/sage-codex/hooks/session-start-hook.mjs";
+import { capacityEstimate, sessionStatus } from "../plugins/sage-codex/hooks/session-start-hook.mjs";
 import { modeDirectory, answer } from "../plugins/sage-codex/hooks/sage-codex-hook.mjs";
 import { readMode, gate } from "../plugins/sage-codex/hooks/gate-hook.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
@@ -164,11 +164,11 @@ test("T952, T1454: the SessionStart hook estimates capacity from config and name
     for (const [path, text] of Object.entries(typeof files === "function" ? files(basename(home).toLowerCase().replace(/[^a-z0-9]+/g, "-")) : files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return [run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, join(home, "config.toml"), home];
   };
-  const [none, file] = warning("");
+  const [none, , folder] = warning("");
   assert.equal(none.split("\n").length, 1, none);
   assert.match(none, /Codex config estimate: 3 agents .*default of 4 threads.*project cap is 10/);
   assert.doesNotMatch(none, /runs at most|in this session|fails to start/);
-  assert.ok(none.includes(`set max_concurrent_threads_per_session = 10 under [agents] in ${file}, then start a new session.`), none);
+  assert.ok(none.includes(`set max_concurrent_threads_per_session = 10 under [agents] in ${join(folder, ".codex/config.toml")}, then start a new session.`), none);
   assert.match(none, /If you reach the thread limit/);
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 6\n", "[agents]\nmax_threads = 6 # an alias\n", "agents.max_concurrent_threads_per_session = 6\n", "agents = { max_concurrent_threads_per_session = 6 }\n"]) {
     assert.match(warning(threads)[0], /config estimate: 6 agents .*project cap is 10.* set max_concurrent_threads_per_session = 10 under \[agents\] in /, threads);
@@ -209,13 +209,16 @@ test("T1056: the thread warning reads the agent limit of a shared project from i
   assert.match(warning() ?? "", /config estimate: 6 agents .* project cap is 8/);
 });
 
-test("F-T952-2: the thread warning also reads the project's .codex/config.toml, from the project root to the session's folder, and counts it only where it lowers the limit", (t) => {
+test("T1468: Codex normalises aliases in each layer before merging and shows estimates conditional on project trust", (t) => {
   const warning = (threads, files, folder = "") => {
     const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads });
     for (const [path, text] of Object.entries(files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return { said: run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, home };
   };
   const TEN = "[agents]\nmax_concurrent_threads_per_session = 10\n", FOUR = "[agents]\nmax_concurrent_threads_per_session = 4\n";
+  const alias = warning(TEN, { ".codex/config.toml": "[agents]\nmax_threads = 6\n" });
+  assert.match(alias.said ?? "", /config estimate: 6 agents .*if trusted.*10 agents/i);
+  assert.equal(warning(TEN, { ".codex/config.toml": TEN + "max_threads = 4\n" }).said, undefined);
   const lower = warning(TEN, { ".codex/config.toml": FOUR });
   assert.match(lower.said ?? "", /config estimate: 4 agents .* under \[agents\] in /);
   assert.ok(lower.said.includes(`in ${join(lower.home, ".codex/config.toml")}, then`), lower.said);
@@ -224,8 +227,68 @@ test("F-T952-2: the thread warning also reads the project's .codex/config.toml, 
   assert.match(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", "repo/.codex/config.toml": TEN, "repo/src/.codex/config.toml": FOUR }, "repo/src").said ?? "", /config estimate: 4 agents /, "a nearer file wins");
   assert.equal(warning(TEN, { "repo/.git/HEAD": "ref: refs/heads/main\n", ".codex/config.toml": FOUR }, "repo/src").said, undefined, "a .codex folder above the project root is not the project's");
   const raise = warning(FOUR, { ".codex/config.toml": TEN });
-  assert.match(raise.said ?? "", /config estimate: 4 agents /);
-  assert.ok(raise.said.includes(`in ${join(raise.home, "config.toml")}, then`), raise.said);
+  assert.match(raise.said ?? "", /config estimate: 10 agents .*if trusted.*4 agents/i);
+  assert.ok(!raise.said.includes(`in ${join(raise.home, "config.toml")}, then`), raise.said);
+});
+
+test("T1468: when the mode is uncertain, each low limit gets the action for its own mode", t => {
+  const home = mkdtempSync(join(tmpdir(), "sage-capacity-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const cwd = join(home, "project"), file = join(cwd, ".codex/config.toml");
+  mkdirSync(join(cwd, ".codex"), { recursive: true });
+  for (const [agents, threads, cap] of [[4, 7, 12], [2, 5, 20], [6, 5, 12], [4, 5, 12], [12, 7, 12], [4, 13, 12]]) {
+    writeFileSync(join(home, "config.toml"), `[agents]\nmax_threads = ${agents}\n`);
+    writeFileSync(file, `[features.multi_agent_v2]\nmax_concurrent_threads_per_session = ${threads}\n`);
+    const said = capacityEstimate(cwd, home, cap, true);
+    assert.ok(said.includes(`estimate: ${Math.min(agents, threads - 1)} agents`), said);
+    assert.equal(said.includes(`set max_concurrent_threads_per_session = ${cap} under [agents] in ${file}`), agents < cap, said);
+    assert.equal(said.includes(`set max_concurrent_threads_per_session = ${cap + 1} under [features.multi_agent_v2] in ${file}`), threads <= cap, said);
+    if (agents < cap && threads <= cap) {
+      assert.match(said, /v1[^.]*set [^[]*\[agents\]/);
+      assert.match(said, /v2\/v3[^.]*set [^[]*\[features\.multi_agent_v2\]/);
+    }
+  }
+});
+
+for (const kind of ["file", "hard link", "dangling", "folder", "ancestor", "user alias"]) {
+  test(`T1468: give no edit path through a link (${kind})`, t => {
+    const home = mkdtempSync(join(tmpdir(), "sage-link-"));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const cwd = join(home, "project"), folder = join(cwd, ".codex"), file = join(folder, "config.toml");
+    const outside = join(home, "outside"), user = join(outside, "config.toml");
+    mkdirSync(outside);
+    writeFileSync(user, "[agents]\nmax_threads = 4\n");
+    if (kind === "ancestor") symlinkSync(outside, cwd);
+    else mkdirSync(cwd);
+    if (kind === "folder") symlinkSync(outside, folder);
+    else mkdirSync(folder);
+    if (kind === "file") symlinkSync(user, file);
+    if (kind === "hard link") linkSync(user, file);
+    if (kind === "dangling") symlinkSync(join(outside, "missing"), file);
+    if (kind === "user alias") {
+      writeFileSync(file, "[agents]\nmax_threads = 4\n");
+      symlinkSync(file, join(home, "config.toml"));
+    }
+    const said = capacityEstimate(cwd, kind === "user alias" ? home : outside, 12);
+    assert.match(said, /project cap is 12/);
+    assert.doesNotMatch(said, /set max_concurrent_threads_per_session|config\.toml/);
+    assert.match(said, /[Cc]heck .*new session/);
+    assert.equal(readFileSync(user, "utf8"), "[agents]\nmax_threads = 4\n");
+  });
+}
+
+test("T1468: the user settings folder is shared even when its name differs in case", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "sage-case-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const home = join(cwd, ".CODEX");
+  mkdirSync(home);
+  if (!existsSync(join(cwd, ".codex"))) return t.skip("case-sensitive volume");
+  for (const create of [false, true]) {
+    if (create) writeFileSync(join(home, "config.toml"), "[agents]\nmax_threads = 4\n");
+    const said = capacityEstimate(cwd, home, 12);
+    assert.match(said, /project cap is 12/);
+    assert.doesNotMatch(said, /set max_concurrent_threads_per_session|config\.toml/);
+  }
 });
 
 test("the SessionStart hook says when it cannot read the Codex version, and ignores other events", (t) => {

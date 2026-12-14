@@ -118,9 +118,9 @@ Steps 3 and 4 need the network, as do the push and the pull request after an are
 
 ## Thread limit
 
-Codex v2 allows 4 threads in a session by default: the chief and 3 children. So a lead and 2 helpers fill the default, and a third helper at the same time fails. When no thread is free, a spawn fails with `collab spawn failed: agent thread limit reached`, and the setting is `agents.max_concurrent_threads_per_session`. A finished or interrupted agent frees its thread. With the setting at 10, a lead ran 4 helpers at the same time.
+For a higher project limit, ask for a number and this exact message alone, for example “Raise this project's Sage agent limit to 12”. Only on that direct owner turn, call `config` with the current checkout and only `max_agents` set to that number. Report the requested and saved limits, running and queued counts, Codex estimate and any action for the owner.
 
-When a spawn of the chief fails so, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. When its brief was checked more than 30 minutes before, call `brief` again first. One lead with one helper at a time stays inside the default. Three leads fill it, and then no lead can start a helper, so ask the owner to set the limit to 10 before you run more than one lead. An agent never changes that setting.
+Codex limits each session separately. For `collab spawn failed: agent thread limit reached`, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. When its brief was checked more than 30 minutes before, call `brief` again first. Leave places for helpers. Only the owner changes Codex settings in the trusted checkout and checks a new session.
 
 ## The report check
 
