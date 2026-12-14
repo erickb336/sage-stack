@@ -556,7 +556,7 @@ test("F-T1026-12: a plain list item with bold text later in the line gets no inl
   assert.deepEqual(messageMiss(progress.replace("### Next\n\nQA.", "- **Next:** QA, with a **big** test set.")).names, ["inline label: Next"]);
 });
 
-test("a multi-part reply needs a kind, with or without a rule, even when it asks no direct question", () => {
+test("a multi-part reply can omit the kind, with or without a divider", () => {
   for (const text of [
     "---\n\nI found three startup issues.\n\nTwo answers are pending.\n- Keep the first change.\n- Start the second change.",
     "The export failed.\n\nThe next checks are ready.\n1. Try a small file.\n2. Check the saved rows.",
@@ -564,19 +564,15 @@ test("a multi-part reply needs a kind, with or without a rule, even when it asks
     "---\n\nI found three problems.\n\n### Two choices\n\n- Keep the copy.\n- Remove it.",
     "---\n\nThe build stopped.\n\nThe disk is full.\n\nThe next build waits for space.",
   ]) {
-    const miss = messageMiss(text);
-    assert.deepEqual(miss?.names, ["missing kind"], text);
-    assert.match(miss.note, /QUESTION.*pick.*default/);
-  }
-  for (const name of ALL) {
-    const text = render(fixture(name)).text;
-    assert.ok(messageMiss(text.slice(text.indexOf("\n")))?.names.includes("missing kind"), name);
+    assert.equal(messageMiss(text), undefined, text);
   }
 });
 
-test("an incident needs its status in chat, as it does in the JSON", () => {
+test("a missing incident status is advice in chat", () => {
   const text = render(fixture("06-incident.json")).text;
-  assert.deepEqual(messageMiss(text.replace(/^INCIDENT .+/, "INCIDENT"))?.names, ["missing status"]);
+  const miss = messageMiss(text.replace(/^INCIDENT .+/, "INCIDENT"));
+  assert.deepEqual(miss.names, ["missing status"]);
+  assert.equal(miss.note, undefined);
 });
 
 test("plain replies, short notes, quoted lists and the message beside either choice card pass", () => {

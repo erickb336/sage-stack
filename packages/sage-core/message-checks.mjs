@@ -141,30 +141,6 @@ export const PROBLEM_NAMES = new Set(["pairing link", "picture", "tree marks", "
 const asks = (lines) => lines.some((l, i) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*\*\*[^*]*\*\*:?\s*$/.test(l)
   && ASKED.test(l.replace(CODE_SPAN, "").replace(LINK_OR_PATH, "").replace(QUOTED, "").trimEnd()) && (i + 1 === lines.length || NEW_BLOCK.test(lines[i + 1])));
 
-const PART_LABELS = new Set(Object.keys(KINDS).flatMap(partsOf).map((p) => p.name).filter((name) => /^[A-Z]/.test(name)));
-const CARD_LABELS = Object.keys(KINDS).filter((kind) => KINDS[kind].card)
-  .map((kind) => partsOf(kind).filter((p) => p.need && PART_LABELS.has(p.name)).map((p) => p.name));
-
-function needsKind(own, pictures) {
-  const first = firstLine(own);
-  const labels = own.filter((l) => HEADING.test(l)).map((l) => headingText(l).replace(/:$/, "")).filter((l) => PART_LABELS.has(l));
-  if (HEADING.test(first) && CARD_LABELS.some((parts) => labelAt(first, parts[0]) && parts.every((name) => labels.includes(name)))) return false;
-  if (labels.length >= 2 || (labels.length && pictures.length)) return true;
-
-  const rule = RULE.test(own.find((l) => l.trim()) ?? "");
-  let paragraphs = 0, items = 0, separateList = false, previous = "";
-  for (const [i, line] of own.entries()) {
-    if (!line.trim() || RULE.test(line)) continue;
-    const start = !i || !own[i - 1].trim() || RULE.test(own[i - 1]);
-    if (/^\s*(?:[-*+]|\d+[.)])\s+\S/.test(line)) {
-      items++;
-      if (start) separateList = true;
-    } else if (start && !NEW_BLOCK.test(line) && !HEADING.test(previous)) paragraphs++;
-    previous = line;
-  }
-  return (rule && paragraphs >= 3) || (items >= 2 && (paragraphs >= 2 || (rule && separateList && paragraphs >= 1)));
-}
-
 function namedProblems(text, { width = WIDTH } = {}) {
   const { lines, pictures, code } = partsOfText(text), kind = kindOf(lines), problems = [];
   if ([...lines, ...pictures.flat(), ...code.flat()].some((l) => PAIR_LINK.test(l))) problems.push(["pairing link", "the message holds a board pairing link (#pair=): it pairs a browser with the board, so it goes only right after the chat board, in the reply to the owner's board phrase. Take it out"]);
@@ -175,11 +151,9 @@ function namedProblems(text, { width = WIDTH } = {}) {
   const some = ids.length > SHOWN ? `${ids.slice(0, SHOWN).join(", ")} and ${ids.length - SHOWN} more` : ids.join(", ");
   if (ids.length) problems.push(["raw ids", `raw ids in the message: ${some}. Name the work in words; put its ids in the Ref line`]);
   const long = lines.some((l) => /^Main point:/.test(l)) && lines.some((l) => /^Page · /.test(l));
-  if (!kind) {
-    if (long || needsKind(own, pictures)) problems.push(["missing kind", "this reply has several parts. After any divider, give the kind, the title and the kind's ### headings. For a choice use QUESTION with your pick first and the default. For progress or a report, say what the owner must do under ### Needs you"]);
-    if (asks(own) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
-    return { kind, problems };
-  }
+  const needsYou = !kind || (!long && KINDS[kind].parts.includes("Needs you"));
+  if (needsYou && asks(own) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
+  if (!kind) return { kind, problems };
   if (kind === "incident" && headingText(firstLine(lines)) === KINDS.incident.head) problems.push(["missing status", `add the incident status after the kind, one of ${INCIDENT_STATUS.join(", ")}`]);
   if (long) return { kind, problems };
   let at = 0;
@@ -217,21 +191,24 @@ function namedProblems(text, { width = WIDTH } = {}) {
 export function messageMiss(text) {
   const { kind, problems } = namedProblems(text);
   if (!problems.length) return undefined;
-  const more = problems.length - SHOWN;
+  const names = [...new Set(problems.map(([name]) => name))];
+  const choice = KINDS[kind]?.card;
+  const required = choice ? problems : problems.filter(([name]) => name === "pairing link" || name === "hidden ask");
+  if (!required.length) return { kind, names };
+  const more = required.length - SHOWN;
   return {
-    kind,
-    names: [...new Set(problems.map(([name]) => name))],
-    note: [`sage: the owner reads your last message cold, and it ${kind ? `names the kind "${kind}" on its first line, but misses the shape of that kind` : "breaks sage's rules for a message to the owner"}:`,
-      ...problems.slice(0, SHOWN).map(([, problem]) => `- ${problem}`),
+    kind, names,
+    note: [`sage: the owner reads your last message cold, and it ${choice ? `names the kind "${kind}" on its first line, but misses the shape of that kind` : "breaks sage's rules for a message to the owner"}:`,
+      ...required.slice(0, SHOWN).map(([, problem]) => `- ${problem}`),
       ...(more > 0 ? [`- and ${more} more`] : []),
-      "Write the whole message again now, with each problem fixed: the presentation skill gives each kind's parts, and sage's message command prints a message in its kind's shape. This check stops a message once: your next message ends the turn as it is."].join("\n"),
+      "Fix the problems above. This check stops a message once: your next message ends the turn as it is."].join("\n"),
   };
 }
 
 export function messageStop(input, dir, privateFolder = (path) => mkdirSync(path, { recursive: true, mode: 0o700 })) {
   const miss = typeof input?.last_assistant_message === "string" && messageMiss(input.last_assistant_message);
   if (!miss) return undefined;
-  const stopped = input.stop_hook_active !== true;
+  const stopped = input.stop_hook_active !== true && !!miss.note;
   try {
     privateFolder(dir);
     appendFileSync(join(dir, "message-misses.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: miss.kind, problems: miss.names, stopped })}\n`, { mode: 0o600 });
