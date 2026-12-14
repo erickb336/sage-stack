@@ -147,6 +147,21 @@ test("only a bounded interaction with plain text and local destinations is accep
   assert.throws(() => call(readKey("order")), /No ready preview/);
 });
 
+test("F-T1474-20: the playbook's sample and each of its example edits make a page", t => {
+  const { call } = world(t);
+  const playbook = bytes(new URL("../packages/sage-core/references/playbooks/preview.md", import.meta.url));
+  const request = JSON.parse(/```json\n(.*)\n```/.exec(playbook)[1]);
+  const a = call(request);
+  assert.equal(a.observed.destination, request.check.destination);
+  const examples = [...playbook.matchAll(/`(\{"(?:screen|revert)"[^`]*\})`/g)].map(match => match[1]).filter(text => !text.includes("<"));
+  assert.equal(examples.length, 3);
+  let latest = a;
+  for (const [n, example] of examples.entries()) {
+    latest = call({ ...edit(a, `example${n}`, JSON.parse(example), request.check), latest: latest.digest });
+    assert.equal(latest.observed.destination, request.check.destination, example);
+  }
+});
+
 test("no files go to a checkout, logbook or linked preview path, even on setup failure", t => {
   const { call, project, env, dir } = world(t);
   const root = env.SAGE_WORKTREES;

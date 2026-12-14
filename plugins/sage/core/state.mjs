@@ -3792,8 +3792,8 @@ function actorOptions(project, [cmd, ...rest], { native, leadTask }, env = proce
   if (cmd === "merge-check") return locate(project, env).shared ? [`--chief=${chiefFor(project, native, env)}`] : [];
   const kind = writerClass(cmd, pos, opt).kind, answers = cmd === "gate" && pos[0] === "answer" && !leadTask;
   if (kind === "artifact") {
-    const me = !leadTask && opt.project === project && chiefFor(project, native, env, true);
-    if (!me) refuse("A preview needs an existing chief of this shared project.");
+    const me = !leadTask && opt.project === project && chiefFor(project, native, env);
+    if (!me) refuse("A preview needs a chief session of this shared project.");
     return [`--chief=${me}`];
   }
   if (namesNoChief(kind) || (kind === "owner" && !answers) || !locate(project, env).shared) return [];

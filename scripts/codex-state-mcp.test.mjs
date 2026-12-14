@@ -79,7 +79,7 @@ async function startServer(t, { dir, project, env }) {
   };
 }
 
-test("T1474: only an existing chief can make, revise and read a sample, without pickup or enrollment", async t => {
+test("T1474: a chief session makes, revises and reads a sample; a fresh Codex chief gets its own row at its first preview, without pickup", async t => {
   const s = await connect(t);
   const preview = (request, actor) => s.call("preview", { json: JSON.stringify(request) }, actor);
   await s.call("link", { separate: true });
@@ -96,11 +96,28 @@ test("T1474: only an existing chief can make, revise and read a sample, without 
   assert.deepEqual(b.observed.visible, ["me"]);
   assert.deepEqual(JSON.parse(await preview(readKey("places"))), a);
   for (const request of [picker, region(a), readKey("places")]) {
-    assert.match((await preview(request, { sessionId: "019a0000-0000-7000-8000-0000000000cc" })).error, /existing chief/);
     for (const agent of ["/root/sage_qa_t1_r2", "/root/sage_lead_t1_r1"]) assert.ok((await preview(request, { agent })).denied);
     assert.ok((await preview(request, { gate: false })).error);
   }
   assert.deepEqual(state(), before);
+
+  const fresh = "019a0000-0000-7000-8000-0000000000cc";
+  const { handle } = await import(pathToFileURL(join(s.dir, "plugin/hooks/sage-codex-hook.mjs")).href);
+  const mode = {};
+  handle({ hook_event_name: "UserPromptSubmit", session_id: fresh, cwd: s.project, prompt: "sage mode", transcript_path: null, turn_id: "u", model: "m", permission_mode: "default" }, mode, s.env);
+  assert.equal(mode.sage, true);
+  const rows = () => readFileSync(join(dir, "chiefs.tsv"), "utf8").trim().split("\n").slice(1).map(line => line.split("\t"));
+  const chiefsBefore = rows(), tasksBefore = readFileSync(tasks);
+  assert.ok(!chiefsBefore.some(row => row[2] === fresh), "the fresh session has no chief row yet");
+  const first = await preview(picker, { sessionId: fresh });
+  assert.equal(first.error, undefined, "the first preview of a fresh chief session makes a sample");
+  const c = JSON.parse(first);
+  assert.deepEqual(c.observed, a.observed);
+  assert.notEqual(c.path, a.path, "each chief has its own samples");
+  assert.deepEqual(JSON.parse(await preview(readKey("places"), { sessionId: fresh })), c);
+  assert.deepEqual(rows().slice(0, -1), chiefsBefore);
+  assert.deepEqual(rows().at(-1).slice(0, 3), [`C${chiefsBefore.length + 1}`, "codex", fresh]);
+  assert.deepEqual(readFileSync(tasks), tasksBefore);
 });
 
 async function admitRaise(s, value, options) {

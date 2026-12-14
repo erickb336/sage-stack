@@ -1077,6 +1077,20 @@ test("T1474: Claude checks the existing chief for every preview, including read,
   assert.equal(readFileSync(file, "utf8"), before);
 });
 
+test("T1474: a Codex preview adds the session's chief row, but never for a lead, another project or an unshared logbook", t => {
+  const legacy = scratch(t);
+  codex.sage(["init", "--project", legacy.project], legacy.env);
+  const argv = project => ["preview", "--json", JSON.stringify(picker), "--project", project];
+  assert.throws(() => codex.actorOptions(legacy.project, argv(legacy.project), { native: "fresh" }, legacy.env), /preview needs/);
+  assert.equal(existsSync(join(codex.storeDir(legacy.project, legacy.env), "chiefs.tsv")), false);
+  const w = world(t, codex, claude), file = join(w.dir, "chiefs.tsv"), before = readFileSync(file, "utf8");
+  assert.throws(() => codex.actorOptions(w.project, argv(w.project), { native: "fresh", leadTask: "T1" }, w.env), /preview needs/);
+  assert.throws(() => codex.actorOptions(w.project, argv(legacy.project), { native: "fresh" }, w.env), /preview needs/);
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.deepEqual(codex.actorOptions(w.project, argv(w.project), { native: "fresh" }, w.env), ["--chief=C3"]);
+  assert.match(readFileSync(file, "utf8").slice(before.length), /^C3\tcodex\tfresh\t[^\n]+\n$/);
+});
+
 test("the Claude hook adds the session's row at its first write, names its id, and refuses another chief's id; a read, a gate answer and a legacy project pass", (t) => {
   const w = hookWorld(t);
   assert.equal(w.bash("task add --title a --size small --priority P2 --project " + w.project), undefined, "a legacy project has no chief");
