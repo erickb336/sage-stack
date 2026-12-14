@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
 import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
+import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SHA = "1".repeat(40);
 
@@ -48,7 +49,7 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
   t.after(async () => { child.stdin.end(); assert.equal(await closed, 0); assert.equal(stderr, ""); });
   return {
     dir, project, env, gateOf,
-    writeProof: (name, id, caller) => writeProof({ tool_use_id: id, session_id: "019a0000-0000-7000-8000-0000000000aa", tool_name: `mcp__sage__${name}` }, env, caller),
+    writeProof: (name, id, caller, args) => writeProof({ tool_use_id: id, session_id: "019a0000-0000-7000-8000-0000000000aa", tool_name: `mcp__sage__${name}`, tool_input: { project, ...args } }, env, caller),
     tools: async () => (await rpc("tools/list", {})).result.tools,
     call: async (name, args = {}, { gate = true, callId = `call_${++calls}`, agent, sessionId = "019a0000-0000-7000-8000-0000000000aa" } = {}) => {
       let thread = { transcript_path: null };
@@ -67,6 +68,51 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
     },
   };
 }
+
+async function admitRaise(s, value, options) {
+  const event = capacityRequest(s, "019a0000-0000-7000-8000-0000000000aa", value, options);
+  assert.equal(await s.gateOf(event, { env: s.env }), undefined);
+  return { event, apply: () => s.call("config", event.tool_input, { gate: false, callId: event.tool_use_id }) };
+}
+
+test("T1468: MCP rechecks owner and logbook before saving only the requested limit even with a lower host estimate", async t => {
+  const s = await connect(t);
+  await s.call("link", { separate: true });
+  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
+  const dir = tool.storeDir(s.project, s.env), file = join(dir, "config.json");
+  const old = readFileSync(file, "utf8"), held = JSON.parse(old);
+  const stale = await admitRaise(s, "12"), moved = join(s.dir, "old-logbook");
+  renameSync(dir, moved);
+  cpSync(moved, dir, { recursive: true });
+  assert.match((await stale.apply()).error, /logbook changed/);
+  assert.equal(readFileSync(file, "utf8"), old);
+  const cancel = await admitRaise(s, "12");
+  writeFileSync(cancel.event.transcript_path, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "t1" } }) + "\n", { flag: "a" });
+  assert.match((await cancel.apply()).error, /no longer current/);
+  assert.equal(readFileSync(file, "utf8"), old);
+  for (const invalid of ["{", "[]", ...[{ archived: true }, { max_agents: 0 }, { max_leads: 99 }, { "cap.project": 9 }, { capacity_requests: {} }]
+    .map(values => JSON.stringify({ ...held, ...values }))]) {
+    const pending = await admitRaise(s, "12");
+    writeFileSync(file, invalid);
+    assert.ok((await pending.apply()).error);
+    assert.equal(readFileSync(file, "utf8"), invalid);
+    writeFileSync(file, old);
+  }
+  const projectFile = join(s.project, ".codex/config.toml"), userFile = join(s.env.CODEX_HOME, "config.toml");
+  mkdirSync(join(s.project, ".codex"));
+  writeFileSync(projectFile, "[agents]\nmax_threads = 6\n");
+  writeFileSync(userFile, "[agents]\nmax_concurrent_threads_per_session = 20\n");
+  chmodSync(file, 0o600);
+  const pending = await admitRaise(s, "12");
+  const reply = await pending.apply();
+  assert.match(reply, /Requested 12.*Saved max_agents=12.*0 running, 0 queued/);
+  assert.match(reply, /estimate: 6 agents .*if trusted.*20 agents.*under \[agents\] in .*\.codex\/config.toml/);
+  assert.equal(tool.queueOf(s.project, s.env).limit, 12);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(readFileSync(projectFile, "utf8"), "[agents]\nmax_threads = 6\n");
+  assert.equal(readFileSync(userFile, "utf8"), "[agents]\nmax_concurrent_threads_per_session = 20\n");
+  assert.ok((await pending.apply()).error);
+});
 
 test("the state server serves only a call that sage's gate saw: with no hook running, sage records nothing and says why (R1916-2)", async (t) => {
   const s = await connect(t);
@@ -260,8 +306,8 @@ const proofCheck = (w, outcomes) => reviewed(w, "qa", CLEAN.replace("RESULT CLEA
 
 test("T955: run_add gives each Codex role and size the reasoning effort of its model key, never a model, and a role with no effort gets none", async (t) => {
   const s = await connect(t);
-  await s.call("init");
-  await s.call("config", { settings: { max_agents: "50" } });
+  await s.call("link", { separate: true });
+  assert.match(await (await admitRaise(s, "50")).apply(), /Saved max_agents=50/);
   for (const size of ["tiny", "small", "large"]) await s.call("task_add", { name: tname(), title: size, size, priority: "P2" });
   const expected = {
     T1: { "code-reviewer": "medium", "security-reviewer": "high", "ux-reviewer": "medium", qa: "medium", implementer: "medium", pe: "high", designer: "high" },
@@ -1492,7 +1538,7 @@ test("T930: only the chief calls milestone_propose and config, and a lead sets n
     assert.equal((await lead(name, args)).denied, notLead, `the gate: lead ${name}`);
     assert.equal((await w.call(name, args, { agent: `${LEAD}/sage_qa_t1_r5` })).denied, LOGBOOK, `the gate: child ${name}`);
     for (const [who, caller, why] of [["lead", { role: "lead", task: "T1", run: "R1", project: w.project }, `${notLead}.`], ["child", { role: "child" }, `${LOGBOOK}.`]]) {
-      w.writeProof(name, `forced_${who}_${name}_${JSON.stringify(args).length}`, caller);
+      w.writeProof(name, `forced_${who}_${name}_${JSON.stringify(args).length}`, caller, args);
       assert.equal((await w.call(name, args, { gate: false, callId: `forced_${who}_${name}_${JSON.stringify(args).length}` })).error, why, `the server: ${who} ${name}`);
     }
   }

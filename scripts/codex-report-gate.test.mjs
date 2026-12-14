@@ -526,7 +526,7 @@ test("T603: the lead's text holds the pilot's rules, each role that writes git o
   assert.match(lead, /\*\*No spawn tools\.\*\* sage on Codex needs a multi-agent v2 model for the chief and each child\. When your tools have no `spawn_agent` in the `collaboration` namespace, start nothing, and report STATUS blocked at once with the reason that you have no spawn tools\./);
   assert.match(lead, /Do not end your turn while a helper runs: a helper's report starts no turn/);
   assert.match(lead, /Call `wait_agent`\. It takes only `timeout_ms` \(at most 3600000, one hour\), and it has no target\. It wakes on any message or at the time-out, and it returns no report\./);
-  assert.match(lead, /Codex allows 4 threads by default: the chief, you and 2 helpers, so a third helper at the same time fails\./);
+  assert.match(lead, /limit depends on the session.*chief, you and 2 helpers/);
   assert.match(lead, /A finished or interrupted helper frees its thread\./);
   assert.match(lead, /with the sage tools\. They ask for no approval\./);
   assert.doesNotMatch(lead, /AgentLimitReached|the chief does the lead's work|Multi-agent v1|wait_agent` for the helper/);
