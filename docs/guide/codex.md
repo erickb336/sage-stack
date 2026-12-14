@@ -162,7 +162,7 @@ sage reads the commit from the marketplace copy, `~/.codex/.tmp/marketplaces/sag
   2. Run `codex plugin marketplace upgrade sage`. It fetches that commit and installs it.
   3. Start a new session.
 
-  For a local clone, run `git pull` in the clone instead of steps 1 and 2.
+  For a local clone, run `git pull` in the clone instead of the upgrade command.
 - While the pin stays, `codex plugin marketplace upgrade sage` changes nothing: it fetches the same commit, and the installed files stay as they were.
 - The state tool's `status` gives an `update` line only when the marketplace copy differs from the installed sage, as in Claude Code ([To update sage](using-sage.md#to-update-sage)).
 - To move an old marketplace URL (`https://github.com/erickb336/sage.git`) to the new one, run `codex plugin marketplace remove sage`, then `codex plugin marketplace add https://github.com/erickb336/sage-stack.git --ref <commit>`, then `codex plugin add sage@sage`. Your hooks file, and the trust records in your Codex config, stay as they were. Then start a new session.
