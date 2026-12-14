@@ -23,7 +23,7 @@ The design of the two provider plugins is in [Separate provider packages](../des
 | Role agents | Yes: the lead, the implementer, the reviewers, QA, the PE, the designer, the arena judge and the investigation roles | The public helper supports each of these roles and the investigation roles. The chief starts one lead for each task with a build, and the lead starts its team and records its task; other role agents start no agents and record nothing. T1069 ran a real desktop task with a lead, implementer, code reviewers, security reviewers and QA; each thread needs a multi-agent v2 model (see [start a role agent](../../packages/sage-codex/skills/sage/references/roles.md#before-installed-acceptance) for the evidence and remaining gaps). |
 | The brief check | Yes: the hook refuses a brief without every field | Yes: the chief runs the `brief` tool before each spawn, and the gate refuses a role agent's spawn with no checked brief. Each role agent starts with the project's standing orders and its checked brief ([The brief check](#the-brief-check)) |
 | The report check | Yes | Yes, for a role agent whose task name starts with `sage_`: a report without every field gets one more turn, then the agent stops with one plain line. A review or QA agent's report goes through the same reader as in Claude Code: a report that the reader cannot read gets one more turn too |
-| The message check of the chief's messages | See [Sage's messages](using-sage.md#sages-messages) | Yes, in the Stop entry: the same check reads the chief's last message of each turn, also one with no kind. A message that breaks a rule is stopped once, and the chief gets the problems and writes it again; the next stop ends the turn. Each such message adds one line to `message-misses.jsonl` in the hooks' folder (`~/.codex/sage/.hooks/codex`, or under `SAGE_HOME`): the time, the kind (or none), the names of the problems and whether the hook stopped it, never the message's text. The hook writes the line only into a private folder (not a link, and not writable by others) |
+| The message check of the chief's messages | See [Sage's messages](using-sage.md#sages-messages) | The Stop entry asks for one rewrite for a hidden request, a misplaced pairing link or a question or confirmation that misses its form. An ordinary reply can finish with a style problem. The hook counts problems without message text in `message-misses.jsonl` in its private folder (`~/.codex/sage/.hooks/codex`, or under `SAGE_HOME`). |
 | The board link check of the chief's messages | Yes ([Board links in the chief's messages](board.md#board-links-in-the-chiefs-messages)) | Yes, in the Stop entry: the same check, with a wait of at most 6 seconds for the board, because Codex stops a hook after 10 seconds. A bad board link stops the message once, and the chief gets one line with the reason |
 | sage mode: the push rule in code | Yes | Yes: the same push form as in Claude Code ([The rules in Codex](#the-rules-in-codex)) |
 | sage mode: agent caps in code | Yes | Yes. At the project cap (`max_agents`, 10 by default), the state tool queues the next run and the gate gives its place. Codex can reach its own [thread limit](#what-you-need) first. |
@@ -45,7 +45,7 @@ The board in the browser shows every logbook by default, and each task shows its
 - A multi-agent v2 model for the chief and each child. In Codex 0.164.0's bundled catalog, the `gpt-6-sol` models are v2, and `gpt-5.6-luna` is not ([limits](#the-rules-in-codex)).
 - At startup, sage uses your user and project settings to estimate how many agents Codex can run. If the estimate is below the project's cap (`max_agents`, 10 by default), sage names the file and setting to change. Overrides, profiles and managed settings can change the actual limit.
 
-  **Act on this advice only if you reach the thread limit.** For example, to allow 10 agents, set this value in your Codex config (`$CODEX_HOME/config.toml`, by default `~/.codex/config.toml`).
+  **Act on this advice only if you reach the thread limit.** To allow 10 agents, you can set this value in the trusted checkout's `.codex/config.toml`.
 
   ```toml
   [agents]
@@ -54,7 +54,22 @@ The board in the browser shows every logbook by default, and each task shows its
 
   - The value under `[agents]` counts only agents. The default estimate for multi-agent v2 is 4 threads, enough for the chief, a lead and 2 helpers.
   - If the advice names `[features.multi_agent_v2]`, its limit includes the chief. Set `max_concurrent_threads_per_session` there to 11 for 10 agents.
-  - Start a new session after the change.
+  - A nearer trusted file can override a user setting, even with the old name `max_threads`. In one file the new name wins.
+  - When trust is unknown, sage shows both estimates if they differ. Verify the result in a new session in that checkout.
+
+### Raise the project's agent limit
+
+In the project's main chat, send this message alone. Replace 12 with the higher whole number you want, up to 50.
+
+> Raise this project's Sage agent limit to 12
+
+The chief reports the requested and saved limits, running and queued counts, and an estimate for this Codex session. Sage saves the limit even when Codex allows fewer agents. Only you change Codex settings.
+
+The limit applies across Codex and Claude Code in this shared project. Each lead and helper counts once. Chiefs do not count.
+
+The next admission check takes the oldest queued run first. The change starts no agent and leaves the lead, helper, total and review limits alone.
+
+Send a fresh message for another raise. A queued message, an agent's report or another chat cannot authorize it. To lower the limit yourself, use the state tool's `config` command in your own terminal.
 
 ## Install
 
@@ -464,7 +479,8 @@ The plugin starts a local MCP server, `sage`, in the desktop app and in the CLI.
 | `task_add`, `task_set`, `task_names` | `task add`, `task <T> set`, `task names --file <file>`: `file` is the absolute path of a file with one task id and its name on each line |
 | `milestone_propose` | `milestone propose`, `milestone propose <M>`: [a milestone](using-sage.md#waits-and-milestones) and its breakdown gate. A task joins or leaves with `task_set` `milestone=` |
 | `release_add`, `milestone_set` | `release add`, `milestone <M> set release=<name>`: [a release](using-sage.md#releases) and the milestones in it. A single task goes in with `task_set` `release=` |
-| `config` | `config key=value ...`: the project's `max_agents` and `max_leads` (in its logbook, for every chief of the project), the cycle counts, the other counts and the model keys for all projects, the project's board name and archive (`name=`, `archived=`), its start in sage mode (`start=sage-mode` or `start=normal`), the lint offer (`lint_offer=never` or `lint_offer=ask`), the commit identity of agents (`commit_email=`, `commit_name=`, [The commit identity of agents](using-sage.md#the-commit-identity-of-agents)), the project's extra documentation paths (`docs_paths=`, [Docs-only pull requests](using-sage.md#docs-only-pull-requests)), and the wait for a teammate's approval on GitHub before a merge (`team_review=yes` or `team_review=no`, [Wait for a teammate's approval](using-sage.md#wait-for-a-teammates-approval)) |
+| `config` | `config key=value ...` sets this project's `max_leads` and the project settings below. Cycle counts, other counts and model keys apply to all projects. For [a higher project limit](#raise-the-projects-agent-limit), give `max_agents` alone on the direct owner turn. |
+| `config` project settings | The board name and archive (`name=`, `archived=`), start in sage mode (`start=sage-mode` or `start=normal`), lint offer (`lint_offer=never` or `lint_offer=ask`), [commit identity](using-sage.md#the-commit-identity-of-agents) (`commit_email=`, `commit_name=`), [documentation paths](using-sage.md#docs-only-pull-requests) (`docs_paths=`) and [wait for a teammate's approval](using-sage.md#wait-for-a-teammates-approval) (`team_review=yes` or `team_review=no`). |
 | `task_adopt` | `task-adopt <T>`: adopt another provider's task and PR from a separate logbook, with fresh destination reviews. In a shared logbook it refuses: use the takeover gate |
 | `run_add`, `run_done` | `run add`, `run done` |
 | `finding_add`, `finding_triage`, `finding_close`, `finding_move` | `finding add`, `triage`, `close`, `move` |
@@ -703,7 +719,7 @@ Limits:
   - Do not switch the model during a run: a child gets the collaboration tools only when its own model is v2. A lead with no spawn tools reports it, and the chief stops and tells you the same fix.
 - A child's report starts no turn in Codex. So the chief and a lead do not end their turn while a child runs: they wait with `wait_agent`.
   - If the chief stops all the same, its last line says so. Send any message, and one more if the report has not come.
-- Codex v2 allows 4 threads in a session by default: the chief and 3 children. So a lead and 2 helpers fill the default, and a third helper at the same time fails with `collab spawn failed: agent thread limit reached`.
+- The default depends on your Codex version. For example, the chief, a lead and 2 helpers fill 4 threads. A third helper then fails with `collab spawn failed: agent thread limit reached`.
   - A finished or interrupted agent frees its thread, and the agent then tries again with the same name.
   - Codex counts threads in one session. The project's `max_agents` cap counts active runs across all sessions of both providers. If you reach the thread limit, follow the [startup advice](#what-you-need).
   - When a run ends, the state tool admits the oldest queued run. Codex's hooks cannot wake an idle chief, so the chief gets the notice on its next turn. If the agent does not start within 10 minutes of admission, the run fails.

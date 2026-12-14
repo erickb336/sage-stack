@@ -11,7 +11,8 @@ import { reportDigest } from "../plugins/sage/core/instruction-proof.mjs";
 import { outsideRound, readOutside } from "../plugins/sage-codex/core/board-reader.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { checkMerge } from "../plugins/sage-codex/hooks/gate-hook.mjs";
-import { bindChild, keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
+import { briefHook } from "../plugins/sage-codex/hooks/brief-hook.mjs";
+import { keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
 import { handle, slotsFor } from "../plugins/sage/hooks/sage-hook.mjs";
 import { argvFor } from "../plugins/sage-codex/mcp/tools.mjs";
 import { tname } from "./task-names.mjs";
@@ -401,7 +402,7 @@ test("F-T1359-1: an evidence review that reports FINDINGS never clears an instru
       "FINDINGS " + findings,"QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + head].join("\n");
     const transcript = join(h.folder,run + ".jsonl");
     writeFileSync(transcript,JSON.stringify({type:"session_meta",payload:{id:actor,agent_path:"/root/sage_" + role.replaceAll("-","_") + "_t1_" + run.toLowerCase()}}) + "\n");
-    bindChild(transcript,h.project,h.env);
+    briefHook({hook_event_name:"SubagentStart",transcript_path:transcript,cwd:h.project},h.env);
     assert.deepEqual(reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,agent_transcript_path:transcript,cwd:h.project},h.env),{});
     h.cli("run","done",run,"--status","done","--tokens","1");
     return { run, digest:reportDigest(report) };
@@ -571,7 +572,7 @@ test("both provider merges and the read-only board use the same retained evidenc
       type:"CommandExecution",status:"completed",exit_code:0,cwd:world.project,command:["/bin/sh","-c","node --test --test-reporter=tap " + rows[0].suite],
       duration:{secs:Math.floor(took / 1000),nanos:(took % 1000) * 1e6},aggregated_output:ran.tap}}});
     writeFileSync(transcript,records.map(r => JSON.stringify(r)).join("\n") + "\n");
-    bindChild(transcript,world.project,world.env);
+    briefHook({hook_event_name:"SubagentStart",transcript_path:transcript,cwd:world.project},world.env);
     const stopped = reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,
       agent_transcript_path:transcript,cwd:world.project},world.env);
     assert.deepEqual(stopped,{});
@@ -742,7 +743,7 @@ function reviewed(t, files, change, size = "tiny") {
       "FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + at].join("\n");
     const transcript = join(h.folder,run + ".jsonl");
     writeFileSync(transcript,JSON.stringify({type:"session_meta",payload:{id:actor,agent_path:"/root/sage_" + role.replaceAll("-","_") + "_t1_" + run.toLowerCase()}}) + "\n");
-    bindChild(transcript,h.project,h.env);
+    briefHook({hook_event_name:"SubagentStart",transcript_path:transcript,cwd:h.project},h.env);
     assert.deepEqual(reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,agent_transcript_path:transcript,cwd:h.project},h.env),{});
     h.cli("run","done",run,"--status","done","--tokens","1");
     if (role === "code-reviewer") h.cli("verdict","T1","--sha",at,"--kind","review-clean","--cycle","1","--pr","41","--run",run);
@@ -892,6 +893,9 @@ test("T1388: evidence of a head carries to a clean merge of main when the duty i
   assert.match(w.duties(h2),/^0 of 1 instruction duties of PR 41 need evidence on /);
   w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
   assert.deepEqual(await w.merge(h2),{ok:true},"the merge check takes the carried evidence");
+  w.assignment("code-reviewer","Rey",[],h2);
+  assert.match(w.duties(h2),/^0 of 1 instruction duties of PR 41 need evidence on /,"T1430: a clean review of the merged head keeps the carried evidence (R7231 judged 13 duties again)");
+  assert.deepEqual(await w.merge(h2),{ok:true});
 });
 
 test("T1388: a duty that the merge of main moves or changes needs fresh evidence", async t => {
@@ -924,7 +928,7 @@ test("T1388: a merge with an edit of its own, or a commit that changes the pull 
   assert.match(w.duties(next),/^1 of 1 instruction duties of PR 41 need evidence on /,"a new commit of the pull request changes its patch-id");
 });
 
-test("T1388: the clean verdict of an evidence-only review on a clean merge does not end the carry of the cycles; another review's verdict still does", t => {
+test("T1388: the clean verdict of an evidence-only review on a clean merge does not end the carry of the cycles; T1430: another clean review's verdict does not either", t => {
   const w = merged(t,"small");
   const qa = w.assignment("qa","Quinn");
   w.cli("verdict","T1","--sha",w.head,"--kind","qa-pass","--cycle","1","--pr","41","--run",qa.run);
@@ -933,10 +937,10 @@ test("T1388: the clean verdict of an evidence-only review on a clean merge does 
   w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
   const [moved] = instructionExposure(w.project,h2).duties;
   w.evidence(moved,w.assignment("code-reviewer","Ivy",[w.judgment(moved,h2,{base:main})],h2),w.author,h2);
-  assert.match(w.cli("merge-check","--sha",h2,"--pr","41"),new RegExp("T1 may merge: 1 clean cycle, cycles from " + w.head + " carried to " + h2));
+  assert.match(w.cli("merge-check","--sha",h2,"--pr","41"),new RegExp("T1 may merge: 1 clean cycle, cycles carried from " + w.head + ": same PR diff, clean remerge, CI passed"));
   w.assignment("code-reviewer","Rey",[],h2);
-  assert.throws(() => w.cli("merge-check","--sha",h2,"--pr","41"),/The cycles of [0-9a-f]{40} do not carry to this SHA: it has review or QA verdicts of its own/,
-    "a review verdict without evidence on this head still ends the carry");
+  assert.match(w.cli("merge-check","--sha",h2,"--pr","41"),new RegExp("T1 may merge: 1 clean cycle, cycles carried from " + w.head + ": same PR diff, clean remerge, CI passed"),
+    "a clean review verdict without evidence on this head keeps the carry");
 });
 
 test("F-T1388-1 and F-T1388-2: an Instruction line in another form is not evidence, and the refusal names the expected form", t => {

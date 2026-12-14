@@ -526,7 +526,7 @@ test("T603: the lead's text holds the pilot's rules, each role that writes git o
   assert.match(lead, /\*\*No spawn tools\.\*\* sage on Codex needs a multi-agent v2 model for the chief and each child\. When your tools have no `spawn_agent` in the `collaboration` namespace, start nothing, and report STATUS blocked at once with the reason that you have no spawn tools\./);
   assert.match(lead, /Do not end your turn while a helper runs: a helper's report starts no turn/);
   assert.match(lead, /Call `wait_agent`\. It takes only `timeout_ms` \(at most 3600000, one hour\), and it has no target\. It wakes on any message or at the time-out, and it returns no report\./);
-  assert.match(lead, /Codex allows 4 threads by default: the chief, you and 2 helpers, so a third helper at the same time fails\./);
+  assert.match(lead, /limit depends on the session.*chief, you and 2 helpers/);
   assert.match(lead, /A finished or interrupted helper frees its thread\./);
   assert.match(lead, /with the sage tools\. They ask for no approval\./);
   assert.doesNotMatch(lead, /AgentLimitReached|the chief does the lead's work|Multi-agent v1|wait_agent` for the helper/);
@@ -675,7 +675,7 @@ test("T954, T1408: at its stop, a Codex run's own token total from its session r
     Object.assign(lines[0].payload, { agent_path: path });
     const file = join(dir, `tokens-${id}.jsonl`);
     writeFileSync(file, edit(lines, thread).map((line) => typeof line === "string" ? line : JSON.stringify(line)).join("\n") + "\n");
-    if (role !== "lead") assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
+    assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
     return file;
   };
   const fallback = ["--usage", "unavailable", "--usage-source", "codex collaboration-tools", "--usage-evidence", "wait_agent gives no token count", "--report", "pages/report.md"];
@@ -752,6 +752,7 @@ test("T969: a later stop whose record ends in a half-written line keeps the coun
   Object.assign(lines[0].payload, { agent_path: `/root/sage_lead_t1_${lead.toLowerCase()}` });
   const file = join(dir, `tokens-later-${lead}.jsonl`);
   writeFileSync(file, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
   gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: FULL }));
   writeFileSync(file, readFileSync(file, "utf8") + '{"timestamp":"2026-11-10T17:07:00.000Z","type":"token_usage_rec');
   assert.deepEqual(gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: FULL })), {});

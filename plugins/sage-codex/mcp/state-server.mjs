@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer, serveStdio, z } from "../runtime/mcp-sdk.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 import { BRIEF_FIELDS } from "../core/index.mjs";
 import { BRIEF_LIMIT, NAME_RULE, recordBrief } from "../hooks/brief-hook.mjs";
-import { callerRefusal, NO_GATE, takeProof } from "../hooks/gate-hook.mjs";
+import { callerRefusal, NO_GATE, takeProof, verifyCapacity } from "../hooks/gate-hook.mjs";
+import { capacityEstimate } from "../hooks/session-start-hook.mjs";
 import { TASK_NAME } from "../hooks/report-gate.mjs";
 import { TOOLS, argvFor, id, task } from "./tools.mjs";
+import { readPlan, requiredDocuments } from "./required-reads.mjs";
 
 export { TOOLS, argvFor };
 
@@ -43,8 +45,11 @@ export function createStateServer({ env = process.env } = {}) {
             return { isError: true, content: [{ type: "text", text: `sage: ${error.message}` }] };
         }
       }
-      const { code, text } = tool.command(argvFor(name, input), env, { project: input.project, native, leadTask: caller.role === "lead" ? caller.task : undefined });
-      return { ...(code ? { isError: true } : {}), content: [{ type: "text", text }] };
+      const { capacity } = caller;
+      const { code, text, saved } = tool.command(argvFor(name, input), env, { project: input.project, native, leadTask: caller.role === "lead" ? caller.task : undefined,
+        capacity, verifyCapacity: () => verifyCapacity(capacity, env) });
+      const estimate = saved ? "\n" + capacityEstimate(capacity.cwd, env.CODEX_HOME ?? resolve(env.HOME, ".codex"), saved) : "";
+      return { ...(code ? { isError: true } : {}), content: [{ type: "text", text: text + estimate }] };
     });
   }
   registerTool("report_compare", {
@@ -62,14 +67,19 @@ export function createStateServer({ env = process.env } = {}) {
   registerTool("brief", {
     description: `Check a role agent's brief before you spawn it: it names each missing field of ${BRIEF_FIELDS.join(", ")}, and keeps the brief for the agent's start note. Fix the brief and run it again until no field is missing, then spawn the agent with the same task name and brief. The gate starts a sage_ agent only in the 30 minutes after its brief is checked.`,
     inputSchema: z.object({ project, task_name: z.string().regex(TASK_NAME, NAME_RULE).describe("the task_name of the spawn"),
-      brief: z.string().max(BRIEF_LIMIT).describe("the whole brief, each field at the start of a line") }).strict(),
+      brief: z.string().max(BRIEF_LIMIT).describe("the whole brief, each field at the start of a line"),
+      required_documents: requiredDocuments }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false },
-  }, async ({ project: folder, task_name: task, brief }, caller, session) => {
-    let missing;
-    try { missing = recordBrief(folder, task, brief, env, session); } catch (error) { return { isError: true, content: [{ type: "text", text: `sage: ${error.message}` }] }; }
+  }, async ({ project: folder, task_name: task, brief, required_documents }, caller, session) => {
+    let missing, plan;
+    try {
+      plan = readPlan(required_documents);
+      missing = recordBrief(folder, task, plan + brief, env, session);
+    } catch (error) { return { isError: true, content: [{ type: "text", text: `sage: ${error.message}` }] }; }
     const text = missing.length
       ? `sage: the brief of ${task} has no ${missing.join(", ")}. Every brief has all of ${BRIEF_FIELDS.join(", ")}, each at the start of a line that is not in a list or a code block, with a colon, two spaces or a tab after its name (GOAL: …, GOAL   …), or its name alone on the line. Add them, then run brief again.`
-      : `brief ${task} checked: all ${BRIEF_FIELDS.length} fields. Spawn the agent with this task name and this brief.`;
+      : `brief ${task} checked: all ${BRIEF_FIELDS.length} fields. Spawn the agent with this task name and this brief.` +
+        (plan ? ` Include this checked plan immediately before GOAL:\n\n${plan}` : "");
     return { ...(missing.length ? { isError: true } : {}), content: [{ type: "text", text }] };
   });
   return server;

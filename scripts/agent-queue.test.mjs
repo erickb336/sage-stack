@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { actorOptions, sage as claudeRun, logbookView, markStart, queueOf, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
-import { gate } from "../plugins/sage-codex/hooks/gate-hook.mjs";
+import { gate, takeProof, verifyCapacity } from "../plugins/sage-codex/hooks/gate-hook.mjs";
+import { capacityRequest } from "./fixtures/capacity-request.mjs";
 import { briefHook, recordBrief } from "../plugins/sage-codex/hooks/brief-hook.mjs";
 import { handle as codexMode } from "../plugins/sage-codex/hooks/sage-codex-hook.mjs";
 import { buildBoardModel, readBoardSources } from "../packages/sage-core/index.mjs";
@@ -58,6 +59,65 @@ const shared = (w) => {
   w.claude("task", "add", "--name", tname(), "--title", "claude task", "--size", "tiny", "--priority", "P2");
   w.codex("task", "add", "--name", tname(), "--title", "codex task", "--size", "tiny", "--priority", "P2");
 };
+
+test("T1468: a chief's generic config call has no authority to raise a project cap", (t) => {
+  const w = world(t);
+  shared(w);
+  for (const key of ["max_agents", "cap.project"]) {
+    const reply = tool.command(["config", key + "=12", "--project", w.project], w.env, { project: w.project, native: CODEX });
+    assert.equal(reply.code, 1, reply.text);
+    assert.equal(queueOf(w.project, w.env).limit, 3);
+  }
+});
+
+test("T1468: linked worktrees share the result but cannot substitute a different checkout", async t => {
+  const w = world(t);
+  shared(w);
+  const { project, base, env } = w, linked = join(base, "linked"), other = join(base, "other");
+  execFileSync("git", ["-C", project, "worktree", "add", "--detach", "-q", linked], { env });
+  execFileSync("git", ["init", "-q", other], { env });
+  tool.sage(["link", "--separate", "--project", other], env);
+  const event = capacityRequest({ project: linked, env }, CODEX, "12");
+  for (const path of [project, other]) assert.ok(denied(await gate({ ...event, tool_input: { ...event.tool_input, project: path } }, { env })));
+  assert.equal(await gate(event, { env }), undefined);
+  const { capacity } = takeProof({ sessionId: CODEX, callId: event.tool_use_id }, "config", env, event.tool_input);
+  const reply = tool.command(["config", "max_agents=12", "--project", linked], env,
+    { project: linked, native: CODEX, capacity, verifyCapacity: () => verifyCapacity(capacity, env) });
+  assert.equal(reply.code, 0, reply.text);
+  assert.equal(queueOf(project, env).limit, 12);
+  assert.equal(queueOf(other, env).limit, 10);
+});
+
+test("T1468: a raise preserves other limits and admits queued runs in order on the next check", async t => {
+  const w = world(t);
+  shared(w);
+  for (let n = 0; n < 5; n++) (n % 2 ? w.codex : w.claude)("run", "add", n % 2 ? "T2" : "T1", "--role", "qa");
+  const { env, project } = w;
+  const raise = async (target, turn_id, native = CODEX) => {
+    const input = capacityRequest(w, native, target, { turn_id, settings: { "cap.project": target } });
+    assert.equal(await gate(input, { env }), undefined);
+    const { capacity } = takeProof({ sessionId: native, callId: input.tool_use_id }, "config", env, input.tool_input);
+    return tool.command(["config", "cap.project=" + target, "--project", project], env,
+      { project, native, capacity, verifyCapacity: () => verifyCapacity(capacity, env) });
+  };
+  const dir = storeDir(project, env), config = join(dir, "config.json"), decisions = join(dir, "decisions.tsv");
+  const old = readFileSync(decisions, "utf8");
+  assert.match((await raise("4", "t1")).text, /Saved max_agents=4.*3 running, 2 queued/);
+  assert.equal(queueOf(project, env).limit, 4);
+  assert.equal(status(w, "R4"), "queued");
+  tool.sweepQueue(project, env);
+  assert.deepEqual([status(w, "R4"), status(w, "R5")], ["running", "queued"]);
+  writeFileSync(decisions, old);
+  assert.match((await raise("4", "t1")).text, /Already applied/);
+  assert.match(readFileSync(decisions, "utf8"), /raised max_agents from 3 to 4/);
+  assert.equal((await raise("5", "t1", "another-chief")).code, 0);
+  assert.equal((await raise("4", "t2")).code, 1, "a competing chief already raised the cap");
+  w.claude("config", "max_agents=2");
+  assert.match((await raise("4", "t1")).text, /Already applied.*Saved max_agents=2/);
+  assert.equal(queueOf(project, env).limit, 2);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).max_leads, 5);
+  assert.equal(readFileSync(decisions, "utf8").match(/raised max_agents/g).length, 2);
+});
 
 test("T1057: a Claude chief and a Codex chief at the project's limit queue their runs, each spawn is refused with its place, and a run that ends admits the oldest", async (t) => {
   const w = world(t);
@@ -236,6 +296,20 @@ const fullWithAdmission = (w) => {
   w.claude("run", "add", "T1", "--role", "qa");
   assert.match(w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped"), /\nR4 admitted · qa on T2 · chief C2: /);
 };
+
+test("T1463: the start note cannot certify queued or lapsed runs", t => {
+  const w = world(t);
+  fullWithAdmission(w);
+  const note = name => {
+    const file = join(w.base, name + ".jsonl");
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: name, agent_path: "/root/" + name } }));
+    recordBrief(w.project, name, BRIEF, w.env, CODEX);
+    return context(briefHook({ hook_event_name: "SubagentStart", session_id: CODEX, transcript_path: file, cwd: w.project }, w.env));
+  };
+  assert.match(note("sage_qa_t1_r5"), /^sage: Stop and report .*queued/);
+  backdate(w, "R4", 11 * 60_000);
+  assert.match(note("sage_qa_t2_r4"), /^sage: Stop and report .*lost its place/);
+});
 
 test("T1057 F-T1057-1: with no write after a lapse, wait --slot fails the lapsed admission and admits the waiting run; a wait on the lapsed run names the next step", async (t) => {
   const w = world(t);

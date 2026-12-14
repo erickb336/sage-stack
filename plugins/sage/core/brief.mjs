@@ -26,3 +26,17 @@ export function missingBriefFields(text) {
   return BRIEF_FIELDS.filter(field => !given[field]);
 }
 
+export function proofAssignment(scope, task) {
+  if (!/^Proof check\b/i.test(scope)) return;
+  const [first, ...lines] = scope.split("\n");
+  const head = /^Proof check ([a-f0-9]{40})$/.exec(first)?.[1];
+  const keys = new Set();
+  for (const line of lines.map(line => line.trim()).filter(Boolean)) {
+    if (keys.size && /^(?:[-*+]\s+)?(?:(?:proof|saw|steps):|no proof$)/i.test(line)) continue;
+    const key = /^(?:- )?(F-T[1-9]\d*-[1-9]\d*):?$/.exec(line)?.[1];
+    if (!key?.startsWith("F-" + task + "-") || keys.has(key)) return {};
+    keys.add(key);
+  }
+  return head && keys.size ? { head, keys: [...keys] } : {};
+}
+

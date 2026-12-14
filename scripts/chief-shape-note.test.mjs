@@ -1,4 +1,5 @@
 import "./test-env.mjs";
+import { checkReplyStops } from "./fixtures/reply-stops.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -40,17 +41,11 @@ function session(plugin = PLUGIN) {
 
 const problemLines = (reason) => reason.split("\n").filter((line) => line.startsWith("- "));
 
-test("the chief gets the presentation skill on entry and after compaction, and Stop catches an untyped reply once", () => {
+test("entry and compaction give the presentation skill, and Stop lets ordinary replies through while protecting owner choices and links", () => {
   const s = session(), first = s.prompt("sage mode");
   s.send({ hook_event_name: "PostCompact" });
   const restored = s.prompt("continue");
-  const reply = "---\n\nThe export failed.\n\nTwo answers are pending.\n- Keep the file.\n- Try the copy.";
-  assert.equal(s.stop(reply)?.decision, "block");
-  assert.equal(s.stop(reply, true), undefined);
-  const incident = renderMessage(fixture("06-incident.json")).text;
-  assert.equal(s.stop(incident), undefined);
-  assert.equal(s.stop(incident.replace("### Cause", ""))?.decision, "block");
-  assert.deepEqual(s.misses().map((m) => m.problems), [["missing kind"], ["missing kind"], ["missing: Cause"]]);
+  checkReplyStops(s.stop, s.misses, (name) => renderMessage(fixture(name)).text);
   for (const text of [first, restored]) {
     assert.match(text, /skills\/presentation\/SKILL\.md/);
     assert.ok(text.includes(PLUGIN));
@@ -79,22 +74,6 @@ test("a chief's message that names its kind and misses its shape is stopped once
   assert.ok(!line.includes("T77") && !line.includes("Should"), "no id and no words of the message");
 });
 
-test("T1378: a chief's message with no kind line is checked: a raw id, a pairing link or a hidden ask stops it once; the rewrite ends the turn", () => {
-  const s = session();
-  s.prompt("sage mode");
-  for (const [message, names] of [["Nothing has changed: T12 waits for G7.", ["raw ids"]],
-    ["The board runs again: http://127.0.0.1:4/app/#pair=abc", ["pairing link"]],
-    ["The design is ready. Want me to start the build?", ["hidden ask"]]]) {
-    const out = s.stop(message);
-    assert.equal(out?.decision, "block", message);
-    assert.match(out.reason, /breaks sage's rules for a message to the owner/);
-    assert.equal(problemLines(out.reason).length, names.length, message);
-    assert.equal(s.stop(message, true), undefined, `once: ${message}`);
-    assert.deepEqual(s.misses().at(-1), { at: s.misses().at(-1).at, kind: null, problems: names, stopped: false });
-  }
-  assert.equal(s.stop("The design is ready.\n\n### Needs you\n\nWant me to start the build?\n\nRef: T12"), undefined, "the rewrite passes");
-});
-
 test("T1093: a chief's message with the labels from before the short labels is stopped once, and the reason names each short label", () => {
   const s = session();
   s.prompt("sage mode");
@@ -120,7 +99,7 @@ test("F-T1386-11: an agent's message is not the chief's: SubagentStop with a mes
   const out = s.send({ hook_event_name: "SubagentStop", agent_id: "a1", agent_type: "general-purpose", agent_transcript_path: join(s.dir, "a1.jsonl"), stop_hook_active: false, last_assistant_message: "T12 waits for G7. Shall I merge it? http://127.0.0.1:4/app/#pair=abc" });
   assert.doesNotMatch(JSON.stringify(out ?? {}), /owner reads your last message cold/);
   assert.deepEqual(s.misses(), []);
-  assert.equal(s.stop("T12 waits for G7.")?.decision, "block", "the chief's own Stop is still checked");
+  assert.equal(s.stop("T12 waits for G7. Shall I merge it?")?.decision, "block", "the chief's own Stop is still checked");
 });
 
 test("out of sage mode, a message that misses its shape is not stopped: only the chief's messages are checked", () => {
@@ -149,7 +128,7 @@ test("an error in the check stops nothing", () => {
 test("F-T1004-2: a message with thousands of problems gives a reason of 20 problems and the count of the rest, and the session's hook state stays readable", () => {
   const s = session();
   s.prompt("sage mode");
-  const many = `PROGRESS\n\nThe build moved on\n\n${"```\n├\n```\n".repeat(12_000)}`;
+  const many = `QUESTION\n\nWhich design?\n\n${"```\n├\n```\n".repeat(12_000)}`;
   const all = textProblems(many);
   assert.ok(all.length > 12_000);
   const out = s.stop(many);
@@ -172,7 +151,7 @@ test("F-T1004-2: the raw-id problem lists at most 20 ids, and the count of the r
 test("F-T1004-5: a picture with very many problems gives a reason and a count, not an error", () => {
   const s = session();
   s.prompt("sage mode");
-  const wide = `PROGRESS\n\nThe build moved on\n\nThe flow\n\`\`\`\n${`${"x".repeat(47)}\n`.repeat(200_000)}\`\`\`\n`;
+  const wide = `QUESTION\n\nWhich design?\n\nThe flow\n\`\`\`\n${`${"x".repeat(47)}\n`.repeat(200_000)}\`\`\`\n`;
   const lines = problemLines(s.stop(wide).reason);
   assert.equal(lines.length, 21);
   assert.equal(lines[0], "- picture 1: line 1 is 47 columns: a picture has at most 46");

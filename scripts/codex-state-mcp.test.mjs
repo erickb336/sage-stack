@@ -3,7 +3,7 @@ import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
 import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
+import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SHA = "1".repeat(40);
 
@@ -57,7 +58,7 @@ async function startServer(t, { dir, project, env }) {
   t.after(close);
   return {
     dir, project, env, gateOf, close,
-    writeProof: (name, id, caller) => writeProof({ tool_use_id: id, session_id: "019a0000-0000-7000-8000-0000000000aa", tool_name: `mcp__sage__${name}` }, env, caller),
+    writeProof: (name, id, caller, args) => writeProof({ tool_use_id: id, session_id: "019a0000-0000-7000-8000-0000000000aa", tool_name: `mcp__sage__${name}`, tool_input: { project, ...args } }, env, caller),
     tools: async () => (await rpc("tools/list", {})).result.tools,
     call: async (name, args = {}, { gate = true, callId = `call_${++calls}`, agent, sessionId = "019a0000-0000-7000-8000-0000000000aa" } = {}) => {
       let thread = { transcript_path: null };
@@ -76,6 +77,51 @@ async function startServer(t, { dir, project, env }) {
     },
   };
 }
+
+async function admitRaise(s, value, options) {
+  const event = capacityRequest(s, "019a0000-0000-7000-8000-0000000000aa", value, options);
+  assert.equal(await s.gateOf(event, { env: s.env }), undefined);
+  return { event, apply: () => s.call("config", event.tool_input, { gate: false, callId: event.tool_use_id }) };
+}
+
+test("T1468: MCP rechecks owner and logbook before saving only the requested limit even with a lower host estimate", async t => {
+  const s = await connect(t);
+  await s.call("link", { separate: true });
+  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
+  const dir = tool.storeDir(s.project, s.env), file = join(dir, "config.json");
+  const old = readFileSync(file, "utf8"), held = JSON.parse(old);
+  const stale = await admitRaise(s, "12"), moved = join(s.dir, "old-logbook");
+  renameSync(dir, moved);
+  cpSync(moved, dir, { recursive: true });
+  assert.match((await stale.apply()).error, /logbook changed/);
+  assert.equal(readFileSync(file, "utf8"), old);
+  const cancel = await admitRaise(s, "12");
+  writeFileSync(cancel.event.transcript_path, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "t1" } }) + "\n", { flag: "a" });
+  assert.match((await cancel.apply()).error, /no longer current/);
+  assert.equal(readFileSync(file, "utf8"), old);
+  for (const invalid of ["{", "[]", ...[{ archived: true }, { max_agents: 0 }, { max_leads: 99 }, { "cap.project": 9 }, { capacity_requests: {} }]
+    .map(values => JSON.stringify({ ...held, ...values }))]) {
+    const pending = await admitRaise(s, "12");
+    writeFileSync(file, invalid);
+    assert.ok((await pending.apply()).error);
+    assert.equal(readFileSync(file, "utf8"), invalid);
+    writeFileSync(file, old);
+  }
+  const projectFile = join(s.project, ".codex/config.toml"), userFile = join(s.env.CODEX_HOME, "config.toml");
+  mkdirSync(join(s.project, ".codex"));
+  writeFileSync(projectFile, "[agents]\nmax_threads = 6\n");
+  writeFileSync(userFile, "[agents]\nmax_concurrent_threads_per_session = 20\n");
+  chmodSync(file, 0o600);
+  const pending = await admitRaise(s, "12");
+  const reply = await pending.apply();
+  assert.match(reply, /Requested 12.*Saved max_agents=12.*0 running, 0 queued/);
+  assert.match(reply, /estimate: 6 agents .*if trusted.*20 agents.*under \[agents\] in .*\.codex\/config.toml/);
+  assert.equal(tool.queueOf(s.project, s.env).limit, 12);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(readFileSync(projectFile, "utf8"), "[agents]\nmax_threads = 6\n");
+  assert.equal(readFileSync(userFile, "utf8"), "[agents]\nmax_concurrent_threads_per_session = 20\n");
+  assert.ok((await pending.apply()).error);
+});
 
 test("the state server serves only a call that sage's gate saw: with no hook running, sage records nothing and says why (R1916-2)", async (t) => {
   const s = await connect(t);
@@ -269,8 +315,8 @@ const proofCheck = (w, outcomes) => reviewed(w, "qa", CLEAN.replace("RESULT CLEA
 
 test("T955: run_add gives each Codex role and size the reasoning effort of its model key, never a model, and a role with no effort gets none", async (t) => {
   const s = await connect(t);
-  await s.call("init");
-  await s.call("config", { settings: { max_agents: "50" } });
+  await s.call("link", { separate: true });
+  assert.match(await (await admitRaise(s, "50")).apply(), /Saved max_agents=50/);
   for (const size of ["tiny", "small", "large"]) await s.call("task_add", { name: tname(), title: size, size, priority: "P2" });
   const expected = {
     T1: { "code-reviewer": "medium", "security-reviewer": "high", "ux-reviewer": "medium", qa: "medium", implementer: "medium", pe: "high", designer: "high" },
@@ -628,6 +674,15 @@ async function carryWorld(t, cycles = [[1, 1], [2, 2]]) {
     assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
     assert.match(await w.lead("verdict", { task: "T1", kind, sha, cycle, pr: 5, run }), new RegExp(`^T1 ${kind}`));
   };
+  const found = async (sha) => {
+    const run = (await w.lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
+    w.tool.keepReport(w.project, { task: "T1", run, role: "code-reviewer", sha, text: FOUND.replaceAll(SHA, sha) }, w.env);
+    const key = (await w.lead("finding_add", { task: "T1", source: "code-reviewer", severity: "medium", summary: "a.js:1 a bad value", run, class: "other" })).split(" ")[0];
+    assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
+    assert.match(await w.lead("verdict", { task: "T1", kind: "findings", sha, cycle: 1, pr: 5, run }), /^T1 findings/);
+    await w.call("finding_triage", { task: "T1", key, decision: "fix" });
+    assert.match(await w.call("finding_close", { task: "T1", key }), new RegExp(`^${key} `), "a closed finding: only the findings verdict can refuse");
+  };
   await checks(h1);
   for (const [code, qa] of cycles) {
     await review(h1, code, "code-reviewer", "review-clean", "CLEAN");
@@ -639,7 +694,7 @@ async function carryWorld(t, cycles = [[1, 1], [2, 2]]) {
   git("checkout", "-q", "sage/t1-a");
   git("merge", "-q", "--no-ff", "--no-edit", "main");
   const h2 = git("rev-parse", "HEAD");
-  return { ...w, git, work, checks, review, h1, h2 };
+  return { ...w, git, work, checks, review, found, h1, h2 };
 }
 
 test("T1087: lead verifying carries two backed cycles after fresh target checks", async t => {
@@ -679,7 +734,29 @@ test("T1087: branchless direct verification keeps ledger evidence but cannot car
   assert.match(await w.call("task_set", { task: "T1", fields: { state: "verified" } }), /^T1 verified/, "direct evidence on the latest ledger SHA still verifies");
 });
 
-for (const scenario of ["absent checks", "failed checks", "stale checks", "incomplete cycles", "split cycles", "partial replacement", "changed patch", "merge edit", "missing Git", "intermediate review"]) {
+const mergeMainAgain = (w) => {
+  w.git("checkout", "-q", "main");
+  w.work("more", "more main\n");
+  w.git("update-ref", "refs/remotes/origin/main", "main");
+  w.git("checkout", "-q", "sage/t1-a");
+  w.git("merge", "-q", "--no-ff", "--no-edit", "main");
+  return w.git("rev-parse", "HEAD");
+};
+
+test("T1430: a clean review on a middle head and a partial clean cycle on the merged head keep the carry in both transitions; the cycles never add up", async t => {
+  const w = await carryWorld(t);
+  await w.review(w.h2, 1, "code-reviewer", "review-clean", "CLEAN");
+  const h3 = mergeMainAgain(w);
+  await w.checks(h3);
+  await w.review(h3, 3, "code-reviewer", "review-clean", "CLEAN");
+  assert.match(await w.lead("task_set", { task: "T1", fields: { state: "verifying" } }), /^T1 verifying/);
+  assert.match(await w.call("task_set", { task: "T1", fields: { state: "verified" } }), /^T1 verified/);
+  assert.match(await w.call("merge_check", { sha: h3, pr: 5, cycles: 2 }), new RegExp(`2 clean cycles, cycles carried from ${w.h1}`));
+  await w.review(h3, 3, "qa", "qa-pass", "PASS");
+  assert.match((await w.call("merge_check", { sha: h3, pr: 5, cycles: 3 })).error, /2 of 3 clean cycles/, "the head's own clean cycle does not add to the 2 carried ones");
+});
+
+for (const scenario of ["absent checks", "failed checks", "stale checks", "incomplete cycles", "split cycles", "own findings", "changed patch", "merge edit", "missing Git", "intermediate findings"]) {
   test(`T1087: both transitions refuse ${scenario}`, async t => {
     const w = await carryWorld(t, scenario === "incomplete cycles" ? [[1, 0], [2, 0]] : scenario === "split cycles" ? [[1, 2], [3, 4]] : undefined);
     let target = w.h2;
@@ -690,18 +767,13 @@ for (const scenario of ["absent checks", "failed checks", "stale checks", "incom
       w.git("commit", "-q", "--amend", "--no-edit");
       target = w.git("rev-parse", "HEAD");
     }
-    if (scenario === "intermediate review") {
-      await w.review(w.h2, 1, "code-reviewer", "review-clean", "CLEAN");
-      w.git("checkout", "-q", "main");
-      w.work("more", "more main\n");
-      w.git("update-ref", "refs/remotes/origin/main", "main");
-      w.git("checkout", "-q", "sage/t1-a");
-      w.git("merge", "-q", "--no-ff", "--no-edit", "main");
-      target = w.git("rev-parse", "HEAD");
+    if (scenario === "intermediate findings") {
+      await w.found(w.h2);
+      target = mergeMainAgain(w);
     }
     if (!["absent checks", "stale checks"].includes(scenario)) await w.checks(target, scenario === "failed checks" ? "checks-fail" : "checks-pass");
     if (scenario === "stale checks") await w.checks(w.h1);
-    if (scenario === "partial replacement") await w.review(target, 1, "code-reviewer", "review-clean", "CLEAN");
+    if (scenario === "own findings") await w.found(target);
     if (scenario === "missing Git") w.git("update-ref", "-d", "refs/remotes/origin/main");
     assert.ok((await w.lead("task_set", { task: "T1", fields: { state: "verifying" } })).denied, "lead must refuse");
     assert.match(await w.call("task_set", { task: "T1", fields: { state: "verifying" } }), /^T1 verifying/);
@@ -1343,7 +1415,7 @@ test("brief checks a brief's fields, keeps it by task name in the logbook, and t
   }
   assert.equal(await s.call("brief", { task_name: "sage_implementer_t1", brief: text() }), "brief sage_implementer_t1 checked: all 10 fields. Spawn the agent with this task name and this brief.");
   const kept = JSON.parse(readFileSync(join(logbook, "briefs", "sage_implementer_t1.json"), "utf8"));
-  assert.deepEqual({ ...kept, checked: typeof kept.checked }, { task: "sage_implementer_t1", text: text(), checked: "number" });
+  assert.deepEqual({ ...kept, checked: typeof kept.checked }, { task: "sage_implementer_t1", text: text(), session: "019a0000-0000-7000-8000-0000000000aa", checked: "number" });
   assert.match((await s.call("brief", { task_name: "../x", brief: text() })).error, /^Input validation error: .*sage_, the role with _ for -/);
   assert.match((await s.call("brief", { task_name: "sage_qa_t1", brief: "x".repeat(32 * 1024 + 1) })).error, /^Input validation error: /);
   assert.equal(await s.call("brief", { task_name: "sage_code_reviewer_t1_r12", brief: text() }), "brief sage_code_reviewer_t1_r12 checked: all 10 fields. Spawn the agent with this task name and this brief.");
@@ -1351,10 +1423,101 @@ test("brief checks a brief's fields, keeps it by task name in the logbook, and t
 
   const meta = join(s.dir, "child.jsonl");
   writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/sage_implementer_t1" } }) + "\n");
-  const start = { session_id: "s1", turn_id: "t1", transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart", model: "m", permission_mode: "default", agent_id: "c1", agent_type: "default" };
+  const start = { session_id: kept.session, turn_id: "t1", transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart", model: "m", permission_mode: "default", agent_id: "c1", agent_type: "default" };
   const out = JSON.parse(execFileSync(process.execPath, [join(s.dir, "plugin/hooks/brief-hook.mjs")], { input: JSON.stringify(start), env: s.env, encoding: "utf8" }));
   assert.ok(out.hookSpecificOutput.additionalContext.endsWith(`Your checked brief (sage_implementer_t1), as it was recorded:\n\n${text()}`));
   assert.match(out.hookSpecificOutput.additionalContext, /\n\nFORBIDDEN, from your checked brief\. Never do these:\nThe forbidden of T1\.\n\n/);
+});
+
+test("T1459: brief plans every required range before dispatch from metadata alone", async t => {
+  const s = await connect(t);
+  const logbook = (await s.call("init")).replace(/^logbook /, "");
+  const task_name = "sage_qa_t1_r7";
+  const path = join(s.project, "required text.md");
+  const content = ("x".repeat(144) + "\n").repeat(450) + "é".repeat(83);
+  assert.equal(Buffer.byteLength(content), 65416);
+  const sha256 = createHash("sha256").update(content).digest("hex");
+  const doc = { path, bytes: 65416, newlines: 450, lines: 451, max_line_bytes: 166, sha256 };
+  const result = await s.call("brief", { task_name, brief: BRIEF, required_documents: [doc] });
+  assert.equal(typeof result, "string", JSON.stringify(result));
+  const kept = JSON.parse(readFileSync(join(logbook, "briefs", task_name + ".json"), "utf8"));
+  assert.ok(kept.text.endsWith(BRIEF));
+  const plan = kept.text.slice(0, -BRIEF.length).trim();
+  assert.ok(plan.includes(path) && result.includes(plan));
+  assert.match(plan, /65416 bytes, 450 newlines, 451 lines/);
+  assert.match(plan, /Before and after .*shasum -a 256 and wc -lc/);
+  assert.match(plan, /Stop and report .*gap, truncation or change/);
+  assert.match(plan, /outer 24000.*inner 20000/);
+  const meta = join(s.dir, "child.jsonl");
+  writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/" + task_name } }) + "\n");
+  const start = { session_id: kept.session, transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart" };
+  const out = JSON.parse(execFileSync(process.execPath, [join(s.dir, "plugin/hooks/brief-hook.mjs")],
+    { input: JSON.stringify(start), env: s.env, encoding: "utf8" }));
+  assert.ok(out.hookSpecificOutput.additionalContext.endsWith(kept.text));
+  assert.equal(existsSync(path), false, "no file access needed to check the brief");
+  const ranges = [...plan.matchAll(/(\d+),(\d+)p/g)];
+  assert.ok(ranges.length > 1);
+  writeFileSync(path, content);
+  const program = "{n=length($0); s+=n; if(n>m)m=n} END {print NR,m+0,s+0}";
+  assert.ok(plan.includes(program));
+  const measure = execFileSync("awk", [program, path], { env: { ...s.env, LC_ALL: "C" }, encoding: "utf8" });
+  assert.equal(measure.trim(), "451 166 64966");
+  let next = 1, received = "";
+  for (const [range, start, end] of ranges) {
+    assert.equal(Number(start), next);
+    const piece = execFileSync("sed", ["-n", range, path], { encoding: "utf8" });
+    assert.ok(Buffer.byteLength(piece) <= 16000);
+    received += piece;
+    next = Number(end) + 1;
+  }
+  assert.equal(next, 452);
+  assert.equal(received, content);
+  const expected = plan.match(/SHA256 ([a-f0-9]{64})/)[1];
+  const matches = value => createHash("sha256").update(value).digest("hex") === expected;
+  assert.equal(matches(received), true);
+  assert.equal(matches(received.slice(0, -1)), false, "truncated final range");
+  assert.equal(matches(received.slice(145)), false, "missing first line");
+  writeFileSync(path, content.replace("x", "y"));
+  assert.equal(matches(readFileSync(path)), false, "same-size edit after the ranges");
+});
+
+test("T1459: a lead plans small files and long UTF-8 lines, with no command from a path or prose", async t => {
+  const s = await connect(t);
+  await s.call("init");
+  await s.call("task_add", { name: tname(), title: "first", size: "small", priority: "P2" });
+  await s.call("task_set", { task: "T1", fields: { state: "briefed" } });
+  await s.call("run_add", { task: "T1", role: "lead" });
+  const doc = (path, data) => ({ path: join(s.project, path), sha256: createHash("sha256").update(data).digest("hex"),
+    bytes: Buffer.byteLength(data), newlines: data.split("\n").length - 1 });
+  const files = [doc("empty", ""), doc("short", "Hello!"), { ...doc("long", ("😀".repeat(2500) + "\n").repeat(3)), lines: 3, max_line_bytes: 10000 }];
+  const task_name = "sage_qa_t1_r2";
+  const brief = BRIEF.replace("the context.", "the context. Report mentions /not/a/required/file");
+  const result = await s.call("brief", { task_name, brief, required_documents: files }, { agent: LEAD });
+  assert.equal(typeof result, "string", JSON.stringify(result));
+  const rows = result.split("\n").filter(line => line.startsWith("- "));
+  assert.equal(rows.length, 3);
+  for (const [i, file] of files.entries()) {
+    assert.ok(rows[i].includes(file.sha256) && rows[i].includes(file.path));
+    assert.ok(rows[i].endsWith(i === 2 ? "1,1p 2,2p 3,3p" : "whole"));
+  }
+  assert.ok(!result.includes("/not/a/required/file"));
+  assert.match((await s.call("brief", { task_name, brief, required_documents: [{ ...files[0], path: "relative.md" }] }, { agent: LEAD })).error, /absolute path/);
+  assert.ok((await s.call("brief", { task_name: "sage_qa_t2_r2", brief, required_documents: files }, { agent: LEAD })).denied);
+});
+
+test("T1459: brief refuses unsafe line bounds and keeps the combined 32 KiB limit", async t => {
+  const s = await connect(t);
+  const logbook = (await s.call("init")).replace(/^logbook /, "");
+  const task_name = "sage_qa_t1_r2";
+  const doc = { path: join(s.project, "text.md"), bytes: 20000, newlines: 1, sha256: "a".repeat(64) };
+  const call = (metadata, brief = BRIEF) => s.call("brief", { task_name, brief, required_documents: [metadata] });
+  assert.match((await call(doc)).error, /lines and max_line_bytes/);
+  assert.match((await call({ ...doc, lines: 1, max_line_bytes: 19999 })).error, /exceeds the read budget/);
+  for (const changes of [{ lines: 3 }, { lines: 0 }, { max_line_bytes: 50 }, { newlines: 20001 }])
+    assert.ok((await call({ ...doc, lines: 2, max_line_bytes: 10000, ...changes })).error);
+  assert.match((await call({ ...doc, bytes: 0, newlines: 0 }, BRIEF.padEnd(32700, " "))).error, /32 KiB/);
+  assert.match((await call({ ...doc, bytes: 1e12, lines: 1e12, newlines: 1e12, max_line_bytes: 0 })).error, /32 KiB/);
+  assert.equal(existsSync(join(logbook, "briefs", task_name + ".json")), false);
 });
 
 test("merge_check passes for a head with its clean cycle", async (t) => {
@@ -1552,7 +1715,7 @@ test("T930: only the chief calls milestone_propose and config, and a lead sets n
     assert.equal((await lead(name, args)).denied, notLead, `the gate: lead ${name}`);
     assert.equal((await w.call(name, args, { agent: `${LEAD}/sage_qa_t1_r5` })).denied, LOGBOOK, `the gate: child ${name}`);
     for (const [who, caller, why] of [["lead", { role: "lead", task: "T1", run: "R1", project: w.project }, `${notLead}.`], ["child", { role: "child" }, `${LOGBOOK}.`]]) {
-      w.writeProof(name, `forced_${who}_${name}_${JSON.stringify(args).length}`, caller);
+      w.writeProof(name, `forced_${who}_${name}_${JSON.stringify(args).length}`, caller, args);
       assert.equal((await w.call(name, args, { gate: false, callId: `forced_${who}_${name}_${JSON.stringify(args).length}` })).error, why, `the server: ${who} ${name}`);
     }
   }
@@ -1690,7 +1853,8 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
     assert.deepEqual([row.branch, row.candidate], [branch, String(candidate ?? "")]);
     const file = join(s.dir, `${run}-synthetic-transcript.jsonl`);
     writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: `sample-${run}`, agent_path: `/root/${name}`, source: { subagent: { thread_spawn: {} } } } }) + "\n");
-    briefHook({ hook_event_name: "SubagentStart", session_id: "sample-root", transcript_path: file, cwd: s.project }, s.env);
+    const start = briefHook({ hook_event_name: "SubagentStart", session_id: "019a0000-0000-7000-8000-0000000000aa", transcript_path: file, cwd: s.project }, s.env);
+    assert.ok(start.hookSpecificOutput.additionalContext.startsWith(`sage: Your current assignment is ${role} on T1 ${run}`));
     const edit = await gate(hookEvent("apply_patch", { command: "*** Begin Patch\n*** Add File: sample.txt\n+SAMPLE\n*** End Patch" }, file), sageOn);
     assert.equal(edit, undefined, `${role} writes its own branch`);
     assert.match((await gate(hookEvent("collaborationspawn_agent", { task_name: "sage_qa_t1_r9", message: "SAMPLE" }, file), sageOn)).hookSpecificOutput.permissionDecisionReason, /role agents start no agents/);

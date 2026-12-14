@@ -12,6 +12,7 @@ import { tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { chiefPlaces } from "./fixtures/chief-places.mjs";
+import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SCRATCH_HOME = mkdtempSync(join(tmpdir(), "sage-gates-home-"));
 process.env.HOME = SCRATCH_HOME;
@@ -67,6 +68,7 @@ function fixed({ sage = true, autopilot = false, ok = true } = {}) {
 test("T1330: the documented complete-read recipe delivers every byte and preserves read-only restrictions", async t => {
   const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
   const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
+  const measurement = doc.match(/^LC_ALL=C awk '[^']+' "\/absolute\/path\/document\.md"$/m)[0];
   assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
   const dir = mkdtempSync(join(tmpdir(), "sage-long-read-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -114,13 +116,53 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
   for (const role of ["lead", "qa", "code_reviewer"]) {
     const transcript_path = record(t, { id: "child", agent_path: `/root/sage_${role}_t1330_r1`, source: { subagent: { thread_spawn: { depth: 1 } } } });
     const extra = { ...CHILD, transcript_path, cwd: dir };
-    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
+    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
     for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
       assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
     }
   }
+});
+
+test("T1468: only one direct current owner message authorizes an exact cap change in this checkout", async t => {
+  const project = mkdtempSync(join(tmpdir(), "capacity-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const env = { ...process.env, SAGE_HOME: join(project, "sage"), SAGE_TEST_PIDS: "{}" };
+  assert.equal(spawnSync("git", ["init", "-q", project], { env }).status, 0);
+  const request = options => capacityRequest({ project, env }, base.session_id, "12", options);
+  const run = input => gate(input, { env });
+  assert.match(denied(await run(request())), /direct message/, "no shared logbook");
+  codexTool.sage(["link", "--separate", "--project", project], env);
+  const { takeProof } = await import(HOOK), meta = { callId: "call_raise", sessionId: base.session_id };
+  const file = join(codexTool.storeDir(project, env), "config.json"), old = readFileSync(file, "utf8");
+  const extra = (type, turn_id = "t1") => [{ type: "event_msg", payload: { type, turn_id } }];
+  for (const bad of [
+    { text: "Raise this project's Sage agent limit to 13" }, { text: "Raise the limit" }, { text: "Quote: Raise this project's Sage agent limit to 12" },
+    { origin: "agent" }, { origin: "harness" }, { trigger: "queue" }, { trigger: "automation_cron_scheduled" },
+    { attribution: { parent_turn_id: "parent" } }, { attribution: { initiating_agent_path: "/root" } },
+    { more: [{ type: "input_text", text: "" }] }, { extra: extra("turn_aborted") }, { extra: extra("task_started", "t2") },
+    { extra: [{ type: "event_msg", payload: { type: "user_message", message: "cancel" } }] },
+    { extra: [{ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "cancel" }] } }] },
+    { settings: { max_agents: "12", max_leads: "5" } }, { settings: { max_agents: "12", "cap.project": "12" } },
+    { settings: { "cap.other": "12" } }, { settings: { max_agents: "51" }, text: "Raise this project's Sage agent limit to 51" },
+  ]) {
+    const input = request(bad);
+    assert.match(denied(await run(input)), /direct message/, JSON.stringify(bad));
+    assert.equal(takeProof(meta, "config", env, input.tool_input), null);
+  }
+  assert.equal(denied(await run({ ...request(), ...CHILD })), LOGBOOK);
+  for (const key of ["max_agents", "cap.project"]) {
+    assert.match(denied(await run(pre("Bash", `node ${TOOL} config ${key}=12 --project ${project}`, { cwd: project }))), /direct message/);
+  }
+  const input = request({ trigger: "composer" });
+  for (const change of [{ project: SCRATCH_HOME }, { settings: { max_agents: "13" } }, { settings: { max_leads: "4" } }]) {
+    assert.equal(await run(input), undefined);
+    assert.equal(takeProof(meta, "config", env, { ...input.tool_input, ...change }), null);
+  }
+  assert.equal(await run(input), undefined);
+  assert.equal(takeProof({ ...meta, turnId: "t2" }, "config", env, input.tool_input), null);
+  assert.equal(readFileSync(file, "utf8"), old);
 });
 
 test("T91: retained report comparison admits only the chief's assigned project", async t => {
@@ -1462,6 +1504,25 @@ const leadOnT1 = (w) => {
   }
 };
 
+test("T1463: Sage spawns by the chief and lead require an explicit clean start", t => {
+  const w = world(t);
+  leadOnT1(w);
+  w.mode({ sage: true, autopilot: false });
+  const name = "sage_qa_t1_r3";
+  briefed(w, name);
+  for (const caller of [{}, w.child("/root/sage_lead_t1_r1")]) {
+    const event = leadSpawn(caller, name);
+    assert.equal(w.send(event), undefined);
+    event.tool_input.fork_turns = "all";
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+    delete event.tool_input.fork_turns;
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+  }
+  const ordinary = leadSpawn({}, "ordinary");
+  delete ordinary.tool_input.fork_turns;
+  assert.equal(w.send(ordinary), undefined);
+});
+
 test("T551: under a lead the leaf sage name decides the edit rule: an implementer edits, a reviewer or QA stays read-only, and the lead edits nothing", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
@@ -2046,7 +2107,20 @@ test("T1214: Codex's merge check gets only the pull request and its SHA; the sha
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
-  spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  const fixedPushReads = join(w.dir, "fixed-push-reads.cjs");
+  writeFileSync(fixedPushReads, `
+    const cp = require("node:child_process"), run = cp.execFileSync;
+    cp.execFileSync = (file, args, opts) => {
+      if (file === "git" && args[0] === "-C" && args[1] === ${JSON.stringify(w.project)}) {
+        if (args.slice(2).join(" ") === "config -z --list") return "remote.origin.url\\nhttps://github.com/acme/project.git\\0";
+        if (args.slice(2).join(" ") === "rev-parse --abbrev-ref HEAD") return "sage/t1\\n";
+      }
+      if (file === "gh" && args.join(" ") === "api --hostname github.com repos/acme/project --jq .default_branch") return "main\\n";
+      return run(file, args, opts);
+    };
+    require("node:module").syncBuiltinESMExports();
+  `);
+  w.env.NODE_OPTIONS += ` --require="${fixedPushReads}"`;
   const lead = w.child(LEAD);
   assert.equal(w.send(pre("Bash", `git -C ${w.project} push -u origin sage/t12-a`, lead)), undefined, "the push form of the steps");
   assert.match(denied(w.send(pre("Bash", `git -C ${w.project} push --force origin sage/t12-a`, lead))) ?? "runs", /^sage: sage mode never force-pushes/);
