@@ -89,6 +89,8 @@ Send a fresh message for another raise. A queued message, an agent's report or a
 
    You see ``Added plugin `sage` from marketplace `sage`.`` Then `codex plugin list` shows `sage@sage  installed, enabled`.
 
+   Then pin the marketplace to the installed commit (see [Pin the marketplace](#pin-the-marketplace)). The start status gives you the exact line.
+
 3. Install sage's hooks and trust them. You do this once on each computer (each Codex home), not after each update:
 
    > **Note:** the paths in this page use the default Codex home, `~/.codex`. When you set `CODEX_HOME`, use that folder in place of `~/.codex` in each path, for example `ls "$CODEX_HOME/plugins/cache/sage/sage"`.
@@ -100,7 +102,7 @@ Send a fresh message for another raise. A queued message, an agent's report or a
       node ~/.codex/plugins/cache/sage/sage/0.1.0/skills/sage/sage.mjs hooks install
       ```
 
-      > **Note:** when the command stops with `unknown command "hooks"`, the installed copy is from before T957, and it has no `hooks` command. This happens when your Codex config pins the sage marketplace to an old commit. Run the 3 commands of [Update and remove](#update-and-remove) (remove the marketplace, add it again, add the plugin), then do this step again.
+      > **Note:** when the command stops with `unknown command "hooks"`, the installed copy is from before T957, and it has no `hooks` command. This happens when your Codex config pins the sage marketplace to an old commit. Pin it to a newer commit (see [Update and remove](#update-and-remove)), then do this step again.
 
       It writes the Codex home that holds the plugin, also when `CODEX_HOME` is not set; it refuses when `CODEX_HOME` names another home. It puts 8 sage entries at the end of your Codex hooks file (`~/.codex/hooks.json`), and copies sage's hook launcher to `~/.codex/sage-hooks`. When you have no hooks file yet, it makes one. When you have one, your own hooks in it stay as they were (also a hook that you put in a sage group), and a copy of the old file stays in `~/.codex/hooks.json.sage-backup`. A second run changes nothing. The command refuses a hooks file that it cannot read, and changes nothing then.
    3. Run `codex` in a project folder. At the "Hooks need review" screen, choose **Trust all and continue**. Codex runs the sage hooks only after this step.
@@ -115,7 +117,7 @@ Send a fresh message for another raise. A queued message, an agent's report or a
    sage: 3 of the 8 sage hooks are not trusted or turned off, so they do not run. To trust them or turn them on, type /hooks in the Codex CLI.
    ```
 
-   If a sage hook entry is missing or changed, or the launcher is old, the warning names the `hooks install` command. Run it in a terminal or give the chief permission to run it. The chief asks first because the command writes your hooks file. If your config pins the sage marketplace to one commit, the warning gives the [3 commands that end the pin](#update-and-remove).
+   If a sage hook entry is missing or changed, or the launcher is old, the warning names the `hooks install` command. Run it in a terminal or give the chief permission to run it. The chief asks first because the command writes your hooks file. If the sage marketplace is not pinned to one commit, the warning gives the [line that pins it](#pin-the-marketplace).
 
    A newer Codex alone causes no warning. The hook warns if it cannot read the Codex version or if sage cannot use that version for autopilot merges. For example, with an older Codex you see this warning.
 
@@ -135,27 +137,40 @@ Then do the [gate check](#check-that-the-sage-gate-runs).
 
 The desktop app puts its worktree threads under `~/.codex/worktrees`. sage's `.codex` rule reads only the part of a path from the project folder down, so edits in those worktrees work as usual.
 
+## Pin the marketplace
+
+A Codex marketplace with no `ref`, or with a `ref` that names a branch such as `main`, follows the newest commit of that branch. Codex can refresh a marketplace without a command from you, and a refresh installs the new plugin files at once ([Codex: Build plugins](https://developers.openai.com/codex/plugins/build)). So a merge into sage's `main` can replace sage's files while your sessions run, and their connections drop.
+
+Pin the marketplace to one commit. Then sage changes only when you change the pin:
+
+1. Open `~/.codex/config.toml`.
+2. In the `[marketplaces.sage]` table, add the `ref` line that the start status gives, for example `ref = "06d98f689984132d0185ed3dff0e4171b8bd838a"`.
+3. Save the file. Nothing changes in the running sessions.
+
+While the marketplace follows a branch, the start status and `hooks status` give this warning, with the commit that is installed now:
+
+```text
+sage: /Users/you/.codex/config.toml lets the sage marketplace follow its newest commit, so a marketplace refresh by Codex can replace sage's files while sessions run, and their connections drop. To pin it, the user puts this line in the [marketplaces.sage] table of that file: ref = "<commit>" (the commit that is installed now). Then sage changes only when the user changes that line. sage does not change the file.
+```
+
+sage reads the commit from the marketplace copy, `~/.codex/.tmp/marketplaces/sage`. When it cannot read it, the warning gives the `git -C ... rev-parse HEAD` command that prints it. A local marketplace (`source_type = "local"`) gets no warning, because it changes only when you change its folder.
+
 ## Update and remove
 
-- To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. For a local clone, run `git pull` in the clone instead of the upgrade command.
-- When your Codex config pins the sage marketplace to one commit, an update gets no newer sage. The pin is a `ref = "<commit>"` line under `[marketplaces.sage]` in `~/.codex/config.toml`, from `codex plugin marketplace add --ref`. The upgrade then fetches the same commit, and `codex plugin add sage@sage` keeps the old copy. To end the pin and install the newest sage, run these 3 commands in a terminal:
+- Update only when you want to, at a quiet moment, when no lead or agent runs. The chief never updates sage. To update a pinned marketplace:
+  1. Change the `ref` line in `[marketplaces.sage]` to the commit that you want, for example the newest commit of `main`.
+  2. Run `codex plugin marketplace upgrade sage`. It fetches that commit and installs it.
+  3. Start a new session.
 
-  ```sh
-  codex plugin marketplace remove sage
-  ```
-  ```sh
-  codex plugin marketplace add https://github.com/erickb336/sage-stack.git
-  ```
-  ```sh
-  codex plugin add sage@sage
-  ```
-
-  These commands also move an old marketplace URL (`https://github.com/erickb336/sage.git`) to the new one. Your hooks file, and the trust records in your Codex config, stay as they were. Then start a new session. From T971 on, the start status and `hooks status` tell you when the sage marketplace is pinned to a commit, and give these 3 commands. A `ref` that names a branch, such as `main`, follows that branch, so it gets no warning.
+  For a local clone, run `git pull` in the clone instead of steps 1 and 2.
+- While the pin stays, `codex plugin marketplace upgrade sage` changes nothing: it fetches the same commit, and the installed files stay as they were.
+- The state tool's `status` gives an `update` line only when the marketplace copy differs from the installed sage, as in Claude Code ([To update sage](using-sage.md#to-update-sage)).
+- To move an old marketplace URL (`https://github.com/erickb336/sage.git`) to the new one, run `codex plugin marketplace remove sage`, then `codex plugin marketplace add https://github.com/erickb336/sage-stack.git --ref <commit>`, then `codex plugin add sage@sage`. Your hooks file, and the trust records in your Codex config, stay as they were. Then start a new session.
 - An update needs no new trust. Codex trusts each sage entry of your hooks file by its text and its place, not by sage's files, and an update does not change the entries. The launcher runs the hooks of the sage version that Codex uses, so a new version runs at once, with no new review of its code, as in Claude Code.
 - When an update changes the entries or the launcher, the start status says so and names the `hooks install` command. Run it, then trust the changed entries with `/hooks`.
-- The first update to a version with the launcher (T957): sage's hooks move from the plugin to your hooks file. An install from before T957 has no `hooks` command, and its start status does not show a pin. So do these steps once:
-  1. Run the 3 commands above (remove the marketplace, add it again, add the plugin). An upgrade of a pinned marketplace keeps the old copy, and then `hooks install` stops with `unknown command "hooks"`.
-  2. Check that the new copy is installed: `ls ~/.codex/plugins/cache/sage/sage/*/hooks` shows `launch.mjs` and `dispatch.mjs`. If they are not there, check that the `[marketplaces.sage]` table in `~/.codex/config.toml` has no `ref` line.
+- The first update to a version with the launcher (T957): sage's hooks move from the plugin to your hooks file. An install from before T957 has no `hooks` command, and its start status does not show the pin warning. So do these steps once:
+  1. Pin the marketplace to the newest commit of `main`, and run the upgrade (the update steps above). An upgrade with the old pin keeps the old copy, and then `hooks install` stops with `unknown command "hooks"`.
+  2. Check that the new copy is installed: `ls ~/.codex/plugins/cache/sage/sage/*/hooks` shows `launch.mjs` and `dispatch.mjs`. If they are not there, check the `ref` line in the `[marketplaces.sage]` table of `~/.codex/config.toml`.
   3. Do step 3 of the [install](#install), then do the [gate check](#check-that-the-sage-gate-runs).
 
   Until then, no sage hook runs, and sage's logbook tools refuse every call with a line that names the install command.

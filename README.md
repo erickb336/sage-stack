@@ -46,7 +46,7 @@ For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 4. Say what you want in the next message, for example `Fix the crash on an empty search.`
    You see: the chief frames the task, asks its product questions in one batch, then brings evidence and a pull request.
 
-To update sage, run this in a terminal, then start a new session. To stop a task or uninstall sage, see [Using sage](docs/guide/using-sage.md).
+To update sage, wait for a quiet moment, when no agent runs. Run this in a terminal, then start a new session ([To update sage](docs/guide/using-sage.md#to-update-sage)). To stop a task or uninstall sage, see [Using sage](docs/guide/using-sage.md).
 ```sh
 claude plugin update sage@sage
 ```
@@ -64,6 +64,7 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
    ```sh
    codex plugin add sage@sage
    ```
+   Then pin the marketplace to the installed commit, so that a Codex refresh does not replace sage's files while sessions run ([Pin the marketplace](docs/guide/codex.md#pin-the-marketplace)).
 2. Install sage's hooks once on each computer with the plugin's `hooks install` command, then run `codex` in a project folder and choose **Trust all and continue** at the "Hooks need review" screen ([Install](docs/guide/codex.md#install), step 3). Without that trust, no sage hook runs, so do the [gate check](docs/guide/codex.md#check-that-the-sage-gate-runs).
 3. Send `sage mode` alone, then your request. Codex asks you at least 5 times in each small task (the worktree, the add, the commit, the push and the pull request): read the choices, then approve ([The approval prompts](docs/guide/codex.md#the-approval-prompts-of-each-task)).
 

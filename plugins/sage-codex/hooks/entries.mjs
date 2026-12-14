@@ -21,12 +21,23 @@ export const entries = (codexHome) => Object.fromEntries(Object.entries(EVENTS).
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const INSTALL = `node "${join(HERE, "..", "skills", "sage", "sage.mjs")}" hooks install`;
 export const ASK_INSTALL = `the user runs this command in a terminal, or says yes and then the chief runs it (never without that yes): ${INSTALL}`;
-export const UNPIN = "codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage";
+export const MARKETPLACE_COPY = join(".tmp", "marketplaces", "sage");
+const unquoted = (value) => /^"([^"]*)"$|^'([^']*)'$/.exec(value ?? "")?.slice(1).find((part) => part !== undefined);
+
+function copyCommit(codexHome) {
+  const git = join(codexHome, MARKETPLACE_COPY, ".git"), commit = (text) => /^[0-9a-f]{40}$/.exec(text?.trim() ?? "")?.[0];
+  const head = readText(join(git, "HEAD"))?.trim() ?? "", ref = /^ref: (refs\/[\w./-]+)$/.exec(head)?.[1];
+  if (!ref) return commit(head);
+  return commit(readText(join(git, ref))) ?? commit((readText(join(git, "packed-refs")) ?? "").split("\n").map((line) => line.split(" ")).find(([, name]) => name === ref)?.[0]);
+}
 
 export function pinWarning(codexHome) {
-  const sha = /^"([0-9a-f]{7,40})"$|^'([0-9a-f]{7,40})'$/i.exec(tomlValue(codexHome, ["marketplaces", "sage", "ref"]) ?? "");
-  if (!sha) return undefined;
-  return `sage: ${join(codexHome, "config.toml")} pins the sage marketplace to the commit ${sha[1] ?? sha[2]}, so an upgrade gets no newer sage. To get updates, the user runs in a terminal: ${UNPIN}. Then start a new session.`;
+  const value = (key) => tomlValue(codexHome, ["marketplaces", "sage", key]);
+  if (value("source") === undefined || unquoted(value("source_type")) === "local") return undefined;
+  const ref = unquoted(value("ref"));
+  if (/^[0-9a-f]{7,40}$/i.test(ref ?? "")) return undefined;
+  const config = join(codexHome, "config.toml"), sha = copyCommit(codexHome);
+  return `sage: ${config} lets the sage marketplace follow ${ref ? `the ref ${ref}, not one commit` : "its newest commit"}, so a marketplace refresh by Codex can replace sage's files while sessions run, and their connections drop. To pin it, the user puts this line in the [marketplaces.sage] table of that file: ref = "${sha ?? "<commit>"}"${sha ? " (the commit that is installed now)" : `, with the commit that git -C ${join(codexHome, MARKETPLACE_COPY)} rev-parse HEAD prints`}. Then sage changes only when the user changes that line. sage does not change the file.`;
 }
 const snake = (event) => event.replace(/(?<!^)([A-Z])/g, "_$1").toLowerCase();
 

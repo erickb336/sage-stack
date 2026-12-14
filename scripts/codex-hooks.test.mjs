@@ -557,23 +557,35 @@ test("F-T957-22: the launcher orders build metadata as Codex does: numeric parts
   assert.equal(run(), "1.0.1-rc.10", "a pre-release, as before");
 });
 
-test("T971: a sage marketplace pinned to one commit gets a warning in the start status and in hooks status, with the steps that end the pin", (t) => {
+test("T1465: a sage marketplace that follows a branch gets a warning in the start status and in hooks status, with the line that pins it; a pinned one gets none", (t) => {
   const s = scratch(t);
   const root = s.version("0.1.0");
   assert.equal(s.hooks("install").status, 0);
   const config = join(s.codex, "config.toml");
   const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
-  const lines = () => [JSON.parse(s.launch("SessionStart", start).stdout).systemMessage.split("\n"), s.hooks("status", root).stdout.trimEnd().split("\n")];
-  const sha = "06d98f689984132d0185ed3dff0e4171b8bd838a";
-  const pin = `sage: ${config} pins the sage marketplace to the commit ${sha}, so an upgrade gets no newer sage. To get updates, the user runs in a terminal: ` +
-    "codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage. Then start a new session.";
-  const marketplace = (ref) => `[marketplaces.sage]\nsource_type = "git"\nsource = "https://github.com/erickb336/sage.git"\n${ref === undefined ? "" : `ref = ${ref}\n`}`;
+  const lines = () => [(JSON.parse(s.launch("SessionStart", start).stdout).systemMessage ?? "").split("\n"), s.hooks("status", root).stdout.trimEnd().split("\n")];
+  const sha = "06d98f689984132d0185ed3dff0e4171b8bd838a", copy = join(s.codex, ".tmp/marketplaces/sage");
+  const warning = (follows, step) => `sage: ${config} lets the sage marketplace follow ${follows}, so a marketplace refresh by Codex can replace sage's files while sessions run, and their connections drop. ` +
+    `To pin it, the user puts this line in the [marketplaces.sage] table of that file: ${step}. Then sage changes only when the user changes that line. sage does not change the file.`;
+  const marketplace = (ref, type = "git") => `[marketplaces.sage]\nsource_type = "${type}"\nsource = "https://github.com/erickb336/sage-stack.git"\n${ref === undefined ? "" : `ref = ${ref}\n`}`;
+  const warned = (expected, why) => { for (const [i, found] of lines().entries()) assert.ok(found.includes(expected), `${why}, ${["start status", "hooks status"][i]}: ${found.join("\n")}`); };
+  const quiet = (why) => { for (const found of lines()) assert.ok(!found.some((line) => line.includes("sage marketplace")), why); };
+  writeFileSync(config, marketplace(undefined));
+  warned(warning("its newest commit", `ref = "<commit>", with the commit that git -C ${copy} rev-parse HEAD prints`), "no copy to read");
+  mkdirSync(join(copy, ".git/refs/heads"), { recursive: true });
+  writeFileSync(join(copy, ".git/HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(join(copy, ".git/refs/heads/main"), `${sha}\n`);
+  warned(warning("its newest commit", `ref = "${sha}" (the commit that is installed now)`), "unpinned");
+  rmSync(join(copy, ".git/refs/heads/main"));
+  writeFileSync(join(copy, ".git/packed-refs"), `# pack-refs with: peeled fully-peeled sorted\n${sha} refs/heads/main\n`);
+  writeFileSync(config, marketplace('"main"'));
+  warned(warning("the ref main, not one commit", `ref = "${sha}" (the commit that is installed now)`), "a branch, with packed refs");
   writeFileSync(config, marketplace(`"${sha}"`));
-  for (const [i, found] of lines().entries()) assert.ok(found.includes(pin), `${["start status", "hooks status"][i]}: ${found.join("\n")}`);
+  quiet("pinned to a commit");
   writeFileSync(config, `[marketplaces]\nsage = { source = "x", ref = '${sha.slice(0, 8)}' }\n`);
-  assert.ok(lines()[1].includes(pin.replace(sha, sha.slice(0, 8))), "another TOML form and a short commit");
-  for (const ref of ['"main"', undefined]) {
-    writeFileSync(config, marketplace(ref));
-    for (const found of lines()) assert.ok(!found.some((line) => line.includes("pins the sage marketplace")), String(ref));
-  }
+  quiet("another TOML form and a short commit");
+  writeFileSync(config, marketplace(undefined, "local"));
+  quiet("a local marketplace");
+  writeFileSync(config, "");
+  quiet("no sage marketplace");
 });
