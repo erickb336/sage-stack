@@ -972,7 +972,8 @@ function gitGate(event, command, state, cwd, main, session) {
 }
 
 const NO_GH = `an agent runs only these gh commands: ${Object.entries(core.AGENT_GH ?? {}).map(([group, subs]) => `gh ${group} ${subs.join(", ")}`).join("; ")}; and gh api with GET. Ask the chief to run any other gh command.`;
-const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
+// The same table in the Claude hook and the Codex gate: core names no provider setting, and codex-gates.test.mjs compares the two.
+export const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR", others: ["CLAUDE_CODE_PLUGIN_CACHE_DIR"] }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
 export function agentProblem(command, cwd, path = process.env.PATH ?? "") {
   const rules = { identity: () => { try { return core.commitIdentity(stateTool.storeDir(cwd)); } catch { return undefined; } }, pluginHomes: PLUGIN_HOMES };
   try {

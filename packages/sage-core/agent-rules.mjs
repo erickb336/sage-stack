@@ -128,8 +128,11 @@ function identityProblem(args, vars, identity) {
 }
 
 const pluginNames = (homes) => homes.map(({ programs }) => programs[0]).join(" or ");
-const pluginFix = (homes) => `Set the homes in the same command, as literal folders under the temp folder (or $TMPDIR), outside your home: ${homes.map(({ programs, folder, setting }) => `HOME=<scratch> ${setting}=<scratch>/${folder} ${programs[0]} plugin ...`).join(", or ")}. An export, a sourced env file, a bash -c inside or a variable that the hook cannot read does not count.`;
-const NO_PLUGIN = (homes, word, why) => `an agent runs a ${pluginNames(homes)} plugin command only with a scratch home, so ${quoted(word)} is refused: ${why}. With the real home, it changes the owner's installed plugins and marketplace clones. ${pluginFix(homes)}`;
+const pluginFix = (homes) => `Set the homes in the same command, as literal folders under the temp folder (or $TMPDIR), outside your home, and run it in a scratch folder that exists already: ${homes.map(({ programs, folder, setting }) => `cd <scratch> && HOME=<scratch> ${setting}=<scratch>/${folder} ${programs[0]} plugin ...`).join(", or ")}. An export, a sourced env file, a bash -c inside or a variable that the hook cannot read does not count.`;
+const NO_PLUGIN = (homes, word, why) => `an agent runs a ${pluginNames(homes)} plugin command only with a scratch home, in a scratch folder, so ${quoted(word)} is refused: ${why}. With the real home, it changes the owner's installed plugins and marketplace clones; in the owner's checkout, the plugin settings of that project. ${pluginFix(homes)}`;
+// The hook checks each plugin command of a line against the file system, so a long chain could pass the hook's time limit (F-T1453-2). Real commands run 1 to 3.
+const PLUGIN_RUNS = 10;
+const NO_CHAIN = (homes, count) => `an agent runs at most ${PLUGIN_RUNS} ${pluginNames(homes)} plugin commands in one command, so this command with ${count} is refused: the hook checks each one, and a long chain can pass its time limit. Split it into commands of ${PLUGIN_RUNS} or fewer.`;
 function pluginHomeProblem(command, cwd, path, env, homes) {
   const text = fold(command);
   if (!text.includes("plugin") || !homes.some(({ programs }) => programs.some((p) => text.includes(p)))) return undefined;
@@ -139,17 +142,20 @@ function pluginHomeProblem(command, cwd, path, env, homes) {
   } catch (e) {
     return /\bplugins?\b/i.test(bare(command)) ? `${unreadable(e, `a ${pluginNames(homes)} plugin command`)} ${pluginFix(homes)}` : undefined;
   }
+  const plugins = runs.map((run) => ({ run, row: homes.find(({ programs }) => programs.includes(programName(run.word).replace(/(?<=.)@.*$/, ""))) }))
+    .filter(({ run, row }) => row && run.args.some((a) => /^plugins?$/.test(a)));
+  if (plugins.length > PLUGIN_RUNS) return NO_CHAIN(homes, plugins.length);
   const home = resolve(env.HOME || homedir());
   const scratch = (value) => typeof value === "string" && isAbsolute(value) && resolve(value) !== home && !resolve(value).startsWith(`${home}/`) && scratchTarget(value, cwd, TEMP);
-  for (const { word, args, vars = [] } of runs) {
-    const name = programName(word).replace(/(?<=.)@.*$/, ""), { folder: dot, setting } = homes.find(({ programs }) => programs.includes(name)) ?? {};
-    if (!setting || !args.some((a) => /^plugins?$/.test(a))) continue;
+  for (const { run: { word, args, dir, vars = [] }, row: { folder, setting, others = [] } } of plugins) {
     const set = Object.fromEntries(vars.map((v) => [v.slice(0, v.indexOf("=")), v.slice(v.indexOf("=") + 1)]));
-    const folder = (setting in set ? set[setting] : env[setting]) || join(set.HOME ?? home, dot);
-    const shown = [word, ...args].join(" ");
+    const shown = [word, ...args].join(" "), valueOf = (name) => (name in set ? set[name] : env[name]);
     if (!("HOME" in set)) return NO_PLUGIN(homes, shown, "the command does not set HOME, so it runs with your real home");
     if (!scratch(set.HOME)) return NO_PLUGIN(homes, shown, `HOME=${set.HOME} is not a literal folder under the temp folder, outside your home and the project`);
-    if (!scratch(folder)) return NO_PLUGIN(homes, shown, `its ${setting} would be ${folder}, which is not a literal folder under the temp folder, outside your home and the project`);
+    for (const [name, value] of [[setting, valueOf(setting) || join(set.HOME, folder)], ...others.map((name) => [name, valueOf(name)])]) {
+      if (value && !scratch(value)) return NO_PLUGIN(homes, shown, `its ${name} would be ${value}, which is not a literal folder under the temp folder, outside your home and the project`);
+    }
+    if (!scratch(dir)) return NO_PLUGIN(homes, shown, `it runs in ${dir}, and a project or local scope (also one that the command picks itself) writes the plugin settings of that folder`);
   }
   return undefined;
 }
