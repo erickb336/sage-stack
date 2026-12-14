@@ -483,6 +483,7 @@ The plugin starts a local MCP server, `sage`, in the desktop app and in the CLI.
 | `move` | `move --preview`, `move --plan <plan>`, `move --gate <G>`: [move an existing project](using-sage.md#move-an-existing-project), with `gate` only after your answer |
 | `pickup` | `pickup`: take the work of each stopped session and each task with no owning chief in a [shared logbook](using-sage.md#shared-logbooks); every write of a chief does it first |
 | `unclaim` | `unclaim <T>`: give up your task, so that the next pick-up of another chief takes it. The tools claim, offer, cancel and accept are gone |
+| `preview` | `preview --json <request>` for [a local sample](using-sage.md#try-a-local-sample). In the desktop app or terminal, the chief uses the tool for all three operations. |
 | `task_add`, `task_set`, `task_names` | `task add`, `task <T> set`, `task names --file <file>`: `file` is the absolute path of a file with one task id and its name on each line |
 | `milestone_propose` | `milestone propose`, `milestone propose <M>`: [a milestone](using-sage.md#waits-and-milestones) and its breakdown gate. A task joins or leaves with `task_set` `milestone=` |
 | `release_add`, `milestone_set` | `release add`, `milestone <M> set release=<name>`: [a release](using-sage.md#releases) and the milestones in it. A single task goes in with `task_set` `release=` |

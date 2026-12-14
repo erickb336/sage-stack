@@ -3,9 +3,9 @@ import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
 import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
+import { picker, readKey, region } from "./fixtures/preview.mjs";
 import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SHA = "1".repeat(40);
@@ -33,6 +34,10 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
   mkdirSync(project);
   execFileSync("git", ["init", "-q", project]);
   const env = { ...process.env, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_HOME: join(dir, "codex-home", "sage"), SAGE_WORKTREES: join(dir, "worktrees"), ...overrides };
+  return startServer(t, { dir, project, env });
+}
+
+async function startServer(t, { dir, project, env }) {
   const child = spawn(process.execPath, [join(dir, "plugin/mcp/state-server.mjs")], { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"] });
   let stderr = "", id = 0, calls = 0;
   const { gate: gateOf, writeProof } = await import(pathToFileURL(join(dir, "plugin/hooks/gate-hook.mjs")).href);
@@ -46,9 +51,14 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
   });
   await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex", version: "0.160.0" } });
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
-  t.after(async () => { child.stdin.end(); assert.equal(await closed, 0); assert.equal(stderr, ""); });
+  const close = async () => {
+    if (!child.stdin.writableEnded) child.stdin.end();
+    assert.equal(await closed, 0);
+    assert.equal(stderr, "");
+  };
+  t.after(close);
   return {
-    dir, project, env, gateOf,
+    dir, project, env, gateOf, close,
     writeProof: (name, id, caller, args) => writeProof({ tool_use_id: id, session_id: "019a0000-0000-7000-8000-0000000000aa", tool_name: `mcp__sage__${name}`, tool_input: { project, ...args } }, env, caller),
     tools: async () => (await rpc("tools/list", {})).result.tools,
     call: async (name, args = {}, { gate = true, callId = `call_${++calls}`, agent, sessionId = "019a0000-0000-7000-8000-0000000000aa" } = {}) => {
@@ -68,6 +78,47 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
     },
   };
 }
+
+test("T1474: a chief session makes, revises and reads a sample; a fresh Codex chief gets its own row at its first preview, without pickup", async t => {
+  const s = await connect(t);
+  const preview = (request, actor) => s.call("preview", { json: JSON.stringify(request) }, actor);
+  await s.call("link", { separate: true });
+  await s.call("task_add", { name: tname(), title: "left alone", size: "small", priority: "P2" });
+  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
+  const dir = tool.storeDir(s.project, s.env), tasks = join(dir, "tasks.tsv");
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace(/\tC1\n/, "\t\n"));
+  const state = () => readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile())
+    .map(entry => [entry.name, readFileSync(join(dir, entry.name))]);
+  const before = state();
+  const a = JSON.parse(await preview(picker));
+  assert.deepEqual(a.observed, { visible: ["or", "me"], selected: "me", label: "Portland", detail: "Maine", destination: "place" });
+  const b = JSON.parse(await preview(region(a)));
+  assert.deepEqual(b.observed.visible, ["me"]);
+  assert.deepEqual(JSON.parse(await preview(readKey("places"))), a);
+  for (const request of [picker, region(a), readKey("places")]) {
+    for (const agent of ["/root/sage_qa_t1_r2", "/root/sage_lead_t1_r1"]) assert.ok((await preview(request, { agent })).denied);
+    assert.ok((await preview(request, { gate: false })).error);
+  }
+  assert.deepEqual(state(), before);
+
+  const fresh = "019a0000-0000-7000-8000-0000000000cc";
+  const { handle } = await import(pathToFileURL(join(s.dir, "plugin/hooks/sage-codex-hook.mjs")).href);
+  const mode = {};
+  handle({ hook_event_name: "UserPromptSubmit", session_id: fresh, cwd: s.project, prompt: "sage mode", transcript_path: null, turn_id: "u", model: "m", permission_mode: "default" }, mode, s.env);
+  assert.equal(mode.sage, true);
+  const rows = () => readFileSync(join(dir, "chiefs.tsv"), "utf8").trim().split("\n").slice(1).map(line => line.split("\t"));
+  const chiefsBefore = rows(), tasksBefore = readFileSync(tasks);
+  assert.ok(!chiefsBefore.some(row => row[2] === fresh), "the fresh session has no chief row yet");
+  const first = await preview(picker, { sessionId: fresh });
+  assert.equal(first.error, undefined, "the first preview of a fresh chief session makes a sample");
+  const c = JSON.parse(first);
+  assert.deepEqual(c.observed, a.observed);
+  assert.notEqual(c.path, a.path, "each chief has its own samples");
+  assert.deepEqual(JSON.parse(await preview(readKey("places"), { sessionId: fresh })), c);
+  assert.deepEqual(rows().slice(0, -1), chiefsBefore);
+  assert.deepEqual(rows().at(-1).slice(0, 3), [`C${chiefsBefore.length + 1}`, "codex", fresh]);
+  assert.deepEqual(readFileSync(tasks), tasksBefore);
+});
 
 async function admitRaise(s, value, options) {
   const event = capacityRequest(s, "019a0000-0000-7000-8000-0000000000aa", value, options);
@@ -841,7 +892,7 @@ test("the state server lists one tool for each state-tool command, and marks onl
   const s = await connect(t);
   const tools = await s.tools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
-    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
+    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "preview", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
   const add = tools.find((tool) => tool.name === "task_add").inputSchema;
@@ -867,6 +918,142 @@ test("T91: MCP compares synthetic retained reports with status-only results and 
   assert.match((await s.call("report_compare", { ...args, sha256: "bad" })).error, /validation/i);
   writeFileSync(join(dir, "kept/R1.json"), "{");
   assert.equal(await s.call("report_compare", args), '{"status":"damaged"}');
+});
+
+test("T1458: an interrupted inline report save records the missing decision once, even after a lost reply", async t => {
+  const w = await leadWorld(t);
+  const dir = w.tool.storeDir(w.project, w.env);
+  const args = { task: "T1", run: "R1", text: "STATUS blocked\nRESULT sample café\r\n" };
+  const folder = await w.call("pages", { task: args.task }), path = join(folder, "R1-report.md");
+  const rows = () => w.tool.read(dir, "decisions").filter(row => row.task === args.task && row.decision.startsWith(`page ${path} sha256 `));
+  writeFileSync(path, args.text);
+  assert.equal(rows().length, 0);
+  const receipt = await w.call("pages", args);
+  assert.equal(receipt, `page ${path} · sha256 ${createHash("sha256").update(args.text).digest("hex")}`);
+  const first = rows();
+  assert.equal(first.length, 1);
+  assert.equal(await w.call("pages", args), receipt);
+  assert.deepEqual(rows(), first, "an exact retry cannot append a second decision");
+  assert.match((await w.call("pages", { ...args, text: args.text.trim() })).error, /another report/);
+  assert.match((await w.call("pages", { ...args, task: "T2" })).error, /run of T2/);
+  assert.equal(readFileSync(path, "utf8"), args.text);
+  rmSync(path);
+  assert.ok((await w.call("pages", { ...args, text: "a replacement" })).error);
+  assert.equal(existsSync(path), false, "a recorded digest still protects a missing file");
+  assert.equal(await w.call("pages", args), receipt);
+  assert.deepEqual(rows(), first);
+  assert.equal(await w.call("pages", { task: "T1", record: path }), receipt);
+  assert.equal(rows().length, 2, "manual records still append");
+  assert.equal(await w.call("pages", args), receipt);
+  assert.equal(rows().length, 2, "a retry preserves earlier duplicates");
+  const notes = path + " sha256 notes.md";
+  writeFileSync(notes, "manual notes");
+  assert.match(await w.call("pages", { task: "T1", record: notes }), / · sha256 /);
+  assert.equal(await w.call("pages", args), receipt, "a manual page with a similar name is independent");
+});
+
+test("T1458: a retry after a stop between link and unlink leaves the page with one name, recorded once and open on the board", async t => {
+  const w = await leadWorld(t), dir = w.tool.storeDir(w.project, w.env);
+  const { pageFile, pageTaskFolder } = await import(pathToFileURL(join(w.dir, "plugin/core/index.mjs")).href);
+  const board = (task, name) => pageFile(pageTaskFolder(basename(dir), task, w.env), name, true)?.bytes?.toString("utf8");
+  const recorded = file => w.tool.read(dir, "decisions").filter(row => row.decision.startsWith(`page ${file} sha256 `)).length;
+  const args = { task: "T1", run: "R1", text: "STATUS blocked\nRESULT sample café\n" };
+  const folder = await w.call("pages", { task: "T1" }), page = join(folder, "R1-report.md");
+  writeFileSync(page, args.text);
+  linkSync(page, join(folder, ".report-00000000-0000-4000-8000-000000000001"));
+  assert.equal(board("T1", "R1-report.md"), undefined, "a page with two names is refused by the board");
+  const receipt = await w.call("pages", args);
+  assert.equal(receipt, `page ${page} · sha256 ${createHash("sha256").update(args.text).digest("hex")}`);
+  assert.deepEqual([readdirSync(folder), lstatSync(page).nlink, recorded(page), board("T1", "R1-report.md")], [["R1-report.md"], 1, 1, args.text]);
+  assert.equal(await w.call("pages", args), receipt);
+  assert.equal(recorded(page), 1, "a second retry records nothing more");
+  const other = join(await w.call("pages", { task: "T2" }), "R2-report.md"), notes = join(dirname(other), "notes.md");
+  writeFileSync(other, args.text);
+  linkSync(other, notes);
+  assert.match((await w.call("pages", { ...args, task: "T2", run: "R2" })).error, /one name/);
+  assert.equal(recorded(other), 0, "no decision for a page that the board refuses");
+  assert.deepEqual([lstatSync(other).nlink, readFileSync(notes, "utf8")], [2, args.text], "a name that sage did not make stays");
+});
+
+test("T1458: the chief checks an interrupted lead and a run with no report without changing either", async t => {
+  const w = await leadWorld(t), dir = w.tool.storeDir(w.project, w.env);
+  const args = { task: "T1", run: "R1" }, text = "STATUS blocked\nRESULT private sample\n";
+  const folder = join(w.env.SAGE_WORKTREES, basename(dir), "pages", "T1"), page = join(folder, "R1-report.md");
+  const snapshot = () => ["runs", "ledger", "decisions", "tasks"].map(name => readFileSync(join(dir, name + ".tsv"), "utf8"));
+  const inspect = async (expected, input = args) => {
+    const before = snapshot();
+    const reply = await w.call("report_compare", input);
+    assert.equal(typeof reply, "string", JSON.stringify(reply));
+    const { serverStartedAt, ...facts } = JSON.parse(reply);
+    assert.equal(new Date(serverStartedAt).toISOString(), serverStartedAt);
+    assert.deepEqual(facts, expected);
+    assert.deepEqual(snapshot(), before);
+  };
+  assert.ok((await w.lead("report_compare", args)).denied);
+  assert.ok((await w.call("report_compare", args, { gate: false })).error);
+  assert.match((await w.call("report_compare", { ...args, task: "T2" })).error, /association/);
+  const empty = { runStatus: "running", retained: "missing", page: "missing", comparison: "unavailable", reportAttached: false };
+  await inspect(empty);
+  assert.equal(existsSync(folder), false);
+  const child = { task: "T1", run: "R3" };
+  assert.match(await w.lead("run_add", { task: "T1", role: "qa" }), /^R3 running/);
+  await inspect(empty, child);
+  w.tool.keepReport(w.project, { ...args, role: "lead", sha: SHA, text }, w.env);
+  const kept = { ...empty, retained: "present" };
+  await inspect(kept);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(page, text);
+  const partial = { ...kept, page: "unrecorded", comparison: "match" };
+  await inspect(partial);
+  assert.match(await w.call("pages", { ...args, text }), / · sha256 /);
+  const saved = { ...partial, page: "recorded" };
+  await inspect(saved);
+  await inspect(empty, child);
+  assert.equal(await w.call("run_done", { run: child.run, status: "failed", why: "Confirmed no spawn" }), "R3 failed");
+  await inspect({ ...empty, runStatus: "failed" }, child);
+  assert.equal(await w.call("run_done", { run: args.run, status: "blocked", report: page, tokens: 10 }), "R1 blocked");
+  const ended = { ...saved, runStatus: "blocked", reportAttached: true };
+  await inspect(ended);
+  writeFileSync(page, text.trim());
+  await inspect({ ...ended, page: "damaged", comparison: "mismatch" });
+  rmSync(page);
+  await inspect({ ...ended, page: "damaged", comparison: "unavailable" });
+  writeFileSync(join(dir, "kept/R1.json"), "{");
+  await inspect({ ...ended, retained: "damaged", page: "damaged", comparison: "unavailable" });
+  await inspect(empty, { task: "T2", run: "R2" });
+});
+
+test("T1458: a fresh server sees the shared record, refuses links and keeps the owning chief", async t => {
+  const shared = mkdtempSync(join(tmpdir(), "sage-recovery-"));
+  t.after(() => rmSync(shared, { recursive: true, force: true }));
+  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  await s.call("link", { separate: true });
+  assert.match(await s.call("task_add", { name: tname(), title: "interrupted", size: "small", priority: "P2" }), /chief C1/);
+  assert.match(await s.call("task_set", { task: "T1", fields: { state: "briefed", branch: "sage/t1-a" } }), /^T1 briefed/);
+  assert.match(await s.call("run_add", { task: "T1", role: "lead" }), /^R1 running/);
+  const args = { task: "T1", run: "R1" }, save = { ...args, text: "STATUS blocked\nRESULT sample" };
+  const page = join(await s.call("pages", { task: "T1" }), "R1-report.md");
+  assert.ok((await s.call("pages", { ...args, text: "\ud800" })).error);
+  assert.equal(existsSync(page), false);
+  symlinkSync(join(s.dir, "absent"), page);
+  assert.equal(JSON.parse(await s.call("report_compare", args)).page, "damaged");
+  assert.ok((await s.call("pages", save)).error);
+  rmSync(page);
+  const receipt = await s.call("pages", save);
+  assert.match(receipt, / · sha256 /);
+  await s.close();
+  const next = await startServer(t, s);
+  assert.match(await next.call("status"), /1 running/);
+  const after = JSON.parse(await next.call("report_compare", args));
+  assert.equal(after.page, "recorded");
+  assert.equal(after.retained, "missing");
+  assert.equal(after.comparison, "unavailable");
+  assert.equal(after.runStatus, "running");
+  const other = "019a0000-0000-7000-8000-0000000000cc";
+  const end = { run: "R1", status: "blocked", tokens: 10, report: page };
+  assert.match((await next.call("run_done", end, { sessionId: other })).error, /belongs to chief C1/);
+  assert.equal(await next.call("pages", save), receipt);
+  assert.equal(await next.call("run_done", end), "R1 blocked");
 });
 
 test("T108: a changed report cannot consume the save-once page; exact Markdown still backs its verdict", async t => {
