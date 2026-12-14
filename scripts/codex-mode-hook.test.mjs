@@ -787,7 +787,7 @@ test("T462: the guide and the README say what is checked in Codex and what is no
     "guide: the app's own plugin list is not checked": /An install from the app's own plugin list is not checked yet\./.test(guide),
     "guide: checked on 0.164.0": /Codex 0\.164 or later\. sage was checked with the Codex CLI 0\.164\.0 and 0\.166\.0/.test(guide),
     "README: no claim that the desktop app is checked": !/the CLI or the desktop app: run/.test(readme),
-    "guide: the reviewer writes that the hook does not block": /A write through a script file that `node` or `python` runs, or `make`, is not blocked/.test(guide),
+    "guide: the reviewer writes that the hook does not block": /A command whose target the hook cannot tell runs: code in `node -e`, a script file that `node` or `python` runs, `make`, or a path in a variable\./.test(guide),
     "guide: full access gives no mode guarantee": /Under full access \(`danger-full-access`\), sage mode gives no guarantee/.test(guide),
     "guide: the logbook write rule": /writes into the Codex sage folder or the shared root/.test(guide),
   }, Object.fromEntries(["guide: the Codex CLI on PATH, also for a desktop app user", "guide: the app's own plugin list is not checked", "guide: checked on 0.164.0",
