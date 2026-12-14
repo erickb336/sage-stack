@@ -24,4 +24,4 @@ The chief reads this playbook at the moment that its line in the chief's text na
 - In Claude Code, add `--wait`, and run it as a Bash command of its own with run_in_background true and the timeout 3600000. It ends at the next note, or after 50 minutes with no note, and its end wakes you.
 - In Codex, run it without `--wait` each time that `wait_agent` returns. Keep `timeout_ms` at 120000 or less while such a run works.
 
-Show each update to the owner at once, as a progress note: its line and a Page block for its picture (the file that the command prints). Then run the command again with the `--since` of its last line. Do not wait for an answer: a steer from the owner goes to the running lead, or into the next brief. Stop the watcher when the task's runs end.
+Show each update to the owner at once, as a progress note: its line, and a Page block for its picture as the last part (the file that the command prints). Then run the command again with the `--since` of its last line. Do not wait for an answer: a steer from the owner goes to the running lead, or into the next brief. Stop the watcher when the task's runs end.
