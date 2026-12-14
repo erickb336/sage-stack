@@ -416,6 +416,9 @@ function swap(file, text) {
 
 const cell = (v) => String(v ?? "").replace(/[\t\r\n]+/g, " ").replace(HIDDEN, "").trim();
 const visible = (s) => String(s).replace(new RegExp(`[\\t\\n\\u2028\\u2029]|${HIDDEN.source}`, "gu"), (c) => (c.codePointAt(0) < 0x100 ? `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}` : `\\u{${c.codePointAt(0).toString(16)}}`));
+const escapeUnit = unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0");
+const visibleJSON = value => JSON.stringify(value).replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"),
+  c => c.split("").map(escapeUnit).join(""));
 
 const fixIt = (at, why, root) => `Ask the user to ${["EACCES", "EPERM"].includes(why) ? "fix the permissions of " : at === root || basename(at) === PENDING ? "fix " : "fix or remove "}${visible(at)}.`;
 
@@ -812,8 +815,7 @@ function dutyList(project, { sha, pr }, env) {
     const report = keptOf(dir, r.id);
     return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
   });
-  const line = duty => "Instruction " + JSON.stringify({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" })
-    .replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"), c => [...Array(c.length).keys()].map(i => "\\u" + c.charCodeAt(i).toString(16).padStart(4, "0")).join(""));
+  const line = duty => "Instruction " + visibleJSON({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" });
   return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
     `The reviewer copies the Instruction line of each duty below, as one line, under EVIDENCE of its report, and fills in "decision", "consequence" and "reason"; an empty value is refused.${ids.length > 1 ? ` "task" is the task that records it: ${ids.join(" or ")}.` : ""}`,
     `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
@@ -3023,7 +3025,7 @@ function sageCommand(argv, env) {
     const chief = shared && chiefs(dir).find(row => row.id === opt.chief && row.provider === provider);
     if (!chief || opt.lead !== undefined) refuse("A preview needs an existing chief of this shared project.");
     if (pos.length || !opt.json) refuse("Use preview --json <request>.");
-    return preview(opt.json, { root: worktreeRoot(env), dir, checkout, project, chief, withLock, readRegular, refuse });
+    return visibleJSON(preview(opt.json, { root: worktreeRoot(env), dir, checkout, project, chief, withLock, readRegular, refuse }));
   }
   if (cmd === "sandbox") {
     if (pos.length === 1 && pos[0] === "entries") {

@@ -129,8 +129,8 @@ function ready(folder, readRegular) {
 const link = ({ digest, path }) => ({ digest, path, url: pathToFileURL(path).href });
 function reply(record, history) {
   const earlier = history.filter(row => row.preview === record.preview && row.number < record.number).map(link);
-  return JSON.stringify({ preview: record.preview, ...link(record), earlier,
-    proof: "Selection logic checked", observed: record.observed });
+  return { preview: record.preview, ...link(record), earlier,
+    proof: "Selection logic checked", observed: record.observed };
 }
 
 function save(folder, record, html, readRegular) {

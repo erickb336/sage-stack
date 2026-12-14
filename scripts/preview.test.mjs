@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,22 @@ test("Claude CLI and core preserve a selection, an older reply and two identical
   assert.throws(() => call({ ...region(a), key: "stale" }), e => e.message.includes(c.digest) && e.message.includes(c.path));
   assert.deepEqual(call(picker), a);
   assert.equal(bytes(a.path), original);
+});
+
+test("preview CLI preserves variation selectors in JSON on creation, replay and recovery", t => {
+  const { args, env } = world(t);
+  const request = structuredClone(picker);
+  const label = "Portland ☀\ufe0e", detail = "Maine\u{e0100}";
+  Object.assign(request.sample.screens[0].choices[1], { label, detail });
+  const run = input => {
+    const text = execFileSync(process.execPath, [tool, ...args(input)], { env, encoding: "utf8" });
+    assert.doesNotMatch(text, /[\ufe0e\u{e0100}]/u);
+    return JSON.parse(text);
+  };
+  const created = run(request);
+  assert.deepEqual(created.observed, { visible: ["or", "me"], selected: "me", label, detail, destination: "place" });
+  assert.deepEqual(run(request), created);
+  assert.deepEqual(run(readKey(request.key)), created);
 });
 
 test("a broken transition fails before save, a correction changes the destination and an interrupted draft is invisible", t => {
