@@ -261,6 +261,8 @@ test('adoption refuses source run-only ownership without any mutation', t => {
 });
 
 test('adoption preserves the source configured cycle minimum and stronger destination requirements', t => {
+  const snapshotTime = Date.UTC(2026, 0, 1, 3, 16, 59);
+  t.mock.timers.enable({ apis: ['Date'], now: snapshotTime });
   const s = fixture(t), sourceConfig = join(dirname(s.source), 'config.json');
   writeFileSync(sourceConfig, JSON.stringify({ 'cycles.risk': 3 }));
   const source = snapshot(dirname(s.source));

@@ -179,6 +179,41 @@ test("hooks uninstall, and the launcher's --uninstall, remove only sage's entrie
   assert.equal(existsSync(join(s.codex, "sage-hooks")), false);
 });
 
+const BEFORE_T1429 = "815c3c024addf255c091c018e7d0991637a436e5";
+function oldCopy(t) {
+  const dir = mkdtempSync(join(tmpdir(), "sage-old-copy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const archive = spawnSync("git", ["-C", ROOT, "archive", BEFORE_T1429, "plugins/sage-codex"], { maxBuffer: 1 << 30 });
+  assert.equal(archive.status, 0, `git archive ${BEFORE_T1429} needs the full history: ${archive.stderr}`);
+  assert.equal(spawnSync("tar", ["-x", "-C", dir], { input: archive.stdout }).status, 0);
+  return join(dir, "plugins/sage-codex");
+}
+
+test("T1429 (F6): an old local copy from before T1429, which Codex uses in place of the installed version, is named by the start status, hooks install and hooks status", (t) => {
+  const s = scratch(t);
+  s.version("0.1.0");
+  const installed = s.hooks("install");
+  assert.equal(installed.status, 0, installed.stderr);
+  const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
+  const warned = (text) => text.split("\n").filter((line) => line.includes("local copy"));
+  const started = () => { const run = s.launch("SessionStart", start); assert.equal(run.status, 0, run.stderr); return warned(JSON.parse(run.stdout).systemMessage ?? ""); };
+  assert.deepEqual(started(), [], "one installed version");
+  assert.deepEqual(warned(s.hooks("status").stdout), []);
+  const local = s.version("local", oldCopy(t));
+  const line = `sage: the sage hooks run the copy in ${local}, from an install out of a local folder, and not 0.1.0, which Codex also has. When you installed sage from the sage marketplace on GitHub, the local copy is old: delete that folder in a terminal (rm -rf '${local}'), then start a new session.`;
+  assert.deepEqual(started(), [line], "the old copy's own status has no such line; the launcher adds it once");
+  const fromNew = join(s.codex, "plugins/cache/sage/sage/0.1.0");
+  assert.deepEqual(warned(s.hooks("install", fromNew).stdout), [line]);
+  assert.deepEqual(warned(s.hooks("status", fromNew).stdout), [line]);
+  rmSync(join(s.codex, "plugins/cache/sage/sage/0.1.0"), { recursive: true });
+  s.version("local-new", PLUGIN);
+  rmSync(local, { recursive: true });
+  renameSync(join(s.codex, "plugins/cache/sage/sage/local-new"), local);
+  assert.deepEqual(started(), [], "a local copy alone is the one that Codex uses");
+  s.version("0.1.0");
+  assert.deepEqual(started(), [line], "a new local copy beside a version is named once, not by both the launcher and its own status");
+});
+
 test("the launcher runs the dispatcher of the version that Codex uses: local, else the highest version; it passes CODEX_HOME from its own path", (t) => {
   const s = scratch(t);
   assert.equal(s.hooks("install").status, 0);
@@ -557,23 +592,33 @@ test("F-T957-22: the launcher orders build metadata as Codex does: numeric parts
   assert.equal(run(), "1.0.1-rc.10", "a pre-release, as before");
 });
 
-test("T971: a sage marketplace pinned to one commit gets a warning in the start status and in hooks status, with the steps that end the pin", (t) => {
+test("T1465: only a marketplace copy whose catalog does not take sage from stable gets a warning in the start status and in hooks status, with the steps to stable; a pin never does", (t) => {
   const s = scratch(t);
   const root = s.version("0.1.0");
   assert.equal(s.hooks("install").status, 0);
-  const config = join(s.codex, "config.toml");
+  const config = join(s.codex, "config.toml"), copy = join(s.codex, ".tmp/marketplaces/sage"), catalog = join(copy, ".agents/plugins/marketplace.json");
   const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
-  const lines = () => [JSON.parse(s.launch("SessionStart", start).stdout).systemMessage.split("\n"), s.hooks("status", root).stdout.trimEnd().split("\n")];
+  const lines = () => [(JSON.parse(s.launch("SessionStart", start).stdout).systemMessage ?? "").split("\n"), s.hooks("status", root).stdout.trimEnd().split("\n")];
+  const warned = (step, why) => {
+    for (const [i, found] of lines().entries()) {
+      const line = found.find((text) => text.includes("does not take sage from the stable branch"));
+      assert.ok(line?.includes(copy) && line.includes(`the user runs in a terminal: ${step}.`), `${why}, ${["start status", "hooks status"][i]}: ${found.join("\n")}`);
+    }
+  };
+  const quiet = (why) => { for (const found of lines()) assert.ok(!found.some((line) => line.includes("stable branch")), why); };
   const sha = "06d98f689984132d0185ed3dff0e4171b8bd838a";
-  const pin = `sage: ${config} pins the sage marketplace to the commit ${sha}, so an upgrade gets no newer sage. To get updates, the user runs in a terminal: ` +
-    "codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage. Then start a new session.";
-  const marketplace = (ref) => `[marketplaces.sage]\nsource_type = "git"\nsource = "https://github.com/erickb336/sage.git"\n${ref === undefined ? "" : `ref = ${ref}\n`}`;
+  const marketplace = (ref) => `[marketplaces.sage]\nsource_type = "git"\nsource = "https://github.com/erickb336/sage-stack.git"\n${ref === undefined ? "" : `ref = ${ref}\n`}`;
   writeFileSync(config, marketplace(`"${sha}"`));
-  for (const [i, found] of lines().entries()) assert.ok(found.includes(pin), `${["start status", "hooks status"][i]}: ${found.join("\n")}`);
-  writeFileSync(config, `[marketplaces]\nsage = { source = "x", ref = '${sha.slice(0, 8)}' }\n`);
-  assert.ok(lines()[1].includes(pin.replace(sha, sha.slice(0, 8))), "another TOML form and a short commit");
-  for (const ref of ['"main"', undefined]) {
-    writeFileSync(config, marketplace(ref));
-    for (const found of lines()) assert.ok(!found.some((line) => line.includes("pins the sage marketplace")), String(ref));
-  }
+  quiet("no marketplace copy to read");
+  mkdirSync(join(catalog, ".."), { recursive: true });
+  cpSync(join(ROOT, ".agents/plugins/marketplace.json"), catalog);
+  quiet("a catalog that takes sage from stable, with a pin");
+  writeFileSync(config, marketplace(undefined));
+  quiet("a catalog that takes sage from stable, without a pin");
+  writeFileSync(catalog, JSON.stringify({ name: "sage", plugins: [{ name: "sage", source: { source: "local", path: "./plugins/sage-codex" } }] }));
+  warned("codex plugin marketplace upgrade sage, then codex plugin add sage@sage", "an old catalog, without a pin");
+  writeFileSync(config, marketplace(`"${sha}"`));
+  warned("codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage", "an old catalog, pinned to its commit");
+  writeFileSync(catalog, "{ not json");
+  quiet("a catalog that sage cannot read");
 });

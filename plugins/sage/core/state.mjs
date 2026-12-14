@@ -11,7 +11,7 @@ import { homedir, hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -31,8 +31,10 @@ import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
+import { STABLE, STABLE_OFF, stableMove, stableView } from "./stable.mjs";
 import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
 import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
+import { preview } from "./preview.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { missesText } from "./message-misses.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
@@ -49,6 +51,7 @@ import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs"
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
+import { updateLine } from "./plugin-update.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
 
@@ -59,7 +62,7 @@ export const balancedModels = (strong, light) => ({
   "model.implementer.tiny": light, "model.code-reviewer.tiny": light, "model.qa.tiny": light, "model.qa.small": light,
 });
 
-export function createStateTool({ defaultRoot, legacyRoots: namedRoots = () => [], provider, models = ["inherit"], modelDefaults = {}, spawnFields = (model) => (model ? { model } : {}), usageInterfaces = [], replaceStep = (task, chief) => `run sage gate replace ${task} --to ${chief} --chief ${chief}`, takeoverCycle, queueWait = () => "", autopilot = () => false, sandboxPlaces, sandboxPlugin }) {
+export function createStateTool({ defaultRoot, legacyRoots: namedRoots = () => [], provider, models = ["inherit"], modelDefaults = {}, spawnFields = (model) => (model ? { model } : {}), usageInterfaces = [], replaceStep = (task, chief) => `run sage gate replace ${task} --to ${chief} --chief ${chief}`, takeoverCycle, queueWait = () => "", autopilot = () => false, sandboxPlaces, sandboxPlugin, updatePlaces = () => undefined }) {
 if (typeof defaultRoot !== "function") throw new TypeError("defaultRoot must be a function");
 if (typeof namedRoots !== "function") throw new TypeError("legacyRoots must be a function");
 const rootsOf = (env) => namedRoots(env).map((root) => {
@@ -121,8 +124,9 @@ const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).m
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable", "preview"];
 const OPTIONS = {
+  preview: ["json"],
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
   move: ["preview", "plan", "gate"],
@@ -155,6 +159,7 @@ const OPTIONS = {
   pages: ["run", "text"],
   message: ["file", "json"],
   "worktrees prune": ["yes"],
+  "stable move": ["sha"],
   "prior-art": ["file", "rows"],
   standing: ["all"],
   "standing add": [],
@@ -185,10 +190,10 @@ function sageRoot(env = process.env) {
 
 const GIT_OUTPUT_MIB = 256;
 
-function git(args, env = process.env) {
+function git(args, env = process.env, input) {
   const neutral = { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file:https:ssh", GIT_TERMINAL_PROMPT: "0" };
   try {
-    return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, maxBuffer: GIT_OUTPUT_MIB * 2 ** 20, stdio: ["ignore", "pipe", "pipe"] });
+    return execFileSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: neutral, input, maxBuffer: GIT_OUTPUT_MIB * 2 ** 20, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
   } catch (e) {
     if (e.code === "ENOBUFS") e.message = `git printed more than ${GIT_OUTPUT_MIB} MiB, the most that sage reads from one git command (ENOBUFS)`;
     throw e;
@@ -414,6 +419,9 @@ function swap(file, text) {
 
 const cell = (v) => String(v ?? "").replace(/[\t\r\n]+/g, " ").replace(HIDDEN, "").trim();
 const visible = (s) => String(s).replace(new RegExp(`[\\t\\n\\u2028\\u2029]|${HIDDEN.source}`, "gu"), (c) => (c.codePointAt(0) < 0x100 ? `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}` : `\\u{${c.codePointAt(0).toString(16)}}`));
+const escapeUnit = unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0");
+const visibleJSON = value => JSON.stringify(value).replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"),
+  c => c.split("").map(escapeUnit).join(""));
 
 const fixIt = (at, why, root) => `Ask the user to ${["EACCES", "EPERM"].includes(why) ? "fix the permissions of " : at === root || basename(at) === PENDING ? "fix " : "fix or remove "}${visible(at)}.`;
 
@@ -811,8 +819,7 @@ function dutyList(project, { sha, pr }, env) {
     const report = keptOf(dir, r.id);
     return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
   });
-  const line = duty => "Instruction " + JSON.stringify({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" })
-    .replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"), c => [...Array(c.length).keys()].map(i => "\\u" + c.charCodeAt(i).toString(16).padStart(4, "0")).join(""));
+  const line = duty => "Instruction " + visibleJSON({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" });
   return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
     `The reviewer copies the Instruction line of each duty below, as one line, under EVIDENCE of its report, and fills in "decision", "consequence" and "reason"; an empty value is refused.${ids.length > 1 ? ` "task" is the task that records it: ${ids.join(" or ")}.` : ""}`,
     `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
@@ -1009,13 +1016,68 @@ function keptOf(dir, run) {
 const keptLines = (dir, task) => read(dir, "runs").filter((r) => r.task === task && ["blocked", "failed"].includes(r.status) && keptOf(dir, r.id)?.at)
   .map((r) => `\n${r.id} ${r.status} · report kept ${keptOf(dir, r.id).at} · backs no verdict · ${keptFile(dir, r.id)}`).join("");
 
+const PAGE_REASON = "the chief recorded a page";
+const pageDecision = (file, sha) => `page ${file} sha256 ${sha}`;
+
+function recordPage(dir, task, file, sha, decisions, recorded = false) {
+  if (!recorded) write(dir, "decisions", [...decisions, { at: now(), task, decision: pageDecision(file, sha), why: PAGE_REASON }]);
+  return `page ${file} · sha256 ${sha}`;
+}
+
+function inlinePage(dir, run, env) {
+  const book = basename(dir), folder = join(pagesFolder(book, env), run.task);
+  const safe = pageTaskFolder(book, run.task, env);
+  if (!safe && lstatSync(folder, { throwIfNoEntry: false })) return { page: "damaged" };
+  const file = join(safe ?? folder, `${run.id}-report.md`);
+  const decisions = read(dir, "decisions");
+  const digests = decisions.flatMap(row => {
+    if (row.task !== run.task || row.why !== PAGE_REASON) return [];
+    const digest = row.decision.slice(-64);
+    return row.decision === pageDecision(file, digest) ? [digest] : [];
+  });
+  let bytes;
+  try { bytes = readRegular(file, { link: false, max: PAGE_MAX, encoding: null }); }
+  catch (error) {
+    if (error instanceof Refusal) return { page: "damaged" };
+    throw error;
+  }
+  const sha = bytes && reportDigest(bytes);
+  const page = digests.length ? (digests.every(digest => digest === sha) ? "recorded" : "damaged") : bytes ? "unrecorded" : "missing";
+  return { file, decisions, digests, sha, page };
+}
+
+function saveReportPage(dir, run, text, env) {
+  const { file, decisions, digests, sha } = inlinePage(dir, run, env);
+  if (!file || cell(file) !== file || /\p{Cc}/u.test(file)) refuse(`The report page of ${run.id} needs a regular file in its task folder. Nothing changed.`);
+  const expected = reportDigest(text);
+  if ((sha && sha !== expected) || digests.some(digest => digest !== expected))
+    refuse(`${file} already holds another report of ${run.id}, and a report is saved once. Nothing changed.`);
+  if (!sha) {
+    const temporary = join(dirname(file), `${TEMPORARY}${randomUUID()}`);
+    writeFileSync(temporary, text, { flag: "wx", mode: 0o600 });
+    try { linkSync(temporary, file); } finally { unlinkSync(temporary); }
+  } else dropTemporaryNames(file);
+  if (!pageFile(dirname(file), basename(file))) refuse(`The board opens a page only as a plain file with one name, and ${file} is not one. Nothing recorded.`);
+  return recordPage(dir, run.task, file, expected, decisions, digests.length > 0);
+}
+
+const TEMPORARY = ".report-";
+function dropTemporaryNames(file) {
+  const page = lstatSync(file, { bigint: true });
+  if (page.nlink === 1n) return;
+  for (const name of readdirSync(dirname(file)).filter(name => name.startsWith(TEMPORARY))) {
+    const temporary = join(dirname(file), name), same = lstatSync(temporary, { bigint: true, throwIfNoEntry: false });
+    if (same?.dev === page.dev && same.ino === page.ino) unlinkSync(temporary);
+  }
+}
+
 function compareRetainedReport(input, env = process.env) {
-  if (!updateKeys(input, ["project", "task", "run", "sha256"])
+  const inspect = updateKeys(input, ["project", "task", "run"]);
+  if ((!inspect && !updateKeys(input, ["project", "task", "run", "sha256"]))
     || typeof input.project !== "string" || !isAbsolute(input.project)
     || typeof input.task !== "string" || !/^T[1-9]\d*$/.test(input.task)
     || typeof input.run !== "string" || !/^R[1-9]\d*$/.test(input.run)
-    || typeof input.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(input.sha256)) refuse("Invalid retained report comparison input.");
-  const result = status => ({ status });
+    || (!inspect && (typeof input.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(input.sha256)))) refuse("Invalid retained report comparison input.");
   try {
     const project = projectRoot(input.project), dir = storeDir(project, env);
     if (realpathSync(dir) !== resolve(dir)
@@ -1025,6 +1087,14 @@ function compareRetainedReport(input, env = process.env) {
     const runs = read(dir, "runs").filter(row => row.id === input.run);
     if (tasks.length !== 1 || runs.length !== 1 || runs[0].task !== input.task || !RUN_ROLES.includes(runs[0].role))
       refuse("Invalid retained report comparison task or run association.");
+    const result = (status, digest) => {
+      if (!inspect) return { status: digest ? (digest === input.sha256 ? "match" : "mismatch") : status };
+      assertNoPendingWrite(dir);
+      const [run] = runs, { page, sha } = inlinePage(dir, run, env);
+      const runStatus = ["queued", "running", ...RUN_ENDS].includes(run.status) ? run.status : "unknown";
+      const comparison = digest && sha ? (digest === sha ? "match" : "mismatch") : "unavailable";
+      return { runStatus, retained: status, page, comparison, reportAttached: !!run.report };
+    };
     const folder = join(dir, "kept"), folderStat = lstatSync(folder, { throwIfNoEntry: false });
     if (!folderStat) return result("missing");
     if (!folderStat.isDirectory()) return result("damaged");
@@ -1045,8 +1115,7 @@ function compareRetainedReport(input, env = process.env) {
       || !Number.isFinite(Date.parse(kept.at)) || new Date(kept.at).toISOString() !== kept.at.replace("Z", ".000Z")
       || typeof kept.text !== "string" || Buffer.byteLength(kept.text, "utf8") > KEPT_TEXT_MAX
       || Buffer.from(kept.text, "utf8").toString("utf8") !== kept.text) return result("damaged");
-    const digest = createHash("sha256").update(kept.text, "utf8").digest("hex");
-    return result(digest === input.sha256 ? "match" : "mismatch");
+    return result("present", reportDigest(kept.text));
   } catch (error) {
     if (error instanceof Refusal && /^Invalid retained report comparison/.test(error.message)) throw error;
     refuse("Retained report comparison cannot read the project or report; check access and permissions.");
@@ -2758,7 +2827,7 @@ function assessMerge(sha, env, options, logbook = null) {
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
-function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout }, logbook, skipped, seen) {
+function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout, mergedInto }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
     const project = seen.project = folder === undefined ? undefined : checkoutTop(folder);
@@ -2818,7 +2887,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const checkPrs = pr ? (ofPr.size ? [pr] : []) : [...new Set(rows.map(row => row.pr).filter(value => PR.test(value)))];
       if (checkoutRoot && checkPrs.length) {
         for (const number of checkPrs) {
-          const exposure = checkoutFact("instructions", [checkoutRoot, sha, baseOf(number)], { error: "instruction evidence is not checked yet" });
+          const exposure = checkoutFact("instructions", [checkoutRoot, sha, mergedInto ?? baseOf(number)], { error: "instruction evidence is not checked yet" });
           const contributing = pr ? ofPr : prHistory(number, tasks, decisions, ledger);
           instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger, checkoutRoot)));
           if (instructionReason) break;
@@ -3062,7 +3131,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -3139,7 +3208,7 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths= and team_review= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
@@ -3151,14 +3220,14 @@ function logbookConfig(dir, pairs) {
     else if (k === "docs_paths") {
       const globs = globsOf(v).join(","), why = docsPathsProblem(globs);
       set.docs_paths = why ? refuse(`docs_paths only adds to the documentation files (${DOCS_RULE}), and ${why}. Nothing changed.`) : globs || undefined;
-    } else if (k === "team_review") set.team_review = v === "yes" ? true : v === "no" ? undefined : refuse(`team_review is yes or no, not "${visible(v)}". Nothing changed.`);
+    } else if (k === "team_review" || k === "stable") set[k] = v === "yes" ? true : v === "no" ? undefined : refuse(`${k} is yes or no, not "${visible(v)}". Nothing changed.`);
     else if (k === "start") set.start = v === START_SAGE_MODE ? v : v === "normal" ? undefined : refuse(`start is ${START_SAGE_MODE} or normal, not "${visible(v)}". Nothing changed.`);
     else set.archived = v === "yes" ? true : v === "no" ? undefined : refuse(`archived is yes or no, not "${visible(v)}". Nothing changed.`);
   }
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}`;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}`;
   return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
 }
 function archiveChange(dir, was, archiving) {
@@ -3198,8 +3267,15 @@ function sageCommand(argv, env) {
   if (!COMMANDS.includes(cmd)) refuse(`unknown command "${cmd ?? ""}". Commands: ${COMMANDS.join(", ")}${GONE.includes(cmd) ? `\n${cmd} is gone: give up your own task with unclaim <T>; the work of a stopped session and a task with no owning chief pass on by the pick-up; a task of a live chief moves only through the owner's takeover gate (gate replace <T> --to C<n>).` : ""}`);
   const { pos, opt } = parse(cmd, rest);
   if (cmd === "prior-art") return priorArtCommand(pos, opt, env, refuse);
-  const readMode = formOf(cmd, pos, opt).kind === "read";
+  const kind = formOf(cmd, pos, opt).kind, readMode = kind === "read";
   const root = sageRoot(env), project = resolve(opt.project ?? env.SAGE_PROJECT ?? folderHere());
+  if (kind === "artifact") {
+    const { shared, dir, checkout } = locate(project, env);
+    const chief = shared && chiefs(dir).find(row => row.id === opt.chief && row.provider === provider);
+    if (!chief || opt.lead !== undefined) refuse("A preview needs an existing chief of this shared project.");
+    if (pos.length || !opt.json) refuse("Use preview --json <request>.");
+    return visibleJSON(preview(opt.json, { root: worktreeRoot(env), dir, checkout, project, chief, withLock, readRegular, refuse }));
+  }
   if (cmd === "sandbox") {
     if (pos.length === 1 && pos[0] === "entries") {
       if (!sandboxPlugin) refuse("sandbox entries names the folder of the Claude Code plugin: run it with the Claude Code plugin's sage.mjs. Nothing changed.");
@@ -3844,6 +3920,11 @@ function actorOptions(project, [cmd, ...rest], { native, leadTask }, env = proce
   const { pos, opt } = parse(cmd, rest);
   if (cmd === "merge-check") return locate(project, env).shared ? [`--chief=${chiefFor(project, native, env)}`] : [];
   const kind = writerClass(cmd, pos, opt).kind, answers = cmd === "gate" && pos[0] === "answer" && !leadTask;
+  if (kind === "artifact") {
+    const me = !leadTask && opt.project === project && chiefFor(project, native, env);
+    if (!me) refuse("A preview needs a chief session of this shared project.");
+    return [`--chief=${me}`];
+  }
   if (namesNoChief(kind) || (kind === "owner" && !answers) || !locate(project, env).shared) return [];
   if (answers) return ((me) => (me ? [`--chief=${me}`] : []))(chiefFor(project, native, env, true));
   if (!leadTask) return [`--chief=${chiefFor(project, native, env)}`];
@@ -4534,7 +4615,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       return "logged";
     }
     case "status":
-      return status(dir);
+      return [status(dir), updateLine(updatePlaces(env), runningOf(read(dir, "runs")).length)].filter(Boolean).join("\n");
     case "trial":
       return trialCommand(dir, pos, opt);
     case "scorecard":
@@ -4552,6 +4633,14 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const root = projectRoot(project);
       try { git(["-C", root, "rev-parse", "--git-dir"], env); } catch { refuse(`${visible(root)} is not a git repository, so it has no worktrees. Nothing changed.`); }
       return worktrees({ git: (args) => git(args, env), root, tasks: read(dir, "tasks"), runs: read(dir, "runs"), ledger: read(dir, "ledger"), here: [folderHere(), project], prune });
+    }
+    case "stable": {
+      if (!(sub === undefined || (sub === "move" && id === undefined))) refuse("stable takes no words, or move --sha <sha>: sage stable prints the target, then the chief runs sage stable move --sha <the target>.");
+      if (!stableOn(dir)) return sub === "move" ? refuse(`${STABLE_OFF} Nothing changed.`) : `Nothing to do: ${STABLE_OFF}`;
+      const root = projectRoot(project), repo = prRepository(root) ?? refuse(`origin of ${visible(root)} is not a GitHub repository (https://github.com/<owner>/<name>), so GitHub cannot say which pull request each commit of main came from, and ${STABLE} stays. Nothing changed.`);
+      const clean = (head, pr, mergedInto) => judgeMerge(head, env, { pr, readOnly: true, project: root, mergedInto }, null, [], {});
+      const input = { git: (args, input) => git(["-C", root, ...args], env, input), gh: githubReads(root, env), repo, clean, refuse };
+      return sub === "move" ? stableMove({ ...input, sha: opt.sha?.toLowerCase() }) : stableView(input);
     }
     case "storage": {
       if (!(sub === undefined || (sub === "plan" && id === undefined) || (sub === "clean" && more.length === 0))) refuse("storage takes no words, plan, or clean <token>: sage storage, then sage storage plan, then, after the owner's yes, sage storage clean <the plan's token>.");
@@ -4576,17 +4665,11 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (id !== "record" || more.length !== (saves ? 0 : 1)) refuse(`pages takes <task>, <task> record <file>, or <task> record --run <R> --text <report>`);
       if (saves) {
         const run = read(dir, "runs").find((r) => r.id === opt.run);
-        if (!run || run.task !== taskId) refuse(`--run is a run of ${taskId}, for example R7; not ${JSON.stringify(opt.run ?? "")}. Nothing changed.`);
+        if (!run || run.task !== taskId || !/^R[1-9]\d*$/.test(run.id)) refuse(`--run is a run of ${taskId}, for example R7; not ${JSON.stringify(opt.run ?? "")}. Nothing changed.`);
         if (!opt.text?.trim()) refuse("--text is the run's whole report, and it is empty. Nothing changed.");
+        if (!opt.text.isWellFormed()) refuse("--text must be a valid UTF-8 report. Nothing changed.");
         if (Buffer.byteLength(opt.text) > PAGE_MAX) refuse("--text is the run's whole report, at most 16 MiB. Nothing changed.");
-        const path = join(folder, `${run.id}-report.md`);
-        try {
-          writeFileSync(path, opt.text, { flag: "wx", mode: 0o600 });
-        } catch (e) {
-          if (e.code !== "EEXIST") throw e;
-          if (readRegular(path, { link: false, max: PAGE_MAX, encoding: "utf8" }) !== opt.text) refuse(`${path} already holds another report of ${run.id}, and a report is saved once. Nothing changed.`);
-        }
-        more[0] = path;
+        return saveReportPage(dir, run, opt.text, env);
       }
       if (/\p{Cc}/u.test(more[0])) refuse(`${JSON.stringify(more[0])} has a control character (a tab, a line break or another): give the page a name without one.`);
       const path = resolve(more[0]);
@@ -4600,9 +4683,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         refuse(`${file} is not a page that pages record takes: it takes only a regular file of at most 16 MiB, not a link, a named pipe, a folder or a device. Save the page itself in ${folder}.`);
       }
       if (bytes === undefined) refuse(`${file} does not exist. Save the page in ${folder} first.`);
-      const sha = createHash("sha256").update(bytes).digest("hex");
-      write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: sub, decision: `page ${file} sha256 ${sha}`, why: "the chief recorded a page" }]);
-      return `page ${file} · sha256 ${sha}`;
+      return recordPage(dir, taskId, file, reportDigest(bytes), read(dir, "decisions"));
     }
   }
 }

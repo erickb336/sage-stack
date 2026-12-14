@@ -4,6 +4,36 @@ This page is the user guide to sage mode in Claude Code. It gives the rules behi
 
 In sage's words, the **chief** is the main session in sage mode: your chief of staff. The [Concepts](concepts.md) page gives every word.
 
+## Try a local sample
+
+In Claude Code, Codex desktop or the Codex terminal, ask the chief in your shared project for a local prototype. For example, “Show me a local sample where I choose pickup or delivery and see a confirmation.” Use invented details. You need the usual plugin, sage mode on in that session and a browser.
+
+In Codex, the first sample also makes the session a chief of the project. It takes no work and changes no task.
+
+The chief gives you the file path. Open it in your system browser if the chat cannot open local files.
+
+“Selection logic checked” tells you what the model of the controls selected and where it went. It does not mean anyone opened a browser.
+
+Try a choice, then use **Reset** to start again. The page keeps nothing from your visit.
+
+Ask in the same chat to change a choice, search or destination. Each change saves a new file. Earlier links still work, even if you go back to an old version.
+
+The files and their sample data stay on your machine under the project's `previews` folder in the sage worktrees area, outside the board and logbook.
+
+| Chief's command | What you get |
+| --- | --- |
+| `preview --json <request>` with `new` | A private page with text, choices, search or a change of screen. |
+| The same command with `revise` | A separate revision and links to earlier files. |
+| The same command with `read` | A saved result by request key or the latest revision by sample id. |
+
+The chief asks and waits if the request mixes a sample and an app change, or could mean two samples. A sample uses no helpers, server, real data or external services.
+
+A refusal stops that action. A failed edit leaves the earlier file in place.
+
+“Looks good” keeps the sample as it is. To change the app, ask for the change directly.
+
+The chief starts a fresh task with the normal approvals, reviews, tests and merge checks. The sample gives no approval or test credit, even with Autopilot.
+
 ## Every phrase
 
 Send each phrase as a message of its own. Sage mode and autopilot switch only on the exact phrase as the whole message (the rules are below):
@@ -920,11 +950,39 @@ A historical report without that identity needs a fresh assignment. Evidence app
 
 ## To update sage
 
-Run this command in a terminal:
+sage never updates on its own: you run the update commands when you choose. An update replaces sage's files under each running session, so update only at a quiet moment, when no lead or agent runs.
+
+Only you approve an update: the chief never runs it, and a merge, a restart or a request to continue is not an approval.
+
+To see whether an update changes anything, ask the chief for the status. The state tool's `status` compares the installed sage with the newest sage on the `stable` branch, and it writes nothing:
+
+| What `status` shows | What it means |
+| --- | --- |
+| No `update` line | The installed sage is the sage of `stable`, so an update changes nothing. sage also shows no line when it cannot read `stable`, for example offline. |
+| An `update` line that says to wait for a quiet moment | An update changes sage, and a run of the logbook still runs. Do not update now. |
+| An `update` line that says that only the owner approves an update | An update changes sage, and no run runs. The line gives the update commands. |
+
+An update changes sage when `stable` has another sage than the installed one, or when your marketplace copy does not take sage from `stable` (a catalog from before the `stable` branch).
+
+In Claude Code, `status` compares the commit of the installed sage with the newest commit of `stable` on GitHub: one read, of at most 3 seconds. In Codex, it compares the files with the `stable` branch in the marketplace copy, with no network read ([Update and remove](codex.md#update-and-remove)).
+
+To update, run these two commands in a terminal, in this order:
+
+```sh
+claude plugin marketplace update sage
+```
 
 ```sh
 claude plugin update sage@sage
 ```
+
+The first command reads sage's newest catalog. Claude Code does not read it again by itself, because auto-update is off by default for a marketplace that Anthropic does not run. The second command installs the newest sage of the catalog.
+
+Keep auto-update off, so that sage's files change only when you update ([Claude Code: Keep plugins updated](https://code.claude.com/docs/en/discover-plugins.md#keep-plugins-updated)).
+
+An install from before the `stable` branch needs the first command once. Without it, the second command says that sage is already at the newest version, and you keep your old version.
+
+You get the newest version on sage's `stable` branch. A change merges into `main` first, and the chief moves `stable` forward only past changes whose reviews are clean, after CI passed on `main` ([Where you get sage](how-it-works.md#where-you-get-sage-the-stable-branch)). So an update never gives you a change that waits for its reviews.
 
 The update applies to every running session at its next event: each hook event runs the newest installed sage. This holds for sessions that started on this version of sage or a later one.
 
@@ -1181,7 +1239,7 @@ A moved folder with no Git commits, or that is no Git repository, has no first c
 | You | `gate answer`, in your own words, from either provider, `gate undo`, `gate give`, each form of `logbook repair` (`--accept-loss`, `--accept-change-loss`, or both), `projects rebuild` and `chief name`: each is your act and names no chief, so the line that sage prints works in your terminal. |
 | A stop hook | The report and the end of the run of its own slot, so no report is lost. |
 | A push hook | After a push of a task's branch, in either provider: the `files` record of each open task on that branch, as `observe <T> files` writes it (the paths that the branch changes against origin/main, at most 500). A failure never stops the push. The board model marks two open tasks of different chiefs that change one file as "may conflict": a warning, never a wait. |
-| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list` and `scorecard`. Every other form is a write. |
+| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable`. Every other form is a write. |
 
 - A Claude chief adds `--chief C<n>` to each write, and a Claude lead adds `--lead R<n>`.
 - The hook names the id at the first write, also when a value is in quotes. The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.

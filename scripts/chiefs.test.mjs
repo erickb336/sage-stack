@@ -21,6 +21,7 @@ import { modeDirectory, stateKey } from "../plugins/sage-codex/hooks/hook-state.
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
 import { backed, reportFor } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
+import { picker, readKey, region } from "./fixtures/preview.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const LAUNCHER = [at("../plugins/sage/hooks/launcher.mjs"), "sage-hook.mjs"], TOOL = at("../plugins/sage/skills/sage/sage.mjs"), CODEX_TOOL = at("../plugins/sage-codex/skills/sage/sage.mjs");
@@ -99,7 +100,7 @@ test("T995 F4, T1282: every command of the state tool has rows in the one table 
     init: [[]], logbook: [["repair"]], standing: [["add"]], pages: [["T1", "record"]], task: [["add"], ["T1", "set"]], "task-adopt": [["T1"]],
     milestone: [["propose"], ["M1", "set"]], release: [["add"]], round: [["T1"]], run: [["add", "T1"], ["done", "R1"], ["usage", "R1"]], finding: [["add", "T1"], ["triage", "T1"], ["close", "T1"], ["move", "T1"]],
     verdict: [["T1"]], lint: [["T1"]], gate: [["add"], ["add", "T1"], ["answer", "G1"], ["replace", "T1"]], log: [["T1", "a decision"], ["-", "a decision"]], config: [["max_rounds=3"]], projects: [["rebuild"]],
-    observe: [["T1"]], unclaim: [["T1"]], pickup: [[]], move: [[]], chief: [["name", "C1"]], storage: [["clean"]], link: [[]], message: [["T1"]], worktrees: [["prune"]], board: [[], ["T1"]], "prior-art": [["reviews", "add"]],
+    observe: [["T1"]], unclaim: [["T1"]], pickup: [[]], move: [[]], chief: [["name", "C1"]], storage: [["clean"]], link: [[]], message: [["T1"]], worktrees: [["prune"]], board: [[], ["T1"]], "prior-art": [["reviews", "add"]], stable: [["move"]],
   };
   for (const [cmd, forms] of Object.entries({ ...WRITES, program: [["propose"], ["M1", "set"]] })) for (const pos of forms) assert.notEqual(writerClass(cmd, pos).kind, "read", `${cmd} ${pos.join(" ")}`);
   assert.deepEqual(writerClass("program", ["propose"]), writerClass("milestone", ["propose"]), "an old word has the class of its new word");
@@ -1055,6 +1056,40 @@ function hookWorld(t) {
   const bash = (command, session, more = {}) => denied(send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} ${command}` }, ...more }, session));
   return { ...w, env, send, bash, denied };
 }
+
+test("T1474: Claude checks the existing chief for every preview, including read, and leaves the logbook alone", t => {
+  const w = hookWorld(t);
+  claude.sage(["link", "--separate", "--project", w.project], w.env);
+  const chief = claude.chiefFor(w.project, "s1", w.env);
+  const file = join(claude.storeDir(w.project, w.env), "chiefs.tsv"), before = readFileSync(file, "utf8");
+  const sample = request => {
+    const args = ["preview", "--chief", chief, "--project", w.project, "--json", JSON.stringify(request)];
+    const command = args.slice(0, -1).join(" ") + " '" + args.at(-1) + "'";
+    assert.match(w.bash(command, "new-session"), /existing chief/);
+    assert.equal(w.bash(command, "s1"), undefined);
+    const output = owned(w, "Claude", ...args);
+    assert.equal(output.status, 0, output.stderr);
+    return JSON.parse(output.stdout);
+  };
+  const a = sample(picker), b = sample(region(a));
+  assert.deepEqual(b.observed.visible, ["me"]);
+  assert.deepEqual(sample(readKey("places")), a);
+  assert.equal(readFileSync(file, "utf8"), before);
+});
+
+test("T1474: a Codex preview adds the session's chief row, but never for a lead, another project or an unshared logbook", t => {
+  const legacy = scratch(t);
+  codex.sage(["init", "--project", legacy.project], legacy.env);
+  const argv = project => ["preview", "--json", JSON.stringify(picker), "--project", project];
+  assert.throws(() => codex.actorOptions(legacy.project, argv(legacy.project), { native: "fresh" }, legacy.env), /preview needs/);
+  assert.equal(existsSync(join(codex.storeDir(legacy.project, legacy.env), "chiefs.tsv")), false);
+  const w = world(t, codex, claude), file = join(w.dir, "chiefs.tsv"), before = readFileSync(file, "utf8");
+  assert.throws(() => codex.actorOptions(w.project, argv(w.project), { native: "fresh", leadTask: "T1" }, w.env), /preview needs/);
+  assert.throws(() => codex.actorOptions(w.project, argv(legacy.project), { native: "fresh" }, w.env), /preview needs/);
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.deepEqual(codex.actorOptions(w.project, argv(w.project), { native: "fresh" }, w.env), ["--chief=C3"]);
+  assert.match(readFileSync(file, "utf8").slice(before.length), /^C3\tcodex\tfresh\t[^\n]+\n$/);
+});
 
 test("the Claude hook adds the session's row at its first write, names its id, and refuses another chief's id; a read, a gate answer and a legacy project pass", (t) => {
   const w = hookWorld(t);
