@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,9 +32,11 @@ export const sandboxPlaces = (env) => {
 };
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), "../..");
 export const updatePlaces = (env) => {
-  let marketplace;
-  try { marketplace = JSON.parse(readFileSync(join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME || homedir(), ".claude"), "plugins/known_marketplaces.json"), "utf8"))?.sage?.installLocation; } catch {}
-  return { installed: PLUGIN, marketplace: typeof marketplace === "string" ? marketplace : undefined, catalog: ".claude-plugin/marketplace.json", step: "claude plugin update sage@sage" };
+  const plugins = join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME || homedir(), ".claude"), "plugins"), read = (file) => JSON.parse(readFileSync(join(plugins, file), "utf8"));
+  let marketplace, commit;
+  try { marketplace = read("known_marketplaces.json")?.sage?.installLocation; } catch {}
+  try { commit = read("installed_plugins.json")?.plugins?.["sage@sage"]?.find((entry) => realpathSync(entry.installPath) === realpathSync(PLUGIN))?.gitCommitSha; } catch {}
+  return { commit: typeof commit === "string" ? commit : undefined, marketplace: typeof marketplace === "string" ? marketplace : undefined, catalog: ".claude-plugin/marketplace.json", step: "claude plugin marketplace update sage && claude plugin update sage@sage" };
 };
 const tool = createStateTool({
   provider: "claude",

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { catalogOnStable } from "../core/index.mjs";
 import { activeVersion, LAUNCHER_VERSION, localCopyWarning, launchCommand, launcherFolder, planHooks, pluginOff, readText, sageGroup, TIMEOUTS, tomlValue, uninstall, versionsFolder, writeAtomic } from "./launch.mjs";
 
 export const EVENTS = {
@@ -22,22 +23,15 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const INSTALL = `node "${join(HERE, "..", "skills", "sage", "sage.mjs")}" hooks install`;
 export const ASK_INSTALL = `the user runs this command in a terminal, or says yes and then the chief runs it (never without that yes): ${INSTALL}`;
 export const MARKETPLACE_COPY = join(".tmp", "marketplaces", "sage");
-const unquoted = (value) => /^"([^"]*)"$|^'([^']*)'$/.exec(value ?? "")?.slice(1).find((part) => part !== undefined);
+export const CATALOG = join(".agents", "plugins", "marketplace.json");
+export const UPDATE = "codex plugin marketplace upgrade sage, then codex plugin add sage@sage";
+const UNPIN = "codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage";
+export const toStable = (codexHome) => (tomlValue(codexHome, ["marketplaces", "sage", "ref"]) === undefined ? UPDATE : UNPIN);
 
-function copyCommit(codexHome) {
-  const git = join(codexHome, MARKETPLACE_COPY, ".git"), commit = (text) => /^[0-9a-f]{40}$/.exec(text?.trim() ?? "")?.[0];
-  const head = readText(join(git, "HEAD"))?.trim() ?? "", ref = /^ref: (refs\/[\w./-]+)$/.exec(head)?.[1];
-  if (!ref) return commit(head);
-  return commit(readText(join(git, ref))) ?? commit((readText(join(git, "packed-refs")) ?? "").split("\n").map((line) => line.split(" ")).find(([, name]) => name === ref)?.[0]);
-}
-
-export function pinWarning(codexHome) {
-  const value = (key) => tomlValue(codexHome, ["marketplaces", "sage", key]);
-  if (value("source") === undefined || unquoted(value("source_type")) === "local") return undefined;
-  const ref = unquoted(value("ref"));
-  if (/^[0-9a-f]{7,40}$/i.test(ref ?? "")) return undefined;
-  const config = join(codexHome, "config.toml"), sha = copyCommit(codexHome);
-  return `sage: ${config} lets the sage marketplace follow ${ref ? `the ref ${ref}, not one commit` : "its newest commit"}, so a marketplace refresh by Codex can replace sage's files while sessions run, and their connections drop. To pin it, the user puts this line in the [marketplaces.sage] table of that file: ref = "${sha ?? "<commit>"}"${sha ? " (the commit that is installed now)" : `, with the commit that git -C ${join(codexHome, MARKETPLACE_COPY)} rev-parse HEAD prints`}. Then sage changes only when the user changes that line. sage does not change the file.`;
+export function stableWarning(codexHome) {
+  const copy = join(codexHome, MARKETPLACE_COPY);
+  if (catalogOnStable(copy, CATALOG) !== false) return undefined;
+  return `sage: the catalog in the sage marketplace copy (${copy}) does not take sage from the stable branch, so an update can install changes that are not reviewed yet. To move to stable, at a quiet moment the user runs in a terminal: ${toStable(codexHome)}. Then start a new session.`;
 }
 const snake = (event) => event.replace(/(?<!^)([A-Z])/g, "_$1").toLowerCase();
 
@@ -117,7 +111,7 @@ export function status(codexHome, env = process.env) {
     `Launcher: ${launcher === undefined ? `none in ${launcherFolder(codexHome)}` : `version ${launcher} in ${launcherFolder(codexHome)}`}; this sage version's launcher is version ${LAUNCHER_VERSION}.`,
     `Installed sage: ${version === undefined ? `none in ${versionsFolder(codexHome)}` : join(versionsFolder(codexHome), version)}${pluginOff(codexHome) ? ", turned off in config.toml" : ""}.`,
     ...(bad.length || launcher !== LAUNCHER_VERSION ? [`To fix: ${ASK_INSTALL}`] : []),
-    ...[pinWarning(codexHome), localCopyWarning(codexHome)].filter(Boolean),
+    ...[stableWarning(codexHome), localCopyWarning(codexHome)].filter(Boolean),
   ];
 }
 

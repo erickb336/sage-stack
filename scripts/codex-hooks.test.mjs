@@ -592,35 +592,33 @@ test("F-T957-22: the launcher orders build metadata as Codex does: numeric parts
   assert.equal(run(), "1.0.1-rc.10", "a pre-release, as before");
 });
 
-test("T1465: a sage marketplace that follows a branch gets a warning in the start status and in hooks status, with the line that pins it; a pinned one gets none", (t) => {
+test("T1465: only a marketplace copy whose catalog does not take sage from stable gets a warning in the start status and in hooks status, with the steps to stable; a pin never does", (t) => {
   const s = scratch(t);
   const root = s.version("0.1.0");
   assert.equal(s.hooks("install").status, 0);
-  const config = join(s.codex, "config.toml");
+  const config = join(s.codex, "config.toml"), copy = join(s.codex, ".tmp/marketplaces/sage"), catalog = join(copy, ".agents/plugins/marketplace.json");
   const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
   const lines = () => [(JSON.parse(s.launch("SessionStart", start).stdout).systemMessage ?? "").split("\n"), s.hooks("status", root).stdout.trimEnd().split("\n")];
-  const sha = "06d98f689984132d0185ed3dff0e4171b8bd838a", copy = join(s.codex, ".tmp/marketplaces/sage");
-  const warning = (follows, step) => `sage: ${config} lets the sage marketplace follow ${follows}, so a marketplace refresh by Codex can replace sage's files while sessions run, and their connections drop. ` +
-    `To pin it, the user puts this line in the [marketplaces.sage] table of that file: ${step}. Then sage changes only when the user changes that line. sage does not change the file.`;
-  const marketplace = (ref, type = "git") => `[marketplaces.sage]\nsource_type = "${type}"\nsource = "https://github.com/erickb336/sage-stack.git"\n${ref === undefined ? "" : `ref = ${ref}\n`}`;
-  const warned = (expected, why) => { for (const [i, found] of lines().entries()) assert.ok(found.includes(expected), `${why}, ${["start status", "hooks status"][i]}: ${found.join("\n")}`); };
-  const quiet = (why) => { for (const found of lines()) assert.ok(!found.some((line) => line.includes("sage marketplace")), why); };
-  writeFileSync(config, marketplace(undefined));
-  warned(warning("its newest commit", `ref = "<commit>", with the commit that git -C ${copy} rev-parse HEAD prints`), "no copy to read");
-  mkdirSync(join(copy, ".git/refs/heads"), { recursive: true });
-  writeFileSync(join(copy, ".git/HEAD"), "ref: refs/heads/main\n");
-  writeFileSync(join(copy, ".git/refs/heads/main"), `${sha}\n`);
-  warned(warning("its newest commit", `ref = "${sha}" (the commit that is installed now)`), "unpinned");
-  rmSync(join(copy, ".git/refs/heads/main"));
-  writeFileSync(join(copy, ".git/packed-refs"), `# pack-refs with: peeled fully-peeled sorted\n${sha} refs/heads/main\n`);
-  writeFileSync(config, marketplace('"main"'));
-  warned(warning("the ref main, not one commit", `ref = "${sha}" (the commit that is installed now)`), "a branch, with packed refs");
+  const warned = (step, why) => {
+    for (const [i, found] of lines().entries()) {
+      const line = found.find((text) => text.includes("does not take sage from the stable branch"));
+      assert.ok(line?.includes(copy) && line.includes(`the user runs in a terminal: ${step}.`), `${why}, ${["start status", "hooks status"][i]}: ${found.join("\n")}`);
+    }
+  };
+  const quiet = (why) => { for (const found of lines()) assert.ok(!found.some((line) => line.includes("stable branch")), why); };
+  const sha = "06d98f689984132d0185ed3dff0e4171b8bd838a";
+  const marketplace = (ref) => `[marketplaces.sage]\nsource_type = "git"\nsource = "https://github.com/erickb336/sage-stack.git"\n${ref === undefined ? "" : `ref = ${ref}\n`}`;
   writeFileSync(config, marketplace(`"${sha}"`));
-  quiet("pinned to a commit");
-  writeFileSync(config, `[marketplaces]\nsage = { source = "x", ref = '${sha.slice(0, 8)}' }\n`);
-  quiet("another TOML form and a short commit");
-  writeFileSync(config, marketplace(undefined, "local"));
-  quiet("a local marketplace");
-  writeFileSync(config, "");
-  quiet("no sage marketplace");
+  quiet("no marketplace copy to read");
+  mkdirSync(join(catalog, ".."), { recursive: true });
+  cpSync(join(ROOT, ".agents/plugins/marketplace.json"), catalog);
+  quiet("a catalog that takes sage from stable, with a pin");
+  writeFileSync(config, marketplace(undefined));
+  quiet("a catalog that takes sage from stable, without a pin");
+  writeFileSync(catalog, JSON.stringify({ name: "sage", plugins: [{ name: "sage", source: { source: "local", path: "./plugins/sage-codex" } }] }));
+  warned("codex plugin marketplace upgrade sage, then codex plugin add sage@sage", "an old catalog, without a pin");
+  writeFileSync(config, marketplace(`"${sha}"`));
+  warned("codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage", "an old catalog, pinned to its commit");
+  writeFileSync(catalog, "{ not json");
+  quiet("a catalog that sage cannot read");
 });
