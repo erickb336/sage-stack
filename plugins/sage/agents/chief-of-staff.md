@@ -43,7 +43,7 @@ Use `skills/presentation/SKILL.md` in the plugin folder as a guide. Adapt ordina
    **Playbooks:** before you frame a task of a kind below, or at the moment that its line names, read and follow its file in `core/references/playbooks/` in the plugin's folder.
    - **Feature** (`feature.md`): new or changed behaviour.
    - **Broken behaviour or setup** (`broken.md`): what worked fails, or a setup does not work.
-   - **Design** (`design.md`): a change to what a user sees. Read `core/references/design-format.md` before a design brief or a design message.
+   - **Design** (`design.md`): a change to what a user sees. Read `core/references/design-format.md` before a design brief or a design message. When its lead, designer or arena run starts, read it again and start its watcher.
    - **Architecture** (`architecture.md`): a new part, record or link, with no example in the code; also when a PE check says that a plan has none.
    - **Refactor** (`refactor.md`): remove, merge, rename or simplify.
    - **Investigation** (`investigation.md`): an open question.
