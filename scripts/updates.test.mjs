@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,11 +14,13 @@ const pagesOf = (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return join(root, "sage-worktrees", "sage-abc", "pages", "T1");
 };
-const save = (pages, name, line) => {
+const save = (pages, name, line, seconds) => {
   mkdirSync(join(pages, "updates"), { recursive: true });
   writeFileSync(join(pages, "updates", `${name}.png`), "\x89PNG sample picture");
   writeFileSync(join(pages, "updates", `${name}.txt`), `${line}\n`);
+  if (seconds !== undefined) utimesSync(join(pages, "updates", `${name}.txt`), seconds, seconds);
 };
+const T0 = 1_765_720_000;
 const watch = (script, ...args) => spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), ...args], { encoding: "utf8", timeout: 30_000 });
 const since = (out) => /^next: --since (\S+)$/m.exec(out)[1];
 
@@ -41,20 +43,19 @@ for (const [provider, script] of Object.entries(PLUGINS)) {
 
   test(`${provider}: --since shows only the notes after the last one seen, oldest first, and a note with no picture says so`, async (t) => {
     const pages = pagesOf(t);
-    save(pages, "R12-1", "The first screen renders");
+    save(pages, "R12-1", "The first screen renders", T0);
     const first = watch(script, pages);
     assert.equal(first.status, 0, first.stderr);
     assert.match(first.stdout, /^R12-1 · /m);
     const none = watch(script, pages, "--since", since(first.stdout));
     assert.equal(none.stdout, `no new update\nnext: --since ${since(first.stdout)}\n`, "nothing new: the same --since comes back");
-    await new Promise((done) => setTimeout(done, 20));
-    save(pages, "R12-2", "The empty state works");
-    await new Promise((done) => setTimeout(done, 20));
+    save(pages, "R12-2", "The empty state works", T0 + 2);
     writeFileSync(join(pages, "updates", "R13-1.txt"), "A designer's first sketch\n");
+    utimesSync(join(pages, "updates", "R13-1.txt"), T0 + 1, T0 + 1);
     const next = watch(script, pages, "--since", since(first.stdout));
-    assert.deepEqual(next.stdout.split("\n").filter((line) => /^R1\d-/.test(line)).map((line) => line.split(" · ")[0]), ["R12-2", "R13-1"]);
+    assert.deepEqual(next.stdout.split("\n").filter((line) => /^R1\d-/.test(line)).map((line) => line.split(" · ")[0]), ["R13-1", "R12-2"], "oldest note first, by its time, not by its name");
     assert.match(next.stdout, /^R13-1 · .*A designer's first sketch\n {2}picture: none$/m);
-    assert.notEqual(since(next.stdout), since(first.stdout));
+    assert.equal(since(next.stdout), String((T0 + 2) * 1000), "the next --since is the time of the newest note");
   });
 }
 
