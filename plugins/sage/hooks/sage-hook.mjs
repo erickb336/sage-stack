@@ -1155,6 +1155,7 @@ const spawnRun = (input, ti) => {
   return spawnRuns.get(input);
 };
 function tieOf(input, ti) {
+  if (typeof input.cwd !== "string" || !input.cwd) return {};
   if (stateTool.error) throw stateTool.error;
   const given = String(ti.name ?? "").trim() || String(ti.description ?? "").trim().split(/\s+/)[0];
   const role = String(ti.subagent_type ?? "").toLowerCase().replace(/^sage:/, ""), [, run, task] = BRIEF_LINE.exec(String(ti.prompt ?? "").split("\n", 1)[0]) ?? [];
