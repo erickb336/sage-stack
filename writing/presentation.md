@@ -90,7 +90,7 @@ Use the tool only for a choice that is the owner's: product direction, or an act
 
 **The card rule.** Use the card only when both are true. Else send the text form.
 
-- **In Claude, no lead or other background run of yours runs.** Claude's card holds your turn until the owner answers. While it waits, the reports of background runs wait too, and the gate's default never applies. The text form keeps your turn free, so reports keep arriving and the default can apply. Approval prompts that must not block work, such as GitHub's and Slack's, are a message with a default and a timeout for the same reason. Codex's card does not hold your turn, so in Codex you may use it while work runs.
+- **In Claude, no other work of yours runs or can start.** Claude's card holds your turn until the owner answers. While it waits, the reports of background runs wait too, and the gate's default never applies. Use the text form to keep your turn free for reports and independent work. Approval prompts that must not block work, such as GitHub's and Slack's, are a message with a default and a timeout for the same reason. Codex's card does not hold your turn, so in Codex you may use it while work runs.
 - **The batch fits the card:** at most 4 questions, each with at most 4 options. A gate with more options, or a batch of more questions, goes in the text form.
 
 1. Park each question with `sage gate add` first.

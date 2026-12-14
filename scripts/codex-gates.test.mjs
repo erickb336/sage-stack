@@ -2107,7 +2107,20 @@ test("T1214: Codex's merge check gets only the pull request and its SHA; the sha
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
-  spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  const fixedPushReads = join(w.dir, "fixed-push-reads.cjs");
+  writeFileSync(fixedPushReads, `
+    const cp = require("node:child_process"), run = cp.execFileSync;
+    cp.execFileSync = (file, args, opts) => {
+      if (file === "git" && args[0] === "-C" && args[1] === ${JSON.stringify(w.project)}) {
+        if (args.slice(2).join(" ") === "config -z --list") return "remote.origin.url\\nhttps://github.com/acme/project.git\\0";
+        if (args.slice(2).join(" ") === "rev-parse --abbrev-ref HEAD") return "sage/t1\\n";
+      }
+      if (file === "gh" && args.join(" ") === "api --hostname github.com repos/acme/project --jq .default_branch") return "main\\n";
+      return run(file, args, opts);
+    };
+    require("node:module").syncBuiltinESMExports();
+  `);
+  w.env.NODE_OPTIONS += ` --require="${fixedPushReads}"`;
   const lead = w.child(LEAD);
   assert.equal(w.send(pre("Bash", `git -C ${w.project} push -u origin sage/t12-a`, lead)), undefined, "the push form of the steps");
   assert.match(denied(w.send(pre("Bash", `git -C ${w.project} push --force origin sage/t12-a`, lead))) ?? "runs", /^sage: sage mode never force-pushes/);
