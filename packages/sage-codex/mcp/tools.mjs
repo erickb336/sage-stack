@@ -12,6 +12,11 @@ const sha = z.string().describe("the full 40-character SHA of the head commit");
 const chief = id("C", "the id of a chief of this logbook");
 
 export const TOOLS = {
+  preview: {
+    describe: "Chief only. Make, revise or read an offline sample for a direct owner request. Use the preview JSON in references/commands.md. No task or approval.",
+    input: { json: z.string().describe("One JSON request with op, turn and key. Use invented data only.") },
+    argv: () => ["preview"],
+  },
   init: { describe: "Make the project's logbook and its standing orders, or check an existing one. Run it once for a new project.", argv: () => ["init"] },
   link: {
     describe: "Only after the owner's answer in the chat: link this checkout to a logbook of the shared root (to), or start a new shared logbook for it (separate). Give one of the two.",

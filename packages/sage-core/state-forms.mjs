@@ -8,6 +8,7 @@ const FREE = { kind: "free" };
 const onTask = (id) => ({ kind: "task", task: id });
 
 export const FORMS = [
+  { form: "preview --json <request>", when: () => true, need: { kind: "artifact" } },
   { form: "help", when: () => true, need: READ },
   { form: "status", when: (pos) => !pos.length, need: READ },
   { form: "logbook", when: (pos) => !pos.length, need: READ },

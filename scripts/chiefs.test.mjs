@@ -21,6 +21,7 @@ import { modeDirectory, stateKey } from "../plugins/sage-codex/hooks/hook-state.
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
 import { backed, reportFor } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
+import { picker, readKey, region } from "./fixtures/preview.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const LAUNCHER = [at("../plugins/sage/hooks/launcher.mjs"), "sage-hook.mjs"], TOOL = at("../plugins/sage/skills/sage/sage.mjs"), CODEX_TOOL = at("../plugins/sage-codex/skills/sage/sage.mjs");
@@ -1055,6 +1056,26 @@ function hookWorld(t) {
   const bash = (command, session, more = {}) => denied(send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} ${command}` }, ...more }, session));
   return { ...w, env, send, bash, denied };
 }
+
+test("T1474: Claude checks the existing chief for every preview, including read, and leaves the logbook alone", t => {
+  const w = hookWorld(t);
+  claude.sage(["link", "--separate", "--project", w.project], w.env);
+  const chief = claude.chiefFor(w.project, "s1", w.env);
+  const file = join(claude.storeDir(w.project, w.env), "chiefs.tsv"), before = readFileSync(file, "utf8");
+  const sample = request => {
+    const args = ["preview", "--chief", chief, "--project", w.project, "--json", JSON.stringify(request)];
+    const command = args.slice(0, -1).join(" ") + " '" + args.at(-1) + "'";
+    assert.match(w.bash(command, "new-session"), /existing chief/);
+    assert.equal(w.bash(command, "s1"), undefined);
+    const output = owned(w, "Claude", ...args);
+    assert.equal(output.status, 0, output.stderr);
+    return JSON.parse(output.stdout);
+  };
+  const a = sample(picker), b = sample(region(a));
+  assert.deepEqual(b.observed.visible, ["me"]);
+  assert.deepEqual(sample(readKey("places")), a);
+  assert.equal(readFileSync(file, "utf8"), before);
+});
 
 test("the Claude hook adds the session's row at its first write, names its id, and refuses another chief's id; a read, a gate answer and a legacy project pass", (t) => {
   const w = hookWorld(t);

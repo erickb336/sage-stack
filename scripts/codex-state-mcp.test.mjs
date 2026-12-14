@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
 import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
+import { picker, readKey, region } from "./fixtures/preview.mjs";
 
 const SHA = "1".repeat(40);
 
@@ -67,6 +68,30 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
     },
   };
 }
+
+test("T1474: only an existing chief can make, revise and read a sample, without pickup or enrollment", async t => {
+  const s = await connect(t);
+  const preview = (request, actor) => s.call("preview", { json: JSON.stringify(request) }, actor);
+  await s.call("link", { separate: true });
+  await s.call("task_add", { name: tname(), title: "left alone", size: "small", priority: "P2" });
+  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
+  const dir = tool.storeDir(s.project, s.env), tasks = join(dir, "tasks.tsv");
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace(/\tC1\n/, "\t\n"));
+  const state = () => readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile())
+    .map(entry => [entry.name, readFileSync(join(dir, entry.name))]);
+  const before = state();
+  const a = JSON.parse(await preview(picker));
+  assert.deepEqual(a.observed, { visible: ["or", "me"], selected: "me", label: "Portland", detail: "Maine", destination: "place" });
+  const b = JSON.parse(await preview(region(a)));
+  assert.deepEqual(b.observed.visible, ["me"]);
+  assert.deepEqual(JSON.parse(await preview(readKey("places"))), a);
+  for (const request of [picker, region(a), readKey("places")]) {
+    assert.match((await preview(request, { sessionId: "019a0000-0000-7000-8000-0000000000cc" })).error, /existing chief/);
+    for (const agent of ["/root/sage_qa_t1_r2", "/root/sage_lead_t1_r1"]) assert.ok((await preview(request, { agent })).denied);
+    assert.ok((await preview(request, { gate: false })).error);
+  }
+  assert.deepEqual(state(), before);
+});
 
 test("the state server serves only a call that sage's gate saw: with no hook running, sage records nothing and says why (R1916-2)", async (t) => {
   const s = await connect(t);
@@ -769,7 +794,7 @@ test("the state server lists one tool for each state-tool command, and marks onl
   const s = await connect(t);
   const tools = await s.tools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
-    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
+    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "preview", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
   const add = tools.find((tool) => tool.name === "task_add").inputSchema;
