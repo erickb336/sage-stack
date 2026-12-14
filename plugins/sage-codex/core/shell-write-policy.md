@@ -14,13 +14,13 @@ core's `chiefShellProblem` passes the chief's places (`chiefPlaces`: the temp
 folders and the sage worktrees folder, which holds the pages roots), with
 core's `CHIEF_SHELL` text.
 
-`protect` (the read-only roles' rule, T1153) turns the scratch list around: a
-target passes unless it is in, or holds, a protected folder. The protected
+`protect` (the read-only roles' rule, T1153, T1485) turns the scratch list around: a
+command counts only when a target that the reader can name is in, or holds, a protected folder. The protected
 folders are the project's main checkout (found from `cwd`), each worktree of
 its repository that is not in a scratch folder (read from
 `.git/worktrees/*/gitdir`; a worktree in a scratch folder is an agent's own
 copy), and the folders in `protect` (each hook passes its logbook roots).
-`protect` implies `placed: true`. Each entry of `protect` is a named place,
+Each entry of `protect` is a named place,
 `{ path, name, prefix }`. Core's `readOnlyPlace(roots, env, settings)` gives
 both hooks the same options: the logbook roots and the sage worktrees folder
 (`SAGE_WORKTREES`, default `~/sage-worktrees`), so a task worktree or a clone
@@ -39,10 +39,17 @@ through its real path. In Codex, a write under any `.codex` folder meets the
 earlier `.codex` rule first, with its own text. A scratch folder inside a
 protected folder stays open (the nearer folder wins): the Claude hook gives the
 investigate agent its pages folder as scratch, so its pages pass. A target
-that the reader cannot tell (a pattern, a command substitution, or a `cd` into
-a folder that it cannot follow) still counts, and so do the write forms with
-no target that the reader knows (code in `node -e`, `tar`, `ln`, `curl` and
-the others).
+that the reader cannot tell (a pattern, a command substitution, a variable
+that it cannot read, or a `cd` into a folder that it cannot follow) does not
+count, and neither do the write forms with no target that the reader knows (code
+in `node -e`, `perl -i`, `tar`, `ln`, `curl -O` and the others) or a line that it
+cannot read (T1485). The targets that it reads are those of a redirection, the
+placed write programs below (also after a wrapper, such as `env rm`), `sed -i`,
+`chmod`, `chown`, `chgrp` and `chflags`, `ghTargets`, `curlTargets`, the git
+forms of `readOnly` below, and `git diff`, `show` and `log` with an absolute
+`--output`. The Claude hook's stop check (core's `checkoutMarks` and
+`changedCheckouts`, in `agent-rules.mjs`) is the backup: it names each checkout
+whose `git status --porcelain=v2 --branch` changed while a read-only helper ran.
 
 With `protect`, two more forms are read (T1153):
 
@@ -55,9 +62,8 @@ With `protect`, two more forms are read (T1153):
   `||`, or in the background; a use before the assignment or in single quotes;
   `$S:h` and `$S[1]` (zsh); and a command with a heredoc, `$'...'` or a
   substitution in double quotes keep the variable as one that the reader
-  cannot tell. `HOME`, `CDPATH`, `PATH`, `IFS`, `PWD` and `OLDPWD` are never
-  read. A command that sets `CDPATH` and has a `cd`, `pushd` or `popd`
-  counts as a write. In a command that sets `HOME`, the reader does not read
+  cannot tell. `CDPATH`, `PATH`, `IFS`, `PWD` and `OLDPWD` are never
+  read, and `HOME` only as the hook's own home (below). In a command that sets `HOME`, the reader does not read
   a `~`, or a `cd` or `pushd` with no folder (also with a redirection or a
   comment after it), as the home folder (`commandWritePart` gives it no
   `home`, T1210): such a folder is not known, so a write after it, or into
@@ -73,11 +79,11 @@ With `protect`, two more forms are read (T1153):
   that is not empty must pass as a target too, because GNU sed reads it as a
   file (`sed -e s/a/b/ -i .env`, F-T1153-9). `gsed` is GNU sed: a separate
   `-i` takes no suffix. An option that the
-  reader does not know, or a wrapper before sed (`xargs sed -i`), counts.
-  `perl -i` and `ruby -i` still count. A limit: the reader does not read the
+  reader does not know gives no target that the reader can tell. A limit: the reader does not read the
   sed script, so a `w` command in it writes where it names. Each
 hook keeps the old temp-only rule for the lead, and when it cannot read the
-logbook roots.
+logbook roots: without `protect`, every write form counts, also one whose
+target the reader cannot tell.
 
 Inline code (`runsCode`, also `inlineCode` for the proof check) counts when a
 word of a command names an interpreter and a later word is a code option
@@ -126,8 +132,9 @@ joins them, up to the next `--next` or `-:`, F-T1210-7, F-T1210-11), `-D`, `-c`,
 
 For a read-only role and the chief, `literalNames` also reads `$TMPDIR` and
 `${TMPDIR}` as the value of the hook's own `TMPDIR` (`readOnlyPlace` and
-`chiefShellProblem` give it as `known`, from one function, F-T1210-17),
-when the command does not name `TMPDIR` as a word (no `TMPDIR=`, `export` or
+`chiefShellProblem` give it as `known`, from one function, F-T1210-17), and for a
+read-only role `$HOME` as the hook's home (T1485), each
+when the command does not name it as a word (no `TMPDIR=`, `export` or
 `${TMPDIR:-x}`). The target then counts as a literal path: a protected place
 stays refused, also when `TMPDIR` names one (T1210).
 

@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
+import { readLocalGit } from "./local-git.mjs";
 import { canonical } from "./protected-paths.mjs";
 import { commandWritePart, gitDestroysWork, literalNames, removalOutsideRun, scratchTarget } from "./shell-write-policy.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
@@ -58,7 +60,7 @@ export function readOnlyPlace(roots, env = process.env, settings = {}) {
   const protect = [...roots.map((path) => ({ path, name: "the logbook" })), { path: worktreeRoot(env), name: "the sage worktrees folder" },
     ...Object.entries(settings).filter(([, path]) => path).map(([name, path]) => ({ path, name })),
     ...HOME_PLACES.map((file) => ({ path: join(home, file), name: `~/${file}`, prefix: file === ".claude.json" }))];
-  return { readOnly: true, protect, home, known: knownNames(env) };
+  return { readOnly: true, protect, home, known: { ...knownNames(env), HOME: home } };
 }
 const knownNames = (env) => ({ TMPDIR: env.TMPDIR });
 export const CHIEF_WORKTREE = 'sage mode is on, so the chief does not change a git work tree in the sage worktrees folder (~/sage-worktrees): a task worktree or a clone there holds repository files, and rm -rf can lose uncommitted work. This change writes into a work tree there, or removes a folder that holds one. To remove a worktree, run git worktree remove <path> (without --force): git refuses a worktree with changes. For a clone or any other change, brief an implementer or ask the owner. Folders there that hold no work tree stay your scratch place.';
@@ -75,7 +77,21 @@ export function chiefShellProblem(command, cwd, env = process.env) {
 export const READ_ONLY_SHELL_WAY = "To keep output or a probe, redirect it into your scratch folder in the temp folder, with a literal path (for example > /tmp/<run>/out.txt). To try a changed copy, write the copy the same way: git show <sha>:<path> | sed 's/a/b/' > /tmp/<run>/copy.mjs. To check out a head, make a worktree in your scratch folder: git worktree add --detach /tmp/<run>/head <sha>; git commands run there.";
 export const READ_ONLY_PAGE_NOTE = "The investigate agent writes only its pages, in the task's pages folder that its brief names, and files in its scratch folder.";
 const quotedPart = (text) => `"${[...String(text).replace(/\\\n/g, "").replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`\u2018-\u201f\uff02\\]/gu, "")].slice(0, 60).join("")}"`;
-export const readOnlyShell = (role, { part, place, error } = {}) => error ? unreadable(error) : `in sage mode, the ${role} agent changes no file in the project, the logbook or the agent's settings, also not from the shell, so ${quotedPart(part)} is refused: ${place ? `it writes into ${place}. The agent has no write form` : "it has a write form"} into the project's checkout, the sage worktrees folder, the logbook, an agent config folder (~/.claude, ~/.claude.json and its backups, ~/.codex, or the folder that the provider's setting names), ~/.ssh or a shell start file (~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin, ~/.zlogout, ~/.bashrc, ~/.bash_profile, ~/.bash_login, ~/.bash_logout or ~/.profile), or a write form whose target the hook cannot tell (for example code in node -e, tar, a pattern, a variable that the command does not set to a literal path before, or a git command that changes the checkout, such as git checkout, reset, commit or branch -D). A write into another folder passes, with a literal path, $TMPDIR or a variable set to a literal path earlier in the command; sed -i, curl -o and find -exec ls too. ${role === "investigate" ? `${READ_ONLY_PAGE_NOTE} Redirect a page into its pages folder, with a literal path.` : "Report the finding instead."} ${READ_ONLY_SHELL_WAY}`;
+const PROTECTED = "the project's checkouts (its main checkout and each worktree of it that is not in the temp folder), the sage worktrees folder, the logbook, an agent config folder (~/.claude, ~/.claude.json and its backups, ~/.codex, or the folder that the provider's setting names), ~/.ssh and the shell start files (~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin, ~/.zlogout, ~/.bashrc, ~/.bash_profile, ~/.bash_login, ~/.bash_logout and ~/.profile)";
+export const readOnlyShell = (role, { part, place, error } = {}) => error ? unreadable(error) : `in sage mode, the ${role} agent changes no file in a protected place, also not from the shell, so ${quotedPart(part)} is refused: ${place ? `it writes into ${place}` : "it has a write form outside your scratch folder, or one whose target the hook cannot tell"}. The protected places are ${PROTECTED}. There the agent runs no git command that changes the checkout either, such as git checkout, reset, clean, commit or branch -D.${place ? " A write into any other folder passes, and so does a command whose target the hook cannot tell." : ""} ${role === "investigate" ? `${READ_ONLY_PAGE_NOTE} Redirect a page into its pages folder, with a literal path.` : "Report the finding instead."} ${READ_ONLY_SHELL_WAY}`;
+const gitRead = (folder, args) => readLocalGit(folder, args, undefined, { timeout: 1500 }).toString();
+const marksOf = (folders) => Object.fromEntries([...new Set(folders.filter(Boolean))].flatMap((folder) => {
+  try { return [[folder, createHash("sha256").update(gitRead(folder, ["status", "--porcelain=v2", "--branch"]).replace(/^# branch\.(?:upstream|ab) .*\n/gm, "")).digest("hex")]]; } catch { return []; }
+}));
+export function checkoutMarks(project, branch) {
+  let trees = [];
+  try { trees = gitRead(project, ["worktree", "list", "--porcelain"]).split("\n\n").map((block) => ({ path: /^worktree (.+)$/m.exec(block)?.[1], branch: /^branch (.+)$/m.exec(block)?.[1] })); } catch {}
+  return marksOf([trees[0]?.path, branch && trees.find((tree) => tree.branch === `refs/heads/${branch}`)?.path]);
+}
+export function changedCheckouts(marks) {
+  const now = marksOf(Object.keys(marks ?? {}));
+  return Object.keys(now).filter((folder) => now[folder] !== marks[folder]);
+}
 const REMOVES_ANYWHERE = new Set(["implementer", "lead"]);
 export function helperRemovalProblem(role, commands, cwd, run) {
   if (REMOVES_ANYWHERE.has(role)) return undefined;

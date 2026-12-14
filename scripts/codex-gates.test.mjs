@@ -326,8 +326,7 @@ test("T960: the Claude hook and the Codex gate give the chief the same answer to
 const RO_REFUSED = ["git reset --hard", "git reset --hard HEAD~1", "git checkout -- .", "git checkout claude/t1", "git switch main", "git restore .", "git restore --staged src/a.js",
   "git clean -fd", "git apply fix.patch", "git am fix.mbox", "git merge main", "git pull", "git rebase main", "git cherry-pick abc1234", "git revert HEAD", "git commit -am 'a fix'",
   "git add -A", "git branch -D claude/t1", "git branch -m old new", "git branch --set-upstream-to=origin/main", "git config user.email a@b.example", "git config --unset core.hooksPath",
-  "git config --global user.name x", "git -C /work/project reset --hard", "git worktree add .claude/worktrees/x",
-  "git worktree remove .claude/worktrees/x", "git -C $WT reset --hard", "git --work-tree=/tmp/notes/head checkout .", `awk '{print > "out.txt"}' a.txt`, "chmod +x src/a.sh"];
+  "git -C /work/project reset --hard", "git worktree add .claude/worktrees/x", "git worktree remove .claude/worktrees/x", "chmod +x src/a.sh"];
 const RO_SCRATCH = mkdtempSync(join(tmpdir(), "sage-t936-ro-"));
 process.on("exit", () => rmSync(RO_SCRATCH, { recursive: true, force: true }));
 const RO_RUNS = [`cd ${RO_SCRATCH} && git checkout main`, "git worktree add ../wt claude/t1", `git worktree add --detach /tmp/notes/head ${SHA}`, `git -C /work/project worktree add --detach /tmp/notes/head ${SHA}`, "git -C /tmp/notes/head checkout main",
@@ -335,7 +334,8 @@ const RO_RUNS = [`cd ${RO_SCRATCH} && git checkout main`, "git worktree add ../w
   "git fetch origin", "git log --oneline -5", "git diff main...HEAD", "git show HEAD:src/a.js", "git status", "git branch -a", "git branch --sort -committerdate", "git branch --show-current",
   "git config --get user.email", "git config user.email", "git config --list", "git apply --check fix.patch", "git apply --stat fix.patch", "git clean -n", "git add -n .", "git commit --dry-run",
   "echo x > /tmp/notes/out.txt", "npm test > /tmp/notes/test.txt 2>&1", "chmod +x /tmp/notes/fake/ps", `awk '$3 > 100' a.txt`, "npm test",
-  `awk '{ print ($1 > 3) }' a.txt`, `awk '{ print "bad row" > "/dev/stderr" }' a.txt`];
+  `awk '{ print ($1 > 3) }' a.txt`, `awk '{ print "bad row" > "/dev/stderr" }' a.txt`,
+  "git config --global user.name x", "git -C $WT reset --hard", "git --work-tree=/tmp/notes/head checkout .", `awk '{print > "out.txt"}' a.txt`];
 test("T936: a read-only role's git that changes the checkout is refused in both providers, and runs in a scratch worktree; the implementer runs it", async (t) => {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
@@ -348,12 +348,12 @@ test("T936: a read-only role's git that changes the checkout is refused in both 
     for (const command of [...RO_REFUSED, ...RO_RUNS]) {
       const refused = role !== "implementer" && RO_REFUSED.includes(command);
       const c = claude(command, `sage:${role}`), x = denied(await g.run(pre("Bash", command, who)));
-      assert.deepEqual({ claude: c === undefined ? "runs" : c.includes(`the ${role} agent changes no file in the project, the logbook or the agent's settings, also not from the shell`) ? "refused" : c, codex: x === undefined ? "runs" : [RO_SHELL(role), RO_SHELL(role, null)].includes(x) ? "refused" : x },
+      assert.deepEqual({ claude: c === undefined ? "runs" : c.includes(`the ${role} agent changes no file in a protected place, also not from the shell`) ? "refused" : c, codex: x === undefined ? "runs" : [RO_SHELL(role), RO_SHELL(role, null)].includes(x) ? "refused" : x },
         refused ? { claude: "refused", codex: "refused" } : { claude: "runs", codex: "runs" }, `${role}: ${command}`);
     }
   }
   const why = claude("git reset --hard", "sage:code-reviewer");
-  for (const part of ["a git command that changes the checkout, such as git checkout, reset, commit or branch -D", "git worktree add --detach /tmp/<run>/head <sha>"]) assert.ok(why.includes(part), part);
+  for (const part of ["no git command that changes the checkout either, such as git checkout, reset, clean, commit or branch -D", "git worktree add --detach /tmp/<run>/head <sha>"]) assert.ok(why.includes(part), part);
   const codexWhy = denied(await g.run(pre("Bash", "git checkout claude/t1", child("sage_code_reviewer_t1_r2")))) ?? "";
   assert.ok(codexWhy.includes("To check out a head, make a worktree in your scratch folder: git worktree add --detach /tmp/<run>/head <sha>; git commands run there"), codexWhy);
   const wt = scratchWorktree(t);
@@ -363,7 +363,7 @@ test("T936: a read-only role's git that changes the checkout is refused in both 
   }
 });
 
-test("T1153: a read-only role writes anywhere but the project's checkouts and the logbook, in both providers; an unknown target and the lead keep the old rule", async (t) => {
+test("T1153, T1485: a read-only role writes anywhere but the protected places, in both providers; a target that the hook cannot tell passes; the lead keeps the old rule", async (t) => {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const { sharedRoot } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
   let run;
@@ -395,20 +395,17 @@ test("T1153: a read-only role writes anywhere but the project's checkouts and th
   const REFUSED = ["echo x > out.txt", "echo x >> src/a.js", "printf x | tee notes.txt", "cp /tmp/x/a src/a.js", "mv src/a.js /tmp/x/a", "rm -rf src", "rmdir src", "touch new.txt",
     "git checkout main", "chmod +x src/a.sh", `echo x > ${project}/a.txt`, "cd src && echo x > ../a.txt", "cd /tmp && echo x > " + project + "/a.txt", `echo x > /tmp/../${project}/a.txt`,
     `cd /tmp/x && cp a ${project}/src/b`, "echo x > /work/sage-worktrees/t1/a.txt", `echo x > ${logbook}/p-abc/tasks.tsv`, `cd ${logbook} && rm -f p-abc/runs.tsv`, `cp /tmp/x/a ${shared}/bindings.tsv`,
-    `rm -rf ${home}`, "rm -rf /", "echo x > $OUT", "echo x > /tmp/*/out.txt", "echo x > $(mktemp)", "cp a $DEST", "cd $DIR && echo x > out.txt", `node -e "require('fs').writeFileSync('/tmp/x/a', 'x')"`];
+    `rm -rf ${home}`, "rm -rf /"];
   REFUSED.push(
     `echo x > ${worktrees}/sage-abc/R1-t1/a.js`, `echo x > ${worktrees}/sage-abc/pages/T1/a.md`, `rm -rf ${worktrees}`, `echo x > ${link}/a.txt`,
-    `S=${project}; echo x > $S/a.txt`, `S=${logbook}; echo x > $S/p-abc/tasks.tsv`, `S=/tmp/x; S=${project}; echo x > $S/a.txt`, `S=/tmp/x; echo x > $S/a; S=${project}`,
-    "(S=/tmp/x); echo x > $S/a", "true && S=/tmp/x; echo x > $S/a", "echo a | S=/tmp/x; echo x > $S/a", "S=/tmp/x & echo x > $S/a", "echo x > $S/a; S=/tmp/x",
-    "S=/tmp/x; bash -c 'echo x > $S/a'", "S=/tmp/x; echo x > \\$S", "S=$(mktemp -d); echo x > $S/a", "S=~/x; echo x > $S/a", "S=/tmp/*; echo x > $S/a", "S=/tmp/x; T=$S/y; echo x > $T",
-    "S=/tmp/x; echo x > ${S:-.}/a", "S=/tmp/x; echo x > $S:h/a", "S=out; echo x > $S", `S=/tmp/x; git -C $S/../..${project} checkout main`, `HOME=${project}; cd ~ && echo x > a.txt`, `HOME=${project} sh -c "cd ~ && echo x > a.txt"`, "S=/tmp/x; cat > $S/a <<EOF\nx\nEOF",
-    "sed -i '' s/a/b/ src/a.js", "sed -i '' s/a/b/ /tmp/x/a src/a.js", "cd src && sed -i '' s/a/b/ a.js", "sed -i '' s/a/b/ $F", "sed -i '' s/a/b/ /tmp/*/a", "ls | xargs sed -i '' s/a/b/",
-    `sed -i '' s/a/b/ /tmp/x/../..${project}/a`, `sed -i '' s/a/b/ ${link}/a.txt`, "sed -i -Q s/a/b/ /tmp/x/a", `sed --in-place=.bak s/a/b/ ${logbook}/p-abc/tasks.tsv`, "S=src; sed -i '' s/a/b/ $S/a.js",
-    "perl -i -pe s/a/b/ /tmp/x/a", ...LAUNCHED_CODE, "gsed -e s/a/b/ -i .env", "sed -e s/a/b/ -i .env", "gsed -i '' s/a/b/ /tmp/x/a", `sed -e s/a/b/ -i ${project}/.env`,
+    `S=${project}; echo x > $S/a.txt`, `S=${logbook}; echo x > $S/p-abc/tasks.tsv`, "S=out; echo x > $S", `S=/tmp/x; git -C $S/../..${project} checkout main`,
+    "sed -i '' s/a/b/ src/a.js", "sed -i '' s/a/b/ /tmp/x/a src/a.js", "cd src && sed -i '' s/a/b/ a.js",
+    `sed -i '' s/a/b/ /tmp/x/../..${project}/a`, `sed -i '' s/a/b/ ${link}/a.txt`, `sed --in-place=.bak s/a/b/ ${logbook}/p-abc/tasks.tsv`, "S=src; sed -i '' s/a/b/ $S/a.js", "gsed -e s/a/b/ -i .env", "sed -e s/a/b/ -i .env", "gsed -i '' s/a/b/ /tmp/x/a", `sed -e s/a/b/ -i ${project}/.env`,
     "IFS=:; S=/tmp/x:src; rm -rf $S", "IFS=: S=/tmp/x:src; rm -rf $S", "export IFS=:; S=/tmp/x:src; rm -rf $S");
+  const UNTOLD = ["echo x > $OUT", "echo x > /tmp/*/out.txt", "echo x > $(mktemp)", "cp a $DEST", "cd $DIR && echo x > out.txt", `node -e "require('fs').writeFileSync('/tmp/x/a', 'x')"`, `S=/tmp/x; S=${project}; echo x > $S/a.txt`, `S=/tmp/x; echo x > $S/a; S=${project}`, "(S=/tmp/x); echo x > $S/a", "true && S=/tmp/x; echo x > $S/a", "echo a | S=/tmp/x; echo x > $S/a", "S=/tmp/x & echo x > $S/a", "echo x > $S/a; S=/tmp/x", "S=/tmp/x; bash -c 'echo x > $S/a'", "S=/tmp/x; echo x > \\$S", "S=$(mktemp -d); echo x > $S/a", "S=~/x; echo x > $S/a", "S=/tmp/*; echo x > $S/a", "S=/tmp/x; T=$S/y; echo x > $T", "S=/tmp/x; echo x > ${S:-.}/a", "S=/tmp/x; echo x > $S:h/a", `HOME=${project}; cd ~ && echo x > a.txt`, `HOME=${project} sh -c "cd ~ && echo x > a.txt"`, "S=/tmp/x; cat > $S/a <<EOF\nx\nEOF", "sed -i '' s/a/b/ $F", "sed -i '' s/a/b/ /tmp/*/a", "ls | xargs sed -i '' s/a/b/", "sed -i -Q s/a/b/ /tmp/x/a", "perl -i -pe s/a/b/ /tmp/x/a", ...LAUNCHED_CODE];
   for (const [role, name] of [["code-reviewer", "sage_code_reviewer_t1_r2"], ["security-reviewer", "sage_security_reviewer_t1_r3"], ["qa", "sage_qa_t1_r4"], ["evidence-review", "sage_evidence_review_t1_r5"]]) {
     run = `R${/_r(\d+)$/.exec(name)[1]}`;
-    for (const command of [...RUNS, `rm -rf /tmp/${run}/x`]) assert.deepEqual(await both(command, role, name), { claude: "runs", codex: "runs" }, `${role}: ${command}`);
+    for (const command of [...RUNS, ...UNTOLD, `rm -rf /tmp/${run}/x`]) assert.deepEqual(await both(command, role, name), { claude: "runs", codex: "runs" }, `${role}: ${command}`);
     for (const command of [...REFUSED, "rm -rf /tmp/x", "rm -rf /tmp/R999/x"]) assert.deepEqual(await both(command, role, name), { claude: "refused", codex: "refused" }, `${role}: ${command}`);
   }
   run = undefined;
@@ -423,8 +420,8 @@ test("T1153: a read-only role writes anywhere but the project's checkouts and th
     ["mkdir -p /tmp/x/notes && cp README.md /tmp/x/notes/a.md && rm -rf src", "rm -rf src"], [`sed -e s/a/b/ -i ${project}/.env`, `sed -e s/a/b/ -i ${project}/.env`.slice(0, 60)]]) {
     const got = await text(command);
     assert.equal(got.codex, got.claude.replace(/\.$/, ""), `one refusal text in both providers: ${command}`);
-    assert.ok(got.claude.includes(`the qa agent changes no file in the project, the logbook or the agent's settings, also not from the shell, so "${part}" is refused`), got.claude);
-    assert.ok(got.claude.includes("into the project's checkout, the sage worktrees folder, the logbook, an agent config folder"), "the text names the protected places");
+    assert.ok(got.claude.includes(`the qa agent changes no file in a protected place, also not from the shell, so "${part}" is refused`), got.claude);
+    assert.ok(got.claude.includes("The protected places are the project's checkouts (its main checkout and each worktree of it that is not in the temp folder), the sage worktrees folder, the logbook, an agent config folder"), "the text names the protected places");
   }
 });
 

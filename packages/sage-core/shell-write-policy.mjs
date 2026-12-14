@@ -95,7 +95,7 @@ function placedTargets(name, args) {
   if (!operands.length || options.some((a) => /^-[^-]*t|^--t/.test(a))) return true;
   return name === "cp" ? operands.slice(-1) : operands;
 }
-function writesIn({ words }, runs, placed, protect) {
+function writesIn({ words }, runs, placed) {
   const low = words.map((w) => w.toLowerCase());
   const base = words.map(programName);
   const at = low.findIndex((w) => !/^\w+=/.test(w)), program = base[at] ?? "";
@@ -104,7 +104,7 @@ function writesIn({ words }, runs, placed, protect) {
   const has = (re) => base.some((w) => re.test(w) && runs.has(w));
   return (
     base.some((w) => WRITE_NAMES.has(w) && runs.has(w) && !(placed && PLACED.has(w))) || (runs.has("uniq") && uniqWrites(words, base)) ||
-    (has(protect ? /^perl$|^ruby$/ : /^g?sed$|^perl$|^ruby$/) && low.some((w) => /^-[a-z]*i|^--in-place/.test(w))) ||
+    (has(/^g?sed$|^perl$|^ruby$/) && low.some((w) => /^-[a-z]*i|^--in-place/.test(w))) ||
     (has(/^[gmn]?awk$/) && (low.includes("inplace") || words.some(awkWrites))) ||
     (has(/^g?sort$/) && low.some((w) => /^-[a-z]*o|^--o/.test(w))) ||
     (has(/^find$/) && low.some((w, k) => /^-(?:delete|fprint|fprint0|fprintf|fls)$/.test(w) || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && !FIND_READS.test(programName(low[k + 1] ?? ""))))) ||
@@ -243,22 +243,25 @@ function realPath(path, links = 40) {
 }
 const under = (path, folder) => path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 const meets = (path, folder) => path === folder || under(path, folder) || under(folder, path);
-function intoScratch({ target, dir, uncertainDirectory }, cwd, scratch, place = {}) {
-  const { home, guard = [], protect } = place;
+function targetPaths({ target, dir, uncertainDirectory }, cwd, home) {
   const word = home && /^~(?:\/|$)/.test(target) ? home + target.slice(1) : target;
-  if ((!protect && !scratch.length) || uncertainDirectory || /[$`*?[\]{}~!]/.test(word)) return false;
+  if (uncertainDirectory || /[$`*?[\]{}~!]/.test(word)) return undefined;
   const written = isAbsolute(word) ? word : `${resolve(dir ?? cwd)}/${word}`;
-  const paths = [...new Set([resolve(written), written].flatMap((absolute) => [join(realPath(dirname(absolute)), basename(absolute)), realPath(absolute)]))];
-  if (protect) {
-    const open = scratch.map((folder) => realPath(resolve(folder)));
-    const places = [...checkouts(cwd, scratch).map((path) => ({ path, name: "the project's checkout" })), ...protect.map((p) => ({ ...p, path: realPath(resolve(p.path)), prefix: p.prefix && join(realPath(dirname(resolve(p.path))), basename(p.path)) }))];
-    const hits = ({ path: folder, prefix }, path) => (meets(path, folder) || (prefix && path.startsWith(prefix))) && !open.some((inner) => under(inner, folder) && under(path, inner));
-    const hit = paths.flatMap((path) => places.filter((p) => hits(p, path)))[0];
-    place.hit ??= hit?.name;
-    return !hit;
-  }
+  return [...new Set([resolve(written), written].flatMap((absolute) => [join(realPath(dirname(absolute)), basename(absolute)), realPath(absolute)]))];
+}
+function intoScratch(target, cwd, scratch, { home, guard = [] } = {}) {
+  const paths = scratch.length ? targetPaths(target, cwd, home) : undefined;
+  if (!paths) return false;
   const project = mainCheckout(realPath(resolve(cwd)));
   return paths.every((path) => !meets(path, project) && scratch.some((folder) => under(path, realPath(resolve(folder)))) && !inWorkTree(path, guard));
+}
+function protectedHit(target, cwd, scratch, { home, protect }) {
+  const paths = targetPaths(target, cwd, home);
+  if (!paths) return undefined;
+  const open = scratch.map((folder) => realPath(resolve(folder)));
+  const places = [...checkouts(cwd, scratch).map((path) => ({ path, name: "the project's checkout" })), ...protect.map((p) => ({ ...p, path: realPath(resolve(p.path)), prefix: p.prefix && join(realPath(dirname(resolve(p.path))), basename(p.path)) }))];
+  const hits = ({ path: folder, prefix }, path) => (meets(path, folder) || (prefix && path.startsWith(prefix))) && !open.some((inner) => under(inner, folder) && under(path, inner));
+  return paths.flatMap((path) => places.filter((p) => hits(p, path)))[0]?.name;
 }
 function checkouts(cwd, scratch) {
   const main = mainCheckout(realPath(resolve(cwd))), list = join(main, ".git", "worktrees"), folders = [main];
@@ -310,25 +313,51 @@ function inProject({ target, dir, uncertainDirectory }, cwd) {
 export const commandWrites = (...args) => commandWritePart(...args) !== undefined;
 export function commandWritePart(text, cwd, scratch = [], { readOnly = false, placed = false, home, guard, protect, known } = {}) {
   if (typeof text === "string" && HOME_SET.test(text)) home = null;
-  const place = { home, guard, protect }, part = writePart(text, cwd, scratch, { readOnly, placed, home, protect, known }, place);
-  return part === undefined ? undefined : { part, place: place.hit, ...(place.error ? { error: place.error } : {}) };
+  if (protect) return protectedWrite(text, cwd, scratch, { home, protect, known });
+  const place = { home, guard }, part = writePart(text, cwd, scratch, { readOnly, placed, home, known }, place);
+  return part === undefined ? undefined : { part, ...(place.error ? { error: place.error } : {}) };
 }
-function writePart(text, cwd, scratch, { readOnly, placed, home, protect, known }, place) {
+const listed = (targets) => (Array.isArray(targets) ? targets : []);
+function namedTargets(entry) {
+  const { word, args } = entry.run, name = programName(word);
+  if (PLACED.has(name)) return listed(placedTargets(name, args));
+  if (/^g?sed$/.test(name)) return listed(sedTargets(args, name === "sed"));
+  if (/^(?:chmod|chown|chgrp|chflags)$/.test(name)) return modeTargets(name, args);
+  if (name === "git") return [...listed(gitTargets(args)), ...(gitOutputEvidence(entry)?.targets ?? [])];
+  return listed(name === "gh" ? ghTargets(args) : name === "curl" ? curlTargets(args) : []);
+}
+function protectedWrite(text, cwd, scratch, { home, protect, known }) {
+  if (typeof text !== "string") return undefined;
+  let evidence;
+  try {
+    evidence = programsRun(known ? literalNames(text, known) : text, cwd, undefined, { contextEvidence: true, redirectParts: true, ...(home !== undefined ? { home } : {}) });
+  } catch {
+    return undefined;
+  }
+  const place = (target) => protectedHit(target, cwd, scratch, { home, protect });
+  for (const redirect of evidence.redirects.filter(toFile)) {
+    const hit = place(redirect);
+    if (hit) return { part: `${redirect.operator} ${redirect.target}`, place: hit };
+  }
+  for (const entry of evidence.programs) {
+    const hit = namedTargets(entry).map((target) => place(at(entry, target))).find(Boolean);
+    if (hit) return { part: [entry.run.word, ...entry.run.args].join(" "), place: hit };
+  }
+  return undefined;
+}
+function writePart(text, cwd, scratch, { readOnly, placed, home, known }, place) {
   const whole = String(text);
-  placed ||= Boolean(protect);
   if (typeof text !== "string") return whole;
   try {
-    if (protect && CDPATH_SET.test(text) && /\b(?:cd|pushd|popd)\b/.test(text)) return whole;
     if (known) text = literalNames(text, known);
     const commands = shellCommands(text);
     const evidence = programsRun(text, cwd, undefined, { contextEvidence: true, redirectParts: true, ...(home !== undefined ? { home } : {}) });
     const runs = new Set(evidence.programs.map(({ run }) => programName(run.word)));
-    const command = commands.find((command) => writesIn(command, runs, placed, Boolean(protect)));
+    const command = commands.find((command) => writesIn(command, runs, placed));
     if (command) return command.words.join(" ");
     const placeWrites = (entry, i) => {
       const name = programName(entry.run.word), wrapped = Boolean(evidence.programs[i - 1]?.wrapper);
       if (placed && PLACED.has(name)) return wrapped || outsideScratch(placedTargets(name, entry.run.args), entry, cwd, scratch, place);
-      if (protect && /^g?sed$/.test(name)) { const files = sedTargets(entry.run.args, name === "sed"); return (wrapped && files !== EMPTY) || outsideScratch(files, entry, cwd, scratch, place); }
       if (/^(?:chmod|chown|chgrp|chflags)$/.test(name)) return modeTargets(name, entry.run.args).some((target) => inProject(at(entry, target), cwd));
       return outsideScratch(name === "gh" ? ghTargets(entry.run.args) : name === "curl" ? curlTargets(entry.run.args) : readOnly && name === "git" ? gitTargets(entry.run.args) : [], entry, cwd, scratch, place);
     };
@@ -341,7 +370,7 @@ function writePart(text, cwd, scratch, { readOnly, placed, home, protect, known 
     return whole;
   }
 }
-const EMPTY = [], SED_FLAGS = new Set(["--quiet", "--silent", "--regexp-extended", "--separate", "--unbuffered", "--null-data", "--posix", "--debug", "--sandbox", "--follow-symlinks", "--binary"]);
+const SED_FLAGS = new Set(["--quiet", "--silent", "--regexp-extended", "--separate", "--unbuffered", "--null-data", "--posix", "--debug", "--sandbox", "--follow-symlinks", "--binary"]);
 function sedTargets(args, bsd) {
   let inPlace = false, script = false;
   const operands = [], suffixes = [];
@@ -362,12 +391,12 @@ function sedTargets(args, bsd) {
       }
     } else operands.push(arg);
   }
-  return !inPlace ? EMPTY : [...suffixes, ...(script ? operands : operands.slice(1))];
+  return !inPlace ? [] : [...suffixes, ...(script ? operands : operands.slice(1))];
 }
 
 const SAFE_VALUE = /^[\w./@%+,:=-]+$/, KEPT_NAMES = /^(?:HOME|CDPATH|PWD|OLDPWD|IFS|PATH|ENV|BASH_ENV|ZDOTDIR)$/;
 const setsName = (name) => new RegExp(String.raw`(?<![\w$])${name}\+?=|\$\{${name}:?[=?]|\b(?:export|declare|typeset|local|readonly|read|unset|for|select|getopts|mapfile|readarray|printf|vared|zparseopts)\b[^;&|\n]*(?<![\w$])(?<!\$\{)${name}(?!\w)`);
-const HOME_SET = setsName("HOME"), CDPATH_SET = setsName("CDPATH");
+const HOME_SET = setsName("HOME");
 function scanNames(text) {
   const bare = new Map(), uses = [], bad = new Set(), add = (name, at) => bare.set(name, [...(bare.get(name) ?? []), at]);
   let state = "plain";
