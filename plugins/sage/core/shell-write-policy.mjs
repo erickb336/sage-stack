@@ -198,7 +198,7 @@ function gitTargets(args, destroys = false) {
     change ||= /^(?:set|unset|rename-section|remove-section|edit)$/.test(operands[0] ?? "") || (operands.length > 1 && !/^(?:get|list)$/.test(operands[0]));
     return !change ? [] : rest.some((a) => /^--(?:global|system)$/.test(a)) ? true : [tree];
   }
-  const into = (paths) => paths.map((p) => (isAbsolute(p) ? p : join(tree, p)));
+  const into = (paths) => paths.map((p) => (isAbsolute(p) || /^~(?:\/|$)/.test(p) ? p : join(tree, p)));
   if (sub === "clone" || sub === "init") {
     const operands = [], gitDirs = [];
     for (let i = 0; i < rest.length; i++) {
@@ -331,8 +331,8 @@ function protectedWrite(text, cwd, scratch, { home, protect, known }) {
   let evidence;
   try {
     evidence = programsRun(known ? literalNames(text, known) : text, cwd, undefined, { contextEvidence: true, redirectParts: true, ...(home !== undefined ? { home } : {}) });
-  } catch {
-    return undefined;
+  } catch (error) {
+    return { part: text, error };
   }
   const place = (target) => protectedHit(target, cwd, scratch, { home, protect });
   for (const redirect of evidence.redirects.filter(toFile)) {

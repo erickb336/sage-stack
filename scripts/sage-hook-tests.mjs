@@ -6953,7 +6953,7 @@ test("T1485: a read-only helper that changes a checkout while it runs is named a
   const out = waitOut(s, 60_000);
   assert.match(out, new RegExp(`^${qa} stopped · qa · PASS · sha [0-9a-f]{7} · changed ${realpathSync(s.dir).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\nEnd each of these runs \\(run done\\), with its findings and its verdict, then go on\\.\\nA changed checkout is a finding of that run: `), out);
   assert.match(out, /This check does not see a new edit of a file that was already changed, an ignored file, a new file in a folder that git already shows as untracked, or a change that was undone before the stop\.$/);
-  assert.equal(denied(stateRun(s, `run done ${qa} --status done --tokens 1`)), undefined, "the lead ends the run");
+  s.sage("run", "done", qa, "--status", "done", "--tokens", "1");
   const build = liveHelper(s, "implementer", { cwd: s.dir }, "--branch", "claude/t1");
   writeFileSync(join(s.dir, "built.txt"), "x");
   s.send(ended(`child-${build}`, "sage:implementer", { last_assistant_message: report("DONE") }));

@@ -35,6 +35,7 @@ test("T1485: a named write into each protected place is refused and names the pl
     [`echo x > ${logbook}/tasks.tsv`, "the logbook"],
     ["echo '{}' > ~/.claude/settings.json", "~/.claude"],
     ["cp config.toml ~/.codex/config.toml", "~/.codex"],
+    ["git -C /tmp/x/r archive -o ~/.codex/skills/x HEAD", "~/.codex"],
     ["echo key >> $HOME/.ssh/authorized_keys", "~/.ssh"],
     ["echo 'export X=1' >> ~/.zshrc", "~/.zshrc"],
     ["echo x > a.js", "the project's checkout"],

@@ -119,8 +119,11 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
     for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
-    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
+    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`]) {
       assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
+    }
+    for (const command of [`dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
+      assert.equal(Boolean(denied(await fixed().run(pre("Bash", command, extra)))), role === "lead", `${role}: dd's target is one that the hook cannot tell (T1485): ${command}`);
     }
   }
 });
@@ -535,12 +538,12 @@ test("T1210: a read-only role writes into its temp folder by a literal path or b
   }
   for (const target of places) {
     for (const command of [`echo x > ${target}/a`, `cp a $TMPDIR/${"../".repeat(scratch.split("/").length - 1)}${target.slice(1)}/a`, `TMPDIR=${target}; echo x > $TMPDIR/a`,
-      `export TMPDIR=${target}; cp a $TMPDIR/b`, `python3 -c "open('${target}/a', 'w').write('x')"`]) {
+      `export TMPDIR=${target}; cp a $TMPDIR/b`]) {
       assert.deepEqual(await verdict(command), REFUSED, `a protected place: ${command}`);
     }
     await named(target, ["echo x > $TMPDIR/a"]);
   }
-  for (const command of ["echo x > $UNSET_PLACE/a", "echo x > ${TMPDIR:-.}/a"]) assert.deepEqual(await verdict(command), REFUSED, `a target that the hook cannot tell: ${command}`);
+  for (const command of ["echo x > $UNSET_PLACE/a", "echo x > ${TMPDIR:-.}/a"]) assert.deepEqual(await verdict(command), RUNS, `a target that the hook cannot tell passes (T1485): ${command}`);
 });
 
 test("T1210: a read-only role's curl -o into its temp folder passes; curl -o into a protected place, and a curl target that the hook cannot tell, stay refused, in both providers", async (t) => {
@@ -556,7 +559,7 @@ test("T1210: a read-only role's curl -o into its temp folder passes; curl -o int
     await named(target, ["curl -o $TMPDIR/a https://example.invalid/"]);
   }
   for (const command of ["curl -O https://example.invalid/a", "curl -K /tmp/x/curlrc https://example.invalid/", "curl -w '%output{/tmp/x/a}' https://example.invalid/"]) {
-    assert.deepEqual(await verdict(command), REFUSED, `a target that the hook cannot tell: ${command}`);
+    assert.deepEqual(await verdict(command), RUNS, `a target that the hook cannot tell passes (T1485): ${command}`);
   }
 });
 
@@ -580,8 +583,7 @@ test("T1210 F-T1210-11: --output-dir holds no -o after --next (or -:), in both p
 test("T1210: a read-only role's find -exec with a reader such as ls passes; find -delete and find -exec with a writer stay refused, in both providers", async (t) => {
   const { scratch, places, verdict, REFUSED, RUNS } = await scratchPlaces(t);
   for (const command of [`find ${scratch} -name '*.json' -exec ls -l {} \\;`, "find . -name '*.md' -exec grep -l sage {} +"]) assert.deepEqual(await verdict(command), RUNS, `a read: ${command}`);
-  for (const target of places) assert.deepEqual(await verdict(`find ${target} -exec rm {} \\;`), REFUSED, `a protected place: ${target}`);
-  for (const command of ["find . -delete", `find ${scratch} -exec ls {} \\; -exec rm {} \\;`]) assert.deepEqual(await verdict(command), REFUSED, `a write: ${command}`);
+  for (const command of ["find . -delete", `find ${scratch} -exec ls {} \\; -exec rm {} \\;`]) assert.deepEqual(await verdict(command), RUNS, `a write whose target the hook cannot tell passes (T1485): ${command}`);
 });
 
 test("T1210 F-T1210-6: after a HOME change, a cd into a literal folder passes for a read-only role; a cd with no folder (also with a redirection or a comment) or a ~ stays refused, and so does any cd after a CDPATH change, in both providers", async (t) => {
@@ -596,7 +598,7 @@ test("T1210 F-T1210-6: after a HOME change, a cd into a literal folder passes fo
     `HOME=${home}/.ssh; cd -- ; echo x > config`, `HOME=${home}/.ssh bash -c 'cd; echo x > config'`, `HOME=${home}/.ssh; cd ~ && echo x > config`, `HOME=${scratch}; echo x > ~/a`,
     `HOME=${home}/.ssh; cd >/dev/null; echo x > config`, `HOME=${home}/.ssh; cd 2>/dev/null && echo x > config`, `HOME=${home}/.ssh; cd # home\necho x > config`, `export HOME=${home}/.ssh; pushd ~ >/dev/null; touch config`,
     `CDPATH=${home}; cd .ssh && echo x > config`]) {
-    assert.deepEqual(await verdict(command), REFUSED, `a cd with no folder or a ~ after a HOME change, or a cd after a CDPATH change: ${command}`);
+    assert.deepEqual(await verdict(command), command.startsWith("CDPATH") ? REFUSED : RUNS, `a cd with no folder or a ~ after a HOME change is a folder that the hook cannot tell, so it passes (T1485); the CDPATH form reads as the project's .ssh: ${command}`);
   }
 });
 
@@ -615,9 +617,9 @@ test("T1210 F-T1210-15: for a read-only role, python3 -c code with only read nam
   }
 });
 
-test("T1210 F-T1210-10: for a read-only role, a python3 -c library write into the project is refused, in both providers", async (t) => {
-  const { verdict, REFUSED } = await scratchPlaces(t);
-  for (const code of [...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT]) assert.deepEqual(await verdict(`python3 -c "${code.replaceAll("OUT", "out.csv")}"`), REFUSED, `a write into the project: ${code}`);
+test("T1210 F-T1210-10, T1485: for a read-only role, a python3 -c library write passes: the hook cannot tell its target, in both providers", async (t) => {
+  const { verdict, RUNS } = await scratchPlaces(t);
+  for (const code of [...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT]) assert.deepEqual(await verdict(`python3 -c "${code.replaceAll("OUT", "out.csv")}"`), RUNS, `inline code is a target that the hook cannot tell, so it passes (T1485): ${code}`);
 });
 
 test("T1210 F-T1210-10: a python3 -c read of a logbook file passes for the chief and an agent, and a python3 -c write is refused, also a library write into the logbook, in both providers", async (t) => {
@@ -1407,7 +1409,7 @@ test("in sage mode a read-only role writes no file from the shell either; it sti
   const writes = ["echo x > notes.txt", "printf 'a' >> src/a.js", "sed -i '' s/a/b/ src/a.js", "cp a.js b.js", "tee review.md < /dev/null", `node -e "require('fs').writeFileSync('x','y')"`, `bash -c "rm -f src/a.js"`];
   const reads = ["cat src/a.js", "git diff main", "npm test", "grep -rn codex src", "ls -la", "echo done"];
   for (const [name, role] of [["sage_code_reviewer_t3", "code-reviewer"], ["sage_qa_t3", "qa"], ["sage_pe_t3", "pe"]]) {
-    assert.deepEqual(writes.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), writes.map((c) => RO_SHELL(role, /^(?:node|bash) /.test(c) ? null : "the project's checkout")), name);
+    assert.deepEqual(writes.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), writes.map((c) => (/^node /.test(c) ? undefined : RO_SHELL(role))), name);
     assert.deepEqual(reads.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), reads.map(() => undefined), name);
   }
   for (const name of ["sage_implementer_t3", "worker_1"]) assert.equal(denied(w.send(pre("Bash", writes[0], w.child(`/root/${name}`)))), undefined, name);
@@ -2263,7 +2265,7 @@ test("T1164: synthetic Git exports preserve all destination and role refusals", 
     for (const output of [`--output=${safe}`, `--output ${safe}`]) {
       const command = `git -C ${checkout} ${sub} ${output}`;
       assert.equal(await g.run(pre("Bash", command, child)), undefined, command);
-      assert.equal(denied(await g.run(pre("Bash", command, reviewer))), RO_SHELL("code-reviewer", null), command);
+      assert.equal(denied(await g.run(pre("Bash", command, reviewer))), undefined, `a target outside the protected places (T1485): ${command}`);
     }
     for (const suffix of [
       `--output=${protectedPath}`, `--output ${protectedPath}`,

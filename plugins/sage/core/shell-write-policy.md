@@ -42,8 +42,8 @@ investigate agent its pages folder as scratch, so its pages pass. A target
 that the reader cannot tell (a pattern, a command substitution, a variable
 that it cannot read, or a `cd` into a folder that it cannot follow) does not
 count, and neither do the write forms with no target that the reader knows (code
-in `node -e`, `perl -i`, `tar`, `ln`, `curl -O` and the others) or a line that it
-cannot read (T1485). The targets that it reads are those of a redirection, the
+in `node -e`, `perl -i`, `tar`, `ln`, `curl -O` and the others, T1485). A line that
+the reader cannot read still gives its cause (`{ part, error }`). The targets that it reads are those of a redirection, the
 placed write programs below (also after a wrapper, such as `env rm`), `sed -i`,
 `chmod`, `chown`, `chgrp` and `chflags`, `ghTargets`, `curlTargets`, the git
 forms of `readOnly` below, and `git diff`, `show` and `log` with an absolute
