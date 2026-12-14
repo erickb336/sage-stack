@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { delivery, inert, picker, region, schedule, world } from "./fixtures/preview.mjs";
 
-const engine = requireBrowser();
+const chromium = requireBrowser();
 
 test("local samples run offline, support the keyboard and reset, and each file keeps its own interaction", async t => {
   const { call } = world(t);
   const a = call(picker), b = call(region(a)), c = call(delivery), d = call(schedule(c));
   const samples = [a, b, c, d].map(row => row.url);
-  const browser = await engine.launch();
+  const browser = await chromium.launch();
   try {
     for (const width of [390, 1440]) {
       const context = await browser.newContext({ viewport: { width, height: 840 }, serviceWorkers: "block" });
