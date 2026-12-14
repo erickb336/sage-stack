@@ -921,19 +921,50 @@ test("T931: a sage child, and every child in sage mode, runs no git stash and no
 
 test("T1446: a sage child, and every child in sage mode, runs a claude plugin command only with a scratch HOME and config folder; the chief is not held", async (t) => {
   const thread = (path) => ({ ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: path, source: { subagent: { thread_spawn: { depth: 1 } } } }) });
-  const sageChild = thread("/root/sage_qa_t1_r1"), worker = thread("/root/worker_1");
+  const sageChild = thread("/root/sage_qa_t1_r1"), worker = thread("/root/worker_1"), run = mkdtempSync(join(tmpdir(), "sage-r7185-"));
   const R7185 = ["claude plugin marketplace add /work/sage-stack", "claude plugin install sage@sage", "claude plugin list"];
-  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: the command does not set HOME, so it runs with your real home\. .*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin /;
+  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, in a scratch folder, so ".*" is refused: the command does not set HOME, so it runs with your real home\. .*cd <scratch> && HOME=<scratch>\/home CLAUDE_CONFIG_DIR=<scratch>\/home\/\.claude claude plugin /;
   for (const sage of [true, false]) {
     const g = fixed({ sage });
     for (const command of R7185) {
       assert.match(denied(await g.run(pre("Bash", command, sageChild))) ?? "passed", FIX, `sage mode ${sage}: ${command}`);
-      assert.equal(denied(await g.run(pre("Bash", `HOME=/tmp/r7185/home CLAUDE_CONFIG_DIR=/tmp/r7185/home/.claude ${command}`, sageChild))), undefined, `sage mode ${sage}: scratch homes: ${command}`);
+      assert.equal(denied(await g.run(pre("Bash", `cd ${run} && HOME=${run}/home CLAUDE_CONFIG_DIR=${run}/home/.claude ${command}`, sageChild))), undefined, `sage mode ${sage}: scratch homes: ${command}`);
       assert.equal(denied(await g.run(pre("Bash", command))), undefined, `sage mode ${sage}: the chief runs ${command}`);
     }
   }
   assert.match(denied(await fixed({ sage: true }).run(pre("Bash", "claude plugin list", worker))) ?? "passed", FIX);
   assert.equal(denied(await fixed({ sage: false }).run(pre("Bash", "claude plugin list", worker))), undefined);
+});
+
+test("T1453: the Codex gate keeps the Claude hook's plugin home table, refuses a scratch-home plugin command in a checkout, and refuses a 94 KB plugin chain (fails closed) well within its time limit", async (t) => {
+  const { PLUGIN_HOMES: claude } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url)), { PLUGIN_HOMES: codex } = await import(HOOK);
+  const { TIMEOUTS, DEADLINE_SHARE } = await import(new URL("../plugins/sage-codex/hooks/launch.mjs", import.meta.url));
+  await t.test("F-T1453-3: one table: the Codex gate passes core the same plugin homes as the Claude hook", () => {
+    assert.ok(Array.isArray(codex) && codex.length > 0, "the Codex gate exports its table");
+    assert.deepEqual(codex, claude);
+  });
+  const child = { ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: "/root/sage_implementer_t1_r1", source: { subagent: { thread_spawn: { depth: 1 } } } }) };
+  const run = mkdtempSync(join(tmpdir(), "sage-t1453-")), checkout = join(run, "checkout"), homes = `HOME=${run}/home CLAUDE_CONFIG_DIR=${run}/home/.claude`, g = fixed({ sage: true });
+  mkdirSync(join(checkout, ".git"), { recursive: true });
+  const send = (command, cwd) => g.run(pre("Bash", command, { ...child, cwd }));
+  await t.test("F-T1453-1: a project or local scope, or a scope that the command picks itself, never runs in a checkout", async () => {
+    for (const command of ["claude plugin install sage@sage --scope project", "claude plugin install sage@sage -s local", "claude plugin enable sage@sage", "claude plugin update sage@sage"]) {
+      assert.match(denied(await send(`${homes} ${command}`, checkout)) ?? "passed", new RegExp(`is refused: it runs in ${checkout}, which is not a literal folder under the temp folder, outside your home and any git work tree, and a project or local scope`), command);
+      assert.equal(denied(await send(`${homes} ${command}`, run)), undefined, command);
+      assert.equal(denied(await send(`cd ${run} && ${homes} ${command}`, checkout)), undefined, command);
+    }
+  });
+  await t.test("F-T1453-2: a 94 KB chain of plugin commands is refused, not passed, well within the launcher's deadline", async (t) => {
+    const one = `${homes} claude plugin list`, n = Math.ceil(94_000 / (one.length + 4)), chain = Array(n).fill(one).join(" && ");
+    const deadline = TIMEOUTS.PreToolUse * 1000 * DEADLINE_SHARE;
+    const started = performance.now();
+    const reason = denied(await send(chain, run));
+    const took = performance.now() - started;
+    t.diagnostic(`a chain of ${n} plugin commands (${chain.length} bytes): ${reason ? "refused" : "passed"} in ${Math.round(took)} ms; the launcher's deadline is ${deadline} ms`);
+    assert.match(reason ?? "passed", new RegExp(`^sage: an agent runs at most 10 claude or codex plugin commands in one command, so this command with ${n} is refused: .*Split it into commands of 10 or fewer\\.?$`));
+    assert.ok(took < deadline, `timing-ok: past the deadline the launcher fails open, so the gate must answer before it; at a load average near 56 it answered in 1 to 6 s of ${deadline} ms, and before the cap the chain passed. This run: ${Math.round(took)} ms`);
+    assert.equal(denied(await send(Array(10).fill(one).join(" && "), run)), undefined, "10 plugin commands pass");
+  });
 });
 
 test("T931, T1059, T1079: the board config rule and the pairing rule hold every thread in every mode, for a shell command and a patch; the port rule holds every agent", async (t) => {

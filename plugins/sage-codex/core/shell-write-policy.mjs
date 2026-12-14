@@ -426,6 +426,16 @@ export function literalNames(text, known = {}) {
 }
 const at = ({ run, uncertainDirectory }, target) => ({ target, dir: run.dir, uncertainDirectory });
 export const scratchTarget = (path, cwd, scratch, guard = []) => intoScratch({ target: path }, cwd, scratch, { guard });
+export function scratchFolder(path, scratch) {
+  if (typeof path !== "string" || !isAbsolute(path) || /[$`*?[\]{}~!]/.test(path)) return false;
+  const roots = scratch.map((folder) => realPath(resolve(folder)));
+  return [...new Set([resolve(path), path].flatMap((absolute) => [join(realPath(dirname(absolute)), basename(absolute)), realPath(absolute)]))].every((real) => {
+    const root = roots.find((folder) => under(real, folder));
+    if (!root) return false;
+    for (let dir = real; under(dir, root); dir = dirname(dir)) if (existsSync(join(dir, ".git"))) return false;
+    return true;
+  });
+}
 const outsideScratch = (targets, entry, cwd, scratch, place) => targets === true || targets.some((target) => !intoScratch(at(entry, target), cwd, scratch, place));
 const RECURSIVE = /^-[^-]*[rR]|^--recursive$/;
 function inRunFolder({ target, dir, uncertainDirectory }, cwd, run, temp) {
