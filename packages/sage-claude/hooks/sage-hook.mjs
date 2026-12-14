@@ -115,9 +115,13 @@ const running = (n) => `${n} sage ${n === 1 ? "agent is" : "agents are"} running
 
 export function handle(input, state, slots) {
   spawnRuns.delete(input);
-  const out = handleEvent(input, state, slots);
+  let out = handleEvent(input, state, slots);
+  const allowed = input.hook_event_name === "PreToolUse" && out?.hookSpecificOutput?.permissionDecision !== "deny";
+  if (queueSpawn(input, state) && (allowed || input.hook_event_name === "PostToolUse")) {
+    const unmarked = noteStart(input);
+    if (unmarked && allowed) out = deny("PreToolUse", "agent-start-mark", `the hook could not mark the start of ${unmarked.run} (${unmarked.error}), so its admission would lapse while its agent works. It starts no agent: try again, and tell the user if this comes again.`);
+  }
   if (RULES.has(out ?? {})) keepRefusal(input, out, slots);
-  if (AGENT_TOOLS.test(input.tool_name ?? "") && (input.hook_event_name === "PostToolUse" || (input.hook_event_name === "PreToolUse" && out?.hookSpecificOutput?.permissionDecision !== "deny"))) noteStart(input);
   return queueNote(input, state, out, slots);
 }
 
@@ -303,8 +307,7 @@ function handleEvent(input, state, slots) {
   if (event === "PreToolUse" && !main && (state.sage || ours) && AGENT_TOOLS.test(tool) && reservedName(spawnName)) {
     return deny(event, "reserved-name", 'an agent never names a spawn "main" or "lead-T<n>", because those names must reach only the main session and its leads. Give it another name.');
   }
-  const spawnChecked = event === "PreToolUse" && AGENT_TOOLS.test(tool) && OURS.test(spawned) && (main ? state.sage : state.sage || ours);
-  const queued = spawnChecked ? queueRefusal(input, ti, main) : undefined;
+  const queued = event === "PreToolUse" && queueSpawn(input, state) ? queueRefusal(input, ti, main) : undefined;
   if (queued) {
     if (main) state.queue = true;
     return deny(event, "agent-queue", queued);
@@ -1144,32 +1147,34 @@ function handbackStands(path, id) {
   }
   return true;
 }
+const queueSpawn = (input, state) => AGENT_TOOLS.test(input.tool_name ?? "") && OURS.test(String(input.tool_input?.subagent_type ?? ""))
+  && (agentEvent(input) ? Boolean(state.sage) || OURS.test(input.agent_type ?? "") : Boolean(state.sage));
 const spawnRuns = new WeakMap();
-const spawnRun = (input, ti, given) => {
-  if (!spawnRuns.has(input)) spawnRuns.set(input, briefRun(ti.prompt) ?? (/^R[1-9]\d*$/.test(given) ? given : pendingSpawn(input, ti, given)));
+const spawnRun = (input, ti) => {
+  if (!spawnRuns.has(input)) spawnRuns.set(input, tieOf(input, ti));
   return spawnRuns.get(input);
 };
-function pendingSpawn(input, ti, given) {
-  const role = String(ti.subagent_type ?? "").toLowerCase().replace(/^sage:/, "");
-  const tasks = role === "lead" ? [/^lead-(T[1-9]\d*)$/.exec(given)?.[1]] : [...new Set(`${given} ${ti.description ?? ""} ${String(ti.prompt ?? "").split("\n", 1)[0]}`.match(/\bT[1-9]\d*\b/g))];
-  return tasks.length === 1 && tasks[0] && !stateTool.error ? stateTool.pendingRun(realpathSync.native(input.cwd), tasks[0], role) : undefined;
+function tieOf(input, ti) {
+  if (stateTool.error) throw stateTool.error;
+  const given = String(ti.name ?? "").trim() || String(ti.description ?? "").trim().split(/\s+/)[0];
+  const role = String(ti.subagent_type ?? "").toLowerCase().replace(/^sage:/, ""), [, run, task] = BRIEF_LINE.exec(String(ti.prompt ?? "").split("\n", 1)[0]) ?? [];
+  const tasks = task ? [task] : role === "lead" ? [/^lead-(T[1-9]\d*)$/.exec(given)?.[1]] : [...new Set(`${given} ${ti.description ?? ""} ${String(ti.prompt ?? "").split("\n", 1)[0]}`.match(/\bT[1-9]\d*\b/g))];
+  return stateTool.spawnRun(realpathSync.native(input.cwd), input.session_id, { run: run ?? (/^R[1-9]\d*$/.test(given) ? given : undefined), task: tasks.length === 1 ? tasks[0] : undefined, role });
 }
-const spawnGiven = (ti) => String(ti.name ?? "").trim() || String(ti.description ?? "").trim().split(/\s+/)[0];
 function queueRefusal(input, ti, main) {
-  let run, why;
-  try {
-    run = spawnRun(input, ti, spawnGiven(ti));
-    why = run && !stateTool.error && stateTool.queueProblem(realpathSync.native(input.cwd), run);
-  } catch { return undefined; }
+  let tie;
+  try { tie = spawnRun(input, ti); }
+  catch (e) { return `the hook could not read the logbook to check this agent's run in the queue (${e?.message ?? e}), so it starts no agent. Fix the logbook, or tell the user.`; }
+  const { run, why } = tie;
   if (!why || !/ is queued, /.test(why)) return why || undefined;
   return `${why} ${main ? `The hook tells you when it is admitted. To wait, run ${slotStep([run], true)}. It ends when ${run} is admitted.` : `Run ${slotStep([run])}: it returns when ${run} is admitted. Then start this helper again.`}`;
 }
 function noteStart(input) {
-  const ti = input.tool_input ?? {};
+  let run;
   try {
-    const run = OURS.test(String(ti.subagent_type ?? "")) && spawnRun(input, ti, spawnGiven(ti));
-    if (run && !stateTool.error) stateTool.markStart(realpathSync.native(input.cwd), run);
-  } catch {}
+    run = spawnRun(input, input.tool_input ?? {}).run;
+    if (run) stateTool.markStart(realpathSync.native(input.cwd), run);
+  } catch (e) { return run && { run, error: e?.message ?? String(e) }; }
 }
 
 const HOOK_TIME_LIMIT_MS = 10_000, LOCK_AGE_MS = 3 * HOOK_TIME_LIMIT_MS, skipWhenBusy = () => {};

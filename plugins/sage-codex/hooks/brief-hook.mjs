@@ -70,6 +70,10 @@ function assignment(child, path, input, project, env) {
   } catch { return `sage could not check the logbook or thread binding for ${run}.`; }
 }
 
+function startMark(project, run, env) {
+  try { tool.markStart(project, run, env); } catch (error) { return `sage could not mark the start of ${run} (${error?.message ?? error}), so its admission lapses while you work.`; }
+}
+
 function startNote(input, env) {
   if (typeof input.transcript_path !== "string" || typeof input.cwd !== "string") return unread();
   let meta;
@@ -81,7 +85,7 @@ function startNote(input, env) {
   const child = reviewChild(meta, CHILD_ROLES);
   const conflict = brief?.session && (brief.session !== input.session_id || !assigned);
   const bound = conflict ? "this session has no matching project and brief." : assignment(child, path, input, project, env);
-  const problem = typeof bound === "string" ? bound : undefined;
+  const problem = typeof bound === "string" ? bound : startMark(project, child.run, env);
   const standing = tool.command(["standing", `--project=${project}`], env);
   const checked = !conflict && fresh(brief);
   const unavailable = problem ?? (!checked ? "the brief is missing, incomplete or outside its 30-minute check." :
@@ -102,9 +106,7 @@ function startNote(input, env) {
 function spawnWarning(input, env) {
   const task = typeof input.tool_input?.task_name === "string" ? input.tool_input.task_name.split("/").at(-1) : "";
   if (!/spawn_agent$/.test(String(input.tool_name)) || !sageName(task) || typeof input.cwd !== "string") return {};
-  const run = /_r([1-9]\d*)$/.exec(task)?.[1];
   const project = briefProject(input.cwd, input.session_id, task, env);
-  if (run) try { tool.markStart(project, `R${run}`, env); } catch {}
   const brief = readBrief(project, task, env);
   if (fresh(brief)) return {};
   const missing = !brief ? `no brief is on record, so ${BRIEF_FIELDS.join(", ")} are not checked` :
