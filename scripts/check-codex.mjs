@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "./build.mjs";
@@ -11,7 +11,12 @@ const PLUGIN = join(ROOT, "plugins/sage-codex");
 const sageEvents = Object.keys(EVENTS).map((event) => event[0].toLowerCase() + event.slice(1)).sort();
 const binary = process.env.SAGE_CODEX_BIN ?? "codex";
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sage-codex-check-")));
-const codexHome = join(scratch, "codex-home"), project = join(scratch, "project");
+const codexHome = join(scratch, "codex-home"), project = join(scratch, "project"), market = join(scratch, "market");
+mkdirSync(join(market, ".agents/plugins"), { recursive: true });
+mkdirSync(join(market, "plugins"));
+symlinkSync(PLUGIN, join(market, "plugins/sage-codex"));
+const catalog = JSON.parse(readFileSync(join(ROOT, ".agents/plugins/marketplace.json"), "utf8"));
+writeFileSync(join(market, ".agents/plugins/marketplace.json"), JSON.stringify({ ...catalog, plugins: catalog.plugins.map((p) => ({ ...p, source: { source: "local", path: p.source.path } })) }));
 const cache = join(codexHome, "plugins/cache/sage/sage");
 mkdirSync(project, { recursive: true });
 mkdirSync(cache, { recursive: true });
@@ -69,13 +74,13 @@ try {
           if (reply.error) throw new Error(reply.error.message);
           if (reply.id === 1) {
             send("initialized", {});
-            send("plugin/read", { marketplacePath: join(ROOT, ".agents/plugins/marketplace.json"), pluginName: "sage" }, 2);
+            send("plugin/read", { marketplacePath: join(market, ".agents/plugins/marketplace.json"), pluginName: "sage" }, 2);
           } else if (reply.id === 2) {
             const plugin = reply.result.plugin;
             const expected = readdirSync(join(PLUGIN, "skills")).map((name) => `sage:${name}`).sort();
             assert.deepEqual(plugin.skills.map((skill) => skill.name).sort(), expected);
             assert.deepEqual(plugin.hooks, [], "the plugin declares no hooks, so no sage hook runs twice");
-            assert.equal(plugin.summary.source.path, PLUGIN);
+            assert.equal(realpathSync(plugin.summary.source.path), realpathSync(PLUGIN));
             discovered = expected.length;
             send("hooks/list", { cwds: [project] }, 3);
           } else if (reply.id === 3) {

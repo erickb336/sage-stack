@@ -422,14 +422,14 @@ function compare(git, main, merged, found) {
   return { ...found, duties, unresolved };
 }
 
-export function instructionExposure(project, head, baseBranch) {
+export function instructionExposure(project, head, branchOrCommit) {
   try {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
     const git = (args, input) => readLocalGit(project, args, input);
     const read = args => git(args).toString().trim();
-    const at = defaultBranch(project, baseBranch);
-    if (!at) throw Error(baseBranch ? NO_BASE_BRANCH(baseBranch) : NO_DEFAULT_BRANCH);
-    const { name, sha: main } = at, branch = name.slice("origin/".length);
+    const at = /^[0-9a-f]{40}$/.test(branchOrCommit ?? "") ? { name: branchOrCommit, sha: branchOrCommit } : defaultBranch(project, branchOrCommit);
+    if (!at) throw Error(branchOrCommit ? NO_BASE_BRANCH(branchOrCommit) : NO_DEFAULT_BRANCH);
+    const { name, sha: main } = at, branch = name.replace(/^origin\//, "");
     const base = read(["merge-base", main, head]), found = { main, base, head };
     if (base === main) return compare(git, main, head, found);
     return mergedTree(project, main, head, merge => {
