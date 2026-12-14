@@ -732,11 +732,10 @@ function chiefIdProblem(input) {
   if (core.namesNoChief(kind) || (kind === "owner" && !answers)) return undefined;
   let id;
   try {
-    id = stateTool.chiefFor(realpathSync.native(resolve(input.cwd ?? process.cwd(), opt.project ?? env.SAGE_PROJECT ?? ".")), input.session_id, env, answers || kind === "artifact");
+    id = stateTool.chiefFor(realpathSync.native(resolve(input.cwd ?? process.cwd(), opt.project ?? env.SAGE_PROJECT ?? ".")), input.session_id, env, answers);
   } catch {
-    id = undefined;
+    return undefined;
   }
-  if (!id && kind === "artifact") return "A preview needs an existing chief of this shared project.";
   if (!id || opt.chief === id) return undefined;
   return opt.chief === undefined ? `this project's logbook is shared, so each write names its chief: add --chief ${id} to this command.` : `this session is chief ${id}, not ${quoted(opt.chief)}: give --chief ${id}.`;
 }

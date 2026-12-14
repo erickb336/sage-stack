@@ -1057,24 +1057,48 @@ function hookWorld(t) {
   return { ...w, env, send, bash, denied };
 }
 
-test("T1474: Claude checks the existing chief for every preview, including read, and leaves the logbook alone", t => {
+test("T1491: a fresh Claude session in sage mode gets its first sample, because the hook adds its chief row as at any chief write; a lead, a helper, another chief's id, another project's id and an unshared logbook stay refused", t => {
   const w = hookWorld(t);
-  claude.sage(["link", "--separate", "--project", w.project], w.env);
-  const chief = claude.chiefFor(w.project, "s1", w.env);
-  const file = join(claude.storeDir(w.project, w.env), "chiefs.tsv"), before = readFileSync(file, "utf8");
-  const sample = request => {
-    const args = ["preview", "--chief", chief, "--project", w.project, "--json", JSON.stringify(request)];
-    const command = args.slice(0, -1).join(" ") + " '" + args.at(-1) + "'";
-    assert.match(w.bash(command, "new-session"), /existing chief/);
-    assert.equal(w.bash(command, "s1"), undefined);
-    const output = owned(w, "Claude", ...args);
+  const args = (project, request, ...more) => ["preview", ...more, "--project", project, "--json", JSON.stringify(request)];
+  const line = words => words.slice(0, -1).join(" ") + " '" + words.at(-1) + "'";
+  const run = words => {
+    const output = owned(w, "Claude", ...words);
     assert.equal(output.status, 0, output.stderr);
     return JSON.parse(output.stdout);
   };
-  const a = sample(picker), b = sample(region(a));
-  assert.deepEqual(b.observed.visible, ["me"]);
-  assert.deepEqual(sample(readKey("places")), a);
-  assert.equal(readFileSync(file, "utf8"), before);
+  w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" }, "s1");
+  claude.sage(["link", "--separate", "--project", w.project], w.env);
+  const dir = claude.storeDir(w.project, w.env), chiefs = join(dir, "chiefs.tsv");
+  const old = claude.chiefFor(w.project, "old", w.env);
+  claude.sage(["task", "add", "--name", tname(), "--title", "theirs", ...ADD, "--chief", old, "--project", w.project], w.env);
+  const tasks = readFileSync(join(dir, "tasks.tsv"), "utf8");
+  assert.match(w.bash(line(args(w.project, picker)), "s1"), /each write names its chief: add --chief C2 to this command/);
+  assert.match(readFileSync(chiefs, "utf8"), /^C2\tclaude\ts1\t/m, "the first preview adds this session's row");
+  assert.match(w.bash(line(args(w.project, picker, "--chief", old)), "s1"), /this session is chief C2, not "?C1"?: give --chief C2/);
+  assert.equal(w.bash(line(args(w.project, picker, "--chief", "C2")), "s1"), undefined);
+  const a = run(args(w.project, picker, "--chief", "C2"));
+  assert.deepEqual(a.observed, { visible: ["or", "me"], selected: "me", label: "Portland", detail: "Maine", destination: "place" });
+  assert.equal(fileURLToPath(a.url), a.path);
+  assert.deepEqual(run(args(w.project, region(a), "--chief", "C2")).observed.visible, ["me"]);
+  assert.deepEqual(run(args(w.project, readKey("places"), "--chief", "C2")), a);
+  assert.equal(readFileSync(join(dir, "tasks.tsv"), "utf8"), tasks, "the sample picks up no task and changes no owner");
+  w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" }, "old");
+  claude.sage(["task", "T1", "set", "state=briefed", "--chief", old, "--project", w.project], w.env);
+  claude.sage(["run", "add", "T1", "--role", "lead", "--chief", old, "--project", w.project], w.env);
+  const start = { subagent_type: "sage:lead", name: "lead-T1", description: "lead-T1", prompt: "GOAL a\nSCOPE b\nCONTEXT c\nDECISIONS d\nACCEPTANCE e\nVERIFY f\nBUDGET 1 hour of agent time\nFORBIDDEN g\nREPORT h\nSTANDING i", run_in_background: true };
+  assert.equal(w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: start, tool_use_id: "start-1" }, "old")), undefined);
+  w.send({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "start-1", tool_response: { status: "async_launched", agentId: "lead-1" } }, "old");
+  w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" }, "old");
+  assert.match(w.bash("preview --json x --lead R1", "old", { agent_id: "lead-1", agent_type: "sage:lead" }), /"preview" is not on a lead's list/);
+  assert.match(w.bash("preview --json x", "old", { agent_id: "impl-1", agent_type: "sage:implementer" }), /"preview" writes the logbook, or is not a read command/);
+  const other = join(w.base, "other");
+  execFileSync("git", ["init", "-q", "-b", "main", other]);
+  execFileSync("git", ["-C", other, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  assert.equal(w.bash(line(args(other, picker)), "s1"), undefined, "an unshared logbook has no chief for the hook to name");
+  assert.match(owned(w, "Claude", ...args(other, picker)).stderr, /preview needs an existing chief of this shared project/);
+  claude.sage(["link", "--separate", "--project", other], w.env);
+  for (const session of ["q1", "q2"]) claude.chiefFor(other, session, w.env);
+  assert.match(w.bash(line(args(other, picker, "--chief", "C2")), "s1"), /this session is chief C3, not "?C2"?: give --chief C3/, "a chief id belongs to one project");
 });
 
 test("T1474: a Codex preview adds the session's chief row, but never for a lead, another project or an unshared logbook", t => {
