@@ -2506,29 +2506,30 @@ const FAKES = (() => {
   return dir;
 })();
 
-test("T1446: an agent runs a claude or codex plugin command only with a scratch HOME and config folder in the same command (the R7185 replay)", () => {
+test("T1446, T1453: an agent runs a claude or codex plugin command only with a scratch HOME and config folder in the same command, in a scratch folder (the R7185 replay)", async (t) => {
   const s = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}` });
-  const home = s.vars.HOME, scratch = join(mkdtempSync(join(tmpdir(), "sage-r7185-")), "home");
+  const home = s.vars.HOME, scratch = join(mkdtempSync(join(tmpdir(), "sage-r7185-")), "home"), run = dirname(scratch);
   const R7185 = [`claude plugin marketplace add ${FEATURE}`, "claude plugin marketplace add erickb336/sage-stack", "claude plugin install sage@sage", "claude plugin list"];
-  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: .*With the real home, it changes the owner's installed plugins and marketplace clones\. Set the homes in the same command.*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin .*HOME=<scratch> CODEX_HOME=<scratch>\/\.codex codex plugin /;
-  const refused = (command, why) => assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "passed", why ?? FIX, command);
-  const passes = (command) => assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, command);
+  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, in a scratch folder, so ".*" is refused: .*With the real home, it changes the owner's installed plugins and marketplace clones; in a checkout, a project or local scope changes the plugin settings of that project\. Run it in a scratch folder that exists already, and set the homes in the same command.*cd <scratch> && HOME=<scratch>\/home CLAUDE_CONFIG_DIR=<scratch>\/home\/\.claude claude plugin .*cd <scratch> && HOME=<scratch>\/home CODEX_HOME=<scratch>\/home\/\.codex codex plugin /;
+  const refused = (command, why, cwd = FEATURE) => assert.match(denied(s.send(bash(command, cwd, AGENT))) ?? "passed", why ?? FIX, command);
+  const passes = (command, cwd = run) => assert.equal(denied(s.send(bash(command, cwd, AGENT))), undefined, command);
+  const homes = `HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude`;
   s.send(prompt("sage mode"));
   for (const command of R7185) {
     refused(command, /the command does not set HOME, so it runs with your real home/);
     refused(command);
-    passes(`HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude ${command}`);
+    passes(`${homes} ${command}`);
     assert.equal(denied(s.send(bash(command))), undefined, `the chief is not held: ${command}`);
   }
   for (const command of [
-    `env HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin install sage@sage`,
-    `cd ${FEATURE} && HOME=${scratch} /opt/homebrew/bin/claude plugin list; echo done`,
+    `env ${homes} claude plugin install sage@sage`,
     `HOME=${scratch} claude plugin list`,
     `HOME=/tmp/r7185/home CODEX_HOME=/tmp/r7185/home/.codex codex plugin marketplace add ${FEATURE}`,
     "HOME=$TMPDIR/r7185/home claude plugin update sage@sage",
     "S=/tmp/r7185/home; HOME=$S CLAUDE_CONFIG_DIR=$S/.claude claude plugin uninstall sage@sage",
-    "claude --version", "codex --version", "echo claude plugin list", "grep -n 'claude plugin' README.md",
   ]) passes(command);
+  passes(`cd ${run} && HOME=${scratch} /opt/homebrew/bin/claude plugin list; echo done`, FEATURE);
+  for (const command of ["claude --version", "codex --version", "echo claude plugin list", "grep -n 'claude plugin' README.md"]) passes(command, FEATURE);
   for (const command of [
     "/opt/homebrew/bin/claude plugin update sage@sage", "npx -y @anthropic-ai/claude-code@2.1.0 plugin list", "claude plugins list",
     "codex plugin marketplace upgrade sage", "codex plugin add sage@sage", `cd /tmp && claude plugin marketplace remove sage`, "npm test && claude plugin list",
@@ -2544,11 +2545,49 @@ test("T1446: an agent runs a claude or codex plugin command only with a scratch 
     [`CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, /does not set HOME/],
     [`HOME=${scratch} CLAUDE_CONFIG_DIR=${home}/.claude claude plugin list`, new RegExp(`its CLAUDE_CONFIG_DIR would be ${home}/\\.claude`)],
     [`HOME=${scratch} CODEX_HOME=/Users/someone/.codex codex plugin list`, /its CODEX_HOME would be \/Users\/someone\/\.codex/],
-    ["claude plugin list 'open", /^sage: the hook cannot read this command .*Its text names a claude or codex plugin command\. Set the homes in the same command/],
-  ]) refused(command, why);
+    ["claude plugin list 'open", /^sage: the hook cannot read this command .*Its text names a claude or codex plugin command\. Run it in a scratch folder that exists already, and set the homes in the same command/],
+  ]) refused(command, why, run);
   const inherited = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: "/Users/someone/.claude" });
-  assert.match(denied(inherited.send(bash(`HOME=${scratch} claude plugin list`, FEATURE, AGENT))) ?? "passed", /its CLAUDE_CONFIG_DIR would be \/Users\/someone\/\.claude/, "a config folder that the session already names");
-  assert.equal(denied(inherited.send(bash(`HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, FEATURE, AGENT))), undefined);
+  assert.match(denied(inherited.send(bash(`HOME=${scratch} claude plugin list`, run, AGENT))) ?? "passed", /its CLAUDE_CONFIG_DIR would be \/Users\/someone\/\.claude/, "a config folder that the session already names");
+  assert.equal(denied(inherited.send(bash(`${homes} claude plugin list`, run, AGENT))), undefined);
+
+  await t.test("T1453 F-T1453-1: a plugin command runs in a scratch folder, so no scope (given or picked by the command) writes the plugin settings of the checkout; the default user scope passes there", () => {
+    const WHERE = (dir) => new RegExp(`^sage: an agent runs a claude or codex plugin command only with a scratch home, in a scratch folder, so ".*" is refused: it runs in ${dir}, which is not a literal folder under the temp folder, outside your home and any git work tree, and a project or local scope \\(also one that the command picks itself\\) writes the plugin settings of the folder that it runs in\\. .*cd <scratch> && HOME=<scratch>\\/home CLAUDE_CONFIG_DIR=<scratch>\\/home\\/\\.claude claude plugin `);
+    const SCOPES = ["claude plugin install sage@sage --scope project", "claude plugin install sage@sage --scope local", "claude plugin install sage@sage -s project", "claude plugin disable sage@sage --scope=local",
+      "claude plugin marketplace add erickb336/sage-stack --scope project", "claude plugin enable sage@sage", "claude plugin disable sage@sage", "claude plugin update sage@sage"];
+    for (const command of SCOPES) {
+      refused(`${homes} ${command}`, WHERE(FEATURE));
+      refused(`cd ${FEATURE} && ${homes} ${command}`, WHERE(FEATURE), run);
+      refused(`cd ${run}/not-made-yet && ${homes} ${command}`, WHERE(FEATURE));
+      refused(`cd $SCRATCH && ${homes} ${command}`, /it runs in a folder that the hook cannot tell/);
+      passes(`${homes} ${command}`);
+      passes(`cd ${run} && ${homes} ${command}`, FEATURE);
+    }
+    passes(`${homes} claude plugin install sage@sage`);
+    passes(`${homes} claude plugin install sage@sage --scope user`);
+  });
+  await t.test("T1453 F-T1453-2: an agent runs at most 10 plugin commands in one command, so a 94 KB chain is refused well within the hook's time limit", (t) => {
+    const listing = `${homes} claude plugin list`, chain = (size) => Array(size).fill(listing).join(" && ");
+    const CAP = (size) => new RegExp(`^sage: an agent runs at most 10 claude or codex plugin commands in one command, so this command with ${size} is refused: the hook checks each one, and a long chain can pass its time limit\\. Split it into commands of 10 or fewer\\.$`);
+    passes(chain(10));
+    refused(chain(11), CAP(11), run);
+    const count = Math.ceil(94_000 / (listing.length + 4));
+    const started = performance.now();
+    refused(chain(count), CAP(count), run);
+    const took = performance.now() - started;
+    const [hook] = JSON.parse(readFileSync(new URL("../packages/sage-claude/hooks/claude.json", import.meta.url), "utf8")).hooks.PreToolUse.find(({ matcher }) => matcher.split("|").includes("Bash")).hooks;
+    t.diagnostic(`a chain of ${count} plugin commands (${chain(count).length} bytes): refused in ${Math.round(took)} ms; the Bash hook's limit is ${hook.timeout * 1000} ms`);
+    assert.equal(hook.onFailure, "block", "past its limit, Claude Code blocks the command, so this hook fails closed at any speed; the Codex launcher fails open, so codex-gates.test.mjs asserts the time there");
+  });
+  await t.test("T1453 F-T1453-4: CLAUDE_CODE_PLUGIN_CACHE_DIR, from the command or the session, must be a scratch folder too", () => {
+    refused(`${homes} CLAUDE_CODE_PLUGIN_CACHE_DIR=${home}/.claude/plugins claude plugin install sage@sage`, new RegExp(`its CLAUDE_CODE_PLUGIN_CACHE_DIR would be ${home}/\\.claude/plugins, which is not a literal folder under the temp folder`), run);
+    refused(`${homes} CLAUDE_CODE_PLUGIN_CACHE_DIR=${FEATURE}/plugins claude plugin install sage@sage`, /its CLAUDE_CODE_PLUGIN_CACHE_DIR would be .*, which is not a literal folder under the temp folder, outside your home and any git work tree/, run);
+    passes(`${homes} CLAUDE_CODE_PLUGIN_CACHE_DIR=${scratch}/plugins claude plugin install sage@sage`);
+    const cache = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}`, CLAUDE_CODE_PLUGIN_CACHE_DIR: "/Users/someone/.claude/plugins" });
+    cache.send(prompt("sage mode"));
+    assert.match(denied(cache.send(bash(`${homes} claude plugin install sage@sage`, run, AGENT))) ?? "passed", /its CLAUDE_CODE_PLUGIN_CACHE_DIR would be \/Users\/someone\/\.claude\/plugins/, "a cache folder that the session already names");
+    assert.equal(denied(cache.send(bash(`${homes} CLAUDE_CODE_PLUGIN_CACHE_DIR=${scratch}/plugins claude plugin install sage@sage`, run, AGENT))), undefined);
+  });
 });
 
 test("an agent never runs git stash in any form; the chief may, and git status and git log pass", () => {

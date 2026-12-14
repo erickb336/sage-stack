@@ -513,7 +513,7 @@ const codexShellWrite = (command, cwd) => {
   return CODEX_SEGMENT.test(outside(command)) && commandWrites(command, cwd);
 };
 
-const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
+export const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR", others: ["CLAUDE_CODE_PLUGIN_CACHE_DIR"] }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
 export async function gate(input, { mode = readMode, check = checkMerge, env = process.env, ppid = process.ppid, temporary = TEMPORARY } = {}) {
   if (typeof input?.tool_name === "string" && /^mcp__/.test(input.tool_name) && !SAGE_TOOL.test(input.tool_name)) return undefined;
   const f = fieldsOf(input);
