@@ -6,9 +6,11 @@ In sage's words, the **chief** is the main session in sage mode: your chief of s
 
 ## Try a local sample
 
-In Claude Code, Codex desktop or the Codex terminal, ask the chief in your shared project for a local prototype. For example, “Show me a local sample where I choose pickup or delivery and see a confirmation.” Use invented details. You need the usual plugin, sage mode on in that session and a browser.
+In Claude Code, Codex desktop or the Codex terminal, ask the chief in your shared project for a local prototype. For example, “Show me a local sample where I choose pickup or delivery and see a confirmation.” Use invented details. You need the usual plugin and a browser.
 
-In Codex, the first sample also makes the session a chief of the project. It takes no work and changes no task.
+Turn sage mode on in that session, so that the chief follows the sample steps. A session with sage mode off can make a sample too.
+
+In Claude Code and in Codex, the first sample also makes the session a chief of the project, as the first change of any chief does. It takes no task and changes no task owner. In sage mode, each chief of the project applies your board answers to questions that no chief owns, so this session can apply them too.
 
 The chief gives you the file path. Open it in your system browser if the chat cannot open local files.
 
