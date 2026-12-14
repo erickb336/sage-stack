@@ -22,10 +22,16 @@ export function phrasesNear(message) {
   const plain = message.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase().replace(/[_-]/g, " ").replace(/(sage|mode|autopilot)(?=[a-z])/g, "$1 ");
   const sage = /\bsage\s+mode\b/.test(plain);
   const autopilot = /\bauto\s?pilot\b/.test(plain);
-  const on = /\b(?:on|start|enable|resume)\b/.test(plain);
-  const off = /\b(?:off|stop|pause|disable|end|exit|quit)\b/.test(plain);
-  const strong = /^\s*(?:sage\s+mode|auto\s?pilot)\b/.test(plain);
-  if (!(sage || autopilot) || !(on || off || strong)) return null;
+  if (!(sage || autopilot)) return null;
+  const onWord = /\b(?:on|start|enable|resume)\b/;
+  const offWord = /\b(?:off|stop|pause|disable|end|exit|quit)\b/;
+  const on = onWord.test(plain), off = offWord.test(plain);
+  const prefix = plain.slice(0, plain.search(/\b(?:sage\s+mode|auto\s?pilot)\b/));
+  const strong = !prefix.trim();
+  if (!strong) {
+    const lead = prefix.replace(onWord, "").replace(offWord, "");
+    if (!(on || off) || !/^[\p{P}\p{S}\s]*(?:please[,\s]+)?(?:(?:turn|switch)\s+)?(?:the\s+)?$/u.test(lead)) return null;
+  }
   const pick = (onPhrase, offPhrase) => (on === off ? [onPhrase, offPhrase] : [on ? onPhrase : offPhrase]);
   return { phrases: [...(sage ? pick("sage mode", "sage mode off") : []), ...(autopilot ? pick("autopilot on", "autopilot off") : [])], strong };
 }

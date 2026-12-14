@@ -17,8 +17,8 @@ import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
-import { BACKS, REPORT_FIELDS } from "./report.mjs";
-import { cleanReport, fieldsOf, proofResults, readReport } from "./report-reader.mjs";
+import { BACKS } from "./report.mjs";
+import { branchCommits, cleanReport, proofResults, readReport, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
 import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
@@ -48,7 +48,7 @@ import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lint
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
-import { NEXT, SIZES } from "./routes.mjs";
+import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
@@ -545,6 +545,11 @@ function savedWriteColumns(tables, deny) {
   }));
 }
 
+function leadCapacity(runs, limits) {
+  const leads = runs.filter(r => r.role === "lead" && LIVE.includes(r.status));
+  return { leads, allows: role => role !== "lead" || leads.length < limits.max_leads };
+}
+
 function runFrame(dir, project, task, role, branch, candidate, env) {
   if (!RUN_ROLES.includes(role)) refuse(`${JSON.stringify(role)} is not a role of a run. Roles: ${RUN_ROLES.join(", ")}.`);
   if (WAIT_ROLES.includes(role)) waitsMet(task, graphOf(dir), `${role} run`);
@@ -553,10 +558,10 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
   if (role === "lead") {
     if (["merged", "abandoned", "concluded"].includes(task.state)) refuse(`${task.id} is ${task.state}, so it takes no lead run: the task has ended.`);
     if (!builds(task)) refuse(`${task.id} is an investigation: it has no build and no pull request, so it takes no lead run. The chief runs its steps.`);
-    const leads = read(dir, "runs").filter((r) => r.role === "lead" && LIVE.includes(r.status));
+    const { leads, allows } = leadCapacity(read(dir, "runs"), config(env, dir));
     const same = leads.find((r) => r.task === task.id);
     if (same) refuse(`${same.id} is the ${same.status} lead run of ${task.id}, and a task has one running lead. Finish ${same.id} first (sage run done ${same.id} --status done, blocked, question or failed).`);
-    if (leads.length >= config(env, dir).max_leads) refuse(`the project has ${leads.length} running${leads.some((r) => r.status === "queued") ? " or queued" : ""} lead runs, the most it holds: ${leads.map((r) => `${r.id} on ${r.task}`).join(", ")}. Finish one of them first (sage run done <R> --status done, blocked, question or failed).`);
+    if (!allows(role)) refuse(`the project has ${leads.length} running${leads.some((r) => r.status === "queued") ? " or queued" : ""} lead runs, the most it holds: ${leads.map((r) => `${r.id} on ${r.task}`).join(", ")}. Finish one of them first (sage run done <R> --status done, blocked, question or failed).`);
   }
   const pagesOnly = role === "designer" && !branch && !candidate && !arenaOpen(task, read(dir, "runs"));
   if (WRITERS.includes(role) && !pagesOnly) {
@@ -1097,9 +1102,7 @@ function clearedBy(verdict, task, findings, decisions, gates = []) {
 }
 
 function reportHead(kept, run) {
-  const branch = fieldsOf(kept.text, REPORT_FIELDS).filter((f) => f.name === "BRANCH").flatMap((f) => [f.rest, ...f.lines]).join("\n");
-  const full = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/gi, named = [...new Set((branch.match(full) ?? []).map((s) => s.toLowerCase()))];
-  const afterHead = /\bhead\b[^\n]{0,40}?(?<![0-9a-f])([0-9a-f]{40})(?![0-9a-f])/i.exec(branch)?.[1]?.toLowerCase();
+  const { named, heads: [afterHead] } = branchCommits(kept.text);
   const head = named.length < 2 ? named[0] : afterHead ?? named.find((s) => s === kept.sha);
   if (named.length > 1 && !head) return { problem: `${run}'s report names ${named.length} commits in BRANCH and none as its head (the word head before it)` };
   if (kept.sha && head && kept.sha !== head) return { problem: `${run}'s report names ${head.slice(0, 7)} as its head, and the hook saw it review ${kept.sha.slice(0, 7)}: the report and the hook disagree` };
@@ -1120,7 +1123,9 @@ function proofOf(dir, f, decision, id, head) {
   if (run.task !== f.task) no(`${run.id} is a run of ${run.task}, not of ${f.task}`);
   if (run.role !== "qa") no(`${run.id} is ${article(run.role)} run, not a qa run`);
   if (run.status !== "done") no(`${run.id} ${run.status === "running" ? "still runs" : `ended as ${run.status}`}, and only a done proof check backs a triage`);
-  const kept = keptOf(dir, run.id), outcome = kept && !kept.damaged ? proofResults(kept.text).get(f.key) : undefined;
+  const kept = keptOf(dir, run.id), results = kept && !kept.damaged ? proofResults(kept.text) : undefined;
+  if (results?.size && !validProof(kept.text, results)) no("The proof check needs one outcome per key, RESULT INCOMPLETE for any proof that could not run and PASS otherwise");
+  const outcome = results?.get(f.key);
   if (!outcome) no(`${run.id}'s kept report does not list ${f.key}: its EVIDENCE gives a line "- ${f.key} reproduced", "- ${f.key} not reproduced" or "- ${f.key} could not run"`);
   const from = f.run || /^(R[1-9]\d*)-/.exec(f.key)?.[1], source = from && keptOf(dir, from);
   const found = source && !source.damaged ? reportHead(source, from) : {}, checked = reportHead(kept, run.id);
@@ -2050,9 +2055,9 @@ function releaseValue(value, releases, who) {
 }
 
 const ROUND_CEILING = 5;
-const autopilotOf = (dir, chief, env) => {
+const autopilotOf = (dir, chief, env, turn) => {
   const row = chief === undefined ? undefined : chiefs(dir).find((r) => r.id === chief);
-  return row?.provider === provider && autopilot(row.native, env) === true;
+  return row?.provider === provider && autopilot(row.native, env, turn) === true;
 };
 const extraOf = (task) => (/^\d+$/.test(task.extra ?? "") && Number.isSafeInteger(Number(task.extra)) ? Number(task.extra) : 0);
 
@@ -2143,6 +2148,8 @@ function taskOf(dir, id) {
   return { tasks, task };
 }
 
+const rebriefEnd = run => `${run.id} blocked: ${run.task} went back to briefed`;
+
 function planTaskChanges(before, id, changes, at, facts) {
   const { tasks, runs, decisions } = structuredClone(before);
   const matches = tasks.filter(row => row.id === id);
@@ -2174,7 +2181,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (v === "briefed" && earlier(v, was)) {
       for (const r of runs.filter((r) => r.task === task.id && r.role === "lead" && LIVE.includes(r.status))) {
         Object.assign(r, { status: "blocked", ended: at });
-        decided.push({ at: at, task: task.id, decision: `${r.id} blocked: ${task.id} went back to briefed`, why: "a re-plan: a new lead starts with the new brief" });
+        decided.push({ at, task: task.id, decision: rebriefEnd(r), why: "a re-plan: a new lead starts with the new brief" });
       }
     }
     const build = builds(task);
@@ -3253,7 +3260,21 @@ function firstAnswer(g) {
     : breakdownLine(g) ? ` ${g.id} is a breakdown gate, and a breakdown gate answers once: for a change of mind, the chief proposes the milestone again (sage milestone propose <M>) and the owner answers the new gate. A dropped milestone does not come back: propose a new one.` : "";
   return `${g.id} has the answer "${visible(answer)}" already, ${placeOf(answeredOf(g))}: the first answer wins, so this answer is not recorded.${after} Nothing changed.`;
 }
+function latestStops(runs) {
+  const last = new Map(), lead = new Map();
+  for (const r of runs) {
+    if (!last.has(r.task) || r.ended > last.get(r.task)) last.set(r.task, r.ended);
+    if (r.role === "lead") lead.set(r.task, r);
+  }
+  return runs.filter(r => r.status !== "done" &&
+    (r.role === "lead" ? r === lead.get(r.task) : r.ended === last.get(r.task)));
+}
 function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, env) {
+  if (g.task && !g.run && (!g.kind || g.kind === DESIGN_GATE)) {
+    const stops = latestStops(read(dir, "runs").filter(r => r.task === g.task));
+    const question = stops.findLast(r => r.status === "question");
+    if (question && g.at >= question.ended) picked.question = question.id;
+  }
   const options = optionsOf(g), marks = { answered: JSON.stringify(answered), picked: JSON.stringify(picked) };
   if (g.kind === "replace" && answer === options[0]) return replaceChief(dir, g, answer, project, env, marks);
   const ended = g.kind === "replace" && answer === options[1] && declineOffer(dir, g, answer, marks);
@@ -3319,6 +3340,52 @@ function ownGates(project, { native, chief } = {}, env = process.env) {
   return { dir, me, gates, open: gates.filter((g) => !pendingOf(g)).map((g) => g.id), pending: pickable(dir, gates).map((g) => ({ id: g.id, task: g.task, ...pendingOf(g) })) };
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
+
+function nextSlot(task, peDone) {
+  if (task.pr && ["verified", "pr-ready"].includes(task.state)) return "chief";
+  const route = list(task.route);
+  if (!route.includes("build") || task.state === "designing") return "agent";
+  if (task.state === "framed" && route.includes("design")) return "agent";
+  if (["framed", "briefed"].includes(task.state) && route.includes("pe") && !route.includes("design")
+    && !peDone.has(task.id)) return "agent";
+  return "lead";
+}
+
+function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } = {}) {
+  if (!state.sage || !state.autopilot || input.stop_hook_active || !input.session_id || !input.cwd) return "";
+  try {
+    const project = realpathSync.native(input.cwd);
+    const { dir, me, open } = ownGates(project, { native: input.session_id }, env);
+    if (!me || archivedIn(dir)) return "";
+    const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
+    if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
+    const { allows } = leadCapacity(live, config(env, dir));
+    const peDone = new Set(runs.filter(r => r.role === "pe" && r.status === "done").map(r => r.task));
+    const room = live.length < projectCap(dir, project, env) && (!hasSlot || hasSlot());
+    const canStart = role => role === "chief" || (room && allows(role));
+    const tasks = read(dir, "tasks"), gates = read(dir, "gates");
+    const decisions = read(dir, "decisions");
+    const graph = waitGraph(tasks, read(dir, "milestones"), gates, decisions);
+    const waiting = new Set(gates.filter(g => !g.answer).map(g => g.task));
+    const stopped = new Set(live.map(r => r.task));
+    for (const r of latestStops(runs)) {
+      if (r.status === "blocked" && r.role === "lead" && decisions.some(d =>
+        d.task === r.task && d.at === r.ended && d.decision === rebriefEnd(r))) continue;
+      if (r.status === "question" && gates.some(g => g.task === r.task && g.answer &&
+        (g.run || pickedOf(g)?.question) === r.id)) continue;
+      stopped.add(r.task);
+    }
+    const available = tasks.filter(t => t.chief === me && STATES.includes(t.state) && t.priority !== "P3"
+      && (t.state !== "framed" || graph.milestones.get(t.milestone)?.state === "active")
+      && !STOP_STATES.includes(t.state) && t.state !== "awaiting-you" && !offerOf(t)
+      && !waiting.has(t.id) && !openTakeovers(gates, t).length && !unmetWaits(t, graph).length
+      && !stopped.has(t.id) && canStart(nextSlot(t, peDone)));
+    if (!available.length || !autopilotOf(dir, me, env, input.turn_id)) return "";
+    const pending = open.length ? `Keep ${open.join(", ")} open until answered. ` : "";
+    return `sage: ${pending}Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. Respect the owner's stop. Skip any step that lacks approval, a required read, a tool or room under the host limits. Never retry a refusal or repeat a repair. Continue only agreed work in this turn. Keep all approvals, reviews and merge checks. If nothing can proceed, end the turn.`;
+  } catch { return ""; }
+}
+
 function pickupAnswers(project, native, env = process.env) {
   const { dir, me, pending } = ownGates(project, { native }, env);
   if (!pending.length) return [];
@@ -4557,5 +4624,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

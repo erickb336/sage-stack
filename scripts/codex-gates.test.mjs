@@ -67,6 +67,7 @@ function fixed({ sage = true, autopilot = false, ok = true } = {}) {
 test("T1330: the documented complete-read recipe delivers every byte and preserves read-only restrictions", async t => {
   const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
   const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
+  const measurement = doc.match(/^LC_ALL=C awk '[^']+' "\/absolute\/path\/document\.md"$/m)[0];
   assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
   const dir = mkdtempSync(join(tmpdir(), "sage-long-read-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -114,7 +115,7 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
   for (const role of ["lead", "qa", "code_reviewer"]) {
     const transcript_path = record(t, { id: "child", agent_path: `/root/sage_${role}_t1330_r1`, source: { subagent: { thread_spawn: { depth: 1 } } } });
     const extra = { ...CHILD, transcript_path, cwd: dir };
-    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
+    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
     for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
@@ -918,6 +919,23 @@ test("T931: a sage child, and every child in sage mode, runs no git stash and no
   assert.match(denied(await fixed({ sage: true }).run(pre("Bash", "git stash 'pop", sageChild))) ?? "", /^sage: the hook cannot read this command .*Its text names git stash\. An agent never runs git stash/);
 });
 
+test("T1446: a sage child, and every child in sage mode, runs a claude plugin command only with a scratch HOME and config folder; the chief is not held", async (t) => {
+  const thread = (path) => ({ ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: path, source: { subagent: { thread_spawn: { depth: 1 } } } }) });
+  const sageChild = thread("/root/sage_qa_t1_r1"), worker = thread("/root/worker_1");
+  const R7185 = ["claude plugin marketplace add /work/sage-stack", "claude plugin install sage@sage", "claude plugin list"];
+  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: the command does not set HOME, so it runs with your real home\. .*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin /;
+  for (const sage of [true, false]) {
+    const g = fixed({ sage });
+    for (const command of R7185) {
+      assert.match(denied(await g.run(pre("Bash", command, sageChild))) ?? "passed", FIX, `sage mode ${sage}: ${command}`);
+      assert.equal(denied(await g.run(pre("Bash", `HOME=/tmp/r7185/home CLAUDE_CONFIG_DIR=/tmp/r7185/home/.claude ${command}`, sageChild))), undefined, `sage mode ${sage}: scratch homes: ${command}`);
+      assert.equal(denied(await g.run(pre("Bash", command))), undefined, `sage mode ${sage}: the chief runs ${command}`);
+    }
+  }
+  assert.match(denied(await fixed({ sage: true }).run(pre("Bash", "claude plugin list", worker))) ?? "passed", FIX);
+  assert.equal(denied(await fixed({ sage: false }).run(pre("Bash", "claude plugin list", worker))), undefined);
+});
+
 test("T931, T1059, T1079: the board config rule and the pairing rule hold every thread in every mode, for a shell command and a patch; the port rule holds every agent", async (t) => {
   const CONFIG = "sage: the board config rule (T229): no agent reads, copies or replaces the board config (~/.config/sage-board/board.json), or lists, searches, copies or moves the board's folder or a folder that holds it, because only the owner and the board command change the board's state. The board command's own output (board --ensure, the chat board) says what you need. The rule covers the board's state folder (~/.config/sage-board/state) too, because it holds the browser pairing (T1059)";
   const MOVE = "sage: the board port rule (T1079): no agent runs board --port. It moves the owner's board to another port: it stops the board, changes the board config and starts the board again. The owner runs it in Terminal, or asks the chief to run it; give the owner the command, and do not run it";
@@ -1444,6 +1462,25 @@ const leadOnT1 = (w) => {
     w.sage("run", "add", `T${n}`, "--role", "lead");
   }
 };
+
+test("T1463: Sage spawns by the chief and lead require an explicit clean start", t => {
+  const w = world(t);
+  leadOnT1(w);
+  w.mode({ sage: true, autopilot: false });
+  const name = "sage_qa_t1_r3";
+  briefed(w, name);
+  for (const caller of [{}, w.child("/root/sage_lead_t1_r1")]) {
+    const event = leadSpawn(caller, name);
+    assert.equal(w.send(event), undefined);
+    event.tool_input.fork_turns = "all";
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+    delete event.tool_input.fork_turns;
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+  }
+  const ordinary = leadSpawn({}, "ordinary");
+  delete ordinary.tool_input.fork_turns;
+  assert.equal(w.send(ordinary), undefined);
+});
 
 test("T551: under a lead the leaf sage name decides the edit rule: an implementer edits, a reviewer or QA stays read-only, and the lead edits nothing", (t) => {
   const w = world(t);
@@ -2034,7 +2071,20 @@ test("T1214: Codex's merge check gets only the pull request and its SHA; the sha
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
-  spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  const fixedPushReads = join(w.dir, "fixed-push-reads.cjs");
+  writeFileSync(fixedPushReads, `
+    const cp = require("node:child_process"), run = cp.execFileSync;
+    cp.execFileSync = (file, args, opts) => {
+      if (file === "git" && args[0] === "-C" && args[1] === ${JSON.stringify(w.project)}) {
+        if (args.slice(2).join(" ") === "config -z --list") return "remote.origin.url\\nhttps://github.com/acme/project.git\\0";
+        if (args.slice(2).join(" ") === "rev-parse --abbrev-ref HEAD") return "sage/t1\\n";
+      }
+      if (file === "gh" && args.join(" ") === "api --hostname github.com repos/acme/project --jq .default_branch") return "main\\n";
+      return run(file, args, opts);
+    };
+    require("node:module").syncBuiltinESMExports();
+  `);
+  w.env.NODE_OPTIONS += ` --require="${fixedPushReads}"`;
   const lead = w.child(LEAD);
   assert.equal(w.send(pre("Bash", `git -C ${w.project} push -u origin sage/t12-a`, lead)), undefined, "the push form of the steps");
   assert.match(denied(w.send(pre("Bash", `git -C ${w.project} push --force origin sage/t12-a`, lead))) ?? "runs", /^sage: sage mode never force-pushes/);

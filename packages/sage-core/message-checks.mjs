@@ -62,8 +62,11 @@ const VIEWS = [
   { name: "unknown task", head: (lines, i) => /^sage: Unknown task T[1-9]\d*\. Nearest recorded ids: (?:none|T[1-9]\d*(?:, T[1-9]\d*)*)\. No task was opened\.$/.test(lines[i]), last: (lines, i) => i },
 ];
 
+const firstLine = (lines) => lines.find((l) => l.trim() && !RULE.test(l)) ?? "";
+const headingText = (line) => line.trim().replace(/^#+\s*|\*\*/g, "");
+
 export function kindOf(text) {
-  const first = (Array.isArray(text) ? text : String(text).split("\n")).find((l) => l.trim() && !RULE.test(l))?.trim().replace(/^#+\s*|\*\*/g, "") ?? "";
+  const first = headingText(firstLine(Array.isArray(text) ? text : String(text).split("\n")));
   const hit = HEADS.find(([, head]) => first === head || (head === "INCIDENT" && INCIDENT_STATUS.some((s) => first === `${head} · ${s}`)));
   return hit ? hit[0] : null;
 }
@@ -132,7 +135,7 @@ function questions(lines) {
 export const textProblems = (text, options) => namedProblems(text, options).problems.map(([, problem]) => problem);
 
 export const PART_PROBLEMS = ["missing", "out of order", "bold label", "inline label"];
-export const PROBLEM_NAMES = new Set(["pairing link", "picture", "tree marks", "raw ids", "hidden ask", "missing picture", "no pick", "pick not first", "table",
+export const PROBLEM_NAMES = new Set(["pairing link", "picture", "tree marks", "raw ids", "hidden ask", "missing kind", "missing status", "missing picture", "no pick", "pick not first", "table",
   ...Object.keys(KINDS).flatMap((kind) => partsOf(kind).flatMap((part) => PART_PROBLEMS.map((name) => `${name}: ${part.name}`)))]);
 
 const asks = (lines) => lines.some((l, i) => !/^\s*(?:#|>|\|)/.test(l) && !/^\s*\*\*[^*]*\*\*:?\s*$/.test(l)
@@ -147,11 +150,12 @@ function namedProblems(text, { width = WIDTH } = {}) {
   const ids = [...new Set([own.join("\n").replace(CODE_SPAN, "").replace(LINK_OR_PATH, ""), ...(kind ? pictures.flat() : [])].flatMap((l) => [...l.matchAll(RAW_ID)].map((m) => m[0])))];
   const some = ids.length > SHOWN ? `${ids.slice(0, SHOWN).join(", ")} and ${ids.length - SHOWN} more` : ids.join(", ");
   if (ids.length) problems.push(["raw ids", `raw ids in the message: ${some}. Name the work in words; put its ids in the Ref line`]);
-  if (!kind) {
-    if (asks(own) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
-    return { kind, problems };
-  }
-  if (lines.some((l) => /^Main point:/.test(l)) && lines.some((l) => /^Page · /.test(l))) return { kind, problems };
+  const long = lines.some((l) => /^Main point:/.test(l)) && lines.some((l) => /^Page · /.test(l));
+  const needsYou = !kind || (!long && KINDS[kind].parts.includes("Needs you"));
+  if (needsYou && asks(own) && !lines.some((l) => labelAt(l, "Needs you"))) problems.push(["hidden ask", 'the message asks the owner something, but has no "Needs you" part: end it with ### Needs you and the question, its options with your pick first, and the default; or send it as a question']);
+  if (!kind) return { kind, problems };
+  if (kind === "incident" && headingText(firstLine(lines)) === KINDS.incident.head) problems.push(["missing status", `add the incident status after the kind, one of ${INCIDENT_STATUS.join(", ")}`]);
+  if (long) return { kind, problems };
   let at = 0;
   for (const part of partsOf(kind).filter((p) => p.need)) {
     if (!/^[A-Z]/.test(part.name)) {
@@ -187,21 +191,24 @@ function namedProblems(text, { width = WIDTH } = {}) {
 export function messageMiss(text) {
   const { kind, problems } = namedProblems(text);
   if (!problems.length) return undefined;
-  const more = problems.length - SHOWN;
+  const names = [...new Set(problems.map(([name]) => name))];
+  const choice = KINDS[kind]?.card;
+  const required = choice ? problems : problems.filter(([name]) => name === "pairing link" || name === "hidden ask");
+  if (!required.length) return { kind, names };
+  const more = required.length - SHOWN;
   return {
-    kind,
-    names: [...new Set(problems.map(([name]) => name))],
-    note: [`sage: the owner reads your last message cold, and it ${kind ? `names the kind "${kind}" on its first line, but misses the shape of that kind` : "breaks sage's rules for a message to the owner"}:`,
-      ...problems.slice(0, SHOWN).map(([, problem]) => `- ${problem}`),
+    kind, names,
+    note: [`sage: the owner reads your last message cold, and it ${choice ? `names the kind "${kind}" on its first line, but misses the shape of that kind` : "breaks sage's rules for a message to the owner"}:`,
+      ...required.slice(0, SHOWN).map(([, problem]) => `- ${problem}`),
       ...(more > 0 ? [`- and ${more} more`] : []),
-      "Write the whole message again now, with each problem fixed: the presentation skill gives each kind's parts, and sage's message command prints a message in its kind's shape. This check stops a message once: your next message ends the turn as it is."].join("\n"),
+      "Fix the problems above. This check stops a message once: your next message ends the turn as it is."].join("\n"),
   };
 }
 
 export function messageStop(input, dir, privateFolder = (path) => mkdirSync(path, { recursive: true, mode: 0o700 })) {
   const miss = typeof input?.last_assistant_message === "string" && messageMiss(input.last_assistant_message);
   if (!miss) return undefined;
-  const stopped = input.stop_hook_active !== true;
+  const stopped = input.stop_hook_active !== true && !!miss.note;
   try {
     privateFolder(dir);
     appendFileSync(join(dir, "message-misses.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: miss.kind, problems: miss.names, stopped })}\n`, { mode: 0o600 });
