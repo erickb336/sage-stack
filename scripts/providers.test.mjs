@@ -413,11 +413,12 @@ test("T44: value-taking options and alternate output spellings preserve the writ
       `openssl dgst -hmac -out --out ${root}/ledger.tsv source.txt`,
       `git diff --no-index --src-prefix '--' --output=${root}/ledger.tsv left.txt right.txt`,
       `git show --out=${root}/ledger.tsv`,
+      `openssl dgst source.txt -out ${root}/ledger.tsv`, `openssl genpkey -algorithm RSA -out ${root}/ledger.tsv`,
     ]) {
       assert.equal(commandWrites(command, f.dir), true, command);
     }
     for (const command of ["openssl dgst -hmac -out source.txt", "openssl dgst -- --out", "openssl dgst out",
-      "openssl dgst -hmac -x -- -out", "openssl dgst source.txt -out other.txt",
+      "openssl dgst -hmac -x -- -out",
       "git diff --src-prefix -x -- --output=file",
       "git diff --src-prefix --output=file", "git diff --stat -- --output=file"])
       assert.equal(commandWrites(command, f.dir), false, command);

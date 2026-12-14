@@ -31,12 +31,14 @@ export function optionsOf(args, short = "", long = []) {
 export const given = (...values) => values.find((value) => typeof value === "string");
 const local = (to) => to !== undefined && !/^(?:scp:\/\/|[^/]*:)/.test(to);
 
+const OPENSSL_OUT = /^(?:out|keyout|writerand|outdir|outpubkey|certsout|sess_out|keylogfile|msgfile|reqout|reqout_only|rspout|respout)(?:=(.*))?$/;
 function opensslTargets(args) {
   const targets = [];
   let unknown = false;
   for (let i = 1; i < args.length; i++) {
-    if (args[i] === "--" || !args[i].startsWith("-") || args[i] === "-") break;
-    const option = args[i].replace(/^--?/, ""), out = /^(?:out|keyout|writerand)(?:=(.*))?$/.exec(option);
+    if (args[i] === "--") break;
+    if (!args[i].startsWith("-") || args[i] === "-") continue;
+    const option = args[i].replace(/^--?/, ""), out = OPENSSL_OUT.exec(option);
     if (out) {
       const value = out[1] ?? args[++i];
       if (value === undefined) unknown = true;

@@ -159,6 +159,26 @@ test("F-T1485-25, F-T1485-28, F-T1485-29: bundled perl and ruby switches, wget, 
     assert.equal(write(command), undefined, `${command} writes no file in the checkout`);
 });
 
+const OPENSSL = [
+  "req -newkey rsa:2048 -nodes -keyout @/x -out @/y", "req -x509 -newkey rsa:2048 -nodes -keyout @/k -out @/c -subj /CN=x",
+  "genpkey -algorithm RSA -out @/k", "genpkey -algorithm RSA --out @/k", "genpkey -algorithm RSA --out=@/k", "genpkey -algorithm RSA -out=@/k",
+  "ecparam -name prime256v1 -genkey -out @/k", "x509 -req -in a.csr -signkey k.pem -days 1 -out @/c", "req -key k.pem -new -out @/r",
+  "genrsa -out @/k 2048", "rand 32 -out @/k", "enc -aes-256-cbc -K 00 -iv 00 -in a.js -out @/k", "pkcs12 -export -in c.pem -inkey k.pem -out @/p -passout pass:",
+  "rand -writerand @/r 4", "genpkey -algorithm RSA -outpubkey @/p", "s_client -connect example.invalid:443 -sess_out @/s",
+  "s_client -connect example.invalid:443 -keylogfile @/s", "ca -config c.cnf -in a.csr -outdir @",
+];
+
+test("F-T1485-33, F-T1485-36: an openssl output option anywhere in the command (after the value of an option that the reader does not know, or after an operand, which LibreSSL reads) is refused into a protected place, and passes into scratch or with a variable", () => {
+  for (const form of OPENSSL) {
+    assert.equal(write(`openssl ${form.replaceAll("@", "~/.ssh")}`)?.place, "~/.ssh", form);
+    assert.equal(write(`openssl ${form.replaceAll("@", "out")}`)?.place, "the project's checkout", `${form} into the checkout`);
+    assert.equal(write(`openssl ${form.replaceAll("@", scratch)}`), undefined, `${form} into scratch`);
+    assert.equal(write(`openssl ${form.replaceAll("@", "$D")}`), undefined, `${form} with a variable`);
+  }
+  for (const command of ["openssl x509 -in a.pem -noout -text", "openssl req -in a.csr -noout -text", "openssl dgst -sha256 a.js", "openssl s_client -connect example.invalid:443", "openssl genrsa 2048", "openssl dgst -sha256 -- -out ~/.ssh/k"])
+    assert.equal(write(command), undefined, `${command} writes no file`);
+});
+
 const SAMPLES = {
   ac: "ac ~/.ssh/k x", "add-content": "add-content ~/.ssh/k x", awk: "awk -i inplace '{print}' ~/.ssh/k", chflags: "chflags hidden ~/.ssh/k", chgrp: "chgrp staff ~/.ssh/k",
   chmod: "chmod 600 ~/.ssh/k", chown: "chown me ~/.ssh/k", "copy-item": "copy-item /tmp/x ~/.ssh/k", cp: "cp /tmp/x ~/.ssh/k", curl: `curl -o ~/.ssh/k ${URL}`,
@@ -193,7 +213,12 @@ test("F-T1485-7, F-T1485-12: git with --work-tree or --git-dir is refused at tho
     ["git config -f ~/.ssh/config core.sshCommand x", project, "~/.ssh"],
   ]) assert.equal(write(command, cwd)?.place, name, `${command} in ${cwd}`);
   assert.equal(write("git --work-tree=$WT --git-dir=$GD reset --hard"), undefined, "a variable folder: the hook cannot tell");
-  assert.equal(write("git config --global user.email x@example.invalid"), undefined, "~/.gitconfig is not a protected place");
+  for (const command of ["git config --global user.email x@example.invalid", "git config --global core.hooksPath /tmp/h", "echo x >> ~/.gitconfig", "git config --file=$HOME/.gitconfig user.name x"])
+    assert.equal(write(command)?.place, "~/.gitconfig", command);
+  for (const command of ["echo x > ~/.config/git/config", "cp /tmp/x ~/.config/git/ignore", "git config -f ~/.config/git/config user.name x"])
+    assert.equal(write(command)?.place, "~/.config/git", command);
+  for (const command of ["git config --global --get user.email", "git config --global --list", "cat ~/.gitconfig", "git config -f ~/.config/git/config --get user.name"])
+    assert.equal(write(command), undefined, `${command} only reads the git settings`);
 });
 
 test("F-T1485-3: a quoted path with [ ] { } ~ or ! is literal, and is refused in the checkout", () => {

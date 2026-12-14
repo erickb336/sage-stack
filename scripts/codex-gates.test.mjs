@@ -475,7 +475,10 @@ test("T1199: a read-only role's shell write into an agent config folder, ~/.ssh 
     assert.ok(got.claude.includes(`"${command.split(" ").slice(command.startsWith("echo") ? 2 : 0).join(" ")}" is refused`), got.claude);
     assert.ok(got.claude.includes(place), `the refusal names ${place}: ${got.claude}`);
   }
-
+  for (const command of ["git config --global user.email x@example.invalid", "echo x >> ~/.gitconfig", "echo x > ~/.config/git/config", "openssl genpkey -algorithm RSA -out ~/.ssh/k"])
+    assert.deepEqual(await verdict(command), REFUSED, `the git settings and an openssl output: ${command}`);
+  for (const command of ["git config --global --get user.email", "cat ~/.gitconfig > /tmp/x/c", "openssl genpkey -algorithm RSA -out /tmp/x/k"])
+    assert.deepEqual(await verdict(command), RUNS, `a read of the git settings, or an openssl output into scratch: ${command}`);
 });
 
 test("T1199 F-T1199-3, F-T1199-9: git clone, init, archive -o, bundle create and format-patch write their targets, so a read-only role's such git into a protected place is refused in both providers", async (t) => {

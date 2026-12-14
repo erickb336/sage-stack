@@ -28,7 +28,7 @@ there that git does not list is protected too. It also adds the home places
 (`HOME_PLACES`, T1199): the agent config folders `~/.claude` and `~/.codex`,
 Claude's user config file `~/.claude.json` with its backups beside it (a
 prefix place: every name that starts with `.claude.json`, because it holds the
-MCP servers, F-T1199-8), `~/.ssh`, and the shell start files (`~/.zshenv`, `~/.zprofile`, `~/.zshrc`,
+MCP servers, F-T1199-8), `~/.ssh`, the git settings `~/.gitconfig` and `~/.config/git` (the owner's git identity and `core.hooksPath`; `git config --global` writes `~/.gitconfig`), and the shell start files (`~/.zshenv`, `~/.zprofile`, `~/.zshrc`,
 `~/.zlogin`, `~/.zlogout`, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login`,
 `~/.bash_logout` and `~/.profile`). Core names no provider setting, so each
 hook passes the config folders that its provider settings name, when they are
@@ -54,7 +54,7 @@ take only digits, F-T1485-25; `gawk -i inplace`), the second operand of `uniq`, 
 the programs of `OUTPUT_TARGETS` in `output-writes.mjs` (F-T1485-28: `ditto`
 and a local `scp` at the last operand, `wget` at `-O`, or else the folder of
 `-P` or the command's folder, and its log files, `sqlite3` at its database
-file unless `-readonly`, `openssl` at `-out`, `-keyout` and `-writerand`), and the git forms
+file unless `-readonly`, `openssl` at each output option, such as `-out`, `-keyout`, `-writerand`, `-outdir`, `-outpubkey`, `-sess_out` and `-keylogfile` (`OPENSSL_OUT`), anywhere in the command before `--`, because LibreSSL reads options after an operand and the value of an option that the reader does not know looks like an operand), and the git forms
 of `readOnly` below, with `git diff`, `show` and `log` with an absolute
 `--output`. A program that writes into its folder when it names no target
 gives its folder: `tar -x`, `unzip`, `patch`, `find -delete` or `find -exec`
