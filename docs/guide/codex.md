@@ -115,7 +115,7 @@ Send a fresh message for another raise. A queued message, an agent's report or a
    sage: 3 of the 8 sage hooks are not trusted or turned off, so they do not run. To trust them or turn them on, type /hooks in the Codex CLI.
    ```
 
-   If a sage hook entry is missing or changed, or the launcher is old, the warning names the `hooks install` command. Run it in a terminal or give the chief permission to run it. The chief asks first because the command writes your hooks file. If your config pins the sage marketplace to one commit, the warning gives the [3 commands that end the pin](#update-and-remove). If an old `local` copy of sage runs in place of the installed version, the warning names its folder ([Update and remove](#update-and-remove)).
+   If a sage hook entry is missing or changed, or the launcher is old, the warning names the `hooks install` command. Run it in a terminal or give the chief permission to run it. The chief asks first because the command writes your hooks file. If the sage marketplace does not take sage from the `stable` branch, the warning gives the [commands that move it to `stable`](#update-and-remove). If an old `local` copy of sage runs in place of the installed version, the warning names its folder ([Update and remove](#update-and-remove)).
 
    A newer Codex alone causes no warning. The hook warns if it cannot read the Codex version or if sage cannot use that version for autopilot merges. For example, with an older Codex you see this warning.
 
@@ -138,8 +138,10 @@ The desktop app puts its worktree threads under `~/.codex/worktrees`. sage's `.c
 ## Update and remove
 
 - sage installs from the `stable` branch of the repository, not from `main`. A change merges into `main` first; the chief moves `stable` forward only past pull requests whose heads are reviewed clean (or that a later commit reverted exactly), after CI passed on `main` ([Where you get sage](how-it-works.md#where-you-get-sage-the-stable-branch)). So an update gives you only reviewed versions.
-- sage never updates on its own: you run the update commands when you choose.
+- You run the update commands when you choose. Update only at a quiet moment, when no lead or agent runs, because an update replaces sage's files under each running session. The chief never updates sage.
 - To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. You get the newest version on `stable`. Then start a new session.
+  - Codex can also install new plugin files when it refreshes a marketplace ([Codex: Build plugins](https://developers.openai.com/codex/plugins/build)). For sage, these are the files of `stable`, so they too are reviewed.
+  - To see whether an update changes anything, ask the chief for the status ([To update sage](using-sage.md#to-update-sage)). Its `update` line uses the `stable` branch in the marketplace copy, `~/.codex/.tmp/marketplaces/sage`, which the upgrade command refreshes.
   - When the upgrade stops with `Error: marketplace sage is not configured as a Git marketplace`, you added the marketplace from a local clone. Run the 3 commands of the pinned marketplace below once (remove the marketplace, add it with the URL, add the plugin). After that, the upgrade command works.
 - When the folder `~/.codex/plugins/cache/sage/sage/local` is there next to a version folder (from an install out of a local folder, with an older Codex), Codex and sage's hooks run that old copy, also after an update. To check, run `ls ~/.codex/plugins/cache/sage/sage`; to fix it, delete the `local` folder, then start a new session.
   - The `hooks install` and `hooks status` commands of the new version folder name the old copy. The start status names it only after you run that `hooks install`, because the old copy's own status does not.
@@ -155,7 +157,7 @@ The desktop app puts its worktree threads under `~/.codex/worktrees`. sage's `.c
   codex plugin add sage@sage
   ```
 
-  These commands also move an old marketplace URL (`https://github.com/erickb336/sage.git`) to the new one. Your hooks file, and the trust records in your Codex config, stay as they were. Then start a new session. A sage install from 10 November 2026 or later tells you in the start status and in `hooks status` when the sage marketplace is pinned to a commit, and gives these 3 commands. A `ref` that names a branch, such as `main`, follows that branch, so it gets no warning.
+  These commands also move an old marketplace URL (`https://github.com/erickb336/sage.git`) to the new one. Your hooks file, and the trust records in your Codex config, stay as they were. Then start a new session. The start status and `hooks status` tell you when the catalog in the marketplace copy does not take sage from `stable`, and give these 3 commands when your config has a `ref` line (else the 2 update commands). A pin to a commit from the `stable` branch on, or a `ref` that names a branch such as `main`, gets no warning, because that catalog takes sage from `stable`.
 - An update needs no new trust. Codex trusts each sage entry of your hooks file by its text and its place, not by sage's files, and an update does not change the entries. The launcher runs the hooks of the sage version that Codex uses, so a new version runs at once, with no new review of its code, as in Claude Code.
 - When an update changes the entries or the launcher, the start status says so and names the `hooks install` command. Run it, then trust the changed entries with `/hooks`.
 - The first update to a version with the launcher (T957): sage's hooks move from the plugin to your hooks file. An install from before T957 has no `hooks` command, and its start status does not show a pin. So do these steps once:
