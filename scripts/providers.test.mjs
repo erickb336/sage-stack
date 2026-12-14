@@ -526,7 +526,7 @@ test("core instances isolate provider defaults and validation without changing p
 });
 
 test("manifests point to disjoint plugin roots and only supported Codex hooks", async () => {
-  assert.equal(json(".claude-plugin/marketplace.json").plugins[0].source, "./plugins/sage");
+  assert.equal(json(".claude-plugin/marketplace.json").plugins[0].source.path, "plugins/sage");
   assert.equal(json(".agents/plugins/marketplace.json").plugins[0].source.path, "./plugins/sage-codex");
   assert.equal("hooks" in json("plugins/sage-codex/.codex-plugin/plugin.json"), false);
   assert.equal(existsSync(join(ROOT, "plugins/sage-codex/hooks/hooks.json")), false);
@@ -805,6 +805,15 @@ test("shared merge and push extraction applies push rules and injected branch ev
       "eval git push origin main", "echo $(git push origin HEAD)", "git push 'origin"]) {
       assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
     }
+    for (const text of ["git push origin stable", "git push origin refs/heads/stable", "git push origin topic:stable", "git push origin HEAD:refs/heads/stable",
+      "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "git push origin Stable", "sudo git push origin stable"]) {
+      assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
+      assert.doesNotMatch(policy.pushProblem(text, f.dir, { stable: () => false }) ?? "passed", /stable is the branch that users install/, `${text}: the project's setting is off`);
+    }
+    assert.equal(policy.pushProblem("git push origin stable", f.dir, { stable: () => false }), undefined, "with the setting off, stable is a branch like any other");
+    assert.match(policy.pushProblem("git push origin stable", f.dir, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
+    for (const text of ["git push origin +stable", "git push --force origin topic:stable", "git push origin +topic:refs/heads/stable"]) assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /never force-pushes/, text);
+    assert.equal(policy.pushProblem("git push origin stable-notes", f.dir, { stable: () => true }), undefined, "a branch whose name starts with stable");
     assert.match(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), /checkout is on main/);
     assert.equal(policy.pushProblem("cd project; git -C nested push --delete origin topic", f.dir), undefined);
     assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("topic"), mainReason: "Use a reviewed pull request." }).pushProblem("git push origin main", f.dir), /^Use a reviewed pull request\./);
