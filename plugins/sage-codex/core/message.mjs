@@ -10,7 +10,7 @@ const LESSON_HEAD = ["Kept in", "Holds", "State"];
 
 export const KINDS = {
   progress: { head: "PROGRESS", use: "While a task runs: one short note when it moves to a new step, with nothing for the owner to do.",
-    parts: ["Where", "?Since", "Changes", "Next", "?Cost", "Needs you"] },
+    parts: ["Where", "?Since", "Changes", "Next", "?Cost", "Needs you", "?page"] },
   question: { head: "QUESTION", use: "When work waits for the owner's choice. The title is the question. Ask it on the choice card when the card rule above allows it, else in this text form. Each part starts with a ### heading on its own line. The answers are a numbered list, never a table. A batch puts each question in a section “Question <n>: <short title>”, with its own answers.", tableHead: QUESTION_HEAD, pick: true, card: true,
     parts: ["Where", "Approve", "Choice", "table+", "Default", "Due", "?Judged by", "?Weak points", "Next", "?page"] },
   report: { head: "REPORT", use: "When work ends: a pull request merged, or a study concluded. The title says what happened and what it needs. The table of the pieces of work goes under its own ### Changes heading. Weak points names each open fragile-pattern finding and its structural option.", tableHead: REPORT_HEAD, tableLabel: "Changes",
