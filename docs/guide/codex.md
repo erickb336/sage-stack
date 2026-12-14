@@ -79,7 +79,7 @@ Send a fresh message for another raise. A queued message, an agent's report or a
    codex plugin marketplace add https://github.com/erickb336/sage-stack.git
    ```
 
-   You see ``Added marketplace `sage` ``. To try a local clone instead, give its folder: `codex plugin marketplace add ./sage-stack`.
+   You see ``Added marketplace `sage` ``. The marketplace takes the plugin from the `stable` branch of the repository, which holds only reviewed changes (see [Update and remove](#update-and-remove)). A marketplace from a local clone (`codex plugin marketplace add ./sage-stack`) also takes the plugin from that branch on GitHub, not from the files of the clone.
 
 2. Install the plugin:
 
@@ -88,8 +88,6 @@ Send a fresh message for another raise. A queued message, an agent's report or a
    ```
 
    You see ``Added plugin `sage` from marketplace `sage`.`` Then `codex plugin list` shows `sage@sage  installed, enabled`.
-
-   Then pin the marketplace to the installed commit (see [Pin the marketplace](#pin-the-marketplace)). The start status gives you the exact line.
 
 3. Install sage's hooks and trust them. You do this once on each computer (each Codex home), not after each update:
 
@@ -102,7 +100,7 @@ Send a fresh message for another raise. A queued message, an agent's report or a
       node ~/.codex/plugins/cache/sage/sage/0.1.0/skills/sage/sage.mjs hooks install
       ```
 
-      > **Note:** when the command stops with `unknown command "hooks"`, the installed copy is from before T957, and it has no `hooks` command. This happens when your Codex config pins the sage marketplace to an old commit. Pin it to a newer commit (see [Update and remove](#update-and-remove)), then do this step again.
+      > **Note:** when the command stops with `unknown command "hooks"`, the installed copy is from before T957, and it has no `hooks` command. This happens when your Codex config pins the sage marketplace to an old commit. Run the 3 commands of [Update and remove](#update-and-remove) (remove the marketplace, add it again, add the plugin), then do this step again.
 
       It writes the Codex home that holds the plugin, also when `CODEX_HOME` is not set; it refuses when `CODEX_HOME` names another home. It puts 8 sage entries at the end of your Codex hooks file (`~/.codex/hooks.json`), and copies sage's hook launcher to `~/.codex/sage-hooks`. When you have no hooks file yet, it makes one. When you have one, your own hooks in it stay as they were (also a hook that you put in a sage group), and a copy of the old file stays in `~/.codex/hooks.json.sage-backup`. A second run changes nothing. The command refuses a hooks file that it cannot read, and changes nothing then.
    3. Run `codex` in a project folder. At the "Hooks need review" screen, choose **Trust all and continue**. Codex runs the sage hooks only after this step.
@@ -117,7 +115,7 @@ Send a fresh message for another raise. A queued message, an agent's report or a
    sage: 3 of the 8 sage hooks are not trusted or turned off, so they do not run. To trust them or turn them on, type /hooks in the Codex CLI.
    ```
 
-   If a sage hook entry is missing or changed, or the launcher is old, the warning names the `hooks install` command. Run it in a terminal or give the chief permission to run it. The chief asks first because the command writes your hooks file. If the sage marketplace is not pinned to one commit, the warning gives the [line that pins it](#pin-the-marketplace).
+   If a sage hook entry is missing or changed, or the launcher is old, the warning names the `hooks install` command. Run it in a terminal or give the chief permission to run it. The chief asks first because the command writes your hooks file. If the sage marketplace does not take sage from the `stable` branch, the warning gives the [commands that move it to `stable`](#update-and-remove). If an old `local` copy of sage runs in place of the installed version, the warning names its folder ([Update and remove](#update-and-remove)).
 
    A newer Codex alone causes no warning. The hook warns if it cannot read the Codex version or if sage cannot use that version for autopilot merges. For example, with an older Codex you see this warning.
 
@@ -137,40 +135,34 @@ Then do the [gate check](#check-that-the-sage-gate-runs).
 
 The desktop app puts its worktree threads under `~/.codex/worktrees`. sage's `.codex` rule reads only the part of a path from the project folder down, so edits in those worktrees work as usual.
 
-## Pin the marketplace
-
-A Codex marketplace with no `ref`, or with a `ref` that names a branch such as `main`, follows the newest commit of that branch. Codex can refresh a marketplace without a command from you, and a refresh installs the new plugin files at once ([Codex: Build plugins](https://developers.openai.com/codex/plugins/build)). So a merge into sage's `main` can replace sage's files while your sessions run, and their connections drop.
-
-Pin the marketplace to one commit. Then sage changes only when you change the pin:
-
-1. Open `~/.codex/config.toml`.
-2. In the `[marketplaces.sage]` table, add the `ref` line that the start status gives, for example `ref = "06d98f689984132d0185ed3dff0e4171b8bd838a"`.
-3. Save the file. Nothing changes in the running sessions.
-
-While the marketplace follows a branch, the start status and `hooks status` give this warning, with the commit that is installed now:
-
-```text
-sage: /Users/you/.codex/config.toml lets the sage marketplace follow its newest commit, so a marketplace refresh by Codex can replace sage's files while sessions run, and their connections drop. To pin it, the user puts this line in the [marketplaces.sage] table of that file: ref = "<commit>" (the commit that is installed now). Then sage changes only when the user changes that line. sage does not change the file.
-```
-
-sage reads the commit from the marketplace copy, `~/.codex/.tmp/marketplaces/sage`. When it cannot read it, the warning gives the `git -C ... rev-parse HEAD` command that prints it. A local marketplace (`source_type = "local"`) gets no warning, because it changes only when you change its folder.
-
 ## Update and remove
 
-- Update only when you want to, at a quiet moment, when no lead or agent runs. The chief never updates sage. To update a pinned marketplace:
-  1. Change the `ref` line in `[marketplaces.sage]` to the commit that you want, for example the newest commit of `main`.
-  2. Run `codex plugin marketplace upgrade sage`. It fetches that commit and installs it.
-  3. Start a new session.
+- sage installs from the `stable` branch of the repository, not from `main`. A change merges into `main` first; the chief moves `stable` forward only past pull requests whose heads are reviewed clean (or that a later commit reverted exactly), after CI passed on `main` ([Where you get sage](how-it-works.md#where-you-get-sage-the-stable-branch)). So an update gives you only reviewed versions.
+- You run the update commands when you choose. Update only at a quiet moment, when no lead or agent runs, because an update replaces sage's files under each running session. The chief never updates sage.
+- To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. You get the newest version on `stable`. Then start a new session.
+  - Codex can also install new plugin files when it refreshes a marketplace ([Codex: Build plugins](https://developers.openai.com/codex/plugins/build)). For sage, these are the files of `stable`, so they too are reviewed.
+  - To see whether an update changes anything, ask the chief for the status ([To update sage](using-sage.md#to-update-sage)). Its `update` line uses the `stable` branch in the marketplace copy, `~/.codex/.tmp/marketplaces/sage`, which the upgrade command refreshes.
+  - When the upgrade stops with `Error: marketplace sage is not configured as a Git marketplace`, you added the marketplace from a local clone. Run the 3 commands of the pinned marketplace below once (remove the marketplace, add it with the URL, add the plugin). After that, the upgrade command works.
+- When the folder `~/.codex/plugins/cache/sage/sage/local` is there next to a version folder (from an install out of a local folder, with an older Codex), Codex and sage's hooks run that old copy, also after an update. To check, run `ls ~/.codex/plugins/cache/sage/sage`; to fix it, delete the `local` folder, then start a new session.
+  - The `hooks install` and `hooks status` commands of the new version folder name the old copy. The start status names it only after you run that `hooks install`, because the old copy's own status does not.
+- When your Codex config pins the sage marketplace to a commit from before the `stable` branch, an update gets no newer sage: the pin is a `ref = "<commit>"` line under `[marketplaces.sage]` in `~/.codex/config.toml`, from `codex plugin marketplace add --ref`. The upgrade then fetches the same commit, whose catalog takes the plugin from the files of that commit, and `codex plugin add sage@sage` keeps the old copy (a pin to a later commit pins only the catalog, which takes the plugin from `stable`). To end the pin and install the newest sage, run these 3 commands in a terminal:
 
-  For a local clone, run `git pull` in the clone instead of the upgrade command.
-- While the pin stays, `codex plugin marketplace upgrade sage` changes nothing: it fetches the same commit, and the installed files stay as they were.
-- The state tool's `status` gives an `update` line only when the marketplace copy differs from the installed sage, as in Claude Code ([To update sage](using-sage.md#to-update-sage)).
-- To move an old marketplace URL (`https://github.com/erickb336/sage.git`) to the new one, run `codex plugin marketplace remove sage`, then `codex plugin marketplace add https://github.com/erickb336/sage-stack.git --ref <commit>`, then `codex plugin add sage@sage`. Your hooks file, and the trust records in your Codex config, stay as they were. Then start a new session.
+  ```sh
+  codex plugin marketplace remove sage
+  ```
+  ```sh
+  codex plugin marketplace add https://github.com/erickb336/sage-stack.git
+  ```
+  ```sh
+  codex plugin add sage@sage
+  ```
+
+  These commands also move an old marketplace URL (`https://github.com/erickb336/sage.git`) to the new one. Your hooks file, and the trust records in your Codex config, stay as they were. Then start a new session. The start status and `hooks status` tell you when the catalog in the marketplace copy does not take sage from `stable`, and give these 3 commands when your config has a `ref` line (else the 2 update commands). A pin to a commit from the `stable` branch on, or a `ref` that names a branch such as `main`, gets no warning, because that catalog takes sage from `stable`.
 - An update needs no new trust. Codex trusts each sage entry of your hooks file by its text and its place, not by sage's files, and an update does not change the entries. The launcher runs the hooks of the sage version that Codex uses, so a new version runs at once, with no new review of its code, as in Claude Code.
 - When an update changes the entries or the launcher, the start status says so and names the `hooks install` command. Run it, then trust the changed entries with `/hooks`.
-- The first update to a version with the launcher (T957): sage's hooks move from the plugin to your hooks file. An install from before T957 has no `hooks` command, and its start status does not show the pin warning. So do these steps once:
-  1. Pin the marketplace to the newest commit of `main`, and run the upgrade (the update steps above). An upgrade with the old pin keeps the old copy, and then `hooks install` stops with `unknown command "hooks"`.
-  2. Check that the new copy is installed: `ls ~/.codex/plugins/cache/sage/sage/*/hooks` shows `launch.mjs` and `dispatch.mjs`. If they are not there, check the `ref` line in the `[marketplaces.sage]` table of `~/.codex/config.toml`.
+- The first update to a version with the launcher (T957): sage's hooks move from the plugin to your hooks file. An install from before T957 has no `hooks` command, and its start status does not show a pin. So do these steps once:
+  1. Run the 3 commands above (remove the marketplace, add it again, add the plugin). An upgrade of a pinned marketplace keeps the old copy, and then `hooks install` stops with `unknown command "hooks"`.
+  2. Check that the new copy is installed: `ls ~/.codex/plugins/cache/sage/sage/*/hooks` shows `launch.mjs` and `dispatch.mjs`. If they are not there, check that the `[marketplaces.sage]` table in `~/.codex/config.toml` has no `ref` line.
   3. Do step 3 of the [install](#install), then do the [gate check](#check-that-the-sage-gate-runs).
 
   Until then, no sage hook runs, and sage's logbook tools refuse every call with a line that names the install command.
@@ -495,7 +487,7 @@ The plugin starts a local MCP server, `sage`, in the desktop app and in the CLI.
 | `milestone_propose` | `milestone propose`, `milestone propose <M>`: [a milestone](using-sage.md#waits-and-milestones) and its breakdown gate. A task joins or leaves with `task_set` `milestone=` |
 | `release_add`, `milestone_set` | `release add`, `milestone <M> set release=<name>`: [a release](using-sage.md#releases) and the milestones in it. A single task goes in with `task_set` `release=` |
 | `config` | `config key=value ...` sets this project's `max_leads` and the project settings below. Cycle counts, other counts and model keys apply to all projects. For [a higher project limit](#raise-the-projects-agent-limit), give `max_agents` alone on the direct owner turn. |
-| `config` project settings | The board name and archive (`name=`, `archived=`), start in sage mode (`start=sage-mode` or `start=normal`), lint offer (`lint_offer=never` or `lint_offer=ask`), [commit identity](using-sage.md#the-commit-identity-of-agents) (`commit_email=`, `commit_name=`), [documentation paths](using-sage.md#docs-only-pull-requests) (`docs_paths=`) and [wait for a teammate's approval](using-sage.md#wait-for-a-teammates-approval) (`team_review=yes` or `team_review=no`). |
+| `config` project settings | The board name and archive (`name=`, `archived=`), start in sage mode (`start=sage-mode` or `start=normal`), lint offer (`lint_offer=never` or `lint_offer=ask`), [commit identity](using-sage.md#the-commit-identity-of-agents) (`commit_email=`, `commit_name=`), [documentation paths](using-sage.md#docs-only-pull-requests) (`docs_paths=`), [wait for a teammate's approval](using-sage.md#wait-for-a-teammates-approval) (`team_review=yes` or `team_review=no`) and [the stable rule](how-it-works.md#the-setting) (`stable=yes` or `stable=no`). |
 | `task_adopt` | `task-adopt <T>`: adopt another provider's task and PR from a separate logbook, with fresh destination reviews. In a shared logbook it refuses: use the takeover gate |
 | `run_add`, `run_done` | `run add`, `run done` |
 | `finding_add`, `finding_triage`, `finding_close`, `finding_move` | `finding add`, `triage`, `close`, `move` |
@@ -662,7 +654,7 @@ In code mode, the model writes JavaScript for Codex's `exec` tool, and the code 
 | A reviewer or QA changes no files | sage mode, a role agent whose task name names that role, and every agent under it; also Codex's own review thread and approval check | Codex blocks its `apply_patch` edit and its shell commands that write a file (also Codex's own `apply_patch` program) or change the checkout with git (`git checkout`, `reset`, `commit`, `branch -D` and the like), with one line: the agent reports a finding instead. It still reads files and runs the checks. A redirection into the temp folder, outside the project, runs, and so does git in a worktree there (`git worktree add --detach /tmp/<run>/head <sha>`), as in Claude Code (T936). The same rule holds the PE and the lead: a lead starts an implementer of its task to make a change |
 | A name that starts with `sage_` but is not a sage task name counts as a read-only role | sage mode | Codex blocks its edits and shell writes, with one line that names the task name form |
 | Only a lead has sage agents under it | sage mode, an agent with a sage name above it that is not a lead's (a bad chain of agent names) | Codex blocks its edits and shell writes, with one line that names the agent above it. Under a good chain, the last sage name decides: an implementer under a lead edits, and a reviewer or QA under a lead does not |
-| The chief and a lead record the logbook | Every mode, every agent that is not the chief, also Codex's own review thread and approval check. The exception is a lead, which records its own task with the sage tools | Codex blocks the agent's call of a logbook tool that writes, also `gate_answer` and `brief`, and its shell run of the state tool's write commands or of the `sage` MCP server, with one line: the agent puts it in its report. The read forms of the state tool run, from the shell and as sage tools: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list` and `scorecard` (one table in core lists them, the same for Claude Code), and so does a `node` script that only has the tool's path as data (`node scripts/lint.mjs <tool>`). The hook tells the chief from the other threads by Codex's record of the thread: Codex's review thread runs in the chief's session and has no agent id, but its record names a review source |
+| The chief and a lead record the logbook | Every mode, every agent that is not the chief, also Codex's own review thread and approval check. The exception is a lead, which records its own task with the sage tools | Codex blocks the agent's call of a logbook tool that writes, also `gate_answer` and `brief`, and its shell run of the state tool's write commands or of the `sage` MCP server, with one line: the agent puts it in its report. The read forms of the state tool run, from the shell and as sage tools: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable` (one table in core lists them, the same for Claude Code), and so does a `node` script that only has the tool's path as data (`node scripts/lint.mjs <tool>`). The hook tells the chief from the other threads by Codex's record of the thread: Codex's review thread runs in the chief's session and has no agent id, but its record names a review source |
 | A role agent starts no agents | Every mode, a role agent whose task name starts with `sage_`, every agent under it, and Codex's own review thread and approval check | Codex blocks its `spawn_agent` and its `resume_agent` (multi-agent v1), with one line. An agent whose record the hook cannot read is blocked too. The exception is a lead (`sage_lead_t<n>_r<k>`, with only leads above it): it starts `sage_<role>_t<n>_r<k>` for its own task number, where the role is implementer, code_reviewer, security_reviewer, ux_reviewer or qa. A lead restarts no agent: its refusal of `resume_agent` says to start a new agent on a new run |
 | A sage agent starts only with its checked brief, and a lead only on its running lead run (T950) | The chief's spawn in sage mode; a lead's spawn in every mode. Only a task name that starts with `sage_` | Codex blocks the spawn when `brief` did not check that exact task name in the last 30 minutes, and the chief's spawn of a lead whose lead run does not run, with one line that names `brief` or `run_add` ([The brief check](#the-brief-check)) |
 | No agent runs Codex from the shell | Every mode, every thread, also the main thread | Codex blocks every run of Codex except `codex --version`, `codex -V`, `codex --help` and `codex -h`, by its name (`codex`, `codex.js` as `node`'s script, or `@openai/codex` from `npx`), with one line: a new session runs outside the hooks of this session, and Codex records the prompt of `codex resume`, `codex fork` or `codex queue` as your typed message, also `autopilot on`. The other programs of Codex's package (for example the `rg` that Codex puts first on the shell's PATH) run. A command that the hook cannot read and that names codex is blocked when it names `resume`, `fork` or `queue` |
