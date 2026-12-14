@@ -954,7 +954,23 @@ A historical report without that identity needs a fresh assignment. Evidence app
 
 ## To update sage
 
-sage never updates on its own: you run the update commands when you choose. Run these two commands in a terminal, in this order:
+sage never updates on its own: you run the update commands when you choose. An update replaces sage's files under each running session, so update only at a quiet moment, when no lead or agent runs.
+
+Only you approve an update: the chief never runs it, and a merge, a restart or a request to continue is not an approval.
+
+To see whether an update changes anything, ask the chief for the status. The state tool's `status` compares the installed sage with the newest sage on the `stable` branch, and it writes nothing:
+
+| What `status` shows | What it means |
+| --- | --- |
+| No `update` line | The installed sage is the sage of `stable`, so an update changes nothing. sage also shows no line when it cannot read `stable`, for example offline. |
+| An `update` line that says to wait for a quiet moment | An update changes sage, and a run of the logbook still runs. Do not update now. |
+| An `update` line that says that only the owner approves an update | An update changes sage, and no run runs. The line gives the update commands. |
+
+An update changes sage when `stable` has another sage than the installed one, or when your marketplace copy does not take sage from `stable` (a catalog from before the `stable` branch).
+
+In Claude Code, `status` compares the commit of the installed sage with the newest commit of `stable` on GitHub: one read, of at most 3 seconds. In Codex, it compares the files with the `stable` branch in the marketplace copy, with no network read ([Update and remove](codex.md#update-and-remove)).
+
+To update, run these two commands in a terminal, in this order:
 
 ```sh
 claude plugin marketplace update sage
@@ -965,6 +981,8 @@ claude plugin update sage@sage
 ```
 
 The first command reads sage's newest catalog. Claude Code does not read it again by itself, because auto-update is off by default for a marketplace that Anthropic does not run. The second command installs the newest sage of the catalog.
+
+Keep auto-update off, so that sage's files change only when you update ([Claude Code: Keep plugins updated](https://code.claude.com/docs/en/discover-plugins.md#keep-plugins-updated)).
 
 An install from before the `stable` branch needs the first command once. Without it, the second command says that sage is already at the newest version, and you keep your old version.
 
