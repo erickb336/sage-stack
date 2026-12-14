@@ -34,6 +34,7 @@ import { storageClean, storagePlan, storageView } from "./storage.mjs";
 import { STABLE, STABLE_OFF, stableMove, stableView } from "./stable.mjs";
 import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
 import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
+import { preview } from "./preview.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { missesText } from "./message-misses.mjs";
 import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
@@ -50,6 +51,7 @@ import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs"
 import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
+import { updateLine } from "./plugin-update.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
 
@@ -60,7 +62,7 @@ export const balancedModels = (strong, light) => ({
   "model.implementer.tiny": light, "model.code-reviewer.tiny": light, "model.qa.tiny": light, "model.qa.small": light,
 });
 
-export function createStateTool({ defaultRoot, legacyRoots: namedRoots = () => [], provider, models = ["inherit"], modelDefaults = {}, spawnFields = (model) => (model ? { model } : {}), usageInterfaces = [], replaceStep = (task, chief) => `run sage gate replace ${task} --to ${chief} --chief ${chief}`, takeoverCycle, queueWait = () => "", autopilot = () => false, sandboxPlaces, sandboxPlugin }) {
+export function createStateTool({ defaultRoot, legacyRoots: namedRoots = () => [], provider, models = ["inherit"], modelDefaults = {}, spawnFields = (model) => (model ? { model } : {}), usageInterfaces = [], replaceStep = (task, chief) => `run sage gate replace ${task} --to ${chief} --chief ${chief}`, takeoverCycle, queueWait = () => "", autopilot = () => false, sandboxPlaces, sandboxPlugin, updatePlaces = () => undefined }) {
 if (typeof defaultRoot !== "function") throw new TypeError("defaultRoot must be a function");
 if (typeof namedRoots !== "function") throw new TypeError("legacyRoots must be a function");
 const rootsOf = (env) => namedRoots(env).map((root) => {
@@ -122,8 +124,9 @@ const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).m
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable", "preview"];
 const OPTIONS = {
+  preview: ["json"],
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
   move: ["preview", "plan", "gate"],
@@ -416,6 +419,9 @@ function swap(file, text) {
 
 const cell = (v) => String(v ?? "").replace(/[\t\r\n]+/g, " ").replace(HIDDEN, "").trim();
 const visible = (s) => String(s).replace(new RegExp(`[\\t\\n\\u2028\\u2029]|${HIDDEN.source}`, "gu"), (c) => (c.codePointAt(0) < 0x100 ? `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}` : `\\u{${c.codePointAt(0).toString(16)}}`));
+const escapeUnit = unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0");
+const visibleJSON = value => JSON.stringify(value).replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"),
+  c => c.split("").map(escapeUnit).join(""));
 
 const fixIt = (at, why, root) => `Ask the user to ${["EACCES", "EPERM"].includes(why) ? "fix the permissions of " : at === root || basename(at) === PENDING ? "fix " : "fix or remove "}${visible(at)}.`;
 
@@ -811,8 +817,7 @@ function dutyList(project, { sha, pr }, env) {
     const report = keptOf(dir, r.id);
     return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
   });
-  const line = duty => "Instruction " + JSON.stringify({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" })
-    .replace(new RegExp(`[\\u2028\\u2029]|${HIDDEN.source}`, "gu"), c => [...Array(c.length).keys()].map(i => "\\u" + c.charCodeAt(i).toString(16).padStart(4, "0")).join(""));
+  const line = duty => "Instruction " + visibleJSON({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" });
   return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
     `The reviewer copies the Instruction line of each duty below, as one line, under EVIDENCE of its report, and fills in "decision", "consequence" and "reason"; an empty value is refused.${ids.length > 1 ? ` "task" is the task that records it: ${ids.join(" or ")}.` : ""}`,
     `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
@@ -3134,8 +3139,15 @@ function sageCommand(argv, env) {
   if (!COMMANDS.includes(cmd)) refuse(`unknown command "${cmd ?? ""}". Commands: ${COMMANDS.join(", ")}${GONE.includes(cmd) ? `\n${cmd} is gone: give up your own task with unclaim <T>; the work of a stopped session and a task with no owning chief pass on by the pick-up; a task of a live chief moves only through the owner's takeover gate (gate replace <T> --to C<n>).` : ""}`);
   const { pos, opt } = parse(cmd, rest);
   if (cmd === "prior-art") return priorArtCommand(pos, opt, env, refuse);
-  const readMode = formOf(cmd, pos, opt).kind === "read";
+  const kind = formOf(cmd, pos, opt).kind, readMode = kind === "read";
   const root = sageRoot(env), project = resolve(opt.project ?? env.SAGE_PROJECT ?? folderHere());
+  if (kind === "artifact") {
+    const { shared, dir, checkout } = locate(project, env);
+    const chief = shared && chiefs(dir).find(row => row.id === opt.chief && row.provider === provider);
+    if (!chief || opt.lead !== undefined) refuse("A preview needs an existing chief of this shared project.");
+    if (pos.length || !opt.json) refuse("Use preview --json <request>.");
+    return visibleJSON(preview(opt.json, { root: worktreeRoot(env), dir, checkout, project, chief, withLock, readRegular, refuse }));
+  }
   if (cmd === "sandbox") {
     if (pos.length === 1 && pos[0] === "entries") {
       if (!sandboxPlugin) refuse("sandbox entries names the folder of the Claude Code plugin: run it with the Claude Code plugin's sage.mjs. Nothing changed.");
@@ -3780,6 +3792,11 @@ function actorOptions(project, [cmd, ...rest], { native, leadTask }, env = proce
   const { pos, opt } = parse(cmd, rest);
   if (cmd === "merge-check") return locate(project, env).shared ? [`--chief=${chiefFor(project, native, env)}`] : [];
   const kind = writerClass(cmd, pos, opt).kind, answers = cmd === "gate" && pos[0] === "answer" && !leadTask;
+  if (kind === "artifact") {
+    const me = !leadTask && opt.project === project && chiefFor(project, native, env);
+    if (!me) refuse("A preview needs a chief session of this shared project.");
+    return [`--chief=${me}`];
+  }
   if (namesNoChief(kind) || (kind === "owner" && !answers) || !locate(project, env).shared) return [];
   if (answers) return ((me) => (me ? [`--chief=${me}`] : []))(chiefFor(project, native, env, true));
   if (!leadTask) return [`--chief=${chiefFor(project, native, env)}`];
@@ -4481,7 +4498,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       return "logged";
     }
     case "status":
-      return status(dir);
+      return [status(dir), updateLine(updatePlaces(env), runningOf(read(dir, "runs")).length)].filter(Boolean).join("\n");
     case "trial":
       return trialCommand(dir, pos, opt);
     case "scorecard":

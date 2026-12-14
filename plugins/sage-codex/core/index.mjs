@@ -71,6 +71,7 @@ export { briefSections } from "./brief.mjs";
 export { buildBoardModel } from "./board-model.mjs";
 export { capacityTarget } from "./logbook-fields.mjs";
 export { cardCache } from "./board-model.mjs";
+export { catalogOnStable } from "./plugin-update.mjs";
 export { changedCheckouts } from "./agent-rules.mjs";
 export { checkoutContains } from "./checkout-path.mjs";
 export { checkoutLine } from "./shared-root.mjs";

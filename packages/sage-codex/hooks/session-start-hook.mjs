@@ -7,7 +7,7 @@ import { sessionMeta } from "./report-gate.mjs";
 import { RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
 import { modeDirectory } from "./sage-codex-hook.mjs";
 import { saveStartMark } from "./start-mark.mjs";
-import { ASK_INSTALL, hookState, pinWarning } from "./entries.mjs";
+import { ASK_INSTALL, hookState, stableWarning } from "./entries.mjs";
 import { LAUNCHER_VERSION, launcherFolder } from "./launch.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 
@@ -179,8 +179,8 @@ export function sessionStatus(input, { pluginRoot, codexHome, launcherVersion, e
   const [is, they, them] = untrusted === 1 ? ["is", "it does", "it"] : ["are", "they do", "them"];
   if (untrusted) limits.push(`sage: ${untrusted} of the ${total} sage hooks ${is} not trusted or turned off, so ${they} not run. To trust ${them} or turn ${them} on, type /hooks in the Codex CLI.`);
   if (!(launcherVersion >= LAUNCHER_VERSION)) limits.push(`sage: the sage hook launcher in ${launcherFolder(codexHome)} is older than this sage version. To update it, ${ASK_INSTALL}`);
-  const pin = pinWarning(codexHome);
-  if (pin) limits.push(pin);
+  const stable = stableWarning(codexHome);
+  if (stable) limits.push(stable);
   if (!version) limits.push(`sage: the hook could not read the Codex version, so some sage rules may not run. Autopilot merges in Codex ${RECORD_RANGE}.`);
   else if (!RECORD_VERSION.test(version)) limits.push(`sage: this session runs Codex ${version}. Autopilot merges only in Codex ${RECORD_RANGE}.`);
   const threads = threadWarning(input, codexHome, env);
