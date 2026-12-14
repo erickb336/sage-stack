@@ -119,9 +119,10 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
     for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
-    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
+    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" of="${file}"`]) {
       assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
     }
+    assert.equal(Boolean(denied(await fixed().run(pre("Bash", `dd if="${file}" bs=1 count=100`, extra)))), role === "lead", `${role}: dd with no of= only reads`);
   }
 });
 
@@ -326,8 +327,7 @@ test("T960: the Claude hook and the Codex gate give the chief the same answer to
 const RO_REFUSED = ["git reset --hard", "git reset --hard HEAD~1", "git checkout -- .", "git checkout claude/t1", "git switch main", "git restore .", "git restore --staged src/a.js",
   "git clean -fd", "git apply fix.patch", "git am fix.mbox", "git merge main", "git pull", "git rebase main", "git cherry-pick abc1234", "git revert HEAD", "git commit -am 'a fix'",
   "git add -A", "git branch -D claude/t1", "git branch -m old new", "git branch --set-upstream-to=origin/main", "git config user.email a@b.example", "git config --unset core.hooksPath",
-  "git config --global user.name x", "git -C /work/project reset --hard", "git worktree add .claude/worktrees/x",
-  "git worktree remove .claude/worktrees/x", "git -C $WT reset --hard", "git --work-tree=/tmp/notes/head checkout .", `awk '{print > "out.txt"}' a.txt`, "chmod +x src/a.sh"];
+  "git -C /work/project reset --hard", "git worktree add .claude/worktrees/x", "git worktree remove .claude/worktrees/x", "chmod +x src/a.sh"];
 const RO_SCRATCH = mkdtempSync(join(tmpdir(), "sage-t936-ro-"));
 process.on("exit", () => rmSync(RO_SCRATCH, { recursive: true, force: true }));
 const RO_RUNS = [`cd ${RO_SCRATCH} && git checkout main`, "git worktree add ../wt claude/t1", `git worktree add --detach /tmp/notes/head ${SHA}`, `git -C /work/project worktree add --detach /tmp/notes/head ${SHA}`, "git -C /tmp/notes/head checkout main",
@@ -335,7 +335,8 @@ const RO_RUNS = [`cd ${RO_SCRATCH} && git checkout main`, "git worktree add ../w
   "git fetch origin", "git log --oneline -5", "git diff main...HEAD", "git show HEAD:src/a.js", "git status", "git branch -a", "git branch --sort -committerdate", "git branch --show-current",
   "git config --get user.email", "git config user.email", "git config --list", "git apply --check fix.patch", "git apply --stat fix.patch", "git clean -n", "git add -n .", "git commit --dry-run",
   "echo x > /tmp/notes/out.txt", "npm test > /tmp/notes/test.txt 2>&1", "chmod +x /tmp/notes/fake/ps", `awk '$3 > 100' a.txt`, "npm test",
-  `awk '{ print ($1 > 3) }' a.txt`, `awk '{ print "bad row" > "/dev/stderr" }' a.txt`];
+  `awk '{ print ($1 > 3) }' a.txt`, `awk '{ print "bad row" > "/dev/stderr" }' a.txt`,
+  "git config --global --get user.name", "git -C $WT reset --hard", "git --work-tree=/tmp/notes/head checkout .", `awk '{print > "out.txt"}' a.txt`];
 test("T936: a read-only role's git that changes the checkout is refused in both providers, and runs in a scratch worktree; the implementer runs it", async (t) => {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
@@ -348,12 +349,12 @@ test("T936: a read-only role's git that changes the checkout is refused in both 
     for (const command of [...RO_REFUSED, ...RO_RUNS]) {
       const refused = role !== "implementer" && RO_REFUSED.includes(command);
       const c = claude(command, `sage:${role}`), x = denied(await g.run(pre("Bash", command, who)));
-      assert.deepEqual({ claude: c === undefined ? "runs" : c.includes(`the ${role} agent changes no file in the project, the logbook or the agent's settings, also not from the shell`) ? "refused" : c, codex: x === undefined ? "runs" : [RO_SHELL(role), RO_SHELL(role, null)].includes(x) ? "refused" : x },
+      assert.deepEqual({ claude: c === undefined ? "runs" : c.includes(`the ${role} agent changes no file in a protected place, also not from the shell`) ? "refused" : c, codex: x === undefined ? "runs" : [RO_SHELL(role), RO_SHELL(role, null)].includes(x) ? "refused" : x },
         refused ? { claude: "refused", codex: "refused" } : { claude: "runs", codex: "runs" }, `${role}: ${command}`);
     }
   }
   const why = claude("git reset --hard", "sage:code-reviewer");
-  for (const part of ["a git command that changes the checkout, such as git checkout, reset, commit or branch -D", "git worktree add --detach /tmp/<run>/head <sha>"]) assert.ok(why.includes(part), part);
+  for (const part of ["no git command that changes the checkout either, such as git checkout, reset, clean, commit or branch -D", "git worktree add --detach /tmp/<run>/head <sha>"]) assert.ok(why.includes(part), part);
   const codexWhy = denied(await g.run(pre("Bash", "git checkout claude/t1", child("sage_code_reviewer_t1_r2")))) ?? "";
   assert.ok(codexWhy.includes("To check out a head, make a worktree in your scratch folder: git worktree add --detach /tmp/<run>/head <sha>; git commands run there"), codexWhy);
   const wt = scratchWorktree(t);
@@ -363,7 +364,7 @@ test("T936: a read-only role's git that changes the checkout is refused in both 
   }
 });
 
-test("T1153: a read-only role writes anywhere but the project's checkouts and the logbook, in both providers; an unknown target and the lead keep the old rule", async (t) => {
+test("T1153, T1485: a read-only role writes anywhere but the protected places, in both providers; a target that the hook cannot tell passes; the lead keeps the old rule", async (t) => {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
   const { sharedRoot } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
   let run;
@@ -395,20 +396,18 @@ test("T1153: a read-only role writes anywhere but the project's checkouts and th
   const REFUSED = ["echo x > out.txt", "echo x >> src/a.js", "printf x | tee notes.txt", "cp /tmp/x/a src/a.js", "mv src/a.js /tmp/x/a", "rm -rf src", "rmdir src", "touch new.txt",
     "git checkout main", "chmod +x src/a.sh", `echo x > ${project}/a.txt`, "cd src && echo x > ../a.txt", "cd /tmp && echo x > " + project + "/a.txt", `echo x > /tmp/../${project}/a.txt`,
     `cd /tmp/x && cp a ${project}/src/b`, "echo x > /work/sage-worktrees/t1/a.txt", `echo x > ${logbook}/p-abc/tasks.tsv`, `cd ${logbook} && rm -f p-abc/runs.tsv`, `cp /tmp/x/a ${shared}/bindings.tsv`,
-    `rm -rf ${home}`, "rm -rf /", "echo x > $OUT", "echo x > /tmp/*/out.txt", "echo x > $(mktemp)", "cp a $DEST", "cd $DIR && echo x > out.txt", `node -e "require('fs').writeFileSync('/tmp/x/a', 'x')"`];
+    `rm -rf ${home}`, "rm -rf /"];
   REFUSED.push(
     `echo x > ${worktrees}/sage-abc/R1-t1/a.js`, `echo x > ${worktrees}/sage-abc/pages/T1/a.md`, `rm -rf ${worktrees}`, `echo x > ${link}/a.txt`,
-    `S=${project}; echo x > $S/a.txt`, `S=${logbook}; echo x > $S/p-abc/tasks.tsv`, `S=/tmp/x; S=${project}; echo x > $S/a.txt`, `S=/tmp/x; echo x > $S/a; S=${project}`,
-    "(S=/tmp/x); echo x > $S/a", "true && S=/tmp/x; echo x > $S/a", "echo a | S=/tmp/x; echo x > $S/a", "S=/tmp/x & echo x > $S/a", "echo x > $S/a; S=/tmp/x",
-    "S=/tmp/x; bash -c 'echo x > $S/a'", "S=/tmp/x; echo x > \\$S", "S=$(mktemp -d); echo x > $S/a", "S=~/x; echo x > $S/a", "S=/tmp/*; echo x > $S/a", "S=/tmp/x; T=$S/y; echo x > $T",
-    "S=/tmp/x; echo x > ${S:-.}/a", "S=/tmp/x; echo x > $S:h/a", "S=out; echo x > $S", `S=/tmp/x; git -C $S/../..${project} checkout main`, `HOME=${project}; cd ~ && echo x > a.txt`, `HOME=${project} sh -c "cd ~ && echo x > a.txt"`, "S=/tmp/x; cat > $S/a <<EOF\nx\nEOF",
-    "sed -i '' s/a/b/ src/a.js", "sed -i '' s/a/b/ /tmp/x/a src/a.js", "cd src && sed -i '' s/a/b/ a.js", "sed -i '' s/a/b/ $F", "sed -i '' s/a/b/ /tmp/*/a", "ls | xargs sed -i '' s/a/b/",
-    `sed -i '' s/a/b/ /tmp/x/../..${project}/a`, `sed -i '' s/a/b/ ${link}/a.txt`, "sed -i -Q s/a/b/ /tmp/x/a", `sed --in-place=.bak s/a/b/ ${logbook}/p-abc/tasks.tsv`, "S=src; sed -i '' s/a/b/ $S/a.js",
-    "perl -i -pe s/a/b/ /tmp/x/a", ...LAUNCHED_CODE, "gsed -e s/a/b/ -i .env", "sed -e s/a/b/ -i .env", "gsed -i '' s/a/b/ /tmp/x/a", `sed -e s/a/b/ -i ${project}/.env`,
-    "IFS=:; S=/tmp/x:src; rm -rf $S", "IFS=: S=/tmp/x:src; rm -rf $S", "export IFS=:; S=/tmp/x:src; rm -rf $S");
+    `S=${project}; echo x > $S/a.txt`, `S=${logbook}; echo x > $S/p-abc/tasks.tsv`, "S=out; echo x > $S", `S=/tmp/x; git -C $S/../..${project} checkout main`,
+    "sed -i '' s/a/b/ src/a.js", "sed -i '' s/a/b/ /tmp/x/a src/a.js", "cd src && sed -i '' s/a/b/ a.js",
+    `sed -i '' s/a/b/ /tmp/x/../..${project}/a`, `sed -i '' s/a/b/ ${link}/a.txt`, `sed --in-place=.bak s/a/b/ ${logbook}/p-abc/tasks.tsv`, "S=src; sed -i '' s/a/b/ $S/a.js", "gsed -e s/a/b/ -i .env", "sed -e s/a/b/ -i .env", "gsed -i '' s/a/b/ /tmp/x/a", `sed -e s/a/b/ -i ${project}/.env`,
+    "IFS=:; S=/tmp/x:src; rm -rf $S", "IFS=: S=/tmp/x:src; rm -rf $S", "export IFS=:; S=/tmp/x:src; rm -rf $S",
+    "S=/tmp/x; echo x > \\$S");
+  const UNTOLD = ["echo x > $OUT", "echo x > /tmp/x/*/out.txt", "echo x > $(mktemp)", "cp a $DEST", "cd $DIR && echo x > out.txt", `node -e "require('fs').writeFileSync('/tmp/x/a', 'x')"`, `S=/tmp/x; S=${project}; echo x > $S/a.txt`, `S=/tmp/x; echo x > $S/a; S=${project}`, "(S=/tmp/x); echo x > $S/a", "true && S=/tmp/x; echo x > $S/a", "echo a | S=/tmp/x; echo x > $S/a", "S=/tmp/x & echo x > $S/a", "echo x > $S/a; S=/tmp/x", "S=/tmp/x; bash -c 'echo x > $S/a'", "S=$(mktemp -d); echo x > $S/a", "S=~/x; echo x > $S/a", "S=/tmp/*; echo x > $S/a", "S=/tmp/x; T=$S/y; echo x > $T", "S=/tmp/x; echo x > ${S:-.}/a", "S=/tmp/x; echo x > $S:h/a", `HOME=${project}; cd ~ && echo x > a.txt`, `HOME=${project} sh -c "cd ~ && echo x > a.txt"`, "S=/tmp/x; cat > $S/a <<EOF\nx\nEOF", "sed -i '' s/a/b/ $F", "sed -i '' s/a/b/ /tmp/x/*/a", "ls | xargs sed -i '' s/a/b/", "sed -i -Q s/a/b/ /tmp/x/a", "perl -i -pe s/a/b/ /tmp/x/a", ...LAUNCHED_CODE];
   for (const [role, name] of [["code-reviewer", "sage_code_reviewer_t1_r2"], ["security-reviewer", "sage_security_reviewer_t1_r3"], ["qa", "sage_qa_t1_r4"], ["evidence-review", "sage_evidence_review_t1_r5"]]) {
     run = `R${/_r(\d+)$/.exec(name)[1]}`;
-    for (const command of [...RUNS, `rm -rf /tmp/${run}/x`]) assert.deepEqual(await both(command, role, name), { claude: "runs", codex: "runs" }, `${role}: ${command}`);
+    for (const command of [...RUNS, ...UNTOLD, `rm -rf /tmp/${run}/x`]) assert.deepEqual(await both(command, role, name), { claude: "runs", codex: "runs" }, `${role}: ${command}`);
     for (const command of [...REFUSED, "rm -rf /tmp/x", "rm -rf /tmp/R999/x"]) assert.deepEqual(await both(command, role, name), { claude: "refused", codex: "refused" }, `${role}: ${command}`);
   }
   run = undefined;
@@ -423,8 +422,8 @@ test("T1153: a read-only role writes anywhere but the project's checkouts and th
     ["mkdir -p /tmp/x/notes && cp README.md /tmp/x/notes/a.md && rm -rf src", "rm -rf src"], [`sed -e s/a/b/ -i ${project}/.env`, `sed -e s/a/b/ -i ${project}/.env`.slice(0, 60)]]) {
     const got = await text(command);
     assert.equal(got.codex, got.claude.replace(/\.$/, ""), `one refusal text in both providers: ${command}`);
-    assert.ok(got.claude.includes(`the qa agent changes no file in the project, the logbook or the agent's settings, also not from the shell, so "${part}" is refused`), got.claude);
-    assert.ok(got.claude.includes("into the project's checkout, the sage worktrees folder, the logbook, an agent config folder"), "the text names the protected places");
+    assert.ok(got.claude.includes(`the qa agent changes no file in a protected place, also not from the shell, so "${part}" is refused`), got.claude);
+    assert.ok(got.claude.includes("The protected places are the project's checkouts (its main checkout and each worktree of it that is not in the temp folder), the sage worktrees folder, the logbook, an agent config folder"), "the text names the protected places");
   }
 });
 
@@ -476,7 +475,10 @@ test("T1199: a read-only role's shell write into an agent config folder, ~/.ssh 
     assert.ok(got.claude.includes(`"${command.split(" ").slice(command.startsWith("echo") ? 2 : 0).join(" ")}" is refused`), got.claude);
     assert.ok(got.claude.includes(place), `the refusal names ${place}: ${got.claude}`);
   }
-
+  for (const command of ["git config --global user.email x@example.invalid", "echo x >> ~/.gitconfig", "echo x > ~/.config/git/config", "openssl genpkey -algorithm RSA -out ~/.ssh/k"])
+    assert.deepEqual(await verdict(command), REFUSED, `the git settings and an openssl output: ${command}`);
+  for (const command of ["git config --global --get user.email", "cat ~/.gitconfig > /tmp/x/c", "openssl genpkey -algorithm RSA -out /tmp/x/k"])
+    assert.deepEqual(await verdict(command), RUNS, `a read of the git settings, or an openssl output into scratch: ${command}`);
 });
 
 test("T1199 F-T1199-3, F-T1199-9: git clone, init, archive -o, bundle create and format-patch write their targets, so a read-only role's such git into a protected place is refused in both providers", async (t) => {
@@ -538,15 +540,15 @@ test("T1210: a read-only role writes into its temp folder by a literal path or b
   }
   for (const target of places) {
     for (const command of [`echo x > ${target}/a`, `cp a $TMPDIR/${"../".repeat(scratch.split("/").length - 1)}${target.slice(1)}/a`, `TMPDIR=${target}; echo x > $TMPDIR/a`,
-      `export TMPDIR=${target}; cp a $TMPDIR/b`, `python3 -c "open('${target}/a', 'w').write('x')"`]) {
+      `export TMPDIR=${target}; cp a $TMPDIR/b`]) {
       assert.deepEqual(await verdict(command), REFUSED, `a protected place: ${command}`);
     }
     await named(target, ["echo x > $TMPDIR/a"]);
   }
-  for (const command of ["echo x > $UNSET_PLACE/a", "echo x > ${TMPDIR:-.}/a"]) assert.deepEqual(await verdict(command), REFUSED, `a target that the hook cannot tell: ${command}`);
+  for (const command of ["echo x > $UNSET_PLACE/a", "echo x > ${TMPDIR:-.}/a"]) assert.deepEqual(await verdict(command), RUNS, `a target that the hook cannot tell passes (T1485): ${command}`);
 });
 
-test("T1210: a read-only role's curl -o into its temp folder passes; curl -o into a protected place, and a curl target that the hook cannot tell, stay refused, in both providers", async (t) => {
+test("T1210: a read-only role's curl -o into its temp folder passes; curl -o or -O into a protected place stays refused, and a curl target that the hook cannot tell passes, in both providers", async (t) => {
   const { scratch, places, verdict, named, REFUSED, RUNS } = await scratchPlaces(t);
   for (const command of [`curl -s -o ${scratch}/page.html https://example.invalid/`, "curl -sS -o $TMPDIR/page.html https://example.invalid/", `curl --output-dir ${scratch} -o page.html https://example.invalid/`,
     "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9/"]) {
@@ -558,9 +560,11 @@ test("T1210: a read-only role's curl -o into its temp folder passes; curl -o int
     }
     await named(target, ["curl -o $TMPDIR/a https://example.invalid/"]);
   }
-  for (const command of ["curl -O https://example.invalid/a", "curl -K /tmp/x/curlrc https://example.invalid/", "curl -w '%output{/tmp/x/a}' https://example.invalid/"]) {
-    assert.deepEqual(await verdict(command), REFUSED, `a target that the hook cannot tell: ${command}`);
+  for (const command of ["curl -K /tmp/x/curlrc https://example.invalid/", "curl -w '%output{/tmp/x/a}' https://example.invalid/"]) {
+    assert.deepEqual(await verdict(command), RUNS, `a target that the hook cannot tell passes (T1485): ${command}`);
   }
+  assert.deepEqual(await verdict("curl -O https://example.invalid/a"), REFUSED, "curl -O writes into the command's folder, the project (F-T1485-29)");
+  assert.deepEqual(await verdict(`curl -O --output-dir ${scratch} https://example.invalid/a`), RUNS, "curl -O into the scratch folder");
 });
 
 test("T1210 F-T1210-7: curl joins each -o to --output-dir, also an absolute one, in both providers", async (t) => {
@@ -583,8 +587,8 @@ test("T1210 F-T1210-11: --output-dir holds no -o after --next (or -:), in both p
 test("T1210: a read-only role's find -exec with a reader such as ls passes; find -delete and find -exec with a writer stay refused, in both providers", async (t) => {
   const { scratch, places, verdict, REFUSED, RUNS } = await scratchPlaces(t);
   for (const command of [`find ${scratch} -name '*.json' -exec ls -l {} \\;`, "find . -name '*.md' -exec grep -l sage {} +"]) assert.deepEqual(await verdict(command), RUNS, `a read: ${command}`);
-  for (const target of places) assert.deepEqual(await verdict(`find ${target} -exec rm {} \\;`), REFUSED, `a protected place: ${target}`);
-  for (const command of ["find . -delete", `find ${scratch} -exec ls {} \\; -exec rm {} \\;`]) assert.deepEqual(await verdict(command), REFUSED, `a write: ${command}`);
+  for (const command of ["find . -delete", "find . -name '*.orig' -exec rm {} +"]) assert.deepEqual(await verdict(command), REFUSED, `a write into the command's folder in the checkout (F-T1485-6): ${command}`);
+  for (const command of [`find ${scratch} -delete`, `find ${scratch} -exec ls {} \\; -exec rm {} \\;`, "find $D -delete"]) assert.deepEqual(await verdict(command), RUNS, `a write into scratch, or whose target the hook cannot tell, passes (T1485): ${command}`);
 });
 
 test("T1210 F-T1210-6: after a HOME change, a cd into a literal folder passes for a read-only role; a cd with no folder (also with a redirection or a comment) or a ~ stays refused, and so does any cd after a CDPATH change, in both providers", async (t) => {
@@ -599,7 +603,7 @@ test("T1210 F-T1210-6: after a HOME change, a cd into a literal folder passes fo
     `HOME=${home}/.ssh; cd -- ; echo x > config`, `HOME=${home}/.ssh bash -c 'cd; echo x > config'`, `HOME=${home}/.ssh; cd ~ && echo x > config`, `HOME=${scratch}; echo x > ~/a`,
     `HOME=${home}/.ssh; cd >/dev/null; echo x > config`, `HOME=${home}/.ssh; cd 2>/dev/null && echo x > config`, `HOME=${home}/.ssh; cd # home\necho x > config`, `export HOME=${home}/.ssh; pushd ~ >/dev/null; touch config`,
     `CDPATH=${home}; cd .ssh && echo x > config`]) {
-    assert.deepEqual(await verdict(command), REFUSED, `a cd with no folder or a ~ after a HOME change, or a cd after a CDPATH change: ${command}`);
+    assert.deepEqual(await verdict(command), command.startsWith("CDPATH") ? REFUSED : RUNS, `a cd with no folder or a ~ after a HOME change is a folder that the hook cannot tell, so it passes (T1485); the CDPATH form reads as the project's .ssh: ${command}`);
   }
 });
 
@@ -618,9 +622,9 @@ test("T1210 F-T1210-15: for a read-only role, python3 -c code with only read nam
   }
 });
 
-test("T1210 F-T1210-10: for a read-only role, a python3 -c library write into the project is refused, in both providers", async (t) => {
-  const { verdict, REFUSED } = await scratchPlaces(t);
-  for (const code of [...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT]) assert.deepEqual(await verdict(`python3 -c "${code.replaceAll("OUT", "out.csv")}"`), REFUSED, `a write into the project: ${code}`);
+test("T1210 F-T1210-10, T1485: for a read-only role, a python3 -c library write passes: the hook cannot tell its target, in both providers", async (t) => {
+  const { verdict, RUNS } = await scratchPlaces(t);
+  for (const code of [...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT]) assert.deepEqual(await verdict(`python3 -c "${code.replaceAll("OUT", "out.csv")}"`), RUNS, `inline code is a target that the hook cannot tell, so it passes (T1485): ${code}`);
 });
 
 test("T1210 F-T1210-10: a python3 -c read of a logbook file passes for the chief and an agent, and a python3 -c write is refused, also a library write into the logbook, in both providers", async (t) => {
@@ -1410,7 +1414,7 @@ test("in sage mode a read-only role writes no file from the shell either; it sti
   const writes = ["echo x > notes.txt", "printf 'a' >> src/a.js", "sed -i '' s/a/b/ src/a.js", "cp a.js b.js", "tee review.md < /dev/null", `node -e "require('fs').writeFileSync('x','y')"`, `bash -c "rm -f src/a.js"`];
   const reads = ["cat src/a.js", "git diff main", "npm test", "grep -rn codex src", "ls -la", "echo done"];
   for (const [name, role] of [["sage_code_reviewer_t3", "code-reviewer"], ["sage_qa_t3", "qa"], ["sage_pe_t3", "pe"]]) {
-    assert.deepEqual(writes.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), writes.map((c) => RO_SHELL(role, /^(?:node|bash) /.test(c) ? null : "the project's checkout")), name);
+    assert.deepEqual(writes.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), writes.map((c) => (/^node /.test(c) ? undefined : RO_SHELL(role))), name);
     assert.deepEqual(reads.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), reads.map(() => undefined), name);
   }
   for (const name of ["sage_implementer_t3", "worker_1"]) assert.equal(denied(w.send(pre("Bash", writes[0], w.child(`/root/${name}`)))), undefined, name);
@@ -2266,7 +2270,7 @@ test("T1164: synthetic Git exports preserve all destination and role refusals", 
     for (const output of [`--output=${safe}`, `--output ${safe}`]) {
       const command = `git -C ${checkout} ${sub} ${output}`;
       assert.equal(await g.run(pre("Bash", command, child)), undefined, command);
-      assert.equal(denied(await g.run(pre("Bash", command, reviewer))), RO_SHELL("code-reviewer", null), command);
+      assert.equal(denied(await g.run(pre("Bash", command, reviewer))), undefined, `a target outside the protected places (T1485): ${command}`);
     }
     for (const suffix of [
       `--output=${protectedPath}`, `--output ${protectedPath}`,

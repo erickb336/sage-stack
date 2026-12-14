@@ -33,6 +33,7 @@ const LEAD_CHILDREN = new Set(["sage:implementer", "sage:code-reviewer", "sage:s
 const LEAD_HELPERS = 9;
 const WAIT = join(ROOT, "hooks/wait.mjs");
 const WAIT_MS = 9 * 60_000;
+const CHANGED_NOTE = "A changed checkout is a finding of that run: a read-only agent may change no checkout, and the hook lets a command pass when it cannot tell where the command writes. The checkout's HEAD or git status differs from its state at the run's start. Another agent or the owner may have made the change: look with git -C <path> status and git -C <path> log -1, then add a finding to that run. This check does not see a new edit of a file that was already changed, an ignored file, a new file in a folder that git already shows as untracked, or a change that was undone before the stop.";
 const GATES_WAIT_MS = 24 * 60 * 60_000;
 const BOARD_LINK_WAIT_MS = 20_000;
 const waitStep = (task) => `${nodeCommand(WAIT, task ?? "<T>")} in the project's folder, as a Bash command of its own with the timeout 600000`;
@@ -224,18 +225,21 @@ function handleEvent(input, state, slots) {
   if (event === "SubagentStop") {
     const helper = slots.helperFor(input.agent_id), head = helper && headOf(helper.folder, helper.task);
     if (helper) try { keepActor(input, helper.folder, helper, head); } catch {}
+    let changed = [];
+    try { if (helper?.checkouts) changed = core.changedCheckouts(helper.checkouts); } catch {}
+    const watch = changed.length ? { changed } : {};
     if (!helper || REVIEWERS.includes(helper.role)) {
       const sha = helper && helper.tip && head === helper.tip ? helper.tip : "";
       if (helper && typeof input.last_assistant_message === "string") {
         try { stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha, text: input.last_assistant_message }); } catch {}
       } else if (!helper) keepDirect(input, slots);
-      return void slots.release(input.agent_id, helper && { ...core.readReport(input.last_assistant_message), sha });
+      return void slots.release(input.agent_id, helper && { ...core.readReport(input.last_assistant_message), sha, ...watch });
     }
     try {
       if (typeof input.last_assistant_message === "string" && (input.last_assistant_message.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running"))
         stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha: head || "", text: input.last_assistant_message });
     } catch {}
-    return void slots.release(input.agent_id, { result: core.readReport(input.last_assistant_message).result, severities: [], sha: head || "" });
+    return void slots.release(input.agent_id, { result: core.readReport(input.last_assistant_message).result, severities: [], sha: head || "", ...watch });
   }
   if (["PostToolUse", "PostToolUseFailure"].includes(event) && AGENT_TOOLS.test(input.tool_name ?? "") && !main && (typeof input.agent_id !== "string" || !input.agent_id)) return undefined;
   if (event === "PostToolUse" && !main && BACKGROUND_TOOLS.test(input.tool_name ?? "")) try { slots.ownTask(input.agent_id, input.tool_response?.backgroundTaskId ?? input.tool_response?.taskId); } catch {}
@@ -650,7 +654,9 @@ function leadSpawnProblem(lead, spawned, given, slots, prompt) {
     return `${name} is not a running ${role} run of ${lead.task} in its current round, so a child of that name cannot help with it (F-T284-9).`;
   }
   if (!ownRun({ lead, slots }, name)) return `${name} is not a run that this lead added: a lead helps only with its own runs, and the sage ends the others (F-T289-8, F-T289-16).`;
-  return { helper: { key: helperOf(lead, name), folder: lead.folder, task: lead.task, role, run: name, tip: headOf(lead.folder, lead.task) } };
+  let checkouts;
+  try { if (core.roleEditDenied({ sage: true, role })) checkouts = core.checkoutMarks(lead.folder, task.branch); } catch {}
+  return { helper: { key: helperOf(lead, name), folder: lead.folder, task: lead.task, role, run: name, tip: headOf(lead.folder, lead.task), checkouts } };
 }
 function leadEndProblem(request, view, ctx) {
   if (request.command !== "run done") return undefined;
@@ -846,10 +852,10 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
     const open = slots.stops(key).filter((r) => view.row(r?.run)?.status === "running").sort((a, b) => a.run.slice(1) - b.run.slice(1));
     const sages = open.filter((r) => Array.isArray(r.severities) && r.unreadable && REVIEWERS.includes(r.role));
     const stopped = open.filter((r) => !sages.includes(r)), live = slots.running(key);
-    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? "no report" : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`].join(" · ");
+    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? "no report" : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : [])].join(" · ");
     const told = (list, what) => (list.forEach((r) => slots.tell(`${key}.${r.run}`)), list.length ? [...list.map(line), what] : []);
     const once = () => told(sages.filter((r) => !slots.told(`${key}.${r.run}`)), "The sage ends each run whose report the hook cannot read: do not end it, and name it in FINDINGS of your report as a gap. The wait names it only this once.");
-    if (stopped.length) return [...stopped.map(line), "End each of these runs (run done), with its findings and its verdict, then go on.", ...once()].join("\n");
+    if (stopped.length) return [...stopped.map(line), "End each of these runs (run done), with its findings and its verdict, then go on.", ...(stopped.some((r) => r.changed?.length) ? [CHANGED_NOTE] : []), ...once()].join("\n");
     if (!live.length) return [`No helper of ${lead.id} runs.`, ...told(sages, "The sage ends each of these runs, whose reports the hook cannot read: do not end them. Name each one in FINDINGS of your report as a gap, and end blocked.")].join("\n");
     if (Date.now() - started >= ms) return [`${live.join(", ")} still run${live.length === 1 ? "s" : ""} after ${Math.round(ms / 60_000)} minutes: run this command again.`, ...once()].join("\n");
     await new Promise((done) => {
@@ -1417,7 +1423,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
         const others = list().filter(slot => slot !== mine);
         if (caller !== undefined && others.filter(slot => (mark(slot, "scope-") ?? scope) === scope && (mark(slot, "caller-") ?? owner) === owner).length >= LEAD_HELPERS) { free(mine); return { refused: "children", ...counts(project) }; }
         add(mine, "ok");
-        if (helper) note(`started-${helper.key}`, JSON.stringify({ folder: helper.folder, task: helper.task, role: helper.role, run: helper.run, tip: helper.tip }), helpers);
+        if (helper) note(`started-${helper.key}`, JSON.stringify({ folder: helper.folder, task: helper.task, role: helper.role, run: helper.run, tip: helper.tip, checkouts: helper.checkouts }), helpers);
         utimesSync(join(dir, mine), new Date(now), new Date(now));
         return { ok: true };
       } catch (error) {
