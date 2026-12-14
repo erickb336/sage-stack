@@ -11,7 +11,8 @@ import { reportDigest } from "../plugins/sage/core/instruction-proof.mjs";
 import { outsideRound, readOutside } from "../plugins/sage-codex/core/board-reader.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { checkMerge } from "../plugins/sage-codex/hooks/gate-hook.mjs";
-import { bindChild, keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
+import { briefHook } from "../plugins/sage-codex/hooks/brief-hook.mjs";
+import { keepRunText, reportGate } from "../plugins/sage-codex/hooks/report-gate.mjs";
 import { handle, slotsFor } from "../plugins/sage/hooks/sage-hook.mjs";
 import { argvFor } from "../plugins/sage-codex/mcp/tools.mjs";
 import { tname } from "./task-names.mjs";
@@ -401,7 +402,7 @@ test("F-T1359-1: an evidence review that reports FINDINGS never clears an instru
       "FINDINGS " + findings,"QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + head].join("\n");
     const transcript = join(h.folder,run + ".jsonl");
     writeFileSync(transcript,JSON.stringify({type:"session_meta",payload:{id:actor,agent_path:"/root/sage_" + role.replaceAll("-","_") + "_t1_" + run.toLowerCase()}}) + "\n");
-    bindChild(transcript,h.project,h.env);
+    briefHook({hook_event_name:"SubagentStart",transcript_path:transcript,cwd:h.project},h.env);
     assert.deepEqual(reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,agent_transcript_path:transcript,cwd:h.project},h.env),{});
     h.cli("run","done",run,"--status","done","--tokens","1");
     return { run, digest:reportDigest(report) };
@@ -571,7 +572,7 @@ test("both provider merges and the read-only board use the same retained evidenc
       type:"CommandExecution",status:"completed",exit_code:0,cwd:world.project,command:["/bin/sh","-c","node --test --test-reporter=tap " + rows[0].suite],
       duration:{secs:Math.floor(took / 1000),nanos:(took % 1000) * 1e6},aggregated_output:ran.tap}}});
     writeFileSync(transcript,records.map(r => JSON.stringify(r)).join("\n") + "\n");
-    bindChild(transcript,world.project,world.env);
+    briefHook({hook_event_name:"SubagentStart",transcript_path:transcript,cwd:world.project},world.env);
     const stopped = reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,
       agent_transcript_path:transcript,cwd:world.project},world.env);
     assert.deepEqual(stopped,{});
@@ -742,7 +743,7 @@ function reviewed(t, files, change, size = "tiny") {
       "FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1 head " + at].join("\n");
     const transcript = join(h.folder,run + ".jsonl");
     writeFileSync(transcript,JSON.stringify({type:"session_meta",payload:{id:actor,agent_path:"/root/sage_" + role.replaceAll("-","_") + "_t1_" + run.toLowerCase()}}) + "\n");
-    bindChild(transcript,h.project,h.env);
+    briefHook({hook_event_name:"SubagentStart",transcript_path:transcript,cwd:h.project},h.env);
     assert.deepEqual(reportGate({hook_event_name:"SubagentStop",stop_hook_active:false,last_assistant_message:report,agent_transcript_path:transcript,cwd:h.project},h.env),{});
     h.cli("run","done",run,"--status","done","--tokens","1");
     if (role === "code-reviewer") h.cli("verdict","T1","--sha",at,"--kind","review-clean","--cycle","1","--pr","41","--run",run);

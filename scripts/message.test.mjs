@@ -556,7 +556,7 @@ test("F-T1026-12: a plain list item with bold text later in the line gets no inl
   assert.deepEqual(messageMiss(progress.replace("### Next\n\nQA.", "- **Next:** QA, with a **big** test set.")).names, ["inline label: Next"]);
 });
 
-test("a multi-part reply needs a kind, with or without a rule, even when it asks no direct question", () => {
+test("a multi-part reply can omit the kind, with or without a divider", () => {
   for (const text of [
     "---\n\nI found three startup issues.\n\nTwo answers are pending.\n- Keep the first change.\n- Start the second change.",
     "The export failed.\n\nThe next checks are ready.\n1. Try a small file.\n2. Check the saved rows.",
@@ -564,19 +564,15 @@ test("a multi-part reply needs a kind, with or without a rule, even when it asks
     "---\n\nI found three problems.\n\n### Two choices\n\n- Keep the copy.\n- Remove it.",
     "---\n\nThe build stopped.\n\nThe disk is full.\n\nThe next build waits for space.",
   ]) {
-    const miss = messageMiss(text);
-    assert.deepEqual(miss?.names, ["missing kind"], text);
-    assert.match(miss.note, /QUESTION.*pick.*default/);
-  }
-  for (const name of ALL) {
-    const text = render(fixture(name)).text;
-    assert.ok(messageMiss(text.slice(text.indexOf("\n")))?.names.includes("missing kind"), name);
+    assert.equal(messageMiss(text), undefined, text);
   }
 });
 
-test("an incident needs its status in chat, as it does in the JSON", () => {
+test("a missing incident status is advice in chat", () => {
   const text = render(fixture("06-incident.json")).text;
-  assert.deepEqual(messageMiss(text.replace(/^INCIDENT .+/, "INCIDENT"))?.names, ["missing status"]);
+  const miss = messageMiss(text.replace(/^INCIDENT .+/, "INCIDENT"));
+  assert.deepEqual(miss.names, ["missing status"]);
+  assert.equal(miss.note, undefined);
 });
 
 test("plain replies, short notes, quoted lists and the message beside either choice card pass", () => {
@@ -782,12 +778,12 @@ test("F-T1046-2: a batch of questions in JSON needs a pick and one table in each
 test("F-T1046-3: the card rule holds the background condition only for Claude's card; in Codex the card may be used while work runs", () => {
   const bindings = (provider) => JSON.parse(readFileSync(join(HERE, "..", "packages", `sage-${provider}`, "chief-bindings.json"), "utf8"));
   const step4 = (provider) => /\n4\. \*\*Ask the product questions first:\*\*[^\n]*/.exec(renderChiefInstructions(bindings(provider)))[0];
-  assert.match(step4("claude"), /on a choice card \(`AskUserQuestion`\) only while no run of yours works in the background and the batch fits \(at most 4 questions of at most 4 options\), else in the text form;/);
+  assert.match(step4("claude"), /on a choice card \(`AskUserQuestion`\) only when no other work of yours runs or can start and the batch fits \(at most 4 questions of at most 4 options\), else in the text form/);
   assert.match(step4("codex"), /on a choice card \(`request_user_input_async` when you have it\) when the batch fits \(at most 4 questions of at most 4 options\), also while work runs, because it does not hold your turn; else in the text form;/);
-  assert.doesNotMatch(step4("codex"), /no run of yours works in the background/);
+  assert.doesNotMatch(step4("codex"), /no other work of yours runs or can start/);
   const skill = readFileSync(join(HERE, "..", "writing", "presentation.md"), "utf8");
   const rule = /\*\*The card rule\.\*\*[\s\S]*?\n\n1\. /.exec(skill)[0];
-  assert.match(rule, /In Claude, no lead or other background run of yours runs\./);
+  assert.match(rule, /In Claude, no other work of yours runs or can start\./);
   assert.match(rule, /Codex's card does not hold your turn, so in Codex you may use it while work runs\./);
 });
 
