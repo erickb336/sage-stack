@@ -736,19 +736,32 @@ if (args[0] === "api" && args.at(-1) === ".default_branch") {
   process.stdout.write(name + "\\n");
   return;
 }
-const answers = JSON.parse(fs.readFileSync(process.env.FAKE_GH_ANSWERS, "utf8"));
-const host = args[args.indexOf("--hostname") + 1];
-const a = host !== "github.com" || process.env.GH_HOST || process.env.GH_REPO ? { status: 500, body: { message: "wrong host" } } : answers[args.at(-1)] ?? { status: 404, body: { message: "Not Found" } };
-if (a.stubborn) process.on("SIGTERM", () => {});
-if (a.sleep || a.stubborn) setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), a.stubborn ? 15000 : 30000);
-else if (a.fail) process.exit(1);
-else {
-  process.stdout.write("HTTP/2.0 " + a.status + " X\\nContent-Type: application/json\\r\\n\\r\\n" + (typeof a.body === "string" ? a.body : JSON.stringify(a.body, null, 2)));
-  process.exitCode = a.status < 400 ? 0 : 1;
-}
+if (args[0] !== "sleep" && args[0] !== "stubborn") process.exit(1);
+const stubborn = args[0] === "stubborn";
+if (stubborn) process.on("SIGTERM", () => {});
+setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), stubborn ? 15000 : 30000);
 `,
     { mode: 0o755 },
   );
+  return dir;
+})();
+const PREPARED_GH = (() => {
+  const dir = join(FAKE_GH, "first");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "gh"), `#!/bin/sh
+if [ "$1" != api ] || [ "$4" != --include ]; then exec "$FAKE_GH_OTHER" "$@"; fi
+[ "$#" = 5 ] && [ "$2" = --hostname ] && [ "$3" = github.com ] && [ -z "$GH_HOST$GH_REPO" ] || exit 1
+while read -r endpoint index result; do
+  [ "$endpoint" = "$5" ] || continue
+  case "$result" in
+    sleep|stubborn) exec "$FAKE_GH_OTHER" "$result" ;;
+  esac
+  cat "$FAKE_GH_ANSWERS.$index" || exit 1
+  exit "$result"
+done < "$FAKE_GH_ANSWERS"
+printf 'HTTP/2.0 404 X\\nContent-Type: application/json\\r\\n\\r\\n{"message":"Not Found"}'
+exit 1
+`, { mode: 0o755 });
   return dir;
 })();
 const ROOT_SHA = "1".repeat(40);
@@ -763,9 +776,18 @@ const BLANK = {
   [`repos/o/r/git/trees/${TREE_SHA}?recursive=1`]: { status: 200, body: { sha: TREE_SHA, truncated: false, tree: blobs(Array.from({ length: 12 }, (_, n) => `f${String(n + 1).padStart(2, "0")}`)) } },
 };
 const firstSession = (env = {}) => {
-  const answers = join(FAKE_GH, `answers-${Math.random().toString(36).slice(2)}.json`);
-  const s = session({ PATH: `${FAKE_GH}:${process.env.PATH}`, FAKE_GH_ANSWERS: answers, ...env });
-  s.github = (more = {}) => writeFileSync(answers, JSON.stringify({ ...BLANK, ...more }));
+  const s = session({ PATH: `${PREPARED_GH}:${process.env.PATH}`, FAKE_GH_OTHER: join(FAKE_GH, "gh"), ...env });
+  const answers = join(s.dir, "answers");
+  s.vars.FAKE_GH_ANSWERS = answers;
+  s.github = (more = {}) => {
+    const rows = Object.entries({ ...BLANK, ...more }).map(([path, a], index) => {
+      if (a.sleep || a.stubborn) return `${path} ${index} ${a.stubborn ? "stubborn" : "sleep"}\n`;
+      const body = typeof a.body === "string" ? a.body : JSON.stringify(a.body, null, 2);
+      writeFileSync(`${answers}.${index}`, a.fail ? "" : `HTTP/2.0 ${a.status} X\nContent-Type: application/json\r\n\r\n${body}`);
+      return `${path} ${index} ${a.status < 400 ? 0 : 1}\n`;
+    });
+    writeFileSync(answers, rows.join(""));
+  };
   s.github();
   s.send(prompt("sage mode"));
   return s;
@@ -935,7 +957,8 @@ test("gh api behind a prefix never asks: an agent's POST meets the agent gh rule
     if (prefix.includes("env B=2 command")) continue;
     assert.match(denied(s.send(tool("Bash", { command }, { cwd: FEATURE, ...agent }))) ?? "not refused", AGENT_GH, `agent: ${command}`);
   }
-  assert.equal(asked(s.send(bash(CREATE))), ASKED, "the exact form with no prefix still asks");
+  const exact = s.send(bash(CREATE));
+  assert.equal(asked(exact), ASKED, denied(exact) ?? "the exact form with no prefix still asks");
 });
 
 test("the prompt counts files, not folders, and lists the top-level names apart (T29 README-PARAGRAPH-DENSE)", () => {
@@ -1107,10 +1130,10 @@ test("T240: the autopilot on phrase outside sage mode gets a note that names the
   assert.equal(note, 'sage: autopilot did not switch on, because it turns on only while sage mode is on. Ask the user to send "sage mode" first, then "autopilot on", each as a message alone.');
 });
 
-test("T240: a message that starts like a phrase gets the strong note; a mention in a sentence gets the soft one (F-T240-7)", async () => {
+test("T240: a message that starts like a phrase gets the strong note and a switch request gets the soft one (F-T240-7)", async () => {
   const strong = await modesAfter(["sage mode please"], { notes: true });
   assert.equal(strong.note, 'sage: the user\'s message did not switch, because a switch needs the exact phrase as the whole message. Ask the user to send "sage mode" or "sage mode off" alone, as a message of its own. Tell the user only if the message was not a question.');
-  const soft = await modesAfter([...S, "what does turning autopilot on do?"], { notes: true });
+  const soft = await modesAfter([...S, "please turn autopilot on"], { notes: true });
   assert.equal(soft.note, 'sage: the user\'s message names sage mode or autopilot with an on or off word, and did not switch. Only if the user meant a switch, ask the user to send "autopilot on" alone, as a message of its own. Tell the user only if the message was not a question.');
 });
 
@@ -2482,6 +2505,51 @@ const FAKES = (() => {
   symlinkSync("/bin/ps", join(dir, "links", "ps"));
   return dir;
 })();
+
+test("T1446: an agent runs a claude or codex plugin command only with a scratch HOME and config folder in the same command (the R7185 replay)", () => {
+  const s = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}` });
+  const home = s.vars.HOME, scratch = join(mkdtempSync(join(tmpdir(), "sage-r7185-")), "home");
+  const R7185 = [`claude plugin marketplace add ${FEATURE}`, "claude plugin marketplace add erickb336/sage-stack", "claude plugin install sage@sage", "claude plugin list"];
+  const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: .*With the real home, it changes the owner's installed plugins and marketplace clones\. Set the homes in the same command.*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin .*HOME=<scratch> CODEX_HOME=<scratch>\/\.codex codex plugin /;
+  const refused = (command, why) => assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "passed", why ?? FIX, command);
+  const passes = (command) => assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, command);
+  s.send(prompt("sage mode"));
+  for (const command of R7185) {
+    refused(command, /the command does not set HOME, so it runs with your real home/);
+    refused(command);
+    passes(`HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude ${command}`);
+    assert.equal(denied(s.send(bash(command))), undefined, `the chief is not held: ${command}`);
+  }
+  for (const command of [
+    `env HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin install sage@sage`,
+    `cd ${FEATURE} && HOME=${scratch} /opt/homebrew/bin/claude plugin list; echo done`,
+    `HOME=${scratch} claude plugin list`,
+    `HOME=/tmp/r7185/home CODEX_HOME=/tmp/r7185/home/.codex codex plugin marketplace add ${FEATURE}`,
+    "HOME=$TMPDIR/r7185/home claude plugin update sage@sage",
+    "S=/tmp/r7185/home; HOME=$S CLAUDE_CONFIG_DIR=$S/.claude claude plugin uninstall sage@sage",
+    "claude --version", "codex --version", "echo claude plugin list", "grep -n 'claude plugin' README.md",
+  ]) passes(command);
+  for (const command of [
+    "/opt/homebrew/bin/claude plugin update sage@sage", "npx -y @anthropic-ai/claude-code@2.1.0 plugin list", "claude plugins list",
+    "codex plugin marketplace upgrade sage", "codex plugin add sage@sage", `cd /tmp && claude plugin marketplace remove sage`, "npm test && claude plugin list",
+    `export HOME=${scratch}; claude plugin list`, `HOME=${scratch} bash -c 'claude plugin list'`, "source /tmp/r7185/env.sh && claude plugin list",
+  ]) refused(command);
+  for (const [command, why] of [
+    [`HOME=$SCRATCH CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, /HOME=\$SCRATCH is not a literal folder under the temp folder/],
+    [`HOME=${home} claude plugin list`, /is not a literal folder under the temp folder, outside your home/],
+    [`HOME=${home}/scratch claude plugin list`, /is not a literal folder under the temp folder, outside your home/],
+    [`HOME=~/scratch claude plugin list`, /is not a literal folder under the temp folder/],
+    [`HOME=${FEATURE}/home claude plugin list`, /is not a literal folder under the temp folder/],
+    [`HOME=r7185/home claude plugin list`, /is not a literal folder under the temp folder/],
+    [`CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, /does not set HOME/],
+    [`HOME=${scratch} CLAUDE_CONFIG_DIR=${home}/.claude claude plugin list`, new RegExp(`its CLAUDE_CONFIG_DIR would be ${home}/\\.claude`)],
+    [`HOME=${scratch} CODEX_HOME=/Users/someone/.codex codex plugin list`, /its CODEX_HOME would be \/Users\/someone\/\.codex/],
+    ["claude plugin list 'open", /^sage: the hook cannot read this command .*Its text names a claude or codex plugin command\. Set the homes in the same command/],
+  ]) refused(command, why);
+  const inherited = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: "/Users/someone/.claude" });
+  assert.match(denied(inherited.send(bash(`HOME=${scratch} claude plugin list`, FEATURE, AGENT))) ?? "passed", /its CLAUDE_CONFIG_DIR would be \/Users\/someone\/\.claude/, "a config folder that the session already names");
+  assert.equal(denied(inherited.send(bash(`HOME=${scratch} CLAUDE_CONFIG_DIR=${scratch}/.claude claude plugin list`, FEATURE, AGENT))), undefined);
+});
 
 test("an agent never runs git stash in any form; the chief may, and git status and git log pass", () => {
   const s = session();

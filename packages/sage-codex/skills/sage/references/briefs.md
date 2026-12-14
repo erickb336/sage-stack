@@ -6,14 +6,16 @@ The chief gives the lead the full task; the lead gives each specialist its scope
 GOAL        one outcome a stranger can act on
 SCOPE       project, task ID, run ID, role, worktree, branch, base/head and exclusive allowed paths
 CONTEXT     file pointers and complete earlier reports needed for this work
-DECISIONS   the owner's decisions and current mode; known capacity and ownership limits
+DECISIONS   the owner's decisions and current mode, known capacity and ownership limits, the scope of any earlier stop and the later decision
 ACCEPTANCE  observable pass conditions and required independent review cycles
 VERIFY      exact checks, app commands and evidence to retain
 BUDGET      agreed time/turn limits; stop and report when exhausted; in the trial arm of T1433, also the files, the test and a line budget (the chief's role text)
 FORBIDDEN   no out-of-scope edits, logbook writes, merge, force-push or publication
 REPORT      the report below; define RESULT for this assignment
-STANDING    a pointer, not a copy: "The standing orders apply in full: read them with the standing tool before you start, and put the same pointer in every helper brief."
+STANDING    The standing orders apply in full: read them with sage standing --project <absolute project path> before you start, and put the same pointer in every helper brief.
 ```
+
+In CONTEXT, require `mcp__sage__standing` with the absolute assigned project after the canonical role read. Replace the path in STANDING. The command is a reference only. Never run bare `sage` in Codex.
 
 Include the available skill names relevant to the assignment and their actual paths. The child reads each needed skill itself unless its content is demonstrably inherited. Do not claim a missing skill or role exists. Include this report contract in every brief; it does not require Claude's report skill.
 
@@ -21,7 +23,7 @@ Name the active approval policy and inspected absolute Node path. Use `git confi
 
 Scope refusals to the denied action. Keep independent permitted work active, and require a precise NOT VERIFIED entry. Do not turn a refused progress message into a failed test or permission to send another message.
 
-For required documents, follow [canonical and complete section reads](roles.md#canonical-first-read). Keep the canonical role command one complete read. In CONTEXT, name each document's absolute path and expected ending. In VERIFY, choose whole reads or exact consecutive ranges before the first content read. Give explicit outer and inner output budgets, before/after SHA256 and byte/newline checks, and final-line accounting. Require complete coverage without truncation. A failed, missing or changed required read stops that run; the chief or lead checks a fresh brief. Never retry a denied effect through another form.
+For required documents, follow [canonical and complete section reads](roles.md#canonical-first-read). Keep the canonical role command one complete read. In CONTEXT, name each document's absolute path and expected ending. Give `brief` the [required file metadata](roles.md#long-required-documents) in `required_documents`. Include the returned plan unchanged before GOAL. In VERIFY, require complete coverage without truncation and a match to the plan before and after each read. A failed, missing or changed required read stops that run. The chief or lead checks a fresh brief. Never retry a denied effect through another form.
 
 ```text
 STATUS        done, blocked or question

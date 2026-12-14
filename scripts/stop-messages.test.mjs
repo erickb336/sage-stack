@@ -18,11 +18,11 @@ test("the sample stop messages: each one gets exactly the problems that its line
   for (const { name, text, expect } of SAMPLES) assert.deepEqual(messageMiss(text)?.names ?? [], expect, name);
 });
 
-test("a message with no kind line is checked: its note names each problem, and the rules for every message", () => {
+test("a message with no kind line counts all problems, but asks only for the hidden question to be fixed", () => {
   const { kind, names, note } = messageMiss("Nothing has changed: T12 waits for G7.\n\nShould I start the wait again?");
   assert.equal(kind, null);
   assert.deepEqual(names, ["raw ids", "hidden ask"]);
-  assert.match(note, /^sage: the owner reads your last message cold, and it breaks sage's rules for a message to the owner:\n- raw ids in the message: T12, G7\./);
+  assert.doesNotMatch(note, /raw ids/);
   assert.match(note, /- the message asks the owner something, but has no "Needs you" part/);
 });
 
@@ -159,7 +159,8 @@ test("F-T1386-6 (kept as today): a question that the chief answers only in the n
   assert.equal(messageMiss("Why did the build fail?\nThe disk was full, so I cleaned it."), undefined, "the same answer on the next line passes");
 });
 
-test("F-T1386-1 (kept as today): a name in the shape of an id, such as G20, is stopped once as a raw id", () => {
+test("F-T1386-1: a name in the shape of an id, such as G20, counts as a raw id but needs no rewrite", () => {
+  assert.equal(messageMiss("The G20 summit moved the release to Friday.")?.note, undefined);
   assert.deepEqual(messageMiss("The G20 summit moved the release to Friday.")?.names, ["raw ids"]);
   assert.equal(messageMiss("The summit moved the release to Friday."), undefined, "the same words without the id-shaped name pass");
 });

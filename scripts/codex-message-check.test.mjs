@@ -1,4 +1,5 @@
 import "./test-env.mjs";
+import { checkReplyStops } from "./fixtures/reply-stops.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -40,8 +41,18 @@ function setup(t) {
   const stop = (message, again = false) => launch("Stop", { turn_id: `turn-${turns}`, stop_hook_active: again, last_assistant_message: message });
   const note = (output) => output?.hookSpecificOutput?.additionalContext;
   const misses = join(dir, "sage-home/.hooks/codex/message-misses.jsonl");
-  return { dir, prompt, stop, note, misses, count: () => (existsSync(misses) ? readFileSync(misses, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
+  return { dir, prompt, stop, note, misses, launch, count: () => (existsSync(misses) ? readFileSync(misses, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) };
 }
+
+test("entry and compaction give the presentation skill, and Stop lets ordinary replies through while protecting owner choices and links", (t) => {
+  const s = setup(t), first = s.note(s.prompt("sage mode"));
+  const restored = s.note(s.launch("SessionStart", { source: "compact" }));
+  checkReplyStops(s.stop, s.count, (name) => renderMessage(fixture(name)).text);
+  for (const text of [first, restored]) {
+    assert.match(text, /The tools are [^.]*`message`/);
+    assert.ok(text.includes(join(s.dir, ".codex/plugins/cache/sage/sage/0.1.0/skills/presentation/SKILL.md")));
+  }
+});
 
 test("sage's entries include Stop: hooks install writes it, and the launcher runs the check at Stop", (t) => {
   const s = setup(t);
@@ -52,12 +63,10 @@ test("sage's entries include Stop: hooks install writes it, and the launcher run
 test("a chief message that names its kind and misses its shape is stopped once, with the kind and each problem, and each miss is one count line with no message text", (t) => {
   const s = setup(t), start = Date.now();
   assert.match(s.note(s.prompt("sage mode")), /You are the user's chief of staff/);
-  assert.deepEqual(s.stop(MISSED), { decision: "block", reason: [
-    'sage: the owner reads your last message cold, and it names the kind "question" on its first line, but misses the shape of that kind:',
-    "- raw ids in the message: T4242. Name the work in words; put its ids in the Ref line",
-    '- a question needs "Due"',
-    "Write the whole message again now, with each problem fixed: the presentation skill gives each kind's parts, and sage's message command prints a message in its kind's shape. This check stops a message once: your next message ends the turn as it is.",
-  ].join("\n") });
+  const out = s.stop(MISSED);
+  assert.equal(out.decision, "block");
+  assert.match(out.reason, /a question needs "Due"/);
+  assert.match(out.reason, /raw ids in the message: T4242/);
   assert.equal(s.stop(MISSED, true), undefined, "the stop after the block goes through: never twice in a row");
   assert.equal(s.note(s.prompt("ok, go on")), undefined, "no note at the next prompt");
   const lines = s.count();
@@ -68,33 +77,21 @@ test("a chief message that names its kind and misses its shape is stopped once, 
   assert.doesNotMatch(readFileSync(s.misses, "utf8"), /T4242|waits/, "no word of the message");
 });
 
-test("T1378: a chief message with no kind line is checked: a raw id, a pairing link or a hidden ask stops it once; the rewrite ends the turn", (t) => {
-  const s = setup(t);
-  s.prompt("sage mode");
-  for (const [message, names] of [["Nothing has changed: T12 waits for G7.", ["raw ids"]],
-    ["The board runs again: http://127.0.0.1:4/app/#pair=abc", ["pairing link"]],
-    ["The design is ready. Want me to start the build?", ["hidden ask"]]]) {
-    const out = s.stop(message);
-    assert.equal(out?.decision, "block", message);
-    assert.match(out.reason, /breaks sage's rules for a message to the owner/);
-    assert.equal(s.stop(message, true), undefined, `once: ${message}`);
-    assert.deepEqual(s.count().at(-1).problems, names);
-  }
-  assert.equal(s.stop("The design is ready.\n\n### Needs you\n\nWant me to start the build?\n\nRef: T12"), undefined, "the rewrite passes");
-});
-
 test("F-T1378-7: a message that breaks a rule and holds a board link that does not work: one stop gives both reasons, and the stop that it started passes", (t) => {
   const s = setup(t);
   s.prompt("sage mode");
-  const message = `Nothing has changed: T12 waits. The board: http://127.0.0.1:${OWNER_PORT}/app/`;
+  const board = `Nothing has changed: T12 waits. The board: http://127.0.0.1:${OWNER_PORT}/app/`;
+  assert.match(s.stop(board).reason, /^sage: a board link in your message does not work:/, "a raw id alone adds no rewrite");
+  const message = board + "\n\nStart again?";
   const out = s.stop(message);
   assert.equal(out?.decision, "block");
   const [miss, link, ...rest] = out.reason.split("\n\n");
-  assert.match(miss, /^sage: the owner reads your last message cold[\s\S]*\n- raw ids in the message: T12\./);
+  assert.match(miss, /has no "Needs you" part/);
+  assert.doesNotMatch(miss, /raw ids/);
   assert.ok(link.startsWith(`sage: a board link in your message does not work: http://127.0.0.1:${OWNER_PORT}/app/. The board has no config yet.`), link);
   assert.deepEqual(rest, []);
   assert.equal(s.stop(message, true), undefined, "never two stops in a row");
-  assert.equal(s.count().length, 2, "each stop that breaks a rule is counted");
+  assert.deepEqual(s.count().map((m) => m.stopped), [false, true, false]);
 });
 
 test("T1093: a chief message with the labels from before the short labels is stopped once, and the reason names each short label", (t) => {

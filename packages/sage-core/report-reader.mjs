@@ -101,7 +101,7 @@ export function readReport(text, { requireComplete = false } = {}) {
   }
   const seen = heads.map(([text, own]) => [text, own, stated(text)]).find(([, own, word]) => LEVEL[word] > own);
   const problem = twice ? `${twice} is given twice, the second time in the line ${JSON.stringify((of(twice)[1]?.line ?? another).trim().slice(0, 80))}` : incomplete ? `${incomplete} is missing or empty` : !r ? "it has no RESULT" : !f ? "it has no FINDINGS" :
-    !RESULT_WORDS.includes(result) ? `RESULT starts with ${JSON.stringify((said ?? "").slice(0, 80))}, not with one of ${RESULT_WORDS.join(", ")}` :
+    !RESULT_WORDS.includes(result) && !(result === "INCOMPLETE" && none && [...proofResults(text).values()].includes("could not run")) ? `RESULT starts with ${JSON.stringify((said ?? "").slice(0, 80))}, not with one of ${RESULT_WORDS.join(", ")}` :
     long ? `a line under FINDINGS is longer than ${LINE_MAX} characters` : odd !== undefined ? `a line under FINDINGS is not none alone and not a finding in the form ${FINDING_FORM}: ${JSON.stringify(odd.slice(0, 80))}` :
     none && severities.length ? "FINDINGS has none and findings" : !none && !severities.length ? "FINDINGS is empty" :
     none && ["FINDINGS", "FAIL"].includes(result) ? `RESULT is ${result}, but FINDINGS is none` :
@@ -146,15 +146,41 @@ export function stopReason(text, cwd, { who, proof = true }) {
 }
 const PROOF_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run)(?![\p{L}\p{N}])/iu;
 const FIX_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+fixed|fixed)(?![\p{L}\p{N}])/iu;
-function outcomes(text, form) {
+function outcomes(text, form, strict) {
   const results = new Map();
+  let malformed;
   for (const line of fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines])) {
     const [, key, outcome] = form.exec(line.slice(0, LINE_MAX)) ?? [];
-    if (/\d/.test(key) && !results.has(key)) results.set(key, outcome.toLowerCase().replace(/[ \t]+/g, " "));
+    if (!/\d/.test(key)) { if (strict) malformed ??= /^(?:[-*+]\s+)?(F-T\d+-\d+)\b/.exec(line)?.[1]; }
+    else if (!results.has(key)) results.set(key, outcome.toLowerCase().replace(/[ \t]+/g, " "));
+    else if (strict) results.set(key, undefined);
   }
+  if (malformed && results.size) results.set(malformed, undefined);
   return results;
 }
-export const proofResults = (text) => outcomes(text, PROOF_LINE);
-export const fixResults = (text) => outcomes(text, FIX_LINE);
+export const proofResults = (text) => outcomes(text, PROOF_LINE, true);
+export const fixResults = (text) => outcomes(text, FIX_LINE, false);
+
+export function branchCommits(text) {
+  const branch = fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "BRANCH").flatMap((f) => [f.rest, ...f.lines]).join("\n");
+  const full = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/gi;
+  const named = [...new Set((branch.match(full) ?? []).map((s) => s.toLowerCase()))];
+  const heads = [...branch.matchAll(/\bhead\b[^\n]{0,40}?(?<![0-9a-f])([0-9a-f]{40})(?![0-9a-f])/gi)].map(match => match[1].toLowerCase());
+  return { named, heads };
+}
+
+export function validProof(text, results, assignment) {
+  const outcomes = [...results.values()];
+  if (!outcomes.length || outcomes.includes(undefined)) return false;
+  const report = readReport(text, { requireComplete: true });
+  if (report.unreadable || report.findings.length || report.result !== (outcomes.includes("could not run") ? "INCOMPLETE" : "PASS")) return false;
+  const status = fieldsOf(text, REPORT_FIELDS).find(field => field.name === "STATUS");
+  if (status?.rest !== "done") return false;
+  if (!assignment) return true;
+  const { keys, head, ready } = assignment, { heads } = branchCommits(text);
+  return Array.isArray(keys) && keys.length === results.size && new Set(keys).size === keys.length &&
+    keys.every(key => results.has(key)) && heads.length > 0 && heads.every(sha => sha === head) &&
+    (ready === true || outcomes.every(value => value === "could not run"));
+}
 export const cleanReport = ({ result, severities, unreadable } = {}) => !unreadable && Array.isArray(severities) && severities.every((v) => v === "low") &&
   (["CLEAN", "PASS"].includes(result) || (["FINDINGS", "FAIL"].includes(result) && severities.length > 0));

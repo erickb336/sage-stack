@@ -5,31 +5,20 @@ applyWhen: every message that the chief sends to the owner in sage mode: a progr
 source: the owner's approved formats (the example pages of T984 and the settled catch-up, question and report, 11 Nov 2026), the text formats research (T998), the picture research (T999) and the display research (T1000)
 ---
 
-Each message to the owner has one kind, and each kind has a fixed shape. The owner reads results after time away, often on a narrow screen. So a message names its kind first, says the news in its title, and ends with what you need. Write the text at 80% of Simplified Technical English, with sage's dictionary words.
+The owner may come back after a week away and read on a narrow screen. Lead with what changed, what it means and what you need. Use sage's dictionary words and 80% Simplified Technical English.
 
-## The cold-read test
+## Defaults for ordinary replies
 
-Before you send a message, read it as the owner would after a week away, with no other context. Rewrite it until each answer is yes:
+Use **The kinds** below as examples. Adapt the order and headings, or write a plain reply. You can write directly in chat without the message command.
 
-- Does the first line name the kind, and does the title say the news or the question?
-- Does each part say one thing, fully, in words that a new reader knows? Say fewer things, each in full.
-- Does the text name each piece of work by its name, not by an id? Ids go only in the Ref line.
-- Does each time figure say agent time or human time, with its basis and a range?
-- Is sample or simulated data labelled as such?
-- Does the last part say what you need from the owner, or say "nothing"?
+- For a longer reply, start with the kind and a title that gives the news. A divider (`---`) can separate it from short progress lines.
+- Give each part a short `###` heading and a blank line. Use a numbered list when a table would be too wide.
+- **Where** can name the release, milestone or task and current step. Give the work a name. A final line such as `Ref: T12 · PR 40` keeps numbers together.
+- Say whether work is not started, waiting, needs you, in progress, done or stopped. Give time figures as agent time or human time with a basis and range. Label sample data.
+- When work stops, say what failed, what you checked and what can happen next. For a mistake by sage, use the incident example.
+- Say what you need from the owner under **Needs you**. If nothing is needed, a short update can stand alone.
 
-## Rules for every message
-
-- **The first line** is the kind's head, for example `QUESTION` or `INCIDENT · Resolved`. The checks read the kind from it.
-- **Where**: release › milestone or single task › step, for example "Release 1.0 › milestone 5, Sage feel › step: review". Leave out the release when the logbook has none.
-- **State words**: a task, a milestone or a release is not started, waiting, needs you, in progress, done or stopped. Use these six words, not the tool's states.
-- **A heading for each part**: start each part with a `### <label>` heading line, such as `### Where`, with a blank line before and after it. Never write a part's label as a bold line: it looks like one more progress line. Bold inside the text is still allowed for a word that needs it.
-- **Short labels, full text**: each label is one or two plain words, above its text, in one column. The text under a label is as full as the reader needs. Use the labels of the kind's parts below, word for word.
-- **One blank line** between the parts. A table becomes numbered rows, with one line for each column.
-- **Progress lines stay plain**: between tool calls, write one plain sentence, such as "Starting the lead for the new words now." No heading, no bold, no list.
-- **A rule before the message**: when the turn had progress lines, start the final message with a `---` line and a blank line, so that the message is separate from them. The checks read the kind from the first line after the rule.
-- **No raw ids** (a task, run, gate, milestone, chief, finding or pull request number) in the text or in a picture. Put them in one last line: `Ref: T12 · PR 40`.
-- **Large choices only**: "Judged by" and "Weak points" go in a question only when the choice is large.
+Keep the question and confirmation forms below when the owner must choose. Give the board view as printed and keep a switch reply to one line.
 
 ## Pictures
 
@@ -52,13 +41,11 @@ A page loads nothing and runs only its own switch. Known limit: a page that the 
 
 ## The message command
 
-For a message with a picture, a long message, or any message where the shape matters, write it as JSON and let the state tool render it:
+Use this command to make a page or to check and format a message. It requires the parts of the chosen kind in order. The same checks apply to a gate's message.
 
-1. Make a temp folder, and write the JSON in it, for example `mkdir -p /tmp/sage-message`, then `cat > /tmp/sage-message/T12.json <<'EOF'` … `EOF`.
-2. Run `sage message <task> --file /tmp/sage-message/T12.json`. In Codex, call the `message` tool with the task and the message.
-3. Send the text that it prints, word for word, after a `---` line when the turn had progress lines. It ends with the Page block when the message has a page.
-
-The command refuses a message that is not in its kind's shape, and names each problem: fix them and run it again. Write a short message with no picture by hand, in the same shape: the checks read the text in the same way.
+1. In Claude, or for a gate on either host, make a folder and save the JSON. For example, in your scratch folder, run `mkdir -p messages`, then `cat > messages/T12.json <<'EOF'` … `EOF`. A gate takes the absolute file path.
+2. In Claude, run `sage message <task> --file <path>`. In Codex, call the sage MCP tool `message` with `project`, `task` and `message` (the JSON object).
+3. Send the printed text as it stands, including the Page block when present. If the command reports a problem, correct the JSON before you use it. Never promise a page you could not save.
 
 The JSON: `{ "kind", "title", "blocks": [ … ], "ref" }`, and `"status"` for an incident. A long message adds `"long": { "title", "main" }`: the title and the main point for the chat. Each block has its type in `t`:
 
@@ -88,7 +75,7 @@ Use the tool only for a choice that is the owner's: product direction, or an act
 
 **The card rule.** Use the card only when both are true. Else send the text form.
 
-- **In Claude, no lead or other background run of yours runs.** Claude's card holds your turn until the owner answers. While it waits, the reports of background runs wait too, and the gate's default never applies. The text form keeps your turn free, so reports keep arriving and the default can apply. Approval prompts that must not block work, such as GitHub's and Slack's, are a message with a default and a timeout for the same reason. Codex's card does not hold your turn, so in Codex you may use it while work runs.
+- **In Claude, no other work of yours runs or can start.** Claude's card holds your turn until the owner answers. While it waits, the reports of background runs wait too, and the gate's default never applies. Use the text form to keep your turn free for reports and independent work. Approval prompts that must not block work, such as GitHub's and Slack's, are a message with a default and a timeout for the same reason. Codex's card does not hold your turn, so in Codex you may use it while work runs.
 - **The batch fits the card:** at most 4 questions, each with at most 4 options. A gate with more options, or a batch of more questions, goes in the text form.
 
 1. Park each question with `sage gate add` first.
@@ -96,7 +83,7 @@ Use the tool only for a choice that is the owner's: product direction, or an act
 3. Call the tool. Put the whole batch in one call, the most important question first.
 4. Record the answer with `gate answer`: the gate's own option number, or the owner's own words (the tool's Other) as `--other-hex`. Find the number by the option's label in the gate, never by its place on the card or in the text form: both put your pick first, and the gate keeps its own order. Add `--via` with the place of the answer: your provider's card (`claude-card` or `codex-card`) or `chat`. When the gate refuses because the owner answered first elsewhere, such as on the board, tell the owner which answer counts.
 
-The owner's rules for the chat message and the text form (12 Nov 2026), because the parts ran together and a table made long answers hard to read. Then the owner asked for clearer labels, because a bold label looked like one more progress line, so each label is now a heading:
+For a choice or confirmation, use the headings below. Keep ids in the Ref line. Add **Judged by** and **Weak points** only for large choices.
 
 1. **Separate segments.** Give each part a `###` heading line, such as `### Where` or `### Default`, with a blank line before and after it, and its text under it. Keep each part to one or two short sentences.
 2. **No tables for answers or explanations.** On the card, the long text goes in the option's description. In the text form, the answers are a short numbered list, with what happens next and the cost under each answer. Use a table only for short, uniform data, such as numbers or dates.
@@ -238,6 +225,6 @@ I say in one line what I recorded.
 
 ## The kinds
 
-A playbook (a file in `core/references/playbooks/` in the plugin's folder) names the kind of each moment where the owner answers, for example `question` for the case table of an undecided case. Use the kind that the playbook names.
+A playbook (a file in `core/references/playbooks/` in the plugin's folder) names the kind to use when the owner answers. For ordinary replies, the parts below are suggestions. The message command checks them when it renders a message.
 
 <!-- sage-core-message-kinds -->

@@ -18,7 +18,7 @@ The stop gate stops the agent once when a medium or high finding has no proof, o
 Run one proof check for each cycle that has a medium or high finding:
 
 1. Wait for every review and QA run of the cycle. The state tool records each one at its stop: its end and its findings. The verdict of a run with a medium or high finding waits for the triage of each one.
-2. Add one `qa` run, and give it the brief below. Wait for its report: the state tool ends its run, and its report backs no verdict. The state tool reads a `qa` report as a proof check only when it has no finding and gives an outcome for a medium or high finding of the task. A report with a finding is a normal QA report: the state tool records its findings.
+2. Add one `qa` run, and give it the brief below. Wait for its report: the state tool ends its run, and its report backs no verdict. A complete account of every key ends as done even when RESULT is INCOMPLETE. A blocked assignment backs no triage. The state tool reads a `qa` report as a proof check only when it has no finding and gives an outcome for a medium or high finding of the task. A report with a finding is a normal QA report: the state tool records its findings.
 3. Read its EVIDENCE: one line for each finding, `- <key> reproduced`, `- <key> not reproduced` or `- <key> could not run`.
 4. Drop each medium finding that did not reproduce: `finding triage <T> <K> dismiss --proof R<n>`, where `R<n>` is the proof check. Its reason becomes "not reproduced in R<n>". List each dropped finding in your report.
 5. Triage each finding that reproduced, or that could not run, `fix --proof R<n>`.
@@ -35,13 +35,13 @@ The state tool checks each `--proof`: a done `qa` run of the same task, whose ke
 Use the ten fields. Put these in them:
 
 - GOAL: rerun the proof of each finding below on a fresh copy of the head, and give each one an outcome.
-- SCOPE: the head SHA, and for each finding its key (`F-T<n>-<k>`) with its proof lines, copied word for word from the review's report. A finding with no proof line gets the line `no proof`.
-- ACCEPTANCE: one EVIDENCE line for each key; RESULT PASS; FINDINGS none.
-- FORBIDDEN: no fix, no change of a proof, no command but the proofs.
+- SCOPE: start with `SCOPE: Proof check <sha>` on its own line. Replace `<sha>` with the full 40-character head of the task branch. Give each key (`F-T<n>-<k>`) once on its own line. Under each key copy the proof lines word for word from the review's report. A finding with no proof line gets the line `no proof`.
+- ACCEPTANCE: one EVIDENCE line for each key. Give RESULT INCOMPLETE if any proof could not run, otherwise RESULT PASS. Give FINDINGS none.
+- FORBIDDEN: no fix, no change of a proof, no command beyond the required reads, setup, proofs and cleanup below.
 
 The QA agent's own text gives it the steps. In short:
 
-1. Make a detached worktree of the head in your scratch folder: `git -C <project> worktree add --detach <scratch>/<run>/head <sha>`.
+1. In Codex, the start hook checks the assignment and head, then supplies a private `Proof copy` in the QA run's scratch folder. Use only this copy. Never make a worktree. If the copy is missing, refused or on the wrong head, give every key `could not run` and explain why. Honor any stop instruction first. In Claude Code, make a detached worktree in your scratch folder with `git -C <project> worktree add --detach <scratch>/<run>/head <sha>`.
 2. Run the project's dependency install there, if its proofs need it (for example `npm ci --ignore-scripts`). Set `HOME`, `SAGE_HOME` and the home setting of each agent tool to folders in your scratch folder, and `DO_NOT_TRACK=1`, for the install and for each proof.
 3. Read each proof first. Refuse a proof that writes outside your scratch folder, or runs a git command that the stop gate refuses (above): do not run it, and give it could not run.
 4. Run each other proof there as written. Run nothing but the install and the proofs.
@@ -49,10 +49,11 @@ The QA agent's own text gives it the steps. In short:
    - reproduced: the problem shows again;
    - not reproduced: the command ran, and the problem does not show; also a finding with no proof;
    - could not run: the command did not run (a refusal, yours or a hook's, a missing tool, a setup step that the proof does not give).
-6. Remove the worktree.
+6. In Codex, the stop hook removes only the copy it made. If it cannot verify a copy it supplied, or the head changed, the report backs no triage. Tell the chief about any copy left behind. In Claude Code, remove your worktree.
 
 ## Limits
 
+- The Codex copy reads the project's Git objects. It has its own index and no remote. A tree with links or submodules cannot supply this copy. If Codex stops before the stop hook runs, tell the chief the scratch path that remains.
 - The scratch homes are a rule of the text only: the hook does not check the environment of a proof (standing order 70).
 - The stop gate reads the command as written. A disguised form, such as a variable or text piped into a shell, is a documented limit (standing order 70): the proof check reads each proof before it runs it.
 - A real problem that no command can show yet, such as a gap in a design, can be dropped. The drop is in the decision trail and in your report, and the chief can open the finding again.

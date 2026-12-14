@@ -278,7 +278,9 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 
 ## Sage's messages
 
-Each message from the chief has one kind, and its first line names it: for example `QUESTION`, `REPORT`, `CATCH-UP` or `INCIDENT · Resolved`. Each kind has a fixed shape, so you find the same part in the same place each time. Each part starts with a short label of one or two plain words, as a heading above its text, in one column. The chief's short progress lines between its steps stay plain, and a line (a rule) separates them from the message:
+The chief can write directly in chat. You may see a short answer, a list, or a longer reply with a divider (`---`), a title and short headings. An update can finish without a **Where** or **Changes** heading, and an incident can omit **Seen before**.
+
+Here are the usual forms.
 
 - **A question** comes on the host's choice card: you pick an answer, and the chief's pick is the first. First the chief sends a short message in segments, each under its own heading: **Where** (where the work is), **Approve** (what you approve), **Choice** (the one real choice), **Default** (what happens if you do not answer) and **Due** (when the answer is needed).
 - **A question while agents work** in Claude Code, or one with more than 4 questions or answers, comes as text, because Claude's card holds the chief's turn until you answer. Codex's card does not, so there it can come while agents work. The text has the same segments and a numbered list of answers (my pick first and marked, with **Next** and **Cost** under each answer), so agents' reports keep arriving and the default applies when you do not answer.
@@ -286,7 +288,7 @@ Each message from the chief has one kind, and its first line names it: for examp
 - **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points** and **Needs you**.
 - **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if** and **Needs you**.
 
-The other kinds are a progress note, a request understood, an explainer, an incident, a design, an architecture picture, a state chart, an estimate, steps for you, a confirm before an act that cannot be undone, and a lesson kept. The presentation skill lists the parts of each kind. Task and pull request numbers go only in a small Ref line at the end.
+The chief usually gives task and pull request numbers in a short Ref line. The optional `message` command checks the parts and their order before it prints a message. A question saved for your answer on the board must also pass those checks.
 
 A picture is plain text first, at most 46 columns wide, so it reads the same in a terminal and in the app. A message with a picture, or a message that is too long for the chat, also names its page:
 
@@ -313,20 +315,18 @@ In sage mode, the sage hook reads the chief's last message of each turn, in Clau
 - It reads only the chief's own words. A reply can start with the chat board (with its start line), a task's view or the answer for an unknown task, which the chief prints as it is. Then the hook reads only the words after it, and their first line gives the kind.
 - A line that only looks like the start of the chat board or of a task's view, with no end line of that view, is read as the chief's own words. A task's view ends at its last decision row, which starts with the decision's time.
 
-Each message must keep these rules:
+The message check can ask for **one rewrite** per turn in these cases.
 
-| Rule | A message breaks it when |
+| What the hook checks | When the chief must correct the reply |
 | --- | --- |
-| No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:` (also in bold). Code, a file path, a link, and the text of the chat board and of a task's view do not count: a file path starts with `/`, `~/` or `./`, or ends in a file name with an extension or in `/`, so `sage-43265b/G7` is an id. |
-| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the line of the board's start command may hold one: the board's address, or why this shell cannot reach the board, in the exact words that the command prints, right after the chat board in the reply to your board phrase. Any other line that starts like it, and any word, link or id added to it, is checked as the chief's own words. |
-| A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line or a tick or cross after it (such as ✅ or ❌), as in a list of questions and answers or a checklist, does not ask you, but a code block after a question ends its paragraph. |
-| The kind's shape | Its first line names a kind, and it misses a part of that kind, or has a part out of order, a bold or inline label, a table of answers or no pick first. |
+| A choice or confirmation | A reply marked `QUESTION` or `CONFIRM` misses its required form. For example, a question needs a default and the chief's pick first. |
+| A request for you | The chief asks you a question without a **Needs you** part, in a plain reply or a note such as a report that normally has this part. A paragraph or list item that ends in `?` counts. A heading, quote, table row, code, link or checked answer such as ✅ does not. |
+| A board pairing link | The reply contains `#pair=` outside the exact start line that follows the chat board. The chief must remove the link. |
 
-A message that breaks a rule is stopped once:
+A missing or reordered heading, a task number in the text or another style problem alone does not stop an ordinary reply. Other checks, such as the check for a broken board link, still run.
 
-- The hook stops the end of the turn and gives the chief the problems: at most 20, and then the count of the rest. The chief writes the whole message again, so you see the first message and then the one that keeps the rules.
-- The stop after that one ends the turn as it is, also when the message still breaks a rule. So the chief never loops.
-- The hook counts each message that breaks a rule in `message-misses.jsonl`, in its state folder: `~/.claude/sage/.hooks/` in Claude Code by default, and `~/.codex/sage/.hooks/codex` in Codex (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none), the names of the problems and whether the hook stopped the message (`stopped`: false for the message after a stop), with no text of the message.
+- The hook lists up to 20 problems that need a correction. The next stop ends the turn even if the message still has a problem.
+- The hook counts problems, including style advice, in `message-misses.jsonl` under `~/.claude/sage/.hooks/` in Claude Code or `~/.codex/sage/.hooks/codex` in [Codex](codex.md) by default. Each line gives the time, the kind if known, problem names and whether the message check stopped the reply. It contains no message text.
 - The chief's command `misses` counts these lines by reason, for each file: how many messages the check stopped and how many it let through. It also counts the older `shape-misses.jsonl`, from before the check stopped messages. An agent cannot run it.
 - `misses` prints only the reason names that this sage's check can write: any other value counts as an unknown reason, and a line that is not a row counts as unreadable. So no word of a message reaches its output, and it changes no file.
 
@@ -334,7 +334,7 @@ Known limits:
 
 - The hook does not read whether a line answers a question. Any line right under a question, in the same paragraph, counts as its answer.
 - A question that the chief answers only in the next paragraph (a rhetorical question) still counts as a question for you: the chief puts the answer on the next line, or writes a statement.
-- A name in the shape of an id, such as G20 in "the G20 summit", counts as a raw id, so the hook stops the message once. The chief rewords it, or sends the message again: the next stop ends the turn as it is.
+- A name such as G20 in "the G20 summit" can count as an id. An ordinary reply can keep it.
 - The hook does not read the `Ref:` line. Ids, a question or other words in it are not checked.
 - A page loads nothing and runs only its own switch, but a page that you open can still send its own content out, for example through a link in it. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address.
 - A terminal with an East Asian wide setting draws the box marks two columns wide, so a picture there can look broken.
@@ -372,8 +372,9 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 
 | A finding of a helper | What the lead does |
 | --- | --- |
-| Medium or high | After the proof check, it sends the finding to a repair round. |
-| Medium, and the proof check did not show it again | It drops the finding (`dismiss --proof`) and lists it in its report. |
+| Medium or high, reproduced | It sends the finding to a repair round (`fix --proof`). |
+| Medium or high, could not run | The report says `INCOMPLETE`. That key backs only `fix --proof`, even when setup was unavailable. |
+| Medium, not reproduced | It drops the finding (`dismiss --proof`) and lists it in its report. |
 | High, and the proof check did not show it again, or it has no proof | It gives the finding to the chief, which decides. |
 | Low | It leaves the finding open on the task's polish list, dismisses it with a reason, or gives it to the chief to move to a follow-up task. A low finding never starts or joins a round. When you mark one important, the chief raises its severity, and then it can join a round. |
 
@@ -423,6 +424,7 @@ The hook holds each agent to its own things:
 | --- | --- | --- |
 | `TaskStop` (Claude) | A background task that the hook saw this agent start: the task id from the result of its own Bash call with `run_in_background` true, or of its own Monitor call. | Any other task id, and every agent. A lead stops no task. |
 | `rm -r`, `rm -rf`, `git worktree remove --force` (Claude and Codex) | A path in its run's own scratch folder: a folder named after its run id in the temp folder, such as `<scratch>/R12/` (standing order 20). | Any other path, a pattern or a variable. Every such removal when the hook cannot tell the run: the brief has no run line, or the Codex name no `_r<n>`. |
+| `claude plugin ...` or `codex plugin ...` (Claude and Codex; T1446) | The same command sets `HOME` to a literal folder under the temp folder, outside your home and the project, and the config folder (`CLAUDE_CONFIG_DIR`, or `CODEX_HOME`, or the one under that `HOME`) is there too. For example `HOME=/tmp/R12/home CLAUDE_CONFIG_DIR=/tmp/R12/home/.claude claude plugin list`. | The real home, or a home that the hook cannot read: an `export` or a sourced env file before it, a variable, or a `bash -c` inside. Your installed plugins and marketplace clones stay as you set them. `claude --version` and `codex --version` pass. |
 
 The second row holds for every role except the implementer, which may change its own worktree, and the lead. `git worktree remove` without `--force` passes as before: git refuses a worktree with changes.
 
@@ -437,7 +439,17 @@ The second row holds for every role except the implementer, which may change its
 - one command and the output line that shows the problem, or a screenshot and its steps;
 - the hook stops the agent once when a proof is missing, or when the command stops a process, uses git stash, runs inline code, runs git that does more than read, or writes outside the scratch folder.
 
-Before any verdict and any repair round of a cycle with such a finding, one QA run, the proof check, reruns each proof on a fresh copy of the head, after the project's dependency install. `finding triage --proof R<n>` names that run, and the state tool checks it. Its report backs no verdict, and a run whose medium findings were all dropped gives its clean verdict.
+Before any verdict or repair round of a cycle with such a finding, one QA run checks each proof on a fresh copy of the head. QA installs the project's dependencies there if needed.
+
+In Codex, the start hook checks the QA assignment and branch head. It gives QA a private, detached copy in that run's scratch folder. The copy reads the project's Git objects and has its own index and no remote.
+
+- In Codex, QA never creates a worktree. If setup is unavailable, for example because the tree has a link or submodule, QA runs no proof and lists every key as `could not run`.
+- The Codex stop hook removes only the copy it can verify. If cleanup fails or Codex stops early, tell the chief the remaining path. A lost or replaced copy, a changed branch head or a wrong head in the report leaves no proof for triage.
+- In Claude Code, QA creates and removes a detached worktree in its scratch folder.
+
+QA gives each assigned key one outcome. RESULT is `INCOMPLETE` if any proof could not run and `PASS` otherwise. Either result can end as done when all keys have an outcome.
+
+The state tool checks the run named by `finding triage --proof R<n>`. A blocked run backs no triage, and a proof report backs no verdict. A review whose only blocking findings were dropped gives its clean verdict.
 
 An open low finding never blocks a merge; it stays on the task's polish list. The board in the chat shows each finding of a task (`show board T<n>`), and the board's Pull requests page counts the open findings of each PR. An open medium or high finding blocks the move to verifying and the merge.
 
@@ -464,7 +476,7 @@ A cycle is **cleared** when you moved or dismissed each of its findings above lo
 - A large task without a risk flag counts one cleared cycle as its second clean cycle, so it needs no other full cycle.
 - The head still needs one fully clean cycle, and a task with a risk flag needs 2.
 - A low finding needs no question from you, and the chief's own move or dismissal clears no cycle. A clean verdict does not change this: a cycle whose finding the chief alone moved or dismissed is not fully clean.
-- A medium finding that the proof check did not reproduce is dropped, and its cycle stays fully clean.
+- A medium finding with the outcome `not reproduced` is dropped, and its cycle stays fully clean. A proof that could not run cannot drop a finding.
 
 **A finding moved in before the build.** When the chief moves a review or QA finding into a task that has not started its build (a new follow-up task, or a task at framed to briefed), the finding joins that task's brief:
 
