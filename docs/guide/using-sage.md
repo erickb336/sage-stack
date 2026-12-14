@@ -4,6 +4,36 @@ This page is the user guide to sage mode in Claude Code. It gives the rules behi
 
 In sage's words, the **chief** is the main session in sage mode: your chief of staff. The [Concepts](concepts.md) page gives every word.
 
+## Try a local sample
+
+In Claude Code, Codex desktop or the Codex terminal, ask the chief in your shared project for a local prototype. For example, “Show me a local sample where I choose pickup or delivery and see a confirmation.” Use invented details. You need the usual plugin, sage mode on in that session and a browser.
+
+In Codex, the first sample also makes the session a chief of the project. It takes no work and changes no task.
+
+The chief gives you the file path. Open it in your system browser if the chat cannot open local files.
+
+“Selection logic checked” tells you what the model of the controls selected and where it went. It does not mean anyone opened a browser.
+
+Try a choice, then use **Reset** to start again. The page keeps nothing from your visit.
+
+Ask in the same chat to change a choice, search or destination. Each change saves a new file. Earlier links still work, even if you go back to an old version.
+
+The files and their sample data stay on your machine under the project's `previews` folder in the sage worktrees area, outside the board and logbook.
+
+| Chief's command | What you get |
+| --- | --- |
+| `preview --json <request>` with `new` | A private page with text, choices, search or a change of screen. |
+| The same command with `revise` | A separate revision and links to earlier files. |
+| The same command with `read` | A saved result by request key or the latest revision by sample id. |
+
+The chief asks and waits if the request mixes a sample and an app change, or could mean two samples. A sample uses no helpers, server, real data or external services.
+
+A refusal stops that action. A failed edit leaves the earlier file in place.
+
+“Looks good” keeps the sample as it is. To change the app, ask for the change directly.
+
+The chief starts a fresh task with the normal approvals, reviews, tests and merge checks. The sample gives no approval or test credit, even with Autopilot.
+
 ## Every phrase
 
 Send each phrase as a message of its own. Sage mode and autopilot switch only on the exact phrase as the whole message (the rules are below):
