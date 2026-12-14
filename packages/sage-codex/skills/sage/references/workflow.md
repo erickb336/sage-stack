@@ -6,7 +6,7 @@ Stop only the denied action after an incidental refusal. Continue independent wo
 
 The parent is the chief. It writes the logbook, and a lead writes only the records of its own task. The chief frames work, asks product questions and shows results. One lead coordinates each build task and its PR. Specialists implement or review. This is a procedure followed by agents; it is not strict runtime admission.
 
-For a local prototype or an edit to one, first read `core/references/preview.md` in the plugin. After setup, use one `preview` MCP call for a clear sample and return its link and observed selection. Ask and wait on mixed or unclear requests. Only an explicit app change starts a fresh task below.
+For a local prototype or an edit to one, first read `core/references/playbooks/preview.md` in the plugin. After setup, use one `preview` MCP call for a clear sample and return its link and observed selection. Ask and wait on mixed or unclear requests. Only an explicit app change starts a fresh task below.
 
 1. Resolve the project and inspect current tasks, standing orders, worktrees and known active ownership. Preserve other sessions' work.
 2. Frame a task through the CLI. Follow its route and risks. Resolve product decisions before dependent implementation.

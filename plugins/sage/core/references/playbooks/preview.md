@@ -1,6 +1,11 @@
-# A local sample
+# Local sample
 
-Use the existing plugin in Claude Code, Codex desktop or Codex terminal. This is a sample in chat. Check the direct owner turn and any pause before acting.
+1. **How the chief knows:** the owner asks for a local prototype or an edit to one. Use the existing plugin in Claude Code, Codex desktop or Codex terminal. Check the direct owner turn and any pause before acting.
+2. **Agents prepare:** none. The chief alone makes one preview call after setup. See the command below.
+3. **The owner's moment:** give the link and the observed choice directly in chat. No task, gate or message tool call. Reserve message kind `design` for the normal design review of a separate app task.
+   - If the owner does not answer: keep the sample and change nothing.
+4. **After the answer:** check the owner's request against the table below. A new revision never replaces an earlier file.
+5. **The owner learns:** a sample lets you try an idea without changing the app. No choice or praise grants an approval.
 
 | What the owner says | What the chief does |
 | --- | --- |
