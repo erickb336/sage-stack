@@ -2950,6 +2950,63 @@ function logbookJson(dir) {
   return jsonObject(file) ?? refuse(`${file} is not a JSON object, so config writes nothing. Ask the user to fix or remove it.`);
 }
 
+const capacityWrite = ([cmd, ...args]) => cmd === "config" && args.some(word => /^(?:max_agents|cap\.[^=]+)=/.test(word));
+
+function capacityPlace(cwd, project, env) {
+  const { dir, checkout, shared, row } = locate(cwd, env);
+  const [common, gitDir, top] = gitPaths(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
+  if (!shared || !isAbsolute(project) || realpathSync(project) !== realpathSync(top) || dirname(realpathSync(common)) !== checkout
+    || !existsSync(join(dir, "tasks.tsv"))) refuse("The agent limit needs the current checkout and its shared logbook.");
+  const stamp = [top, common, gitDir, dir].map(path => {
+    const real = realpathSync(path), st = lstatSync(real, { bigint: true });
+    return [real, String(st.dev), String(st.ino)];
+  });
+  return { dir, identity: JSON.stringify([stamp, row]) };
+}
+
+function raiseCapacity(argv, { project, native, capacity, verifyCapacity, leadTask }, env) {
+  const { cwd, session, turn, target, identity } = capacity ?? {};
+  const { pos, opt } = parse("config", argv.slice(1));
+  if (argv[0] !== "config" || !session || session !== native || !turn || leadTask || !identity || !verifyCapacity
+    || opt.project !== project || pos.length !== 1 || !typed("max_agents", target)
+    || ![`max_agents=${target}`, `cap.${projectName(project)}=${target}`].includes(pos[0])) {
+    refuse("A raise needs one verified owner request for this project's exact agent limit.");
+  }
+  const { dir, identity: current } = capacityPlace(cwd, project, env);
+  if (current !== identity) refuse("The checkout or shared logbook changed.");
+  return withLock(dir, () => {
+    if (!verifyCapacity()) refuse("The direct owner request is no longer current. Nothing changed.");
+    if (capacityPlace(cwd, project, env).identity !== identity) refuse("The checkout or shared logbook changed.");
+    ready(dir, env);
+    const file = join(dir, "config.json"), held = logbookJson(dir), before = held.max_agents;
+    const receipts = held.capacity_requests === undefined ? [] : held.capacity_requests;
+    const validLimit = n => Number.isInteger(n) && typed("max_agents", n) === n;
+    if ((held.archived !== undefined && held.archived !== false) || !validLimit(before) || !validLimit(held.max_leads)
+      || Object.keys(held).some(k => CAP.test(k)) || !Array.isArray(receipts)
+      || !receipts.every(r => typeof r?.id === "string" && /^[a-f0-9]{64}$/.test(r.id)
+        && validLimit(r.before) && validLimit(r.after) && r.before < r.after && Number.isFinite(Date.parse(r.at)))) {
+      refuse("This project is archived or its saved limits are invalid. Nothing changed.");
+    }
+    const runs = read(dir, "runs"), decisions = read(dir, "decisions");
+    const id = createHash("sha256").update(JSON.stringify([provider, session, turn])).digest("hex");
+    const previous = receipts.find(r => r.id === id);
+    if (previous && previous.after !== Number(target)) refuse("The owner already used this turn for another limit.");
+    if (!previous) {
+      if (Number(target) <= before) refuse(`The requested limit ${target} must exceed the saved limit ${before}. Nothing changed.`);
+      receipts.push({ id, at: now(), before, after: Number(target) });
+      const next = JSON.stringify({ ...held, max_agents: Number(target), capacity_requests: receipts }, null, 2) + "\n";
+      if (Buffer.byteLength(next) > 64 * 1024) refuse("This change would exceed the logbook settings size limit.");
+      swap(file, next);
+    }
+    const missing = receipts.filter(r => !decisions.some(d => d.why === `owner request ${r.id}`));
+    if (missing.length) write(dir, "decisions", [...decisions, ...missing.map(r => ({
+      at: r.at, task: "", decision: `raised max_agents from ${r.before} to ${r.after}`, why: `owner request ${r.id}`,
+    }))]);
+    const saved = previous ? before : Number(target);
+    return { code: 0, saved, text: `${previous ? "Already applied. " : ""}Requested ${target}. Saved max_agents=${saved}. ${runningOf(runs).length} running, ${queueOrder(runs).length} queued. Chiefs do not count. The next admission check takes the oldest run first.` };
+  });
+}
+
 function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
@@ -4593,6 +4650,7 @@ const orders = (text) => text.replace(/\r\n?/g, "\n").replace(HIDDEN, "");
 
 function command(argv, env = process.env, actor) {
   try {
+    if (actor && (capacityWrite(argv) || actor.capacity)) return raiseCapacity(argv, actor, env);
     return { code: 0, text: (argv[0] === "standing" ? orders : shown)(sage(actor ? [...argv, ...actorOptions(actor.project, argv, actor, env)] : argv, env)) };
   } catch (err) {
     const said = err instanceof Refusal || err instanceof RecordedWriteError;
@@ -4613,5 +4671,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

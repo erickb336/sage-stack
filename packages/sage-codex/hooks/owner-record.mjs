@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { exactPhrase, PHRASES, switchModes } from "sage-core";
+import { capacityTarget, exactPhrase, PHRASES, switchModes } from "sage-core";
 
 export const RECORD_BUDGET = Object.freeze({ chunk: 64 * 1024, entry: 64 * 1024 * 1024, values: 16 * 1024 * 1024, facts: 200_000, milliseconds: 6000 });
 export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})|[1-9]\d*\.(?:0|[1-9]\d*))\.(?:0|[1-9]\d*)(?:-[a-z]+(?:\.(?:0|[1-9]\d*))+)?$/;
@@ -149,6 +149,8 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         record.session = detached(p.id);
         record.root = !(isObject(p.source) && (Object.hasOwn(p.source, "subagent") || Object.hasOwn(p.source, "internal")));
         record.start = i + 1;
+        record.capacity = undefined;
+        record.main = (p.agent_path == null || p.agent_path === "/root") && (p.session_id == null || p.session_id === p.id);
         record.turns.clear();
         record.active.clear();
       }
@@ -157,6 +159,8 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         if (!record.turns.has(p.turn_id)) { const failed = retain(p.turn_id, p.turn_id, p.turn_id); if (failed) return failed; }
         record.turns.set(detached(p.turn_id), record.turns.has(p.turn_id) ? null : i);
         record.latestStart = i;
+        record.direct = ["user", "composer", "remote_ios"].includes(p.turn_attribution?.turn_trigger)
+          && (p.turn_attribution.turn_id === undefined || p.turn_attribution.turn_id === p.turn_id);
         record.active.add(detached(p.turn_id));
         record.trigger.set(detached(p.turn_id), origin(p.turn_attribution));
       }
@@ -182,6 +186,15 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         if (!user) record.agentOpened.add(detached(turn));
       }
       const message = userMessage(entry);
+      if (entry.type === "response_item" && ((user && !context) || p.type === "agent_message")) {
+        const kinds = p.internal_chat_message_metadata_passthrough?.content_item_kinds;
+        const target = message?.owner && message.textOnly && p.content.length === 1
+          && Array.isArray(kinds) && kinds.length === 1 && kinds[0] === "user.text" && capacityTarget(message.text);
+        record.capacity = target ? { i, target } : undefined;
+      }
+      if (message?.delivery && record.capacity && capacityTarget(message.text) !== record.capacity.target) record.capacity = undefined;
+      if (entry.type === "event_msg" && p.type === "user_message" && record.capacity
+        && capacityTarget(p.message) !== record.capacity.target) record.capacity = undefined;
       if (said && user) record.lastUser.set(detached(turn), { i, on: PHRASES[exactPhrase(message?.text ?? "")]?.autopilot === true });
       if (message?.delivery) {
         const delivered = record.switches.findLast((s) => s.turn === p.turn_id && s.i === record.lastUser.get(p.turn_id)?.i);
@@ -257,6 +270,15 @@ export function dispatchBinding(record, mark, { session, turn, callId, child = f
   if (binding.refused) return binding;
   if (record.calls.has(callId) && !callInRecord(record, callId, Math.max(mark.lines, binding.turnStart))) return { refused: "call-before-turn" };
   return binding;
+}
+
+export function capacityOwner(record, mark, request) {
+  const { turn, pid, target, callId } = request;
+  if (!record.capacity || !record.main || !record.direct || mark?.pid !== pid || record.capacity.target !== target) return false;
+  const binding = dispatchBinding(record, mark, request), { i } = record.capacity;
+  return !binding.refused && binding.turnStart >= mark.lines && i > binding.turnStart
+    && turnCounts(record, turn) === "person" && record.opener.get(turn) === i
+    && (!record.calls.has(callId) || callInRecord(record, callId, i + 1));
 }
 
 export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number.isInteger(key.from) && key.from >= 0;
