@@ -21,6 +21,8 @@ Tiny work still needs an independent code review under this workflow, unless its
 
 ## Capacity, failures and recovery
 
+On `Transport closed`, stop polling sage. Follow [recovery in the affected chat](roles.md#recover-a-closed-connection) before dispatch or writes.
+
 Use current host limits. Five subagents in one environment is not a portable limit. If capacity is full, wait or use supported lifecycle controls. A spawn that fails with `collab spawn failed: agent thread limit reached` is this case: see [the thread limit](roles.md#thread-limit). Continue only independent work that fits the available capability.
 
 A failed skill read stops the work that depends on it. An unsupported state transition remains blocked. A child's success report remains reported until supported by evidence; obtain the missing check rather than invent it. Preserve refusals and permission boundaries.
