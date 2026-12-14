@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -56,6 +56,28 @@ for (const [provider, script] of Object.entries(PLUGINS)) {
     assert.deepEqual(next.stdout.split("\n").filter((line) => /^R1\d-/.test(line)).map((line) => line.split(" · ")[0]), ["R13-1", "R12-2"], "oldest note first, by its time, not by its name");
     assert.match(next.stdout, /^R13-1 · .*A designer's first sketch\n {2}picture: none$/m);
     assert.equal(since(next.stdout), String((T0 + 2) * 1000), "the next --since is the time of the newest note");
+  });
+
+  test(`${provider}: the watcher writes the owner's phone page: every update so far, newest first, each picture embedded, and a text line for a picture over the limit`, async (t) => {
+    const { PICTURE_BUDGET } = await import(new URL(script, import.meta.url));
+    const pages = pagesOf(t), dir = join(pages, "updates");
+    save(pages, "R12-1", "The first screen renders", T0);
+    writeFileSync(join(dir, "R12-1.png"), "first sample picture");
+    const first = watch(script, pages);
+    assert.ok(first.stdout.includes(`page: ${join(dir, "index.html")} (Page block file: updates/index.html)`), first.stdout);
+    save(pages, "R12-2", "The empty state <works> & \"says\" so", T0 + 2);
+    writeFileSync(join(dir, "R12-2.png"), "second sample picture");
+    save(pages, "R13-1", "A designer's large sketch", T0 + 1);
+    writeFileSync(join(dir, "R13-1.png"), Buffer.alloc(PICTURE_BUDGET + 1, 1));
+    const next = watch(script, pages, "--since", since(first.stdout));
+    assert.match(next.stdout, /^page: /m, "a new note writes the page again");
+    const page = readFileSync(join(dir, "index.html"), "utf8");
+    assert.deepEqual([...page.matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1]), ["The empty state &#60;works&#62; &#38; &#34;says&#34; so", "A designer&#39;s large sketch", "The first screen renders"], "newest first, every update so far, the note's text escaped");
+    const pictures = [...page.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1]);
+    assert.deepEqual(pictures, ["second sample picture", "first sample picture"].map((text) => `data:image/png;base64,${Buffer.from(text).toString("base64")}`), "each picture within the limit is in the page itself");
+    assert.match(page.split("<article>")[2], /^<h2>A designer.*<p class="note">The picture is \d+ KB, over the page's limit of \d+ KB for one picture: open updates\/R13-1\.png in the pages folder\.<\/p><\/article>/, "a picture over the limit gets a text line in its place");
+    assert.doesNotMatch(page, /<script|https?:|src="(?!data:)|href=/i, "the page loads nothing from outside and runs no script");
+    assert.match(page, /<meta name="viewport" content="width=device-width/, "the page fits a phone's width");
   });
 }
 

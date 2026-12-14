@@ -341,7 +341,13 @@ Known limits:
 
 ### Pictures while a screen or a design takes shape
 
-On a task of kind ui or design, you see the work while it is built, not only at the end. At each step, the agent saves a screenshot and a one-line note. The chief shows each one to you at once, as a short progress note with a Page block for the picture.
+On a task of kind ui or design, you see the work while it is built, not only at the end. At each step, the agent saves a screenshot and a one-line note. The chief shows each one to you at once, on a progress page that opens on your phone.
+
+The progress page is one HTML file for each task, `updates/index.html` in the task's pages folder:
+
+- It has every update so far, newest first: the note, its time and the picture.
+- The pictures are in the file itself, so the page needs no server, no network and no script.
+- In Claude Code, the chief sends you the page at each new update, so that it opens in the Claude app on your phone. A short progress note in the chat names it too.
 
 | Who works | When you get a picture |
 | --- | --- |
@@ -351,6 +357,7 @@ On a task of kind ui or design, you see the work while it is built, not only at 
 - Each note says what changed. The agent does not wait for your answer, so the work goes on.
 - To steer, answer the note: the chief passes your words to the running lead, or puts them in the next brief. A product question still comes to you as a question.
 - The pictures stay in the task's pages folder, under `updates/`, so the board's list of the task's pages shows them too.
+- The agents save each picture at most 720 px wide. A picture over 400 KB shows as a line of text on the page, with its file name.
 - In Claude Code, the chief wakes at each new note. In Codex, the chief looks each time that it checks its agents, at least every 2 minutes.
 
 ## The lead and the models

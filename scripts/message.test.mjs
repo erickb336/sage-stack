@@ -706,16 +706,16 @@ test("the message command resolves a Page block in a task's pages folder, and re
   assert.match(sage("message", "T1").out, /message takes <task> and one of --file/);
 });
 
-test("F-T1489-1: a progress note may end with a Page block, so the chief relays an agent's picture from updates/ in the pages folder", () => {
+test("F-T1489-1: a progress note may end with a Page block, so the chief relays the phone page of updates/ in the pages folder", () => {
   const { sage } = sandbox();
   const folder = sage("pages", "T1").out;
   mkdirSync(join(folder, "updates"));
-  writeFileSync(join(folder, "updates", "R12-1.png"), "png");
+  writeFileSync(join(folder, "updates", "index.html"), "<p>page</p>");
   const progress = fixture("01-progress-note.json");
-  const note = { ...progress, blocks: [...progress.blocks, { t: "page", title: "The first screen renders", task: "T1", file: "updates/R12-1.png" }] };
+  const note = { ...progress, blocks: [...progress.blocks, { t: "page", title: "The first screen renders", task: "T1", file: "updates/index.html" }] };
   const ok = sage("message", "T1", "--json", JSON.stringify(note));
   assert.equal(ok.status, 0, ok.out);
-  assert.match(ok.out, /Page · The first screen renders\n {2}\S*\/updates\/R12-1\.png\n/);
+  assert.match(ok.out, /Page · The first screen renders\n {2}\S*\/updates\/index\.html\n/);
 });
 
 test("F-T984-24: on the message command's path, sections nested thousands deep are refused, not a stack overflow", () => {

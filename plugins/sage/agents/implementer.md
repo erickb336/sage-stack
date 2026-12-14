@@ -42,7 +42,7 @@ When you build screens (the task's kind is ui or design), also as an arena candi
 - each state or flow when it starts to work;
 - the polished version, before your report.
 
-Save the picture first, as `updates/<run id>-<n>.png`, then the note, `updates/<run id>-<n>.txt`: one line that says what changed. `<n>` is 1 for your first update, and 1 more for each next one. Save one update for each step, and do not wait for an answer: the chief shows each one to the user. A product question still stops your run (step 3).
+Save the picture first, at most 720 px wide and 400 KB, as `updates/<run id>-<n>.png`, then the note, `updates/<run id>-<n>.txt`: one line that says what changed. `<n>` is 1 for your first update, and 1 more for each next one. Save one update for each step, and do not wait for an answer: the chief shows each one to the user. A product question still stops your run (step 3).
 
 ## Lint rules for a project
 
