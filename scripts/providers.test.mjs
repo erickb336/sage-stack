@@ -1191,6 +1191,24 @@ test("each plugin's built QA role walks each changed flow as a person before it 
   }
 });
 
+test("T1338: QA gives no proof form of its own: the shared report that each provider gives QA holds it", async t => {
+  const proofForm = /`proof: <one command[^`]*>` and `saw: <[^`]*>`, or for a screen `proof: screenshot <path>` and `steps: <the url and the actions>`/;
+  for (const provider of ["claude", "codex"]) {
+    const f = await roleInstructionsFixture(t, provider);
+    assert.doesNotMatch(f.api.renderRoleInstructions("qa", f.bindings.qa), /`saw:|`steps:/, `${provider}: QA repeats the proof form`);
+    let given;
+    if (provider === "claude") {
+      assert.match(readFileSync(join(f.plugin, "agents", "qa.md"), "utf8"), /^skills:\n(?: {2}- .*\n)*? {2}- sage:report\n/m, "claude: QA loads the report skill");
+      given = readFileSync(join(f.plugin, "skills/report/SKILL.md"), "utf8");
+    } else {
+      const result = spawnSync(process.execPath, [join(f.plugin, "skills/sage/role.mjs"), "qa"], { encoding: "utf8", cwd: f.dir });
+      assert.equal(result.status, 0, result.stderr);
+      given = result.stdout;
+    }
+    assert.match(given, proofForm, `${provider}: the report that QA reads gives the proof form`);
+  }
+});
+
 test("shared role instructions require exact packaged provider bindings and refuse unknown roles", async t => {
   const f = await roleInstructionsFixture(t);
   for (const role of ["chief-of-staff", "../state", "report", null, {}, "unknown"]) assert.throws(() => f.api.renderRoleInstructions(role), /Unknown child role/);
@@ -1210,6 +1228,10 @@ test("shared role report keeps every field and separates the provider's gate sta
   assert.deepEqual(fields, ["STATUS", "RESULT", "EVIDENCE", "FINDINGS", "QUESTIONS", "NOT VERIFIED", "BRANCH"]);
   assert.doesNotMatch(report, /hook does not let you finish/);
   const claude = await roleInstructionsFixture(t, "claude");
+  for (const [provider, p] of [["codex", f], ["claude", claude]]) {
+    assert.match(p.api.renderReportInstructions(p.bindings.report), /When a field does not start a line, the (?:sage hook|gate) stops you once and names the field\. Your next stop ends your run with the report as it is\./,
+      `${provider}: the gate statement gives the guarantee that the stop tests check: one stop, then the next stop goes through`);
+  }
   assert.equal(readFileSync(join(claude.plugin, "skills/report/SKILL.md"), "utf8").split("\n---\n")[1].trim(),
     claude.api.renderReportInstructions(claude.bindings.report));
   assert.throws(() => f.api.renderReportInstructions({}), /exact provider bindings/);
