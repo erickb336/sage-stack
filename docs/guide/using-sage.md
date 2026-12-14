@@ -922,7 +922,21 @@ A historical report without that identity needs a fresh assignment. Evidence app
 
 ## To update sage
 
-Run this command in a terminal:
+An update replaces sage's files under each running session. So update only at a quiet moment, when no lead or agent runs. Only you approve an update: the chief never runs it, and a merge, a restart or a request to continue is not an approval.
+
+To see whether an update changes anything, ask the chief for the status. The state tool's `status` compares the installed sage with the copy in the sage marketplace, and it writes nothing:
+
+| What `status` shows | What it means |
+| --- | --- |
+| No `update` line | The marketplace copy has the same content as the installed sage, or sage cannot read the copy. An update changes nothing. |
+| An `update` line that says to wait for a quiet moment | The copy differs, and a run of the logbook still runs. Do not update now. |
+| An `update` line that says that only the owner approves an update | The copy differs, and no run runs. The line gives the update command. |
+
+The copy changes only when the marketplace refreshes: when you run `claude plugin marketplace update sage`, or when the marketplace's auto-update is on. Auto-update is off by default for the sage marketplace.
+
+Keep auto-update off, because it replaces sage's files after a session starts ([Claude Code: Keep plugins updated](https://code.claude.com/docs/en/discover-plugins.md#keep-plugins-updated)). For Codex, see [Update and remove](codex.md#update-and-remove).
+
+To update, run this command in a terminal:
 
 ```sh
 claude plugin update sage@sage

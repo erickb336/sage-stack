@@ -30,10 +30,17 @@ export const sandboxPlaces = (env) => {
     codex: { user: join(codex, "config.toml"), userShown: env.CODEX_HOME ? "$CODEX_HOME/config.toml" : "~/.codex/config.toml", project: ".codex/config.toml", named: ["CLAUDE_CONFIG_DIR", "CODEX_HOME"], system: "/etc/codex/config.toml", managed: "/etc/codex/managed_config.toml" },
   };
 };
+const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), "../..");
+export const updatePlaces = (env) => {
+  let marketplace;
+  try { marketplace = JSON.parse(readFileSync(join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME || homedir(), ".claude"), "plugins/known_marketplaces.json"), "utf8"))?.sage?.installLocation; } catch {}
+  return { installed: PLUGIN, marketplace: typeof marketplace === "string" ? marketplace : undefined, catalog: ".claude-plugin/marketplace.json", step: "claude plugin update sage@sage" };
+};
 const tool = createStateTool({
   provider: "claude",
   sandboxPlaces,
-  sandboxPlugin: join(dirname(fileURLToPath(import.meta.url)), "../.."),
+  sandboxPlugin: PLUGIN,
+  updatePlaces,
   defaultRoot,
   autopilot,
   legacyRoots,
