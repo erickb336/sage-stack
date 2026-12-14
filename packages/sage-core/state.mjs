@@ -1334,9 +1334,10 @@ function branchTip(project, branch, env = process.env) {
   try {
     const run = gitIn(branchCheckout(storeDir(project, env), project, branch, env), env);
     const tip = (ref) => run(["rev-parse", "--verify", `${ref}^{commit}`]).trim();
-    const local = tip(`refs/heads/${branch}`);
+    const read = (ref) => { try { return tip(ref); } catch { return ""; } };
+    const local = read(`refs/heads/${branch}`), origin = read(`refs/remotes/origin/${branch}`);
+    if (!local || !origin) return local || origin;
     try {
-      const origin = tip(`refs/remotes/origin/${branch}`);
       run(["merge-base", "--is-ancestor", local, origin]);
       return origin;
     } catch {
@@ -2265,8 +2266,8 @@ function planTaskChanges(before, id, changes, at, facts) {
       const head = tip || rows.at(-1)?.sha || refuse(`${task.id} has no verdicts yet`);
       const dir = storeDir(facts.project, facts.env), checkout = tip ? branchCheckout(dir, facts.project, task.branch, facts.env) : undefined;
       const carry = carryOver(checkout, task, head, rows);
-      const r = judge("", task, facts.findings, decisions, task.id, carry.rows, 1, { docs: docsOf(dir, checkout, head) });
-      if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}`);
+      const r = judge("", task, facts.findings, decisions, task.id, carry.rows, 1, { from: carry.from, docs: docsOf(dir, checkout, head) });
+      if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}${carry.why ? ` ${carry.why}` : ""}`);
     }
     if (["merged", "concluded", "abandoned"].includes(v)) decided.push({ at: at, task: task.id, decision: `state ${v}`, why: (v === "abandoned" && facts.why) || "task set" });
   };
@@ -2773,7 +2774,8 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? []), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates });
-        const note = carry.from ? (own.some((r) => r.kind === "checks-pass") ? `cycles carried from ${carry.from}: same PR diff, clean remerge, CI passed` : `cycles of ${carry.from} carry once CI passes: same PR diff, clean remerge`) : carry.why;
+        const nearby = carry.from && checkoutFact("nearby", [gitOf(dir), carry.from, sha], false) ? "; main changed lines next to the PR's change, so a review can check that its meaning holds" : "";
+        const note = carry.from ? (own.some((r) => r.kind === "checks-pass") ? `cycles carried from ${carry.from}: same PR diff, clean remerge, CI passed${nearby}` : `cycles of ${carry.from} carry once CI passes: same PR diff, clean remerge${nearby}`) : carry.why;
         const done = note && judged.ok && carry.from ? judged.reason.replace(/ on this SHA$/, `, ${note}`) : judged.reason;
         const tail = note && !judged.ok ? ` ${carry.from ? `(${note})` : note}` : "";
         const near = judged.gaps.every((g) => g.chief);
