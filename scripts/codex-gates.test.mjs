@@ -119,12 +119,10 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
     for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
-    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`]) {
+    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" of="${file}"`]) {
       assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
     }
-    for (const command of [`dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
-      assert.equal(Boolean(denied(await fixed().run(pre("Bash", command, extra)))), role === "lead", `${role}: dd's target is one that the hook cannot tell (T1485): ${command}`);
-    }
+    assert.equal(Boolean(denied(await fixed().run(pre("Bash", `dd if="${file}" bs=1 count=100`, extra)))), role === "lead", `${role}: dd with no of= only reads`);
   }
 });
 
