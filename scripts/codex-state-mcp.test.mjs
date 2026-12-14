@@ -3,9 +3,9 @@ import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -836,6 +836,29 @@ test("T1458: an interrupted inline report save records the missing decision once
   writeFileSync(notes, "manual notes");
   assert.match(await w.call("pages", { task: "T1", record: notes }), / · sha256 /);
   assert.equal(await w.call("pages", args), receipt, "a manual page with a similar name is independent");
+});
+
+test("T1458: a retry after a stop between link and unlink leaves the page with one name, recorded once and open on the board", async t => {
+  const w = await leadWorld(t), dir = w.tool.storeDir(w.project, w.env);
+  const { pageFile, pageTaskFolder } = await import(pathToFileURL(join(w.dir, "plugin/core/index.mjs")).href);
+  const board = (task, name) => pageFile(pageTaskFolder(basename(dir), task, w.env), name, true)?.bytes?.toString("utf8");
+  const recorded = file => w.tool.read(dir, "decisions").filter(row => row.decision.startsWith(`page ${file} sha256 `)).length;
+  const args = { task: "T1", run: "R1", text: "STATUS blocked\nRESULT sample café\n" };
+  const folder = await w.call("pages", { task: "T1" }), page = join(folder, "R1-report.md");
+  writeFileSync(page, args.text);
+  linkSync(page, join(folder, ".report-00000000-0000-4000-8000-000000000001"));
+  assert.equal(board("T1", "R1-report.md"), undefined, "a page with two names is refused by the board");
+  const receipt = await w.call("pages", args);
+  assert.equal(receipt, `page ${page} · sha256 ${createHash("sha256").update(args.text).digest("hex")}`);
+  assert.deepEqual([readdirSync(folder), lstatSync(page).nlink, recorded(page), board("T1", "R1-report.md")], [["R1-report.md"], 1, 1, args.text]);
+  assert.equal(await w.call("pages", args), receipt);
+  assert.equal(recorded(page), 1, "a second retry records nothing more");
+  const other = join(await w.call("pages", { task: "T2" }), "R2-report.md"), notes = join(dirname(other), "notes.md");
+  writeFileSync(other, args.text);
+  linkSync(other, notes);
+  assert.match((await w.call("pages", { ...args, task: "T2", run: "R2" })).error, /one name/);
+  assert.equal(recorded(other), 0, "no decision for a page that the board refuses");
+  assert.deepEqual([lstatSync(other).nlink, readFileSync(notes, "utf8")], [2, args.text], "a name that sage did not make stays");
 });
 
 test("T1458: the chief checks an interrupted lead and a run with no report without changing either", async t => {

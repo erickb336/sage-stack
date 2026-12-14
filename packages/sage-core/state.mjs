@@ -1040,11 +1040,22 @@ function saveReportPage(dir, run, text, env) {
   if ((sha && sha !== expected) || digests.some(digest => digest !== expected))
     refuse(`${file} already holds another report of ${run.id}, and a report is saved once. Nothing changed.`);
   if (!sha) {
-    const temporary = join(dirname(file), `.report-${randomUUID()}`);
+    const temporary = join(dirname(file), `${TEMPORARY}${randomUUID()}`);
     writeFileSync(temporary, text, { flag: "wx", mode: 0o600 });
     try { linkSync(temporary, file); } finally { unlinkSync(temporary); }
-  }
+  } else dropTemporaryNames(file);
+  if (!pageFile(dirname(file), basename(file))) refuse(`The board opens a page only as a plain file with one name, and ${file} is not one. Nothing recorded.`);
   return recordPage(dir, run.task, file, expected, decisions, digests.length > 0);
+}
+
+const TEMPORARY = ".report-";
+function dropTemporaryNames(file) {
+  const page = lstatSync(file, { bigint: true });
+  if (page.nlink === 1n) return;
+  for (const name of readdirSync(dirname(file)).filter(name => name.startsWith(TEMPORARY))) {
+    const temporary = join(dirname(file), name), same = lstatSync(temporary, { bigint: true, throwIfNoEntry: false });
+    if (same?.dev === page.dev && same.ino === page.ino) unlinkSync(temporary);
+  }
 }
 
 function compareRetainedReport(input, env = process.env) {
