@@ -64,7 +64,6 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
    ```sh
    codex plugin add sage@sage
    ```
-   Then pin the marketplace to the installed commit, so that a Codex refresh does not replace sage's files while sessions run ([Pin the marketplace](docs/guide/codex.md#pin-the-marketplace)).
 2. Install sage's hooks once on each computer with the plugin's `hooks install` command, then run `codex` in a project folder and choose **Trust all and continue** at the "Hooks need review" screen ([Install](docs/guide/codex.md#install), step 3). Without that trust, no sage hook runs, so do the [gate check](docs/guide/codex.md#check-that-the-sage-gate-runs).
 3. Send `sage mode` alone, then your request. Codex asks you at least 5 times in each small task (the worktree, the add, the commit, the push and the pull request): read the choices, then approve ([The approval prompts](docs/guide/codex.md#the-approval-prompts-of-each-task)).
 
