@@ -1,9 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 export const modeDirectory = (env) => resolve(env.SAGE_HOME ?? join(env.CODEX_HOME ?? join(env.HOME ?? homedir(), ".codex"), "sage"), ".hooks", "codex");
+
+export const projectNote = (session, task, env) => join(modeDirectory(env), "briefs", `${createHash("sha256").update(JSON.stringify([session, task])).digest("hex")}.json`);
+
+export function briefProject(cwd, session, task, env = process.env) {
+  try {
+    const project = JSON.parse(readFileSync(projectNote(session, task, env), "utf8"));
+    if (typeof project === "string" && isAbsolute(project)) return project;
+  } catch {}
+  return cwd;
+}
 
 export const markFile = (dir, session) => join(dir, "marks", `${stateKey({ session_id: session })}.json`);
 

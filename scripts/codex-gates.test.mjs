@@ -67,6 +67,7 @@ function fixed({ sage = true, autopilot = false, ok = true } = {}) {
 test("T1330: the documented complete-read recipe delivers every byte and preserves read-only restrictions", async t => {
   const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
   const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
+  const measurement = doc.match(/^LC_ALL=C awk '[^']+' "\/absolute\/path\/document\.md"$/m)[0];
   assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
   const dir = mkdtempSync(join(tmpdir(), "sage-long-read-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -114,7 +115,7 @@ test("T1330: the documented complete-read recipe delivers every byte and preserv
   for (const role of ["lead", "qa", "code_reviewer"]) {
     const transcript_path = record(t, { id: "child", agent_path: `/root/sage_${role}_t1330_r1`, source: { subagent: { thread_spawn: { depth: 1 } } } });
     const extra = { ...CHILD, transcript_path, cwd: dir };
-    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
+    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
     for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" bs=1 count=100`, `dd if="${file}" of="${file}"`]) {
@@ -1462,6 +1463,25 @@ const leadOnT1 = (w) => {
   }
 };
 
+test("T1463: Sage spawns by the chief and lead require an explicit clean start", t => {
+  const w = world(t);
+  leadOnT1(w);
+  w.mode({ sage: true, autopilot: false });
+  const name = "sage_qa_t1_r3";
+  briefed(w, name);
+  for (const caller of [{}, w.child("/root/sage_lead_t1_r1")]) {
+    const event = leadSpawn(caller, name);
+    assert.equal(w.send(event), undefined);
+    event.tool_input.fork_turns = "all";
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+    delete event.tool_input.fork_turns;
+    assert.match(denied(w.send(event)), /fork_turns.*none/);
+  }
+  const ordinary = leadSpawn({}, "ordinary");
+  delete ordinary.tool_input.fork_turns;
+  assert.equal(w.send(ordinary), undefined);
+});
+
 test("T551: under a lead the leaf sage name decides the edit rule: an implementer edits, a reviewer or QA stays read-only, and the lead edits nothing", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
@@ -2046,7 +2066,20 @@ test("T1214: Codex's merge check gets only the pull request and its SHA; the sha
 test("T553: a lead's push of the steps' form passes the gate, and its force-push and a push to main stay refused (F-T553-6)", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
-  spawnSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  const fixedPushReads = join(w.dir, "fixed-push-reads.cjs");
+  writeFileSync(fixedPushReads, `
+    const cp = require("node:child_process"), run = cp.execFileSync;
+    cp.execFileSync = (file, args, opts) => {
+      if (file === "git" && args[0] === "-C" && args[1] === ${JSON.stringify(w.project)}) {
+        if (args.slice(2).join(" ") === "config -z --list") return "remote.origin.url\\nhttps://github.com/acme/project.git\\0";
+        if (args.slice(2).join(" ") === "rev-parse --abbrev-ref HEAD") return "sage/t1\\n";
+      }
+      if (file === "gh" && args.join(" ") === "api --hostname github.com repos/acme/project --jq .default_branch") return "main\\n";
+      return run(file, args, opts);
+    };
+    require("node:module").syncBuiltinESMExports();
+  `);
+  w.env.NODE_OPTIONS += ` --require="${fixedPushReads}"`;
   const lead = w.child(LEAD);
   assert.equal(w.send(pre("Bash", `git -C ${w.project} push -u origin sage/t12-a`, lead)), undefined, "the push form of the steps");
   assert.match(denied(w.send(pre("Bash", `git -C ${w.project} push --force origin sage/t12-a`, lead))) ?? "runs", /^sage: sage mode never force-pushes/);

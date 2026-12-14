@@ -460,7 +460,9 @@ test("T1250 keys: j and k move the selection, 1 to 3 answer the selected questio
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "no", "2 answers the selected question with its second choice");
   await page.locator(`${w.need("G1")}, [data-answered="${w.key("G1")}"]`).getByText("You chose no").waitFor();
 
-  await page.locator(w.need("G2")).focus();
+  const designInHeadline = page.locator(`.lv-hd${w.need("G2")}`);
+  await designInHeadline.focus();
+  assert.equal(await selected(page), w.key("G2"), "the design question is selected after it moves from the list to the headline");
   await page.keyboard.press("1");
   await page.locator(".lv-decide h2", { hasText: "Approve design v1 of the receipt mail?" }).waitFor();
   assert.match(new URL(page.url()).hash, /^#task\?key=.*T2$/, "1 on a design question opens its task page");

@@ -8,7 +8,7 @@ import { markFile, modeDirectory, readState, stateKey } from "../../hooks/hook-s
 import { legacyRoots, replaceStep } from "../../runtime/logbook-env.mjs";
 import { verifyInstall } from "./verify-install.mjs";
 import { hooksCommand } from "../../hooks/entries.mjs";
-import { autopilotSwitch, readRecord } from "../../hooks/owner-record.mjs";
+import { autopilotSwitch, readRecord, turnAborted } from "../../hooks/owner-record.mjs";
 
 export const modeFile = (session, env) => join(modeDirectory(env), `${stateKey({ session_id: session })}.json`);
 export function readMode({ session }, env = process.env) {
@@ -17,13 +17,14 @@ export function readMode({ session }, env = process.env) {
   return { sage, autopilot: sage && state.autopilot === true };
 }
 
-export function provenAutopilot(session, env = process.env) {
+export function provenAutopilot(session, env = process.env, turn) {
   const { state } = readModeFile(readState, modeFile(session, env));
   if (state.sage !== true || state.autopilot !== true || typeof state.transcript !== "string") return false;
   const record = readRecord(state.transcript);
   let mark;
   try { mark = readState(markFile(modeDirectory(env), session)); } catch { mark = undefined; }
-  return !record.refused && record.session === session && mark?.session === session && autopilotSwitch(record, mark, state.key).on === true;
+  return !record.refused && record.session === session && mark?.session === session
+    && (!turn || (record.active.has(turn) && !turnAborted(record, turn))) && autopilotSwitch(record, mark, state.key).on === true;
 }
 
 export const EFFORTS = { opus: "high", sonnet: "medium", haiku: "low" };
