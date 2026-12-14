@@ -339,6 +339,20 @@ Known limits:
 - A page loads nothing and runs only its own switch, but a page that you open can still send its own content out, for example through a link in it. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address.
 - A terminal with an East Asian wide setting draws the box marks two columns wide, so a picture there can look broken.
 
+### Pictures while a screen or a design takes shape
+
+On a task of kind ui or design, you see the work while it is built, not only at the end. At each step, the agent saves a screenshot and a one-line note. The chief shows each one to you at once, as a short progress note with a Page block for the picture.
+
+| Who works | When you get a picture |
+| --- | --- |
+| The implementer that builds the screens | The first screen that renders; each state or flow when it starts to work; the polished version, before its report |
+| The designer, and each arena candidate | The first sketch; each state when it is drawn; the page before the final |
+
+- Each note says what changed. The agent does not wait for your answer, so the work goes on.
+- To steer, answer the note: the chief passes your words to the running lead, or puts them in the next brief. A product question still comes to you as a question.
+- The pictures stay in the task's pages folder, under `updates/`, so the board's list of the task's pages shows them too.
+- In Claude Code, the chief wakes at each new note. In Codex, the chief looks each time that it checks its agents, at least every 2 minutes.
+
 ## The lead and the models
 
 Each task with a build gets one lead. The chief records a lead run and starts the lead in the background with the name `lead-T<n>` (in the desktop app, the first word of its description). An investigation has no pull request, so the chief runs it without a lead.
