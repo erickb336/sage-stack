@@ -1334,9 +1334,10 @@ function branchTip(project, branch, env = process.env) {
   try {
     const run = gitIn(branchCheckout(storeDir(project, env), project, branch, env), env);
     const tip = (ref) => run(["rev-parse", "--verify", `${ref}^{commit}`]).trim();
-    const local = tip(`refs/heads/${branch}`);
+    const read = (ref) => { try { return tip(ref); } catch { return ""; } };
+    const local = read(`refs/heads/${branch}`), origin = read(`refs/remotes/origin/${branch}`);
+    if (!local || !origin) return local || origin;
     try {
-      const origin = tip(`refs/remotes/origin/${branch}`);
       run(["merge-base", "--is-ancestor", local, origin]);
       return origin;
     } catch {
@@ -2263,7 +2264,7 @@ function planTaskChanges(before, id, changes, at, facts) {
       const rows = facts.ledger.filter((r) => r.task === task.id);
       const tip = task.branch && branchTip(facts.project, task.branch, facts.env);
       const head = tip || rows.at(-1)?.sha || refuse(`${task.id} has no verdicts yet`);
-      const dir = storeDir(facts.project, facts.env), checkout = tip ? branchCheckout(dir, facts.project, task.branch, facts.env) : facts.project;
+      const dir = storeDir(facts.project, facts.env), checkout = tip ? branchCheckout(dir, facts.project, task.branch, facts.env) : undefined;
       const carry = carryOver(checkout, task, head, rows);
       const r = judge("", task, facts.findings, decisions, task.id, carry.rows, 1, { from: carry.from, docs: docsOf(dir, checkout, head) });
       if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}${carry.why ? ` ${carry.why}` : ""}`);
