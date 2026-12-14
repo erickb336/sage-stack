@@ -45,6 +45,7 @@ export function countOf(value, { floor = 1, limit = 50, up = false } = {}) {
   return Number.isFinite(n) ? Math.min(Math.max(up ? Math.ceil(n) : Math.floor(n), floor), limit) : undefined;
 }
 export const AGENT_CAPS = { max_agents: 10, max_leads: 5, cap_total: 20 };
+export const capacityTarget = text => /^Raise this project's Sage agent limit to ([1-9]|[1-4]\d|50)$/.exec(text)?.[1];
 export function agentCaps(config) {
   const c = config && typeof config === "object" && !Array.isArray(config) ? config : {};
   const max = countOf(c.max_agents) ?? AGENT_CAPS.max_agents;
@@ -142,6 +143,7 @@ export function startsInSageMode(logbook) {
 
 export const COMMIT_EMAIL = /^[^\s<>"'`$\\@]+@[^\s<>"'`$\\@]+$/;
 export const COMMIT_NAME = /^[^\p{Cc}\p{Cf}'<>]{1,100}$/u;
+export const stableOn = (logbook) => logbookConfigFile(logbook, { strict: true })?.stable === true;
 export function commitIdentity(logbook) {
   const config = logbookConfigFile(logbook, { strict: true });
   const email = config?.commit_email, name = config?.commit_name;

@@ -5,7 +5,7 @@ import { accessSync, constants, existsSync, linkSync, mkdirSync, readdirSync, re
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { AGENT_GH, agentCommandProblem, agentGh, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, TEAM } from "../core/index.mjs";
+import { AGENT_GH, agentCommandProblem, agentGh, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, stableOn, TEAM } from "../core/index.mjs";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { verificationOptions } from "../skills/sage/verify-install.mjs";
 import { briefProject, markFile, privateDirectory, readState } from "./hook-state.mjs";
@@ -14,7 +14,7 @@ import { patchTargets } from "../runtime/patch-targets.mjs";
 import { managedPatchPath } from "../runtime/managed-worktree.mjs";
 import { agentPathOf, sageName, sessionMeta, TASK_NAME } from "./report-gate.mjs";
 import { modeDirectory } from "./sage-codex-hook.mjs";
-import { autopilotSwitch, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
+import { autopilotSwitch, capacityOwner, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
 import { launcherFolder, versionsFolder } from "./launch.mjs";
 import { ASK_INSTALL } from "./entries.mjs";
 import { CHIEF_SHELL, chiefFileProblem, chiefShellProblem, helperRemovalProblem, READ_ONLY_SHELL_WAY, readOnlyShell, TEMP } from "../core/index.mjs";
@@ -283,9 +283,9 @@ function scopedStateRead(command, cwd, env, verification = false) {
     return assigned !== undefined && requested === assigned;
   } catch { return false; }
 }
-export function stateToolWrites(command, cwd = "/", env = process.env) {
+export function stateToolWrites(command, cwd = "/", env = process.env, capacityOnly = false) {
   let runs;
-  try { runs = programsRun(command, cwd, env.PATH ?? ""); } catch { return /sage\.mjs|state-server/.test(command); }
+  try { runs = programsRun(command, cwd, env.PATH ?? ""); } catch { return !capacityOnly && /sage\.mjs|state-server/.test(command); }
   const own = new Set([real(TOOL), real(SERVER)].filter(Boolean));
   for (const p of runs) {
     let script = p.file ?? p.word, args = p.args;
@@ -296,6 +296,10 @@ export function stateToolWrites(command, cwd = "/", env = process.env) {
     }
     const file = real(script) ?? script;
     if (!own.has(file) && !STATE_SCRIPT.test(file) && !STATE_SCRIPT.test(script)) continue;
+    if (capacityOnly) {
+      if (tool.capacityWrite(args)) return true;
+      continue;
+    }
     if (/state-server\.mjs$/.test(file) || /state-server\.mjs$/.test(script)) return true;
     const form = tool.stateForm(args);
     if (form?.kind !== "read" || form.scoped) return true;
@@ -311,11 +315,32 @@ async function toolArgv(name, input) {
 }
 const proofFile = (env, id) => join(modeDirectory(env), "proofs", `${createHash("sha256").update(id).digest("hex")}.json`);
 const comparisonHash = input => createHash("sha256").update(JSON.stringify([input?.project, input?.task, input?.run, input?.sha256])).digest("hex");
+const configHash = input => createHash("sha256").update(JSON.stringify([input?.project, Object.entries(input?.settings ?? {}).sort()])).digest("hex");
+const LIMIT_REQUEST = "sage: the owner sends one direct message, for example “Raise this project's Sage agent limit to 12”. Use the config tool with only max_agents and that exact number in the current shared project.";
+
+export function verifyCapacity(request, env) {
+  try {
+    const mark = readState(markFile(modeDirectory(env), request.session));
+    return capacityOwner(readRecord(request.transcript), mark, request);
+  } catch { return false; }
+}
+
+function capacityProof(f, env, pid) {
+  const { project, settings } = f.input, keys = Object.keys(settings ?? {});
+  if (!tool.capacityWrite(["config", ...keys.map(k => k + "=")])) return;
+  const target = settings[keys[0]];
+  if (keys.length !== 1 || !["max_agents", `cap.${tool.projectName(f.cwd)}`].includes(keys[0])) throw Error(LIMIT_REQUEST);
+  const { identity } = tool.capacityPlace(f.cwd, project, env);
+  const request = { identity, target, pid, session: f.session, cwd: f.cwd, turn: f.turn, callId: f.toolUseId, transcript: f.transcript };
+  if (!verifyCapacity(request, env)) throw Error(LIMIT_REQUEST);
+  return request;
+}
 export function writeProof({ tool_use_id: id, session_id: session, tool_name: tool, tool_input: input }, env = process.env, caller) {
   if (!text(id)) throw Error("the call has no tool_use_id");
   const file = proofFile(env, id);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, JSON.stringify({ session, tool, caller, ...(tool === "mcp__sage__report_compare" ? { comparison: comparisonHash(input) } : {}) }), { mode: 0o600 });
+  writeFileSync(file, JSON.stringify({ session, tool, caller, ...(tool === "mcp__sage__report_compare" ? { comparison: comparisonHash(input) } : {}),
+    ...(tool === "mcp__sage__config" ? { config: configHash(input) } : {}) }), { mode: 0o600 });
 }
 const callerForm = (c) => record(c) && (c.role === "chief" || c.role === "child" || (c.role === "lead" && /^T[1-9]\d*$/.test(c.task) && text(c.project) && (c.run === undefined || /^R[1-9]\d*$/.test(c.run))));
 export function takeProof(meta, name, env = process.env, input) {
@@ -324,6 +349,10 @@ export function takeProof(meta, name, env = process.env, input) {
   let proof;
   try { proof = JSON.parse(readFileSync(file, "utf8")); rmSync(file); } catch { return null; }
   const seen = proof?.tool === `mcp__sage__${name}` && proof.session === meta.sessionId
+    && (name !== "config" || proof.config === configHash(input))
+    && (!proof.caller?.capacity || (proof.caller.capacity.callId === meta.callId
+      && (meta.turnId === undefined || proof.caller.capacity.turn === meta.turnId)
+      && (meta.threadId === undefined || meta.threadId === meta.sessionId)))
     && (name !== "report_compare" || proof.comparison === comparisonHash(input));
   return seen && callerForm(proof.caller) ? proof.caller : null;
 }
@@ -505,6 +534,10 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     const caller = callerOf(thread, f.cwd, sageTool[1]), argv = caller.role === "chief" ? undefined : await toolArgv(sageTool[1], f.input);
     const why = callerRefusal(caller, sageTool[1], f.input, env, argv);
     if (why) return refuse(thread, "state-tool-caller", why);
+    if (sageTool[1] === "config") {
+      try { caller.capacity = capacityProof(f, env, ppid); }
+      catch { return deny("capacity-request", LIMIT_REQUEST); }
+    }
     if (sageTool[1] === "report_compare") {
       const requested = typeof f.input.project === "string" && isAbsolute(f.input.project) ? real(tool.projectRoot(f.input.project)) : undefined;
       const assigned = real(tool.projectRoot(f.cwd));
@@ -572,6 +605,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     if ((!thread.child || thread.codex || thread.parts?.length) && scopedStateRead(f.command, f.cwd, env, true)) return undefined;
     return refuse(thread, "verify-install", "sage: verify-install requires one trusted literal CLI command, a full commit SHA and the assigned absolute project");
   }
+  if (!thread.child && /sage\.mjs/i.test(f.command) && stateToolWrites(f.command, f.cwd, env, true)) return deny("capacity-request", LIMIT_REQUEST);
   if (thread.child) {
     const knownThread = thread.codex || thread.parts?.length;
     if (stateToolWrites(f.command, f.cwd, env) && !(knownThread && scopedStateRead(f.command, f.cwd, env))) return refuse(thread, "logbook-write-agent", recordsAsLead(thread) ? LEAD_SHELL : CHILD_LOGBOOK);
@@ -596,7 +630,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   }
   const gh = thread.child ? ghProblem(f.command, f.cwd, env) : undefined;
   if (gh) return refuse(thread, "agent-gh", gh);
-  const push = pushes.pushProblem(f.command, f.cwd, { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env), identity: (dir) => commitIdentity(tool.storeDir(dir, env)) });
+  const push = pushes.pushProblem(f.command, f.cwd, { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env), identity: (dir) => commitIdentity(tool.storeDir(dir, env)), stable: (dir) => stableOn(tool.storeDir(dir, env)) });
   if (push) return deny("push", `sage: ${push}`);
   return undefined;
 }
