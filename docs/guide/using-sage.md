@@ -456,6 +456,7 @@ An open low finding never blocks a merge; it stays on the task's polish list. Th
 **After a repair round** there is no separate re-check. When the repair's commit is on the branch, the lead moves the task to reviewing, and the next full cycle on that commit confirms each fix key of the round. Each reviewer and QA gets the keys of its role, and its report says `- <key> fixed`, or names the key again under its findings.
 
 - The role's clean verdict closes the key, and so does a `findings` or `qa-fail` verdict whose report says the key is fixed.
+- A report of any role on that commit that names the key again keeps it open, also after a clean verdict of the key's role.
 - A key that the cycle does not confirm stays open, and the lead runs `round` again. That gives the next round, a replan when the round fixed none of its keys, or the hold after the last round.
 
 The lead ends blocked when it cannot clear a finding itself: a low finding that needs its own follow-up task.

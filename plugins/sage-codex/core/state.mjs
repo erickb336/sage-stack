@@ -1180,16 +1180,23 @@ function proofCheck(dir, run, text) {
 }
 
 function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
-  const kept = run && keptOf(dir, run), text = kept && !kept.damaged ? kept.text : "", keys = roundKeys(task);
-  const named = new Set(readReport(text).findings.map((f) => f.key)), said = fixResults(text), found = FOUND.includes(kind);
-  const headOf = (f) => { const k = f.run && keptOf(dir, f.run); return k && !k.damaged ? reportHead(k, f.run).sha : undefined; };
+  const keys = roundKeys(task), found = FOUND.includes(kind);
+  const readableKept = (id) => { const k = id && keptOf(dir, id); return k && !k.damaged ? k : undefined; };
+  const headOf = (id) => { const k = readableKept(id); return k && reportHead(k, id).sha; };
   const due = all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "fix" && f.source === role && keys.includes(f.key)
-    && Number(f.round) < Number(task.round) && BACKS[role]?.includes(kind) && !(sha && headOf(f) === sha));
+    && Number(f.round) < Number(task.round) && BACKS[role]?.includes(kind) && !(sha && headOf(f.run) === sha));
+  const namedAgainOnHead = new Map();
+  for (const r of due.length ? read(dir, "runs") : []) {
+    if (r.task !== task.id || (r.id !== run && (String(r.round) !== String(task.round) || !sha || headOf(r.id) !== sha))) continue;
+    const text = readableKept(r.id)?.text ?? "", results = [...fixResults(text)];
+    for (const key of [...readReport(text).findings.map((f) => f.key), ...results.filter(([, v]) => v === "not fixed").map(([key]) => key)]) if (!namedAgainOnHead.has(key)) namedAgainOnHead.set(key, r.id);
+  }
+  const said = fixResults(readableKept(run)?.text ?? "");
   for (const f of due) {
-    const fixed = !named.has(f.key) && said.get(f.key) !== "not fixed" && (!found || said.get(f.key) === "fixed");
+    const by = namedAgainOnHead.get(f.key), fixed = !by && (!found || said.get(f.key) === "fixed");
     if (fixed) f.status = "closed";
     else f.round = task.round;
-    decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : "did not confirm the fix: it joins the next round"}` });
+    decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : `did not confirm the fix${by && by !== run ? ` (${by}'s report on this head names it again)` : ""}: it joins the next round`}` });
   }
   return due;
 }

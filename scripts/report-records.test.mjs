@@ -22,7 +22,7 @@ const report = ({ result, findings = "none", evidence = "the test's review", sha
 const MEDIUM = "\n- K1 medium src/app.js:12 an empty name saves a blank row\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
 const LOW = "\n- K2 low src/app.js:30 the label is long";
 
-function setup({ oneSecond = false } = {}) {
+function setup({ oneSecond = false, add } = {}) {
   const base = mkdtempSync(join(tmpdir(), "sage-records-"));
   temps.push(base);
   const project = join(base, "project");
@@ -46,7 +46,7 @@ function setup({ oneSecond = false } = {}) {
   expect(0)("link", "--separate");
   const chief = ["--chief", chiefFor(project, "session-a", env)];
   const ok = (...args) => expect(0)(...args, ...chief), no = (...args) => expect(1)(...args, ...chief);
-  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small", ...(add ? ["--add", add, "--why", "the test needs it"] : []));
   ok("task", "T1", "set", "state=briefed");
   const lead = ok("run", "add", "T1", "--role", "lead").split(" ")[0];
   const asLead = (...args) => expect(0)(...args, "--lead", lead), leadNo = (...args) => expect(1)(...args, "--lead", lead);
@@ -260,4 +260,33 @@ for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-1
   assert.match(s.leadNo(...clean), new RegExp(`${review.run}'s report has 1 medium or high finding .* each one needs a row at its severity or above`));
   s.ok("finding", "triage", "T1", "F1", "dismiss", "--reason", "the chief read the new report: the same old note");
   assert.match(s.asLead(...clean), /^T1 /, "a dismissal after the report holds its finding");
+});
+
+const STILL = "\n- F-T1-1 medium src/app.js:12 the blank row still saves\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
+const K7 = "\n- K7 medium src/auth.js:4 a token in a log line\n  proof: `node log.mjs`\n  saw: `token=abc`";
+
+for (const waits of [true, false]) test(`F-T1411-20: a fix key that another role's report on the repair head names again stays open, also when its own role's clean verdict comes after (${waits ? "the other verdict waits for a triage: no medium hidden" : "the other verdict is findings: a round still has the key"})`, () => {
+  const s = setup({ add: "security-review" });
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  proofFix(s, "F-T1-1", s.h1);
+  s.asLead("round", "T1");
+  const h2 = s.commit("a repair that misses");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  const security = s.stop("security-reviewer", report({ result: "FINDINGS", findings: STILL + (waits ? K7 : ""), sha: h2 }), h2);
+  assert.match(security.out, /reported again: F-T1-1 \(medium\)/);
+  const review = s.stop("code-reviewer", report({ result: "CLEAN", sha: h2 }), h2);
+  assert.match(review.out, new RegExp(`verdict review-clean on ${h2.slice(0, 7)}, cycle 1 · not confirmed: F-T1-1, for the next round \\(sage round T1\\)$`));
+  s.stop("qa", report({ result: "PASS", sha: h2 }), h2);
+  if (waits) {
+    const drop = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-2 not reproduced", sha: h2 }), h2);
+    s.asLead("finding", "triage", "T1", "F-T1-2", "dismiss", "--proof", drop.run);
+  }
+  const row = s.table("findings").find((f) => f.key === "F-T1-1");
+  assert.deepEqual([row.status, row.triage, row.round], ["open", "fix", "1"], "the fix key stays open and joins the next round");
+  assert.deepEqual(s.table("ledger").filter((r) => r.run === security.run).map((r) => [r.sha, r.kind]), [[h2, "findings"]], "the security review's verdict shows the medium");
+  s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
+  const refused = s.no("merge-check", "--sha", h2);
+  assert.doesNotMatch(refused, /may merge/);
+  assert.match(refused, /open findings: F-T1-1\b/, "the merge check names the medium");
+  assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1/, "the round has the key, so the flow is never stuck");
 });
