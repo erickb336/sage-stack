@@ -38,16 +38,34 @@ reaches one through `..`, is protected too, because each target counts
 through its real path. In Codex, a write under any `.codex` folder meets the
 earlier `.codex` rule first, with its own text. A scratch folder inside a
 protected folder stays open (the nearer folder wins): the Claude hook gives the
-investigate agent its pages folder as scratch, so its pages pass. A target
-that the reader cannot tell (a pattern, a command substitution, a variable
-that it cannot read, or a `cd` into a folder that it cannot follow) does not
-count, and neither do the write forms with no target that the reader knows (code
-in `node -e`, `perl -i`, `tar`, `ln`, `curl -O` and the others, T1485). A line that
-the reader cannot read still gives its cause (`{ part, error }`). The targets that it reads are those of a redirection, the
-placed write programs below (also after a wrapper, such as `env rm`), `sed -i`,
-`chmod`, `chown`, `chgrp` and `chflags`, `ghTargets`, `curlTargets`, the git
-forms of `readOnly` below, and `git diff`, `show` and `log` with an absolute
-`--output`. The Claude hook's stop check (core's `checkoutMarks` and
+investigate agent its pages folder as scratch, so its pages pass. A line that
+the reader cannot read still gives its cause (`{ part, error }`).
+
+One table, `WRITES`, names each write program and where its targets come
+from (T1485, F-T1485-2): the operands (`rm`, `rmdir`, `unlink`, `shred`,
+`truncate`, `touch`, `tee`, `sponge`, `mv`), the last operand or `-t` (`cp`,
+`ln`, `link`, `install`, `rsync` when it is local), an option (`dd of=`,
+`sort -o`, `less -o`, `tar -C` and `-f`, `unzip -d`, `patch -o` and `-d`,
+`find -fprint`), the file operands of an in-place edit (`sed -i`, `perl -i`,
+`ruby -i`, `gawk -i inplace`), the second operand of `uniq`, `chmod`,
+`chown`, `chgrp` and `chflags`, `ghTargets`, `curlTargets`, and the git forms
+of `readOnly` below, with `git diff`, `show` and `log` with an absolute
+`--output`. A program that writes into its folder when it names no target
+gives its folder: `tar -x`, `unzip`, `patch`, `find -delete` or `find -exec`
+with a program that writes (the start folders, or `.`), and `ln` with one
+operand. A git form that the reader cannot tell gives the command's folder.
+A wrapper before the program (`env rm`, `sudo rm`) does not hide it.
+
+A quoted word is literal, also with `[`, `{`, `~` or `!` in it
+(`'app/[id]/page.tsx'`, F-T1485-3). In a word that the shell expands, the
+reader keeps the literal folder before the first pattern character or
+variable: `~/.ssh/*` names `~/.ssh`, and `*.js` names the command's folder. A
+target passes as one that the reader cannot tell only when no such folder is
+left: a variable or substitution at the start (`$D/a`), `~user`, the `{}` of
+`find -exec`, a program with no target that the reader knows (`xargs rm`,
+code in `node -e` or `python -c`), or a `cd` into a folder that it cannot
+follow. A folder that is in no git checkout is no checkout of the project, so
+a write in a scratch folder outside git passes. The Claude hook's stop check (core's `checkoutMarks` and
 `changedCheckouts`, in `agent-rules.mjs`) is the backup: it names each checkout
 whose `git status --porcelain=v2 --branch` changed while a read-only helper ran.
 
@@ -153,10 +171,10 @@ places. Both hooks give it (F-T1153-13, F-T1153-15).
 
 `placed: true` (the chief's rule, T807) lets the placed write programs `rm`,
 `rmdir`, `touch`, `tee`, `cp` and `mv` count like a redirection: only when one
-of their targets is outside the scratch folders. The targets are every
-operand, and for `cp` only the last one, its destination. No operand, a `-t`
-or `--target-directory` option, or a wrapper before the program (`xargs rm`,
-`env rm`) counts as a write. `home` reads a leading `~` in a target as the
+of their targets is outside the scratch folders. The targets are those of the
+`WRITES` table: every operand, and for `cp` only the last one, its
+destination, or the folder of `-t` or `--target-directory`. No operand, or a
+wrapper before the program (`xargs rm`, `env rm`), counts as a write. `home` reads a leading `~` in a target as the
 home folder. A target that holds the project, such as a parent folder of
 `cwd`, counts too. Each target counts both as written (its folder's real path
 and its own name, so `rm` of a link in the project counts) and through a link,
@@ -189,10 +207,12 @@ fake in scratch, or `chmod -R u+w ~`, does not.
 `readOnly: true` is for a role that changes no files (T936). It adds the git
 commands that change the checkout (`gitTargets`): `checkout`, `switch`,
 `restore`, `reset`, `clean`, `apply`, `am`, `merge`, `pull`, `rebase`,
-`cherry-pick`, `revert`, `commit` and `add` at their work tree (the `-C` folder
-or the command's folder), except a dry run, `git apply --check` and `--stat`;
+`cherry-pick`, `revert`, `commit` and `add` at their work tree (the `-C` or
+`--work-tree` folder, or the command's folder) and at their `--git-dir`, except
+a dry run, `git apply --check` and `--stat` (F-T1485-12);
 `branch` with a delete, move, copy, force or upstream option and `config` with a
-change at the work tree (`--global` or `--system` in every folder); and
+change at the work tree (at its `-f` or `--file`; `--global` at `~/.gitconfig`
+and `--system` at `/etc/gitconfig`, F-T1485-7); and
 `worktree add`, `move` and `remove` at their paths. The git forms that make
 files also count at their targets (F-T1199-3, F-T1199-9): `clone` at its
 directory (the last operand, or the repository's name in the work tree when
@@ -201,8 +221,8 @@ work tree), `archive` at `-o` or `--output`, `bundle create` at its file, and
 `format-patch` at `-o`, `--output-directory` or `--output` (the work tree
 without them, unless `--stdout`). In a scratch folder, outside
 `cwd`, they do not count, so `git worktree add --detach /tmp/r/head <sha>` and
-git inside that worktree run. `--git-dir` and `--work-tree` count in every
-folder. The chief's rule leaves `readOnly` out, so the chief's git runs (T960).
+git inside that worktree run. A `--git-dir` or `--work-tree` with a variable
+is a folder that the reader cannot tell. The chief's rule leaves `readOnly` out, so the chief's git runs (T960).
 
 A scratch folder's target counts only outside the project: the main checkout of
 the repository that holds `cwd` (the nearest `.git` entry; a linked worktree's

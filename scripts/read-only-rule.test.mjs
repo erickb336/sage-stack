@@ -24,8 +24,8 @@ const write = (command, cwd = project) => core.commandWritePart(command, cwd, co
 
 test("T1485: a reviewer's or QA's write whose target the hook cannot tell passes", () => {
   for (const command of [
-    `node -e "require('fs').writeFileSync('a.js', 'y')"`, "echo x > $OUT/a.txt", "perl -pi -e s/x/y/ a.js", `awk '{print > "out.txt"}' a.js`,
-    "tar -xf files.tar", "xargs rm -f < list.txt", "find . -name '*.tmp' -delete", "git -C $WT reset --hard", "git --work-tree=$WT checkout .",
+    `node -e "require('fs').writeFileSync('a.js', 'y')"`, "echo x > $OUT/a.txt", "perl -pi -e s/x/y/ $F", `awk '{print > "out.txt"}' a.js`,
+    "tar -xf files.tar -C $D", "xargs rm -f < list.txt", "find $D -name '*.tmp' -delete", "find $D -name '*.js' -exec rm {} +", "git -C $WT reset --hard", "git --work-tree=$WT checkout .",
     "python3 -c 'open(\"a.js\", \"w\").write(\"y\")'", "cd $(git rev-parse --show-toplevel) && echo x > a.js",
   ]) assert.equal(write(command), undefined, command);
 });
@@ -85,4 +85,72 @@ test("T1485: the stop check names each checkout whose HEAD or git status changed
   assert.deepEqual(core.checkoutMarks(join(base, "not-a-checkout"), "claude/t1"), {}, "no git checkout: no marks");
   assert.deepEqual(core.changedCheckouts({ [join(base, "gone")]: "x" }), [], "a folder that git cannot read is no finding");
   assert.deepEqual(core.changedCheckouts(undefined), []);
+});
+
+const scratch = join(base, "scratch");
+mkdirSync(scratch);
+const PROGRAMS = [
+  ["install -m 600 /tmp/x ~/.ssh/config", "~/.ssh", `install -m 600 /tmp/x ${scratch}/config`, "install -m 600 /tmp/x $F"],
+  ["dd if=/tmp/x of=~/.ssh/config", "~/.ssh", `dd if=/tmp/x of=${scratch}/config`, "dd if=/tmp/x of=$F"],
+  ["ln -sfn /tmp/R/plugin ~/.claude/plugins", "~/.claude", `ln -sfn /tmp/R/plugin ${scratch}/plugins`, "ln -sfn /tmp/R/plugin $F"],
+  ["ln -sf /tmp/x ~/.claude/settings.json", "~/.claude", `ln -sf /tmp/x ${scratch}/settings.json`, "ln -sf /tmp/x $F"],
+  ["unlink a.js", "the project's checkout", `unlink ${scratch}/a.js`, "unlink $F"],
+  ["truncate -s 0 ~/.claude/settings.json", "~/.claude", `truncate -s 0 ${scratch}/settings.json`, "truncate -s 0 $F"],
+  [`find ${other} -name '*.js' -delete`, "the sage worktrees folder", `find ${scratch} -name '*.js' -delete`, "find $D -name '*.js' -delete"],
+  ["find . -name '*.orig' -delete", "the project's checkout", ["find . -name '*.orig' -delete", scratch], "find $D -name '*.orig' -delete"],
+  ["find . -name '*.orig' -exec rm {} +", "the project's checkout", ["find . -name '*.orig' -exec rm {} +", scratch], "find $D -name '*.orig' -exec rm {} +"],
+  ["perl -pi -e s/a/b/ ~/.zshrc", "~/.zshrc", `perl -pi -e s/a/b/ ${scratch}/zshrc`, "perl -pi -e s/a/b/ $F"],
+  ["perl -pi -e s/a/b/ a.js", "the project's checkout", ["perl -pi -e s/a/b/ a.js", scratch], "perl -pi -e s/a/b/ $F"],
+  ["patch -p1 < /tmp/fix.diff", "the project's checkout", ["patch -p1 < /tmp/fix.diff", scratch], "patch -p1 -d $D < /tmp/fix.diff"],
+  ["unzip -d ~/.claude/skills x.zip", "~/.claude", `unzip -d ${scratch}/skills x.zip`, "unzip -d $D x.zip"],
+  ["unzip -o a.zip", "the project's checkout", ["unzip -o a.zip", scratch], "unzip -o a.zip -d $D"],
+  ["tar -xzf x.tgz -C ~/.codex", "~/.codex", `tar -xzf x.tgz -C ${scratch}`, "tar -xzf x.tgz -C $D"],
+  ["tar -xzf a.tgz", "the project's checkout", ["tar -xzf a.tgz", scratch], "tar -xzf a.tgz -C $D"],
+  [`rsync -a --delete /tmp/R/head/ ${other}/`, "the sage worktrees folder", `rsync -a --delete /tmp/R/head/ ${scratch}/`, "rsync -a --delete /tmp/R/head/ $D/"],
+  ["sort -o ~/.zshrc ~/.zshrc", "~/.zshrc", `sort -o ${scratch}/zshrc ~/.zshrc`, "sort -o $F ~/.zshrc"],
+  ["shred -u ~/.ssh/id_rsa", "~/.ssh", `shred -u ${scratch}/id_rsa`, "shred -u $F"],
+  ["rm -f ~/.ssh/*", "~/.ssh", `rm -f ${scratch}/*`, "rm -f $D/*"],
+  ["gawk -i inplace '{print}' a.js", "the project's checkout", `gawk -i inplace '{print}' ${scratch}/a.js`, "gawk -i inplace '{print}' $F"],
+];
+
+test("F-T1485-2, F-T1485-6: each write program with a literal target in a protected place is refused; into scratch or with a variable target it passes", () => {
+  for (const [command, name, intoScratch, variable] of PROGRAMS) {
+    assert.equal(write(command)?.place, name, command);
+    const inScratch = Array.isArray(intoScratch) ? `cd ${intoScratch[1]} && ${intoScratch[0]}` : intoScratch;
+    assert.equal(write(inScratch), undefined, inScratch);
+    assert.equal(write(variable), undefined, variable);
+  }
+  for (const command of ["tar -tzf a.tgz", "unzip -l a.zip", "sort -o /dev/stdout a.js", "patch --dry-run -p1 < /tmp/fix.diff", "perl -ne print a.js", "find . -name '*.js' -exec grep -l x {} +"])
+    assert.equal(write(command), undefined, `${command} writes nothing`);
+  for (const command of [`cp -d a.js ${scratch}/a.js`, `rsync -a ./ ${scratch}/copy/`, `tar -czf ${scratch}/a.tgz .`, `ln -s ${project}/a.js ${scratch}/link`, `install -m 644 a.js ${scratch}/a.js`])
+    assert.equal(write(command), undefined, `${command} only reads the checkout`);
+  assert.equal(write("install -d ~/.ssh/keys")?.place, "~/.ssh", "install -d makes each folder it names");
+});
+
+test("F-T1485-7, F-T1485-12: git with --work-tree or --git-dir is refused at those folders, in the main checkout and in a task worktree", () => {
+  for (const [command, cwd, name] of [
+    ["git --work-tree=. checkout -- .", project, "the project's checkout"],
+    ["git --work-tree=. checkout -- .", own, "the sage worktrees folder"],
+    [`git --work-tree=${other} checkout .`, project, "the sage worktrees folder"],
+    [`git --git-dir=${project}/.git --work-tree=${project} reset --hard`, own, "the project's checkout"],
+    [`git --git-dir ${project}/.git --work-tree ${other} reset --hard`, project, "the sage worktrees folder"],
+    ["git --git-dir=.git reset --hard", project, "the project's checkout"],
+    ["git config -f ~/.ssh/config core.sshCommand x", project, "~/.ssh"],
+  ]) assert.equal(write(command, cwd)?.place, name, `${command} in ${cwd}`);
+  assert.equal(write("git --work-tree=$WT --git-dir=$GD reset --hard"), undefined, "a variable folder: the hook cannot tell");
+  assert.equal(write("git config --global user.email x@example.invalid"), undefined, "~/.gitconfig is not a protected place");
+});
+
+test("F-T1485-3: a quoted path with [ ] { } ~ or ! is literal, and is refused in the checkout", () => {
+  mkdirSync(join(project, "app", "[id]"), { recursive: true });
+  for (const command of ["cp /tmp/x 'app/[id]/page.tsx'", "sed -i '' s/x/y/ 'app/[id]/page.tsx'", "echo x > 'app/[id]/page.tsx'", "touch 'notes{1}~!'"])
+    assert.equal(write(command)?.place, "the project's checkout", command);
+  assert.equal(write(`cp /tmp/x '${scratch}/[id].tsx'`), undefined, "a quoted bracket path in scratch passes");
+});
+
+test("F-T1485-9: the refusal names the protected place and the scratch way, and never says that a command the hook cannot tell passes", () => {
+  const text = core.readOnlyShell("qa", write("cp /tmp/x ~/.codex/config.toml"));
+  assert.match(text, /it writes into ~\/\.codex\./);
+  assert.match(text, /redirect it into your scratch folder/);
+  assert.doesNotMatch(text, /cannot tell/);
 });
