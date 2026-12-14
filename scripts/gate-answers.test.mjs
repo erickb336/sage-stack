@@ -846,13 +846,15 @@ test("F-T1378-7: a message that breaks a rule while a gate waits: one stop gives
   const stop = (message, active = false) => claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: active, last_assistant_message: message, background_tasks: [] });
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
-  const told = stop("Nothing has changed: T1 waits for your answer.");
+  const message = "T1 waits for your answer. Ship it?";
+  const told = stop(message);
   assert.equal(told.decision, "block");
   const [miss, wait, ...rest] = told.reason.split("\n\n");
-  assert.match(miss, /^sage: the owner reads your last message cold[\s\S]*\n- raw ids in the message: T1\./);
+  assert.match(miss, /has no "Needs you" part/);
+  assert.doesNotMatch(miss, /raw ids/);
   assert.match(wait, /^sage: G1 waits for the owner, and no agent or command of yours runs/);
   assert.deepEqual(rest, []);
-  assert.equal(stop("Nothing has changed: T1 waits for your answer.", true), undefined, "never two stops in a row");
+  assert.equal(stop(message, true), undefined, "never two stops in a row");
 });
 
 test("wait.mjs --gates ends when a board answer comes, names it, and at its end with no change says to start again with no message to the owner", async (t) => {
@@ -923,7 +925,8 @@ for (const provider of ["claude", "codex"]) {
       ? claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: message, background_tasks: [{ id: "b1", type: "shell", status: "running" }] })
       : codexEvent(w, { hook_event_name: "Stop", turn_id: `turn-${++turns}`, stop_hook_active: false, last_assistant_message: message }));
     assert.equal(stop("")?.decision, undefined, "an empty last message ends the turn");
-    assert.equal(stop("Nothing has changed: T1 waits for your answer.")?.decision, "block", "the check reads this stop: a message with a raw id is stopped");
+    assert.equal(stop("T1 waits for your answer.")?.decision, undefined, "a task id alone does not stop a reply");
+    assert.equal(stop("T1 waits for your answer. Ship it?")?.decision, "block", "a hidden request still stops the reply");
   });
 }
 

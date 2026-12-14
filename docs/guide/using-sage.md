@@ -278,9 +278,9 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 
 ## Sage's messages
 
-The chief separates plain progress lines from the final reply with a divider (`---`). For a reply with several parts, the chief names the kind on the first line after any divider. Examples include `QUESTION`, `REPORT`, `CATCH-UP` and `INCIDENT · Resolved`.
+The chief can write directly in chat. You may see a short answer, a list, or a longer reply with a divider (`---`), a title and short headings. An update can finish without a **Where** or **Changes** heading, and an incident can omit **Seen before**.
 
-Each kind has a fixed shape, so you find the same part in the same place each time. Each part starts with a heading of one or two plain words above its text, in one column.
+Here are the usual forms.
 
 - **A question** comes on the host's choice card: you pick an answer, and the chief's pick is the first. First the chief sends a short message in segments, each under its own heading: **Where** (where the work is), **Approve** (what you approve), **Choice** (the one real choice), **Default** (what happens if you do not answer) and **Due** (when the answer is needed).
 - **A question while agents work** in Claude Code, or one with more than 4 questions or answers, comes as text, because Claude's card holds the chief's turn until you answer. Codex's card does not, so there it can come while agents work. The text has the same segments and a numbered list of answers (my pick first and marked, with **Next** and **Cost** under each answer), so agents' reports keep arriving and the default applies when you do not answer.
@@ -288,7 +288,7 @@ Each kind has a fixed shape, so you find the same part in the same place each ti
 - **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points** and **Needs you**.
 - **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if** and **Needs you**.
 
-The other kinds are a progress note, a request understood, an explainer, an incident, a design, an architecture picture, a state chart, an estimate, steps for you, a confirm before an act that cannot be undone, and a lesson kept. The presentation skill lists the parts of each kind. Task and pull request numbers go only in a small Ref line at the end.
+The chief usually gives task and pull request numbers in a short Ref line. The optional `message` command checks the parts and their order before it prints a message. A question saved for your answer on the board must also pass those checks.
 
 A picture is plain text first, at most 46 columns wide, so it reads the same in a terminal and in the app. A message with a picture, or a message that is too long for the chat, also names its page:
 
@@ -315,31 +315,18 @@ In sage mode, the sage hook reads the chief's last message of each turn, in Clau
 - It reads only the chief's own words. A reply can start with the chat board (with its start line), a task's view or the answer for an unknown task, which the chief prints as it is. Then the hook reads only the words after it, and their first line gives the kind.
 - A line that only looks like the start of the chat board or of a task's view, with no end line of that view, is read as the chief's own words. A task's view ends at its last decision row, which starts with the decision's time.
 
-Each message must keep these rules:
+The message check can ask for **one rewrite** per turn in these cases.
 
-| Rule | A message breaks it when |
+| What the hook checks | When the chief must correct the reply |
 | --- | --- |
-| No raw ids | Its own words name a task, run, question, milestone, chief, finding or pull request by its id (such as T12, R40, G7 or PR 44). Ids go in the last line, `Ref:` (also in bold). Code, a file path, a link, and the text of the chat board and of a task's view do not count: a file path starts with `/`, `~/` or `./`, or ends in a file name with an extension or in `/`, so `sage-43265b/G7` is an id. |
-| No pairing link by hand | It holds `#pair=`, the mark of a board pairing link. Only the line of the board's start command may hold one: the board's address, or why this shell cannot reach the board, in the exact words that the command prints, right after the chat board in the reply to your board phrase. Any other line that starts like it, and any word, link or id added to it, is checked as the chief's own words. |
-| A visible ask | It has no kind, asks you something (a paragraph or a list item of its own words ends with `?`), and has no "Needs you" part (also a heading with a mark, such as "🔴 Needs you"). A heading, a quote, a table row, code and a link do not count as a question. A question with its answer on the next line or a tick or cross after it (such as ✅ or ❌), as in a list of questions and answers or a checklist, does not ask you, but a code block after a question ends its paragraph. |
-| A kind for a reply with several parts | It has no kind after any divider and matches one of the patterns below. This applies even when the reply asks no question. |
-| An incident status | Its first line says only `INCIDENT`. The chief adds ` · ` and one of `Investigating`, `Identified`, `Monitoring` or `Resolved`. |
-| The kind's shape | Its first line names a kind, and it misses a part of that kind, or has a part out of order, a bold or inline label, a table of answers or no pick first. |
+| A choice or confirmation | A reply marked `QUESTION` or `CONFIRM` misses its required form. For example, a question needs a default and the chief's pick first. |
+| A request for you | The chief asks you a question without a **Needs you** part, in a plain reply or a note such as a report that normally has this part. A paragraph or list item that ends in `?` counts. A heading, quote, table row, code, link or checked answer such as ✅ does not. |
+| A board pairing link | The reply contains `#pair=` outside the exact start line that follows the chat board. The chief must remove the link. |
 
-The hook checks for a missing kind in these replies.
+A missing or reordered heading, a task number in the text or another style problem alone does not stop an ordinary reply. Other checks, such as the check for a broken board link, still run.
 
-- Two or more headings that name parts, such as `### Where` and `### Next`, or one such heading and a picture.
-- Two or more paragraphs and at least two list items.
-- After an opening divider, three or more paragraphs, or a paragraph and a separate list of at least two items.
-- A long reply with both a `Main point:` line and a `Page ·` block.
-
-A short plain note needs no kind. The text beside a choice card can also omit the kind. It must start with the first required heading and include all the required headings.
-
-The hook asks for **at most one rewrite** per turn.
-
-- If a message breaks a rule, the hook lists up to 20 problems and counts the rest. The chief writes the whole message again.
-- The next stop ends the turn, even if the new message still breaks a rule.
-- The hook counts each message that breaks a rule in `message-misses.jsonl`, in its state folder: `~/.claude/sage/.hooks/` in Claude Code by default, and `~/.codex/sage/.hooks/codex` in Codex (see [Sage on Codex](codex.md)). Each line has the time, the kind (or none), the names of the problems and whether the hook stopped the message (`stopped`: false for the message after a stop), with no text of the message.
+- The hook lists up to 20 problems that need a correction. The next stop ends the turn even if the message still has a problem.
+- The hook counts problems, including style advice, in `message-misses.jsonl` under `~/.claude/sage/.hooks/` in Claude Code or `~/.codex/sage/.hooks/codex` in [Codex](codex.md) by default. Each line gives the time, the kind if known, problem names and whether the message check stopped the reply. It contains no message text.
 - The chief's command `misses` counts these lines by reason, for each file: how many messages the check stopped and how many it let through. It also counts the older `shape-misses.jsonl`, from before the check stopped messages. An agent cannot run it.
 - `misses` prints only the reason names that this sage's check can write: any other value counts as an unknown reason, and a line that is not a row counts as unreadable. So no word of a message reaches its output, and it changes no file.
 
@@ -347,7 +334,7 @@ Known limits:
 
 - The hook does not read whether a line answers a question. Any line right under a question, in the same paragraph, counts as its answer.
 - A question that the chief answers only in the next paragraph (a rhetorical question) still counts as a question for you: the chief puts the answer on the next line, or writes a statement.
-- A name in the shape of an id, such as G20 in "the G20 summit", counts as a raw id, so the hook stops the message once. The chief rewords it, or sends the message again: the next stop ends the turn as it is.
+- A name such as G20 in "the G20 summit" can count as an id. An ordinary reply can keep it.
 - The hook does not read the `Ref:` line. Ids, a question or other words in it are not checked.
 - A page loads nothing and runs only its own switch, but a page that you open can still send its own content out, for example through a link in it. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address.
 - A terminal with an East Asian wide setting draws the box marks two columns wide, so a picture there can look broken.
