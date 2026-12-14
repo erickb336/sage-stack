@@ -52,7 +52,7 @@ body{margin:0;padding:12px;font:16px/1.4 system-ui,sans-serif;background:#fafafa
 article{background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px;margin:0 0 12px}
 @media (prefers-color-scheme:dark){body{background:#111;color:#eee}article{background:#1d1d1d;border-color:#333}}
 h1{font-size:20px;margin:4px 0 12px}h2{font-size:17px;margin:0 0 4px}
-.note{margin:0 0 8px;color:#777;font-size:14px}img{display:block;max-width:100%;height:auto;border-radius:6px}
+.note{margin:0 0 8px;color:#777;font-size:14px}img{display:block;max-width:100%;height:auto;border:1px solid #ccc;border-radius:6px}
 </style></head><body>
 <h1>${task}: ${all.length === 1 ? "1 update" : `${all.length} updates`}, newest first</h1>
 ${items.join("\n")}
