@@ -40,7 +40,9 @@ function fixture(t) {
   for (const name of Object.keys(HEADERS)) table(book, name, name === "tasks" ? [task("T1", "framed")] : []);
   writeFileSync(join(book, "checkout.txt"), `${project}\n`);
   const sources = [{ id: "sample", path: root, label: "Source sample" }], tool = createStateTool({ defaultRoot: () => root });
-  const view = (format, id = "all") => tool.sage(["board", id, "--view", format, "--project", project], { ...process.env, SAGE_HOME: root, SAGE_BOARD_ROOTS: JSON.stringify(sources) });
+  const view = (format, id = "all", scope) => tool.sage(
+    ["board", id, "--view", format, "--project", project, ...(scope ? ["--name-hex", Buffer.from(scope).toString("hex")] : [])],
+    { ...process.env, SAGE_HOME: root, SAGE_BOARD_ROOTS: JSON.stringify(sources) });
   return { dir, project, root, book, sources, view };
 }
 const plain = text => text.replace(/\\(.)/g, "$1");
@@ -63,6 +65,24 @@ test("T280: the global board refuses a clean head with verdicts in another logbo
   assert.ok(refused.includes(`The merge check refuses ${short}. Stranger-123456 has verdicts on ${short}`), refused);
   assert.ok(!plain(text + refused).includes(f.root));
   assert.deepEqual(snapshot(f.root), before);
+});
+
+test("T205: two logbooks for one checkout keep both references and open only the requested task", t => {
+  const f = fixture(t), other = fixture(t), key = "second/project-abcdef";
+  writeFileSync(join(other.book, "checkout.txt"), f.project);
+  f.sources.push({ id: "second", path: other.root, label: "Second" });
+  table(f.book, "tasks", [task("T1", "held"), task("T2", "merged")]);
+  records(f.book, [{ task: "T2", kind: "completion", data: { state: "merged", at: AT } }]);
+  table(other.book, "tasks", [task("T1", "held", { title: "Other task" })]);
+  const before = [snapshot(f.root), snapshot(other.root)];
+  for (const text of [f.view("chat", "this"), f.view("chat", "all", "project")]) {
+    assert.match(text, /\nRef: T1 T1$/);
+    assert.deepEqual(partsOf(text)["Moving now"].sort(), ["- ⧗ Other task: held by the chief.", "- ⧗ Sample T1: held by the chief."]);
+  }
+  assert.match(f.view("task", "T1", key), /^\*\*Other task\*\* T1\nSecond · /);
+  assert.throws(() => f.view("task", "T2", key), /Nearest recorded ids: T1.*No task was opened/);
+  assert.match(f.view("task", "T2"), /Sample T2/, "old tasks still open by id");
+  assert.deepEqual([snapshot(f.root), snapshot(other.root)], before);
 });
 
 test("T205 acceptance: owner questions and hostile text remain escaped, complete and source-qualified", t => {

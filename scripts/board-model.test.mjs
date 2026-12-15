@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { renderBoardStatus, renderTaskText } from "../packages/sage-core/board-render.mjs";
 import { NOW as MILESTONES_NOW, milestonesSource, milestonesTables } from "./fixtures/board-milestones.mjs";
 import { shownGraph, unmetWaits, waitGraph } from "../packages/sage-core/milestone-rules.mjs";
 import { taskWord } from "../packages/sage-core/state-words.mjs";
@@ -25,6 +26,7 @@ test("board columns use every required state and completion dates, not latest ac
   assert.deepEqual(model.columns.find(c => c.key === "review").tasks.map(t => t.id).sort(), ["T11", "T12", "T10", "T9"].sort());
   assert.equal(model.tasks.find(t => t.id === "T15").column, null);
   assert.equal(model.tasks.find(t => t.id === "T14").visible, false);
+  assert.match(renderBoardStatus(model), /merged 1 · concluded 1/, "status still counts old completions");
   const done = text => oneTask(task("T14", "concluded"), { decisions: [{ ...decision, decision: text, why: "task set" }] }).visible;
   assert.equal(done("state concluded"), true);
   assert.equal(done("changed title"), false);
@@ -39,30 +41,33 @@ test("same task IDs in different sources stay separate and owner counts count ta
   assert.equal(model.needsOwner[0].reasons.length, 2, "two open gates; a held task waits for the chief, not for you (R1077)");
 });
 
+function review(...verdicts) {
+  const records = [observation("pr", { number: 12, head, state: "open" }), observation("run", { run: "R1", provider: "sample-provider", head, cycle: 1 }, { id: "O2" })];
+  const runs = [{ id: "R1", task: "T1", role: "security-reviewer", status: "running", started: at(5) }];
+  const ledger = [{ kind: "qa-pass", sha: old }, ...verdicts].map(row => ({ task: "T1", pr: "12", sha: head, cycle: "1", at: now, ...row }));
+  return buildBoardModel([source("one", [task("T1", "reviewing", { pr: "12", risk: "auth", route: "build,code-review,security-review,qa" })], { runs, ledger }, records)], { now });
+}
+
 test("review steps use the recorded current head and run role, with inferred work counted separately", () => {
-  const tables = { runs: [{ id: "R1", task: "T1", role: "security-reviewer", status: "running" }], ledger: [{ task: "T1", pr: "12", sha: old, kind: "qa-pass", cycle: "1", at: now }, { task: "T1", pr: "12", sha: head, kind: "findings", cycle: "1", run: "R1", at: now }] };
-  const records = [observation("pr", { number: 12, head, state: "open" }), observation("run", { run: "R1", provider: "sample-provider", head, cycle: 1 })];
-  const model = buildBoardModel([source("one", [task("T1", "reviewing", { pr: "12", risk: "auth", route: "build,code-review,security-review,qa" })], tables, records)], { now });
+  const model = review({ kind: "findings", run: "R1" });
   const steps = model.tasks[0].cycles[0].steps;
-  assert.equal(steps.find(s => s.role === "qa").status, "pending");
-  assert.equal(steps.find(s => s.role === "code-review").status, "pending");
-  assert.equal(steps.find(s => s.role === "security-review").status, "failed");
-  assert.equal(model.counts.recordedAgents, 1);
-  assert.equal(model.counts.inferredWork, 0);
-  const inferred = buildBoardModel([source("two", [task("T1", "framed", { pr: "12", branch: "codex/t1-sample" })], {}, records.filter(r => r.kind === "pr"))], { now });
-  assert.equal(inferred.counts.inferredWork, 1);
-  assert.equal(inferred.counts.recordedAgents, 0);
+  assert.deepEqual(steps.map(s => [s.role, s.status]), [["checks", "pending"], ["code-review", "pending"], ["security-review", "failed"], ["qa", "pending"]]);
+  const inferred = buildBoardModel([source("two", [task("T1", "framed", { pr: "12", branch: "codex/t1-sample" })], {}, [observation("pr", { number: 12, head, state: "open" })])], { now });
+  assert.deepEqual([model, inferred].map(m => [m.counts.recordedAgents, m.counts.inferredWork]), [[1, 0], [0, 1]]);
   assert.equal(inferred.tasks[0].pr, "12");
 });
 
-test("same-second later clean verdict clears the chief's repair; later failure restores it, outside Needs you (T1120 S8)", () => {
-  const records = [observation("pr", { number: 12, head, state: "open" })];
-  const failed = { task: "T1", pr: "12", sha: head, kind: "qa-fail", cycle: "1", at: now };
-  const clean = { ...failed, kind: "qa-pass" };
-  const make = ledger => buildBoardModel([source("one", [task("T1", "reviewing", { pr: "12" })], { ledger }, records)], { now }).tasks[0];
-  assert.equal(make([failed, clean]).problems.some(reason => reason.kind === "qa-fail"), false);
-  assert.equal(make([clean, failed]).problems.some(reason => reason.kind === "qa-fail"), true);
-  assert.deepEqual(make([clean, failed]).reasons, [], "a failed QA is the chief's repair, not a question for the owner");
+test("T205, T1120 S8: a same-second QA repair changes the task page while security review continues", () => {
+  const clean = { kind: "qa-pass" }, failed = { kind: "qa-fail" };
+  const broken = review(clean, failed).tasks[0], fixed = review(failed, clean).tasks[0];
+  const before = renderTaskText(broken), after = renderTaskText(fixed);
+  assert.match(before, /▶ security review: in progress · ! QA: done · failed/);
+  assert.match(before, /sample-provider · security-reviewer/);
+  assert.match(before, /QA failed on the recorded PR head/);
+  assert.match(after, /▶ security review: in progress · ✓ QA: done\n/);
+  assert.doesNotMatch(after, /QA failed on the recorded PR head/);
+  assert.deepEqual([broken, fixed].map(card => card.problems.some(reason => reason.kind === "qa-fail")), [true, false]);
+  assert.deepEqual(broken.reasons, [], "a failed QA is the chief's repair, not a question for the owner");
 });
 
 test("T294: a qa-fail that the merge check no longer refuses is not an owner failure; one that it refuses still is", () => {
@@ -369,10 +374,14 @@ const oneTask = (row, tables = {}, records = [], config = {}, landing = passes) 
 test("T305: the step line and the Now and Next lines follow the fixed rule of each state on a build route", () => {
   const running = role => ({ runs: [{ id: "R7", task: "T1", role, status: "running", started: "2026-10-08T19:20:00Z" }] });
   const design = runs => oneTask(task("T1", "designing", { size: "large", route: "design,pe,build,code-review,qa" }), runs);
-  const pe = design(running("pe"));
+  const pe = design(running("pe")), idle = design();
   assert.equal(pe.loop.now.text, "The PE is at work on the design.");
   assert.deepEqual(pe.loop.steps[0].parts, [["framed", "done"], ["design", "done"], ["PE check", "run"], ["briefed", "wait"]]);
-  assert.deepEqual(design().loop.steps[0].parts, [["framed", "done"], ["design", "idle"], ["PE check", "wait"], ["briefed", "wait"]]);
+  assert.deepEqual(idle.loop.steps[0].parts, [["framed", "done"], ["design", "idle"], ["PE check", "wait"], ["briefed", "wait"]]);
+  assert.match(renderTaskText(pe), /✓ design: done · ▶ PE check: in progress/);
+  assert.ok(renderTaskText(pe).includes("Now: The PE is at work on the design\\."));
+  assert.match(renderTaskText(idle), /⧗ design: waiting · ○ PE check: not started/);
+  assert.doesNotMatch(renderTaskText(idle), /▶|at work on/);
   const framed = oneTask(task("T1", "framed"));
   assert.deepEqual([line(framed), framed.loop.now, framed.loop.next], [["Plan: wait", "Build: wait", "Review 1 of 1: wait", "Merge: wait"], { needs: false, stale: false, text: "In the backlog. No agent works on it." }, "The build."]);
   const building = oneTask(task("T1", "building"), running("implementer"));
@@ -512,8 +521,7 @@ test("T305: a run's time is minutes or hours up to 24 h; after 24 h it gives the
   assert.equal(card.runClocks.R5.text, "since 5 Oct", "F-T1224-7: a time only, no advice beside the flag");
 });
 
-test("T1224: the task loop and the chat card take a running run's flag from the one rule: Look at it for a Claude run with no news for a day, never for Codex", async () => {
-  const { renderTaskText } = await import("../packages/sage-core/board-render.mjs");
+test("T1224: the task loop and the chat card take a running run's flag from the one rule: Look at it for a Claude run with no news for a day, never for Codex", () => {
   const quiet = { runs: [{ id: "R5", task: "T1", role: "implementer", status: "running", started: "2026-10-05T08:00:00Z" }] };
   const claude = oneTask(task("T1", "building"), quiet);
   assert.deepEqual([claude.loop.steps[1].status, claude.runs[0].flag.text], ["stale", "Look at it"]);
