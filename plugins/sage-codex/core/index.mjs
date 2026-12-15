@@ -177,6 +177,7 @@ export { sandboxState } from "./sandbox-state.mjs";
 export { sandboxStatus } from "./sandbox-state.mjs";
 export { sessionState } from "./chief-live.mjs";
 export { sessionsLine } from "./chief-live.mjs";
+export { setCommitIdentity } from "./logbook-fields.mjs";
 export { sharedRoot } from "./shared-root.mjs";
 export { shellCommands } from "./command-reader.mjs";
 export { shellWriteEvidence } from "./shell-write-policy.mjs";

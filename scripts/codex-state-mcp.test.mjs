@@ -1913,7 +1913,11 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
   const onBranch = (name, from, message) => () => { git("checkout", "-q", "-b", name, from); return commit(message); };
 
   assert.match((await s.call("run_add", { task: "T1", role: "implementer", branch: "sage/t1-extra" })).error, /arena step is open/);
+  const local = (key) => spawnSync("git", ["-C", s.project, "config", "--local", "--get", key], { encoding: "utf8" }).stdout.trim(), settings = join(tool.storeDir(s.project, s.env), "config.json");
+  writeFileSync(settings, JSON.stringify({ ...(existsSync(settings) ? JSON.parse(readFileSync(settings, "utf8")) : {}), commit_email: "12345+someone@users.noreply.github.com", commit_name: "Some One" }));
+  assert.equal(local("user.email"), "", "no identity before the chief starts an agent");
   const one = await play("implementer", "sage/t1-c1", 1, onBranch("sage/t1-c1", base, "SAMPLE candidate 1"));
+  assert.deepEqual([local("user.email"), local("user.name")], ["12345+someone@users.noreply.github.com", "Some One"], "the chief's spawn gives the project its commit identity (T1497)");
   const two = await play("implementer", "sage/t1-c2", 2, onBranch("sage/t1-c2", base, "SAMPLE candidate 2"));
   assert.notEqual(one.sha, two.sha);
   writeFileSync(join(pages, `${one.run}-artifact.diff`), "SAMPLE DATA\n");

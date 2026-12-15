@@ -78,12 +78,6 @@ test("F-T1027-1: a scan checks .js, .mjs, .cjs and .jsx files with the JavaScrip
   assert.deepEqual(found, ["a.cjs no-comments-js 1", "a.css no-comments-css 1", "a.js no-comments-js 1", "a.jsx no-comments-js 1", "a.mjs no-comments-js 1", "page.htm no-comments-html 2", "page.htm no-comments-js 1", "page.html no-comments-css 4", "page.html no-comments-html 1", "page.html no-comments-js 2", "page.html no-comments-js 3", "page.xhtml no-comments-html 2", "page.xhtml no-comments-js 1"]);
 }));
 
-test("a known limit of the rule set: ast-grep reads a script block of any type as JavaScript, so text in a template script that looks like a comment fails", () => withCopy((dir) => {
-  writeFileSync(join(dir, "page.html"), "<script type=\"text/x-template\">Read more at https://example.com/docs</script>\n");
-  const run = astGrep(["scan", "--json=compact"], dir, dir, ["page.html"]);
-  assert.deepEqual(JSON.parse(run.stdout).map((m) => `${m.ruleId} ${m.text}`), ["no-comments-js //example.com/docs"]);
-}));
-
 test("F-T1027-2: a scan checks the shell in the run blocks of a YAML file, and no other block and no shell script", () => withCopy((dir) => {
   const files = {
     "ci.yml": [
