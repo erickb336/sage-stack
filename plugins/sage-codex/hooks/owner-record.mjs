@@ -195,7 +195,8 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       if (message?.delivery && record.capacity && capacityTarget(message.text) !== record.capacity.target) record.capacity = undefined;
       if (entry.type === "event_msg" && p.type === "user_message" && record.capacity
         && capacityTarget(p.message) !== record.capacity.target) record.capacity = undefined;
-      if (said && user) record.lastUser.set(detached(turn), { i, on: PHRASES[exactPhrase(message?.text ?? "")]?.autopilot === true });
+      const phrase = message && exactPhrase(message.text);
+      if (said && user) record.lastUser.set(detached(turn), { i, phrase });
       if (message?.delivery) {
         const delivered = record.switches.findLast((s) => s.turn === p.turn_id && s.i === record.lastUser.get(p.turn_id)?.i);
         if (delivered && !delivered.delivery) {
@@ -203,7 +204,6 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
           delivered.delivery = detached({ text: message.text, thread: p.thread_id, client: p.item.client_id });
         }
       }
-      const phrase = message && exactPhrase(message.text);
       if (phrase && (message.owner || PHRASES[phrase]?.autopilot === false)) {
         const failed = retain(phrase, turn, message.text); if (failed) return failed;
         record.switches.push({ i, turn: detached(turn), phrase, text: detached(message.text), textOnly: message.textOnly });
@@ -284,7 +284,7 @@ export function capacityOwner(record, mark, request) {
 export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number.isInteger(key.from) && key.from >= 0;
 const NONE = "the owner has not turned autopilot on, with sage mode on, since this session started";
 
-export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
+export function hookOn(record, turn, mark, { session, pid, previous, phrase = "autopilot on" } = {}) {
   if (!dispatchId(turn)) return { why: bindingRefusal("invalid-turn-id") };
   if (!record.root) return { why: bindingRefusal("non-root-record") };
   const notOwner = record.agentOpened.has(turn) ? "turn-agent-started" : record.trigger.get(turn)?.code;
@@ -293,7 +293,7 @@ export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
   if (unmarked) return { why: unmarked };
   if (!record.opener.has(turn)) return { key: { turn, from: record.lines } };
   const last = record.lastUser.get(turn);
-  const recordedOpener = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
+  const recordedOpener = previous?.turn !== turn && last?.phrase === phrase && last.i === record.opener.get(turn);
   const code = turnBinding(record, mark, { session, turn }).refused ?? (mark.pid !== pid ? "mark-process-mismatch" : undefined);
   if (code) return { why: bindingRefusal(code) };
   if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };

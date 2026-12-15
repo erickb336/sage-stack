@@ -82,6 +82,11 @@ test("T1329: recorded opener activation requires current owner authority and a m
   const mark = { session: META.payload.id, source: "startup", pid: 4242, lines: 1, sage: true };
   const expected = { session: META.payload.id, pid: 4242 };
   assert.equal(onRefusal(read(lines), TURN, mark, expected), undefined);
+  for (const [first, phrase] of [["autopilot on", BOTH_ON], [BOTH_ON, "autopilot on"]]) {
+    const record = read([META, started(TURN, "composer"), owner(TURN, first)]);
+    const { key } = hookOn(record, TURN, mark, { ...expected, phrase });
+    assert.deepEqual(autopilotSwitch(record, mark, key), WAIT, "F-T1526-2: a different on cannot reuse a valid opener");
+  }
   assert.equal(onRefusal(read(lines), TURN, { ...mark, source: "resume", lines: 2 }, expected), undefined, "sole pre-mark active turn with a fresh opener");
   const afterWait = structuredClone(lines);
   afterWait.splice(2, 0, owner(TURN, "WAIT"));

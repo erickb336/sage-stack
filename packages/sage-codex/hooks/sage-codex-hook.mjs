@@ -39,12 +39,12 @@ const FORK_NOTE = 'sage: this thread is a fork, so sage mode and autopilot are o
 const still = (on) => (on ? "Autopilot is still on, from the user's earlier on phrase." : "Autopilot is still off.");
 const switchedNone = (on, why, phrase) => `sage: this request switched no mode, because ${why.cause}. ${still(on)} ${on ? "For a new on phrase to count" : "To turn autopilot on"}, ${onAgain(why.onStep, phrase)}.${why.also ? ` ${why.also}.` : ""}`;
 const STEER = "sage: this on phrase joined the running turn. It counts once Codex's record shows it in this turn; until then, sage's merges wait. Say so in one line of your reply.";
-function activation(input, state, env) {
+function activation(input, state, env, phrase) {
   const record = readRecord(input.transcript_path);
   if (record.refused) return { why: record };
   let mark;
   try { mark = readState(markFile(modeDirectory(env), input.session_id)); } catch { mark = undefined; }
-  return hookOn(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid, previous: state.key });
+  return hookOn(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid, previous: state.key, phrase });
 }
 
 export function chiefText() {
@@ -89,7 +89,7 @@ export function handle(input, state, env = process.env) {
     return input.source === "compact" && state.sage ? context(event, chiefText()) : undefined;
   }
   const phrase = exactPhrase(input.prompt), change = PHRASES[phrase];
-  const { why, key, steer } = change?.autopilot && (state.sage || change.sage) ? activation(input, state, env) : {};
+  const { why, key, steer } = change?.autopilot && (state.sage || change.sage) ? activation(input, state, env, phrase) : {};
   if (why) return context(event, switchedNone(state.autopilot, why, phrase));
   const notes = switchModes({ owner: true, text: input.prompt, all: input.prompt }, state, { autopilotOn: () => AUTOPILOT_ON + protectionNote(state, input.cwd, env), host: CODEX_HOST });
   const asked = parseBoardIntent(input.prompt);

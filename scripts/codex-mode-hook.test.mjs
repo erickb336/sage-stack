@@ -473,6 +473,24 @@ test("T1526: a combined start uses the current owner message for both the hook a
   assert.equal(replay(), true, "sage mode carried over from the combined start");
 });
 
+test("F-T1526-2: a combined correction in the same turn needs its own delivery", async () => {
+  const s = session(), turn = { turn_id: "T" };
+  record(s, turnStart("T", "composer"), userLine("T", "autopilot on"), completed(s, "T", "autopilot on"));
+  assert.match(contextOf(await s.prompt("autopilot on", turn)), /did not switch on/);
+  const note = contextOf(await s.prompt(BOTH_ON, turn));
+  assert.ok(note.includes(STEER_NOTE));
+  assert.equal(note.match(/confirm the switch/g)?.length, 1);
+  assert.equal(await modes(s), "sage mode on, autopilot on");
+  const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1 }, savedKey(s)).on;
+  assert.equal(replay(), false, "the delivered opener cannot stand in for the correction");
+  record(s, userLine("T", BOTH_ON));
+  assert.equal(replay(), false, "the correction has no delivery yet");
+  record(s, completed(s, "T", BOTH_ON));
+  assert.equal(replay(), true);
+  record(s, userLine("T", "autopilot off"));
+  assert.equal(replay(), false);
+});
+
 test("T1526: a child, a delegated turn and a missing start mark cannot start either mode", async () => {
   const s = session();
   assert.equal(await s.prompt(BOTH_ON, { agent_id: "child" }), undefined);
