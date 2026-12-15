@@ -6960,6 +6960,32 @@ test("T1485: a read-only helper that changes a checkout while it runs is named a
   assert.equal(waitOut(s, 60_000), `${build} stopped · implementer · DONE · sha ${s.head().slice(0, 7)}\nEnd each of these runs (run done), with its findings and its verdict, then go on.`, "a writer's change is its work");
 });
 
+test("F-T1411-40, -41, -42: a review or QA run that changed a checkout is not recorded at its stop, so its clean report backs no verdict and the wait names the change; an unchanged one is recorded", () => {
+  for (const change of [false, true]) {
+    const s = leadSession();
+    s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
+    for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
+    const review = liveHelper(s, "code-reviewer", { cwd: s.dir }), qa = liveHelper(s, "qa", { cwd: s.dir });
+    if (change) writeFileSync(join(s.dir, "stray.txt"), "x");
+    s.send(ended(`child-${review}`, "sage:code-reviewer", { last_assistant_message: report("CLEAN") }));
+    s.send(ended(`child-${qa}`, "sage:qa", { last_assistant_message: report("PASS") }));
+    const out = waitOut(s, 60_000), book = s.sage("logbook").trim();
+    const ledger = readFileSync(join(book, "ledger.tsv"), "utf8").split("\n").slice(1).filter(Boolean).map((row) => row.split("\t")[5]);
+    const status = (run) => readFileSync(join(book, "runs.tsv"), "utf8").split("\n").find((row) => row.startsWith(`${run}\t`)).split("\t")[6];
+    if (!change) {
+      assert.deepEqual(ledger.sort(), [review, qa].sort(), "each unchanged run's clean report is its verdict");
+      assert.match(out, /^R\d+ stopped · code-reviewer · CLEAN · sha [0-9a-f]{7} · recorded: no finding · verdict review-clean, cycle 1$/m, out);
+      assert.doesNotMatch(out, /A changed checkout is a finding of that run/, out);
+      continue;
+    }
+    assert.deepEqual(ledger, [], "a run that changed a checkout backs no verdict");
+    assert.deepEqual([status(review), status(qa)], ["running", "running"], "the lead ends each run, with the finding");
+    assert.doesNotMatch(out, / · recorded: /, out);
+    for (const [run, role, result] of [[review, "code-reviewer", "CLEAN"], [qa, "qa", "PASS"]]) assert.match(out, new RegExp(`^${run} stopped · ${role} · ${result} · sha [0-9a-f]{7} · changed `, "m"), out);
+    assert.match(out, /\nEnd each of these runs \(run done\), with its findings and its verdict, then go on\.\nA changed checkout is a finding of that run: /, out);
+  }
+});
+
 test("T504: a slot whose stop never comes is still freed by the stale slot rule, and only then", () => {
   const { s } = endedHelper("qa");
   ageSlots(s, 59, helperSlots(s));

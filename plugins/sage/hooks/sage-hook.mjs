@@ -233,7 +233,7 @@ function handleEvent(input, state, slots) {
       if (helper && typeof input.last_assistant_message === "string") {
         try {
           stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha, text: input.last_assistant_message });
-          stateTool.recordReport(helper.folder, { run: helper.run });
+          if (!changed.length) stateTool.recordReport(helper.folder, { run: helper.run });
         } catch {}
       } else if (!helper) keepDirect(input, slots);
       return void slots.release(input.agent_id, helper && { ...core.readReport(input.last_assistant_message), sha, ...watch });
