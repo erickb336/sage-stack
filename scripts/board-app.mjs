@@ -53,7 +53,11 @@ export function buildBoardApp(root) {
 export const IMPORT_WORDS_SOURCE = "packages/sage-core/import-words.mjs";
 export const IMPORT_WORDS_BUDGET = 64_000;
 
+export const TOML_SOURCE = "packages/sage-core/toml.mjs";
+export const TOML_BUDGET = 20_000;
+
 export const buildBoardMarkdown = root => bundleModule(root, MARKDOWN_SOURCE, MARKDOWN_BUDGET, "the board's Markdown renderer");
+export const buildToml = root => bundleModule(root, TOML_SOURCE, TOML_BUDGET, "core's TOML reader");
 export function buildImportWords(root) {
   const pin = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies.marked;
   const named = /^export const MARKED_VERSION = "([^"]*)";$/m.exec(readFileSync(join(root, IMPORT_WORDS_SOURCE), "utf8"))?.[1];
