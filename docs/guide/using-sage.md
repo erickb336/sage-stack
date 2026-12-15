@@ -840,20 +840,22 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
+The merge check names the first affected file, line, role, duty ID and revisions, and how many more places the duty has. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
 
 The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
-For each duty that still needs evidence, it prints the duty ID, the file and line, the readers, and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
+A duty is one changed text with each place that delivers it. For example, a rule in a source file and in its built copies for Claude and Codex is one duty with three places, so a reviewer judges it once.
+
+For each duty that still needs evidence, the list prints the duty ID, each place (the file, line and readers), and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
 
 The code reviewer runs it at each review, also when its brief names no duty. It copies the line of each duty under EVIDENCE of its report and fills in `decision`, `consequence` and `reason`. `evidence` refuses an empty value.
 
 A new head needs a fresh check. Two cases keep a record:
 
 - **A new tip of main** keeps a record when the commits of main since the record do not change the duty's file. When they change it, the duty needs a fresh review.
-- **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same file, place, readers and text. A duty that the merge moves or changes gets a new ID and needs a fresh review.
+- **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same text at the same places, with the same readers. A duty gets a new ID, and needs a fresh review, when the merge moves or changes one of its places, also when its other places stay the same.
 
 A clean verdict on a merged head, also of a review that gives instruction evidence, does not stop the carry of the clean cycles or of the evidence. So after a merge of main, a review of the new duties or of the merge does not make the head need a new QA run, or a fresh judgment of the duties that kept their IDs.
 
@@ -915,7 +917,12 @@ Keep custom loaders and their declarations together. The optional `loaders` obje
 
 Sage trusts a loader digest only when the default branch registers it. When a pull request registers a new digest, the loader's code is one duty: an independent reviewer judges what it now gives each role. The digests of the Codex role loader and role map in Sage's provider map work the same way.
 
-Sage checks the rules that a change adds or expands. Each paragraph, list item or table row is one duty, so a change of one row of a table is one duty. A change that removes a rule from an instruction file makes no duty today.
+Sage checks the rules that a change adds or expands. A change that removes a rule from an instruction file makes no duty today.
+
+- **A place:** each paragraph, list item or table row, so a change of one row of a table is one place.
+- **A duty:** the places with the same text. A duty needs one judgment.
+- **The same text:** two texts are the same when they differ only in spaces and line breaks. Any other difference, also one word, makes a separate duty.
+- **An older record:** a record made before sage grouped the places names one place, not a duty. It does not count, so the duty needs a fresh judgment.
 
 A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
 
