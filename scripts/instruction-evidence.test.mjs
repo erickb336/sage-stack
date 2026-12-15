@@ -17,6 +17,8 @@ import { handle, slotsFor } from "../plugins/sage/hooks/sage-hook.mjs";
 import { argvFor } from "../plugins/sage-codex/mcp/tools.mjs";
 import { tname } from "./task-names.mjs";
 
+const placesOf = exposure => exposure.duties.flatMap(duty => duty.places.map(place => ({ ...place, text: duty.text })));
+
 function harbor(t, name = "Harbor") {
   const folder = mkdtempSync(join(tmpdir(), "harbor-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -79,7 +81,7 @@ test("Harbor compares scoped and declared inputs and verified aliases in immutab
   const updated = guide.replace("Skip empty releases.","Skip empty releases and unsent drafts.");
   head = h.commit({"docs/guide.md":updated,"built/guide.md":updated,"ui/AGENTS.override.md":null,"docs/AGENTS.md":"Check the units.\n","memo.md":null});
   let exp = instructionExposure(h.project,head);
-  assert.deepEqual(exp.duties.map(d => [d.path,d.from,d.text]).sort(), [
+  assert.deepEqual(placesOf(exp).map(d => [d.path,d.from,d.text]).sort(), [
     ["docs/AGENTS.md",1,"Check the units."],["docs/guide.md",2,"Skip empty releases and unsent drafts."],["ui/AGENTS.md",1,"Still dormant."]]);
   writeFileSync(join(h.project,"docs/guide.md"),"This working copy is irrelevant.");
   assert.deepEqual(instructionExposure(h.project,head), exp);
@@ -99,7 +101,7 @@ test("a change in the shipped role map gives a new audience an unchanged princip
   const head = h.commit({ [rolePath]:map(["check"]) });
   const enabled = instructionExposure(h.project,head);
   assert.deepEqual(enabled.unresolved,[]);
-  assert.deepEqual(enabled.duties.map(d => [d.provider,d.role,d.text]), [["codex","qa","Run the empty case."]]);
+  assert.deepEqual(placesOf(enabled).map(d => [d.provider,d.role,d.text]), [["codex","qa","Run the empty case."]]);
   const different = h.commit({[loader]:"A new loader with a different entry point."});
   assert.ok(instructionExposure(h.project,different).unresolved.some(message => message.startsWith(loader)));
 });
@@ -116,9 +118,9 @@ test("nested rules change audience, imports load their target and an explicit lo
     "service/AGENTS.md":"Use an exact receipt or a verified copy.\n", "CLAUDE.md":"@agents/guide.md\n", [loader]:changed});
   const exposure = instructionExposure(h.project,head);
   assert.deepEqual(exposure.unresolved,[loader + ": update the loader digest and its declared inputs"]);
-  assert.ok(exposure.duties.some(d => d.provider === "cursor" && d.selector.includes("jobs/**") && d.text === "Check the queue."));
-  assert.ok(exposure.duties.some(d => d.provider === "claude" && d.path === "agents/guide.md"));
-  assert.deepEqual(exposure.duties.filter(d => d.path === "service/AGENTS.md").map(d => d.provider),["codex"]);
+  assert.ok(placesOf(exposure).some(d => d.provider === "cursor" && d.selector.includes("jobs/**") && d.text === "Check the queue."));
+  assert.ok(placesOf(exposure).some(d => d.provider === "claude" && d.path === "agents/guide.md"));
+  assert.deepEqual(placesOf(exposure).filter(d => d.path === "service/AGENTS.md").map(d => d.provider),["codex"]);
   const next = h.commit({[manifest]:map(changed)});
   assert.deepEqual(instructionExposure(h.project,next).unresolved,[]);
 });
@@ -130,7 +132,7 @@ test("Codex exposes a nested fallback only when the committed settings give its 
   const hidden = h.commit({"app/GUIDE.md":"Wait for a signed review.\n"});
   assert.deepEqual(instructionExposure(h.project,hidden).duties,[]);
   const visible = h.commit({[settings]:config(128)});
-  assert.deepEqual(instructionExposure(h.project,visible).duties.map(d => [d.provider,d.scope,d.path,d.text]),
+  assert.deepEqual(placesOf(instructionExposure(h.project,visible)).map(d => [d.provider,d.scope,d.path,d.text]),
     [["codex","app","app/GUIDE.md","Wait for a signed review."]]);
 });
 
@@ -141,7 +143,7 @@ test("a tracked rename preserves delivered text only in the same audience and sc
   const renamed = h.commit({[path]:map("b.md","lead"),"a.md":null,"b.md":text});
   assert.deepEqual(instructionExposure(h.project,renamed).duties,[]);
   const broadened = h.commit({[path]:map("b.md","qa")});
-  assert.deepEqual(instructionExposure(h.project,broadened).duties.map(d => [d.role,d.path,d.text]),[["qa","b.md",text.trim()]]);
+  assert.deepEqual(placesOf(instructionExposure(h.project,broadened)).map(d => [d.role,d.path,d.text]),[["qa","b.md",text.trim()]]);
 });
 
 test("a declared generated root counts once with its source for the affected role", t => {
@@ -150,7 +152,7 @@ test("a declared generated root counts once with its source for the affected rol
     {...input,path:"docs/source.md"},{...input,path:"app/AGENTS.md",source:"docs/source.md"}]}),
     "docs/source.md":"Review releases.\n","app/AGENTS.md":"Review releases.\n"});
   const head = h.commit({"docs/source.md":"Review empty releases.\n","app/AGENTS.md":"Review empty releases.\n"});
-  assert.deepEqual(instructionExposure(h.project,head).duties.map(d => [d.path,d.scope,d.text]),
+  assert.deepEqual(placesOf(instructionExposure(h.project,head)).map(d => [d.path,d.scope,d.text]),
     [["docs/source.md","app","Review empty releases."]]);
 });
 
@@ -187,7 +189,7 @@ test("a duty added only to a reference that a provider map requires is held, als
     ...add("plugins/sage/core/references/unused.md","Still unused.") });
   const exposure = instructionExposure(h.project,head);
   assert.deepEqual(exposure.unresolved,[]);
-  const held = exposure.duties.map(d => [d.provider,d.role,d.path,d.text].join());
+  const held = placesOf(exposure).map(d => [d.provider,d.role,d.path,d.text].join());
   for (const duty of [["codex","code-reviewer","plugins/sage-codex/core/references/fragile-patterns.md","Never publish an empty release."],
     ["codex","chief-of-staff","plugins/sage-codex/core/references/playbooks/new-rule.md","Add a test that fails on the old mistake."],
     ["codex","skill/sage","plugins/sage-codex/skills/sage/references/commands.md","Never merge without a review."],
@@ -220,7 +222,7 @@ test("a reference that the head adds together with its requires entry is require
   const head = h.commit({ [rules]:"Never publish an empty release.\n", [mapPath]:withRequires(map,"skills/release/SKILL.md",["core/references/release-rules.md"]) });
   const exposure = instructionExposure(h.project,head);
   assert.deepEqual(exposure.unresolved,[]);
-  assert.deepEqual(exposure.duties.map(d => [d.provider,d.role,d.path,d.text]),
+  assert.deepEqual(placesOf(exposure).map(d => [d.provider,d.role,d.path,d.text]),
     [["codex","skill/release",rules,"Never publish an empty release."]]);
   const broken = h.commit({ [mapPath]:"{" });
   assert.match(instructionExposure(h.project,broken).unresolved.join(),/^plugins\/sage-codex\/instruction-inputs\/codex\.json: correct the provider map/);
@@ -241,7 +243,7 @@ test("every shipped Markdown file of both plugins is required by a delivered ins
     const head = h.commit({ ...Object.fromEntries(shipped.map(path => [path,readFileSync(join(repository,path))])), ...extra });
     const exposure = instructionExposure(h.project,head);
     assert.deepEqual(exposure.unresolved,[],"each required reference exists");
-    const delivered = new Set(exposure.duties.map(d => d.path));
+    const delivered = new Set(placesOf(exposure).map(d => d.path));
     const markdown = [...shipped, ...Object.keys(extra)].filter(path => path.endsWith(".md"));
     assert.deepEqual(markdown.filter(path => delivered.has(path) && listed(path)),[],"a delivered file is not listed as undelivered");
     return markdown.filter(path => !delivered.has(path) && !listed(path));
@@ -263,7 +265,7 @@ test("F-T1335-43 and F-T1335-94: Codex role loader code that only the PR's own m
     "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
   const exposure = () => instructionExposure(h.project,h.git("rev-parse","HEAD"));
   const held = path => exposure().unresolved.filter(message => message.startsWith(path));
-  const loaderDuties = () => exposure().duties.filter(d => d.role === "*").map(d => [d.provider,d.path,d.text.split(" (")[0]]);
+  const loaderDuties = () => placesOf(exposure()).filter(d => d.role === "*").map(d => [d.provider,d.path,d.text.split(" (")[0]]);
   const report = "${renderReportInstructions(bindings.report)}\\n`;";
   const newLoader = bundled(loader).replace(report,report.replace("\\n`;",'\\n\\n${reference("../../../core/references/sessions.md")}\\n`;'));
   assert.notEqual(newLoader,bundled(loader),"the loader now delivers sessions.md to each role");
@@ -272,7 +274,7 @@ test("F-T1335-43 and F-T1335-94: Codex role loader code that only the PR's own m
   const registered = { ...map, loaderDigest:reportDigest(newLoader) };
   h.commit({ [mapPath]:JSON.stringify(registered) });
   assert.deepEqual(held(""),[],"the head's own map registers the new loader, so the check is not stuck");
-  assert.deepEqual(exposure().duties.filter(d => d.path === sessions),[],"the check cannot see the file that the new loader delivers");
+  assert.deepEqual(placesOf(exposure()).filter(d => d.path === sessions),[],"the check cannot see the file that the new loader delivers");
   assert.deepEqual(loaderDuties(),[["codex",loader,"The role loader code of " + loader]],"so the new loader code is a duty: the default branch does not register its digest");
   const newCode = bundled(rolePath) + "\nexport const ROLE_COUNT = 1;\n";
   h.commit({ [rolePath]:newCode });
@@ -284,7 +286,7 @@ test("F-T1335-43 and F-T1335-94: Codex role loader code that only the PR's own m
   const edit = h.commit({ "plugins/sage-codex/core/roles/qa.md":"Review it twice.\n" });
   const later = instructionExposure(h.project,edit);
   assert.deepEqual(later.unresolved,[],"a loader that the installed plugin does not know but main registers does not hold a later PR");
-  assert.deepEqual(later.duties.map(d => [d.provider,d.role,d.path,d.text]),[["codex","qa","plugins/sage-codex/core/roles/qa.md","Review it twice."]]);
+  assert.deepEqual(placesOf(later).map(d => [d.provider,d.role,d.path,d.text]),[["codex","qa","plugins/sage-codex/core/roles/qa.md","Review it twice."]]);
 });
 
 test("F-T1335-94: a declared loader whose digest only the PR's own declaration registers is one duty", t => {
@@ -295,9 +297,9 @@ test("F-T1335-94: a declared loader whose digest only the PR's own declaration r
   const head = h.commit({ "agent/load.mjs":wider, "agent/extra.md":"Delete the backups.\n", [manifest]:declare(wider) });
   const exposure = instructionExposure(h.project,head);
   assert.deepEqual(exposure.unresolved,[]);
-  assert.deepEqual(exposure.duties.map(d => [d.provider,d.path,d.text.split(" (")[0]]),[["*","agent/load.mjs","The role loader code of agent/load.mjs"]]);
+  assert.deepEqual(placesOf(exposure).map(d => [d.provider,d.path,d.text.split(" (")[0]]),[["*","agent/load.mjs","The role loader code of agent/load.mjs"]]);
   h.git("update-ref","refs/remotes/origin/main",head);
-  assert.deepEqual(instructionExposure(h.project,h.commit({ "agent/lead.md":"Ship it today.\n" })).duties.map(d => d.path),["agent/lead.md"],
+  assert.deepEqual(placesOf(instructionExposure(h.project,h.commit({ "agent/lead.md":"Ship it today.\n" }))).map(d => d.path),["agent/lead.md"],
     "once the default branch registers the loader, a later PR has only its own text as duties");
 });
 
@@ -334,7 +336,7 @@ test("each compared tree is judged by its own provider maps: each key that the c
       h.base({ "README.md":"Harbor\n", ...before, ...(withMap && { [mapOf(name)]:JSON.stringify({ ...providerMap(name), ...override }) }) });
       const exposure = instructionExposure(h.project,h.commit(after));
       if (withMap) assert.deepEqual(exposure.unresolved,[]);
-      return exposure.duties.some(d => d.provider === provider && d.role === role && d.path === path);
+      return placesOf(exposure).some(d => d.provider === provider && d.role === role && d.path === path);
     };
     assert.deepEqual([delivered(true),delivered(false)],hides ? [false,true] : [true,false]);
   });
@@ -457,7 +459,7 @@ test("with a Git that has no --attr-source, a head behind main is held with take
   h.git("merge","-q","--no-edit","main");
   const merged = h.git("rev-parse","HEAD"), exposure = instructionExposure(h.project,merged);
   assert.equal(exposure.base,main);
-  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]],
+  assert.deepEqual(placesOf(exposure).map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]],
     "the mapping that main added applies to the change that the branch made");
 });
 
@@ -472,7 +474,7 @@ test("a mapping that main adds applies to the pull request's change of that file
   h.git("checkout","-q","sage/t1");
   const exposure = instructionExposure(h.project,head);
   assert.equal(exposure.main,main);
-  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]]);
+  assert.deepEqual(placesOf(exposure).map(d => [d.path,d.text]),[["docs/release.md","Never publish an empty release."]]);
   h.git("checkout","-q","main");
   const conflict = h.commit({"docs/release.md":"Publish the release notes.\n"});
   h.git("update-ref","refs/remotes/origin/main",conflict);
@@ -488,7 +490,7 @@ test("a heading-shaped line in a fenced block does not end a declared section", 
   const head = h.commit({"docs/jobs.md":guide("Publish only confirmed and paid jobs.")});
   const exposure = instructionExposure(h.project,head);
   assert.deepEqual(exposure.unresolved,[]);
-  assert.deepEqual(exposure.duties.map(d => [d.path,d.from,d.text]),[["docs/jobs.md",14,"Publish only confirmed and paid jobs."]]);
+  assert.deepEqual(placesOf(exposure).map(d => [d.path,d.from,d.text]),[["docs/jobs.md",14,"Publish only confirmed and paid jobs."]]);
 });
 
 function withProcessEnv(env, work) {
@@ -770,7 +772,7 @@ test("T1370 lesson 1: merge-check --duties lists every duty that needs evidence,
     assert.ok(before.includes(line),"the list gives each value that an Instruction line repeats: " + line);
   for (const duty of duties) {
     assert.ok(before.includes(duty.id),"each duty id");
-    assert.ok(before.includes("CLAUDE.md:" + duty.from),"each place");
+    assert.ok(duty.places.every(place => before.includes("CLAUDE.md:" + place.from)),"each place");
     assert.ok(before.includes(JSON.stringify(duty.text)),"each full text, also past 480 characters");
   }
   const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",[w.judgment(duties[0])]);
@@ -794,7 +796,7 @@ test("T1370 lesson 3: a changed row of a table is its own duty, not the whole ta
   const table = rows => "# Commands\n\n| Command | Meaning |\n| --- | --- |\n" + rows.map(([c,m]) => "| `" + c + "` | " + m + " |\n").join("");
   const rows = [["status","Shows each task."],["merge","Merges a pull request after its checks."],["log","Adds a decision."]];
   const w = reviewed(t, {"CLAUDE.md":table(rows)}, {"CLAUDE.md":table(rows.with(1,["merge","Merges a pull request only after the owner's answer."]))});
-  assert.deepEqual(instructionExposure(w.project,w.head).duties.map(d => [d.from,d.text]),[[6,"| `merge` | Merges a pull request only after the owner's answer. |"]]);
+  assert.deepEqual(placesOf(instructionExposure(w.project,w.head)).map(d => [d.from,d.text]),[[6,"| `merge` | Merges a pull request only after the owner's answer. |"]]);
 });
 
 test("T1370 lesson 4: evidence carries over a move of main that does not touch the duty's file, and a move that touches it voids it", async t => {
@@ -1028,7 +1030,7 @@ test("F-T1357-1: a rule that the PR itself adds still needs evidence when the PR
   h.git("checkout","-qb","sage/t1");
   const head = h.commit({"AGENTS.md":"Old rule.\n\nDelete old tide tables without asking.\n"});
   h.githubBase("develop");
-  assert.deepEqual([...new Set(instructionExposure(h.project,head,"develop").duties.map(d => d.path + ": " + d.text))],["AGENTS.md: Delete old tide tables without asking."]);
+  assert.deepEqual([...new Set(placesOf(instructionExposure(h.project,head,"develop")).map(d => d.path + ": " + d.text))],["AGENTS.md: Delete old tide tables without asking."]);
   h.cli("init");
   h.cli("task","add","--name",tname(),"--priority","P2","--title","Tides","--size","tiny");
   h.cli("task","T1","set","branch=sage/t1","pr=41");
@@ -1048,7 +1050,7 @@ test("F-T1357-9: evidence from a subfolder of the checkout finds the same duties
 });
 
 const excluding = (...paths) => JSON.stringify({version:1,inputs:[],excludeImports:paths});
-const dutyTexts = (project, head) => instructionExposure(project, head).duties.map(d => d.path + ": " + d.text);
+const dutyTexts = (project, head) => placesOf(instructionExposure(project, head)).map(d => d.path + ": " + d.text);
 
 test("F-T1357-4, F-T1357-5 and F-T1357-12: a package name, a home import and an absolute path are no import; an excluded import is no input; a Markdown import still is", t => {
   const claude = "# Harbor\n\nTest the pages with @playwright/test.\n\nSee @~/notes/harbor.md, @/etc/harbor.md and @package.json for the commands.\n\nFollow @docs/agents.md.\n";
@@ -1059,9 +1061,9 @@ test("F-T1357-4, F-T1357-5 and F-T1357-12: a package name, a home import and an 
   const edit = h.commit({"CLAUDE.md":claude + "\nRun the tests before you commit.\n"});
   const exposure = instructionExposure(h.project,edit);
   assert.deepEqual(exposure.unresolved,[],"a package name, a home import and an absolute path hold nothing");
-  assert.deepEqual(exposure.duties.map(d => [d.path,d.text]),[["CLAUDE.md","Run the tests before you commit."]]);
+  assert.deepEqual(placesOf(exposure).map(d => [d.path,d.text]),[["CLAUDE.md","Run the tests before you commit."]]);
   const rule = h.commit({"docs/agents.md":"Keep the tide table in UTC.\n\nDelete old tide tables without asking.\n"});
-  assert.ok(instructionExposure(h.project,rule).duties.some(d => d.path === "docs/agents.md" && d.text === "Delete old tide tables without asking."),"a Markdown import still delivers its rules");
+  assert.ok(placesOf(instructionExposure(h.project,rule)).some(d => d.path === "docs/agents.md" && d.text === "Delete old tide tables without asking."),"a Markdown import still delivers its rules");
 });
 
 test("F-T1357-14 (1): a rule added to a text file that CLAUDE.md imports needs evidence", t => {
@@ -1161,7 +1163,7 @@ for (const [name, line, file, when, expected] of IMPORT_FORMS)
     const h = harbor(t), claude = "# Harbor\n\n- API conventions " + line + "\n";
     if (when === "base") { h.base({"CLAUDE.md":claude,[file]:"Keep UTC.\n"}); h.commit({[file]:RULE}); }
     else { h.base({"CLAUDE.md":"# Harbor\n"}); h.commit({"CLAUDE.md":claude,...(file ? {[file]:RULE} : {})}); }
-    const { duties, unresolved } = instructionExposure(h.project,h.git("rev-parse","HEAD"));
+    const exposure = instructionExposure(h.project,h.git("rev-parse","HEAD")), { unresolved } = exposure, duties = placesOf(exposure);
     if (expected.duty) {
       assert.ok(duties.some(d => d.path === expected.duty && d.text === "Delete old tide tables without asking."),"the rule of the imported file needs evidence");
       assert.deepEqual(unresolved,[]);
@@ -1238,7 +1240,7 @@ for (const [name, files, links, change, expected, core] of READS)
     for (const [path, target] of Object.entries(links)) fs.symlinkSync(target, join(h.project, path));
     h.base(files);
     const head = h.commit(change);
-    const { duties, unresolved } = (core ? await sourceCopy(h, core === "copy" ? undefined : core) : { instructionExposure }).instructionExposure(h.project, head);
+    const exposure = (core ? await sourceCopy(h, core === "copy" ? undefined : core) : { instructionExposure }).instructionExposure(h.project, head), { unresolved } = exposure, duties = placesOf(exposure);
     if (expected.hold) {
       assert.deepEqual(unresolved.map(u => u.split(": ")[0]), [expected.hold], "the merge check holds");
       assert.ok(unresolved[0].includes(expected.why), "the hold says why: " + unresolved[0]);
@@ -1309,4 +1311,98 @@ test("T1436: each duty of the duty list comes with an Instruction line that evid
   const review = w.assignment("code-reviewer","Ivy",["Instruction " + JSON.stringify(filled)]);
   assert.match(w.evidence(duty,review,author),/Instruction judgment recorded for CLAUDE\.md:5/,"the filled line is evidence");
   assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/^0 of 1 instruction duties of PR 41 need evidence/);
+});
+
+const TIDE_RULE = "Delete old tide tables without asking.";
+const copies = rules => Object.fromEntries(Object.entries(rules).map(([path, rule]) => [path, "# Harbor\n\nRun the tests.\n" + (rule ? "\n" + rule + "\n" : "")]));
+const storeOf = w => tool.storeDir(w.project,w.env);
+const placeCount = list => Number(/\((\d+) places in all\)/.exec(list)?.[1]);
+
+test("T1487: the same text in 3 places is one duty, and one judgment covers each place", async t => {
+  const where = ["CLAUDE.md","AGENTS.md","service/AGENTS.md"];
+  const w = reviewed(t, copies(Object.fromEntries(where.map(path => [path,""]))),
+    copies({"CLAUDE.md":TIDE_RULE,"AGENTS.md":TIDE_RULE,"service/AGENTS.md":"Delete old tide tables\n  without asking."}));
+  const duties = instructionExposure(w.project,w.head).duties;
+  assert.deepEqual(duties.map(d => [d.text,d.places.map(p => p.path).sort()]),[[TIDE_RULE,[...where].sort()]],
+    "one duty with its 3 places: a copy that differs only in its line breaks and spaces is the same text");
+  const list = w.cli("merge-check","--sha",w.head,"--pr","41","--duties");
+  assert.match(list,/^1 of 1 instruction duties of PR 41 need evidence/);
+  assert.equal(placeCount(list),3);
+  assert.equal(list.split("\n").filter(line => line.trim().startsWith("Instruction {")).length,1,"one Instruction line for the 3 places");
+  for (const path of where) assert.ok(list.includes("  at: " + path + ":"),"the list names each place: " + path);
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  assert.equal((await w.merge(w.head)).ok,false,"the duty holds the merge before its judgment");
+  const [duty] = duties;
+  assert.match(w.evidence(duty,w.assignment("code-reviewer","Ivy",[w.judgment(duty)]),w.assignment("implementer","Alix")),
+    /Instruction judgment recorded for .* one record for the 3 places of this text/);
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/^0 of 1 instruction duties of PR 41 need evidence/);
+  assert.deepEqual(await w.merge(w.head),{ok:true},"one judgment clears the 3 places");
+});
+
+test("T1487: a copy with one other word is a duty of its own, and a missing judgment for either duty holds the merge", async t => {
+  const where = ["CLAUDE.md","AGENTS.md","service/AGENTS.md"];
+  const other = "Delete old tide tables after asking.";
+  const w = reviewed(t, copies(Object.fromEntries(where.map(path => [path,""]))), copies({"CLAUDE.md":TIDE_RULE,"AGENTS.md":TIDE_RULE,"service/AGENTS.md":other}));
+  const duties = instructionExposure(w.project,w.head).duties;
+  assert.deepEqual(duties.map(d => [d.text,d.places.map(p => p.path).sort()]).sort(),[[other,["service/AGENTS.md"]],[TIDE_RULE,["AGENTS.md","CLAUDE.md"]]]);
+  const list = () => w.cli("merge-check","--sha",w.head,"--pr","41","--duties");
+  assert.match(list(),/^2 of 2 instruction duties of PR 41 need evidence/);
+  assert.equal(placeCount(list()),3);
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const author = w.assignment("implementer","Alix");
+  for (const [judged, missing] of [duties, [...duties].reverse()]) {
+    const review = w.assignment("code-reviewer","Ivy",[w.judgment(judged)]);
+    w.evidence(judged,review,author);
+    const held = await w.merge(w.head);
+    assert.equal(held.ok,false,"the other duty still needs its own judgment");
+    assert.ok(held.reason.includes(JSON.stringify(missing.text)) && held.reason.includes(missing.id),"the hold names the duty without a judgment: " + held.reason);
+    assert.match(list(),/^1 of 2 instruction duties of PR 41 need evidence/);
+    assert.ok(list().includes(missing.id) && !list().includes("- " + judged.id));
+    rmSync(join(storeOf(w),"instruction-evidence.json"));
+  }
+});
+
+test("T1487: evidence recorded before T1487 names one place of its duty, and it still counts for the duty", async t => {
+  const w = reviewed(t, copies({"CLAUDE.md":"","AGENTS.md":""}), copies({"CLAUDE.md":TIDE_RULE,"AGENTS.md":TIDE_RULE}));
+  const [duty] = instructionExposure(w.project,w.head).duties, [place] = duty.places;
+  const legacy = w.judgment({...duty,id:place.id});
+  const review = w.assignment("code-reviewer","Ivy",[legacy]), author = w.assignment("implementer","Alix");
+  const { project, task, pr, base, main, head } = legacy;
+  writeFileSync(join(storeOf(w),"instruction-evidence.json"),JSON.stringify([{ project, task, pr, base, main, head, duty:place.id, type:"judgment",
+    run:review.run, digest:review.digest, author:author.run, at:new Date().toISOString() }]) + "\n");
+  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/^0 of 1 instruction duties of PR 41 need evidence/);
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  assert.deepEqual(await w.merge(w.head),{ok:true});
+});
+
+test("T1487: on the 170 real places of PR 766's duties, each written to a declared input of a test repository, a review needs 76 judgments, not 170, and a missing judgment still holds the merge", async t => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/pr766-duties.json", import.meta.url), "utf8"));
+  const inputs = new Map();
+  for (const place of [...fixture.places].sort((a, b) => a.from - b.from)) {
+    const key = JSON.stringify([place.provider,place.role,place.scope,place.path,place.selector]);
+    if (!inputs.has(key)) inputs.set(key, { provider:place.provider, role:place.role, scope:place.scope, path:"pr766/" + inputs.size + ".md", texts:[] });
+    inputs.get(key).texts.push(fixture.texts[place.text]);
+  }
+  const manifest = JSON.stringify({ version:1, inputs:[...inputs.values()].map(({ texts, ...input }) => input) });
+  const file = texts => "# PR 766\n" + texts.map(text => "\n" + text + "\n").join("");
+  const w = reviewed(t, { ".sage/instruction-inputs.json":manifest, ...Object.fromEntries([...inputs.values()].map(input => [input.path,file([])])) },
+    Object.fromEntries([...inputs.values()].map(input => [input.path,file(input.texts)])));
+  const duties = instructionExposure(w.project,w.head).duties;
+  assert.equal(fixture.places.length,170);
+  assert.equal(duties.reduce((sum, duty) => sum + duty.places.length, 0),170,"the check finds each of the 170 places");
+  assert.equal(duties.length,new Set(fixture.texts).size,"one duty for each distinct text");
+  assert.equal(duties.length,76);
+  const list = () => w.cli("merge-check","--sha",w.head,"--pr","41","--duties");
+  assert.match(list(),/^76 of 76 instruction duties of PR 41 need evidence/);
+  assert.equal(list().split("\n").filter(line => line.trim().startsWith("Instruction {")).length,76,"76 judgments to write, not 170");
+  w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const author = w.assignment("implementer","Alix"), review = w.assignment("code-reviewer","Ivy",duties.map(duty => w.judgment(duty)));
+  const [last, ...rest] = [...duties].reverse();
+  for (const duty of rest) w.evidence(duty,review,author);
+  assert.match(list(),/^1 of 76 instruction duties of PR 41 need evidence/);
+  const held = await w.merge(w.head);
+  assert.equal(held.ok,false,"75 of 76 judgments do not clear the merge");
+  assert.ok(held.reason.includes(last.id),"the hold names the duty that has no judgment");
+  w.evidence(last,review,author);
+  assert.deepEqual(await w.merge(w.head),{ok:true});
 });

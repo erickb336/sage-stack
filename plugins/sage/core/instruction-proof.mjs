@@ -187,15 +187,16 @@ export function validateInstructionRecord(binding, reference, context, previous)
 export const instructionBinding = (project, task, pr, exposure, duty) =>
   ({ project, task, pr, base: exposure.base, main: exposure.main, head: exposure.head, duty: duty.id, text: duty.text });
 
-export const dutyPlace = duty => duty.path + ":" + duty.from + (duty.to > duty.from ? "-" + duty.to : "") +
-  " (" + [duty.provider, duty.role, duty.scope, duty.selector, duty.bindingSource].filter(Boolean).join(", ") + ")";
+export const dutyPlace = place => place.path + ":" + place.from + (place.to > place.from ? "-" + place.to : "") +
+  " (" + [place.provider, place.role, place.scope, place.selector, place.bindingSource].filter(Boolean).join(", ") + ")";
+export const dutyPaths = duty => duty.places.flatMap(place => [place.path, place.bindingSource]).filter(Boolean);
 
 export function* dutiesWithoutEvidence(exposure, records, project, pr, tasks, context) {
   const ours = records.filter(r => r.project === project && tasks.has(r.task) && r.pr === pr);
   for (const duty of exposure.duties) {
-    const paths = [duty.path, duty.bindingSource].filter(Boolean);
+    const paths = dutyPaths(duty), ids = new Set([duty.id, ...duty.places.map(place => place.id)]);
     const keeps = to => main => main === to || !!context.mainKeeps?.(main, to, paths);
-    const mine = ours.filter(r => r.duty === duty.id);
+    const mine = ours.filter(r => ids.has(r.duty));
     const groups = [[mine.filter(r => r.base === exposure.base && r.head === exposure.head && keeps(exposure.main)(r.main)), () => exposure, () => keeps(exposure.main)]];
     for (const head of new Set(mine.map(r => r.head)))
       if (head !== exposure.head && context.carries?.(head, exposure.head, tasks)) groups.push([mine.filter(r => r.head === head), r => r, r => keeps(r.main)]);
@@ -207,7 +208,7 @@ export function* dutiesWithoutEvidence(exposure, records, project, pr, tasks, co
       return matches.some(r => {
         if (r.type === "plan" || (plan && r.type !== "efficacy")) return false;
         try {
-          validateInstructionRecord(instructionBinding(project, r.task, pr, at(r), duty), r, { ...context, sameMain: sameMain(r) },
+          validateInstructionRecord(instructionBinding(project, r.task, pr, at(r), { ...duty, id: r.duty }), r, { ...context, sameMain: sameMain(r) },
             matches.find(p => p.task === r.task && p.base === r.base && p.type === "plan"));
           return true;
         } catch (error) { why = error.message; return false; }
@@ -222,7 +223,7 @@ export function missingInstruction(exposure, records, project, pr, tasks, contex
   if (exposure.unresolved?.length) return exposure.unresolved.join("; ") + ".";
   const { value: first } = dutiesWithoutEvidence(exposure, records, project, pr, tasks, context).next();
   if (!first) return "";
-  const { duty, why } = first;
-  return dutyPlace(duty) + " " + JSON.stringify(duty.text.length > 480 ? duty.text.slice(0,480) + "…" : duty.text) + " needs instruction evidence: " + why + ". Duty " + duty.id + "; base " +
+  const { duty, why } = first, more = duty.places.length - 1;
+  return dutyPlace(duty.places[0]) + (more ? " and " + more + " more place" + (more > 1 ? "s" : "") : "") + " " + JSON.stringify(duty.text.length > 480 ? duty.text.slice(0,480) + "…" : duty.text) + " needs instruction evidence: " + why + ". Duty " + duty.id + "; base " +
     exposure.base + "; main " + exposure.main + "; head " + exposure.head + "; project " + project + ". merge-check --sha " + exposure.head + " --pr " + pr + " --duties lists every such duty in full.";
 }
