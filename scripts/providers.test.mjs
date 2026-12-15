@@ -211,7 +211,7 @@ test("T51: Bash builtin spellings do not hide external executable identity", asy
     if (provider === "claude") {
       const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
       assert.equal(hook.agentProblem("COMMAND pr create", f.dir, bin), undefined, "gh under another name");
-      assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /an agent runs only these gh commands/);
+      assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /"gh repo delete" writes on GitHub: ask the chief to run it\.$/);
     }
   }
 });

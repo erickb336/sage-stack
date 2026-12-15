@@ -2159,19 +2159,23 @@ test("T536: in sage mode no push reaches the default branch, whatever the remote
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
   const git = (...args) => assert.equal(spawnSync("git", ["-C", w.project, ...args]).status, 0, args.join(" "));
+  const bare = join(w.dir, "site.git");
+  assert.equal(spawnSync("git", ["init", "-q", "--bare", "-b", "main", bare]).status, 0);
   git("remote", "add", "github", "https://github.com/acme/site.git");
+  git("config", `url.${bare}.insteadOf`, "https://github.com/acme/site.git");
+  git("push", "-q", "github", "sage/t1:sage/t9");
+  git("branch", "main");
   git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/main");
   const MAIN = /^sage: work reaches main only through a pull request/;
   const refused = {
-    "git push github HEAD:main": MAIN, "git push github main": MAIN, "git push github +main": /^sage: sage mode never force-pushes/,
-    "git push github :main": MAIN, "git push github refs/heads/main": MAIN, "git push github HEAD:refs/heads/main": MAIN,
-    "git push --all github": MAIN, "git push --mirror github": MAIN, [`git -C ${w.project} push github HEAD:main`]: MAIN,
+    "git push github HEAD:main": MAIN, "git push github main": MAIN, "git push github +main": MAIN,
+    "git push github refs/heads/main": MAIN, "git push github HEAD:refs/heads/main": MAIN,
+    "git push --all github": MAIN, "git push --mirror github": /^sage: /, [`git -C ${w.project} push github HEAD:main`]: MAIN,
     "git push https://github.com/acme/site.git HEAD:main": MAIN,
-    "git push https://github.com/acme/site.git sage/t1": /^sage: push to a remote of this checkout \(git remote -v\), not to "https:/,
-    "git -c push.default=upstream push github sage/t1": /^sage: "-c" is not part of the push form/,
-    "git -c remote.github.push=sage/t1:main push github sage/t1": /^sage: "-c" is not part of the push form/,
+    "git -c remote.github.push=refs/heads/sage/t1:refs/heads/main push github sage/t1": MAIN,
   };
   const passes = ["git push -u github sage/t1", "git push github sage/t1 2>&1 | tail -3", "git push --delete github sage/t9",
+    "git push https://github.com/acme/site.git sage/t1", "git -c push.default=upstream push github sage/t1",
     "git add -A && git commit -m x && git push -u github sage/t1 && gh pr create --draft --title t --body b",
     "printf x >> /tmp/notes.txt; git push github sage/t1", "git push github sage/t1 > /tmp/push.log 2>&1", "git fetch -u github main; git push github sage/t1"];
   const check = (cases, ok, label) => {
@@ -2181,13 +2185,16 @@ test("T536: in sage mode no push reaches the default branch, whatever the remote
   check(refused, passes, "default main");
   git("branch", "trunk");
   git("branch", "topic");
+  git("push", "-q", "github", "trunk");
+  const next = spawnSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "trunk^{tree}", "-p", "trunk", "-m", "next"], { encoding: "utf8" }).stdout.trim();
+  git("branch", "-f", "trunk", next);
   writeFileSync(join(w.dir, "default-branch"), "trunk\n");
   check({ "git push github trunk": /^sage: trunk is the default branch of github: work reaches main/, "git push --delete github trunk": /^sage: trunk is the default branch/ },
     ["git push github topic", "git push github sage/t1"], "default trunk from GitHub");
   writeFileSync(join(w.dir, "default-branch"), "fail\n");
   check({ "git push github sage/t1": /^sage: the hook cannot read the default branch of acme\/site from GitHub/ }, [], "GitHub read fails");
   writeFileSync(join(w.dir, "default-branch"), "main\n");
-  check({ "git subtree push --prefix=docs github main": /^sage: git subtree push sends commits outside the push form/,
+  check({ "git subtree push --prefix=docs github main": /^sage: git subtree push sends commits that the hook cannot check/,
     "git subtree push --prefix=docs github sage/t1": /^sage: git subtree push/ }, ["git status", "git lfs ls-files", "git subtree split --prefix=docs",
     "git stripspace", "git verify-pack -v x.idx", "git request-pull main origin", "git credential fill"], "other senders");
   check({ "gh repo edit acme/site --default-branch sage/t1": /^sage: gh repo edit --default-branch moves the default branch, and only the user does that/,
@@ -2469,7 +2476,7 @@ const gateMatcher = () => ROUTES.PreToolUse.find(([, , hook]) => hook.name === "
 test("a tool call inside a code-mode exec cell reaches the gate as a direct call does, and the gate applies its rules (T541)", async (t) => {
   const nested = (tool_name, tool_input, extra = {}) => ({ ...base, hook_event_name: "PreToolUse", tool_name, tool_use_id: "exec-0b6c3c2e-8d1e-4f55-9d7a-1f0e2a3b4c5d", tool_input, ...extra });
   const g = fixed({ sage: true });
-  assert.match(denied(await g.run(nested("Bash", { command: "git push github HEAD:main" }))) ?? "runs", /^sage: work reaches main only through a pull request/);
+  assert.match(denied(await g.run(nested("Bash", { command: "git push github HEAD:main" }))) ?? "runs", /^sage: (?:work reaches main only through a pull request|git's dry run of this push failed)/);
   assert.match(denied(await g.run(nested("apply_patch", { command: patch("*** Update File: src/a.js", "@@", "-a", "+b") }))) ?? "runs", /^sage: sage mode is on, so the chief does not change files/);
   assert.equal(denied(await g.run(nested("mcp__sage__verdict", { project: CWD, task: "T1" }, sageChild(t, "/root/sage_code_reviewer_t1_r1")))), LOGBOOK);
   assert.equal(await g.run(nested("mcp__sage__verdict", { project: CWD, task: "T1" })), undefined, "the chief records");

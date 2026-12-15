@@ -3747,9 +3747,9 @@ test("F-T815-14: a long word keeps its start and its end, so the root part shows
 test("F-T815-17, F-T815-6: command -v and -V run nothing; gh api with a bundled -iX reads its method", async () => {
   for (const command of ["command -v gh", "command -V ps", "command -v ps && echo found", "command -pv kill"]) assert.equal(await refusal(command), undefined, command);
   assert.match((await refusal("command kill 1")) ?? "", /standing order 14/, "command <program> runs it");
-  assert.match((await refusal("command gh pr close 1")) ?? "", /"gh pr close" is not one of them/);
+  assert.match((await refusal("command gh pr close 1")) ?? "", /"gh pr close" writes on GitHub: ask the chief to run it\.$/);
   for (const [command, method] of [["gh api -iXDELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX DELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX POST repos/o/r/issues", "POST"]]) {
-    assert.match((await refusal(command)) ?? "", new RegExp(`"gh api ${method}" is not one of them`), command);
+    assert.match((await refusal(command)) ?? "", new RegExp(`"gh api ${method}" writes on GitHub: ask the chief to run it\\.$`), command);
   }
   assert.equal(await refusal("gh api -i repos/o/r/pulls"), undefined, "a GET with -i passes");
 });
