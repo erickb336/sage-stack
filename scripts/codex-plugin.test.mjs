@@ -133,7 +133,10 @@ test("T677 lifecycle: startup and resume turn autopilot off in the mode file; a 
   }
 });
 
-test("the SessionStart hook gives a trusted install no warning for a newer Codex either (R1665-3, T1454)", (t) => {
+test("the SessionStart hook gives a trusted install a merge warning only below Codex 0.164 (R1665-3, T1454)", (t) => {
+  const old = installed(t, { trust: ALL, cliVersion: "0.163.0" }).run({ hook_event_name: "SessionStart", source: "startup" });
+  assert.match(old.systemMessage, /Autopilot merges only in Codex 0\.164 and later/);
+  assert.doesNotMatch(JSON.stringify(old), /not tested/);
   const { run } = installed(t, { trust: ALL, cliVersion: "0.164.0" });
   for (const source of ["startup", "resume", "clear"]) {
     assert.deepEqual(run({ hook_event_name: "SessionStart", source }), output(`sage 0.1.0 is installed. Codex 0.164.0. sage hooks: 8 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`), source);

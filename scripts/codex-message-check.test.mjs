@@ -53,6 +53,9 @@ test("entry and compaction give the presentation skill, and Stop lets ordinary r
 test("a chief message that names its kind and misses its shape is stopped once, with the kind and each problem, and each miss is one count line with no message text", (t) => {
   const s = setup(t), start = Date.now();
   assert.match(s.note(s.prompt("sage mode")), /You are the user's chief of staff/);
+  assert.equal(s.stop(QUESTION), undefined);
+  assert.equal(s.stop(null), undefined, "a turn with no final message");
+  assert.deepEqual(s.count(), []);
   const out = s.stop(MISSED);
   assert.equal(out.decision, "block");
   assert.match(out.reason, /a question needs "Due"/);

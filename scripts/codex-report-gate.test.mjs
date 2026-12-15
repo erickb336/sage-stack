@@ -456,7 +456,7 @@ test("role.mjs prints the role text and the sage report, and refuses an unknown 
   assert.equal(bad.stderr, "sage: Unknown child role. Give one role from references/roles.md.\n");
 });
 
-test("T925, T946: role.mjs gives each role, and the mode hook gives the chief, the principles of core's role map, and no other principle", async () => {
+test("T925, T946: each role gets its principles, approval guidance and report, and the mode hook gives the chief its principles", async () => {
   const { ROLE_PRINCIPLES } = await import(pathToFileURL(join(ROOT, "plugins/sage-codex/core/index.mjs")).href);
   const { chiefText } = await import(pathToFileURL(join(ROOT, "plugins/sage-codex/hooks/sage-codex-hook.mjs")).href);
   const title = (name) => /^name: (.+)$/m.exec(readFileSync(join(ROOT, "principles", `${name}.md`), "utf8"))[1];
@@ -467,12 +467,24 @@ test("T925, T946: role.mjs gives each role, and the mode hook gives the chief, t
   assert.deepEqual([...part.matchAll(/^## (.+)$/gm)].map(([, t]) => t), ["Prove it works", "Test behaviour, not implementation", "Explain the number"]);
   assert.match(part, /^\n# The principles of your role\n\n## Prove it works\n\nVerify the result by checking the real thing directly\./);
   const all = [...new Set(Object.values(ROLE_PRINCIPLES).flat())];
+  const approvals = /\n\*\*Approvals in Codex\.\*\* Read the active sandbox and approval policy\.[\s\S]*With approval policy `never`, never request escalated permissions\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
+  const refusals = /\n\*\*Sandbox refusals in Codex\.\*\* Follow the active approval policy\.[\s\S]*A refusal is not a failed check or a finding\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
   for (const [name, principles] of Object.entries(ROLE_PRINCIPLES)) {
     const text = texts[name];
     for (const p of all) {
       const has = ["chief-of-staff", "lead"].includes(name) ? text.includes(`/skills/principle-${p}/SKILL.md\``) : text.includes(`\n## ${title(p)}\n`);
       assert.equal(has, principles.includes(p), `${name} ${p}`);
     }
+    if (name === "chief-of-staff") continue;
+    const needsApproval = ["lead", "implementer", "designer", "arena-judge"].includes(name);
+    assert.match(text, needsApproval ? approvals : refusals, name);
+    assert.doesNotMatch(text, needsApproval ? /Sandbox refusals in Codex/ : /Approvals in Codex/, name);
+  }
+  for (const [name, heading] of [["investigate", "# Investigate"], ["evidence-review", "# Evidence review"]]) {
+    const [instructions, report] = texts[name].split("\n# The sage report\n");
+    assert.ok(instructions.startsWith(heading + "\n"), name);
+    assert.match(instructions, /read-only/, name);
+    for (const field of REPORT_FIELDS) assert.match(report, new RegExp(`^${field} +`, "m"), `${name} ${field}`);
   }
   const paths = (text) => [...text.matchAll(/`(\/[^`]+\/principle-[a-z-]+\/SKILL\.md)`/g)].map(([, path]) => path);
   assert.equal(paths(chief).length, 6, "the chief's six principles");
