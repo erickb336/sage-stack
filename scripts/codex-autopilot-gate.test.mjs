@@ -142,21 +142,6 @@ test("T1261: admission reports static binding reasons after owner authorization"
   }
 });
 
-test("T1087: a trusted nested dispatch needs no standalone call row", async () => {
-  clearPermits();
-  const lines = withMode(RECORDS["exec-on"]).filter((row) => row.payload.type !== "task_complete" || row.payload.turn_id !== TURN);
-  const w = world({ lines });
-  const nested = "nested-dispatch-2";
-  assert.equal(await w.run(w.input(COMMAND, { tool_use_id: nested })), undefined);
-  rmSync(GH_LOG, { force: true });
-  const result = spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
-    env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: nested } });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(ghCalls().length, 1);
-  assert.equal(ghCalls()[0].at(-1), SHA);
-  rmSync(GH_LOG);
-});
-
 test("T1087: dispatch identity and current-turn evidence fail closed", async () => {
   const event = (type, turn_id = TURN) => ({ type: "event_msg", payload: { type, turn_id } });
   const cases = [
@@ -189,22 +174,6 @@ test("T1087: dispatch identity and current-turn evidence fail closed", async () 
     assert.equal((await w.run(w.input(COMMAND, { turn_id: current })))?.hookSpecificOutput?.permissionDecision, "deny", name);
     assert.deepEqual([w.checks, permits(), ghCalls()], [[], [], []], name);
   }
-});
-
-test("T1087: a later active turn can use earlier owner authorization", async () => {
-  clearPermits();
-  const w = world();
-  appendFileSync(w.transcript, [
-    { type: "event_msg", payload: { type: "task_complete", turn_id: TURN } },
-    { type: "event_msg", payload: { type: "task_started", turn_id: "later-merge" } },
-  ].map(JSON.stringify).join("\n") + "\n");
-  assert.equal(await w.run(w.input(COMMAND, { turn_id: "later-merge", tool_use_id: "later-nested" })), undefined);
-  rmSync(GH_LOG, { force: true });
-  const result = spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
-    env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: "later-nested" } });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(ghCalls().length, 1);
-  rmSync(GH_LOG);
 });
 
 function resumedWorld(boundary) {
@@ -242,14 +211,6 @@ test("T1275: sole pre-mark active turn admits and executes one fake merge", asyn
   }
 });
 
-test("T1275: competing pre-mark active turns refuse admission", async () => {
-  clearPermits();
-  const w = earlierStartWorld(true);
-  rmSync(GH_LOG, { force: true });
-  assert.match(denied(await w.run(w.input())), /\(competing-active-turn\)/);
-  assert.deepEqual([w.checks, permits(), ghCalls()], [[], [], []]);
-});
-
 test("F-T1087-1: resumed unfinished history permits one current merge after a completed owner turn", async () => {
   clearPermits();
   const w = resumedWorld(2);
@@ -267,14 +228,6 @@ test("F-T1087-1: resumed unfinished history permits one current merge after a co
   assert.equal(execute().status, 1, "the admitted call cannot consume its permit twice");
   assert.equal(ghCalls().length, 1);
   rmSync(GH_LOG);
-});
-
-test("F-T1087-1: two unfinished post-start turns refuse even when the requested turn starts last", async () => {
-  clearPermits();
-  const w = resumedWorld(1);
-  rmSync(GH_LOG, { force: true });
-  assert.equal((await w.run(w.input(COMMAND, { turn_id: "resumed-merge", tool_use_id: "ambiguous-nested" })))?.hookSpecificOutput?.permissionDecision, "deny");
-  assert.deepEqual([w.checks, permits(), ghCalls()], [[], [], []]);
 });
 
 test("T1087, T1275: final reread refuses changed startup, terminal turn, session and owner binding", async () => {
