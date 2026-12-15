@@ -477,7 +477,8 @@ The hook holds each agent to its own things:
 | --- | --- | --- |
 | `TaskStop` (Claude) | A background task that the hook saw this agent start: the task id from the result of its own Bash call with `run_in_background` true, or of its own Monitor call. | Any other task id, and every agent. A lead stops no task. |
 | `rm -r`, `rm -rf`, `git worktree remove --force` (Claude and Codex) | A path in its run's own scratch folder: a folder named after its run id in the temp folder, such as `<scratch>/R12/` (standing order 20). | Any other path, a pattern or a variable. Every such removal when the hook cannot tell the run: the brief has no run line, or the Codex name no `_r<n>`. |
-| A shell write by a reviewer, QA, the PE, investigate or the evidence review (Claude and Codex; T1485) | A write into any folder that is not protected, such as its scratch folder, and every command whose target the hook cannot tell, such as code in `node -e` or a path that starts with a variable. The investigate agent also writes its pages in its task's pages folder. | A write whose target the hook can name in a protected place, with any write program (`rm`, `cp`, `ln`, `install`, `dd of=`, `tar -x`, `unzip`, `patch`, `perl -i`, `find -delete`, `curl -O`, `wget`, `scp`, `sqlite3`, `openssl -out` and the others; a program that writes into its folder names the command's folder): the project's checkouts (the main checkout and each task worktree), the sage worktrees folder (other tasks' worktrees and the pages folders), the logbook, `~/.claude`, `~/.codex`, `~/.ssh`, the git settings (`~/.gitconfig` and `~/.config/git`, so also `git config --global`) and the shell start files. Also git that changes a checkout there, such as `git reset --hard`, `git checkout -- .`, `git checkout <sha>`, `git clean -f` and `git commit`. A lead keeps the older rule: it writes only into the temp folder. |
+| A shell write by a reviewer, QA, the PE, investigate or the evidence review (Claude and Codex; T1485) | A write into any folder that is not protected, such as its scratch folder (the temp folder, or the logbook's run scratch folder `~/sage-worktrees/<logbook>/scratch`), and every command whose target the hook cannot tell, such as code in `node -e` or a path that starts with a variable. The investigate agent also writes its pages in its task's pages folder. | A write whose target the hook can name in a protected place, with any write program (`rm`, `cp`, `ln`, `install`, `dd of=`, `tar -x`, `unzip`, `patch`, `perl -i`, `find -delete`, `curl -O`, `wget`, `scp`, `sqlite3`, `openssl -out` and the others; a program that writes into its folder names the command's folder): the project's checkouts (the main checkout and each task worktree), the sage worktrees folder (other tasks' worktrees and the pages folders), the logbook, `~/.claude`, `~/.codex`, `~/.ssh`, the git settings (`~/.gitconfig` and `~/.config/git`, so also `git config --global`) and the shell start files. Also git that changes a checkout there, such as `git reset --hard`, `git checkout -- .`, `git checkout <sha>`, `git clean -f` and `git commit`. A lead keeps the older rule: it writes only into the temp folder. |
+| A file edit by a reviewer, QA, the PE, investigate, the evidence review or a lead: Write, Edit, MultiEdit and NotebookEdit in Claude, `apply_patch` in Codex (Claude and Codex; T1499) | A file in its scratch places, outside the project: the temp folder and the logbook's run scratch folder. The investigate agent also edits its pages in its task's pages folder. | Any other file, also in a protected place. |
 | `claude plugin ...` or `codex plugin ...` (Claude and Codex; T1446) | The same command sets `HOME` to a literal folder under the temp folder, outside your home and the project, and the config folder (`CLAUDE_CONFIG_DIR`, or `CODEX_HOME`, or the one under that `HOME`) is there too. For example `HOME=/tmp/R12/home CLAUDE_CONFIG_DIR=/tmp/R12/home/.claude claude plugin list`. | The real home, or a home that the hook cannot read: an `export` or a sourced env file before it, a variable, or a `bash -c` inside. Your installed plugins and marketplace clones stay as you set them. `claude --version` and `codex --version` pass. |
 
 The second row holds for every role except the implementer, which may change its own worktree, and the lead. `git worktree remove` without `--force` passes as before: git refuses a worktree with changes.
@@ -837,20 +838,22 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
+The merge check names the first affected file, line, role, duty ID and revisions, and how many more places the duty has. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
 
 The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
-For each duty that still needs evidence, it prints the duty ID, the file and line, the readers, and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
+A duty is one changed text with each place that delivers it. For example, a rule in a source file and in its built copies for Claude and Codex is one duty with three places, so a reviewer judges it once.
+
+For each duty that still needs evidence, the list prints the duty ID, each place (the file, line and readers), and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
 
 The code reviewer runs it at each review, also when its brief names no duty. It copies the line of each duty under EVIDENCE of its report and fills in `decision`, `consequence` and `reason`. `evidence` refuses an empty value.
 
 A new head needs a fresh check. Two cases keep a record:
 
 - **A new tip of main** keeps a record when the commits of main since the record do not change the duty's file. When they change it, the duty needs a fresh review.
-- **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same file, place, readers and text. A duty that the merge moves or changes gets a new ID and needs a fresh review.
+- **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same text at the same places, with the same readers. A duty gets a new ID, and needs a fresh review, when the merge moves or changes one of its places, also when its other places stay the same.
 
 A clean verdict on a merged head, also of a review that gives instruction evidence, does not stop the carry of the clean cycles or of the evidence. So after a merge of main, a review of the new duties or of the merge does not make the head need a new QA run, or a fresh judgment of the duties that kept their IDs.
 
@@ -912,7 +915,12 @@ Keep custom loaders and their declarations together. The optional `loaders` obje
 
 Sage trusts a loader digest only when the default branch registers it. When a pull request registers a new digest, the loader's code is one duty: an independent reviewer judges what it now gives each role. The digests of the Codex role loader and role map in Sage's provider map work the same way.
 
-Sage checks the rules that a change adds or expands. Each paragraph, list item or table row is one duty, so a change of one row of a table is one duty. A change that removes a rule from an instruction file makes no duty today.
+Sage checks the rules that a change adds or expands. A change that removes a rule from an instruction file makes no duty today.
+
+- **A place:** each paragraph, list item or table row, so a change of one row of a table is one place.
+- **A duty:** the places with the same text. A duty needs one judgment.
+- **The same text:** two texts are the same when they differ only in spaces and line breaks. Any other difference, also one word, makes a separate duty.
+- **An older record:** a record made before sage grouped the places names one place, not a duty. It does not count, so the duty needs a fresh judgment.
 
 A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
 

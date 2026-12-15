@@ -1023,10 +1023,7 @@ function readOnlyRole(agentType) {
   const role = String(agentType).replace(/^sage:/i, "").toLowerCase();
   try { return { role, denied: core.roleEditDenied({ sage: true, role }), known: true }; } catch { return { role, denied: true }; }
 }
-function scratchOf(role, cwd) {
-  if (role !== "investigate") return core.TEMP;
-  try { return [...core.TEMP, stateTool.pagesRoot(realpathSync.native(cwd), process.env)]; } catch { return core.TEMP; }
-}
+const scratchOf = (role, cwd) => core.readOnlyScratch?.(role, () => stateTool.pagesRoot(realpathSync.native(cwd), process.env));
 export function readOnlyWrite(agentType, commands, cwd) {
   const { role, denied, known } = readOnlyRole(agentType);
   if (!denied) return undefined;
@@ -1050,21 +1047,8 @@ function helperRemoval(input, commands, cwd, slots) {
 export function readOnlyFile(input) {
   const { role, denied } = readOnlyRole(input.agent_type);
   if (!denied) return undefined;
-  const ti = input.tool_input ?? {}, paths = [ti.file_path, ti.notebook_path].filter((p) => p !== undefined);
-  let outside = paths.length ? undefined : "";
-  try {
-    const cwd = input.cwd ?? process.cwd(), project = canonical(cwd), scratch = scratchOf(role, cwd).map(canonical);
-    const inside = (path) => {
-      if (typeof path !== "string" || !path) return false;
-      const file = canonical(from(cwd, path)), under = (folder) => file.startsWith(folder.endsWith(sep) ? folder : folder + sep);
-      return file !== project && !under(project) && scratch.some(under);
-    };
-    outside ??= paths.find((path) => !inside(path));
-  } catch {
-    outside ??= paths[0];
-  }
-  if (outside === undefined) return undefined;
-  return `in sage mode, the ${role} agent changes no project files, so its ${input.tool_name} of ${quoted(outside)} is refused. ${role === "investigate" ? core.READ_ONLY_PAGE_NOTE : "Report the finding instead."} A file in your scratch folder in the temp folder passes, with a literal path (for example /tmp/<run>/notes.md).`;
+  const ti = input.tool_input ?? {}, cwd = input.cwd ?? process.cwd(), paths = [ti.file_path, ti.notebook_path].filter((p) => p !== undefined);
+  try { return core.readOnlyFile(role, input.tool_name, paths, cwd, scratchOf(role, cwd)); } catch { return `in sage mode, the ${role} agent changes no project files, and the sage core cannot load, so the hook refuses this ${input.tool_name}. Reinstall or update the sage plugin.`; }
 }
 
 export function programsRun(command, cwd, path = process.env.PATH ?? "", options) {

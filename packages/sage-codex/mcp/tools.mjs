@@ -161,7 +161,7 @@ export const TOOLS = {
   merge_check: {
     describe: "Check whether this chief may merge the reviewed head. It lists every gap at once, the chief's step (checks-pass) last. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
     input: { sha, pr: count("the pull request number"), cycles: count("a higher count of clean cycles"), head: optional("the pull request's branch"),
-      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass"),
+      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass: each changed text once, with each place that delivers it"),
       ready: z.literal(true).optional().describe("true for a lead before it reports ready: it passes when every gap left is the chief's step (checks-pass), and refuses with the whole list otherwise") },
     argv: () => ["merge-check"],
   },

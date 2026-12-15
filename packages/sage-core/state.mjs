@@ -2,7 +2,7 @@
 import { SPEND_FIELDS, USAGE_FIELDS, measureTotals, spendText, tokenCount, usageText, usageRegistry, usageSnapshot, validUsageSnapshot, usageSummary } from "./usage.mjs";
 import { gitPaths, readLocalGit } from "./local-git.mjs";
 import { instructionExposure, instructionTestCommands } from "./instruction-inputs.mjs";
-import { dutiesWithoutEvidence, dutyPlace, instructionBinding, missingInstruction, passedCases, reportDigest, validateInstructionRecord } from "./instruction-proof.mjs";
+import { dutiesWithoutEvidence, dutyPaths, dutyPlace, instructionBinding, missingInstruction, passedCases, reportDigest, validateInstructionRecord } from "./instruction-proof.mjs";
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -820,11 +820,14 @@ function dutyList(project, { sha, pr }, env) {
     return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
   });
   const line = duty => "Instruction " + visibleJSON({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" });
+  const places = exposure.duties.reduce((sum, duty) => sum + duty.places.length, 0);
   return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
+    `A duty is one changed text with each place that delivers it (${places} places in all): one judgment covers each place of its duty.`,
     `The reviewer copies the Instruction line of each duty below, as one line, under EVIDENCE of its report, and fills in "decision", "consequence" and "reason"; an empty value is refused.${ids.length > 1 ? ` "task" is the task that records it: ${ids.join(" or ")}.` : ""}`,
     `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
     `Record each duty with sage evidence <T> --pr ${pr} --sha ${exposure.head} --duty <id> --type <type> --run <the review run>; --digest and --author are optional.`,
-    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${visible(dutyPlace(duty))}`, `  needs: ${visible(why)}`, `  ${line(duty)}`])].join("\n");
+    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${duty.places.length} place${duty.places.length > 1 ? "s" : ""}`,
+      ...duty.places.map(place => `  at: ${visible(dutyPlace(place))}`), `  needs: ${visible(why)}`, `  ${line(duty)}`])].join("\n");
 }
 
 function recordInstruction(dir, project, task, opt, env) {
@@ -843,7 +846,7 @@ function recordInstruction(dir, project, task, opt, env) {
   const same = r => r.duty === ref.duty && r.task === ref.task && r.project === ref.project && r.pr === ref.pr &&
     r.main === ref.main && r.base === ref.base && r.head === ref.head;
   const context = instructionContext(dir, read(dir, "runs"), read(dir, "ledger"), checkoutTop(project));
-  const sameMain = main => main === exposure.main || context.mainKeeps(main, exposure.main, [duty.path, duty.bindingSource].filter(Boolean));
+  const sameMain = main => main === exposure.main || context.mainKeeps(main, exposure.main, dutyPaths(duty));
   try { validateInstructionRecord(binding, ref, { ...context, sameMain }, records.find(r => same(r) && r.type === "plan")); } catch (e) { refuse(e.message + ". Nothing changed."); }
   const prior = records.find(r => same(r) && r.type === ref.type && r.run === ref.run);
   if (prior && Object.entries(ref).every(([k,v]) => prior[k] === v)) return "Instruction evidence already recorded for " + ref.duty;
@@ -852,7 +855,8 @@ function recordInstruction(dir, project, task, opt, env) {
   const content = JSON.stringify([...records, { ...ref, ...started, at: new Date().toISOString() }]) + "\n";
   if (Buffer.byteLength(content) > (4 << 20)) refuse("The instruction evidence file would exceed 4 MiB.");
   swap(instructionFile(dir), content);
-  return "Instruction " + ref.type + " recorded for " + visible(duty.path) + ":" + duty.from + " on " + ref.head;
+  return "Instruction " + ref.type + " recorded for " + [...new Set(duty.places.map(place => visible(place.path) + ":" + place.from))].join(", ") + " on " + ref.head +
+    (duty.places.length > 1 ? ": one record for the " + duty.places.length + " places of this text" : "");
 }
 
 function keepReport(project, { task, run, role, sha = "", text } = {}, env = process.env) {
