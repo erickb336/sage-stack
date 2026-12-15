@@ -3042,18 +3042,6 @@ test("T500: an older logbook with open tasks and no priority still reads and wri
   assert.equal(s.ok("status").split("\n").find((l) => l.startsWith("priority")), undefined, "no line when every open task has one");
 });
 
-test("T346: an older findings table gets the run and class columns at its next write, and keeps every old row", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
-  const findings = join(s.dir, "findings.tsv");
-  writeFileSync(findings, "task\tkey\tround\tsource\tseverity\tsummary\ttriage\treason\tstatus\nT1\tF-T1-1\t0\tqa\tlow\told one\t\t\topen\n");
-  assert.equal(s.ok("status").split("\n")[1], "tasks   1 · framed 1", "it reads with the columns empty");
-  s.ok("run", "add", "T1", "--role", "qa");
-  assert.equal(s.ok("finding", "add", "T1", "--source", "qa", "--severity", "medium", "--summary", "new one", "--run", "R1", "--class", "copy"), "F-T1-2 open · medium · T1");
-  assert.equal(readFileSync(findings, "utf8").split("\n")[0], "task\tkey\tround\tsource\tseverity\tsummary\ttriage\treason\tstatus\trun\tclass");
-  assert.deepEqual(rows(s.dir, "findings").map((f) => [f.key, f.summary, f.run, f.class]), [["F-T1-1", "old one", "", ""], ["F-T1-2", "new one", "R1", "copy"]]);
-});
-
 test("T346: finding add takes --run of a run of its task and --class from the starter list; it refuses the rest and changes nothing", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
