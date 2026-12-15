@@ -6,9 +6,11 @@ In sage's words, the **chief** is the main session in sage mode: your chief of s
 
 ## Try a local sample
 
-In Claude Code, Codex desktop or the Codex terminal, ask the chief in your shared project for a local prototype. For example, “Show me a local sample where I choose pickup or delivery and see a confirmation.” Use invented details. You need the usual plugin, sage mode on in that session and a browser.
+In Claude Code, Codex desktop or the Codex terminal, ask the chief in your shared project for a local prototype. For example, “Show me a local sample where I choose pickup or delivery and see a confirmation.” Use invented details. You need the usual plugin and a browser.
 
-In Codex, the first sample also makes the session a chief of the project. It takes no work and changes no task.
+Turn sage mode on in that session, so that the chief follows the sample steps. A session with sage mode off can make a sample too.
+
+In Claude Code and in Codex, the first sample also makes the session a chief of the project, as the first change of any chief does. It takes no task and changes no task owner. In sage mode, each chief of the project applies your board answers to questions that no chief owns, so this session can apply them too.
 
 The chief gives you the file path. Open it in your system browser if the chat cannot open local files.
 
@@ -369,6 +371,27 @@ Known limits:
 - A page loads nothing and runs only its own switch, but a page that you open can still send its own content out, for example through a link in it. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address.
 - A terminal with an East Asian wide setting draws the box marks two columns wide, so a picture there can look broken.
 
+### Pictures while a screen or a design takes shape
+
+On a task of kind ui or design, you see the work while it is built, not only at the end. At each step, the agent saves a screenshot and a one-line note. The chief shows each one to you at once, on a progress page that opens on your phone.
+
+The progress page is one HTML file for each task, `updates/index.html` in the task's pages folder:
+
+- It has every update so far, newest first: the note, its time and the picture.
+- The pictures are in the file itself, so the page needs no server, no network and no script.
+- In Claude Code, the chief sends you the page at each new update, so that it opens in the Claude app on your phone. A short progress note in the chat names it too.
+
+| Who works | When you get a picture |
+| --- | --- |
+| The implementer that builds the screens | The first screen that renders; each state or flow when it starts to work; the polished version, before its report |
+| The designer, and each arena candidate | The first sketch; each state when it is drawn; the page before the final |
+
+- Each note says what changed. The agent does not wait for your answer, so the work goes on.
+- To steer, answer the note: the chief passes your words to the running lead, or puts them in the next brief. A product question still comes to you as a question.
+- The pictures stay in the task's pages folder, under `updates/`, so the board's list of the task's pages shows them too.
+- The agents save each picture at most 720 px wide. A picture over 400 KB shows as a line of text on the page, with its file name.
+- In Claude Code, the chief wakes at each new note. In Codex, the chief looks each time that it checks its agents, at least every 2 minutes.
+
 ## The lead and the models
 
 Each task with a build gets one lead. The chief records a lead run and starts the lead in the background with the name `lead-T<n>` (in the desktop app, the first word of its description). An investigation has no pull request, so the chief runs it without a lead.
@@ -454,9 +477,17 @@ The hook holds each agent to its own things:
 | --- | --- | --- |
 | `TaskStop` (Claude) | A background task that the hook saw this agent start: the task id from the result of its own Bash call with `run_in_background` true, or of its own Monitor call. | Any other task id, and every agent. A lead stops no task. |
 | `rm -r`, `rm -rf`, `git worktree remove --force` (Claude and Codex) | A path in its run's own scratch folder: a folder named after its run id in the temp folder, such as `<scratch>/R12/` (standing order 20). | Any other path, a pattern or a variable. Every such removal when the hook cannot tell the run: the brief has no run line, or the Codex name no `_r<n>`. |
+| A shell write by a reviewer, QA, the PE, investigate or the evidence review (Claude and Codex; T1485) | A write into any folder that is not protected, such as its scratch folder, and every command whose target the hook cannot tell, such as code in `node -e` or a path that starts with a variable. The investigate agent also writes its pages in its task's pages folder. | A write whose target the hook can name in a protected place, with any write program (`rm`, `cp`, `ln`, `install`, `dd of=`, `tar -x`, `unzip`, `patch`, `perl -i`, `find -delete`, `curl -O`, `wget`, `scp`, `sqlite3`, `openssl -out` and the others; a program that writes into its folder names the command's folder): the project's checkouts (the main checkout and each task worktree), the sage worktrees folder (other tasks' worktrees and the pages folders), the logbook, `~/.claude`, `~/.codex`, `~/.ssh`, the git settings (`~/.gitconfig` and `~/.config/git`, so also `git config --global`) and the shell start files. Also git that changes a checkout there, such as `git reset --hard`, `git checkout -- .`, `git checkout <sha>`, `git clean -f` and `git commit`. A lead keeps the older rule: it writes only into the temp folder. |
 | `claude plugin ...` or `codex plugin ...` (Claude and Codex; T1446) | The same command sets `HOME` to a literal folder under the temp folder, outside your home and the project, and the config folder (`CLAUDE_CONFIG_DIR`, or `CODEX_HOME`, or the one under that `HOME`) is there too. For example `HOME=/tmp/R12/home CLAUDE_CONFIG_DIR=/tmp/R12/home/.claude claude plugin list`. | The real home, or a home that the hook cannot read: an `export` or a sourced env file before it, a variable, or a `bash -c` inside. Your installed plugins and marketplace clones stay as you set them. `claude --version` and `codex --version` pass. |
 
 The second row holds for every role except the implementer, which may change its own worktree, and the lead. `git worktree remove` without `--force` passes as before: git refuses a worktree with changes.
+
+**The stop check** (Claude, T1485) is the backup for a write that the hook could not tell. When a lead starts a read-only helper, the hook keeps the HEAD commit and the `git status` lines of the main checkout and of the task's branch worktree, and it reads them again at the helper's stop. When one differs, the lead's wait names the changed checkout on the helper's line, and the lead adds a finding to that run.
+
+- The check does not see a second edit of a file that was already changed, an ignored file, a new file in a folder that git already shows as untracked, or a change that was undone before the stop.
+- A change by another agent or by you in the same time shows too, so the lead looks before it adds the finding.
+- When git is missing or slow, the check is skipped. It never blocks the helper's stop.
+- Codex has no stop check yet.
 
 **A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
 

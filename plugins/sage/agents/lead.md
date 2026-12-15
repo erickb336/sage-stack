@@ -29,6 +29,8 @@ Follow each hook refusal (`sage:`). Never work around it. If no allowed command 
 | `sage:ux-reviewer` | For a task with screens, flows or copy. |
 | `sage:qa` | Runs the checks and the app, walks each changed flow, and tries to break it. |
 
+When the task's kind is ui or design, name the task's pages folder in the implementer's brief: it saves its updates there.
+
 You start no other agent. Your helpers start none. At most 9 helpers run at once. The project's agent cap (`max_agents`, 10 by default) counts you and each helper, so a lower cap or another lead can leave room for fewer.
 
 ## The state tool

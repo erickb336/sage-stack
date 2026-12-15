@@ -309,7 +309,7 @@ test("T1197: a merge into main after the head's last CI that changed the same fi
   assert.match(w.refused(h2), /^sage: the merge check cannot read from GitHub .*fake gh: pulls\?state=closed failed.*so it refuses the merge/);
 });
 
-test("T1430 k: the cycles carry when main changes a line near the pull request's change, so only the context of its diff moved (as PR 763 on 2026-12-11)", (t) => {
+test("T1430 k: the cycles carry when main changes a line near the pull request's change (as PR 763 on 2026-12-11), and the note says so (T1479)", (t) => {
   const w = world(t);
   const h1 = w.work({ "src.js": "x\n", "a.txt": "1p\n2\n3\n4\n5\n6\n7\n8\n9\n" });
   w.reviewed(h1);
@@ -317,7 +317,7 @@ test("T1430 k: the cycles carry when main changes a line near the pull request's
   const h2 = w.merge();
   assert.equal(w.git("show", "--remerge-diff", "--format=", h2), "", "a clean merge: no hand resolution");
   w.verdicts(h2, "checks-pass");
-  assert.equal(w.check(h2), carried(h1));
+  assert.equal(w.check(h2), `${carried(h1)}; main changed lines next to the PR's change, so a review can check that its meaning holds`, "T1479 (F-T1479-1): the -U3 diff differs, so the note tells the chief that main changed lines next to the PR's change");
 });
 
 test("T1430 l: a clean review verdict on the merged head keeps the carried cycles; a findings verdict there ends the carry", (t) => {
@@ -334,4 +334,58 @@ test("T1430 l: a clean review verdict on the merged head keeps the carried cycle
   w.cli("finding", "add", "T1", "--source", "qa", "--severity", "medium", "--summary", "main broke the feature", "--run", run, "--class", "other");
   w.cli("verdict", "T1", "--sha", h2, "--kind", "qa-fail", "--cycle", "1", "--pr", "41", "--run", run);
   assert.match(w.refused(h2), new RegExp(`The cycles of ${h1} do not carry to this SHA: it has a findings or qa-fail verdict of its own, so only its own cycles count\\.`));
+});
+
+const mergedOnGithub = (w, head) => {
+  w.git("update-ref", "refs/remotes/origin/sage/t1", head);
+  w.git("checkout", "-q", "main");
+  w.git("branch", "-q", "-D", "sage/t1");
+};
+const walk = (w, state) => spawnSync(process.execPath, [TOOL, "task", "T1", "set", `state=${state}`, "--project", w.project], { encoding: "utf8", env: w.env, timeout: 60_000 });
+
+test("T1479 m: after a clean merge of main with the same -U0 own diff and CI on the new head, the merge check and the state walk to merged agree", (t) => {
+  const w = world(t);
+  const h1 = w.work({ "src.js": "x\n", "a.txt": "1p\n2\n3\n4\n5\n6\n7\n8\n9\n" });
+  w.reviewed(h1);
+  w.ok("task", "T1", "set", "state=verifying");
+  w.main({ "other.js": "m\n", "a.txt": "1\n2\n3m\n4\n5\n6\n7\n8\n9\n" });
+  const h2 = w.merge();
+  w.verdicts(h2, "checks-pass");
+  const near = `${carried(h1)}; main changed lines next to the PR's change, so a review can check that its meaning holds`;
+  assert.equal(w.check(h2), near, "only the -U3 diff differs");
+  mergedOnGithub(w, h2);
+  assert.equal(w.check(h2), near, "the merge check reads the project's checkout, so the branch need not be there");
+  const r = walk(w, "merged");
+  assert.equal(r.stderr, "", "the walk verifying → verified → merged takes the carried cycles");
+  assert.equal(r.status, 0);
+  assert.match(w.cli("task", "T1"), /^T1 merged /);
+});
+
+for (const [name, make] of [
+  ["a changed own diff", (w) => {
+    w.main({ "a.txt": "1p\n2\n3\n4\n5\n6\n7\n8\n9\n" });
+    return [w.merge(), "the pull request's own diff changed (its changed lines, git diff -U0, are not the same)"];
+  }],
+  ["a merge conflict", (w) => {
+    const m = w.main({ "a.txt": "1\n2m\n3\n4\n5\n6\n7\n8\n9\n" });
+    assert.throws(() => w.merge(), "the merge conflicts");
+    writeFileSync(join(w.git("rev-parse", "--show-toplevel"), "a.txt"), "1p\n2m\n3\n4\n5\n6\n7\n8\n9\n");
+    w.git("add", "a.txt");
+    w.git("commit", "-q", "--no-edit");
+    const head = w.git("rev-parse", "HEAD");
+    return [head, `${head} merges ${m} with a conflict`];
+  }],
+]) test(`T1479 n: ${name} refuses the merge check and the state walk to merged`, (t) => {
+  const w = world(t);
+  const h1 = w.work({ "src.js": "x\n", "a.txt": "1p\n2\n3\n4\n5\n6\n7\n8\n9\n" });
+  w.reviewed(h1);
+  w.ok("task", "T1", "set", "state=verifying");
+  const [h2, why] = make(w);
+  w.verdicts(h2, "checks-pass");
+  assert.equal(w.refused(h2), notCarried(h1, why));
+  mergedOnGithub(w, h2);
+  const r = walk(w, "merged");
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), `sage: T1 walks verifying → merged and stops at verifying → verified: T1 is not verified on ${h2.slice(0, 7)}: ${notCarried(h1, why).replace(/^sage: /, "")} Nothing changed.`);
+  assert.match(w.cli("task", "T1"), /^T1 verifying /);
 });

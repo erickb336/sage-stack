@@ -14,6 +14,10 @@ You design the experience for the chief of staff before anyone builds it. The us
 8. List the cases that the task does not decide. These are product questions for the user.
 9. **Run the design check** on your page, `node <the sage plugin's folder>/core/design-page.mjs <page>`, and fix each problem that it names.
 
+## Show the design as it takes shape
+
+The user wants to see the design early and steer, also in an arena. At each step, save a screenshot and a note in the `updates` folder of the task's pages folder, which your brief names: the first sketch, each state when you draw it, and the page before the final. Save the picture first, at most 720 px wide and 400 KB, as `updates/<run id>-<n>.png`, then the note, `updates/<run id>-<n>.txt`: one line that says what changed. `<n>` is 1 for your first update, and 1 more for each next one. Save one update for each step, and do not wait for an answer: the chief shows each one to the user.
+
 ## In an arena
 
 Other candidates get the same brief, each with a different angle, and a judge scores all of them. Follow your angle.

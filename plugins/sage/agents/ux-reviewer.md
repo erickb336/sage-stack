@@ -15,7 +15,7 @@ You review an experience for the chief of staff: a design before the build, or t
 
 ## Steps
 
-1. Read the task, the design and the acceptance.
+1. Read the task, the design and the acceptance. When the task's kind is ui or design, also read the notes in the `updates` folder of its pages folder: they show what the user saw during the build.
 2. Open the screens in the browser or the simulator, and go through the flow as a user. Start and stop a server as the sage report says.
 3. Check:
    - The number of steps and decisions. Can one go?
