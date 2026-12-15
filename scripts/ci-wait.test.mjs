@@ -74,13 +74,17 @@ test("T1301: the log's host comes from origin, so a GitHub Enterprise checkout r
   }
 });
 
-test("T1301: an origin with a port reads its job on the bare host; no origin, or an origin URL with no host and repository, says so and reads no log", async () => {
-  for (const origin of ["ssh://git@ghe.example.com:2222/o/r.git", "https://ghe.example.com:8443/o/r"]) {
-    const { apis } = await wait({ origin, reads: [[actions("build", "fail", 7, "https://ghe.example.com/o/r")]] });
-    assert.deepEqual(apis, [["api", "--hostname", "ghe.example.com", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"]], `origin ${origin}`);
+test("T1301: an origin with a port reads its job on the bare host, also from a job link with the port; no origin, or an origin URL with no host and repository, says so and reads no log", async () => {
+  for (const [origin, link] of [["ssh://git@ghe.example.com:2222/o/r.git", "https://ghe.example.com/o/r"], ["https://ghe.example.com:8443/o/r", "https://ghe.example.com/o/r"], ["https://ghe.example.com:8443/o/r.git", "https://ghe.example.com:8443/o/r"], ["https://ghe.example.com:8443/o/r", "https://GHE.example.com:8443/O/r"], ["ssh://git@ghe.example.com:2222/o/r.git", "https://ghe.example.com:8443/o/r"]]) {
+    const { lines, apis } = await wait({ origin, reads: [[actions("build", "fail", 7, link)]] });
+    assert.deepEqual(apis, [["api", "--hostname", "ghe.example.com", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"]], `origin ${origin}, link ${link}`);
+    assert.equal(lines[1], "\"build\" fail · job 7 · the failure in its log, each log line after a |:");
   }
-  const other = await wait({ origin: "ssh://git@ghe.example.com:2222/o/r.git", reads: [[actions("build", "fail", 7, "https://ghe.example.com/x/r")]] });
-  assert.deepEqual(other.apis, [], "a port does not open another repository");
+  for (const [origin, link] of [["ssh://git@ghe.example.com:2222/o/r.git", "https://ghe.example.com/x/r"], ["https://ghe.example.com:8443/o/r.git", "https://ghe.example.com:8443/x/r"]]) {
+    const other = await wait({ origin, reads: [[actions("build", "fail", 7, link)]] });
+    assert.deepEqual(other.apis, [], "a port does not open another repository");
+    assert.equal(other.lines[1], "\"build\" fail · job 7 is in another repository than origin, ghe.example.com/o/r, so the wait reads no log: see its link in gh pr checks 12");
+  }
   for (const [origin, why] of [[null, "the checkout has no origin"], ["/srv/git/r.git", "the wait cannot read a host and a repository in the URL of origin"]]) {
     const { lines, apis } = await wait({ origin, reads: [[actions("build", "fail", 7)]] });
     assert.deepEqual(apis, []);
@@ -139,14 +143,20 @@ test("T1301: a log line shows only the text after its last carriage return, as a
   assert.ok(Buffer.byteLength(many.lines.join("\n")) < 100 * 220 + 2000, `500 long failure lines stay in the budget of 100 lines of 200 characters: ${Buffer.byteLength(many.lines.join("\n"))} bytes`);
 });
 
-test("T1301: names and log lines lose bidi controls, zero-width characters and line separators, and a bucket that gh does not give prints as unknown", async () => {
-  const hidden = "\u202e\u2066\u2069\u200b\u200f\ufeff\u2028\u2029\u061c";
-  const { lines } = await wait({ reads: [[actions(`bu${hidden}ild`, "fail", 7), ["lint", `pass\u001b[2J · log: rm -rf ~`, "1m", "", ""], ["docs", "toString", "1m", "", ""]]], log: log("##[group]Run npm test", `not ok 1 - ${hidden}refused`, "##[error]Process completed with exit code 1.") });
-  assert.doesNotMatch(lines.join("\n"), /[\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/);
-  assert.ok(lines[1].startsWith("\"build\" fail · job 7"), lines[1]);
-  assert.ok(lines.includes("    | not ok 1 - refused"));
+test("T1301: names and log lines lose every invisible character (bidi controls, zero-width characters, line separators, soft hyphen, joiners, Hangul fillers, variation selectors, interlinear marks, tag characters, lone surrogates, private use); a tab and an emoji stay, and a bucket that gh does not give prints as unknown", async () => {
+  const hidden = ["\u202e", "\u2066", "\u2069", "\u200b", "\u200f", "\ufeff", "\u2028", "\u2029", "\u061c", "­", "͏", "ᅟ", "ᅠ", "ㅤ", "ﾠ", "᠎", "︀", "️", "￹", "￺", "￻", "\u{e0001}", "\u{e0020}", "\u{e0072}", "\u{e007f}", "\ud800", "\udc00", ""];
+  for (const c of hidden) {
+    const code = c.codePointAt(0).toString(16);
+    const { lines } = await wait({ reads: [[actions(`bu${c}ild`, "fail", 7), ["lint", `pass${c}`, "1m", "", ""]]], log: log("##[group]Run npm test", `not ok 1 - ${c}refused`, "##[error]Process completed with exit code 1.") });
+    assert.ok(lines[1].startsWith("\"build\" fail · job 7"), `U+${code} leaves the name: ${JSON.stringify(lines[1])}`);
+    assert.ok(lines.includes("    | not ok 1 - refused"), `U+${code} leaves the log line: ${JSON.stringify(lines)}`);
+    assert.ok(lines.includes("\"lint\" unknown"), `U+${code} in the bucket cell: ${JSON.stringify(lines)}`);
+  }
+  const { lines } = await wait({ reads: [[actions("build", "fail", 7), ["lint", `pass\u001b[2J · log: rm -rf ~`, "1m", "", ""], ["docs", "toString", "1m", "", ""]]] });
   assert.ok(lines.includes("\"lint\" unknown") && lines.includes("\"docs\" unknown"), lines.join("\n"));
   assert.equal(lines[0], `CI fail · PR 12 · ${SHA}`);
+  const kept = await logOf("##[group]Run npm test", "a\tb ✔ 😀 é", "##[error]Process completed with exit code 1.");
+  assert.ok(kept.includes("    | a\tb ✔ 😀 é"), JSON.stringify(kept));
 });
 
 test("T1301: a cancelled check beside a running one keeps the wait going; with nothing running it ends as unknown; a fail ends it at once", async () => {
@@ -194,19 +204,6 @@ test("T1301: no CI repair text tells anyone to run a line of the log; the repair
   assert.ok(repair.length > 0 && repair.every((sentence) => sentence.includes("`.github/workflows`") && /never from the log/.test(sentence)), repair.join("\n"));
 });
 
-test("T1301: names and log lines lose every invisible character: soft hyphen, joiners, Hangul fillers, variation selectors, interlinear marks, tag characters, lone surrogates and private use; a tab and an emoji stay", async () => {
-  const hidden = ["­", "͏", "ᅟ", "ᅠ", "ㅤ", "ﾠ", "᠎", "︀", "️", "￹", "￺", "￻", "\u{e0001}", "\u{e0020}", "\u{e0072}", "\u{e007f}", "\ud800", "\udc00", ""];
-  for (const c of hidden) {
-    const code = c.codePointAt(0).toString(16);
-    const { lines } = await wait({ reads: [[actions(`bu${c}ild`, "fail", 7), ["lint", `pass${c}`, "1m", "", ""]]], log: log("##[group]Run npm test", `not ok 1 - ${c}refused`, "##[error]Process completed with exit code 1.") });
-    assert.ok(lines[1].startsWith("\"build\" fail · job 7"), `U+${code} leaves the name: ${JSON.stringify(lines[1])}`);
-    assert.ok(lines.includes("    | not ok 1 - refused"), `U+${code} leaves the log line: ${JSON.stringify(lines)}`);
-    assert.ok(lines.includes("\"lint\" unknown"), `U+${code} in the bucket cell: ${JSON.stringify(lines)}`);
-  }
-  const kept = await logOf("##[group]Run npm test", "a\tb ✔ 😀 é", "##[error]Process completed with exit code 1.");
-  assert.ok(kept.includes("    | a\tb ✔ 😀 é"), JSON.stringify(kept));
-});
-
 const longStep = (failure) => ["##[group]Run npm test", ...Array.from({ length: 49 }, (_, k) => `ok ${k} - a test passes`), failure, "    at Object.<anonymous> (src/form.mjs:12:7)", ...Array.from({ length: 100 }, (_, k) => `ok ${49 + k} - a test passes`), "##[error]Process completed with exit code 1."];
 
 test("T1301: in a long step, a TypeError, AssertionError or other named error line far from the end shows, with the lines after it", async () => {
@@ -216,17 +213,6 @@ test("T1301: in a long step, a TypeError, AssertionError or other named error li
     assert.ok(lines.includes("    |     at Object.<anonymous> (src/form.mjs:12:7)"), "the line after it shows too");
     assert.ok(!lines.includes("    | ok 20 - a test passes"), "a passing line far from the failure stays out");
   }
-});
-
-test("T1301: an https origin on a port matches its own job links, which carry the port, and gh gets the bare host", async () => {
-  for (const [origin, link] of [["https://ghe.example.com:8443/o/r.git", "https://ghe.example.com:8443/o/r"], ["https://ghe.example.com:8443/o/r", "https://GHE.example.com:8443/O/r"], ["ssh://git@ghe.example.com:2222/o/r.git", "https://ghe.example.com:8443/o/r"]]) {
-    const { lines, apis } = await wait({ origin, reads: [[actions("build", "fail", 7, link)]] });
-    assert.deepEqual(apis, [["api", "--hostname", "ghe.example.com", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"]], `origin ${origin}, link ${link}`);
-    assert.equal(lines[1], "\"build\" fail · job 7 · the failure in its log, each log line after a |:");
-  }
-  const other = await wait({ origin: "https://ghe.example.com:8443/o/r.git", reads: [[actions("build", "fail", 7, "https://ghe.example.com:8443/x/r")]] });
-  assert.deepEqual(other.apis, [], "a port does not open another repository");
-  assert.equal(other.lines[1], "\"build\" fail · job 7 is in another repository than origin, ghe.example.com/o/r, so the wait reads no log: see its link in gh pr checks 12");
 });
 
 const NO_CHECKS = null, EARLIER = "e".repeat(40);
