@@ -290,3 +290,18 @@ for (const waits of [true, false]) test(`F-T1411-20: a fix key that another role
   assert.match(refused, /open findings: F-T1-1\b/, "the merge check names the medium");
   assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1/, "the round has the key, so the flow is never stuck");
 });
+
+for (const [second, merges] of [["CLEAN", true], ["K1", false], ["F-T1-1", false]]) test(`F-T1411-48: a second cycle whose review ${second === "CLEAN" ? "is clean counts as fully clean" : second === "K1" ? "names a new key does not count after the chief's dismissal alone" : "names the open key again does not count after the chief's dismissal alone"}`, () => {
+  const s = setup();
+  const first = s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
+  s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
+  const review = s.stop("code-reviewer", second === "CLEAN" ? report({ result: "CLEAN", sha: s.h1 }) : report({ result: "FINDINGS", findings: AGAIN(second), sha: s.h1 }), s.h1);
+  const keys = s.table("findings").filter((f) => f.status === "open").map((f) => f.key);
+  for (const key of keys) s.ok("finding", "triage", "T1", key, "dismiss", "--reason", "the chief reads it as out of scope");
+  if (second === "F-T1-1") s.asLead("verdict", "T1", "--sha", s.h1, "--kind", "review-clean", "--cycle", "2", "--pr", "7", "--run", review.run);
+  assert.deepEqual(s.table("ledger").filter((r) => r.kind === "review-clean").map((r) => r.run).sort(), [first.run, review.run].sort(), "each review backs a clean verdict on the head");
+  s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
+  if (merges) assert.equal(s.ok("merge-check", "--sha", s.h1), "T1 may merge: 1 clean cycle on this SHA", "cycle 1 is the chief's, and cycle 2 is fully clean");
+  else assert.match(s.no("merge-check", "--sha", s.h1), /T1: 0 of 1 clean cycles on this SHA; cycles 1, 2 do not count: a move or dismissal above low of its runs has no owner's answer/);
+});

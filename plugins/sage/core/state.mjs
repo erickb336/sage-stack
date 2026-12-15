@@ -119,7 +119,7 @@ const CHIEF_COLUMN = "chief";
 const CHECKOUT_COLUMN = "checkout";
 const ADMITTED_COLUMN = "admitted";
 const RELEASE_COLUMN = "release";
-const SPARSE = { tasks: ["name", CHIEF_COLUMN, "offer", RELEASE_COLUMN, "request", "cause"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, "failure", ...SPEND_FIELDS, "result", "result_sha"], gates: ["kind", CHIEF_COLUMN, "answered", "picked", "run"], milestones: [RELEASE_COLUMN], decisions: ["handover", "by"], findings: ["by"] };
+const SPARSE = { tasks: ["name", CHIEF_COLUMN, "offer", RELEASE_COLUMN, "request", "cause"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, "failure", ...SPEND_FIELDS, "result", "result_sha"], gates: ["kind", CHIEF_COLUMN, "answered", "picked", "run"], milestones: [RELEASE_COLUMN], decisions: ["handover", "by"], findings: ["by", "again"] };
 const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...PLAIN_TABLES[t], ...cols]])) };
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
@@ -1130,7 +1130,7 @@ const blockingOf = (findings, id) => findings.filter((f) => f.task === id && f.s
 const joinsBrief = (task, source) => builds(task) && earlier(task.state, "building") && TEAM.has(source) && Object.hasOwn(BACKS, source);
 const briefItem = (task, f) => `${f.key} (${f.severity}, ${f.source}${list(task.route).some((b) => VERDICT[b] === BACKS[f.source]?.[0]) ? "" : ", not on the route: add it to the first cycle"})`;
 const briefText = (findings, task, head = " · in the brief:") => ((items) => (items.length ? `${head} ${items.map((f) => briefItem(task, f)).join(", ")}` : ""))(findings.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief"));
-const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`);
+const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`) || list(f.again).includes(run);
 function movedOf(decisions, task, run) {
   const moved = new Map();
   for (const d of decisions) {
@@ -1341,6 +1341,7 @@ function recordStop(dir, project, env, id) {
     const known = findings.find((g) => g.task === task.id && g.key === f.key && g.status === "open");
     if (known) {
       if (LEVEL[f.severity] > LEVEL[known.severity]) known.severity = f.severity;
+      if (!ofRun(known, run.id)) known.again = known.again ? `${known.again},${run.id}` : run.id;
       again.push(known);
     } else added.push({ task: task.id, key: `${prefix}${n++}`, round: task.round, source: run.role, severity: f.severity, summary: cell(f.summary) || f.key, status: "open", run: run.id, class: "other" });
   }
@@ -1712,7 +1713,7 @@ function movePlan(scope, env, gate) {
     const via = !t.milestone && adoptedMilestone(b, t);
     return keepColumns("tasks", { ...t, id, state: BACK.includes(t.state) ? "reviewing" : t.state, keys: round.join(","), waits: on.join(","), milestone: t.milestone ? milestoneIds.get(`${b.i} ${t.milestone}`) : via ? milestoneIds.get(`${via.b.i} ${via.t.milestone}`) : "", approvals: list(t.approvals).map((g) => gateIds.get(`${b.i} ${g}`)).filter(Boolean).join(","), adoption: JSON.stringify(record), chief: "", offer: "" });
   });
-  const findings = findingRows.map(({ b, f, key: k }) => keepColumns("findings", { ...f, task: ids.get(`${b.i} ${f.task}`), key: k, run: "", summary: `${f.summary} (was ${named(b, f.key)})` }));
+  const findings = findingRows.map(({ b, f, key: k }) => keepColumns("findings", { ...f, task: ids.get(`${b.i} ${f.task}`), key: k, run: "", again: "", summary: `${f.summary} (was ${named(b, f.key)})` }));
   const gates = gateRows.map(({ b, g }) => keepColumns("gates", { ...g, id: gateIds.get(`${b.i} ${g.id}`), task: g.task ? ids.get(`${b.i} ${g.task}`) : "", question: renumber(b, g.task, g.question) }));
   const milestones = [...milestoneIds].map(([k, id]) => {
     const [i, old] = k.split(" "), p = books[i].rows.milestones.find((x) => x.id === old);
