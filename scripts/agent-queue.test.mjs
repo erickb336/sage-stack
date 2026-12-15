@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -143,8 +143,8 @@ test("T1057: a Claude chief and a Codex chief at the project's limit queue their
   assert.equal(turn(), "", "the notice comes once");
   recordBrief(w.project, "sage_qa_t2_r4", BRIEF, w.env, CODEX);
   assert.equal(await w.spawnCodex("sage_qa_t2_r4"), undefined, "an admitted run starts normally");
-  briefHook({ hook_event_name: "PostToolUse", session_id: CODEX, cwd: w.project, tool_name: "collaborationspawn_agent", tool_input: { task_name: "sage_qa_t2_r4" } }, w.env);
-  assert.deepEqual(queueOf(w.project, w.env).admitted, [], "the spawn marks the agent's start, so the lease no longer holds R4");
+  assert.match(startNote(w, "sage_qa_t2_r4"), /^sage: Your current assignment is qa on T2 R4/);
+  assert.deepEqual(queueOf(w.project, w.env).admitted, [], "the agent's start marks it, so the lease no longer holds R4");
 
   assert.match(w.codex("run", "done", "R2", "--status", "failed", "--why", "stopped"), /\nR5 admitted · qa on T1 · chief C1: start its agent within 10 minutes/);
   assert.match(context(w.hook({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "git status" }, tool_response: { stdout: "" } })),
@@ -297,6 +297,15 @@ const fullWithAdmission = (w) => {
   assert.match(w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped"), /\nR4 admitted · qa on T2 · chief C2: /);
 };
 
+const startNote = (w, name) => {
+  const file = join(w.base, `${name}.jsonl`);
+  writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: name, agent_path: `/root/${name}` } }));
+  recordBrief(w.project, name, BRIEF, w.env, CODEX);
+  return context(briefHook({ hook_event_name: "SubagentStart", session_id: CODEX, transcript_path: file, cwd: w.project }, w.env));
+};
+const marked = (w, id) => existsSync(join(storeDir(w.project, w.env), "kept", `${id}.start.json`));
+const codexTurn = (w, state) => context(codexMode({ hook_event_name: "UserPromptSubmit", session_id: CODEX, turn_id: "t9", cwd: w.project, prompt: "go on" }, state, w.env));
+
 test("T1463: the start note cannot certify queued or lapsed runs", t => {
   const w = world(t);
   fullWithAdmission(w);
@@ -322,7 +331,7 @@ test("T1057 F-T1057-1: with no write after a lapse, wait --slot fails the lapsed
   assert.match(readFileSync(join(storeDir(w.project, w.env), "decisions.tsv"), "utf8"), /\tT2\tR4 failed: no agent started within 10 minutes of its admission\t/);
   assert.equal((await waitSlot(w, "R4")).stdout, `R4 (qa on T2) was admitted at ${old.slice(11, 16)} UTC, and no agent started within 10 minutes, so it ended as failed and lost its place. Add a new run for this agent.\n`, "the same words as the hook's refusal (F-T1057-14)");
   w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
-  assert.equal(denied(w.hook(claudeSpawn("R4", "T2"))), `sage: R4 (qa on T2) was admitted at ${old.slice(11, 16)} UTC, and no agent started within 10 minutes, so it ended as failed and lost its place. Add a new run for this agent.`, "the Claude hook names the role and the task too (F-T1057-30)");
+  assert.equal(denied(w.hook(claudeSpawn("R4", "T2"))), "sage: R4 (qa on T2) is a run of chief C2, not of you (C1), so you start no agent for it. Start only the agents of your own runs.", "the Claude hook names the role and the task too (F-T1057-30), and says nothing of another chief's admission (F-T1072-13)");
 });
 
 test("T1057 F-T1057-7: a helper started in the foreground keeps its run past the lease, because the spawn's allow marks its start; another chief's run add neither fails it nor admits past the limit", (t) => {
@@ -458,8 +467,8 @@ test("T1057 F-T1057-53: a chief's PE with no Run line is tied to its task's one 
   w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped");
   w.codex("run", "done", "R3", "--status", "failed", "--why", "stopped");
   assert.deepEqual(queueOf(w.project, w.env).admitted.map((r) => r.id), ["R5", "R6"]);
-  assert.equal(denied(w.hook(chiefSpawn("designer", "design-T3", "T3 design the form"))), undefined);
-  assert.deepEqual(queueOf(w.project, w.env).admitted.map((r) => r.id), ["R5", "R6"], "two designer runs fit, so the hook does not guess");
+  assert.equal(denied(w.hook(chiefSpawn("designer", "design-T3", "T3 design the form"))), "sage: this spawn names no run, and R5, R6 wait for their agents, so the hook cannot tell which run it starts. Put the run's line first in the brief, for example Run R5 · task T3, then start it again.", "two designer runs fit, so the hook does not guess: it asks for the run's line (F-T1072-10)");
+  assert.deepEqual(queueOf(w.project, w.env).admitted.map((r) => r.id), ["R5", "R6"], "and marks neither");
 });
 
 test("T1057 F-T1057-41: a queued review or QA run of the task holds the merge, as a running one does", (t) => {
@@ -574,4 +583,110 @@ test("T1136 G200: a logbook archived before its runs ended (an older sage) admit
   assert.equal(w.claude("run", "done", "R2", "--status", "failed", "--why", "stopped"), "R2 failed", "a run that ends admits nothing");
   assert.equal(status(w, "R5"), "queued");
   assert.match(asOwner(w, "archived=yes"), /\nThe project is archived already, so archived=yes changes nothing\.$/);
+});
+
+
+test("T1072 F-T1072-1 to 4: in a Codex-only queue with no write after a lapse, the gate's check and the chief's next turn sweep the lapsed admission and admit the next queued run", async (t) => {
+  const w = world(t);
+  shared(w);
+  for (let i = 0; i < 5; i++) w.codex("run", "add", "T2", "--role", "qa");
+  assert.match(w.codex("run", "done", "R1", "--status", "failed", "--why", "stopped"), /^R1 failed\nR4 admitted · qa on T2 · chief C2: /);
+  const old = backdate(w, "R4", 12 * 60_000);
+  assert.equal(denied(await w.spawnCodex("sage_qa_t2_r4")), `sage: R4 (qa on T2) was admitted at ${old.slice(11, 16)} UTC, and no agent started within 10 minutes, so it ended as failed and lost its place. Add a new run for this agent`, "the gate's own check ended the lapsed run");
+  assert.deepEqual([status(w, "R4"), status(w, "R5")], ["failed", "running"], "and gave its place to the next queued run, with no write of a chief");
+  assert.match(codexTurn(w, { sage: true, given: true }), /^sage: R5 \(qa on T2\) is admitted from the queue: spawn its agent now/);
+
+  w.codex("run", "add", "T2", "--role", "qa");
+  backdate(w, "R5", 12 * 60_000);
+  assert.deepEqual([status(w, "R5"), status(w, "R6")], ["running", "queued"]);
+  const turn = codexTurn(w, { sage: true, given: true });
+  assert.deepEqual([status(w, "R5"), status(w, "R6")], ["failed", "running"], "the chief's next turn swept the lapse");
+  assert.match(turn, /^sage: R6 \(qa on T2\) is admitted from the queue/);
+});
+
+test("T1072 F-T1072-5 to 14: a spawn starts only its chief's own run: another chief's run, a wrong run line, no run line or a Codex name without its run never skip the queue, and mark nothing", async (t) => {
+  const w = world(t);
+  fullWithAdmission(w);
+  w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  assert.equal(denied(w.hook(claudeSpawn("R4", "T2"))), "sage: R4 (qa on T2) is a run of chief C2, not of you (C1), so you start no agent for it. Start only the agents of your own runs.", "F-T1072-7, 8, 9, 13, 14: the Claude chief names the Codex chief's admitted run");
+  assert.equal(marked(w, "R4"), false, "and marks no start of it");
+  const noLine = { ...claudeSpawn("R5", "T1"), tool_use_id: "tu-noline" };
+  noLine.tool_input = { ...noLine.tool_input, description: "T1 check", prompt: BRIEF };
+  assert.match(denied(w.hook(noLine)) ?? "", /^sage: this spawn names no run, and R5 waits for its agent, so the hook cannot tell which run it starts\. Put the run's line first in the brief, for example Run R5 · task T1, then start it again\.$/, "F-T1072-5, 6, 10: two running runs and a queued one of the task and role");
+  assert.equal(denied(w.hook({ ...claudeSpawn("R1", "T1"), tool_use_id: "tu-ended" })), "sage: R1 (qa on T1) has ended as failed, so no agent starts for it. Add a new run for this agent.", "F-T1072-11: a run line of an ended run");
+  assert.match(denied(w.hook({ ...claudeSpawn("R9", "T1"), tool_use_id: "tu-wrong" })) ?? "", /^sage: this spawn names R9, which is no qa run of T1 of yours, and R5 waits for its agent, so the hook cannot tell which run it starts\./, "F-T1072-11: a run line of no run of the task");
+  assert.equal(denied(await w.spawnCodex("sage_qa_t1_r5")), "sage: R5 (qa on T1) is a run of chief C1, not of you (C2), so you start no agent for it. Start only the agents of your own runs", "F-T1072-13: the Codex chief names the Claude chief's run");
+
+  w.codex("run", "add", "T2", "--role", "qa");
+  assert.equal(status(w, "R6"), "queued");
+  recordBrief(w.project, "sage_qa_t2", BRIEF, w.env, CODEX);
+  assert.match(denied(await w.spawnCodex("sage_qa_t2")) ?? "", /^sage: this spawn names no run, and R4, R6 wait for their agents, so the hook cannot tell which run it starts\./, "F-T1072-12: a Codex name with no run");
+});
+
+test("T1072 F-T1072-15 to 18: abandoning a task ends its queued and admitted runs, its running agents finish, and the next end admits a run of a live task", (t) => {
+  const w = world(t);
+  shared(w);
+  for (let i = 0; i < 4; i++) w.claude("run", "add", "T1", "--role", "qa");
+  w.codex("run", "add", "T2", "--role", "qa");
+  assert.deepEqual(queueOf(w.project, w.env).queued.map((r) => r.id), ["R4", "R5"]);
+  assert.match(w.claude("task", "T1", "set", "state=abandoned", "--why", "the owner dropped it"), /\nR4 failed: T1 was abandoned before its agent started$/);
+  assert.deepEqual(w.runs().rows.map((r) => [r.id, r.status]), [["R1", "running"], ["R2", "running"], ["R3", "running"], ["R4", "failed"], ["R5", "queued"]], "its running agents go on; the place stays full");
+  assert.match(readFileSync(join(storeDir(w.project, w.env), "decisions.tsv"), "utf8"), /\tT1\tR4 failed: T1 was abandoned before its agent started\t/);
+  assert.match(w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped"), /^R1 failed\nR5 admitted · qa on T2 · chief C2: /, "the oldest queued run of a live task takes the place");
+});
+
+test("T1072 F-T1072-19, 20: a takeover that ends runs admits the next queued run at once", (t) => {
+  const w = world(t);
+  shared(w);
+  w.claude("run", "add", "T1", "--role", "qa");
+  w.claude("run", "add", "T1", "--role", "qa");
+  w.codex("run", "add", "T2", "--role", "qa");
+  w.codex("run", "add", "T2", "--role", "qa");
+  assert.equal(status(w, "R4"), "queued");
+  w.codex("gate", "replace", "T1", "--to", "C2");
+  assert.match(claudeRun(["gate", "answer", "G1", "--option", "1", "--project", w.project], w.env), /R1, R2 failed[^]*\nR4 admitted · qa on T2 · chief C2: /);
+  assert.deepEqual(w.runs().rows.map((r) => [r.id, r.status]), [["R1", "failed"], ["R2", "failed"], ["R3", "running"], ["R4", "running"]]);
+});
+
+test("T1072 F-T1072-21: Codex marks a run's start when its agent starts, not from the spawn call's PostToolUse, which also comes for a spawn that failed", (t) => {
+  const w = world(t);
+  fullWithAdmission(w);
+  briefHook({ hook_event_name: "PostToolUse", session_id: CODEX, cwd: w.project, tool_name: "collaborationspawn_agent", tool_input: { task_name: "sage_qa_t2_r4" }, tool_response: "collab spawn failed: agent thread limit reached" }, w.env);
+  assert.equal(marked(w, "R4"), false, "a failed spawn starts no agent");
+  assert.match(startNote(w, "sage_qa_t2_r4"), /^sage: Your current assignment is qa on T2 R4/);
+  assert.equal(marked(w, "R4"), true, "the agent's start marks it");
+  assert.deepEqual(queueOf(w.project, w.env).admitted, []);
+});
+
+test("T1072 F-T1072-22, 24: the Claude hook starts no agent when it cannot read the logbook or cannot mark the start", (t) => {
+  const w = world(t);
+  fullWithAdmission(w);
+  w.claude("run", "done", "R2", "--status", "failed", "--why", "stopped");
+  assert.equal(status(w, "R5"), "running");
+  w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  const kept = join(storeDir(w.project, w.env), "kept");
+  mkdirSync(kept, { recursive: true });
+  chmodSync(kept, 0o500);
+  t.after(() => { try { chmodSync(kept, 0o700); } catch {} });
+  assert.match(denied(w.hook(claudeSpawn("R5", "T1"))) ?? "", /^sage: the hook could not mark the start of R5 \(.+\), so its admission would lapse while its agent works\. It starts no agent: try again, and tell the user if this comes again\.$/, "F-T1072-24");
+  chmodSync(kept, 0o700);
+  assert.equal(marked(w, "R5"), false);
+  const runs = join(storeDir(w.project, w.env), "runs.tsv"), text = readFileSync(runs, "utf8");
+  rmSync(runs);
+  mkdirSync(runs);
+  assert.match(denied(w.hook({ ...claudeSpawn("R5", "T1"), tool_use_id: "tu-unread" })) ?? "", /^sage: the hook could not read the logbook to check this agent's run in the queue \(.+\), so it starts no agent\. Fix the logbook, or tell the user\.$/, "F-T1072-22");
+  rmSync(runs, { recursive: true });
+  writeFileSync(runs, text);
+});
+
+test("T1072 F-T1072-25: with sage mode off the hook neither checks nor marks a sage agent's spawn: no run starts", (t) => {
+  const w = world(t);
+  fullWithAdmission(w);
+  w.claude("run", "done", "R2", "--status", "failed", "--why", "stopped");
+  assert.equal(status(w, "R5"), "running");
+  assert.equal(denied(w.hook(claudeSpawn("R5", "T1"))), undefined, "sage mode is off");
+  assert.equal(marked(w, "R5"), false, "so the spawn marks no start of a run");
+  w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  assert.equal(denied(w.hook({ ...claudeSpawn("R5", "T1"), tool_use_id: "tu-on" })), undefined);
+  assert.equal(marked(w, "R5"), true, "in sage mode the allow marks it");
 });

@@ -1636,7 +1636,7 @@ test("T950: in sage mode the chief's spawn of a lead starts only while that lead
   assert.equal(denied(spawn("sage_lead_t2_r2")), NO_BRIEF("sage_lead_t2_r2"), "its lead run runs, with no checked brief");
   assert.equal(denied(spawn("sage_lead_t1_r9")), NO_RUN("T1", "R9"), "a run id that is not the running lead run");
   w.sage("run", "done", "R1", "--status", "failed", "--why", "stopped");
-  assert.equal(denied(spawn("sage_lead_t1_r1")), NO_RUN("T1", "R1"), "a lead run that ended");
+  assert.equal(denied(spawn("sage_lead_t1_r1")), "sage: R1 (lead on T1) has ended as failed, so no agent starts for it. Add a new run for this agent", "a lead run that ended (T1072: the shared spawn rule names the ended run)");
   w.sage("run", "add", "T1", "--role", "lead");
   assert.equal(spawn("sage_lead_t1_r3"), undefined);
   assert.equal(w.sage("task", "T1", "set", "state=abandoned").status, 0);

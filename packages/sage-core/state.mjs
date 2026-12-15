@@ -598,6 +598,12 @@ const leaseEnd = (run) => Date.parse(run.admitted) + ADMIT_LEASE_MS;
 const SWEEP_GRACE_MS = 60_000;
 const utc = (at) => `${at.slice(11, 16)} UTC`;
 const lapsedOf = (dir, runs, at) => runs.filter((r) => awaiting(dir, r) && leaseEnd(r) + SWEEP_GRACE_MS <= at);
+const waitsForAgent = (dir, r) => r.status === "queued" || awaiting(dir, r);
+function closedOf(dir, runs) {
+  const gone = new Set(read(dir, "tasks").filter((t) => t.state === "abandoned").map((t) => t.id));
+  return gone.size ? runs.filter((r) => gone.has(r.task) && waitsForAgent(dir, r)) : [];
+}
+const queueDue = (dir, project, env, runs) => lapsedOf(dir, runs, Date.now()).length || closedOf(dir, runs).length || (queueOrder(runs).length && runningOf(runs).length < projectCap(dir, project, env));
 const archivedIn = (dir) => savedIn(dir).archived === true;
 const ARCHIVE_FAILURE = "the project was archived";
 const RESTORE = "If this is new work that the owner asked for in this chat after the archive, restore the project first with sage config archived=no, tell the owner in one line that you restored it";
@@ -605,7 +611,12 @@ const archivedBar = (what, then) => `this project is archived, so it takes no ${
 const ARCHIVED_OWNER = "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed.";
 const shutByArchive = (dir, cmd, pos) => writerClass(cmd, pos).kind === "owner" && cmd !== "config" && cmd !== "logbook" && archivedIn(dir);
 function admit(dir, project, env, runs) {
-  const stamp = now(), notes = [], lapsed = lapsedOf(dir, runs, Date.parse(stamp));
+  const stamp = now(), notes = [], closed = closedOf(dir, runs), lapsed = lapsedOf(dir, runs, Date.parse(stamp)).filter((r) => !closed.includes(r));
+  for (const r of closed) {
+    Object.assign(r, { status: "failed", ended: stamp, failure: `${r.task} was abandoned before its agent started` });
+    notes.push(`${r.id} failed: ${r.task} was abandoned before its agent started`);
+  }
+  if (closed.length) write(dir, "decisions", [...read(dir, "decisions"), ...closed.map((r) => ({ at: stamp, task: r.task, decision: `${r.id} failed: ${r.task} was abandoned before its agent started`, why: "a queued or admitted run of an abandoned task never starts; its place goes to the next queued run" }))]);
   for (const r of lapsed) {
     Object.assign(r, { status: "failed", ended: stamp, failure: `its agent did not start within ${ADMIT_LEASE_MS / 60_000} minutes` });
     notes.push(`${r.id} failed: admitted at ${utc(r.admitted)}, its agent did not start within ${ADMIT_LEASE_MS / 60_000} minutes`);
@@ -640,36 +651,51 @@ function sessionsHere(project, native, env = process.env) {
   const others = boardChiefs({ rows, live, runs, waits, owners, now: Date.now() }).filter((c) => c.id !== me && c.session === "live");
   return { me, others, running: runningOf(runs).length, limit: projectCap(dir, project, env) };
 }
+function settleQueue(dir, project, env) {
+  if (!lstatSync(join(dir, "runs.tsv"), NO)) return [];
+  const runs = read(dir, "runs");
+  if (!queueDue(dir, project, env, runs)) return [];
+  const notes = admit(dir, project, env, runs);
+  if (notes.length) write(dir, "runs", runs);
+  return notes;
+}
 function sweepQueue(project, env = process.env) {
   const dir = storeDir(project, env);
-  if (!lstatSync(join(dir, "runs.tsv"), { throwIfNoEntry: false })) return [];
-  const runs = read(dir, "runs"), sweepDue = lapsedOf(dir, runs, Date.now()).length || (queueOrder(runs).length && runningOf(runs).length < projectCap(dir, project, env));
-  if (!sweepDue) return [];
+  if (!lstatSync(join(dir, "runs.tsv"), NO) || !queueDue(dir, project, env, read(dir, "runs"))) return [];
   return withLock(dir, () => {
     ready(dir, env);
-    const runs = read(dir, "runs"), notes = admit(dir, project, env, runs);
-    if (notes.length) {
-      write(dir, "runs", runs);
-      status(dir, true);
-    }
+    const notes = settleQueue(dir, project, env);
+    if (notes.length) status(dir, true);
     return notes;
   });
 }
+const swept = (project, env) => { try { sweepQueue(project, env); } catch {} };
 function chiefQueue(project, native, env = process.env) {
+  swept(project, env);
   const q = queueOf(project, env), id = isShared(q.dir, env) ? rowOf(q.dir, native)?.id : "";
   const mine = (r) => id !== undefined && (!id || r.chief === id);
   return { ...q, queued: q.queued.filter(mine), admitted: q.admitted.filter(mine) };
 }
 function queueProblem(project, id, env = process.env) {
+  swept(project, env);
   const q = queueOf(project, env), waiting = q.queued.find((r) => r.id === id), lapsed = q.lapsed.find((r) => r.id === id);
   if (archivedIn(q.dir)) return `this project is archived, so no agent starts, also not for ${id}. ${RESTORE}, then add a new run.`;
   if (waiting) return `${id} is queued, place ${waiting.place} of ${q.queued.length}: the project runs ${q.running} of its ${q.limit} agents, so its agent does not start yet. A run that ends admits the oldest queued run.`;
   if (lapsed) return `${id} (${lapsed.role} on ${lapsed.task}) was admitted at ${utc(lapsed.admitted)}, and no agent started within ${ADMIT_LEASE_MS / 60_000} minutes, so it ${lapsed.ended ? "ended as failed and lost its place" : "lost its place and ends as failed"}. Add a new run for this agent.`;
   return undefined;
 }
-function pendingRun(project, task, role, env = process.env) {
-  const dir = storeDir(project, env), live = read(dir, "runs").filter((r) => r.task === task && r.role === role && LIVE.includes(r.status));
-  return live.length === 1 && (live[0].status === "queued" || awaiting(dir, live[0])) ? live[0].id : undefined;
+function spawnRun(project, native, { run, task, role }, env = process.env) {
+  const dir = storeDir(project, env);
+  if (!lstatSync(join(dir, "runs.tsv"), NO)) return {};
+  const rows = read(dir, "runs"), me = isShared(dir, env) ? rowOf(dir, native)?.id : undefined, named = run && rows.find((r) => r.id === run);
+  if (me && named && named.chief !== me) return { why: `${run} (${named.role} on ${named.task}) is a run of chief ${named.chief || "none"}, not of you (${me}), so you start no agent for it. Start only the agents of your own runs.` };
+  const fits = (r) => r.role === role && (!task || r.task === task) && (!me || r.chief === me);
+  if (named && fits(named)) return { run, why: queueProblem(project, run, env) ?? (LIVE.includes(named.status) ? undefined : `${run} (${role} on ${named.task}) has ended as ${named.status}, so no agent starts for it. Add a new run for this agent.`) };
+  const live = rows.filter((r) => fits(r) && LIVE.includes(r.status));
+  if (live.length === 1) return { run: live[0].id, why: queueProblem(project, live[0].id, env) };
+  const waiting = live.filter((r) => waitsForAgent(dir, r)).map((r) => r.id);
+  if (!waiting.length) return {};
+  return { why: `this spawn ${run ? `names ${run}, which is no ${role} run${task ? ` of ${task}` : ""}${me ? ` of yours` : ""}` : "names no run"}, and ${waiting.join(", ")} ${waiting.length === 1 ? "waits" : "wait"} for ${waiting.length === 1 ? "its agent" : "their agents"}, so the hook cannot tell which run it starts. Put the run's line first in the brief, for example Run ${waiting[0]} · task ${rows.find((r) => r.id === waiting[0]).task}, then start it again.` };
 }
 function markStart(project, id, env = process.env) {
   const dir = storeDir(project, env), run = read(dir, "runs").find((r) => r.id === id);
@@ -3314,7 +3340,8 @@ function change(cmd, pos, opt, dir, env, skip, project, guarded) {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
       if (shutByArchive(dir, cmd, pos)) refuse(ARCHIVED_OWNER);
       if (!changeLoss && !skip.length && isShared(dir, env)) moveLimits(dir, env, cmd === "init");
-      const out = picked && cmd === "pickup" ? picked : act(cmd, pos, opt, dir, env, skip, project);
+      const done = picked && cmd === "pickup" ? picked : act(cmd, pos, opt, dir, env, skip, project);
+      const admitted = changeLoss ? [] : settleQueue(dir, project, env), out = admitted.length ? [done, ...admitted].join("\n") : done;
       checkout(dir, project, env);
       if (!changeLoss) status(dir, true);
       return picked && cmd !== "pickup" ? `${out}\n${picked}` : out;
@@ -4236,9 +4263,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         else if (opt.tokens !== undefined) Object.assign(run, { usage_status: "measured", usage_source: opt["usage-source"] ?? "", usage_evidence: opt["usage-evidence"] ?? "" });
         Object.assign(run, { status: st, tokens: opt.tokens ?? run.tokens, report: opt.report ?? run.report, ended: now(), ...(opt.why !== undefined && { failure: opt.why }) });
         if (CHECKERS.includes(run.role)) Object.assign(run, keptResult(dir, run.id));
-        const admitted = admit(dir, project, env, runs);
         write(dir, "runs", runs);
-        return [`${run.id} ${st}`, ...admitted].join("\n");
+        return `${run.id} ${st}`;
       }
       refuse("run add or run done");
     }
@@ -4754,5 +4780,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, spawnRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }
