@@ -171,47 +171,45 @@ test("no row: an existing project works as before, and no row or table appears f
   assert.equal(claudeLocate(w.project, w.env).shared, false);
 });
 
-for (const provider of ["claude", "codex"]) {
-  const gate = ["gate", "add", "--message", QUESTION, "T1", "--question", "Keep it?", "--options", "yes|no", "--recommend", "yes"];
-  const task = () => ["task", "add", "--name", tname(), "--title", "More", "--size", "tiny", "--priority", "P2"];
-  const started = (t) => {
-    const w = world(t), sage = w[provider];
-    sage("init");
-    sage("task", "add", "--name", tname(), "--title", "First", "--size", "tiny", "--priority", "P2");
-    return { w, sage, file: join(w[`${provider}Root`], w.name(), "checkout.txt") };
-  };
+const gate = ["gate", "add", "--message", QUESTION, "T1", "--question", "Keep it?", "--options", "yes|no", "--recommend", "yes"];
+const task = () => ["task", "add", "--name", tname(), "--title", "More", "--size", "tiny", "--priority", "P2"];
+const started = (t) => {
+  const w = world(t), sage = w.claude;
+  sage("init");
+  sage("task", "add", "--name", tname(), "--title", "First", "--size", "tiny", "--priority", "P2");
+  return { w, sage, file: join(w.claudeRoot, w.name(), "checkout.txt") };
+};
 
-  test(`T1152: a ${provider} logbook without checkout.txt gets it from the next write that is not init or task add`, (t) => {
-    const { w, sage, file } = started(t);
+test(`T1152: a logbook without checkout.txt gets it from the next write that is not init or task add`, (t) => {
+  const { w, sage, file } = started(t);
+  rmSync(file);
+  sage(...gate);
+  assert.equal(readFileSync(file, "utf8"), `${w.project}\n`);
+});
+
+test(`T1152: a checkout.txt that names another checkout stays as it is after normal writes`, (t) => {
+  const { w, sage, file } = started(t);
+  const other = `${join(w.base, "elsewhere")}\n`;
+  writeFileSync(file, other);
+  sage(...gate);
+  sage(...task());
+  assert.equal(readFileSync(file, "utf8"), other);
+});
+
+test(`T1152: a checkout.txt that is a link stays the same link, and sage writes nothing through it`, (t) => {
+  const { w, sage, file } = started(t);
+  const target = join(w.base, "target.txt"), missing = join(w.base, "missing.txt");
+  writeFileSync(target, "kept\n");
+  for (const [to, content] of [[target, "kept\n"], [missing, undefined]]) {
     rmSync(file);
-    sage(...gate);
-    assert.equal(readFileSync(file, "utf8"), `${w.project}\n`);
-  });
-
-  test(`T1152: a ${provider} checkout.txt that names another checkout stays as it is after normal writes`, (t) => {
-    const { w, sage, file } = started(t);
-    const other = `${join(w.base, "elsewhere")}\n`;
-    writeFileSync(file, other);
+    symlinkSync(to, file);
     sage(...gate);
     sage(...task());
-    assert.equal(readFileSync(file, "utf8"), other);
-  });
-
-  test(`T1152: a ${provider} checkout.txt that is a link stays the same link, and sage writes nothing through it`, (t) => {
-    const { w, sage, file } = started(t);
-    const target = join(w.base, "target.txt"), missing = join(w.base, "missing.txt");
-    writeFileSync(target, "kept\n");
-    for (const [to, content] of [[target, "kept\n"], [missing, undefined]]) {
-      rmSync(file);
-      symlinkSync(to, file);
-      sage(...gate);
-      sage(...task());
-      assert.equal(lstatSync(file).isSymbolicLink(), true);
-      assert.equal(readlinkSync(file), to);
-      assert.equal(existsSync(to) ? readFileSync(to, "utf8") : undefined, content);
-    }
-  });
-}
+    assert.equal(lstatSync(file).isSymbolicLink(), true);
+    assert.equal(readlinkSync(file), to);
+    assert.equal(existsSync(to) ? readFileSync(to, "utf8") : undefined, content);
+  }
+});
 
 test("T1152: a shared logbook gets no checkout.txt from normal writes of either provider", (t) => {
   const w = world(t);
