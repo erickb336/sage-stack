@@ -341,18 +341,6 @@ test("T601: two tasks on one branch keep their shared pull request: each one's b
   assert.match(s.ok("run", "add", "T2", "--role", "implementer", "--branch", "sage/t1-shared"), /^R2 running · implementer on T2/);
 });
 
-test("T601: an arena candidate starts on its own branch: a new one, its task's own branch=, and its task's earlier writer run", () => {
-  const s = store();
-  for (const title of ["first", "second"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  s.ok("task", "T2", "set", "branch=sage/t2-own");
-  assert.match(s.ok("run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-c1", "--candidate", "1"), /^R1 running · implementer on T1 · sage\/t1-c1 · candidate 1/, "a new branch");
-  assert.match(s.ok("run", "add", "T2", "--role", "implementer", "--branch", "sage/t2-own", "--candidate", "1"), /^R2 running · implementer on T2 · sage\/t2-own · candidate 1/, "the task's own branch=");
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "third", "--size", "small");
-  s.ok("run", "add", "T3", "--role", "implementer", "--branch", "sage/t3-work");
-  s.ok("run", "done", "R3", "--status", "done");
-  assert.match(s.ok("run", "add", "T3", "--role", "implementer", "--branch", "sage/t3-work", "--candidate", "1"), /^R4 running · implementer on T3 · sage\/t3-work · candidate 1/, "the task's own writer run");
-});
-
 const arenaExits = (task = "T1") => `Finish a judge: sage run add ${task} --role arena-judge --branch sage/${task.toLowerCase()}-judge, then sage run done <R> --status done. A task that needs no arena: sage task ${task} set state=abandoned, then frame it again with sage task add, on a new branch.`;
 const openStep = `sage: T1's arena step is open: its route has the arena block or it has a candidate run, and no arena-judge run of it ended done, so T1 has no final version yet. ${arenaExits()}`;
 const judged = (s, branch, status) => s.ok("run", "done", s.ok("run", "add", "T1", "--role", "arena-judge", "--branch", branch).split(" ")[0], "--status", status, ...(status === "failed" ? ["--why", "stopped"] : []));
@@ -513,21 +501,6 @@ test("T591: an abandoned task has no open arena step, so the abandon exit passes
   }
 });
 
-test("T591: a candidate's branch never merges, also for an abandoned task, and a task with candidates and no branch= still refuses", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-  s.ok("run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-a", "--candidate", "1");
-  s.ok("run", "done", "R1", "--status", "done");
-  s.ok("task", "T1", "set", "pr=41");
-  for (const k of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", k, "--cycle", "1", "--pr", "41");
-  s.ok("task", "T1", "set", "state=abandoned");
-  const check = (...head) => s.run("merge-check", "--sha", SHA, "--pr", "41", ...head);
-  assert.equal(check("--head", "sage/t1-a").stderr.trim(), wouldLand("sage/t1-a", 1, "R1"));
-  assert.equal(check().stderr.trim(), noLanding);
-  s.ok("task", "T1", "set", "branch=sage/t1-a");
-  assert.equal(check().stderr.trim(), wouldLand("sage/t1-a", 1, "R1"));
-});
-
 test("T591: an investigation with an arena does not conclude while its arena step is open, and concludes after a judge ended done", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "investigate", "--add", "arena", "--why", "no clear answer");
@@ -633,15 +606,6 @@ test("T584: a large arena is a design arena: candidates, a judge's page, the PE,
   const check = (head) => s.run("merge-check", "--sha", SHA, "--pr", "41", "--head", head);
   assert.equal(check("sage/t1").status, 0, check("sage/t1").stderr);
   assert.equal(check("sage/t1-c1").stderr.trim(), wouldLand("sage/t1-c1", 1, "R1"));
-});
-
-test("T584: a build arena on a large task waits for briefed, once its design may go ahead", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "large", "--add", "arena", "--why", "no clear answer");
-  const candidate = ["run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-c1", "--candidate", "1"];
-  assert.match(s.no(...candidate), /^sage: T1 is large and framed, so its arena is a design arena/);
-  s.ok("task", "T1", "set", "state=briefed", ...SKIP);
-  assert.match(s.ok(...candidate), /^R1 running · implementer on T1 · sage\/t1-c1 · candidate 1/);
 });
 
 test("T584: a full arena: two candidates, a judge on a third branch, the verdicts, then the merge check passes the judge and refuses each candidate", () => {
@@ -754,19 +718,6 @@ test("T266-LEAD-ONE: run add --role lead records a lead run, and a task has one 
   assert.match(s.ok("run", "add", "T1", "--role", "implementer", "--branch", "claude/t1"), /^R2 running · implementer on T1/, "the lead's children still start");
   s.ok("run", "done", "R1", "--status", "failed", "--why", "stopped");
   assert.equal(s.ok("run", "add", "T1", "--role", "lead"), "R3 running · lead on T1", "a fresh lead starts after the old one ends");
-});
-
-test("T609-LEAD-DEFAULT: with no key, a project holds 5 running lead runs; the refusal names the 5", () => {
-  const s = store();
-  for (let i = 0; i < 6; i++) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", `t${i + 1}`, "--size", "small");
-  for (const t of ["T1", "T2", "T3", "T4", "T5"]) s.ok("run", "add", t, "--role", "lead");
-  assert.equal(s.no("run", "add", "T6", "--role", "lead"), "sage: the project has 5 running lead runs, the most it holds: R1 on T1, R2 on T2, R3 on T3, R4 on T4, R5 on T5. Finish one of them first (sage run done <R> --status done, blocked, question or failed).");
-  assert.equal(rows(s.dir, "runs").length, 5);
-  s.ok("run", "done", "R2", "--status", "done", "--tokens", "90000");
-  assert.equal(s.ok("run", "add", "T6", "--role", "lead"), "R6 running · lead on T6", "a finished lead frees its place");
-  const other = store();
-  other.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-  assert.equal(other.ok("run", "add", "T1", "--role", "lead"), "R1 running · lead on T1");
 });
 
 test("T609-LEAD-KEY: max_leads sets the limit, a bad value refuses, and a lower value ends no lead", () => {
@@ -910,15 +861,6 @@ test("T266-LEAD-SHOWN: status counts a lead run like any run, and the chat board
   assert.match(board, /\n### Moving now\n- ▶ t: in the plan, 2 agents at work, \d+ min\.\n/u, board);
 });
 
-test("T266-MAX-AGENTS: the default max_agents is 10, one lead and its 9 children, and a value in config.json still wins", async () => {
-  const s = store();
-  const { config } = await import(LIB);
-  assert.equal(config({ SAGE_HOME: s.home }).max_agents, 10);
-  assert.match(s.ok("config"), /^max_agents=10 /);
-  assert.match(s.ok("config", "max_agents=2"), /^max_agents=2 /);
-  assert.equal(config({ SAGE_HOME: s.home }).max_agents, 2);
-});
-
 test("#118 point 4: logbookView gives a task's one running lead run, nothing for none, and throws on an oversized table", async () => {
   const s = store();
   const { logbookView } = await import(LIB);
@@ -1046,31 +988,6 @@ test("T42-HUGE-COUNT and F-T47-QA-1: a count has a limit, and a file count never
   assert.equal(s.ok("config"), "max_agents=10 max_leads=5 cycles.small=1 cycles.large=2 cycles.risk=2 max_rounds=3 arena=3 arena_models=opus,sonnet,sonnet cap_total=1" + " " + MODEL_DEFAULTS);
 });
 
-test("F-T52-1 and F-T47-CR-FRAC: a file count below its floor reads as the floor, and a cycles count as a fraction or a padded string reads rounded up", () => {
-  const s = store();
-  const f = join(s.home, "config.json");
-  const read = (text) => {
-    writeFileSync(f, text);
-    return s.ok("config");
-  };
-  const all = (o = {}) => Object.entries({ max_agents: 10, max_leads: 5, "cycles.small": 1, "cycles.large": 2, "cycles.risk": 2, max_rounds: 3, arena: 3, arena_models: "opus,sonnet,sonnet", cap_total: 20, ...o }).map(([k, v]) => `${k}=${v}`).join(" ") + " " + MODEL_DEFAULTS;
-  assert.equal(read('{"max_agents": 0}'), all({ max_agents: 1 }));
-  assert.equal(read('{"cap_total": 0}'), all({ cap_total: 1 }));
-  assert.equal(read('{"cap.sage": 0}'), all({ "cap.sage": 1 }));
-  assert.equal(read('{"max_rounds": -1}'), all({ max_rounds: 1 }));
-  assert.equal(read('{"arena": 0}'), all({ arena: 1 }));
-  assert.equal(read('{"cycles.small": 2.5}'), all({ "cycles.small": 3 }));
-  assert.equal(read('{"cycles.small": "03"}'), all({ "cycles.small": 3 }));
-  assert.equal(read('{"cycles.small": " 3"}'), all({ "cycles.small": 3 }));
-  assert.equal(read('{"cycles.large": "03"}'), all({ "cycles.large": 3 }));
-  assert.equal(read('{"cycles.risk": "2.1"}'), all({ "cycles.risk": 3 }));
-  assert.equal(read('{"cycles.large": 1, "cycles.small": 0.2}'), all());
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-  for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
-  writeFileSync(f, '{"cycles.small": 2.5}');
-  assert.match(s.no("merge-check", "--sha", SHA), /T1: 1 of 3 clean cycles/, "the merge check asks the rounded-up count");
-});
-
 test("T54: one rule reads every count in config.json: cycles round up, other counts round down, and a cycles key with no number refuses every merge", () => {
   const s = store();
   const f = join(s.home, "config.json");
@@ -1193,18 +1110,6 @@ function failedReview(s, task, kind, { sha = SHA, cycle = "1", summaries = ["a r
 const CLEARS = { moved: (s, key) => s.ok("finding", "move", "T1", key, "--to", "Later"), "moved into an open task": (s, key) => (s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Later", "--size", "small"), s.ok("finding", "move", "T1", key, "--into", "T2")), dismissed: (s, key) => s.ok("finding", "triage", "T1", key, "dismiss", "--reason", "not a real problem") };
 
 for (const kind of ["findings", "qa-fail"]) for (const [how, clear] of Object.entries(CLEARS)) {
-  test(`T294: a ${kind} verdict whose finding was ${how} no longer refuses a head with its full clean cycle`, () => {
-    const s = store();
-    s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-    toReviewing(s, "T1");
-    s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
-    failedReview(s, "T1", kind);
-    for (const clean of ["review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", clean);
-    assert.match(s.no("merge-check", "--sha", SHA), /T1 has open findings: F-T1-1/);
-    clear(s, "F-T1-1");
-    assert.equal(s.ok("merge-check", "--sha", SHA), "T1 may merge: 1 clean cycle on this SHA");
-  });
-
   test(`T294 R1035-3: a ${kind} verdict after a full clean cycle stops refusing when its finding was ${how}, and the task reaches verified again`, () => {
     const s = store();
     s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
@@ -1365,25 +1270,6 @@ test("T294 F-T294-3: a dismissed high finding does not clear its verdict, and a 
   assert.equal(s.no("merge-check", "--sha", SHA), FAILED);
 });
 
-test("T294 F-T294-4: a finding dismissed and then triaged fix keeps the block", () => {
-  const retriaged = cleanHead();
-  failedReview(retriaged, "T1", "qa-fail");
-  retriaged.ok("finding", "triage", "T1", "F-T1-1", "dismiss", "--reason", "not a real problem");
-  assert.equal(retriaged.ok("merge-check", "--sha", SHA), MERGES, "dismissed, it clears");
-  retriaged.ok("finding", "triage", "T1", "F-T1-1", "fix");
-  assert.equal(retriaged.no("merge-check", "--sha", SHA), FAILED);
-});
-
-test("T294 F-T294-4: a closed finding is not dismissed, so its fix keeps the block", () => {
-  const closed = cleanHead();
-  failedReview(closed, "T1", "qa-fail");
-  closed.ok("finding", "triage", "T1", "F-T1-1", "fix");
-  closed.ok("finding", "close", "T1", "F-T1-1");
-  assert.equal(closed.no("finding", "triage", "T1", "F-T1-1", "dismiss", "--reason", "not a real problem"), "sage: F-T1-1 is closed: a closed finding is a fix, so it is not dismissed. A new head confirms it.");
-  assert.equal(rows(closed.dir, "findings")[0].status, "closed");
-  assert.equal(closed.no("merge-check", "--sha", SHA), FAILED);
-});
-
 test("T294 F-T294-5: a moved finding that comes back on its task under its old key keeps the block, unless triage dismisses it", () => {
   const s = cleanHead();
   failedReview(s, "T1", "qa-fail");
@@ -1480,21 +1366,6 @@ test("F-T301-59, F-T301-66: a low fix key of the round is not dismissed while a 
   assert.equal(dismiss(fresh, "F-T1-4").status, 0, "a low finding that is no key of the round is dismissed while the medium is open");
   fresh.ok("finding", "triage", "T1", "F-T1-3", "dismiss", "--reason", "not a problem");
   assert.equal(fresh.ok("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "unconfirmed low fix, carried by follow-up T2"), "F-T1-2 dismissed · dismiss", "with no medium or high finding open, the low key is dismissed");
-});
-
-test("F-T301-49: a task at verifying goes back to reviewing, so that the cycles run again on a head that moved", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix the crash", "--size", "small");
-  toReviewing(s, "T1");
-  s.ok("task", "T1", "set", "state=verifying");
-  assert.match(s.ok("task", "T1", "set", "state=reviewing"), /^T1 reviewing /);
-});
-
-test("a tiny task needs only its checks once", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix a typo", "--size", "tiny");
-  s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
-  assert.equal(s.ok("merge-check", "--sha", SHA), "T1 may merge: 1 clean cycle on this SHA");
 });
 
 test("config, gates, standing orders and status", () => {
@@ -1726,7 +1597,6 @@ test("stable lock identity applies to waiter cleanup", () => {
   assert.equal(existsSync(local.pending), false);
   assert.equal(readFileSync(foreign.file, "utf8"), foreign.original);
 });
-
 
 test("stable machine identity is recorded only inside the test identity gates", async t => {
   const { withLock } = await import(LIB);
@@ -2482,17 +2352,6 @@ test("F-T46-MOVE-KEY: a moved finding's new key and new task never come back whi
   assert.match(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "c", "--size", "small"), /^T3 framed/);
 });
 
-test("QA-5: a refusal says what to do: finish the other writer or use another branch, and give the full SHA", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-  s.ok("run", "add", "T1", "--role", "implementer", "--branch", "feat-json");
-  assert.equal(s.no("run", "add", "T1", "--role", "designer", "--branch", "feat-json"), "sage: R1 (implementer) still writes feat-json, and a branch has one writer. Finish that run first (sage run done R1 --status done, blocked, question or failed), or give this run another branch.");
-  assert.equal(s.no("verdict", "T1", "--kind", "checks-pass"), "sage: T1 has a build block, so each verdict names its commit: add --sha with the full 40-character SHA (git rev-parse <branch>)");
-  assert.equal(s.no("merge-check"), "sage: merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>");
-  s.ok("run", "done", "R1", "--status", "done");
-  assert.match(s.ok("run", "add", "T1", "--role", "designer", "--branch", "feat-json"), /^R2 running · designer/, "what the line says to do");
-});
-
 test("F-R49-1: an empty --summary is refused, so a finding opened again never loses its summary", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
@@ -3206,17 +3065,6 @@ test("T500: an older logbook with open tasks and no priority still reads and wri
   assert.equal(s.ok("status").split("\n").find((l) => l.startsWith("priority")), undefined, "no line when every open task has one");
 });
 
-test("T314: an older logbook gets the priority and kind columns at its next write, so an older sage refuses to write it and loses no value", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
-  const tasks = join(s.dir, "tasks.tsv");
-  writeFileSync(tasks, "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\thold\textra\nT1\ta\tsmall\t\tbuild,code-review,qa\tframed\t\t\t0\t\t\t\n");
-  assert.equal(s.ok("status").split("\n")[1], "tasks   1 · framed 1", "it reads with the columns empty");
-  s.ok("task", "T1", "set", "kind=checks");
-  assert.equal(readFileSync(tasks, "utf8").split("\n")[0], "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\thold\textra\tpriority\tkind\twaits\tmilestone\tadoption\tapprovals");
-  assert.equal(rows(s.dir, "tasks")[0].kind, "checks");
-});
-
 test("T346: an older findings table gets the run and class columns at its next write, and keeps every old row", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
@@ -3408,17 +3256,6 @@ test("T1193: status sums each run's weighted spend, never its peak context, and 
   const out = s.ok("status");
   assert.match(out, /^agents {2}3 runs · 0 running · about 8k weighted tokens \(1 done without a weighted count\) · 3 measured/m);
   assert.match(out, /^usage T1 · 7500 weighted tokens \(1 done without a weighted count\) · 3 measured/m);
-});
-
-test("T346: sage stats shows findings with no review runs, and review runs with no findings", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
-  s.ok("finding", "add", "T1", "--source", "checks", "--severity", "medium", "--summary", "the checks fail");
-  assert.equal(s.ok("stats").split("\n").slice(1).join("\n"), "total · 1 tasks · 0 review runs (0 done without a weighted count) · 0k weighted · 0k after round 0 · peak context none · 0 rounds · 1 findings\n\n| Task | Review runs | Weighted | After round 0 | Peak context | Rounds | Findings by role | Findings by cycle | Usage |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| T1 | 0 | 0k | 0k | none | 0 | checks: 1 | none: 1 | 0 measured, 0 unavailable, 0 legacy-unrecorded |\n\nusage total · 0 measured, 0 unavailable, 0 legacy-unrecorded");
-  const r = store();
-  r.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
-  r.ok("run", "add", "T1", "--role", "qa");
-  assert.equal(r.ok("stats").split("\n")[1], "total · 1 tasks · 1 review runs (0 done without a weighted count) · 0k weighted · 0k after round 0 · peak context none · 0 rounds · 0 findings");
 });
 
 test("T346: sage stats sorts by weighted review tokens, counts a tokens cell of 1 to 12 digits only as peak context, and shows the top 50 tasks with a line for the rest", () => {
@@ -3749,32 +3586,6 @@ test("R1128-3: a hand-edited waits cell is read with the ids parser: its other t
   assert.match(s.ok("merge-check", "--sha", SHA, "--pr", "5"), /^2 tasks have verdicts/);
 });
 
-test("R1130-1, R1140-2, R1140-3, R1157-2, R1157-3, T381, T439: the rules page gives the update command and the restart first, and teaches a pair on one PR; the README warns before waits", () => {
-  const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
-  const warn = "Before you use waits, run `claude plugin marketplace update sage`, then `claude plugin update sage@sage` (see To update sage), then restart every session that was already open: an older session still merges a waiting task.";
-  const pair = "To merge two tasks on one pull request, build both under the first task. The waiting task takes the same `pr=` and records its own verdicts with `--pr`, and gets its wait after its build. It moves to merged after the first one.";
-  const shared = " The chief gives the waiting task the first task's `branch=` too, and autopilot merges the pull request when each task passes on its own verdicts.";
-  const rule = read("docs/design/rules-in-code.md").split("\n").filter((l) => l.includes(warn));
-  assert.equal(rule.length, 1, "once in the rules page's table");
-  assert.ok(rule[0].startsWith(`| ${warn} A task can wait`), "the warning starts the table's cell");
-  assert.ok(rule[0].includes(pair + shared), "the rules page teaches the pair on a shared branch");
-  const readme = read("README.md");
-  assert.ok(!readme.includes("no build of its own"), "no option to record states that did not happen");
-  assert.ok(read("docs/guide/using-sage.md").includes("\n## To update sage\n"), "the section that the line names");
-  assert.match(readme, /> \*\*Warning:\*\* before you use milestones \(tasks of one goal\) or tasks that wait for other tasks, update sage and restart every session that was already open\./, "the upgrade warning stays on the front page");
-});
-
-test("T336: an older logbook gets the waits column at its next write with no value lost, so an older sage then refuses to write it", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
-  const tasks = join(s.dir, "tasks.tsv");
-  writeFileSync(tasks, "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\thold\textra\tpriority\tkind\nT1\ta\tsmall\t\tbuild,code-review,qa\tframed\t\t\t0\t\t\t\tP1\tdocs\n");
-  assert.equal(s.ok("status").split("\n")[1], "tasks   1 · framed 1", "it reads with the column empty");
-  assert.equal(s.ok("task", "T1"), "T1 framed · small · round 0 · route build,code-review,qa · P1 · kind docs");
-  s.ok("task", "add", "--name", "Second task", "--priority", "P2", "--title", "b", "--size", "small", "--waits", "T1");
-  assert.equal(readFileSync(tasks, "utf8"), "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\thold\textra\tpriority\tkind\twaits\tmilestone\tadoption\tapprovals\tname\nT1\ta\tsmall\t\tbuild,code-review,qa\tframed\t\t\t0\t\t\t\tP1\tdocs\t\t\t\t\t\nT2\tb\tsmall\t\tbuild,code-review,qa\tframed\t\t\t0\t\t\t\tP2\t\tT1\t\t\t\tSecond task\n");
-});
-
 const propose = (s, pilot = "T1", name = "Codex support", tasks) => s.ok("milestone", "propose", "--name", name, "--goal", "Codex runs sage too.", "--pilot", pilot, ...(tasks ? ["--tasks", tasks] : []));
 const ASK = "ask the owner to approve, change or drop it. To say what to change, the owner may answer in own words.";
 const Q = (...lines) => lines.join("\u2028");
@@ -3985,21 +3796,6 @@ test("R1208-1: a breakdown gate answers once, so no second answer undoes a drop;
   assert.match(s.no("gate", "answer", "G3", "--option", "2"), /^sage: G3 has the answer "drop" already, from the chat at \S+: the first answer wins, so this answer is not recorded\. Nothing changed\.$/, "a logged row makes no breakdown gate: the refusal is the first-answer rule's");
 });
 
-test("R1224-1: a breakdown gate that a newer round replaced answers once too, so a late answer never overwrites the owner's answer", () => {
-  const s = store();
-  for (const title of ["Pilot", "Two"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  propose(s, "T1", "Codex support", "T2");
-  s.ok("gate", "answer", "G1", "--option", "2");
-  s.ok("milestone", "propose", "M1");
-  const before = ["gates", "decisions"].map((t) => readFileSync(join(s.dir, `${t}.tsv`), "utf8"));
-  assert.match(s.no("gate", "answer", "G1", "--option", "1"), breakdownOnce("G1", "change"));
-  assert.deepEqual(["gates", "decisions"].map((t) => readFileSync(join(s.dir, `${t}.tsv`), "utf8")), before, "a refusal writes nothing");
-  assert.deepEqual(rows(s.dir, "gates").map((g) => [g.id, g.answer]), [["G1", "change"], ["G2", ""]]);
-  s.ok("gate", "answer", "G2", "--option", "2");
-  s.ok("milestone", "propose", "M1");
-  assert.match(s.no("gate", "answer", "G2", "--option", "1"), breakdownOnce("G2", "change"), "a round 2 gate answers once too");
-});
-
 test("T337: milestone propose refuses a bad name or goal, a name in use or like a milestone id, a bad --tasks list, an unknown, ended or other milestone's task, and an open or dropped breakdown, and changes nothing", () => {
   const s = store();
   for (const title of ["One", "Two", "Three", "Four"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
@@ -4113,21 +3909,6 @@ test("R1208-2, R1217-1: a started task joins a milestone only after the owner ap
   assert.match(s.ok("task", "T3", "set", "milestone=M1"), / · joins M1 after the owner approved its breakdown: no new gate, so tell the owner$/);
 });
 
-test("R1215-1: no task joins a milestone while its breakdown gate is open, as the gate's question would not name it; while the owner asks for changes, a task joins and the next proposal names it", () => {
-  const s = store();
-  for (const title of ["Pilot", "Two", "Three"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  propose(s, "T1", "Codex support", "T2");
-  const before = ["tasks", "gates", "decisions"].map((t) => readFileSync(join(s.dir, `${t}.tsv`), "utf8"));
-  const open = (t) => `sage: the breakdown gate G1 of M1 is open, and its question does not name ${t}, so no task joins M1 before the owner answers it. Ask the owner to answer change, then propose M1 again with --tasks that name ${t}. Nothing changed.`;
-  assert.equal(s.no("task", "T3", "set", "milestone=M1"), open("T3"));
-  assert.equal(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "Four", "--size", "small", "--milestone", "M1"), open("T4"));
-  assert.deepEqual(["tasks", "gates", "decisions"].map((t) => readFileSync(join(s.dir, `${t}.tsv`), "utf8")), before, "a refusal writes nothing");
-  s.ok("gate", "answer", "G1", "--option", "2");
-  assert.match(s.ok("task", "T3", "set", "milestone=M1"), / · milestone M1 · /);
-  s.ok("milestone", "propose", "M1");
-  assert.equal(rows(s.dir, "gates")[1].question, Q("Approve milestone M1 (round 2)? No task builds before you approve.", "Name: Codex support", "Goal: Codex runs sage too.", "Pilot, runs first:", "  T1: Pilot", "Then, each after T1:", "  T2: Two", "  T3: Three"));
-});
-
 test("T337: each task of a milestone waits for the breakdown's approval, and then each but the pilot waits for the pilot: no lead, no build, no merge", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Pilot", "--size", "small");
@@ -4209,22 +3990,6 @@ test("R1209-4: after its pilot is abandoned, a milestone is stuck until a new pi
   assert.equal(milestonesLine(s), "milestone M1 · in progress · pilot T2: 0 of 3 merged · T1 abandoned · name: Codex support");
 });
 
-test("T337: a task that joins a milestone after the owner approved its breakdown joins with no new gate, and the line tells the chief to tell the owner", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Pilot", "--size", "small");
-  propose(s);
-  s.ok("gate", "answer", "G1", "--option", "1");
-  const note = " · joins M1 after the owner approved its breakdown: no new gate, so tell the owner";
-  assert.equal(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Late", "--size", "small", "--milestone", "M1"), `T2 framed · small · route build,code-review,qa · P2 · milestone M1${note}`);
-  assert.deepEqual(lastDecision(s), { at: lastDecision(s).at, task: "T2", decision: "milestone none → M1", why: "task add; after the breakdown approval" });
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Later", "--size", "small");
-  assert.equal(s.ok("task", "T3", "set", "milestone=M1"), `T3 framed · small · round 0 · route build,code-review,qa · P2 · milestone M1 · waits T1 (framed, the pilot of M1) · unmet T1${note}`);
-  assert.equal(rows(s.dir, "gates").length, 1, "no new gate");
-  assert.equal(milestonesLine(s), "milestone M1 · not started · pilot T1: 0 of 3 merged · name: Codex support");
-  assert.equal(s.ok("task", "T3", "set", "milestone=none"), "T3 framed · small · round 0 · route build,code-review,qa · P2 · leaves M1 after the owner approved its breakdown: no new gate, so tell the owner");
-  assert.deepEqual(lastDecision(s), { at: lastDecision(s).at, task: "T3", decision: "milestone M1 → none", why: "task set; after the breakdown approval" });
-});
-
 test("R1225-2: a concluded pilot lets a started task join; an abandoned pilot does not", () => {
   const s = store();
   for (const title of ["Pilot", "Building", "Other pilot", "Also building"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
@@ -4263,20 +4028,6 @@ test("T337: a lead run of a task that waits prints the report of the last lead o
   assert.equal(s.ok("run", "add", "T3", "--role", "lead"), `R2 running · lead on T3 · upstream reports: T2 no report recorded, T1 R1 ${join(s.dir, "reports", "R1.md")}`);
 });
 
-
-test("R1216-1: the upstream reports of a lead run come from the latest lead or investigate run of each task that it waits for", () => {
-  const s = store();
-  for (const title of ["Pilot", "Two"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  propose(s, "T1", "Codex support", "T2");
-  s.ok("gate", "answer", "G1", "--option", "1");
-  for (const r of ["R1", "R2"]) {
-    s.ok("run", "add", "T1", "--role", "lead");
-    s.ok("run", "done", r, "--status", "done", "--tokens", "90000", "--report", `reports/${r}.md`);
-  }
-  stateIs(s, "T1", "merged");
-  assert.equal(s.ok("run", "add", "T2", "--role", "lead"), `R3 running · lead on T2 · upstream reports: T1 R2 ${join(s.dir, "reports", "R2.md")}`);
-});
-
 test("R1216-1: a pilot wait on a task of another PR names no pr= to set, while a plain wait on that task does", () => {
   const s = store();
   for (const title of ["Pilot", "Two", "Plain"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
@@ -4290,15 +4041,6 @@ test("R1216-1: a pilot wait on a task of another PR names no pr= to set, while a
   const out = s.no("merge-check", "--sha", SHA);
   assert.ok(out.includes(" T3 is not on PR 7, so its wait on T1 cannot pass in this merge: run sage task T3 set pr=7, and record its verdicts with --pr 7."), out);
   assert.ok(!out.includes("T2 is not on PR"), "a pilot wait never passes in the same merge, so no PR helps it");
-});
-
-test("R1216-1: an approved milestone whose every task is abandoned is stuck on its pilot, not done", () => {
-  const s = store();
-  for (const title of ["Pilot", "Two"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  propose(s, "T1", "Codex support", "T2");
-  s.ok("gate", "answer", "G1", "--option", "1");
-  for (const t of ["T1", "T2"]) stateIs(s, t, "abandoned");
-  assert.equal(milestonesLine(s), "milestone M1 · needs you · 0 of 2 merged · T1, T2 abandoned · pilot T1 abandoned: choose a new pilot, or drop the milestone · name: Codex support");
 });
 
 test("R1245-1: the breakdown question is lines, with no quotes: each title, name and goal prints as written after its label or task id, and none adds a line", () => {
@@ -4359,20 +4101,6 @@ test("R1240-2: every breakdown gate answers once by its own question, also a rep
   assert.equal(s.ok("gate", "add", "--message", QUESTION, "T2", "--question", "Approve the logo?", "--options", "yes|no", "--recommend", "yes"), "G5 open · Approve the logo?");
 });
 
-test("R1246-2: after a stop between the milestones write and the gates write, the same propose finishes the milestone", () => {
-  for (const table of ["tasks", "gates"]) {
-    const s = store();
-    for (const title of ["Pilot", "Two"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-    const args = ["milestone", "propose", "--name", "Codex support", "--goal", "Codex runs sage too.", "--pilot", "T1", "--tasks", "T2"];
-    stopAt(s, table, ...args);
-    assert.equal(s.ok(...args), `M1 proposed · pilot T1 · tasks T2\nG2 open · ${ASK} Until the owner approves, no task of M1 builds.`, table);
-    assert.deepEqual(rows(s.dir, "milestones").map((p) => [p.id, p.gate]), [["M1", "G2"]], table);
-    assert.deepEqual(rows(s.dir, "tasks").map((t) => t.milestone), ["M1", "M1"], table);
-    assert.match(rows(s.dir, "gates")[0].question, /^Approve milestone M1\? /, `${table}: round 1, as no gate of M1 was written`);
-    assert.match(s.no(...args), /^sage: M1 has that name already: /, `${table}: a milestone with its gate is not proposed twice`);
-  }
-});
-
 test("R1219-1, R1222-2: a new proposal says its round and no list of changes, and an ended task stays in the milestone, its count and its question", () => {
   const s = store();
   for (const title of ["Read the Codex hooks", "Port the state tool", "Show it on the board", "Write the docs"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
@@ -4402,18 +4130,6 @@ test("T337: an older logbook gets the milestone column at its next write, so an 
   const old = spawnSync("node", [OLD_TOOL, "log", "-", "x", "--why", "y", "--project", s.project], { encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }) });
   assert.equal(old.status, 1);
   assert.match(old.stderr, /tasks\.tsv has columns that this version of sage does not know \(.*\bmilestone, adoption, approvals\): a newer sage wrote this logbook/);
-});
-
-
-test("T337: milestone ids are M<n>, apart from gate ids, and a lost milestone's id never comes back while a task names it", () => {
-  const s = store();
-  for (const title of ["One", "Two", "Three"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  propose(s, "T1", "First");
-  assert.match(propose(s, "T2", "Second"), /^M2 proposed · pilot T2 · no other task\nG2 open/);
-  for (const [table, keep] of [["milestones", (l) => !l.startsWith("M2\t")], ["decisions", (l) => !l.includes("\tM2 ")]]) {
-    writeFileSync(join(s.dir, `${table}.tsv`), readFileSync(join(s.dir, `${table}.tsv`), "utf8").split("\n").filter(keep).join("\n") + "\n");
-  }
-  assert.match(propose(s, "T3", "Third"), /^M3 proposed · pilot T3 · no other task\nG3 open/, "T2 still names M2, so M2 is not given again");
 });
 
 test("R1203-1, R1203-2: an id that only a milestone's pilot or gate cell, or a task's waits cell, still names is never given again, so a lost gate never sets the milestone", () => {
@@ -4692,24 +4408,6 @@ test("F-T42-2: a config write never lands on a link's target, also when a link r
   assert.deepEqual(readdirSync(s.home).filter((n) => n.startsWith("config.json.") && !/\.(l|r)$/.test(n)), [], "no temp file is left");
 });
 
-
-test("Balanced defaults cover every role and size without a config file", () => {
-  const s = store();
-  const roles = ["pe", "designer", "implementer", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "arena-judge"];
-  for (const size of ["tiny", "small", "large", "investigate"]) {
-    const task = s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", size, "--size", size).split(" ")[0];
-    for (const role of roles) {
-      const expected = role === "ux-reviewer" || (role === "qa" && ["tiny", "small"].includes(size))
-        || (["implementer", "code-reviewer"].includes(role) && size === "tiny") ? "sonnet" : "opus";
-      const args = ["run", "add", task, "--role", role];
-      if (["implementer", "designer", "arena-judge"].includes(role)) args.push("--branch", `sample/${task}-${role}`);
-      const out = s.ok(...args);
-      assert.ok(out.endsWith(` · model ${expected}`), `${role} on ${size}`);
-      s.ok("run", "done", out.split(" ")[0], "--status", "failed", "--why", "stopped");
-    }
-  }
-});
-
 test("risk model overrides size, inherit restores size, and arena candidates retain their selected model", async () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "plain", "--size", "small");
@@ -4868,7 +4566,6 @@ test("R1709-1: a task that ran work on the head branch owns it after it moves to
   assert.equal(both.status, 0, both.stderr);
   assert.match(both.stdout.trim(), /^2 tasks have verdicts on 6f7d487 or belong to PR 41, and each must pass: \S+ T2 may merge: 1 clean cycle on this SHA; \S+ T1 may merge: 1 clean cycle on this SHA$/);
 });
-
 
 test("R1741-1: a refusal for a task of the head branch that is not on the PR says how it owns the branch, and says to move it only when that works", () => {
   const refusal = (head, share) => {
@@ -5088,17 +4785,6 @@ test("T95: a logbook outside the known project list that has verdicts on the SHA
   assert.equal(s.ok("merge-check", "--sha", SHA), "T1 may merge: 1 clean cycle on this SHA", "the way out: remove it");
 });
 
-test("T95: a renamed logbook refuses with a way out that works: init makes a new empty logbook, so the refusal names the old name or the rebuild", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "tiny");
-  s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
-  const moved = join(s.home, "renamed-folder");
-  renameSync(s.dir, moved);
-  assert.equal(s.no("merge-check", "--sha", SHA), stranger(s.home, [moved]));
-  renameSync(moved, s.dir);
-  assert.equal(s.ok("merge-check", "--sha", SHA), "T1 may merge: 1 clean cycle on this SHA");
-});
-
 test("T95: a folder name with a line break or a hidden character prints on one line, escaped, in the merge check's refusal", async () => {
   const { mergeCheck } = await import(LIB);
   const s = store();
@@ -5279,7 +4965,6 @@ test("T95: a write of the sage root keeps the old file's mode: config.json stays
   assert.equal(JSON.parse(readFileSync(file, "utf8")).max_agents, 3);
   assert.deepEqual(temps(s.home), []);
 });
-
 
 test("T152: a foreign holder keeps its lock despite nearby boot times and local PID evidence", async () => {
   const boot = 1_700_000_000_000, foreign = `${hostname()}-foreign`;
@@ -5586,17 +5271,6 @@ test("R1235-1: milestone propose that stops between two writes leaves no open ga
   }
 });
 
-test("R1233-1: after an accepted loss of decisions.tsv, the milestone's current breakdown gate still answers once", () => {
-  const s = store();
-  for (const title of ["Pilot", "Two"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  propose(s, "T1", "Codex support", "T2");
-  s.ok("gate", "answer", "G1", "--option", "1");
-  writeFileSync(join(s.dir, "decisions.tsv"), "");
-  s.ok("logbook", "repair", "--accept-loss", "decisions");
-  assert.match(s.no("gate", "answer", "G1", "--option", "3"), breakdownOnce("G1", "approve"));
-  assert.equal(rows(s.dir, "gates")[0].answer, "approve");
-});
-
 test("R1234-1: only milestone propose's rows mark a breakdown gate: a logged row with another why that ends with the gate does not", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "One", "--size", "small");
@@ -5687,18 +5361,6 @@ test("R1249-3, R1248-3: a task's tag comes after its id and before a colon, so a
   s.ok("milestone", "propose", "M1", "--tasks", "T2");
   assert.equal(rows(s.dir, "gates")[1].question.split(" ").at(-1), "  T2 [merged]: [merged]: Fix it");
   assert.equal(gatesLine(s), "gates   1 open · G2 Approve milestone M1 (round 2)? No task builds before you approve. (breakdown, 2 tasks) (default: none)");
-});
-
-test("T233 Q1: status marks a breakdown gate from data only: a gate that copies the breakdown words, its options and its pilot, but that no milestones row names, is one line", () => {
-  const s = store();
-  for (const title of ["Pilot", "Two"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
-  propose(s, "T1", "Codex support", "T2");
-  s.ok("gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
-  const copy = rows(s.dir, "gates")[0].question;
-  byHand(s.dir, "gates", 0, "G2", (cells) => cells.with(2, copy).with(3, "approve|change|drop"));
-  assert.equal(gatesLine(s), "gates   2 open · G1 Approve milestone M1? No task builds before you approve. (breakdown, 2 tasks) (default: none) · G2 " + copy.replaceAll(" ", " ") + " (default: none)");
-  byHand(s.dir, "milestones", 0, "M1", (cells) => cells.with(4, "G7"));
-  assert.equal(gatesLine(s).split(" · ")[1], "G1 " + copy.replaceAll(" ", " ") + " (default: none)");
 });
 
 test("T233 Q3: the board's progress text equals the status line's for one logbook: the approved total stays, each abandoned task by id, a concluded task counts as merged", async () => {

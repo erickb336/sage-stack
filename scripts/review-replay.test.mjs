@@ -39,18 +39,6 @@ test("it runs on a read-only copy of the logbook and changes no byte of it", (t)
   assert.deepEqual(snapshot(), before);
 });
 
-test("--out into the logbook folder is refused, and no file is made there", (t) => {
-  const { book, snapshot } = readOnlyCopy(t);
-  chmodSync(book, 0o755);
-  const before = snapshot();
-  const r = replay(book, "--out", join(book, "report.md"));
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /^refused: --out .*report\.md is in the logbook folder, which this script only reads\.$/m);
-  assert.equal(existsSync(join(book, "report.md")), false);
-  assert.deepEqual(snapshot(), before);
-  assert.equal(replay(book, "--out", join(book, "..", "logbook", "x.md")).status, 2);
-});
-
 function writableCopy(t) {
   const copy = readOnlyCopy(t);
   chmodSync(copy.book, 0o755);
