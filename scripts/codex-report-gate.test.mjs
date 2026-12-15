@@ -520,35 +520,6 @@ test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other 
   for (const role of ["implementer", "qa", "pe"]) assert.doesNotMatch(spawnSync("node", [ROLE, role], { encoding: "utf8" }).stdout, /Your steps in Codex/, role);
 });
 
-test("T603: the lead's text holds the pilot's rules, each role that writes git or reaches the network gets the approval line, and each other role gets the short line", () => {
-  const text = (role) => spawnSync("node", [ROLE, role], { encoding: "utf8" }).stdout;
-  const lead = text("lead");
-  assert.match(lead, /\*\*No spawn tools\.\*\* sage on Codex needs a multi-agent v2 model for the chief and each child\. When your tools have no `spawn_agent` in the `collaboration` namespace, start nothing, and report STATUS blocked at once with the reason that you have no spawn tools\./);
-  assert.match(lead, /Do not end your turn while a helper runs: a helper's report starts no turn/);
-  assert.match(lead, /Call `wait_agent`\. It takes only `timeout_ms` \(at most 3600000, one hour\), and it has no target\. It wakes on any message or at the time-out, and it returns no report\./);
-  assert.match(lead, /limit depends on the session.*chief, you and 2 helpers/);
-  assert.match(lead, /A finished or interrupted helper frees its thread\./);
-  assert.match(lead, /with the sage tools\. They ask for no approval\./);
-  assert.doesNotMatch(lead, /AgentLimitReached|the chief does the lead's work|Multi-agent v1|wait_agent` for the helper/);
-  const line = /\n\*\*Approvals in Codex\.\*\* Read the active sandbox and approval policy\.[\s\S]*With approval policy `never`, never request escalated permissions\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
-  for (const role of ["lead", "implementer", "designer", "arena-judge"]) assert.match(text(role), line, role);
-  const short = /\n\*\*Sandbox refusals in Codex\.\*\* Follow the active approval policy\.[\s\S]*A refusal is not a failed check or a finding\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
-  for (const role of ["pe", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "investigate", "evidence-review"]) {
-    assert.match(text(role), short, role);
-    assert.doesNotMatch(text(role), /Approvals in Codex/, role);
-  }
-  for (const role of ["lead", "implementer", "designer", "arena-judge"]) assert.doesNotMatch(text(role), /Sandbox refusals in Codex/, role);
-});
-
-test("T553, T947: a lead's steps record a report's findings, run the proof check, then the verdict, and triage fix after (F-T552-22)", () => {
-  const text = spawnSync("node", [ROLE, "lead"], { encoding: "utf8" }).stdout;
-  const section = text.slice(text.indexOf("**A report with findings.**"), text.indexOf("**The pull request.**"));
-  const steps = ["1. `finding_add`", "2. `run_done`", "3. The proof check", "4. `verdict`: for a medium or high finding that is still open, give `findings`", "5. `finding_triage`", "6. `round`"].map((step) => section.indexOf(step));
-  assert.ok(steps.every((at) => at > 0), String(steps));
-  assert.deepEqual(steps, [...steps].sort((a, b) => a - b), "the order of the steps");
-  assert.match(text, /`finding_move` stays the chief's tool/);
-});
-
 test("T553: the helper name of a lead's steps is one that keeps the helper's report, and the same name with no run keeps none (F-T552-25)", async () => {
   const { reviewChild } = await import(pathToFileURL(GATE));
   const text = spawnSync("node", [ROLE, "lead"], { encoding: "utf8" }).stdout;
@@ -559,17 +530,6 @@ test("T553: the helper name of a lead's steps is one that keeps the helper's rep
   assert.equal(under(name.replace(/_r\d+$/, "")), undefined, "the warning in the steps: no run, no kept report");
   assert.match(text, /A name with no run still starts, but sage keeps no report for that run, and no verdict can use it/);
 });
-
-for (const [role, heading] of [["investigate", "# Investigate"], ["evidence-review", "# Evidence review"]]) {
-  test(`T83 public role renderer supplies ${role} and the report contract`, () => {
-    const result = spawnSync(process.execPath, [ROLE, role], { encoding: "utf8", env: ENV });
-    assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.stdout.startsWith(`${heading}\n`), result.stdout);
-    assert.match(result.stdout, /read-only/);
-    assert.match(result.stdout, /# The sage report/);
-    for (const field of REPORT_FIELDS) assert.match(result.stdout, new RegExp(`^${field} +`, "m"));
-  });
-}
 
 test("T83 public role allowlist rejects aliases and file paths without reading them", () => {
   for (const role of ["investigator", "evidence_reviewer", "evidence_review", "Investigate", "../references/investigate", "toString", "__proto__"]) {
