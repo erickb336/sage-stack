@@ -50,13 +50,14 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
         await page.setViewportSize(viewport);
         await page.goto("about:blank");
         assert.equal((await page.goto(task)).status(), 200);
-        await page.getByRole("tab", { name: /^Artifacts/ }).waitFor({ state: "visible" });
         const entry = page.getByRole("link", { name: "Arena · candidates, scores and the judge's final", exact: true });
         const design = page.getByRole("link", { name: "Design · 1 version", exact: true });
+        const none = page.getByText("No artifact is recorded for this task yet.", { exact: true });
+        // The board can show the last state's model until it reads the rewritten fixture: wait for this state's entries, shown ones first.
+        for (const [link, shown] of [[entry, hasArena], [design, hasDesign], [none, state === "empty"]].sort((a, b) => b[1] - a[1])) await link.waitFor({ state: shown ? "visible" : "detached" });
         await shot(`${state}-${name}-task`);
         assert.equal(await entry.count(), Number(hasArena), `${state} ${name}: Arena entry`);
         assert.equal(await design.count(), Number(hasDesign), `${state} ${name}: ordinary design entry`);
-        assert.equal(await page.getByText("No artifact is recorded for this task yet.", { exact: true }).count(), Number(state === "empty"));
         if (hasArena) {
           const arena = `${origin}${readerUrl(ARENA_KEY, "arena")}`;
           await entry.click();
@@ -67,7 +68,15 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
             const failed = page.locator("section.card").nth(2);
             assert.match(await failed.innerText(), /C R3[\s\S]*failed[\s\S]*No saved version[\s\S]*Not assessed/);
             assert.equal(await failed.locator("a, img, .score").count(), 0);
-            if (state !== "runs-only") assert.deepEqual(await page.getByRole("link", { name: /^Open the prototype of / }).allInnerTexts(), ["Open the prototype of A", "Open the prototype of B"], "F-T1075-37: each candidate's link names its candidate; failed C has none");
+            if (state !== "runs-only") {
+              assert.deepEqual(await page.getByRole("link", { name: /^Open the prototype of / }).allInnerTexts(), ["Open the prototype of A", "Open the prototype of B"], "F-T1075-37: each candidate's link names its candidate; failed C has none");
+              const served = [];
+              for (const link of await page.getByRole("link", { name: /^Open (the prototype of [AB]|the final prototype)$/ }).all()) {
+                const response = await page.request.get(new URL(await link.getAttribute("href"), page.url()).href);
+                served.push(`${response.status()} ${(await response.text()).match(/Fictional prototype \w+/)?.[0]}`);
+              }
+              assert.deepEqual(served, ["200 Fictional prototype A", "200 Fictional prototype B", "200 Fictional prototype final"], "each prototype link serves its prototype");
+            }
           }
           await shot(`${state}-${name}-arena`);
           await page.goBack();
