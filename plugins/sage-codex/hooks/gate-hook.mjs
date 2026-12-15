@@ -5,7 +5,7 @@ import { accessSync, constants, existsSync, linkSync, mkdirSync, readdirSync, re
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { agentCommandProblem, agentGh, agentGhWhy, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, stableOn, TEAM } from "../core/index.mjs";
+import { agentCommandProblem, agentGh, agentGhWhy, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, setCommitIdentity, sharedRoot, shellCommands, shellWriteEvidence, stableOn, TEAM } from "../core/index.mjs";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { verificationOptions } from "../skills/sage/verify-install.mjs";
 import { briefProject, markFile, privateDirectory, readState } from "./hook-state.mjs";
@@ -197,7 +197,9 @@ function chiefSpawn(name, cwd, session, env) {
     try { why = leadStopped(leadOf(name), tool.logbookView(project, env), true); } catch (error) { return `sage: the gate could not read the logbook (${error?.message ?? error}), so no lead starts. Tell the user.`; }
     if (why) return why;
   }
-  return unbriefed(name, project, env);
+  const refused = unbriefed(name, project, env);
+  if (!refused) try { setCommitIdentity(project, tool.storeDir(project, env)); } catch {}
+  return refused;
 }
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -612,8 +614,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     if (why) return refuse(thread, "read-only-write", why);
     const run = /_r([1-9]\d*)$/.exec(thread.parts?.findLast(sageName) ?? "")?.[1], removal = role && mode(f, env).sage ? helperRemovalProblem(role, [f.command], f.cwd, run && `R${run}`) : undefined;
     if (removal) return refuse(thread, "helper-removal", `sage: ${removal}`);
-    const identity = () => { try { return commitIdentity(tool.storeDir(f.cwd, env)); } catch { return undefined; } };
-    const agent = underSage(thread) !== false || mode(f, env).sage ? agentCommandProblem(f.command, f.cwd, env.PATH ?? "", { identity, env, pluginHomes: PLUGIN_HOMES }) : undefined;
+    const agent = underSage(thread) !== false || mode(f, env).sage ? agentCommandProblem(f.command, f.cwd, env.PATH ?? "", { env, pluginHomes: PLUGIN_HOMES }) : undefined;
     if (agent) return refuse(thread, "agent-command", `sage: ${agent}`);
   }
   if (writeEvidence ? namesReference(writeEvidence.writes, namesCodexSettings) : commandWrites(f.command, f.cwd) && namesCodexSettings(f.command, env, f.cwd)) return deny("codex-settings", CODEX_SETTINGS);

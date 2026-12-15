@@ -10,11 +10,11 @@ const LESSON_HEAD = ["Kept in", "Holds", "State"];
 
 export const KINDS = {
   progress: { head: "PROGRESS", use: "While a task runs: one short note when it moves to a new step, with nothing for the owner to do.",
-    parts: ["Where", "?Since", "Changes", "Next", "?Cost", "Needs you", "?page"] },
+    parts: ["Where", "?Since", "Changes", "Next", "Estimate", "?Cost", "Needs you", "?page"] },
   question: { head: "QUESTION", use: "When work waits for the owner's choice. The title is the question. Ask it on the choice card when the card rule above allows it, else in this text form. Each part starts with a ### heading on its own line. The answers are a numbered list, never a table. A batch puts each question in a section “Question <n>: <short title>”, with its own answers.", tableHead: QUESTION_HEAD, pick: true, card: true,
     parts: ["Where", "Approve", "Choice", "table+", "Default", "Due", "?Judged by", "?Weak points", "Next", "?page"] },
   report: { head: "REPORT", use: "When work ends: a pull request merged, or a study concluded. The title says what happened and what it needs. The table of the pieces of work goes under its own ### Changes heading. Weak points names each open fragile-pattern finding and its structural option.", tableHead: REPORT_HEAD, tableLabel: "Changes",
-    parts: ["Where", "?Why", "picture*", "table", "Not checked", "Weak points", "Needs you", "?page"] },
+    parts: ["Where", "?Why", "picture*", "table", "Not checked", "Weak points", "Estimate", "Needs you", "?page"] },
   "request understood": { head: "REQUEST UNDERSTOOD", use: "Right after the owner asks for new work, before agents spend hours on it. It starts on its defaults unless the owner corrects it.",
     parts: ["Request", "Goal", "Check these", "In", "Out", "Budget", "?Open questions", "Default"] },
   explainer: { head: "EXPLAINER", use: "When the owner asks what a part of sage is, or a message uses a word that is new to the owner. The title is “About …”.",
@@ -28,7 +28,7 @@ export const KINDS = {
   "state chart": { head: "STATE CHART", use: "When the owner needs to know how one thing moves from state to state. Usually a picture inside another kind: groups as dashed boxes, about 8 to 13 states, a key that names the rest.",
     parts: ["picture", "?table", "Needs you", "?page"] },
   "catch-up": { head: "CATCH-UP", use: "When the owner comes back after time away, or asks where the work is: boxes inside boxes (release › milestone › task), each with its state word, the current task in a double box.",
-    parts: ["picture", "Boxes", "Since", "Changes", "What if", "Needs you"] },
+    parts: ["picture", "Boxes", "Since", "Changes", "What if", "Estimate", "Needs you"] },
   estimate: { head: "ESTIMATE", use: "Before work starts, when the owner asks how long or how much, or when a cost changes a choice. The title is the number, with its unit and range.",
     parts: ["Covers", "table", "picture*", "Basis", "How sure", "?What if", "?Cost", "?Your time", "Needs you"] },
   "steps for you": { head: "STEPS FOR YOU", use: "When only the owner can do something: an install, an update, a setting, a sign-in. A warning goes before the steps it is about.",
@@ -173,6 +173,7 @@ export const partsOf = (kind) => KINDS[kind].parts.map((p) => {
 const LABELLED = new Set(["field", "section"]);
 const nameOf = (b, kind) => (b.t === "section" && KINDS[kind].pick && BATCH.test(b.label) ? "table" : LABELLED.has(b.t) ? b.label : b.t);
 
+const HINTS = { Estimate: ': one line for each running or next task, with its time left as a range labelled estimate and its basis in a few words, or "no basis"; or "None running"' };
 function shapeProblems(kind, blocks, { long }) {
   const parts = partsOf(kind), problems = [], list = parts.map((p) => p.name).join(", ");
   let at = 0;
@@ -186,11 +187,11 @@ function shapeProblems(kind, blocks, { long }) {
       problems.push(parts.some((p) => p.name === name) ? `"${name}" is out of order in a ${kind}. The parts, in order: ${list}` : `"${name}" is not a part of a ${kind}. The parts, in order: ${list}`);
       continue;
     }
-    for (const p of parts.slice(at, k)) if (p.need && !p.seen) problems.push(`a ${kind} needs "${p.name}" before "${name}"`);
+    for (const p of parts.slice(at, k)) if (p.need && !p.seen) problems.push(`a ${kind} needs "${p.name}" before "${name}"${HINTS[p.name] ?? ""}`);
     parts[k].seen = true;
     at = parts[k].many ? k : k + 1;
   }
-  for (const p of parts.slice(at)) if (p.need && !p.seen) problems.push(`a ${kind} needs "${p.name}"`);
+  for (const p of parts.slice(at)) if (p.need && !p.seen) problems.push(`a ${kind} needs "${p.name}"${HINTS[p.name] ?? ""}`);
   return problems;
 }
 

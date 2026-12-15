@@ -312,13 +312,15 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 
 The chief can write directly in chat. You may see a short answer, a list, or a longer reply with a divider (`---`), a title and short headings. An update can finish without a **Where** or **Changes** heading, and an incident can omit **Seen before**.
 
+A progress note, a catch-up and a report always give an **Estimate**: one line for each running or next task, with its time left as a range and its basis in a few words, or "no basis". When no task runs or comes next, it says "None running".
+
 Here are the usual forms.
 
 - **A question** comes on the host's choice card: you pick an answer, and the chief's pick is the first. First the chief sends a short message in segments, each under its own heading: **Where** (where the work is), **Approve** (what you approve), **Choice** (the one real choice), **Default** (what happens if you do not answer) and **Due** (when the answer is needed).
 - **A question while agents work** in Claude Code, or one with more than 4 questions or answers, comes as text, because Claude's card holds the chief's turn until you answer. Codex's card does not, so there it can come while agents work. The text has the same segments and a numbered list of answers (my pick first and marked, with **Next** and **Cost** under each answer), so agents' reports keep arriving and the default applies when you do not answer.
 - **A batch of questions** in the text form gives each question its own heading, such as "Question 1: Old pages", with its own answers.
-- **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points** and **Needs you**.
-- **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if** and **Needs you**.
+- **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points**, **Estimate** and **Needs you**.
+- **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if**, **Estimate** and **Needs you**.
 
 The chief usually gives task and pull request numbers in a short Ref line. The optional `message` command checks the parts and their order before it prints a message. A question saved for your answer on the board must also pass those checks.
 
@@ -651,9 +653,9 @@ To keep a personal or machine-name email out of a public repository, ask the chi
 sage config commit_email=12345+name@users.noreply.github.com commit_name="Your Name"
 ```
 
-- In Claude and Codex, the hook then refuses an agent's `git commit`, `merge`, `pull`, `cherry-pick`, `revert`, `am`, `rebase` or `commit-tree` without that identity before the subcommand: `git -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com commit ...`. The refusal prints this form with the project's values.
-- Without the setting, the hook checks no commit identity. `commit_email=` alone removes it.
-- The chief's own commits, a git alias and an identity from an exported variable are not checked.
+- In Claude and Codex, each time the chief starts an agent, the hook writes that identity into the repository's own git config (`user.email` and `user.name`, which every worktree of the repository reads). So each task worktree commits with it, also when an agent sets its home to a scratch folder. The hook changes the config only when a value differs.
+- Without the setting, the hook writes no identity. `commit_email=` alone removes the setting, but not the values in the git config.
+- The hook does not check a commit when it is made: a commit in a scratch repository, such as a test fixture, passes with any email. The author check at a push keeps a wrong email off GitHub.
 
 ### The push rule
 
@@ -676,7 +678,7 @@ The dry run talks to the remote, and it has 5 seconds within the hook's time lim
 
 ### The author check at a push
 
-The commit rule above checks the command. The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
+The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
 
 - **What it reads:** each new commit of each branch that the push sends, that is, each commit that the remote does not hold yet (`git log <branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
 - **Submodules:** the dry run also checks that the new commits of each submodule are on its remote. A push that would also send submodule commits is refused, because the hook does not check them.
@@ -685,7 +687,7 @@ The commit rule above checks the command. The author check reads the commits the
 - **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
 - **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
 - **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
-- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit and a commit with an empty message. The commit rule allows it:
+- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit and a commit with an empty message:
 
   ```sh
   git -C <dir> -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty --allow-empty-message' <base> <branch>
@@ -1296,8 +1298,8 @@ A moved folder with no Git commits, or that is no Git repository, has no first c
 | A push hook | After a push of a task's branch, in either provider: the `files` record of each open task on that branch, as `observe <T> files` writes it (the paths that the branch changes against origin/main, at most 500). A failure never stops the push. The board model marks two open tasks of different chiefs that change one file as "may conflict": a warning, never a wait. |
 | A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable`. Every other form is a write. |
 
-- A Claude chief adds `--chief C<n>` to each write, and a Claude lead adds `--lead R<n>`.
-- The hook names the id at the first write, also when a value is in quotes. The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.
+- In Claude, the hook adds the id to each write that gives none: `--chief C<n>` for the chief's session, and `--lead R<n>` for a lead, its own lead run. It adds a value only when the session or the lead gives exactly one. A wrong id still refuses and names the right one.
+- The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.
 - A Codex chief or lead adds nothing, because the server knows its session.
 - A checkout has no chief until it has a row, so `link` needs none.
 
