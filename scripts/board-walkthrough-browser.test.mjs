@@ -133,19 +133,6 @@ test("T1126 S13, F-T1126-12: an empty board, and a project with a chief and no t
   }
 });
 
-  for (const width of [1440, 390]) {
-    const { page, problems } = await open(t, w, "/app/#overview", { width, height: 844 });
-    await page.locator("h2", { hasText: "Start your first task" }).waitFor();
-    assert.deepEqual(await page.locator(".start ol > li > b").allTextContents(), ["Start a chief in the project", "Ask for a change in your words", "Come back here"]);
-    assert.equal(await page.locator(".start code").textContent(), "sage mode");
-    assert.equal(await page.locator("#needs-h, #milestones-h, #counts-h").count(), 0, "no empty Needs you, Milestones or counts");
-    const box = await page.locator(".start").boundingBox();
-    assert.ok(box.y + box.height <= 844 * 1.5, `${width} px: the card starts on the first screen`);
-    await shoot(page, `S13-empty-${width}.png`);
-    assert.deepEqual(problems, []);
-  }
-});
-
 test("T1126 S14: on a phone the chiefs fold into one chip, and Needs you starts on the first screen", async t => {
   const w = await board(t), { page, problems } = await open(t, w, "/app/#overview", { width: 390, height: 844 });
   const top = (await page.locator("#needs-h").boundingBox()).y;
@@ -280,18 +267,6 @@ test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser has Stop the board
   assert.match(await page.locator(".stopped-page").textContent(), /^The board stoppedYou stopped it at \d\d:\d\d\. The chiefs and their agents keep working\.To open it again, type show board in a chief's chat\. You can close this tab\.$/);
   assert.equal(w.stops.length, 1, "the server got one stop");
   assert.deepEqual(problems, []);
-});
-
-  for (const width of [1440, 390]) {
-    const { page, problems } = await open(t, w, "/app/#overview", { width, height: 844 });
-    await page.locator("h2", { hasText: "Start your first task" }).waitFor();
-    assert.deepEqual(await page.locator(".start ol > li > b").allTextContents(), ["Start a chief in the project", "Ask for a change in your words", "Come back here"]);
-    assert.equal(await page.locator(".start ol > li").first().locator(".hint").textContent(), "Done: a chief works in this project.");
-    assert.equal(await page.locator(".start code").count(), 0, "no phrase to copy: the chief has started");
-    assert.equal(await page.locator("#needs-h, #milestones-h, #counts-h").count(), 0, "no empty Needs you, Milestones or counts");
-    await shoot(page, `F12-no-task-${width}.png`);
-    assert.deepEqual(problems, []);
-  }
 });
 
 test("T1126 F-T1126-13: one long word in a lead's RESULT wraps, and the task page does not scroll sideways", async t => {
