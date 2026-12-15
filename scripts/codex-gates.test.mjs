@@ -272,6 +272,81 @@ test("T1199 F-T1199-7: both hooks name the protected place the command writes in
   }
 });
 
+async function shellTargets(t, cwd) {
+  const { claude, codex } = await shellChecks(t, cwd);
+  return async (command, refused, role = "qa") => {
+    const chief = role === "chief";
+    const reasons = [claude(command, chief), await codex(command, chief)];
+    assert.deepEqual(reasons.map(why => why !== undefined), [refused, refused], `${role}: ${command} (Claude, Codex): ${reasons.join(", ")}`);
+  };
+}
+
+test("T1210 F-T1210-7, F-T1210-11: both hooks join curl -o to --output-dir even for absolute paths, only until the next transfer", async t => {
+  const project = mkdtempSync(join(SCRATCH_HOME, "project-")), scratch = mkdtempSync(join(SCRATCH_HOME, "out-"));
+  mkdirSync(join(project, ".git"));
+  const check = await shellTargets(t, project), url = "https://example.invalid";
+  const saved = process.env.TMPDIR;
+  t.after(() => { process.env.TMPDIR = saved; });
+  for (const target of [project, `${SCRATCH_HOME}/.ssh`, `${SCRATCH_HOME}/.claude`, `${SCRATCH_HOME}/.zshrc`, `${process.env.SAGE_HOME}/p-abc`, scratch]) {
+    const refused = target !== scratch;
+    for (const flags of [`-o ${target}/a`, `-sD ${target}/h`, `--output-dir ${target} -o a`, `--output-dir ${target} -o ${scratch}/a`])
+      await check(`curl ${flags} ${url}/a`, refused);
+    process.env.TMPDIR = target;
+    await check(`curl -sS -o $TMPDIR/a ${url}/a`, refused);
+    await check("echo x > $TMPDIR/a", refused);
+    if (target === project || !refused) await check("echo x > $TMPDIR/a", refused, "chief");
+    process.env.TMPDIR = saved;
+  }
+  await check(`curl --create-dirs --output-dir ${scratch} -o ${project}/a ${url}/a`, false);
+  await check(`curl --output-dir ${scratch} -D headers -o a ${url}/a`, true);
+  await check(`curl -O ${url}/a`, true);
+  await check(`curl -O --output-dir ${scratch} ${url}/a`, false);
+  for (const next of ["--next", "-:"]) {
+    const first = `curl --output-dir ${scratch} -o a ${url}/a ${next}`;
+    await check(`${first} -o src/app.js ${url}/b`, true);
+    await check(`${first} -o ${scratch}/b ${url}/b`, false);
+  }
+  for (const flags of ["-K /tmp/x/curlrc", "-w '%output{/tmp/x/a}'", "-o /dev/null -w '%{http_code}'"])
+    await check(`curl ${flags} ${url}/a`, false);
+});
+
+test("T1199: both hooks check Git output and shell writes at the destination, including links and settings backups", async t => {
+  const home = SCRATCH_HOME, scratch = mkdtempSync(join(home, "out-")), check = await shellTargets(t);
+  for (const [dest, refused] of [[`${home}/.ssh/out`, true], [`${CWD}/out`, true], [`${scratch}/out`, false]]) {
+    for (const args of [`init -b main ${dest}`, `clone --depth 1 -b main --separate-git-dir /tmp/x/g https://example.invalid/r ${dest}`,
+      `clone https://example.invalid/r /tmp/x/r --separate-git-dir=${dest}`, `-C /tmp/x/r archive --output=${dest} HEAD`,
+      `-C /tmp/x/r bundle create ${dest} HEAD`, `-C /tmp/x/r format-patch -o ${dest} HEAD~1`, `-C /tmp/x/r format-patch --output-directory=${dest} HEAD~1`])
+      await check(`git ${args}`, refused);
+  }
+  const find = `find ${scratch} -exec ls {} \\; -exec rm {} \\;`;
+  await check(find, false);
+  mkdirSync(join(home, ".ssh"), { recursive: true });
+  symlinkSync(join(home, ".ssh"), join(scratch, "keys"));
+  writeFileSync(join(scratch, "settings"), "{}");
+  symlinkSync(join(scratch, "settings"), join(home, ".claude.json"));
+  t.after(() => rmSync(join(home, ".claude.json")));
+  await check(find, true);
+  for (const file of [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"])
+    await check(`echo x >> ${home}/${file}`, true);
+  for (const command of ["git init", "git clone https://example.invalid/r", "git format-patch HEAD~1", "git config --unset core.hooksPath",
+    "echo x > ~/.claude.json", "cp /tmp/x/a ~/.claude.json.backup.1763700000000", `echo x > ${scratch}/settings`, `touch ${scratch}/keys/config`,
+    `export TMPDIR=${home}/.ssh; cp a $TMPDIR/b`, `cd ${scratch} && echo x > ../.profile`, "S=src; sed -i '' s/a/b/ $S/a.js",
+    "sed -i '' s/a/b/ /tmp/x/a src/a.js", `CDPATH=${home}; cd .ssh && echo x > config`]) await check(command, true);
+  for (const command of ["git init /tmp/x/r", "git format-patch --stdout HEAD~1 > /tmp/x/p.patch", "git -C /tmp/x/r bundle verify /tmp/x/r.bundle",
+    "touch ~/.sshx", "echo x > ~/.zshrc.bak", "echo x > ~/notes/.claude.json", "cat ~/.ssh/config > /tmp/x/c", "echo x > ${TMPDIR:-.}/a",
+    `HOME=${scratch} npm test; cd ${scratch} && echo x > out.txt`]) await check(command, false);
+});
+
+test("T960, T968: both hooks check the chief's download targets and writes that can discard local changes", async t => {
+  const check = await shellTargets(t);
+  for (const command of ["gh repo fork acme/site --clone", "gh repo create acme/new -c --private", "gh repo create acme/new --clone",
+    "gh -R acme/site release download v1", "gh release -R acme/site download v1", "gh attestation download site.tgz -o acme", "gh ext upgrade --all",
+    "git checkout -f main", "git switch --discard-changes main", "git clean -xdf", "git restore --staged --worktree a.js", "git status && git reset --hard origin/main",
+    "mv src/a.js /tmp/x/a", "printf x | tee /tmp/x/a src/a.js", `awk '{ print ($1 > 3) > "out.txt" }' a.txt`, `awk '{print $1 | "sort"}' a.txt`]) await check(command, true, "chief");
+  for (const command of ["gh repo fork acme/site --clone=false", "gh -R acme/site release download v1 -D /tmp/x/rel", "gh codespace cp a.txt remote:a.txt",
+    "git reset --soft HEAD~1", "git restore -S src/a.js", "git clean -fn", `awk '{ print ($1 > 3) }' a.txt`]) await check(command, false, "chief");
+});
+
 test("T1233: an agent may read the logbook, but write options remain refused in both hooks", async t => {
   const { claude, codex } = await shellChecks(t);
   const claudeTool = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
