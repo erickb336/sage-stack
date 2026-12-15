@@ -54,6 +54,16 @@ test("F-T1062-21, F-T1062-24, F-T1065-3, T1224: the flagged count is one list: f
   assert.equal(book.look, 4, "the two slots with no running logbook run (R99, and one with no run mark) count on neither page");
 });
 
+test("F-T1062-29, T1135 R11: a run that failed after the model's time does not count; an archived project keeps its agents, on its own pages only", () => {
+  const future = hooked({ runs: [["R60", "T2", "qa", "failed", 10, -30]], slots: [["R2", 1]] });
+  assert.equal(stuck(future), 1, "R60's end is 30 min after the model's time, so only R1 counts");
+  assert.deepEqual(lookRuns(future.agents[0]), ["R1"]);
+  const archived = hooked({ runs: [["R50", "T2", "lead", "running", 90], ...done("lead", 80)], slots: [["R50", 40], ["R2", 1]], archived: true });
+  assert.deepEqual(archived.projects.map(project => [project.key, project.list, project.archived]), [["sample-app-abc123", "archived", true]]);
+  assert.deepEqual(archived.agents.map(book => [book.project, lookRuns(book)]), [["sample-app-abc123", ["R50"]]], "the silent lead shows on the archived project's Agents page; its failed run R1 needs no look there");
+  assert.deepEqual(lookRuns(hooked({ runs: [["R50", "T2", "lead", "running", 90], ...done("lead", 80)], slots: [["R50", 40], ["R2", 1]] }).agents[0]), ["R1", "R50"], "the same lead and the failed run when the project is not archived");
+});
+
 test("F-T1065-1: a milestone names its abandoned tasks", () => {
   const tables = appTables(NOW);
   tables.tasks = tables.tasks.map(task => ["T3", "T4"].includes(task.id) ? { ...task, state: "abandoned" } : task);
