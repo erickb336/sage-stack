@@ -67,6 +67,15 @@ test("T1355 (1): a medium finding moved with --why holds its report finding for 
   assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/, "the moved row holds K1");
 });
 
+test("T1355 (2): a move without --why and a move with --why of one run each hold one report finding", () => {
+  const s = reviewed("\n- K1 medium a.js:1 a bad value\n- K2 medium b.js:2 a lost row");
+  s.add("medium", "a bad value");
+  s.add("medium", "a lost row");
+  s.ok("finding", "move", "T1", "F-T1-1", "--into", "T2");
+  s.ok("finding", "move", "T1", "F-T1-2", "--to", "Keep the row later", "--why", "the owner chose a follow-up");
+  assert.match(s.nextReview.ok(), /^R\d+ running · code-reviewer on T1/, "both moves hold their findings");
+});
+
 test("T1355 (3): a finding rated low and moved with --why clears its findings verdict for the merge check", () => {
   const s = reviewed("\n- K1 medium a.js:1 a bad value");
   s.add("medium", "a bad value");
