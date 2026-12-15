@@ -646,6 +646,16 @@ test("a mismatched core pin fails the build before replacing plugin files", (t) 
   assert.equal(readFileSync(output, "utf8"), before);
 });
 
+test("check rejects a core change made only in the generated Codex plugin", (t) => {
+  const dir = copyRepo("sage-stale-core-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "plugins/sage-codex/core/file-policy.mjs");
+  writeFileSync(file, `${readFileSync(file, "utf8")}\n// A change in the built copy only.\n`);
+  const checked = spawnSync(process.execPath, [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
+  assert.equal(checked.status, 1);
+  assert.match(checked.stderr, /plugins\/sage-codex\/core\/file-policy\.mjs: out of date/);
+});
+
 test("F-T114-3: shared write classification keeps executable stdin out of known writes and reader evidence", async t => {
   const f = isolated(t, "claude");
   const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
@@ -1108,6 +1118,7 @@ test("shared chief instructions reject incomplete or substituted provider bindin
     { ...bindings, DISPATCH: "" }, { ...bindings, TEAM: "{{TASK}}" }, { ...bindings, TEAM: "bad\0text" }]) {
     assert.throws(() => api.renderChiefInstructions(invalid), /exact provider bindings/);
   }
+  assert.doesNotMatch(api.renderChiefInstructions(bindings), /CLAUDE\.md|~\/workspace|\.claude|sage:report|model fable|opus|sonnet|gh api|gate G15|\{\{|sage-core-chief/);
 });
 
 
