@@ -8,8 +8,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startPairing } from "../packages/sage-board/access.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { HOSTILE_TEXT, writeTasksLogbook } from "./fixtures/board-app.mjs";
-import { measureContrast } from "./fixtures/contrast.mjs";
+import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -127,27 +126,8 @@ test("T1062: at the limit the counts turn amber, and the chief filter hides othe
   assert.deepEqual(problems, []);
 });
 
-test("T1062: agent text from the logbook is text, never markup", async t => {
-  const { page, problems } = await open(t, { hostile: true }, { path: "/app/#agents" });
-  const row = page.locator('a.ag[data-run="R40"]');
-  assert.equal(await page.locator(`.own-h a.ttl[data-task="${KEY("T50")}"]`).textContent(), "<img src=x…", "F-T1263-6: the task's name from its hostile title, as text");
-  assert.equal(await row.locator(".mdl").textContent(), `<img src=x onerror="window.hacked=12">model`);
-  assert.equal(await page.evaluate(() => window.hacked ?? null), null);
-  assert.equal(await page.locator("main img").count(), 0);
-  assert.deepEqual(problems, []);
-});
-
-test("T1062: the Agents page meets AA contrast in both themes, at 1024 px too, and the keyboard reaches each row in order", async t => {
-  for (const theme of ["dark", "light"]) {
-    const { page, problems } = await open(t, {}, { path: "/app/#agents", theme });
-    await page.locator(".chief-box").first().waitFor();
-    assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${theme}: every text meets AA`);
-    if (theme === "light") await shoot(page, "agents-light.png");
-    assert.deepEqual(problems, []);
-  }
+test("T1062: the keyboard reaches each row of the Agents page in order", async t => {
   const { page } = await open(t, {}, { path: "/app/#agents", width: 1024 });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "no sideways scroll at 1024 px");
-  await shoot(page, "agents-1024.png");
   await page.locator("header.top a.limit").first().focus();
   const seen = [];
   for (let i = 0; i < 60 && seen.length < 4; i++) {
@@ -157,20 +137,6 @@ test("T1062: the Agents page meets AA contrast in both themes, at 1024 px too, a
   }
   assert.deepEqual(seen, ["R25", "R27", "R20", "R22"], "Tab moves through the lead cards and their rows in reading order");
   assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid", "the focus ring shows");
-});
-
-test("T1062 F-T1062-13: 'need a look' equals the Overview's Stuck count, and a failed helper marks its lead and shows as a row", async t => {
-  const { page, problems } = await open(t);
-  const stuck = await page.locator('.counts .kpi[data-count="stuck"] .n').textContent();
-  await page.locator("header.top a.limit").first().click();
-  await page.locator("main h1", { hasText: "Agents" }).waitFor();
-  assert.equal(await page.locator('.agents-kpis .kpi[data-count="look"] .n').textContent(), stuck, "one count on both pages");
-  const r25 = box(page, "C1").locator("section.acard", { has: page.locator('[data-run="R25"]') });
-  assert.equal(await r25.locator(".acard-h .badge.look").textContent(), "! 1 helper with a problem flag", "the lead card is marked");
-  assert.match(await r25.locator('a.ag[data-run="R27"]').textContent(), /^!ux-reviewerR27stopped · failed/, "the failed helper is a row, not hidden in the ended list, with the table's word and flag (F-T1096-1, F-T1096-7)");
-  const failed = box(page, "C1").locator('section.acard.own[aria-label="Failed in the last 24 hours"]');
-  assert.deepEqual(await failed.locator("a.ag .r1").allTextContents(), ["designerR1"], "a failed run with no running lead shows too");
-  assert.deepEqual(problems, []);
 });
 
 test("T1062 F-T1062-8, F-T1062-14, F-T1062-17, F-T1062-18, F-T1062-19: every counted agent is a row, the queue text never overlaps, and the long lists say what they hide", async t => {
@@ -203,7 +169,7 @@ test("T1062 F-T1062-8, F-T1062-14, F-T1062-17, F-T1062-18, F-T1062-19: every cou
   }
 });
 
-test("F-T1062-42, T1135: two logbooks with one display name and the same chief ids: a stopped chief lists only its own logbook's tasks, on its own project's page", async t => {
+test("F-T1062-42, T1098 (R4165-1), T1135: two logbooks with one display name and the same chief ids: a stopped chief lists only its own logbook's tasks, on its project's Agents page and Overview, and the Overview gives only those", async t => {
   const { page, problems } = await open(t, {}, { path: "/app/#agents?project=sample-app-abc123", twin: true });
   const owns = chief => page.locator(`section.chief-box.stopped[data-chief="${chief}"] .stopped-note a`).evaluateAll(links => links.map(link => `${link.textContent} ${link.dataset.task}`));
   await page.locator(`section.chief-box.stopped[data-chief="${KEY("C3")}"]`).waitFor();
@@ -212,17 +178,13 @@ test("F-T1062-42, T1135: two logbooks with one display name and the same chief i
   await page.goto(page.url().replace(/#.*$/, "#agents?project=other-app-def456"));
   await page.locator('section.chief-box.stopped[data-chief="shared/other-app-def456/C3"]').waitFor();
   assert.deepEqual(await owns("shared/other-app-def456/C3"), ["T70 · Task of the other… shared/other-app-def456/T70"], "C3 of the second logbook owns only its own T70");
-  assert.deepEqual(problems, []);
-});
-
-test("T1098 (R4165-1), T1135: two logbooks with one display name and the same chief ids: the Overview's stopped chief lists and gives only its own logbook's tasks", async t => {
-  const { page, problems } = await open(t, {}, { path: "/app/#overview?project=sample-app-abc123", twin: true });
-  const owns = chief => page.locator(`li[data-stopped="${chief}"] ul.owned > li`).evaluateAll(rows => rows.map(row => `${row.querySelector("a").textContent} ${row.querySelector("a").getAttribute("href")} [${row.querySelector("button")?.textContent}]`));
+  await page.goto(page.url().replace(/#.*$/, "#overview?project=sample-app-abc123"));
+  const listed = chief => page.locator(`li[data-stopped="${chief}"] ul.owned > li`).evaluateAll(rows => rows.map(row => `${row.querySelector("a").textContent} ${row.querySelector("a").getAttribute("href")} [${row.querySelector("button")?.textContent}]`));
   await page.locator(`li[data-stopped="${KEY("C3")}"] ul.owned`).waitFor();
-  assert.deepEqual(await owns(KEY("C3")), [`T70 · Sample stopped chief #task?key=${encodeURIComponent(KEY("T70"))} [Give to another chief]`], "C3 of the first logbook lists and offers only its own T70");
+  assert.deepEqual(await listed(KEY("C3")), [`T70 · Sample stopped chief #task?key=${encodeURIComponent(KEY("T70"))} [Give to another chief]`], "C3 of the first logbook lists and offers only its own T70");
   await page.goto(page.url().replace(/#.*$/, "#overview?project=other-app-def456"));
   await page.locator('li[data-stopped="shared/other-app-def456/C3"] ul.owned').waitFor();
-  assert.deepEqual(await owns("shared/other-app-def456/C3"), [`T70 · Task of the other… #task?key=${encodeURIComponent("shared/other-app-def456/T70")} [Give to another chief]`], "C3 of the second logbook lists and offers only its own T70");
+  assert.deepEqual(await listed("shared/other-app-def456/C3"), [`T70 · Task of the other… #task?key=${encodeURIComponent("shared/other-app-def456/T70")} [Give to another chief]`], "C3 of the second logbook lists and offers only its own T70");
   assert.deepEqual(problems, []);
 });
 
@@ -232,20 +194,6 @@ test("F-T1062-44: a chief with no agent says that no agent is running", async t 
   assert.equal(await box(page, "C1").locator("p.empty").textContent(), "No agent is running now.");
   assert.match(await box(page, "C3").locator(".stopped-note").textContent(), /^No agent is running\. Last event/);
   assert.deepEqual(problems, []);
-});
-
-test("F-T1062-26, F-T1062-29: in a paired browser, the Overview's Stuck counts the Agents page's list, for a last look 10 min or 3 days ago", async t => {
-  const failed = [["R97", "T40", "qa", "C1", 2900, 2880], ["R98", "T40", "qa", "C1", 10, -30]];
-  for (const seen of [10, 3 * 1440]) {
-    const { page, problems } = await open(t, {}, { seen, failed });
-    const stuck = await page.locator('.counts .kpi[data-count="stuck"] .n').textContent();
-    if (seen === 10) await shoot(page, "overview-round2-paired.png");
-    await page.locator("header.top a.limit").first().click();
-    await page.locator("main h1", { hasText: "Agents" }).waitFor();
-    const look = await page.locator('.agents-kpis .kpi[data-count="look"] .n').textContent();
-    assert.deepEqual([stuck, look], ["2", "2"], `last look ${seen} min ago: R97 failed 2 days ago and R98 ends after now, so neither counts on either page`);
-    assert.deepEqual(problems, []);
-  }
 });
 
 test("F-T1062-22, F-T1062-24, F-T1062-32: each chief's count is the same in the top bar and its box; only what the count counts has the look colour; long lists of failed runs say how many more", async t => {

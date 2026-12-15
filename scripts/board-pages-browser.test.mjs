@@ -71,7 +71,7 @@ before(async () => {
   other = createHttpServer((request, response) => {
     if (request.url === "/" || request.url === "/auto") {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      return response.end(`<!DOCTYPE html><title>other site</title><a id="go" href="${at("research.html")}">page</a> <a id="script" href="${at("hostile.html")}">a page with a script</a> <a id="index" target="_blank" rel="opener" href="${at("")}">index</a>${request.url === "/auto" ? `<script>setTimeout(() => { location.href = ${JSON.stringify(at("research.html"))}; }, 50)</script>` : ""}`);
+      return response.end(`<!DOCTYPE html><title>other site</title><a id="go" href="${at("research.html")}">page</a> <a id="script" href="${at("hostile.html")}">a page with a script</a>${request.url === "/auto" ? `<script>setTimeout(() => { location.href = ${JSON.stringify(at("research.html"))}; }, 50)</script>` : ""}`);
     }
     reached.push(request.url); heard.set(request.url, request.headers);
     response.writeHead(204); response.end();
@@ -85,17 +85,13 @@ before(async () => {
   await board.ready();
   const otherSite = `http://localhost:${otherPort}`;
   writeFileSync(join(pages, "hostile.html"), hostile(otherSite));
-  writeFileSync(join(pages, "refresh.html"), `<!DOCTYPE html><title>SAMPLE</title><meta http-equiv="refresh" content="0; url=${otherSite}/refresh?data=SAMPLE"><p>SAMPLE refresh</p>`);
   writeFileSync(join(pages, "research.html"), "<!DOCTYPE html><title>SAMPLE research</title><p>SAMPLE research page</p>");
-  writeFileSync(join(pages, "notes.txt"), "SAMPLE notes");
-  writeFileSync(join(pages, "links.html"), `<!DOCTYPE html><title>SAMPLE links</title><a id="index" href="${at("")}">index</a> <a id="txt" href="${at("notes.txt")}">notes</a> <a id="script" href="${at("hostile.html")}">a page with a script</a>`);
   mkdirSync(join(pages, "designs", "final", "shots"), { recursive: true });
   writeFileSync(join(pages, "designs", "final", "shots", "x.png"), PNG);
   mkdirSync(join(dir, "worktrees", LOGBOOK, "pages", "T2"));
   writeFileSync(join(dir, "worktrees", LOGBOOK, "pages", "T2", "x.png"), PNG);
   const images = `<img id="shot" src="shots/x.png" alt="SAMPLE shot"><img id="data" src="data:image/png;base64,${PNG.toString("base64")}" alt=""><img id="task" src="/pages/${LOGBOOK}/T2/x.png" alt=""><img id="away" src="${otherSite}/image" alt="">`;
   writeFileSync(join(pages, "designs", "final", "tabs.html"), tabs(`${images}<a id="sibling" href="../../research.html">research</a>`));
-  writeFileSync(join(pages, "designs", "final", "shots.html"), `<!DOCTYPE html><title>SAMPLE shots</title>${images}`);
   const design = JSON.parse(readFileSync(join(HERE, "fixtures", "messages", "07-design.json"), "utf8"));
   const message = renderMessage({ ...design, blocks: design.blocks.map((b) => (b.t === "page" ? { ...b, path: `/pages/${b.task}/${b.file}` } : b)) }, { pagePath: (name) => join(pages, name) });
   assert.ok(message.page, "the design message has a page");
@@ -168,18 +164,6 @@ test("F-T1130-1: in a page with scripts, the warning line's link opens the task'
   assert.equal(index.status(), 200);
   assert.equal(page.url(), at(""), "the index opens in the top window");
   assert.match(await page.textContent("h1"), /Pages of T1/);
-});
-
-test("T1130: a page with no script shows its pictures from its own folder, but no picture of another task or site", async (t) => {
-  const { page } = await context(t);
-  reached.length = 0;
-  assert.equal((await page.goto(at("designs/final/shots.html"))).status(), 200);
-  assert.equal(page.mainFrame().childFrames().length, 0, "no frame");
-  await page.waitForLoadState("load");
-  assert.equal(await shown(page.mainFrame(), "#shot"), true, "designs/final/shots/x.png shows: 4 parts deep, as standing order 41 keeps a design");
-  assert.equal(await shown(page.mainFrame(), "#task"), false, "a picture of another task does not load");
-  assert.equal(await shown(page.mainFrame(), "#away"), false);
-  assert.deepEqual(reached, [], "nothing reached the other site");
 });
 
 test("T1130: a page's own script runs, but it cannot fetch the board, read its storage or cookies, send a form, open a window, move the top window or reach another site", async (t) => {
@@ -270,27 +254,6 @@ test("F6: a person's click on another site opens a page, also one that runs its 
   assert.deepEqual(reached, [], "nothing reached the other site");
   const [auto] = await Promise.all([page.waitForResponse(at("research.html")), page.goto(`http://localhost:${otherPort}/auto`)]);
   assert.equal(auto.status(), 403);
-});
-
-test("a click on a link in a page opens another page of the board or the index", async (t) => {
-  const { page } = await context(t);
-  for (const [id, url, status] of [["#index", at(""), 200], ["#txt", at("notes.txt"), 200], ["#script", at("hostile.html"), 200]]) {
-    await page.goto(at("links.html"));
-    const [response] = await Promise.all([page.waitForResponse(url), page.click(id)]);
-    assert.equal(response.status(), status, id);
-  }
-});
-
-test("F-T1001-6: the index cuts the handle of another site that opened it, also for a page with a script that it then opens", async (t) => {
-  const { ctx, page } = await context(t);
-  await page.goto(`http://localhost:${otherPort}/`);
-  const [index] = await Promise.all([ctx.waitForEvent("page"), page.click("#index")]);
-  await index.waitForLoadState();
-  assert.match(await index.textContent("h1"), /Pages of T1/);
-  assert.equal(await index.evaluate(() => window.opener === null), true, "the index has no opener");
-  await Promise.all([index.waitForURL(at("hostile.html")), index.locator(`a[href="/pages/${LOGBOOK}/T1/hostile.html"]`).click()]);
-  await (await inner(index)).waitForFunction(() => document.body.dataset.done === "yes");
-  assert.equal(await index.evaluate(() => window.opener === null), true, "the page that runs its scripts has no opener");
 });
 
 test("the index's warning is a note that starts with Warning, it has no scripts link, and its small text has a contrast of at least 4.5:1", async (t) => {

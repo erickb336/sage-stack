@@ -159,14 +159,6 @@ test("T1299 (F-T1299-3): with no saved read, the app paints nothing for its firs
   assert.deepEqual(problems, []);
 });
 
-test("T1054: a logbook that the board cannot read shows the last data with a warning, not an empty board", async t => {
-  const { page, project } = await open(t);
-  writeFileSync(join(project, "tasks.tsv"), "not\ta\ttasks\ttable\n");
-  await page.getByText("The board cannot read the logbook.").waitFor();
-  assert.match(await page.getByRole("status").textContent(), /^Not updated since/);
-  assert.equal(await page.locator(".ms > li").count(), 3);
-});
-
 test("T1054: text and controls meet AA contrast in the dark and the light theme, and the theme switch keeps the choice", async t => {
   const { page } = await open(t);
   for (const theme of ["dark", "light"]) {

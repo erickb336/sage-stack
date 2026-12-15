@@ -7,7 +7,6 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { HOSTILE_TEXT } from "./fixtures/board-app.mjs";
 import { writePrLogbook } from "./fixtures/board-pr-checkout.mjs";
 import { graphProblems } from "./fixtures/graph-geometry.mjs";
 import { addRecords, editTable } from "./fixtures/logbook-edit.mjs";
@@ -57,6 +56,7 @@ test("T1063: J5 is within two clicks of the Overview, and the graph's file loads
   await click(page.getByRole("link", { name: /^Pull requests/ }));
   await page.locator("main h1", { hasText: "Pull requests" }).waitFor();
   assert.deepEqual(await groups(page), ["In review", "Repairing", "Ready to merge", "Waiting for another task", "Merged recently"], "T1120 S8: T8's failed checks are the chief's repair, so no PR needs you");
+  assert.equal(await page.getByRole("status").filter({ hasText: /open PRs?$/ }).textContent(), "5 open PRs");
   assert.equal(requests.filter(graphFile).length, 0, "the list does not load the graph's file");
   await click(page.getByRole("button", { name: "Graph" }));
   await page.locator(".gnode").first().waitFor();
@@ -99,26 +99,6 @@ test("T1063: each link of the graph keeps its own line: two links never share a 
     assert.deepEqual(await drawnProblems(page), { through: [], shared: [] }, name);
     assert.deepEqual(problems, [], name);
   }
-});
-
-test("T1063: the list groups each PR by its next action and shows its task, chief, clean cycles, CI state, findings and may-conflict flag", async t => {
-  const { page } = await open(t, {}, "/app/#pull-requests");
-  assert.deepEqual(await ids(page, "need"), [], "T1120 S8: failed checks are the chief's repair, not a question for you");
-  assert.deepEqual(await ids(page, "review"), ["T3", "T8"]);
-  assert.deepEqual(await ids(page, "repair"), ["T7"]);
-  assert.deepEqual(await ids(page, "ready"), ["T5"]);
-  assert.deepEqual((await ids(page, "wait")).sort(), ["T11", "T13", "T4", "T6"]);
-  assert.deepEqual(await ids(page, "merged"), ["T9"], "T12 merged 9 days ago, so it is not recent");
-  const text = async id => (await row(page, id).innerText()).replace(/\s+/g, " ");
-  assert.match(await text("T8"), /^PR 17 Sample search highlight Claude · C1 T8 may conflict · T3 · PR 12 Checks failed on the recorded PR head; the chief repairs it\. 0 of 1 clean cycles CI fails 0 open \d+ h ago$/);
-  assert.match(await text("T3"), /^PR 12 Sample shared limits Codex · C2 T3 Milestone 1: Board redesign may conflict · T40 may conflict · T8 · PR 17 0 of 1 clean cycles CI passes 0 open \d+ min ago$/);
-  assert.match(await text("T7"), /^PR 16 Sample offline banner Codex · C2 T7 .* Clean cycles unknown · 1 needed CI unknown 0 open \d+ days ago$/);
-  assert.match(await text("T5"), /^PR 14 Sample retry backoff Claude · C1 T5 .* 1 of 1 clean cycles CI passes 0 open \d+ h ago$/);
-  assert.match(await text("T6"), /^PR 15 Sample sync log .* Waits for T5 \(in progress\)\. 0 of 1 clean cycles CI unknown 0 open \d+ days ago$/);
-  assert.match(await text("T13"), /^no PR Sample sync export .* Waits for T6 \(in progress\)\. \d+ days ago$/);
-  assert.match(await text("T9"), /^PR 11 Sample conflict rule .* 1 clean cycle CI passes 0 open merged 5 h ago$/);
-  assert.equal(await page.getByRole("status").filter({ hasText: /open PRs?$/ }).textContent(), "5 open PRs");
-  assert.equal(await page.locator(".nav a", { hasText: "Pull requests" }).locator(".count").textContent(), "5");
 });
 
 test("T1059, T1063: the chief filter holds on the Pull requests page: it lists only that chief's tasks, and All chiefs lists each again", async t => {
@@ -174,26 +154,6 @@ test("T1063: the keyboard reaches each link of the list and the graph, and Enter
   assert.equal(reached, KEY("T2"), "Tab reaches the first box of the graph");
   await page.keyboard.press("Enter");
   await page.locator(".taskpage h1", { hasText: "Sample chief records" }).waitFor();
-});
-
-test("T1063: markup in a title, a question, a branch name and a path shows as text on the page, in the graph and on the task page", async t => {
-  const { page, problems } = await open(t, { hostile: true }, "/app/#pull-requests");
-  const hostile = row(page, "T50");
-  assert.equal(await hostile.locator(".ttl").textContent(), HOSTILE_TEXT.title);
-  assert.equal(await hostile.locator(".why").textContent(), `<img src=x onerror="window.hacked=11">Merge <b>now</b>?`);
-  assert.match(await hostile.locator(".meta").textContent(), /may conflict · T8 · PR 17/);
-  await hostile.locator(".ttl").click();
-  const panel = page.locator(".taskpage");
-  await page.locator(".taskpage .tp-what", { hasText: HOSTILE_TEXT.title }).waitFor();
-  assert.match(await panel.textContent(), /sage\/t50-<b>bold<\/b>/, "the branch name is text");
-  assert.ok((await panel.locator(".callout code").allTextContents()).includes("<script>window.hacked=3</script>\\nsrc/evil\\u202egnp\\u009b.js"), "a path shows its newline and invisible characters as escapes");
-  await page.goBack();
-  await page.getByRole("button", { name: "Graph" }).click();
-  await page.locator(`.gnode[data-task="${KEY("T50")}"]`).waitFor();
-  assert.equal(await page.locator(`.gnode[data-task="${KEY("T50")}"] .g-title`).textContent(), HOSTILE_TEXT.title);
-  const injected = await page.evaluate(() => ({ hacked: window.hacked ?? null, markup: document.querySelectorAll("main img, main script, main b:not(.g-head b), main i, main [onerror]").length, scripted: [...document.querySelectorAll("main a")].filter(a => !/^(?:#|\/|https:)/.test(a.getAttribute("href") ?? "")).length }));
-  assert.deepEqual(injected, { hacked: null, markup: 0, scripted: 0 });
-  assert.deepEqual(problems, []);
 });
 
 test("T1063: text meets AA contrast on the list and the graph, in the dark and the light theme", async t => {

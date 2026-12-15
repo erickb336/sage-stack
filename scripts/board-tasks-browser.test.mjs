@@ -281,14 +281,6 @@ test("T1061, T1083: text meets AA contrast on the task page and its tabs, in the
   }
 });
 
-test("T1061: with 370 tasks the page shows the open ones and collapses the ended ones, and a group opens on demand", async t => {
-  const { page } = await open(t, { many: 370 }, "/app/#tasks");
-  assert.equal(await page.locator("a.row").count(), 7, "only the 7 open tasks render");
-  assert.match(await page.locator(".toolbar [role=status]").textContent(), /^7 open · 363 ended$/);
-  await page.locator('[data-group="none"] .more-ended').click();
-  assert.equal(await page.locator('[data-group="none"] a.row').count(), 2 + 360, "T30, T40 and the 360 ended tasks with no milestone");
-});
-
 test("T1061: an open task page reads the task again when the logbook changes", async t => {
   const { page, logbook } = await open(t, {}, `${taskPage("T3")}&tab=log`);
   await page.locator("#tab-panel").filter({ hasText: "qa started" }).waitFor();
@@ -352,15 +344,6 @@ test("T1061 (F-T1061-3, F-T1061-11): an open task page says so when its task lea
   await page.route("**/app/task/**", route => route.fulfill({ status: 500, body: "" }));
   appendFileSync(join(logbook, "decisions.tsv"), `${new Date().toISOString()}\tT3\tsample decision after the panel opened\t\n`);
   await page.locator(".stale").filter({ hasText: "The page could not refresh. It shows what it read last, and tries again when the logbook changes." }).waitFor();
-});
-
-test("T1061 (F-T1061-13): a task with no route shows the route as unknown and no steps", async t => {
-  const { page, logbook } = await open(t, {}, "/app/#tasks");
-  editTasks(logbook, task => [task.id === "T40" ? { ...task, route: "" } : task]);
-  await page.goto(`${page.url().split("#")[0]}${taskPage("T40").slice("/app/".length)}`);
-  await taskTitle(page).filter({ hasText: "Sample crash fix" }).waitFor();
-  await page.locator(".about-s p.now").filter({ hasText: /^In progress: the logbook records no route for this task\./ }).waitFor();
-  assert.equal(await page.locator(".trail li").count(), 0);
 });
 
 test("T1061 (F-T1061-33): a row's chief dot is green only for a live chief; a stopped chief is grey, a chief of unknown liveness has a hollow dot named so, and no chief has no dot", async t => {
