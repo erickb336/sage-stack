@@ -255,6 +255,16 @@ test("the shape of each kind holds in code: a missing part, a part out of order,
 
 const refusal = (msg) => { const out = renderMessage(msg); assert.ok(out.problems, "refused"); return out.problems.join("\n"); };
 
+test("T1520: a progress note, a report and a catch-up pass with an Estimate part, and are refused without it, with what to add", () => {
+  for (const name of ["01-progress-note.json", "03-report.json", "10-catch-up.json"]) {
+    const msg = fixture(name), out = render(msg);
+    assert.equal(out.problems, undefined, `${name}: ${out.problems}`);
+    assert.match(out.text, /\n### Estimate\n\n(?:About|None running|The new words: about)/, name);
+    assert.match(refusal(resolved({ ...msg, blocks: msg.blocks.filter((b) => b.label !== "Estimate") })),
+      new RegExp(`a ${msg.kind} needs "Estimate" before "(?:Cost|Needs you)": the time left for each piece of work that runs or comes next, as a range labelled estimate, with its basis or "no basis"; or "None running"`), name);
+  }
+});
+
 test("F-T984-3: a kind or a block type that is an inherited name is refused, not a crash", () => {
   const progress = fixture("01-progress-note.json");
   for (const kind of ["constructor", "__proto__", "toString", "hasOwnProperty"]) assert.match(refusal({ ...progress, kind }), /^kind is one of: progress/, kind);
@@ -486,7 +496,7 @@ test("F-T1043-1: a table column or a field in a section with the name of a part 
 
 test("F-T1043-2: text that starts with a part's name and a colon gets no note when the part's heading is there, and the note when it is not", () => {
   const steps = "STEPS FOR YOU\n\nUpdate sage\n\n### When\n\nNow.\n\n### Why\n\nThe fix is in the new version.\n\n1. Run the update.\n   Why: the old hook stays until you do.\n\n### Success\n\nThe version shows 1.2.\n\n### Your time\n\n2 minutes.\n\n### If stuck\n\nTell me the error.";
-  const progress = "PROGRESS\n\nReview is clean\n\n### Where\n\nRelease 1.0 › single task › step: review\n\n### Changes\n\n- The review is clean.\n- Next: QA starts.\n\n### Next\n\nQA.\n\n### Needs you\n\nNothing.";
+  const progress = "PROGRESS\n\nReview is clean\n\n### Where\n\nRelease 1.0 › single task › step: review\n\n### Changes\n\n- The review is clean.\n- Next: QA starts.\n\n### Next\n\nQA.\n\n### Estimate\n\nAbout 1 h (estimate).\n\n### Needs you\n\nNothing.";
   assert.equal(messageMiss(steps), undefined, "Why: under a step, with the Why heading");
   assert.equal(messageMiss(progress), undefined, "- Next: in a list, with the Next heading");
   assert.equal(messageMiss(progress.replace("### Changes\n\n", "### Changes\n\nNext: QA starts soon.\n")), undefined, "Next: in the text of another part, with the Next heading");
@@ -503,7 +513,7 @@ test("F-T1043-3: a report gives the table of the pieces of work its own ### head
 });
 
 test("F-T1043-4: a question, a confirm or a progress note with its parts as a list of bold labels gets a note for each part; a plain list item gets none", () => {
-  const progress = "PROGRESS\n\nReview is clean\n\n### Where\n\nRelease 1.0 › single task › step: review\n\n### Changes\n\n- The review is clean.\n\n### Next\n\nQA.\n\n### Needs you\n\nNothing.";
+  const progress = "PROGRESS\n\nReview is clean\n\n### Where\n\nRelease 1.0 › single task › step: review\n\n### Changes\n\n- The review is clean.\n\n### Next\n\nQA.\n\n### Estimate\n\nAbout 1 h (estimate).\n\n### Needs you\n\nNothing.";
   for (const text of [render(fixture("02-question.json")).text, render(fixture("13-confirm.json")).text, progress]) {
     const labels = [...text.matchAll(/^### (.+)$/gm)].map((m) => m[1]);
     assert.ok(labels.length >= 4, text.split("\n")[0]);
@@ -551,7 +561,7 @@ test("F-T1026-11 and F-T1026-13: a confirm page draws its items as a list, like 
 });
 
 test("F-T1026-12: a plain list item with bold text later in the line gets no inline-label note; a bold label at its start still does", () => {
-  const progress = "PROGRESS\n\nReview is clean\n\n### Where\n\nRelease 1.0 › single task › step: review\n\n### Changes\n\n- The review is clean.\n\n### Next\n\nQA.\n\n### Needs you\n\nNothing.";
+  const progress = "PROGRESS\n\nReview is clean\n\n### Where\n\nRelease 1.0 › single task › step: review\n\n### Changes\n\n- The review is clean.\n\n### Next\n\nQA.\n\n### Estimate\n\nAbout 1 h (estimate).\n\n### Needs you\n\nNothing.";
   assert.equal(messageMiss(progress.replace("### Next\n\nQA.", "- Next: QA, with a **big** test set.")), undefined);
   assert.deepEqual(messageMiss(progress.replace("### Next\n\nQA.", "- **Next:** QA, with a **big** test set.")).names, ["inline label: Next"]);
 });

@@ -45,6 +45,11 @@
     },
     {
       "t": "field",
+      "label": "Estimate",
+      "text": "None running: both pieces of work are merged."
+    },
+    {
+      "t": "field",
       "label": "Needs you",
       "text": "Update sage in Claude Code and in Codex, and start new sessions. Until you do, your sessions run the older sage."
     }

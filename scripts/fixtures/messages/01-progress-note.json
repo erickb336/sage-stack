@@ -28,6 +28,11 @@
     },
     {
       "t": "field",
+      "label": "Estimate",
+      "text": "About 1 to 4 h until it merges (estimate). Basis: the build and the reviews ran for 1.2 h; a merged pull request takes a median 2.2 h from its first run, p75 4.9 h."
+    },
+    {
+      "t": "field",
       "label": "Cost",
       "text": "1.0 M tokens and about 1.5 h of agent time (measured; the lead's own tokens come at its end). The estimate for this task is 5 to 10 M tokens."
     },
