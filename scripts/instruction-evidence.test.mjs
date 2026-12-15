@@ -1362,17 +1362,72 @@ test("T1487: a copy with one other word is a duty of its own, and a missing judg
   }
 });
 
-test("T1487: evidence recorded before T1487 names one place of its duty, and it still counts for the duty", async t => {
-  const w = reviewed(t, copies({"CLAUDE.md":"","AGENTS.md":""}), copies({"CLAUDE.md":TIDE_RULE,"AGENTS.md":TIDE_RULE}));
-  const [duty] = instructionExposure(w.project,w.head).duties, [place] = duty.places;
-  const legacy = w.judgment({...duty,id:place.id});
-  const review = w.assignment("code-reviewer","Ivy",[legacy]), author = w.assignment("implementer","Alix");
-  const { project, task, pr, base, main, head } = legacy;
-  writeFileSync(join(storeOf(w),"instruction-evidence.json"),JSON.stringify([{ project, task, pr, base, main, head, duty:place.id, type:"judgment",
-    run:review.run, digest:review.digest, author:author.run, at:new Date().toISOString() }]) + "\n");
-  assert.match(w.cli("merge-check","--sha",w.head,"--pr","41","--duties"),/^0 of 1 instruction duties of PR 41 need evidence/);
+function twoPlaces(t) {
+  const w = reviewed(t, {...copies({"CLAUDE.md":"","AGENTS.md":"","service/AGENTS.md":""}),"README.md":"Harbor\n"}, copies({"CLAUDE.md":TIDE_RULE,"AGENTS.md":TIDE_RULE}));
+  const [duty] = instructionExposure(w.project,w.head).duties;
+  assert.deepEqual(duty.places.map(p => p.path).sort(),["AGENTS.md","CLAUDE.md"]);
   w.cli("verdict","T1","--sha",w.head,"--kind","checks-pass","--cycle","1","--pr","41");
+  const author = w.assignment("implementer","Alix");
+  const list = at => w.cli("merge-check","--sha",at,"--pr","41","--duties");
+  const mergeMain = files => {
+    w.git("checkout","-q","main");
+    w.git("update-ref","refs/remotes/origin/main",w.commit(files));
+    w.git("checkout","-q","sage/t1");
+    w.git("merge","-q","--no-ff","--no-edit","main");
+    const at = w.git("rev-parse","HEAD");
+    w.cli("verdict","T1","--sha",at,"--kind","checks-pass","--cycle","1","--pr","41");
+    return at;
+  };
+  return { ...w, duty, author, list, mergeMain };
+}
+const ASK_FIRST = {"CLAUDE.md":"# Harbor\n\nAsk first.\n\nRun the tests.\n"};
+
+test("T1487: a record made before T1487 names one place, not the duty, so it no longer counts: also with a record for each place, and on a clean merge of main that moves one place", async t => {
+  const w = twoPlaces(t);
+  const legacy = w.duty.places.map(place => w.judgment({...w.duty,id:place.id}));
+  const review = w.assignment("code-reviewer","Ivy",legacy);
+  writeFileSync(join(storeOf(w),"instruction-evidence.json"),JSON.stringify(legacy.map(({ project, task, pr, base, main, head, duty }) => ({ project, task, pr, base, main, head, duty,
+    type:"judgment", run:review.run, digest:review.digest, author:w.author.run, at:new Date().toISOString() }))) + "\n");
+  assert.match(w.list(w.head),/^1 of 1 instruction duties of PR 41 need evidence/,"a record for each place in the old form does not clear the duty");
+  assert.equal((await w.merge(w.head)).ok,false);
+  const h2 = w.mergeMain(ASK_FIRST);
+  assert.match(w.list(h2),/^1 of 1 instruction duties of PR 41 need evidence/,"R7639: the record of the unmoved AGENTS.md does not carry the duty over the move of CLAUDE.md");
+  assert.ok(w.list(h2).includes("  at: CLAUDE.md:7 "),"the list names the moved place");
+  assert.equal((await w.merge(h2)).ok,false);
+});
+
+test("T1487: the record of a duty with 2 places carries over a clean merge of main that moves neither place, and a merge that moves one place needs a fresh judgment", async t => {
+  const w = twoPlaces(t);
+  w.evidence(w.duty,w.assignment("code-reviewer","Ivy",[w.judgment(w.duty)]),w.author);
   assert.deepEqual(await w.merge(w.head),{ok:true});
+  const h2 = w.mergeMain({"README.md":"Harbor tide service\n"});
+  assert.deepEqual(instructionExposure(w.project,h2).duties.map(d => d.id),[w.duty.id],"the merge moves no place, so the duty keeps its id");
+  assert.match(w.list(h2),/^0 of 1 instruction duties of PR 41 need evidence/);
+  assert.deepEqual(await w.merge(h2),{ok:true},"the record carries to the clean merge");
+  const h3 = w.mergeMain(ASK_FIRST);
+  const [moved] = instructionExposure(w.project,h3).duties;
+  assert.equal(moved.text,TIDE_RULE);
+  assert.notEqual(moved.id,w.duty.id,"one of its places moved, so the duty has a new id");
+  assert.match(w.list(h3),/^1 of 1 instruction duties of PR 41 need evidence/);
+  assert.ok(w.list(h3).includes("  at: CLAUDE.md:7 ") && w.list(h3).includes("  at: AGENTS.md:5 "),"the list names both places of the duty");
+  const held = await w.merge(h3);
+  assert.equal(held.ok,false,"the record of H1 does not carry the moved place");
+  assert.ok(held.reason.includes(moved.id));
+});
+
+test("T1487: the same text that a new commit adds at a third place makes a new duty, and the record for its 2 places does not count for it", async t => {
+  const w = twoPlaces(t);
+  w.evidence(w.duty,w.assignment("code-reviewer","Ivy",[w.judgment(w.duty)]),w.author);
+  assert.deepEqual(await w.merge(w.head),{ok:true});
+  const h2 = w.commit(copies({"service/AGENTS.md":TIDE_RULE}));
+  w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
+  const [grown] = instructionExposure(w.project,h2).duties;
+  assert.deepEqual(grown.places.map(p => p.path).sort(),["AGENTS.md","CLAUDE.md","service/AGENTS.md"]);
+  assert.notEqual(grown.id,w.duty.id);
+  assert.match(w.list(h2),/^1 of 1 instruction duties of PR 41 need evidence/);
+  assert.equal((await w.merge(h2)).ok,false,"the new place needs a judgment");
+  w.evidence(grown,w.assignment("code-reviewer","Rey",[w.judgment(grown,h2)],h2),w.author,h2);
+  assert.deepEqual(await w.merge(h2),{ok:true},"one judgment covers the 3 places");
 });
 
 test("T1487: on the 170 real places of PR 766's duties, each written to a declared input of a test repository, a review needs 76 judgments, not 170, and a missing judgment still holds the merge", async t => {

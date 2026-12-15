@@ -194,9 +194,9 @@ export const dutyPaths = duty => duty.places.flatMap(place => [place.path, place
 export function* dutiesWithoutEvidence(exposure, records, project, pr, tasks, context) {
   const ours = records.filter(r => r.project === project && tasks.has(r.task) && r.pr === pr);
   for (const duty of exposure.duties) {
-    const paths = dutyPaths(duty), ids = new Set([duty.id, ...duty.places.map(place => place.id)]);
+    const paths = dutyPaths(duty);
     const keeps = to => main => main === to || !!context.mainKeeps?.(main, to, paths);
-    const mine = ours.filter(r => ids.has(r.duty));
+    const mine = ours.filter(r => r.duty === duty.id);
     const groups = [[mine.filter(r => r.base === exposure.base && r.head === exposure.head && keeps(exposure.main)(r.main)), () => exposure, () => keeps(exposure.main)]];
     for (const head of new Set(mine.map(r => r.head)))
       if (head !== exposure.head && context.carries?.(head, exposure.head, tasks)) groups.push([mine.filter(r => r.head === head), r => r, r => keeps(r.main)]);
@@ -208,7 +208,7 @@ export function* dutiesWithoutEvidence(exposure, records, project, pr, tasks, co
       return matches.some(r => {
         if (r.type === "plan" || (plan && r.type !== "efficacy")) return false;
         try {
-          validateInstructionRecord(instructionBinding(project, r.task, pr, at(r), { ...duty, id: r.duty }), r, { ...context, sameMain: sameMain(r) },
+          validateInstructionRecord(instructionBinding(project, r.task, pr, at(r), duty), r, { ...context, sameMain: sameMain(r) },
             matches.find(p => p.task === r.task && p.base === r.base && p.type === "plan"));
           return true;
         } catch (error) { why = error.message; return false; }
