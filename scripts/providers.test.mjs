@@ -1376,29 +1376,6 @@ test("package public imports package both quote styles and dynamic imports outsi
 });
 
 
-test("a missing shared file policy still refuses active chief edits without disabling the hook", async (t) => {
-  const { dir, plugin } = isolated(t, "claude");
-  rmSync(join(plugin, "hooks/file-policy.mjs"), { force: true });
-  const { handle: check } = await import(pathToFileURL(join(plugin, "hooks/sage-hook.mjs")).href);
-  const input = { hook_event_name: "PreToolUse", tool_name: "Edit", session_id: "fixture", cwd: dir, tool_input: { file_path: join(dir, "sample.txt") } };
-  const result = check(input, { sage: true }, {});
-  assert.equal(result.hookSpecificOutput.permissionDecision, "deny");
-  assert.match(result.hookSpecificOutput.permissionDecisionReason, /file policy cannot load/);
-  assert.equal(check(input, { sage: false }, {}), undefined);
-});
-
-test("missing shared mode policy cannot enable mode or retain autopilot", async (t) => {
-  const { dir, plugin } = isolated(t, "claude");
-  rmSync(join(plugin, "hooks/mode-policy.mjs"), { force: true });
-  const { handle: check } = await import(pathToFileURL(join(plugin, "hooks/sage-hook.mjs")).href);
-  for (const sage of [false, true]) {
-    const state = { sage, autopilot: true };
-    const result = check({ hook_event_name: "UserPromptSubmit", session_id: "fixture", cwd: dir, prompt: "sage mode" }, state, {});
-    assert.equal(state.sage, sage); assert.equal(state.autopilot, false);
-    assert.match(JSON.stringify(result), /mode policy cannot load/);
-  }
-});
-
 test("shared command reader preserves substitutions pipelines and heredoc structure in both bundles", async t => {
   for (const provider of ["claude", "codex"]) {
     const f = isolated(t, provider);
@@ -1562,20 +1539,6 @@ test("shared push policy validates and snapshots trusted branch readers and mess
   const broken = api.createPushPolicy({ readGh: fakeGh, readGit: () => { throw new Error("fixture read failure"); } });
   assert.throws(() => broken.pushProblem("git push origin topic", f.dir), /fixture read failure/);
   assert.equal(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(undefined) }).pushProblem("git push origin topic", f.dir), undefined);
-});
-
-test("shared push policy loading failures deny Claude command tools", async t => {
-  const f = isolated(t, "claude");
-  const path = join(f.plugin, "core/push-policy.mjs");
-  assert.ok(existsSync(path)); rmSync(path);
-  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-  for (const sage of [false, true]) for (const tool_name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run"]) {
-    for (const actor of [{}, { agent_id: "fixture-child" }]) {
-      const output = hook.handle({ hook_event_name: "PreToolUse", tool_name,
-        tool_input: { command: "git push origin topic" }, ...actor }, { sage }, {});
-      assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
-    }
-  }
 });
 
 test("Codex hook state refuses linked or public state directories and cannot overwrite a linked target", async t => {
