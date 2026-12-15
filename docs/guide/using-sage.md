@@ -312,7 +312,7 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 
 The chief can write directly in chat. You may see a short answer, a list, or a longer reply with a divider (`---`), a title and short headings. An update can finish without a **Where** or **Changes** heading, and an incident can omit **Seen before**.
 
-A progress note, a catch-up and a report always give an **Estimate**: the time left for each piece of work that runs or comes next, as a range with its basis, or "no basis", or "None running".
+A progress note, a catch-up and a report always give an **Estimate**: one line for each running or next task, with its time left as a range and its basis in a few words, or "no basis". When no task runs or comes next, it says "None running".
 
 Here are the usual forms.
 

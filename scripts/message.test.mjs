@@ -259,9 +259,9 @@ test("T1520: a progress note, a report and a catch-up pass with an Estimate part
   for (const name of ["01-progress-note.json", "03-report.json", "10-catch-up.json"]) {
     const msg = fixture(name), out = render(msg);
     assert.equal(out.problems, undefined, `${name}: ${out.problems}`);
-    assert.match(out.text, /\n### Estimate\n\n(?:About|None running|The new words: about)/, name);
+    assert.match(out.text, /\n### Estimate\n\n(?:- )?(?:New words, part 1: about|None running)/, name);
     assert.match(refusal(resolved({ ...msg, blocks: msg.blocks.filter((b) => b.label !== "Estimate") })),
-      new RegExp(`a ${msg.kind} needs "Estimate" before "(?:Cost|Needs you)": the time left for each piece of work that runs or comes next, as a range labelled estimate, with its basis or "no basis"; or "None running"`), name);
+      new RegExp(`a ${msg.kind} needs "Estimate" before "(?:Cost|Needs you)": one line for each running or next task, with its time left as a range labelled estimate and its basis in a few words, or "no basis"; or "None running"`), name);
   }
 });
 

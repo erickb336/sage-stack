@@ -173,7 +173,7 @@ export const partsOf = (kind) => KINDS[kind].parts.map((p) => {
 const LABELLED = new Set(["field", "section"]);
 const nameOf = (b, kind) => (b.t === "section" && KINDS[kind].pick && BATCH.test(b.label) ? "table" : LABELLED.has(b.t) ? b.label : b.t);
 
-const HINTS = { Estimate: ': the time left for each piece of work that runs or comes next, as a range labelled estimate, with its basis or "no basis"; or "None running"' };
+const HINTS = { Estimate: ': one line for each running or next task, with its time left as a range labelled estimate and its basis in a few words, or "no basis"; or "None running"' };
 function shapeProblems(kind, blocks, { long }) {
   const parts = partsOf(kind), problems = [], list = parts.map((p) => p.name).join(", ");
   let at = 0;

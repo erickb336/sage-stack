@@ -95,9 +95,9 @@
       "text": "If a review of part 1 finds a high finding, I start a repair round and do not ask you."
     },
     {
-      "t": "field",
+      "t": "section",
       "label": "Estimate",
-      "text": "The new words: about 1 to 4 h until they merge (estimate). Basis: their reviews ran for 1 h; a merged pull request takes a median 2.2 h from its first run, p75 4.9 h. The presentation skill: no basis, because its design is new."
+      "body": [{ "t": "list", "items": ["New words, part 1: about 1 to 4 h left (estimate; basis: its reviews ran 1 h, a merged pull request takes a median 2.2 h).", "Presentation skill: no basis (its design is new)."] }]
     },
     {
       "t": "field",
