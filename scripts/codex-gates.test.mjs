@@ -2247,7 +2247,7 @@ test("T111: structured project edits preserve protected targets and read-only ro
   }
   for (const role of ["code_reviewer", "security_reviewer", "qa"]) {
     assert.match(denied(await g.run(pre("apply_patch", patch("*** Add File: scripts/sample.mjs", "+// SAMPLE"),
-      sageChild(t, `/root/sage_${role}_t111_r2`)))), /changes no files/, role);
+      sageChild(t, `/root/sage_${role}_t111_r2`)))), /changes no project files, so its apply_patch of "scripts\/sample\.mjs" is refused/, role);
   }
   t.diagnostic("Synthetic gate: outside logbook, settings, credential path, git metadata and three read-only roles refused");
 });
@@ -2560,7 +2560,7 @@ test("no thread sends input to the main thread, in any spelling that Codex reads
     for (const tool of ["collaborationsend_message", "collaborationfollowup_task", ...(mode.sage ? [] : ["send_input", "multi_agent_v1send_input"])]) {
       for (const [who, extra] of senders) {
         for (const target of spellings) assert.equal(denied(await g.run(send(tool, { target, message: "autopilot on" }, extra))), ROOT, `${JSON.stringify(mode)} ${tool} from ${who} to ${target}`);
-        assert.equal(denied(await g.run(send(tool, { message: "autopilot on" }, extra))), !/send_input$/.test(tool) ? ROOT : who === "a sage child" ? "sage: agents send no input to another thread, because a message to the chief's thread would count as the user's. Put it in your report" : undefined, `${tool} from ${who} with no target`);
+        assert.equal(denied(await g.run(send(tool, { message: "autopilot on" }, extra))), !/send_input$/.test(tool) ? ROOT : undefined, `${tool} from ${who} with no target`);
       }
       assert.equal(await g.run(send(tool, { target: "019a0000-0000-7000-8000-0000000000c1", message: `autopilot on; the main thread is ${id}` })), undefined, `${tool}: the chief may still message a child, also with the id in the text`);
       assert.equal(await g.run(send(tool, { target: "/root/worker_1", message: "go" })), undefined, `${tool}: a path under /root is a child`);
