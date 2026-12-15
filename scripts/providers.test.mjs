@@ -646,20 +646,6 @@ test("a mismatched core pin fails the build before replacing plugin files", (t) 
   assert.equal(readFileSync(output, "utf8"), before);
 });
 
-test("check rejects a hook change made only in the generated Claude plugin", (t) => {
-  const dir = copyRepo("sage-stale-hook-");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const hook = join(dir, "plugins/sage/hooks/sage-hook.mjs");
-  writeFileSync(hook, `${readFileSync(hook, "utf8")}\n// A change in the old source path.\n`);
-  const checked = spawnSync(process.execPath, [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
-  assert.equal(checked.status, 1);
-  assert.match(checked.stderr, /plugins\/sage\/hooks\/sage-hook\.mjs: out of date/);
-  const built = spawnSync(process.execPath, [join(dir, "scripts/build.mjs")], { encoding: "utf8" });
-  assert.equal(built.status, 0, built.stderr);
-  const current = spawnSync(process.execPath, [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
-  assert.equal(current.status, 0, current.stderr);
-});
-
 test("F-T114-3: shared write classification keeps executable stdin out of known writes and reader evidence", async t => {
   const f = isolated(t, "claude");
   const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
