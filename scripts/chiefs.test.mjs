@@ -1753,7 +1753,7 @@ for (const [name, own, other] of pairs) {
     assert.match(w.owner("round", "T1", "--why", "r"), /^T1 held: 3 repair rounds/, "C2's autopilot is not C1's");
   });
 
-  if (name === "Claude") test(`T804 ${name}: a round of low fix findings only starts, and counts like any round`, (t) => {
+  test(`T804 ${name}: a round of low fix findings only starts, and counts like any round`, (t) => {
     const w = world(t, own, other);
     w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
     for (const state of ["briefed", "building", "reviewing"]) w.owner("task", "T1", "set", `state=${state}`);
