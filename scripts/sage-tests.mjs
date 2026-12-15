@@ -2963,32 +2963,20 @@ test("F-T46-1: a task id in a path or a title is not an id, so the next task aft
   assert.equal(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "u T8", "--size", "tiny"), "T2 framed · tiny · route build · P2");
 });
 
-test("F-R86-2: a zero-width joiner or non-joiner between two letters stays, so Persian and Indic text keeps its shape; elsewhere it goes", () => {
-  const s = store();
-  const kept = "می‌خواهم क्‍ष क्‌ष 👩‍💻";
-  const hidden = "a‌‌b ‌c d‍ e‌1 👩‌x";
-  const shown = "ab c d e1 👩x";
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", kept, "--size", "tiny");
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", hidden, "--size", "tiny");
-  assert.deepEqual(rows(s.dir, "tasks").map((t) => t.title), [kept, shown]);
-  assert.equal(s.ok("standing", "add", `${kept} ${hidden}`), "standing order 5 added");
-  const standing = spawnSync("node", [TOOL, "standing", "--project", s.project], { encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }) }).stdout;
-  assert.match(standing, new RegExp(`\n5\\. ${kept} ${shown}\n$`));
-});
-
-test("F-R92-2: variation selectors and the bidi marks go; the emoji selector stays only after an emoji or a keycap base", () => {
-  const s = store();
-  const kept = "❤️ ☺️ 1️⃣ #️⃣ ©️";
-  const hidden = "a︀b c︎d e\u{e0100}f g\u{e01ef}h i‎j k‏l m؜n o️p";
-  const shown = "ab cd ef gh ij kl mn op";
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", kept, "--size", "tiny");
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", hidden, "--size", "tiny");
-  assert.deepEqual(rows(s.dir, "tasks").map((t) => t.title), [kept, shown]);
-  assert.equal(s.ok("standing", "add", `${kept} ${hidden}`), "standing order 5 added");
-  const standing = spawnSync("node", [TOOL, "standing", "--project", s.project], { encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }) }).stdout;
-  assert.match(standing, new RegExp(`\n5\\. ${kept} ${shown}\n$`));
-  byHand(s.dir, "tasks", 0, "T2", (cells) => cells.with(0, "T2︁‎"));
-  assert.equal(s.no("task", "T9", "set", "state=briefed"), "sage: no task T9. The latest: T1, T2\\u{fe01}\\u{200e}.");
+test("F-R86-2, F-R92-2: a zero-width joiner or non-joiner between two letters stays, so Persian and Indic text keeps its shape, and the emoji selector stays only after an emoji or a keycap base; other joiners, variation selectors and the bidi marks go", () => {
+  for (const [kept, hidden, shown] of [
+    ["می‌خواهم क्‍ष क्‌ष 👩‍💻", "a‌‌b ‌c d‍ e‌1 👩‌x", "ab c d e1 👩x"],
+    ["❤️ ☺️ 1️⃣ #️⃣ ©️", "a︀b c︎d e\u{e0100}f g\u{e01ef}h i‎j k‏l m؜n o️p", "ab cd ef gh ij kl mn op"],
+  ]) {
+    const s = store();
+    for (const title of [kept, hidden]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "tiny");
+    assert.deepEqual(rows(s.dir, "tasks").map((t) => t.title), [kept, shown]);
+    assert.equal(s.ok("standing", "add", `${kept} ${hidden}`), "standing order 5 added");
+    const standing = spawnSync("node", [TOOL, "standing", "--project", s.project], { encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }) }).stdout;
+    assert.match(standing, new RegExp(`\n5\\. ${kept} ${shown}\n$`));
+    byHand(s.dir, "tasks", 0, "T2", (cells) => cells.with(0, "T2︁‎"));
+    assert.equal(s.no("task", "T9", "set", "state=briefed"), "sage: no task T9. The latest: T1, T2\\u{fe01}\\u{200e}.");
+  }
 });
 
 test("T314: task add takes --priority and --kind, and task set takes priority= and kind=; none clears a kind; another value refuses with the list", () => {
