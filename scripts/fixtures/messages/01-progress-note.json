@@ -28,6 +28,11 @@
     },
     {
       "t": "field",
+      "label": "Estimate",
+      "text": "New words, part 1: about 1 to 4 h left (estimate; basis: the build and the reviews ran 1.2 h, a merged pull request takes a median 2.2 h)."
+    },
+    {
+      "t": "field",
       "label": "Cost",
       "text": "1.0 M tokens and about 1.5 h of agent time (measured; the lead's own tokens come at its end). The estimate for this task is 5 to 10 M tokens."
     },
