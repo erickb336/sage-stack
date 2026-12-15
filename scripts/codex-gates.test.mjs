@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
-import { chiefPlaces } from "./fixtures/chief-places.mjs";
+import { chiefPlaces, HOME as HOME_OUTSIDE_TEMP } from "./fixtures/chief-places.mjs";
 import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SCRATCH_HOME = mkdtempSync(join(tmpdir(), "sage-gates-home-"));
@@ -229,16 +229,45 @@ test("T1330: the six documented reads deliver the whole sample, including a last
   }
 });
 
-async function shellChecks(t, cwd = CWD, role = "qa") {
+async function shellChecks(t, cwd = CWD, role = "qa", sage = true) {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
-  const g = fixed(), child = sageChild(t, `/root/sage_${role}_t1_r4`);
+  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, runOf: () => ({ run: "R4" }) };
+  const g = fixed({ sage }), child = sageChild(t, `/root/sage_${role.replaceAll("-", "_")}_t1_r4`);
   return {
     claude: (command, chief = false) => deniedRaw(handle({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd, session_id: "s1",
-      ...(!chief && { agent_id: "a1", agent_type: `sage:${role}` }) }, { sage: true, autopilot: false, start: false }, slots)),
+      ...(!chief && { agent_id: "a1", agent_type: `sage:${role}` }) }, { sage, autopilot: false, start: false }, slots)),
     codex: async (command, chief = false) => deniedRaw(await g.run(pre("Bash", command, { cwd, ...(!chief && child) }))),
   };
 }
+
+test("F-T1210-8, F-T1210-14: both hooks give the cause and correction for each unreadable command", async t => {
+  const qa = await shellChecks(t), implementer = await shellChecks(t, CWD, "implementer");
+  const dirs = ["/usr", "/bin", "/etc", "/tmp", "/var", "/sbin", "/private"].map((dir) => `npm test && pushd ${dir}`).join("; ");
+  const close = "Close each quote, substitution and heredoc.";
+  const wrapper = "Run the program without the wrapper, or give the wrapper only options that the hook knows, each with its value.";
+  for (const [guarded, plain, cause, correction] of [
+    ["kill 'x", "echo 'unclosed ; echo hi", "an open quote", close],
+    [null, "echo $(ls", "an open $(", close],
+    [`bash -c "bash -c \\"bash -c 'bash -c kill'\\""`, null, "commands nested 4 levels deep; the hook reads 3 levels, such as bash -c in bash -c in bash -c", "Run the inner command as a command of its own."],
+    ["kill 1; cat <<", "cat <<", "a heredoc with no delimiter", "Give each heredoc a delimiter word, for example cat <<'EOF', and end its body with a line of that word alone."],
+    [`${dirs}; kill 1`, null, "too many possible command directories", "Change the folder once, with one cd to a literal path, or give each command its folder (git -C <path>, or absolute paths)."],
+    ["timeout --bogus 5 kill 1", null, "unknown or ambiguous wrapper option --bogus", wrapper],
+    ["kill 1; env -u", null, "env option has no value", wrapper],
+    ["kill 1 >", "echo hi >", "a redirection with no target", "Give each redirection a target."],
+    ["case x in a) kill 1;;", null, "a case with no esac", "End each case with esac, and give each case pattern one word."],
+    ["(kill 1", null, 'an open "("', "Close each ( with a )."],
+    ["kill 1 )", "echo hi )", 'a ")" with no "("', "Remove each ) that has no (."],
+  ]) {
+    const text = `sage: the hook cannot read this command (${cause}), so it refuses it. ${correction}`;
+    if (guarded) for (const [provider, run] of Object.entries(implementer)) {
+      const why = await run(guarded);
+      assert.ok(why?.startsWith(`${text} Its text names `), `${provider}: ${guarded}: ${why}`);
+    }
+    if (plain) for (const chief of [false, true]) {
+      assert.deepEqual([qa.claude(plain, chief), await qa.codex(plain, chief)], [text, text.slice(0, -1)], `${chief ? "chief" : "qa"}: ${plain}`);
+    }
+  }
+});
 
 test("T936: git push origin HEAD tells the chief and implementer which push form to use", async t => {
   const hooks = await shellChecks(t, CWD, "implementer");
@@ -259,12 +288,15 @@ test("T1199 F-T1199-7: both hooks name the protected place the command writes in
   const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
   t.after(() => { for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
   Object.assign(process.env, { CLAUDE_CONFIG_DIR: config[0], CODEX_HOME: config[1] });
+  assert.match(await codex("touch ~/.codex/config.toml"), /files under a \.codex folder/);
+  assert.match(claude("touch ~/.codex/config.toml"), /"touch ~\/\.codex\/config.toml" is refused: it writes into ~\/\.codex/);
   for (const [command, place] of [["echo x > ~/.claude/settings.json", "~/.claude"], ["cp /tmp/x/a ~/.ssh/config", "~/.ssh"], ["echo x >> ~/.zprofile", "~/.zprofile"], ["echo x > ~/.claude.json.backup", "~/.claude.json"],
     [`git clone https://example.invalid/r ${home}/.ssh/r`, "~/.ssh"], [`echo x > ${project}/a.txt`, "the project's checkout"], [`echo x > ${config[0]}/settings.json`, "the Claude config folder"], [`echo x > ${config[1]}/config.toml`, "the Codex config folder"]]) {
     const hit = why => /: it writes into (.+?)\. /.exec(why)?.[1];
     const why = claude(command);
     assert.equal(hit(why), place, `Claude: ${command}`);
-    if (place !== "the Codex config folder") {
+    if (place === "the Codex config folder") assert.ok(await codex(command), command);
+    else {
       const reason = await codex(command);
       assert.equal(hit(reason), place, `Codex: ${command}`);
       assert.equal(reason, why.replace(/\.$/, ""), command);
@@ -294,9 +326,12 @@ test("T1210 F-T1210-7, F-T1210-11: both hooks join curl -o to --output-dir even 
     process.env.TMPDIR = target;
     await check(`curl -sS -o $TMPDIR/a ${url}/a`, refused);
     await check("echo x > $TMPDIR/a", refused);
+    await check('cp README.md "${TMPDIR}/b.md"', refused);
     if (target === project || !refused) await check("echo x > $TMPDIR/a", refused, "chief");
     process.env.TMPDIR = saved;
   }
+  await check("echo x > $UNSET_PLACE/out.txt", false);
+  await check("echo x > $UNSET_PLACE/out.txt", true, "chief");
   await check(`curl --create-dirs --output-dir ${scratch} -o ${project}/a ${url}/a`, false);
   await check(`curl --output-dir ${scratch} -D headers -o a ${url}/a`, true);
   await check(`curl -O ${url}/a`, true);
@@ -313,7 +348,7 @@ test("T1210 F-T1210-7, F-T1210-11: both hooks join curl -o to --output-dir even 
 test("T1199: both hooks check Git output and shell writes at the destination, including links and settings backups", async t => {
   const home = SCRATCH_HOME, scratch = mkdtempSync(join(home, "out-")), check = await shellTargets(t);
   for (const [dest, refused] of [[`${home}/.ssh/out`, true], [`${CWD}/out`, true], [`${scratch}/out`, false]]) {
-    for (const args of [`init -b main ${dest}`, `clone --depth 1 -b main --separate-git-dir /tmp/x/g https://example.invalid/r ${dest}`,
+    for (const args of [`init -b main ${dest}`, `clone https://example.invalid/r ${dest}`, `-C /tmp/x/r archive -o ${dest} HEAD`, `clone --depth 1 -b main --separate-git-dir /tmp/x/g https://example.invalid/r ${dest}`,
       `clone https://example.invalid/r /tmp/x/r --separate-git-dir=${dest}`, `-C /tmp/x/r archive --output=${dest} HEAD`,
       `-C /tmp/x/r bundle create ${dest} HEAD`, `-C /tmp/x/r format-patch -o ${dest} HEAD~1`, `-C /tmp/x/r format-patch --output-directory=${dest} HEAD~1`])
       await check(`git ${args}`, refused);
@@ -337,14 +372,124 @@ test("T1199: both hooks check Git output and shell writes at the destination, in
     `HOME=${scratch} npm test; cd ${scratch} && echo x > out.txt`]) await check(command, false);
 });
 
+async function chiefChecks(t, cwd = CWD) {
+  const on = await shellChecks(t, cwd), off = await shellChecks(t, cwd, "qa", false);
+  return async (expected, commands) => {
+    const why = expected && `sage: ${expected}`;
+    for (const command of commands) {
+      assert.deepEqual([on.claude(command, true), await on.codex(command, true)], [why, why?.replace(/\.$/, "")], `${cwd}: ${command}`);
+      assert.deepEqual([off.claude(command, true), await off.codex(command, true)], [undefined, undefined], `outside sage mode: ${command}`);
+    }
+  };
+}
+
+test("F-T807-1, F-T807-3: both hooks protect nested worktrees and both ends of links from the chief", async t => {
+  const { CHIEF_WORKTREE } = await import("../plugins/sage-codex/core/index.mjs");
+  const top = mkdtempSync(join(SCRATCH_HOME, "chief-")), root = join(top, "sage-worktrees"), project = join(top, "project");
+  const pages = join(root, "sage-x", "pages"), saved = process.env.SAGE_WORKTREES;
+  t.after(() => { if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; });
+  process.env.SAGE_WORKTREES = root;
+  for (const dir of ["project/.git", "project/src", "sage-worktrees/clone/.git", "sage-worktrees/leftover/empty", "sage-worktrees/sage-x/pages/T1"])
+    mkdirSync(join(top, dir), { recursive: true });
+  for (const dir of ["t94", "holder/inner/t95", "sage-x/pages/T44/R1/baseline"]) {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, ".git"), `gitdir: ${project}/.git/worktrees/${dir.split("/").at(-1)}\n`);
+  }
+  mkdirSync(join(root, "t94", "packages", "sage-core"), { recursive: true });
+  symlinkSync(join(project, "src"), join(pages, "T1", "to-src"));
+  symlinkSync(join(root, "t94"), join(pages, "T1", "to-t94"));
+  symlinkSync(join(root, "leftover"), join(project, "to-leftover"));
+  symlinkSync(join(root, "leftover", "empty"), join(pages, "T1", "to-empty"));
+  const check = await chiefChecks(t, project);
+  await check(undefined, [`rmdir ${root}/leftover/empty`, `rm -rf ${root}/leftover`, `cat > ${pages}/T1/plan.md <<'EOF'\n# Plan\nEOF`,
+    `cp /tmp/notes/page.md ${pages}/T1/page.md`, `printf x | tee ${pages}/T1/notes.md`, `rm -rf ${pages}/T1`, `git worktree remove ${root}/t94`,
+    `git -C ${project} worktree remove ${pages}/T44/R1/baseline`, "rm -rf /tmp/notes", `rm ${pages}/T1/to-empty`, `touch ${pages}/T1/to-empty/a.txt`]);
+  await check(CHIEF_SHELL_TEXT, ["rm to-leftover", `rm ${project}/to-leftover`, `rm ${pages}/T1/to-src`, `echo x > ${pages}/T1/to-src/a.js`, `touch ${pages}/T1/to-src/a.js`]);
+  await check(CHIEF_WORKTREE, [`rm -rf ${root}/holder`, `rm -rf ${root}/t94`, `echo x > ${root}/t94/packages/sage-core/state.mjs`, `cp /tmp/notes/x ${root}/t94/README.md`,
+    `mv ${root}/t94 ${root}/old`, `rm -rf ${root}/clone`, `touch ${root}/clone/a.txt`, `rm -rf ${pages}`, `rm -rf ${pages}/T44`, `rm -rf ${root}`, `rm -rf ${root}/`,
+    `rm ${pages}/T1/to-t94`, `echo x > ${pages}/T1/to-t94/README.md`]);
+  await check(CHIEF_GIT_TEXT, [`git worktree remove --force ${root}/t94`, `git -C ${project} worktree remove -f ${pages}/T44/R1/baseline`, `git -C ${root}/t94 reset --hard`]);
+  const live = await chiefChecks(t, join(root, "t94")), inside = await chiefChecks(t, join(root, "t94", "packages"));
+  await live(CHIEF_WORKTREE, ["rm -rf packages"]);
+  await inside(CHIEF_WORKTREE, ["echo x > README.md"]);
+  assert.match(CHIEF_WORKTREE, /git worktree remove <path>.*without --force/);
+});
+
+const LAUNCHED_CODE = [`uv run python -c "open('src/a.js','w')"`, `poetry run python -c "open('a','w')"`, "bundle exec ruby -e x", "pnpm exec node -e x", "arch -arm64 node -e x", `xcrun python3 -c "import os; os.remove('a')"`];
+
+test("T936, T1153: in both hooks a reviewer sees the protected command and can check a scratch copy", async t => {
+  const project = mkdtempSync(join(SCRATCH_HOME, "repo-")), scratch = mkdtempSync(join(SCRATCH_HOME, "scratch-"));
+  mkdirSync(join(project, ".git", "worktrees", "far"), { recursive: true });
+  writeFileSync(join(project, ".git", "worktrees", "far", "gitdir"), "/work/sage-worktrees/t1/.git\n");
+  writeFileSync(join(scratch, ".git"), `gitdir: ${project}/.git/worktrees/head\n`);
+  symlinkSync(project, join(scratch, "link"));
+  for (const role of ["qa", "code-reviewer", "security-reviewer", "evidence-review"]) {
+    const { claude, codex } = await shellChecks(t, project, role);
+    for (const command of ["rm -rf /tmp/R4/x", "echo x > /work/other/out.txt"]) assert.deepEqual([claude(command), await codex(command)], [undefined, undefined], role);
+    for (const command of ["rm -rf /tmp/R999/x", "echo x > src/a.js"]) assert.ok(claude(command) && await codex(command), `${role}: ${command}`);
+  }
+  const lead = await shellChecks(t, project, "lead");
+  for (const command of ["echo x > /work/other/out.txt", ...LAUNCHED_CODE]) assert.ok(lead.claude(command) && await lead.codex(command), command);
+  for (const role of ["qa", "code-reviewer", "implementer"]) {
+    const { claude, codex } = await shellChecks(t, project, role);
+    for (const command of ["git checkout claude/t1", "git restore --staged src/a.js", "git am fix.mbox", "git pull", "git cherry-pick abc1234",
+      "git revert HEAD", "git branch -m old new", "git branch --set-upstream-to=origin/main", "git worktree remove .claude/worktrees/x", "chmod +x src/a.sh"]) {
+      const why = claude(command);
+      assert.equal(await codex(command), why?.replace(/\.$/, ""), command);
+      if (role === "implementer") assert.equal(why, undefined, command);
+      else assert.match(why ?? "passed", new RegExp(`the ${role} agent changes no file in a protected place.*no git command that changes the checkout.*git worktree add --detach /tmp/<run>/head <sha>`), command);
+    }
+  }
+  const check = await shellTargets(t, project), copy = await shellTargets(t, scratch);
+  for (const command of ["git checkout main", "git checkout -- .", "git reset --hard HEAD~1", "echo x > out.txt"]) await copy(command, false);
+  for (const command of ["git worktree list", "git worktree prune", "git config user.email", "git config --list", "git apply --stat fix.patch", "git add -n .",
+    "git commit --dry-run", "git clean -n", "git branch --show-current", "git config --global --get user.email", "git config --get user.email",
+    "find . -name '*.md' -exec grep -l sage {} +", "find $D -delete", "echo x > $OUT", "cd $DIR && echo x > out.txt", "ls | xargs sed -i '' s/a/b/",
+    "S=/tmp/x; S=src; echo x > $S/a", "S=/tmp/x; echo x > $S/a; S=src", "(S=/tmp/x); echo x > $S/a", "true && S=/tmp/x; echo x > $S/a",
+    "echo a | S=/tmp/x; echo x > $S/a", "S=/tmp/x & echo x > $S/a", "echo x > $S/a; S=/tmp/x", "S=/tmp/x; bash -c 'echo x > $S/a'",
+    "S=$(mktemp -d); echo x > $S/a", "S=~/x; echo x > $S/a", "S=/tmp/*; echo x > $S/a", "S=/tmp/x; T=$S/y; echo x > $T", "S=/tmp/x; echo x > ${S:-.}/a",
+    "S=/tmp/x; echo x > $S:h/a", "HOME=~/.ssh; cd >/dev/null; echo x > config", "HOME=~/.ssh; cd ~ && echo x > config", ...LAUNCHED_CODE]) await check(command, false);
+  for (const command of ["git config --global user.email x@example.invalid", "echo x >> ~/.gitconfig", "echo x > ~/.config/git/config", "find . -delete", "find . -exec rm {} +",
+    "echo x > /work/sage-worktrees/t1/a.txt", "echo x > ~/sage-worktrees/sage-x/pages/T1/a.md", `sed -i '' s/a/b/ ${scratch}/link/a`, "gsed -i '' s/a/b/ /tmp/x/a",
+    "IFS=:; S=/tmp/x:src; rm -rf $S", "S=/tmp/x; echo x > \\$S", "TMPDIR=src; echo x > $TMPDIR/a", "S=src; echo x > $S/a"]) await check(command, true);
+  const { claude, codex } = await shellChecks(t, project);
+  for (const part of ["> src/a.js", "rm -rf src", `sed -e s/a/b/ -i ${project}/.env`]) {
+    const command = `mkdir -p /tmp/x && cp README.md /tmp/x/b && ${part.startsWith(">") ? "echo x " : ""}${part}`;
+    const why = claude(command);
+    assert.equal(await codex(command), why?.replace(/\.$/, ""), command);
+    assert.ok(why?.includes(`so "${part.slice(0, 60)}" is refused`), why);
+  }
+});
+
 test("T960, T968: both hooks check the chief's download targets and writes that can discard local changes", async t => {
-  const check = await shellTargets(t);
-  for (const command of ["gh repo fork acme/site --clone", "gh repo create acme/new -c --private", "gh repo create acme/new --clone",
+  const home = process.env.HOME;
+  t.after(() => { process.env.HOME = home; });
+  process.env.HOME = HOME_OUTSIDE_TEMP;
+  const check = await chiefChecks(t);
+  await check(CHIEF_SHELL_TEXT, [...LAUNCHED_CODE, "gh repo fork acme/site --clone", "gh repo create acme/new -c --private", "gh repo create acme/new --clone",
     "gh -R acme/site release download v1", "gh release -R acme/site download v1", "gh attestation download site.tgz -o acme", "gh ext upgrade --all",
-    "git checkout -f main", "git switch --discard-changes main", "git clean -xdf", "git restore --staged --worktree a.js", "git status && git reset --hard origin/main",
-    "mv src/a.js /tmp/x/a", "printf x | tee /tmp/x/a src/a.js", `awk '{ print ($1 > 3) > "out.txt" }' a.txt`, `awk '{print $1 | "sort"}' a.txt`]) await check(command, true, "chief");
-  for (const command of ["gh repo fork acme/site --clone=false", "gh -R acme/site release download v1 -D /tmp/x/rel", "gh codespace cp a.txt remote:a.txt",
-    "git reset --soft HEAD~1", "git restore -S src/a.js", "git clean -fn", `awk '{ print ($1 > 3) }' a.txt`]) await check(command, false, "chief");
+    "gh repo clone acme/site src/site", "gh run download 5 -D src", "gh codespace cp remote:a.txt a.txt", "gh extension install acme/gh-x", "git rm src/a.js",
+    "mv src/a.js /tmp/x/a", "printf x | tee /tmp/x/a src/a.js", "cd src && echo x >> a.js", "chmod -R u+w .", "rm -rf ~/.claude/projects", "touch ~/notes.txt",
+    "find /tmp/notes | xargs rm", "env rm /tmp/notes/a.txt", "sed -i '' s/a/b/ /tmp/notes/a.txt", "rm $NOTES_PLACE/notes", "rm /tmp/notes/*", "cp -t /tmp/notes src/a.js", "rm ~other/notes",
+    `awk '{print > "out.txt"}' a.txt`, `awk '{ print > ("out" NR) }' a.txt`, `awk '{ print ($1 > 3) > "out.txt" }' a.txt`, `awk '{print $1 | "sort"}' a.txt`, `awk 'BEGIN { system("rm a.txt") }'`]);
+  await check(CHIEF_GIT_TEXT, ["git reset --hard", "git reset --hard HEAD~1", "git checkout -- .", "git checkout -- src/a.js", "git checkout main -- src/a.js", "git checkout .",
+    "git checkout -f main", "git switch --discard-changes main", "git clean -f", "git clean -fd", "git clean -xdf", "git clean --force -d", "git restore .", "git restore src/a.js",
+    "git restore --staged --worktree a.js", "git restore -SW src/a.js", `git -C ${CWD} reset --hard`, "git status && git reset --hard origin/main"]);
+  const scratch = mkdtempSync(join(SCRATCH_HOME, "head-"));
+  writeFileSync(join(scratch, ".git"), `gitdir: ${CWD}/.git/worktrees/head\n`);
+  const safe = await chiefChecks(t, scratch);
+  const forms = ["git reset --hard", "git checkout -- .", "git clean -fd", "git restore ."];
+  await safe(undefined, forms);
+  await check(undefined, [...forms.map(command => command.replace("git ", `git -C ${scratch} `)),
+    `git worktree add --detach /tmp/notes/merge ${SHA}`, "git merge-tree --write-tree main claude/t1", `git commit-tree ${SHA} -p main -m 'the merge'`,
+    "git worktree remove --force /tmp/notes/merge", "git commit -m 'a change'", "git checkout claude/t1", "git checkout -b claude/t2", "git switch main", "git fetch origin",
+    "git log --oneline -5", "git diff main...HEAD", "git reset HEAD~1", "git reset --soft HEAD~1", "git restore --staged src/a.js", "git restore -S src/a.js", "git clean -n", "git clean -fn",
+    "gh repo fork acme/site --clone=false", "gh -R acme/site release download v1 -D /tmp/x/rel", "gh codespace cp a.txt remote:a.txt",
+    "gh repo clone acme/site /tmp/notes/site", "gh run download 5 -D /tmp/notes/run", "gh extension list", "gh pr checkout 41", "gh api -X PATCH repos/acme/site -f description=x",
+    "git worktree add .claude/worktrees/t1 -b claude/t1", "chmod -R u+w ~", "rm -f /tmp/notes/a.txt", "mv /tmp/notes/a.txt /tmp/notes/b.txt", "touch ~/sage-worktrees/sage-x/page.md",
+    `awk '$3 > 100 { print "a|b" }' a.txt`, `awk '{ print ($1 > 3) }' a.txt`, `awk '{ print "bad row" > "/dev/stderr" }' a.txt`, `awk '{ printf("%d", ($2 > $3)) }' a.txt`]);
+  assert.match(CHIEF_GIT_TEXT, /can destroy changes in the owner's checkout.*Make a scratch worktree in the temp folder.*git worktree add --detach .*or ask the owner/);
+  assert.match(CHIEF_SHELL_TEXT, /gh repo clone.*the temp folder and the sage worktrees folder.*There a redirection, rm, rmdir, touch, tee, cp, mv and a gh clone or download run/);
 });
 
 test("T1233: an agent may read the logbook, but write options remain refused in both hooks", async t => {
@@ -356,7 +501,9 @@ test("T1233: an agent may read the logbook, but write options remain refused in 
   const AGENT_WRITES = ["pages T12 record /tmp/x/page.md", "pages T12 --run R1 --text x", "finding add T12 --source qa --severity low --summary x", "finding triage T12 F-T12-1 fix", "finding show T12",
     "finding show T12 F-T12-1 --why x", "log T12 decided --why x", "log T12 --why x", "task T12 --why x", "task T12 set state=abandoned", "standing add x", "standing retire 4 --why x", "standing chief 4", "logbook repair --accept-loss runs"];
   for (const rest of AGENT_READS) assert.deepEqual([claudeState(rest), await codexState(rest)], [undefined, undefined], rest);
-  for (const rest of ["task T12", "task T12 --lead R1", "config"]) assert.equal(claudeState(rest), undefined, rest);
+  for (const rest of ["task T12", "task T12 --lead R1", `task T12 --project ${CWD}`, "config"]) assert.equal(claudeState(rest), undefined, rest);
+  for (const rest of ["task add --size small --title x", "task T12 T13", "task T12 --why x set pr=1"])
+    assert.match(claudeState(rest) ?? "passed", /writes the logbook, or is not a read command of the state tool/, rest);
   for (const rest of AGENT_WRITES) {
     assert.match(claudeState(rest) ?? "passed", /writes the logbook, or is not a read command of the state tool/, rest);
     assert.equal(await codexState(rest), LOGBOOK, rest);
@@ -388,13 +535,13 @@ test("T931, T1059, T1079: board files and pairing stay protected in both modes, 
   }
 });
 
-test("T1499: the Codex gate gives core's shared answers for the chief's and each agent's shell commands; core's own tests and the Claude hook's tests hold each rule's cases", async (t) => {
+test("T1499: the Codex gate applies shell rules by role and mode", async (t) => {
   const thread = (path) => ({ ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: path, source: { subagent: { thread_spawn: { depth: 1 } } } }) });
   const qa = "sage_qa_t1_r4", lead = "sage_lead_t1", implementer = "sage_implementer_t1_r1", worker = "worker_1";
   const on = fixed({ sage: true }), off = fixed({ sage: false });
   const KILL = /^sage: an agent never signals or controls a real process, so "kill" is refused: /;
-  const STASH = /^sage: an agent never runs git stash: /;
-  const PLUGIN = /^sage: an agent runs a claude or codex plugin command only with a scratch home/;
+  const STASH = "sage: an agent never runs git stash: every worktree of a repo shares one stash list, so another agent can pop or drop your work. To test old code, use git worktree add --detach <scratch> <sha>, or git show <sha>:<path> into your scratch folder";
+  const PLUGIN = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: the command does not set HOME, so it runs with your real home\. .*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin /;
   const rows = [
     [on, undefined, "echo x > src/a.js", `sage: ${CHIEF_SHELL_TEXT}`.replace(/\.$/, "")],
     [on, undefined, "git reset --hard", `sage: ${CHIEF_GIT_TEXT}`.replace(/\.$/, "")],
@@ -409,14 +556,11 @@ test("T1499: the Codex gate gives core's shared answers for the chief's and each
     [on, qa, "ps aux", undefined],
     [on, qa, "kill 1", KILL],
     [off, qa, "git stash", STASH],
-    [off, qa, "claude plugin list", PLUGIN],
     [on, worker, "claude plugin list", PLUGIN],
     [off, worker, "claude plugin list", undefined],
-    [on, undefined, "claude plugin list", undefined],
     [off, implementer, "kill 1", KILL],
     [off, implementer, "ps aux", undefined],
-    [on, qa, "claude plugin list", PLUGIN],
-    [on, qa, "HOME=/tmp/x/home CLAUDE_CONFIG_DIR=/tmp/x/home/.claude claude plugin list", undefined],
+    [on, implementer, "git stash 'pop", /^sage: the hook cannot read this command .*Its text names git stash\. An agent never runs git stash/],
     [on, worker, "git stash pop", STASH],
     [off, worker, "git stash pop", undefined],
     [on, lead, "echo x > /work/other/out.txt", LEAD_EDIT],
@@ -437,6 +581,11 @@ test("T1499: the Codex gate gives core's shared answers for the chief's and each
     [on, qa, "sed --in-place -e s/a/b/ -e s/c/d/ /tmp/x/a /tmp/x/b", undefined],
     [on, implementer, "echo x > src/a.js", undefined],
   ];
+  for (const g of [on, off]) {
+    rows.push([g, implementer, "git stash", STASH], [g, undefined, "git stash list", undefined]);
+    for (const command of ["claude plugin marketplace add /work/sage-stack", "claude plugin install sage@sage", "claude plugin list"])
+      rows.push([g, qa, command, PLUGIN], [g, qa, `HOME=/tmp/x/home CLAUDE_CONFIG_DIR=/tmp/x/home/.claude ${command}`, undefined], [g, undefined, command, undefined]);
+  }
   for (const [g, who, command, expected] of rows) {
     const why = denied(await g.run(pre("Bash", command, who ? thread(`/root/${who}`) : {})));
     const name = `${g === on ? "sage mode" : "outside sage mode"}, ${who ?? "the chief"}: ${command}`;
@@ -456,9 +605,11 @@ test("T1210 F-T1210-10: a python3 -c read of a logbook file passes for the chief
   const project = mkdtempSync(join(tmpdir(), "sage-t1210-project-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   mkdirSync(join(project, ".git"));
-  const g = fixed({ sage: true });
-  const child = { ...CHILD, cwd: project, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: "/root/sage_implementer_t1_r1", source: { subagent: { thread_spawn: { depth: 1 } } } }) };
-  const codex = async (command, agent) => deniedRaw(await g.run(pre("Bash", command, agent ? child : { cwd: project })));
+  const hooks = await shellChecks(t, project, "implementer"), check = await shellTargets(t, project);
+  for (const code of ["print('a')", "print('+'.join(['1','2']))", "print('abc'.split('x'))", "import json; print(json.dumps(json.load(open('package.json')), indent=2)[:80])",
+    "import csv, sys; [sys.stdout.write(row[0]) for row in csv.reader(open('a.csv', 'r'))]", "from pathlib import Path; print(Path('README.md').read_text().replace('a', 'b')[:9])",
+    "print('a-b'.replace('-', '+'))", "print(open('a.txt').read().strip().replace('a', 'b'))", "print(f'{1}'.replace('1', '2'))", ...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT])
+    await check(`python3 -c "${code.replaceAll("OUT", "out.csv")}"`, false);
   for (const root of [process.env.SAGE_HOME, sharedRoot(process.env)]) {
     const file = `${root}/p-abc/kept/R4721.json`;
     const reads = [`python3 -I -c "import json,sys;d=json.load(open('${file}'));print(list(d.keys()))"`, `python3 -c "import json; print(json.load(open('${file}', 'r'))['text'][:200])"`,
@@ -467,10 +618,10 @@ test("T1210 F-T1210-10: a python3 -c read of a logbook file passes for the chief
     const writes = [`python3 -c "open('${file}', 'w').write('{}')"`, `python3 -c "import json; json.dump({}, open('${file}', 'a'))"`, `python3 -c "import os; os.remove('${file}')"`,
       `python3 -c "import shutil; shutil.move('/tmp/x/a', '${file}')"`, `python3 -c "from pathlib import Path; Path('${file}').write_text('x')"`, `python3 -c "exec('x')" ${file}`, `python3 ${project}/w.py ${file} > /tmp/x/o`,
       ...[...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT].map((code) => `python3 -c "${code.replaceAll("OUT", file)}"`)];
-    for (const agent of [false, true]) {
-      const who = agent ? "an agent" : "the chief";
-      for (const command of reads) assert.equal(await codex(command, agent), undefined, `${who} reads: ${command}`);
-      for (const command of writes) assert.ok(await codex(command, agent), `${who} writes: ${command}`);
+    for (const [provider, run] of Object.entries(hooks)) for (const chief of [false, true]) {
+      const who = `${provider} ${chief ? "chief" : "implementer"}`;
+      for (const command of reads) assert.equal(await run(command, chief), undefined, `${who} reads: ${command}`);
+      for (const command of writes) assert.ok(await run(command, chief), `${who} writes: ${command}`);
     }
   }
 });
@@ -479,13 +630,27 @@ test("T1210 F-T1210-9, F-T1210-13: an agent looks at the processes with lsof, pg
   const saved = process.env.PATH;
   process.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
   t.after(() => { process.env.PATH = saved; });
-  const g = fixed({ sage: true }), child = { ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: "/root/sage_qa_t1_r4", source: { subagent: { thread_spawn: { depth: 1 } } } }) };
-  for (const command of ["lsof -i :3000", "pgrep -fl node", "ps aux", "ps -ef", "ps -o pid,lstart -p 123", "ps -axo pid,command", "ps axo user", "ps -C node", "ps --format user", "/usr/sbin/lsof -i :8080"]) {
-    assert.equal(denied(await g.run(pre("Bash", command, child))), undefined, command);
+  const { claude, codex } = await shellChecks(t);
+  for (const sage of [true, false]) {
+    const hook = await shellChecks(t, CWD, "implementer", sage);
+    for (const command of ["ps aux", "pgrep -f node", "lsof -i :3000"]) assert.equal(await hook.codex(command), undefined, command);
+    for (const command of ["kill 1", "pkill node", "launchctl list"])
+      assert.match(await hook.codex(command) ?? "passed", new RegExp(`never signals or controls a real process, so "${command.split(" ")[0]}"`), command);
+    for (const command of ["ps aux", "kill 1", "launchctl list"]) assert.equal(await hook.codex(command, true), undefined, command);
+  }
+  for (const command of ["lsof -i :3000", "pgrep -fl node", "ps aux", "ps -ef", "ps -o pid,lstart -p 123", "ps -o user,comm -U root", "ps -axo pid,command", "ps axo user", "ps -C node", "ps -C sleep", "ps --format user", "lsof -nP -iTCP:5173 -sTCP:LISTEN | tail -1", "/usr/sbin/lsof -i :8080"]) {
+    assert.deepEqual({ claude: claude(command), codex: await codex(command) }, { claude: undefined, codex: undefined }, `a look at the processes: ${command}`);
+  }
+  for (const [command, word] of [["kill 1", "kill"], ["pkill node", "pkill"], ["killall node", "killall"], ["lsof -t -i :3000 | xargs kill", "kill"], ["pgrep node && pkill node", "pkill"]]) {
+    const got = { claude: claude(command), codex: await codex(command) };
+    assert.equal(got.codex, got.claude?.replace(/\.$/, ""), `one text in both providers: ${command}`);
+    assert.match(got.claude ?? "passed", new RegExp(`^sage: an agent never signals or controls a real process, so "${word}" is refused: an agent only looks at the processes, with lsof, pgrep or ps\\.`), command);
   }
   for (const [command, word] of [["ps eww", "ps"], ["ps -E", "ps"], ["ps auxe", "ps"], ["ps -Ef", "ps"], ["/bin/ps -axE -p 1", "/bin/ps"], ["pgrep node | xargs ps e -p", "ps"],
     ["ps axo user e", "ps"], ["ps -C sleep -E", "ps"], ["ps --format user e", "ps"]]) {
-    assert.match(denied(await g.run(pre("Bash", command, child))) ?? "passed", new RegExp(`^sage: an agent prints no process environment, so "${word.replace(/\//g, "\\/")}" with this option is refused: `), command);
+    const got = { claude: claude(command), codex: await codex(command) };
+    assert.equal(got.codex, got.claude?.replace(/\.$/, ""), `one text in both providers: ${command}`);
+    assert.match(got.claude ?? "passed", new RegExp(`^sage: an agent prints no process environment, so "${word.replace(/\//g, "\\/")}" with this option is refused: .* ps aux, ps -ef, ps -p <pid> or ps -o pid,command\\.$`), command);
   }
 });
 
