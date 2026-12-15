@@ -26,15 +26,20 @@ function snapshot(path) {
     return entry.isDirectory() ? Object.entries(snapshot(file)).map(([name, body]) => [`${entry.name}/${name}`, body]) : [[entry.name, readFileSync(file).toString("hex")]];
   }));
 }
-test("rich chat board reads the recorded current project without writing the logbook", t => {
+test("chat, task lookup and status leave the logbook unchanged", t => {
   const { root, run } = fixture(t);
+  const initial = snapshot(root);
+  assert.match(run("board", "this", "--view", "status"), /framed 1[\s\S]*Budget this week: unknown/);
+  assert.throws(() => run("board", "this", "--view", "html"), /unknown board format/);
+  assert.deepEqual(snapshot(root), initial);
   run("task", "T1", "set", "state=briefed");
   const before = snapshot(root);
-  let output; assert.doesNotThrow(() => { output = run("board", "this", "--view", "chat"); });
+  assert.match(run("board", "T1", "--view", "task"), /\*\*Brief\*\*[\s\S]*\*\*Evidence\*\*/);
+  assert.throws(() => run("board", "T9", "--view", "task"), /Nearest recorded ids: T1.*No task was opened/);
+  const output = run("board", "this", "--view", "chat");
   assert.ok(output.includes("### Moving now\n- ⧗ Sample task: the build starts next.\n"), output);
   assert.deepEqual(snapshot(root), before);
 });
-
 
 test("one checkout shows both sources; task lookup refuses duplicate IDs and accepts an exact source scope", t => {
   const { dir, root } = fixture(t), otherRoot = join(dir, "other-logbooks");
@@ -55,6 +60,32 @@ test("one checkout shows both sources; task lookup refuses duplicate IDs and acc
   assert.deepEqual([snapshot(root), snapshot(otherRoot)], before);
 });
 
+test("T314 R1043-1: a board scope takes the name that the board shows, the display name or the upstream's repository, in any letter case; a shared name stays ambiguous", t => {
+  const home = mkdtempSync(join(tmpdir(), "sage-board-view-names-")), root = join(home, "logbooks");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const tool = createStateTool({ defaultRoot: () => root });
+  const env = { ...process.env, SAGE_HOME: root };
+  const project = (folder, title, ...config) => {
+    const dir = join(home, folder); mkdirSync(dir);
+    if (folder === "fork") { execFileSync("git", ["init", "-q", dir]); execFileSync("git", ["-C", dir, "remote", "add", "upstream", "https://github.com/sample-org/seacc.git"]); }
+    for (const args of [["init"], ["task", "add", "--name", title, "--priority", "P2", "--title", title, "--size", "small"], ["task", "T1", "set", "state=briefed"], ...config.map(pair => ["config", pair])]) tool.sage([...args, "--project", dir], env);
+    return dir;
+  };
+  const here = project("demos", "Sample council task", "name=Council Record");
+  project("fork", "Sample fork task");
+  project("twin-a", "Sample twin A", "name=Twin"); project("twin-b", "Sample twin B", "name=Twin");
+  const board = scope => tool.sage(["board", scope, "--view", "chat", "--project", here], env);
+  const council = board("council record");
+  assert.ok(council.includes("Sample council task") && !council.includes("Sample fork task"), council);
+  const fork = board("SEACC");
+  assert.ok(fork.includes("Sample fork task") && !fork.includes("Sample council task"), fork);
+  const ambiguous = /The project is ambiguous\. Choose: current\/twin-a-[0-9a-f]{6}, current\/twin-b-[0-9a-f]{6}$/;
+  assert.throws(() => board("twin"), ambiguous);
+  const twinA = join(root, readdirSync(root).find(name => name.startsWith("twin-a-")));
+  for (const file of readdirSync(twinA, { withFileTypes: true }).filter(entry => entry.isFile())) writeFileSync(join(twinA, file.name), readFileSync(join(twinA, file.name), "utf8").replace(/\d{4}-\d\d-\d\dT/g, "2020-01-01T"));
+  assert.throws(() => board("twin"), ambiguous, "the choices keep their order when twin B has the newer activity, so the board lists it first");
+  assert.throws(() => board("Council"), /No recorded project matches this board scope/, "a part of a name is not a match");
+});
 
 test("task transitions record their actual time for board detail without a board write", t => {
   const { root, run } = fixture(t);

@@ -279,15 +279,22 @@ test("board server fails on an occupied fixed port and closes without changing a
   await assert.rejects(f.server.start(), /closed/);
 });
 
-test("board event streams deliver initial and atomic file updates and reconnect", async t => {
+test("board event streams deliver initial and atomic file updates and recover from incomplete writes", async t => {
   const f = await fixture(t), board = events(f);
   t.after(() => board.close());
   const first = await board.next();
   assert.equal(first.stale, false); assert.deepEqual(first.problems, []); assert.ok(has(first, "Sample first task"));
-  const temporary = join(f.project, "tasks.pending"), target = join(f.project, "tasks.tsv");
-  writeFileSync(temporary, tasks(row("Sample replaced title"))); renameSync(temporary, target);
+  const file = join(f.project, "tasks.tsv");
+  writeFileSync(file, "incomplete header\nprivate partial data\n");
+  const stale = await board.next(p => p.stale);
+  assert.ok(has(stale, "Sample first task") && !has(stale, "private partial data"));
+  assert.ok(stale.problems.some(problem => /tasks/.test(problem)));
+  assert.ok(Number(stale.revision) > Number(first.revision));
+  const temporary = join(f.project, "tasks.pending");
+  writeFileSync(temporary, tasks(row("Sample replaced title"))); renameSync(temporary, file);
   const updated = await board.next(p => has(p, "Sample replaced title") && !p.stale);
-  assert.ok(Number(updated.revision) > Number(first.revision));
+  assert.deepEqual(updated.problems, []);
+  assert.ok(Number(updated.revision) > Number(stale.revision));
   const panel = JSON.parse((await read(f, `/app/task/${key}`)).body); assert.equal(panel.title, "Sample replaced title");
   const reconnect = events(f); t.after(() => reconnect.close());
   const snapshot = await reconnect.next(); assert.ok(Number(snapshot.revision) >= Number(updated.revision)); assert.ok(has(snapshot, "Sample replaced title"));
@@ -399,7 +406,6 @@ test("a folder that is gone before the board can watch it (a write's short lock)
   const next = await stream.next(p => p.stale || has(p, "Sample after the lock"));
   assert.deepEqual([next.stale, next.problems], [false, []], "the lock folder went away between the board's list and its watch");
 });
-
 
 test("a parent rename that names only the destination refreshes the missing board root", async t => {
   const original = fs.watch, captured = [];

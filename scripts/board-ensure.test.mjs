@@ -138,7 +138,7 @@ test("T216: ensure sets the board up, starts one detached server, and leaves a r
 const UNREACHABLE = `--import=${JSON.stringify(fileURLToPath(new URL("./fixtures/unreachable-board.mjs", import.meta.url)))}`;
 
 test("T1208: when this shell cannot reach 127.0.0.1 but the board's log has its ready line from this start, ensure says that the board started, gives its address, and exits with its own code", async (t) => {
-  const { dir, env } = scratch(t);
+  const { dir, env, config } = scratch(t);
   const port = await boardCommandPort();
   try {
     const run = await board(CLI, ["--ensure", "--port", String(port)], { ...env, NODE_OPTIONS: UNREACHABLE });
@@ -148,6 +148,11 @@ test("T1208: when this shell cannot reach 127.0.0.1 but the board's log has its 
     const page = await get(port);
     assert.equal(page.status, 302, "the board runs: a shell that can reach it gets its answer");
     assert.match(page.board, /^id=[a-f0-9]{16}; pid=\d+; started=\d+$/);
+    const log = join(dirname(config), "board.log"), logged = readFileSync(log, "utf8");
+    const again = await board(CLI, ["--ensure"], { ...env, NODE_OPTIONS: UNREACHABLE });
+    assert.deepEqual([again.status, again.stdout, again.stderr], [3, "", listensLine(port)]);
+    assert.equal(readFileSync(log, "utf8"), logged, "a second request starts no second board");
+    assert.equal((await get(port)).board, page.board);
   } finally { await stop(dir, port); }
 });
 

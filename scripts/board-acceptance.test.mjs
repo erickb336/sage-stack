@@ -1,4 +1,5 @@
 import "./test-env.mjs";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -38,12 +39,42 @@ function fixture(t) {
   for (const name of Object.keys(HEADERS)) table(book, name, name === "tasks" ? [task("T1", "framed")] : []);
   writeFileSync(join(book, "checkout.txt"), `${project}\n`);
   const sources = [{ id: "sample", path: root, label: "Source sample" }], tool = createStateTool({ defaultRoot: () => root });
-  const view = format => tool.sage(["board", "all", "--view", format, "--project", project], { ...process.env, SAGE_HOME: root, SAGE_BOARD_ROOTS: JSON.stringify(sources) });
+  const view = (format, id = "all") => tool.sage(["board", id, "--view", format, "--project", project], { ...process.env, SAGE_HOME: root, SAGE_BOARD_ROOTS: JSON.stringify(sources) });
   return { dir, project, root, book, sources, view };
 }
 const plain = text => text.replace(/\\(.)/g, "$1");
 const partsOf = text => Object.fromEntries([...text.matchAll(/^### (?:🔴 )?([^\n]+)\n([\s\S]*?)(?=\n\n(?:### |Quiet: |Archived: |Incomplete source: |Setting ignored: |Logbook note: |More: )|(?![\s\S]))/gm)]
   .map(([, name, body]) => [name, body.split("\n").filter(line => line.startsWith("- "))]));
+
+test("T205 acceptance: owner questions and hostile text remain escaped, complete and source-qualified", t => {
+  const f = fixture(t);
+  table(f.book, "tasks", [task("T1", "held", { title: "<script>sample</script> [sample](https://example.test)" })]);
+  table(f.book, "gates", [{ id: "G1", task: "T1", question: "Pick <sample>?", options: "keep|change", recommendation: "keep", default: "keep", answer: "", at: AT }]);
+  const text = f.view("chat");
+  assert.ok(text.includes("\n- ‹script›sample‹/script›… Pick ‹sample›?\n  Options: 1 keep · 2 change.\n  Recommended: keep.\n"), text);
+  assert.ok(text.endsWith("\nRef: T1 sample/project-abcdef/G1"), "the Ref line gives the full gate key");
+  assert.ok(!text.includes("[sample](https://example.test)") && !text.includes("<") && !text.includes(String.fromCharCode(92)), "no link, no HTML and no backslash");
+});
+
+test("T205 acceptance: task details show verified briefs, report proof, run time and screenshots, then reject tampering", t => {
+  const f = fixture(t), brief = "GOAL: Show recorded work\nSCOPE: Board\nACCEPTANCE: Keep both views equal\n- Preserve detail\nVERIFY: Tests\n", proof = "tests 12\npass 12\n<sample proof>\n";
+  table(f.book, "tasks", [task("T1", "building")]);
+  table(f.book, "runs", [{ id: "R1", task: "T1", role: "qa", status: "done", started: AT, ended: "2026-01-01T00:02:00.000Z", tokens: "200" }]);
+  mkdirSync(join(f.book, "briefs")); mkdirSync(join(f.book, "reports")); mkdirSync(join(f.book, "artifacts"));
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6AAAAAElFTkSuQmCC", "base64");
+  const saved = [["briefs/T1.md", brief, "brief", "Sample brief"], ["reports/R1.md", proof, "proof", "Sample proof"], ["artifacts/screen.png", image, "artifact", "Sample screenshot"]];
+  for (const [path, content] of saved) writeFileSync(join(f.book, path), content);
+  records(f.book, saved.map(([path, content, type, label]) => ({ kind: "artifact", data: { type, label, path, ...(type === "proof" ? { run: "R1" } : {}), sha256: createHash("sha256").update(content).digest("hex") } })));
+  const before = snapshot(f.root), text = f.view("task", "T1");
+  assert.ok(text.includes("Goal: Show recorded work")); assert.ok(text.includes("Acceptance: Keep both views equal\n- Preserve detail"));
+  assert.ok(text.includes("tests 12\npass 12")); assert.ok(text.includes("120 s")); assert.ok(text.includes("peak context 200"));
+  assert.ok(text.includes("R1 · digest verified")); assert.ok(text.includes("Full brief:")); assert.ok(text.includes("\\<sample proof\\>"));
+  assert.ok(text.includes("Sample screenshot · local artifact; digest verified"));
+  assert.ok(text.includes("digest verified")); assert.ok(!text.includes("content not verified"));
+  assert.deepEqual(snapshot(f.root), before);
+  writeFileSync(join(f.book, "reports/R1.md"), "TAMPERED CONTENT MUST NOT SHOW");
+  const damaged = f.view("task", "T1"); assert.ok(damaged.includes("content not verified")); assert.ok(!damaged.includes("TAMPERED CONTENT MUST NOT SHOW"));
+});
 
 test("T205 acceptance: missing and malformed inputs show diagnostics without exposing content or initializing files", t => {
   const f = fixture(t);

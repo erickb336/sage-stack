@@ -91,6 +91,16 @@ test("T1376: logbookBytes counts every file of a logbook folder, with its kept b
   assert.ok(grown >= 150_000 && grown < 150_000 + 64 * 1024, `the kept brief and report add their 150 kB, and only the disk blocks round it up: ${grown}`);
 });
 
+test("T1138: a logbook that cannot be read is named as a gap, and the other projects still count", () => {
+  const live = book("claude", "alpha-aaaaaa", "alpha", ALPHA);
+  const config = boardStats(model(source("claude", [live], ["config: Unexpected token } in JSON at position 9"])));
+  assert.deepEqual([config.gaps, config.total.merged, config.total.tokens], [[], 2, 51000]);
+  const lost = book("claude", "gamma-cccccc", "gamma", { ...table(), tasks: undefined }, ["tasks: EACCES"]);
+  const stats = boardStats(model(source("claude", [live, lost]), source("codex", [], ["EACCES"])));
+  assert.deepEqual(stats.gaps.map(gap => gap.what).sort(), ["every project in the Codex logbook folder", "every task of gamma (Claude logbook)"], "T1159 F-T1159-55: a project whose every logbook cannot be read keeps its project name, as in the picker");
+  assert.deepEqual([stats.total.merged, stats.total.tokens, stats.empty], [2, 51000, false]);
+});
+
 test("F-T1158-7, T1159 F-T1159-55, F-T1159-56: a project whose runs or tasks table cannot be read keeps its name, and the gap names the project, then its logbook", () => {
   const lost = name => model(source("claude", [book("claude", "gamma-cccccc", "gamma", { ...table(), tasks: [task("T1", "framed")], [name]: undefined }, [`${name}: EACCES`])]));
   assert.deepEqual(boardStats(lost("runs")).gaps, [{ project: "gamma", what: "the agent time and tokens of gamma (Claude logbook)" }]);
