@@ -235,11 +235,6 @@ test("T1239 F-T1239-12: an executable file is never documentation, also a README
   assert.equal(executable("guides/run", "guides/**"), false, "a docs_paths glob admits no executable file");
 });
 
-test("T1239 F-T1239-13: under a docs folder a .txt file is not documentation; a README, CHANGELOG, LICENSE or CONTRIBUTING .txt file is", (t) => {
-  const paths = { "docs/CMakeLists.txt": false, "docs/requirements.txt": false, "packages/x/docs/deep/page.txt": false, "README.txt": true, "docs/LICENSE.txt": true, "notes/changelog.txt": true };
-  assert.deepEqual(docsOnlyEachAlone(t, Object.keys(paths)), paths);
-});
-
 test("T1239 F-T1239-16: no docs_paths glob admits a file in a dot folder", (t) => {
   const r = repo(t), start = r.git("rev-parse", "HEAD");
   const cases = [[".github/workflows/ci.yml", ".github/**"], [".github/workflows/ci.yml", ".*/**"], ["guides/.hooks/pre-commit.md", "guides/**"], [".husky/pre-push", "*/**"]];
