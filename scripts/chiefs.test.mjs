@@ -298,7 +298,7 @@ for (const [name, own, other] of pairs) {
     w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
     const some = [["standing", "add", "an order"], ["log", "-", "a decision", "--why", "w"], ["gate", "add", "--message", QUESTION, "--question", "q?", "--options", "a|b", "--recommend", "a"], ["config", "max_rounds=4"], ["config", "name=Shown"],
       ["init"], ["pages", "T1", "record", page], ["observe", "T1", "--kind", "completion"], ["run", "usage", "R1", "--tokens", "5", "--usage-source", "s", "--usage-evidence", "e"]];
-    assert.throws(() => w.nobody("standing", "add", "an order"), { message: "this logbook is shared, and a command with no chief only reads: add --chief <your C id> to standing add. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, and the hook names your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads." }, "F-T604-28: no hook is promised where none runs");
+    assert.throws(() => w.nobody("standing", "add", "an order"), { message: "this logbook is shared, and a command with no chief only reads: add --chief <your C id> to standing add. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, and the hook adds your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads." }, "F-T604-28: no hook is promised where none runs");
     for (const args of some) {
       assert.throws(() => w.nobody(...args), NO_CHIEF, args.join(" "));
       try { w.intruder(...args); } catch (e) { assert.doesNotMatch(e.message, /belongs to|no chief/, args.join(" ")); }
@@ -1052,8 +1052,13 @@ function hookWorld(t) {
     return r.stdout ? JSON.parse(r.stdout) : undefined;
   };
   const denied = (out) => out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined;
-  const bash = (command, session, more = {}) => denied(send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} ${command}` }, ...more }, session));
-  return { ...w, env, send, bash, denied };
+  const said = (command, session, more = {}) => {
+    const out = send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command, description: "kept" }, ...more }, session), given = out?.hookSpecificOutput?.updatedInput;
+    if (given) assert.deepEqual([given.description, given.command.slice(0, command.length)], ["kept", command], "the hook adds to the end of the command and keeps the other fields");
+    return denied(out) ?? (given && `added ${given.command.slice(command.length).trim()}`);
+  };
+  const bash = (command, session, more) => said(`node ${TOOL} ${command}`, session, more);
+  return { ...w, env, send, said, bash, denied };
 }
 
 test("T1491: a fresh Claude session in sage mode gets its first sample, because the hook adds its chief row as at any chief write; a lead, a helper, another chief's id, another project's id and an unshared logbook stay refused", t => {
@@ -1071,7 +1076,7 @@ test("T1491: a fresh Claude session in sage mode gets its first sample, because 
   const old = claude.chiefFor(w.project, "old", w.env);
   claude.sage(["task", "add", "--name", tname(), "--title", "theirs", ...ADD, "--chief", old, "--project", w.project], w.env);
   const tasks = readFileSync(join(dir, "tasks.tsv"), "utf8");
-  assert.match(w.bash(line(args(w.project, picker)), "s1"), /each write names its chief: add --chief C2 to this command/);
+  assert.equal(w.bash(line(args(w.project, picker)), "s1"), "added --chief=C2");
   assert.match(readFileSync(chiefs, "utf8"), /^C2\tclaude\ts1\t/m, "the first preview adds this session's row");
   assert.match(w.bash(line(args(w.project, picker, "--chief", old)), "s1"), /this session is chief C2, not "?C1"?: give --chief C2/);
   assert.equal(w.bash(line(args(w.project, picker, "--chief", "C2")), "s1"), undefined);
@@ -1114,17 +1119,17 @@ test("T1474: a Codex preview adds the session's chief row, but never for a lead,
   assert.match(readFileSync(file, "utf8").slice(before.length), /^C3\tcodex\tfresh\t[^\n]+\n$/);
 });
 
-test("the Claude hook adds the session's row at its first write, names its id, and refuses another chief's id; a read, a gate answer and a legacy project pass", (t) => {
+test("the Claude hook adds the session's row at its first write, adds its id to the write, and refuses another chief's id; a read, a gate answer and a legacy project pass", (t) => {
   const w = hookWorld(t);
   assert.equal(w.bash("task add --title a --size small --priority P2 --project " + w.project), undefined, "a legacy project has no chief");
   claude.sage(["link", "--separate", "--project", w.project], { ...w.env, HOME: join(w.base, "home2"), CLAUDE_CONFIG_DIR: join(w.base, "claude2") });
-  assert.match(w.bash("task add --title a --size small --priority P2"), /each write names its chief: add --chief C1 to this command/);
+  assert.equal(w.bash("task add --title a --size small --priority P2"), "added --chief=C1");
   assert.equal(w.bash("task add --title a --size small --priority P2 --chief C1"), undefined);
   assert.match(w.bash("task add --title a --size small --priority P2 --chief C7"), /this session is chief C1, not "?C7"?: give --chief C1/);
-  assert.match(w.bash("task add --title a --size small --priority P2", "s2"), /add --chief C2/, "a new session id is a new chief");
-  assert.match(w.bash("task add --title a --size small --priority P2", "s1"), /add --chief C1/, "a resume keeps the id, so it is the same chief");
+  assert.equal(w.bash("task add --title a --size small --priority P2", "s2"), "added --chief=C2", "a new session id is a new chief");
+  assert.equal(w.bash("task add --title a --size small --priority P2", "s1"), "added --chief=C1", "a resume keeps the id, so it is the same chief");
   assert.equal(w.bash("status"), undefined);
-  assert.match(w.bash("gate answer G1 --option 1"), /add --chief C1 to this command/, "a gate answer names the chief that applies it");
+  assert.equal(w.bash("gate answer G1 --option 1"), "added --chief=C1", "a gate answer names the chief that applies it");
   assert.equal(w.bash("gate answer G1 --option 1 --chief C1"), undefined);
   const rows = readFileSync(join(claude.storeDir(w.project, w.env), "chiefs.tsv"), "utf8");
   assert.equal(w.bash("gate answer G1 --option 1", "s9"), undefined, "a session that is no chief here answers as the owner");
@@ -1148,10 +1153,9 @@ test("F-T604-1, F-T604-3, F-T604-13, F-T604-14: the Claude hook gives each quote
   claude.sage(["link", "--separate", "--project", w.project], w.env);
   const dir = claude.storeDir(w.project, w.env), chiefs = join(dir, "chiefs.tsv");
   assert.equal(existsSync(chiefs), false);
-  const first = /^sage: this project's logbook is shared, so each write names its chief: add --chief C1 to this command\.$/;
-  assert.match(w.bash(QUOTED["task add"][0]), first, "a new session's first write makes its row and names its id");
+  assert.equal(w.bash(QUOTED["task add"][0]), "added --chief=C1", "a new session's first write makes its row and gets its id");
   assert.equal(readFileSync(chiefs, "utf8").trim().split("\n").length, 2);
-  const other = /^sage: this session is chief C2, not "?C1"?: give --chief C2\.$/;
+  const other = /^sage: this session is chief C2, not "?C1"?: give --chief C2, or leave it out and the hook adds it\.$/;
   for (const [name, [quoted, plain]] of Object.entries(QUOTED)) {
     assert.equal(w.bash(plain), w.bash(quoted), name);
     assert.equal(w.bash(`${quoted} --chief C1`), undefined, name);
@@ -1166,15 +1170,17 @@ test("the Claude hook reads the shell's forms of one write, leaves a read and a 
   const legacy = 'task add --title "two words" --size small --priority P2';
   assert.equal(w.bash(`${legacy} --project ${w.project}`), undefined, "a legacy project has no chief");
   claude.sage(["link", "--separate", "--project", w.project], w.env);
-  const NAMED = /add --chief C1 to this command/;
-  assert.match(w.bash('log T1 "a decision" --why="a reason"'), NAMED);
-  assert.match(w.bash(`log T1 "a decision" --why "$(cat <<'EOF'\na reason\nEOF\n)"`), NAMED);
-  assert.match(w.bash('log T1 "a decision" \\\n  --why "a reason" 2>&1'), NAMED);
+  const NAMED = "added --chief=C1";
+  assert.equal(w.bash('log T1 "a decision" --why="a reason"'), NAMED);
+  assert.equal(w.bash(`log T1 "a decision" --why "$(cat <<'EOF'\na reason\nEOF\n)"`), NAMED);
+  assert.equal(w.bash('log T1 "a decision" \\\n  --why "a reason" 2>&1'), NAMED, "a redirect before the id keeps the id an argument");
+  assert.equal(w.bash('log T1 "a decision" # a note'), undefined, "an id after a comment would be no argument, so the hook adds none and the state tool asks for it");
+  assert.equal(w.bash(`log T1 decision --why-file - <<'EOF'\na reason\nEOF`), undefined, "nor after a here-document");
   assert.equal(w.bash('status "--project" .'), undefined);
   assert.equal(w.bash('task "T1"'), undefined);
-  assert.match(w.bash('gate answer "G1" --option 1'), NAMED);
-  const raw = (command) => w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }));
-  assert.match(raw(`node "${TOOL}" task add --title "two words" --size small --priority P2`), NAMED, "a quoted path is the tool too");
+  assert.equal(w.bash('gate answer "G1" --option 1'), NAMED);
+  const raw = (command) => w.said(command);
+  assert.equal(raw(`node "${TOOL}" task add --title "two words" --size small --priority P2`), NAMED, "a quoted path is the tool too");
   assert.equal(raw(`cd /tmp && node ${TOOL} task add --title "two words" --size small --priority P2`), undefined, "not one command: the state tool refuses it");
   assert.equal(raw(`node ${TOOL} task add --title "open`), undefined, "a line that the reader cannot read");
   assert.equal(raw('node other.mjs task add --title "two words"'), undefined, "another program");
@@ -1230,12 +1236,12 @@ test("F-T618-26: an ended task of another chief on the same SHA never bars a liv
   assert.ok(theirs);
 });
 
-test("the Claude hook names the chief on each transfer command, adds none to a gate answer, and keeps a late report of any role at the stop", (t) => {
+test("the Claude hook adds the chief to each transfer command, adds none to a gate answer, and keeps a late report of any role at the stop", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
   for (const line of ["unclaim T1", "gate replace T1 --to C2", "pickup"]) {
-    assert.match(w.bash(line), /add --chief C1 to this command/, line);
+    assert.equal(w.bash(line), "added --chief=C1", line);
     assert.match(w.bash(`${line} --chief C7`), /this session is chief C1/, line);
   }
   w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
@@ -1255,12 +1261,15 @@ test("the Claude hook names the chief on each transfer command, adds none to a g
   assert.equal(JSON.parse(readFileSync(kept, "utf8")).text, text, "the stop after the run's end keeps the report");
 });
 
-test("the Claude hook keeps a lead on its lead run in a shared logbook, and a helper writes nothing", (t) => {
+test("the Claude hook adds a lead's own lead run to its write in a shared logbook, refuses another id, and a helper writes nothing; the lead's start gives the project its commit identity", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
+  const local = (key) => spawnSync("git", ["-C", w.project, "config", "--local", "--get", key], { encoding: "utf8" }).stdout.trim();
   sage("link", "--separate");
   w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
   const chief = claude.chiefFor(w.project, "s1", w.env);
+  sage("config", "commit_email=12345+someone@users.noreply.github.com", "commit_name=Some One", "--chief", chief);
+  assert.deepEqual([local("user.email"), local("user.name")], ["", ""], "no identity before an agent starts");
   sage("task", "add", "--name", tname(), "--title", "a", ...ADD, "--chief", chief);
   sage("task", "T1", "set", "state=briefed", "--chief", chief);
   sage("run", "add", "T1", "--role", "lead", "--chief", chief);
@@ -1268,11 +1277,18 @@ test("the Claude hook keeps a lead on its lead run in a shared logbook, and a he
   assert.equal(w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: start, tool_use_id: "start-1" })), undefined);
   w.send({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "start-1", tool_response: { status: "async_launched", agentId: "lead-1" } });
   w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" });
+  assert.deepEqual([local("user.email"), local("user.name")], ["12345+someone@users.noreply.github.com", "Some One"], "the lead's start writes the project's identity into the repository's config");
+  const tree = join(w.base, "tree");
+  execFileSync("git", ["-C", w.project, "worktree", "add", "-q", "-b", "sage/t1-tree", tree]);
+  execFileSync("git", ["-C", tree, "commit", "-q", "--allow-empty", "-m", "by an agent"], { env: { ...w.env, HOME: join(w.base, "agent-home"), GIT_CONFIG_GLOBAL: "/dev/null" } });
+  assert.equal(execFileSync("git", ["-C", tree, "log", "-1", "--format=%an <%ae> %cn <%ce>"], { encoding: "utf8" }).trim(), "Some One <12345+someone@users.noreply.github.com> Some One <12345+someone@users.noreply.github.com>", "a task worktree commits with it, also with a scratch home");
   const lead = { agent_id: "lead-1", agent_type: "sage:lead" };
-  assert.match(w.bash("task T1 set state=building", "s1", lead), /a lead's write names its lead run: add --lead R1, with no --chief/);
-  assert.match(w.bash(`task T1 set state=building --lead R1 --chief ${chief}`, "s1", lead), /add --lead R1, with no --chief/);
-  assert.match(w.bash("task T1 set state=building --lead R9", "s1", lead), /add --lead R1/);
-  assert.match(w.bash("standing add order --lead R1", "s1", lead), /A lead writes the logbook only with .* on a shared logbook with --lead <its lead run>/, "F-T604-10: the lead form names the option");
+  assert.equal(w.bash("task T1 set state=building", "s1", lead), "added --lead=R1");
+  const ONE = /^sage: a lead writes as its own lead run R1, which the hook adds: leave out --lead and --chief\. /;
+  assert.match(w.bash(`task T1 set state=building --lead R1 --chief ${chief}`, "s1", lead), ONE);
+  assert.match(w.bash(`task T1 set state=building --chief ${chief}`, "s1", lead), ONE);
+  assert.match(w.bash("task T1 set state=building --lead R9", "s1", lead), ONE);
+  assert.match(w.bash("standing add order", "s1", lead), /A lead writes the logbook only with .*, while its lead run runs\./);
   assert.equal(w.bash("task T1 set state=building --lead R1", "s1", lead), undefined);
   assert.match(w.bash("task T1 set state=building", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /writes the logbook, or is not a read command/);
 });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
+import { readLocalGit } from "./local-git.mjs";
 
 export { PRIORITIES } from "./state-words.mjs";
 export const PRIORITY_SCALE = "A task needs a priority: P0 the owner's current focus and what blocks it; P1 next: function or safety bugs, work in flight, pre-pilot items; P2 later: polish, hardening lows, follow-ups; P3 parked but kept.";
@@ -149,4 +150,13 @@ export function commitIdentity(logbook) {
   const email = config?.commit_email, name = config?.commit_name;
   if (typeof email !== "string" || !COMMIT_EMAIL.test(email)) return undefined;
   return { email, name: typeof name === "string" && COMMIT_NAME.test(name.trim()) ? name.trim() : undefined };
+}
+export function setCommitIdentity(project, logbook) {
+  const identity = commitIdentity(logbook);
+  for (const [key, value] of [["user.email", identity?.email], ["user.name", identity?.name]].filter(([, value]) => value !== undefined)) {
+    let now;
+    try { now = readLocalGit(project, ["config", "--local", "--get", key]).toString().trim(); } catch {}
+    if (now !== value) readLocalGit(project, ["config", "--local", key, value]);
+  }
+  return identity;
 }
