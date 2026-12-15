@@ -10,7 +10,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { NEAR_NOTE, PHRASE_CASES, S, S_ON } from "./fixtures/mode-cases.mjs";
+import { BOTH_ON, NEAR_NOTE, PHRASE_CASES, S, S_ON } from "./fixtures/mode-cases.mjs";
 import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { REPORT_FIELDS } from "../packages/sage-core/report.mjs";
@@ -1268,6 +1268,16 @@ const OFF = "autopilot off";
 test("owner: a plain prompt in the captured 7-field input is the owner's, and switches autopilot on", async () => {
   assert.equal(await modesAfter([...IN_SAGE_MODE, CAPTURED(ON)]), "sage mode on, autopilot on");
   assert.equal(await modesAfter([CAPTURED("sage mode")]), "sage mode on, autopilot off");
+  const both = await modesAfter([CAPTURED(BOTH_ON)], { notes: true });
+  assert.equal(both.modes, "sage mode on, autopilot on");
+  assert.equal(both.note.match(/confirm the switch/g)?.length, 1);
+  assert.match(both.note, /sage mode is on, and autopilot is on\./);
+  for (const message of [CAPTURED(QUEUED(BOTH_ON)), CAPTURED(HAND_BACK(BOTH_ON)), { ...CAPTURED(BOTH_ON), agent_id: "worker" }]) {
+    assert.equal(await modesAfter([message]), "sage mode off, autopilot off");
+  }
+  const stopped = await modesAfter([CAPTURED(`${BOTH_ON}\n${QUEUED(OFF)}`)], { notes: true });
+  assert.equal(stopped.modes, "sage mode on, autopilot off");
+  assert.match(stopped.note, /sage mode is on, and autopilot is off\./);
 });
 
 test("owner: an agent's hand-back report or a task notification with a phrase switches nothing; the owner's text after it does", async () => {

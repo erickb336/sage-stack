@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fixtures/mode-cases.mjs";
+import { BOTH_ON, NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fixtures/mode-cases.mjs";
 import { renderChiefInstructions } from "../plugins/sage-codex/core/index.mjs";
 import { autopilotSwitch, readRecord } from "../plugins/sage-codex/hooks/owner-record.mjs";
 import { markFile } from "../plugins/sage-codex/hooks/hook-state.mjs";
@@ -453,6 +453,51 @@ const completed = (s, turn, text, fields = {}) => ({ type: "event_msg", payload:
   item: { type: "UserMessage", id: "item-on", client_id: CLIENT, content: [{ type: "text", text, text_elements: [] }] }, ...fields } });
 const queueStart = (turn, fields = {}) => ({ type: "event_msg", payload: { type: "task_started", turn_id: turn,
   turn_attribution: { turn_id: turn, turn_trigger: "queue", parent_turn_id: null, initiating_agent_path: null, root_turn_id: turn, ...fields } } });
+
+test("T1526: a combined start uses the current owner message for both the hook and merge check", async () => {
+  const s = session();
+  record(s, turnStart("T", "composer"), userLine("T", BOTH_ON));
+  const note = contextOf(await s.prompt(BOTH_ON, { turn_id: "T" }));
+  assert.match(note, ROLE);
+  assert.equal(note.match(/confirm the switch/g)?.length, 1);
+  assert.match(note, /sage mode is on, and autopilot is on\./);
+  const replay = (lines = 1) => autopilotSwitch(readRecord(s.transcript), { lines }, savedKey(s)).on;
+  assert.equal(replay(), true);
+  assert.equal(replay(linesOf(s)), false, "a resume needs a new on");
+  record(s, userLine("T", "autopilot off"));
+  await s.prompt("autopilot off", { turn_id: "T" });
+  assert.equal(replay(), false);
+  record(s, { type: "event_msg", payload: { type: "task_complete", turn_id: "T" } }, turnStart("U", "user"), userLine("U", "autopilot on"));
+  await s.prompt("autopilot on", { turn_id: "U" });
+  assert.equal(await modes(s), "sage mode on, autopilot on");
+  assert.equal(replay(), true, "sage mode carried over from the combined start");
+});
+
+test("T1526: a child, a delegated turn and a missing start mark cannot start either mode", async () => {
+  const s = session();
+  assert.equal(await s.prompt(BOTH_ON, { agent_id: "child" }), undefined);
+  const child = session({}, { source: { subagent: "other" } });
+  assert.match(contextOf(await child.prompt(BOTH_ON)), /subagent's thread/);
+  assert.equal(await modes(child), "sage mode off, autopilot off");
+  record(s, queueStart("Q", { parent_turn_id: "parent" }));
+  assert.match(contextOf(await s.prompt(BOTH_ON, { turn_id: "Q" })), /an agent started this turn/);
+  unmarked(s);
+  assert.ok(contextOf(await s.prompt(BOTH_ON)).includes(`send "${BOTH_ON}" again`));
+  assert.equal(await modes(s), "sage mode off, autopilot off");
+});
+
+test("T1526: a combined queue message needs delivery and a later off wins", async () => {
+  const s = session();
+  record(s, queueStart("Q"));
+  await s.prompt(BOTH_ON, { turn_id: "Q" });
+  const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1 }, savedKey(s)).on;
+  record(s, userLine("Q", BOTH_ON));
+  assert.equal(replay(), false);
+  record(s, completed(s, "Q", BOTH_ON));
+  assert.equal(replay(), true);
+  record(s, userLine("Q", "sage mode off"));
+  assert.equal(replay(), false);
+});
 
 test("G415: the activation phrase delivered from this chat's queue turns autopilot on, and the merge's replay of the record accepts the same turn", async () => {
   const s = session();

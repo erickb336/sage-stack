@@ -28,7 +28,7 @@ This page gives sage's own words, one meaning each. In the table, "the owner" is
 | **Logbook** | sage's local record of one project: its tasks, runs, findings, verdicts, gates and decisions, kept on the owner's Mac. |
 | **Agent time** | The wall-clock hours of agent runs, given with their tokens. The default for every time figure: give it with its basis and a range. |
 | **Human time** | The time of the owner's own actions only: reviews, approvals, merges and setup. Give it with its basis and a range. |
-| **Sage mode** | The mode in which a session is your chief of staff. The message "sage mode" (or "sage mode on") turns it on, and the message "sage mode off" turns it off; each phrase must be the whole message, in any letter case. A message near a phrase switches nothing, and the chief gets a note with the exact phrase to ask for; the message "sage help" lists every phrase. |
+| **Sage mode** | The mode in which a session is your chief of staff. Send "sage mode" or "sage mode on" to start it, "sage mode and autopilot on" to start both modes, or "sage mode off" to stop both, each as the whole message, in any letter case. A message near a phrase switches nothing, and the chief gets a note with the exact phrase to ask for; the message "sage help" lists every phrase. |
 | **Risk flag** | auth, data, schema, money, secrets or input. Each one adds the security review to a task that changes code: every size except investigate. |
 | **Ledger** | The record of all verdicts, by commit. The merge check reads it. |
 | **Standing orders** | Short rules for a project that every agent reads before it starts. A brief points to them and does not copy them. |

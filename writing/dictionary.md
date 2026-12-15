@@ -50,7 +50,7 @@ The names of sage's parts. They are not words of the list above, but the word ta
 
 | Name | Meaning |
 | --- | --- |
-| **sage mode** | The mode in which a session is your chief of staff. The message "sage mode" (or "sage mode on") turns it on, and the message "sage mode off" turns it off; each phrase must be the whole message, in any letter case. A message near a phrase switches nothing, and the chief gets a note with the exact phrase to ask for; the message "sage help" lists every phrase. |
+| **sage mode** | The mode in which a session is your chief of staff. Send "sage mode" or "sage mode on" to start it, "sage mode and autopilot on" to start both modes, or "sage mode off" to stop both, each as the whole message, in any letter case. A message near a phrase switches nothing, and the chief gets a note with the exact phrase to ask for; the message "sage help" lists every phrase. |
 | **risk flag** | auth, data, schema, money, secrets or input. Each one adds the security review to a task that changes code: every size except investigate. |
 | **ledger** | The record of all verdicts, by commit. The merge check reads it. |
 | **standing orders** | Short rules for a project that every agent reads before it starts. A brief points to them and does not copy them. |

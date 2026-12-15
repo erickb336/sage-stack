@@ -34,7 +34,8 @@ function recordFile(lines, end = "\n") {
   return file;
 }
 const read = (lines, options) => readRecord(recordFile(lines), options);
-const latestKey = (record) => { const s = record.switches.findLast((s) => s.phrase === "autopilot on"); return s ? { turn: s.turn, from: s.i } : { turn: "no-on-yet", from: record.lines }; };
+const BOTH_ON = "sage mode and autopilot on";
+const latestKey = (record) => { const s = record.switches.findLast((s) => s.phrase === "autopilot on" || s.phrase === BOTH_ON); return s ? { turn: s.turn, from: s.i } : { turn: "no-on-yet", from: record.lines }; };
 const sw = (record, mark, key = latestKey(record)) => autopilotSwitch(record, mark, key);
 const decide = (lines, from = 0, key) => {
   const record = read(lines);
@@ -518,10 +519,10 @@ test("the switches agree with core's mode rules: an on counts only while sage mo
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on"), ...turn("queue", "sage mode off")]), OFF, "the off form of the mode phrase from a queued message");
   assert.deepEqual(decide([META, ...turn("user", "sage mode"), META, ...turn("exec", "autopilot on")]), NONE, "sage mode does not carry into a new session_meta");
 
-  const phrases = ["sage mode", "sage mode on", "sage mode off", "autopilot on", "autopilot off", "sage help"];
+  const phrases = ["sage mode", "sage mode on", BOTH_ON, "sage mode off", "autopilot on", "autopilot off", "sage help"];
   const sequences = [[]];
   for (let length = 1; length <= 4; length++) for (const s of sequences.filter((q) => q.length === length - 1)) for (const p of phrases) sequences.push([...s, p]);
-  assert.equal(sequences.length, 1 + 6 + 36 + 216 + 1296);
+  assert.equal(sequences.length, 1 + 7 + 49 + 343 + 2401);
   let on = 0;
   for (const sequence of sequences) {
     const lines = [META, ...turn("user", ...sequence)];
