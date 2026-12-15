@@ -30,6 +30,7 @@ These preferences apply to every agent that works for me.
 - Do not claim that something works without evidence. Say what you checked and what you did not check.
 - Label simulated or sample data as such.
 - Give costs with their basis and a range. Say so when there is no basis.
+- In every progress update, give the agent time left for each task as one rough range with its basis, unasked.
 
 **Write for a reader who arrives cold**
 

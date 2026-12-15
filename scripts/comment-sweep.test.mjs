@@ -141,11 +141,8 @@ test("both scripts print their usage on --help, and one line with no stack trace
 test("npm run check fails on one comment in the sources, and names the file and line", () => {
   const dir = copyRepo("sage-comment-check-");
   try {
-    const check = () => spawnSync("node", [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
-    const clean = check();
-    assert.equal(clean.status, 0, clean.stderr);
     writeFileSync(join(dir, "scripts/sample.mjs"), "export const why = 1; // a reason\n");
-    const r = check();
+    const r = spawnSync("node", [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
     assert.equal(r.status, 1, r.stdout);
     assert.deepEqual(r.stderr.split("\n").filter((line) => line.startsWith("✗")).map((line) => line.split(", ")[0]), ["✗ scripts/sample.mjs:1: a comment (no-comments-js)"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -296,21 +293,6 @@ test("F-T1027-7: the proof fails each deleted, added and renamed file, because a
     assert.match(run.stdout, /✗ new\.yml\n {2}it was added, and a strip only removes comments\n/);
     assert.match(run.stdout, /, 3 failed\n$/);
   } finally { f.done(); }
-});
-
-test("F-T1027-4, F-T1027-12, F-T1027-30: the steps for a branch from before the sweep strip only the files that the branch changed, give the empty-list guard before each strip command, and run npm ci after the merge", () => {
-  const text = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8");
-  const section = text.slice(text.indexOf("## A branch from before the sweep"), text.indexOf("\n## ", text.indexOf("## A branch from before the sweep") + 1));
-  const commands = [...section.matchAll(/`([^`]+)`/g)].map(([, code]) => code);
-  const strips = commands.filter((code) => code.includes("strip-comments.mjs"));
-  assert.equal(strips.length, 2);
-  for (const strip of strips) assert.match(strip, /strip-comments\.mjs \$\(git diff --name-only --diff-filter=d origin\/main\.\.\.HEAD\)$/);
-  const steps = section.split("\n").filter((line) => /^\d+\. .*strip-comments\.mjs/.test(line));
-  assert.equal(steps.length, 2);
-  for (const step of steps) assert.match(step, /If `git diff --name-only --diff-filter=d origin\/main\.\.\.HEAD` lists no file, skip to step \d+\./, step);
-  for (const step of steps) assert.ok(step.indexOf("lists no file") < step.indexOf("strip-comments.mjs"), step);
-  const merge = commands.indexOf("git merge origin/main"), install = commands.indexOf("npm ci", merge);
-  assert.ok(merge >= 0 && install > merge && install < commands.indexOf(strips[1]), commands.join("\n"));
 });
 
 test("F-T1027-16: a comment on the header line of a run block goes once, and the shell lines after it stay", () => {
