@@ -140,6 +140,12 @@ test("T1121: one click on Needs you opens the question with its material; a page
   await page.getByRole("heading", { name: "Crash reports: send them on their own, or ask each time?", level: 1 }).waitFor();
   assert.equal(await page.locator(".viewer").count(), 0, "the next question opens on its answers, not on the last file");
   assert.deepEqual(w.outside, [], "no outside request");
+  w.as("C2", "run", "add", "T2", "--role", "pe");
+  w.as("C2", "run", "done", "R2", "--status", "failed", "--why", "Sample: the budget ran out");
+  await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(`shared/${basename(w.dir)}/T2`)}`);
+  const failed = page.locator(".failed-run");
+  assert.match(await failed.textContent(), /^Failed runpe R2 failed\. "Sample: the budget ran out"From the run's failure line, /, "T1121 S7: the task page shows the failed run's reason and where it comes from");
+  assert.equal(await failed.locator("a").count(), 0, "T1126 S16: R2 kept no report, so no report link");
 });
 
 const DESIGN = "Approve design v1 of the share sheet?";

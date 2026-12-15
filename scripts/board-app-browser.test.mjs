@@ -172,6 +172,14 @@ test("T1054: text and controls meet AA contrast in the dark and the light theme,
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
 });
 
+test("test oracle: the contrast helper fails grey #777 on white (4.48:1) and passes black on white (21:1)", async t => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent('<p id="low" style="color:#777">Sample</p><p id="high" style="color:#000">Sample</p>');
+  assert.deepEqual((await page.evaluate(measureContrast, [["low", "#low"], ["high", "#high"]])).flat().map(({ ratio, need }) => [ratio, need]), [[4.48, 4.5], [21, 4.5]]);
+});
+
 test("T1054: the keyboard reaches each page link and the theme switch in order, with a visible focus ring", async t => {
   const { page } = await open(t);
   const reached = [];

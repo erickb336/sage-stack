@@ -208,6 +208,7 @@ test("F-T1062-22, F-T1062-24, F-T1062-32: each chief's count is the same in the 
   const r20 = box(page, "C1").locator("section.acard", { has: page.locator('[data-run="R20"]') });
   assert.equal(await r20.locator(".acard-h .badge.look").count(), 0, "T1120 S3: each of the 30 failed qa helpers has a later qa run (R24), so none has a problem flag");
   assert.equal(await r20.locator("p.more-done").count(), 0, "no failed helper hides behind 'more'");
+  assert.deepEqual(await box(page, "C1").locator("section.acard", { has: page.locator('[data-run="R25"]') }).locator(".acard-h .badge.look").allTextContents(), ["! 2 helpers with a problem flag"], "R25's failed helpers R27 and R38 mark their lead");
   const long = page.locator('a.ag[data-run="R22"] .badge');
   assert.deepEqual([await long.textContent(), await long.getAttribute("class")], ["in progress", "badge running"], "T1224: R22 runs past its usual length, but the board has no hook note of it, so it has no flag");
   assert.equal(await page.locator('a.ag[data-run="R22"] .awhy').count(), 0, "and no note");
