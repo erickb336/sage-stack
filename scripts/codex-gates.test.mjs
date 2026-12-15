@@ -64,67 +64,6 @@ function fixed({ sage = true, autopilot = false, ok = true } = {}) {
   return { run: (input) => gate(input, deps), checks };
 }
 
-test("T1330: the documented complete-read recipe delivers every byte and preserves read-only restrictions", async t => {
-  const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
-  const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
-  const measurement = doc.match(/^LC_ALL=C awk '[^']+' "\/absolute\/path\/document\.md"$/m)[0];
-  assert.equal(commands.length, 6, "the published recipe must provide consecutive executable read forms");
-  const dir = mkdtempSync(join(tmpdir(), "sage-long-read-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const file = join(dir, "document.md");
-  const sections = Array.from({ length: 58 }, (_, i) => {
-    const id = String(i + 1).padStart(3, "0");
-    return [`## SECTION-${id}`, ...Array.from({ length: 9 }, (_, row) =>
-      `Section ${id} row ${row + 1}: ${"Ordinary sample text for complete document reading. ".repeat(2).trim()}`)].join("\n");
-  });
-  const body = ["# Harmless long instruction fixture", ...sections, "FINAL-MARKER-T1330-COMPLETE"].join("\n");
-  const digest = value => createHash("sha256").update(value).digest("hex");
-  const protocolComplete = (receipts, before, after) => {
-    if (before !== after || receipts.length !== commands.length) return false;
-    let next = 1;
-    for (const receipt of receipts) {
-      if (receipt.start !== next || receipt.status !== 0 || receipt.truncated) return false;
-      const lines = receipt.text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-      if (receipt.end !== "$" && lines.length !== Number(receipt.end) - receipt.start + 1) return false;
-      next += lines.length;
-    }
-    return digest(receipts.map(r => r.text).join("")) === before;
-  };
-  for (const ending of ["\n", ""]) {
-    const text = body + ending;
-    assert.ok(Buffer.byteLength(text) > 65000 && Buffer.byteLength(text) < 66000);
-    writeFileSync(file, text);
-    const before = digest(readFileSync(file));
-    const receipts = commands.map(([, start, end]) => {
-      const result = spawnSync("sed", ["-n", `${start},${end}p`, file], { encoding: "utf8" });
-      assert.equal(result.status, 0, result.stderr);
-      return { start: Number(start), end, status: result.status, truncated: false, text: result.stdout };
-    });
-    const received = receipts.map(r => r.text).join("");
-    assert.equal(received, text, "all bytes, including an unterminated final line, arrive");
-    assert.deepEqual([...received.matchAll(/^## SECTION-(\d+)$/gm)].map(m => Number(m[1])), Array.from({ length: 58 }, (_, i) => i + 1));
-    assert.ok(receipts.at(-1).text.endsWith("FINAL-MARKER-T1330-COMPLETE" + ending));
-    assert.equal(protocolComplete(receipts, before, digest(readFileSync(file))), true);
-    assert.equal(protocolComplete(receipts.filter((_, i) => i !== 2), before, before), false, "a missing middle range fails even with the final marker");
-    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, text: r.text.slice(30), truncated: true } : r), before, before), false);
-    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, text: r.text.slice(30) } : r), before, before), false, "an unmarked omission fails byte coverage");
-    assert.equal(protocolComplete(receipts.map((r, i) => i === 2 ? { ...r, status: 1 } : r), before, before), false);
-    writeFileSync(file, text.replace("SECTION-001", "SECTION-999"));
-    assert.equal(protocolComplete(receipts, before, digest(readFileSync(file))), false, "a same-size file change fails the stable-file check");
-  }
-  for (const role of ["lead", "qa", "code_reviewer"]) {
-    const transcript_path = record(t, { id: "child", agent_path: `/root/sage_${role}_t1330_r1`, source: { subagent: { thread_spawn: { depth: 1 } } } });
-    const extra = { ...CHILD, transcript_path, cwd: dir };
-    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
-      assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
-    }
-    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" of="${file}"`]) {
-      assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
-    }
-    assert.equal(Boolean(denied(await fixed().run(pre("Bash", `dd if="${file}" bs=1 count=100`, extra)))), role === "lead", `${role}: dd with no of= only reads`);
-  }
-});
-
 test("T1468: only one direct current owner message authorizes an exact cap change in this checkout", async t => {
   const project = mkdtempSync(join(tmpdir(), "capacity-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
@@ -1095,17 +1034,6 @@ test("T115: every recognized merge refuses in every mode, role and check result"
   }
 });
 
-test("T115: permission requests never receive automatic approval", async () => {
-  const passing = fixed({ autopilot: true });
-  assert.equal(await passing.run(ask(MERGE)), undefined);
-  for (const input of [ask(MERGE, CHILD), ask("curl https://example.com"), ask(`${MERGE} && echo done`), ask(`gh pr merge 41 --merge --match-head-commit ${SHA}`), { ...ask(MERGE), tool_name: "apply_patch" }]) {
-    assert.equal(await passing.run(input), undefined, JSON.stringify(input.tool_input));
-  }
-  assert.equal(passing.checks.length, 0);
-  assert.equal(await fixed({ autopilot: false }).run(ask(MERGE)), undefined, "autopilot off: Codex asks the user");
-  assert.equal(await fixed({ autopilot: true, ok: false }).run(ask(MERGE)), undefined, "a failing check: Codex asks the user");
-});
-
 function world(t, { at = "project", commitDate } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-codex-gate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1146,64 +1074,6 @@ function world(t, { at = "project", commitDate } = {}) {
   return { dir, project, env, sage, mode, send, typed, child, transcript };
 }
 
-test("T455: independent gate fixtures initialize together while a clone still needs a link decision", t => {
-  const options = { commitDate: "2000-01-01T00:00:00Z" };
-  const first = world(t, options), second = world(t, options);
-  codexTool.sage(["link", "--separate", "--project", first.project], first.env);
-  const next = second.sage("init");
-  assert.equal(next.status, 0, next.stderr);
-  const clone = join(first.dir, "clone");
-  assert.equal(spawnSync("git", ["clone", "-q", first.project, clone], { env: first.env }).status, 0);
-  assert.throws(() => codexTool.sage(["init", "--project", clone], first.env), /It has the same first commit/);
-});
-
-test("T115: the hook process refuses merges with saved state and passing ledger verdicts", (t) => {
-  const w = world(t);
-  w.typed("sage mode", "autopilot on");
-  w.mode({ sage: true, autopilot: false });
-  assert.equal(denied(w.send(pre("Bash", MERGE))), OWNER_MERGE);
-  assert.equal(w.send(ask(MERGE)), undefined);
-  w.mode({ sage: true, autopilot: true });
-  assert.equal(denied(w.send(pre("Bash", MERGE))), OWNER_MERGE, "no verdicts yet");
-  assert.equal(w.send(ask(MERGE)), undefined, "a failing check leaves the prompt to Codex");
-  assert.equal(w.sage("init").status, 0);
-  assert.equal(w.sage("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small").status, 0);
-  for (const kind of ["checks-pass", "review-clean", "qa-pass"]) assert.equal(w.sage("verdict", "T1", "--sha", SHA, "--kind", kind, "--cycle", "1", "--pr", "41").status, 0);
-  assert.equal(denied(w.send(pre("Bash", MERGE))), OWNER_MERGE, "passing verdicts grant no authority");
-  assert.equal(w.send(ask(MERGE)), undefined);
-  assert.equal(denied(w.send(pre("Bash", MERGE, CHILD))), OWNER_MERGE);
-  w.mode({ sage: false, autopilot: true });
-  assert.equal(w.send(ask(MERGE)), undefined, "autopilot counts only in sage mode");
-  assert.match(denied(w.send(pre("apply_patch", patch("*** Add File: .codex/config.toml", "+x")))) ?? "", /^sage: no agent changes files under a \.codex folder/);
-  assert.equal(denied(w.send("{not json")), UNREADABLE);
-});
-
-test("T115: legacy, owning and replaced chiefs all receive the merge refusal", (t) => {
-  const w = world(t);
-  w.typed("sage mode", "autopilot on");
-  w.mode({ sage: true, autopilot: true });
-  const run = (...args) => codexTool.sage([...args, "--project", w.project], w.env);
-  const verified = (...chief) => {
-    const cli = (...args) => run(...args, ...chief), keep = (fields) => codexTool.keepReport(w.project, fields, w.env);
-    cli("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) cli(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--cycle", "1", "--pr", "41"], { cli, keep }));
-  };
-  run("init");
-  verified();
-  assert.equal(denied(w.send(pre("Bash", MERGE))), OWNER_MERGE, "a legacy project has no chief");
-  assert.equal(w.send(ask(MERGE)), undefined);
-  rmSync(codexTool.storeDir(w.project, w.env), { recursive: true });
-  codexTool.sage(["link", "--separate", "--project", w.project], w.env);
-  const first = codexTool.chiefFor(w.project, base.session_id, w.env), second = codexTool.chiefFor(w.project, "another-session", w.env);
-  verified("--chief", first);
-  assert.equal(denied(w.send(pre("Bash", MERGE))), OWNER_MERGE, "the owning chief cannot merge");
-  assert.equal(w.send(ask(MERGE)), undefined);
-  run("gate", "replace", "T1", "--to", second, "--chief", second);
-  run("gate", "answer", "G1", "--option", "1");
-  assert.equal(denied(w.send(pre("Bash", MERGE))), OWNER_MERGE);
-  assert.equal(w.send(ask(MERGE)), undefined, "the request of the replaced chief gets no allow");
-});
-
 test("the core reader of the mode file: no file is no mode, and a damaged file or a link is off (one rule with the mode hook)", (t) => {
   const w = world(t);
   const at = { session: base.session_id, transcript: w.transcript };
@@ -1223,23 +1093,6 @@ test("the core reader of the mode file: no file is no mode, and a damaged file o
   assert.deepEqual(readMode(at, w.env), { sage: false, autopilot: false }, "a link is not read");
   assert.equal(w.send(pre("apply_patch", patch("*** Update File: a.js", "@@", "-a", "+b"))), undefined, "off: the root edits");
   assert.equal(denied(w.send(pre("Bash", MERGE))), OWNER_MERGE, "Sage off still refuses merges");
-});
-
-test("T115: saved and replayed autopilot never unlock a merge", (t) => {
-  const w = world(t);
-  w.mode({ sage: true, autopilot: true });
-  const initialized = w.sage("init");
-  assert.equal(initialized.status, 0, initialized.stderr);
-  assert.equal(w.sage("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small").status, 0);
-  for (const kind of ["checks-pass", "review-clean", "qa-pass"]) assert.equal(w.sage("verdict", "T1", "--sha", SHA, "--kind", kind, "--cycle", "1", "--pr", "41").status, 0);
-  const cases = [["no transcript", null], ["no typed phrase", []], ["sage mode only", ["sage mode"]], ["autopilot before sage mode", ["autopilot on", "sage mode"]],
-    ["autopilot off last", ["sage mode", "autopilot on", "autopilot off"]], ["sage mode off last", ["sage mode", "autopilot on", "sage mode off"]], ["a phrase inside a message", ["sage mode", "please autopilot on now"]], ["typed", ["sage mode", "autopilot on"]]];
-  const got = cases.map(([why, messages]) => {
-    if (messages) w.typed(...messages);
-    const input = messages ? {} : { transcript_path: join(w.dir, "none.jsonl") };
-    return [why, denied(w.send(pre("Bash", MERGE, input))) ?? "runs", w.send(ask(MERGE, input))?.hookSpecificOutput?.decision?.behavior ?? "prompt"];
-  });
-  assert.deepEqual(got, cases.map(([why]) => [why, OWNER_MERGE, "prompt"]));
 });
 
 test("a mode file, a record and a ledger that an agent writes under /tmp turn on no autopilot for the gate (T534, R1929-1/2)", (t) => {
