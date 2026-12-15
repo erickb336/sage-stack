@@ -91,7 +91,7 @@ function packageOutputs(generated) {
   const core = JSON.parse(readFileSync(join(ROOT, "packages/sage-core/package.json"), "utf8"));
   const sharedSkills = [...generated].filter(([path]) => path.startsWith("plugins/sage/skills/"));
   const app = buildBoardApp(ROOT), markdown = buildBoardMarkdown(ROOT), importWords = buildImportWords(ROOT), toml = buildToml(ROOT);
-  const bundledCore = { "import-words.mjs": importWords.text, "toml.mjs": toml.text };
+  const bundledCore = { "import-words.mjs": importWords.text, "toml-parser.mjs": toml.text };
   for (const [provider, target] of [["claude", "plugins/sage"], ["codex", "plugins/sage-codex"]]) {
     const source = join(ROOT, `packages/sage-${provider}`);
     const meta = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));

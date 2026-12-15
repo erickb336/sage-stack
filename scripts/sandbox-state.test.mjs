@@ -799,10 +799,10 @@ test("the guide's blocks parse: the JSON block as JSON, the TOML block with core
   assert.deepEqual(toml.permissions.sage.filesystem, { "~/sage-worktrees": "write", "~/.config/sage-board": "deny", ":workspace_roots": { ".git": "write", ".git/hooks": "read", ".git/config": "read" } });
 });
 
-test("a copy of core's TOML reader with no node_modules loads, and a parse names the fix", async (t) => {
+test("a copy of core's TOML reader and parser with no node_modules loads, and a parse names the fix", async (t) => {
   const dir = mkdtempSync(join(BASE, "sage-toml-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  copyFileSync(join(ROOT, "packages/sage-core/toml.mjs"), join(dir, "toml.mjs"));
+  for (const name of ["toml.mjs", "toml-parser.mjs"]) copyFileSync(join(ROOT, "packages/sage-core", name), join(dir, name));
   const copy = await import(pathToFileURL(join(dir, "toml.mjs")).href);
   assert.throws(() => copy.parseToml("a = 1\n"), /install the pinned smol-toml package \(npm ci\), or use the built plugin/);
 });
