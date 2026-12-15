@@ -31,11 +31,15 @@ test("T229, T1053: standalone config has no secret, no password and no allowed h
   assert.throws(() => createBoardConfig(join(root, "settings.json"), { sources: [{ id: "sample", path: root }] }), /outside logbook roots/);
   assert.throws(() => createBoardConfig(config, { sources: [{ id: "sample", path: root }] }), /exists, and setup does not change it/);
 });
-test("T395, T1053: setup with --config prints the start command with that --config, also when it is the default path of this HOME", async t => {
+test("T395, T1053, T1079: setup with --config keeps the explicit default path in its commands and leaves existing settings unchanged", async t => {
   const { dir, root } = fixture(t), home = join(dir, "home"), config = join(home, ".config/sage-board/board.json"), lines = [];
   const cli = fileURLToPath(new URL("../packages/sage-board/cli.mjs", import.meta.url));
   await runBoardCli(["board", "--setup", "--config", config, "--sources", JSON.stringify([{ id: "sample", path: root }])], { output: line => lines.push(line), env: { HOME: home } });
   assert.deepEqual(lines, [`Board config created: ${config}. Start the board with node ${cli} board --ensure --config ${config}`]);
+  const before = readFileSync(config);
+  await assert.rejects(runBoardCli(["board", "--setup", "--config", config, "--port", "43200"], { env: { HOME: home } }),
+    error => error.message.includes(`config ${config} exists`) && error.message.includes(`node ${cli} board --port <port> --config ${config}`) && error.message.includes(`node ${cli} board --stop --config ${config}`));
+  assert.deepEqual(readFileSync(config), before);
 });
 test("T770: the HTML file export is gone: --html, --out and --pages say so, a config with the old pagesDir still loads, and status needs no server", async t => {
   const { dir, root, config } = fixture(t);

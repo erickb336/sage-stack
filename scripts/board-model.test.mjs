@@ -17,16 +17,16 @@ const observation = (kind, data, extra = {}) => ({ id: "O1", task: "T1", kind, s
 const lineOf = line => line && { never: line.never, text: line.text };
 
 test("board columns use every required state and completion dates, not latest activity", () => {
-  const states = ["framed", "designing", "awaiting-you", "briefed", "building", "repairing", "held", "replan", "reviewing", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned"];
+  const states = ["framed", "designing", "awaiting-you", "briefed", "building", "repairing", "held", "replan", "reviewing", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned", "merged"];
   const tasks = states.map((state, i) => task(`T${i + 1}`, state));
-  const records = [observation("completion", { state: "merged", at: "2026-10-01T20:00:00Z" }, { task: "T13" }), observation("completion", { state: "concluded", at: "2026-10-01T19:59:59Z" }, { task: "T14" })];
+  const records = [13, 14, 16].map(n => observation("completion", { state: states[n - 1], at: n === 13 ? "2026-10-01T20:00:00Z" : "2026-10-01T19:59:59Z" }, { id: `O${n}`, task: `T${n}` }));
   const decision = { task: "T14", at: now, decision: "sample recent activity" };
   const model = buildBoardModel([source("one", tasks, { decisions: [decision] }, records)], { now });
   assert.deepEqual(model.columns.map(c => c.tasks.length), [1, 2, 5, 4, 0, 1]);
   assert.deepEqual(model.columns.find(c => c.key === "review").tasks.map(t => t.id).sort(), ["T11", "T12", "T10", "T9"].sort());
   assert.equal(model.tasks.find(t => t.id === "T15").column, null);
-  assert.equal(model.tasks.find(t => t.id === "T14").visible, false);
-  assert.match(renderBoardStatus(model), /merged 1 · concluded 1/, "status still counts old completions");
+  assert.deepEqual(["T13", "T14", "T16"].map(id => cardOf(model, id).visible), [true, false, false]);
+  assert.match(renderBoardStatus(model), /merged 2 · concluded 1\b/, "status still counts old completions");
   const done = text => oneTask(task("T14", "concluded"), { decisions: [{ ...decision, decision: text, why: "task set" }] }).visible;
   assert.equal(done("state concluded"), true);
   assert.equal(done("changed title"), false);
