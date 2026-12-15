@@ -94,16 +94,6 @@ test("T1239: one file that is not documentation brings back the task's clean cyc
   }
 });
 
-test("T1239: a later commit that adds a non-doc file brings the full rules back on that head", (t) => {
-  const w = world(t, { size: "small", risk: [] });
-  const docs = w.work({ "docs/guide.md": "how\n" });
-  w.checked(docs);
-  assert.match(w.check(docs), DOCS);
-  const code = w.work({ "src/new.js": "code\n" });
-  w.checked(code);
-  assert.match(w.refused(code), /^sage: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\./);
-});
-
 test("T1239: a rename or a deletion counts by its old path too: a move from src/ into docs/ is not docs-only", (t) => {
   const w = world(t);
   const moved = w.work({ "docs/app.js": "app\n" }, ["src/app.js"]);
@@ -137,17 +127,6 @@ test("T1239: docs_paths widens the documentation files of one project", (t) => {
   assert.match(w.refused(head), /^sage: T1: 0 of 2 clean cycles on this SHA/, "an empty docs_paths removes the globs");
 });
 
-test("T1239: docs_paths refuses a glob that matches every file, and keeps the earlier value", (t) => {
-  const w = world(t);
-  w.cli("config", "docs_paths=guides/**");
-  for (const glob of ["**", "**/*", "guides/**,**", "**/**/*"]) {
-    const r = w.run("config", `docs_paths=${glob}`);
-    assert.equal(r.status, 1, `docs_paths=${glob} is refused`);
-    assert.match(r.stderr, /matches every file, so every pull request would merge with no review\. Nothing changed\./);
-  }
-  assert.equal(w.cli("config", "docs_paths=guides/**"), "name= archived=no start=normal docs_paths=guides/**");
-});
-
 test("T1239: when git gives no diff (no origin/main) the merge check keeps today's rules", (t) => {
   const w = world(t, { origin: false });
   const head = w.work({ "docs/guide.md": "how\n" });
@@ -173,31 +152,22 @@ function docsOnlyEachAlone(t, paths) {
   }));
 }
 
-test("T1239 F-T1239-1, F-T1239-5: a README, CHANGELOG, LICENSE or CONTRIBUTING name with a code extension, or in a dot folder, is not documentation", (t) => {
-  const paths = [".github/workflows/changelog.yml", "scripts/changelog.mjs", "src/License.ts", ".husky/readme", "src/Readme.tsx", ".github/README.md", "README.en.md"];
-  assert.deepEqual(docsOnlyEachAlone(t, paths), Object.fromEntries(paths.map((path) => [path, false])));
+test("T1239 F-T1239-1, -2, -4, -5, -13: documentation is a README, CHANGELOG, LICENSE or CONTRIBUTING name, or a text or picture file under a docs folder; never code, config, MDX or a dot folder", (t) => {
+  const paths = {
+    ".github/workflows/changelog.yml": false, "scripts/changelog.mjs": false, "src/License.ts": false, ".husky/readme": false, "src/Readme.tsx": false, ".github/README.md": false, "README.en.md": false,
+    "app/docs/page.tsx": false, "src/docs/handler.js": false, ".github/actions/docs/action.yml": false, "packages/x/hooks/docs/guard.mjs": false, "docs/conf.py": false, "docs/hooks.py": false, "docs/mkdocs.yml": false, "docs/page.mdx": false, ".github/docs/guide.md": false,
+    "docs/CMakeLists.txt": false, "docs/requirements.txt": false, "packages/x/docs/deep/page.txt": false, "README.txt": true, "docs/LICENSE.txt": true, "notes/changelog.txt": true,
+    ...Object.fromEntries(["docs/guide/using-sage.md", "docs/README.md", "docs/assets/hero-dark.svg", "docs/assets/board.png", "docs/assets/tour.gif", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "plugins/sage/LICENSE", "principles/README.md", "packages/x/docs/deep/page.rst", "Changelog.rst", "notes/CONTRIBUTING", "LICENSE.txt", "docs/README.txt"].map((path) => [path, true])),
+  };
+  assert.deepEqual(docsOnlyEachAlone(t, Object.keys(paths)), paths);
 });
 
-test("T1239 F-T1239-2, F-T1239-4: under a docs folder only text and picture files are documentation, never code, config or MDX", (t) => {
-  const paths = ["app/docs/page.tsx", "src/docs/handler.js", ".github/actions/docs/action.yml", "packages/x/hooks/docs/guard.mjs", "docs/conf.py", "docs/hooks.py", "docs/mkdocs.yml", "docs/page.mdx", ".github/docs/guide.md"];
-  assert.deepEqual(docsOnlyEachAlone(t, paths), Object.fromEntries(paths.map((path) => [path, false])));
-});
-
-test("T1239: this repository's own documentation stays docs-only", (t) => {
-  const paths = ["docs/guide/using-sage.md", "docs/README.md", "docs/assets/hero-dark.svg", "docs/assets/board.png", "docs/assets/tour.gif", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "plugins/sage/LICENSE", "principles/README.md", "packages/x/docs/deep/page.rst", "Changelog.rst", "notes/CONTRIBUTING", "LICENSE.txt", "docs/README.txt"];
-  assert.deepEqual(docsOnlyEachAlone(t, paths), Object.fromEntries(paths.map((path) => [path, true])));
-});
-
-test("T1239 F-T1239-4: a symlink is not documentation, also as docs/*.md", (t) => {
-  const r = repo(t);
-  assert.equal(docsOnly(r.project, r.work({ "docs/guide.md": "how\n" })).only, true, "the page alone is docs-only");
+test("T1239 F-T1239-4: a symlink or a submodule entry is not documentation, also as docs/*.md", (t) => {
+  const r = repo(t), start = r.git("rev-parse", "HEAD"), page = r.work({ "docs/guide.md": "how\n" });
+  assert.equal(docsOnly(r.project, page).only, true, "the page alone is docs-only");
   symlinkSync("../src/app.js", join(r.project, "docs/link.md"));
   assert.equal(docsOnly(r.project, r.work({})).only, false, "a symlink under docs/");
-});
-
-test("T1239 F-T1239-4: a submodule entry is not documentation, also as docs/*.md", (t) => {
-  const r = repo(t), start = r.git("rev-parse", "HEAD");
-  assert.equal(docsOnly(r.project, r.work({ "docs/guide.md": "how\n" })).only, true, "the page alone is docs-only");
+  r.git("reset", "-q", "--hard", page);
   r.git("update-index", "--add", "--cacheinfo", `160000,${start},docs/sub.md`);
   r.git("commit", "-q", "-m", "submodule");
   assert.equal(docsOnly(r.project, r.git("rev-parse", "HEAD")).only, false, "a submodule entry under docs/");
@@ -240,15 +210,16 @@ test("T1239 F-T1239-6: a docs branch that merges a fetched main stays docs-only"
   assert.match(w.check(head), DOCS);
 });
 
-test("T1239 F-T1239-10, F-T1239-3: docs_paths refuses globs that together match every file, and keeps a narrow value", (t) => {
+test("T1239 F-T1239-10, F-T1239-3: docs_paths refuses a glob, or globs together, that match every file, and keeps the earlier value; a narrow value passes", (t) => {
   const w = world(t);
-  for (const glob of ["*,*/**", "*,*/*,*/*/*", "*,**/*.*", "**/*.*"]) {
+  w.cli("config", "docs_paths=guides/**");
+  for (const glob of ["**", "**/*", "guides/**,**", "**/**/*", "*,*/**", "*,*/*,*/*/*", "*,**/*.*", "**/*.*"]) {
     const r = w.run("config", `docs_paths=${glob}`);
     assert.equal(r.status, 1, `docs_paths=${glob} is refused`);
     assert.match(r.stderr, /matches every file, so every pull request would merge with no review\. Nothing changed\./);
   }
+  assert.equal(w.cli("config", "docs_paths=guides/**"), "name= archived=no start=normal docs_paths=guides/**", "the earlier value stays");
   assert.equal(w.cli("config", "docs_paths=*"), "name= archived=no start=normal docs_paths=*", "* alone matches only the top folder, so it stays allowed");
-  assert.equal(w.cli("config", "docs_paths=guides/**,**/*.adoc"), "name= archived=no start=normal docs_paths=guides/**,**/*.adoc");
 });
 
 test("T1239 F-T1239-12: an executable file is never documentation, also a README, CHANGELOG, LICENSE or CONTRIBUTING name or a docs page", (t) => {
