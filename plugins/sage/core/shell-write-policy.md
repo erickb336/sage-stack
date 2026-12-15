@@ -21,19 +21,24 @@ its repository that is not in a scratch folder (read from
 `.git/worktrees/*/gitdir`; a worktree in a scratch folder is an agent's own
 copy), and the folders in `protect` (each hook passes its logbook roots).
 Each entry of `protect` is a named place,
-`{ path, name, prefix }`. Core's `readOnlyPlace(roots, env, settings)` gives
+`{ path, name, prefix }`. Core's `readOnlyPlace(roots, env, folders)` gives
 both hooks the same options: the logbook roots and the sage worktrees folder
 (`SAGE_WORKTREES`, default `~/sage-worktrees`), so a task worktree or a clone
-there that git does not list is protected too. It also adds the home places
-(`HOME_PLACES`, T1199): the agent config folders `~/.claude` and `~/.codex`,
-Claude's user config file `~/.claude.json` with its backups beside it (a
-prefix place: every name that starts with `.claude.json`, because it holds the
-MCP servers, F-T1199-8), `~/.ssh`, the git settings `~/.gitconfig` and `~/.config/git` (the owner's git identity and `core.hooksPath`; `git config --global` writes `~/.gitconfig`), and the shell start files (`~/.zshenv`, `~/.zprofile`, `~/.zshrc`,
-`~/.zlogin`, `~/.zlogout`, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login`,
-`~/.bash_logout` and `~/.profile`). Core names no provider setting, so each
-hook passes the config folders that its provider settings name, when they are
-set, in `settings` (a place name for each folder, such as "the Claude config
-folder"). A target that is a link to one of these places, or that
+there that git does not list is protected too. It also adds the protected
+places of `protected-places.mjs` (T1199, T1518), the one table that `sage
+sandbox entries`, the sandbox line's count and the probe read too: the logbook
+roots, the agent config folders `~/.claude` and `~/.codex` (and the folders that
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` name, which each hook passes as `folders`,
+because core names no provider setting), Claude's user config file
+`~/.claude.json` (a prefix place for the hook: every name that starts with
+`.claude.json`, because it holds the MCP servers, F-T1199-8) and its backup
+`~/.claude.json.backup` (an exact row, for the sandbox lists), `~/.ssh`, the git
+settings `~/.gitconfig` and `~/.config/git` (the owner's git identity and
+`core.hooksPath`; `git config --global` writes `~/.gitconfig`), and the shell
+start files (`~/.zshenv`, `~/.zprofile`, `~/.zshrc`, `~/.zlogin`, `~/.zlogout`,
+`~/.bashrc`, `~/.bash_profile`, `~/.bash_login`, `~/.bash_logout` and
+`~/.profile`). The hook names a folder that a setting moves "the Claude config
+folder" or "the Codex config folder". A target that is a link to one of these places, or that
 reaches one through `..`, is protected too, because each target counts
 through its real path. In Codex, a write under any `.codex` folder meets the
 earlier `.codex` rule first, with its own text. A scratch folder inside a

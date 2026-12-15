@@ -29,6 +29,7 @@ import { MOVES, PLAN_MAX, checkoutGone, checkoutLine, createSharedRoot, githubRe
 import { changedText, countsOf, endText, gateQuestion, gateText, localTime, mapHtml, mismatchText, previewText, providersOf, reconciliationText, startText, stepText, stoppedText, title } from "./move-text.mjs";
 import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
+import { placeLines, protectedPlaces, settingsFolders, showHome } from "./protected-places.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
 import { STABLE, STABLE_OFF, stableMove, stableView } from "./stable.mjs";
@@ -3139,6 +3140,7 @@ function sage(argv, env = process.env) {
   const out = sageCommand(words, env);
   return old.length ? `${out}\nnote: ${old.join("; ")}. The old words work for one more version.` : out;
 }
+const sandboxRows = (env) => protectedPlaces([sageRoot(env), sharedRoot(env)], env, settingsFolders(sandboxPlaces(env)));
 function sageCommand(argv, env) {
   const [cmd, ...rest] = argv;
   if (HELP.includes(cmd)) return `Commands: ${COMMANDS.join(", ")}. The sage skill's references/commands.md gives the rules of each command.`;
@@ -3155,13 +3157,14 @@ function sageCommand(argv, env) {
     return visibleJSON(preview(opt.json, { root: worktreeRoot(env), dir, checkout, project, chief, withLock, readRegular, refuse }));
   }
   if (cmd === "sandbox") {
-    if (pos.length === 1 && pos[0] === "entries") {
-      if (!sandboxPlugin) refuse("sandbox entries names the folder of the Claude Code plugin: run it with the Claude Code plugin's sage.mjs. Nothing changed.");
-      if (/[\s*?[\]]/.test(sandboxPlugin)) refuse("the plugin's folder has a space or a wildcard character, so no excludedCommands entry can name it exactly. Nothing changed.");
-      return ["gh *", `node ${join(sandboxPlugin, "skills/sage/sage.mjs")} *`, `node ${join(sandboxPlugin, "board/cli.mjs")} board *`].map((entry) => JSON.stringify(entry)).join(",\n");
-    }
-    if (pos.length) refuse("sandbox takes no words, or the word entries. sandbox prints one line for Claude Code and one for Codex: the sandbox state, the folders that a command may write, the network and what is missing. sandbox entries prints the excludedCommands lines for this machine. Both read only and change nothing.");
-    return sandboxPlaces ? sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin }) : refuse("this plugin names no settings files for the sandbox, so sandbox cannot read them. Update the sage plugin.");
+    if (pos.length > 1 || (pos.length && pos[0] !== "entries")) refuse("sandbox takes no words, or the word entries. sandbox prints one line for Claude Code and one for Codex: the sandbox state, the folders that a command may write, the network, how many protected places your list closes and what is missing. sandbox entries prints the lines to paste for this machine: Claude Code's excludedCommands and denyWrite lists, and Codex's [permissions.sage.filesystem] rows. Both read only and change nothing.");
+    if (!sandboxPlaces) refuse("this plugin names no settings files for the sandbox, so sandbox cannot read them. Update the sage plugin.");
+    const rows = sandboxRows(env);
+    if (!pos.length) return sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin, rows });
+    if (sandboxPlugin && /[\s*?[\]]/.test(sandboxPlugin)) refuse("the plugin's folder has a space or a wildcard character, so no excludedCommands entry can name it exactly. Nothing changed.");
+    const lines = placeLines(rows).map(showHome(env)), json = (list) => list.map((line) => `  ${JSON.stringify(line)}`).join(",\n");
+    return [...(sandboxPlugin ? ["Claude Code, sandbox.excludedCommands:", json(["gh *", `node ${join(sandboxPlugin, "skills/sage/sage.mjs")} *`, `node ${join(sandboxPlugin, "board/cli.mjs")} board *`]), ""] : []),
+      `Claude Code, sandbox.filesystem (${lines.length} lines):`, `"denyWrite": [\n${json(lines)}\n]`, "", "Codex, [permissions.sage.filesystem]:", ...lines.map((line) => `${JSON.stringify(line)} = "read"`)].join("\n");
   }
   if (cmd === "misses") {
     if (pos.length) refuse("misses takes no words. It counts, by reason, the messages to the owner that the message check caught, from the hook folders of each sage root. It reads only the reason names and changes nothing.");
@@ -4758,5 +4761,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

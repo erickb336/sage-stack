@@ -38,6 +38,12 @@ Each regular-file tree entry must reference an actual blob object. A tag that po
 
 The JSON output gives the reference commit, tracked and matched counts, and relative missing, changed or error paths. It prints no file contents. Exit 0 means every tracked file matches; exit 1 means a difference, unsafe file or refused input. Links, special files and unreadable files cannot match. Extra installed files are outside the comparison. This verifies tracked package files, not runtime trust or release readiness. The command writes no logbook, registry, lock, selection or installation files.
 
+## The sandbox
+
+When the owner asks about the sandbox, run the read forms `sandbox` and `sandbox entries` of the CLI, as above. `sandbox` prints one line for Claude Code and one for Codex, with `protected places: N of 17 closed by your list`: it counts only the owner's own config and the managed config. `sandbox entries` prints the lines that the owner pastes: the Codex `"read"` rows under `[permissions.sage.filesystem]`, and Claude Code's `denyWrite` list. Give them to the owner, then run `sandbox` again so that the owner sees the count. You never edit the owner's config.
+
+When the owner asks you to prove the sandbox, run the probe as a shell command of its own, inside Codex's sandbox: `/absolute/node /absolute/installed-plugin/skills/sage/probe.mjs`. Do not escalate it: outside the sandbox it proves nothing. Show its result, then record it with the `log` tool: task `-`, decision `sandbox probe (Codex): <its first line>`, why: the Codex line of `sandbox`, which names the sandbox keys that the probe ran under.
+
 ## sage's hook entries
 
 sage's hooks run from the owner's Codex hooks file (`<CODEX_HOME>/hooks.json`) through a launcher in `<CODEX_HOME>/sage-hooks`, not from the plugin. The owner runs `node <installed-plugin>/skills/sage/sage.mjs hooks install` once on each computer, then trusts the 8 entries with `/hooks`. `hooks status` shows the entries, their trust records and the launcher; `hooks uninstall` removes only sage's entries and the launcher. When the start status or a refusal names `hooks install`, tell the owner and give the command. Run it only after the owner says yes, and never change those files yourself.

@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { closedPlaces } from "./protected-places.mjs";
 import { parseToml } from "./toml.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
 
@@ -157,7 +158,8 @@ function claude({ env, cwd, places, plugin }) {
     !denied && '"~/.config/sage-board" in sandbox.filesystem.denyRead',
     !network && '"WebFetch(domain:*)" in permissions.allow',
   ].filter(Boolean);
-  return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing };
+  const listed = layers.filter((l) => l.kind === "user" || l.kind === "managed").flatMap((l) => (at(l, ["sandbox", "filesystem", "denyWrite"], "list") ?? []).filter((p) => p && !p.includes("$")).map((p) => sandboxPath(p, home, base(l))));
+  return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing, listed };
 }
 
 const unique = (list) => [...new Set(list)];
@@ -242,7 +244,9 @@ function codex({ env, cwd, places }) {
   ] : [`default_permissions = "sage", with the [permissions.sage] tables of the guide`, mode !== undefined && `no sandbox_mode line (Codex reads default_permissions only without it)`];
   if (autoReview) missing.push(`approvals_reviewer = "user"`);
   const state = found.state === "on" && loose.length ? "may-run-unsandboxed" : found.state;
-  return { state, writes: found.state === "off" ? [] : unique(found.writes), network: found.network, loose: found.state === "off" ? [] : loose, missing: missing.filter(Boolean) };
+  let listed = [];
+  try { if (custom) listed = profile(chosen, merge(layers[1], layers[2]).permissions, { home, project }).closed; } catch (error) { if (!(error instanceof Strict)) throw error; }
+  return { state, writes: found.state === "off" ? [] : unique(found.writes), network: found.network, loose: found.state === "off" ? [] : loose, missing: missing.filter(Boolean), listed };
 }
 
 function socketsOpen(network, where) {
@@ -306,14 +310,15 @@ function profile(chosen, all = {}, { home, project }) {
   if (net.enabled !== undefined && typeof net.enabled !== "boolean") strict("network.enabled is not true or false");
   const access = (want) => [...rules].filter(([, a]) => a === want).flatMap(([key]) => key.startsWith(":workspace_roots/") ? roots.map((root) => join(root, key.slice(17))) : [key]);
   const gitGuard = GIT_GUARD.every((path) => ["read", "deny"].includes(rules.get(`:workspace_roots/${path}`)));
-  return { state: "on", writes: access("write"), denied: access("deny"), network: net.enabled ?? false, sockets: socketsOpen(net, `permissions.${printable(chosen)}.network`), git: rules.get(":workspace_roots/.git") === "write", gitGuard, base: name };
+  return { state: "on", writes: access("write"), denied: access("deny"), closed: [...access("read"), ...access("deny")], network: net.enabled ?? false, sockets: socketsOpen(net, `permissions.${printable(chosen)}.network`), git: rules.get(":workspace_roots/.git") === "write", gitGuard, base: name };
 }
 
-export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin }) {
+export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin, rows }) {
   const read = { claude, codex }[provider];
   if (!read || !places) throw new TypeError(`sandboxState needs a provider (claude or codex) and the places of its settings files, not ${provider}`);
   try {
-    return { provider, named: places.named ?? [], ...read({ env, cwd, places, plugin }) };
+    const found = read({ env, cwd, places, plugin });
+    return { provider, named: places.named ?? [], ...found, ...(rows && { closed: closedPlaces(rows, found.state === "off" ? [] : found.listed) }) };
   } catch (error) {
     if (!(error instanceof Strict)) throw error;
     return { provider, named: places.named ?? [], state: "strict", reason: error.message, writes: [], loose: [], missing: [] };
@@ -330,6 +335,8 @@ export function sandboxLine(found, { env = process.env, cwd = process.cwd() } = 
     if (found.writes.length) parts.push("known gap: git metadata, which git can run later outside the sandbox");
     if (found.loose?.length) parts.push(`may run outside the sandbox: ${found.loose.join("; ")}`);
   }
+  const { closed, total, open } = found.closed ?? {};
+  if (found.closed) parts.push(found.state === "off" ? `protected places: 0 of ${total} closed, because the sandbox is off` : `protected places: ${closed} of ${total} closed by your list${!open.length ? "" : closed ? `, open: ${open.map(show).join(", ")}` : " (add the lines of sage sandbox entries)"}`);
   if (found.state !== "strict") parts.push(`missing: ${found.missing.length ? found.missing.join("; ") : "none"}`);
   return parts.join(" · ");
 }

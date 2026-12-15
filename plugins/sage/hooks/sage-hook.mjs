@@ -1012,7 +1012,7 @@ export function readOnlyWrite(agentType, commands, cwd) {
   const { role, denied, known } = readOnlyRole(agentType);
   if (!denied) return undefined;
   let place = { readOnly: true };
-  try { if (known && role !== "lead") place = core.readOnlyPlace(rootsOf(true), process.env, { "the Claude config folder": process.env.CLAUDE_CONFIG_DIR, "the Codex config folder": process.env.CODEX_HOME }); } catch {}
+  try { if (known && role !== "lead") place = core.readOnlyPlace(rootsOf(true), process.env, { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }); } catch {}
   const scratch = scratchOf(role, cwd);
   for (const command of commands) {
     let write;

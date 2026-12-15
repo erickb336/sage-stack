@@ -608,7 +608,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     if (stateToolWrites(f.command, f.cwd, env) && !(knownThread && scopedStateRead(f.command, f.cwd, env))) return refuse(thread, "logbook-write-agent", recordsAsLead(thread) ? LEAD_SHELL : CHILD_LOGBOOK);
     const change = childChange(thread, mode(f, env).sage, READ_ONLY_SHELL_WAY), role = leafRole(thread);
     const roots = role && change === READ_ONLY(role, READ_ONLY_SHELL_WAY) ? logbookRoots(env) : undefined;
-    const place = roots ? readOnlyPlace(roots, env, { "the Claude config folder": env.CLAUDE_CONFIG_DIR, "the Codex config folder": env.CODEX_HOME }) : { readOnly: true };
+    const place = roots ? readOnlyPlace(roots, env, { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }) : { readOnly: true };
     const write = change ? commandWritePart(f.command, f.cwd, scratchOf(role, f.cwd, env), place) ?? (runsPatch(f.command, f.cwd, env) ? { part: f.command } : undefined) : undefined;
     const why = write === undefined ? undefined : roots ? `sage: ${readOnlyShell(role, write)}` : change;
     if (why) return refuse(thread, "read-only-write", why);

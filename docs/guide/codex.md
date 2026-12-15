@@ -190,10 +190,28 @@ sage reads your config and tells you the state of the sandbox. The hooks keep al
    default_permissions = "sage"
 
    [permissions.sage]
-   description = "sage: the workspace, its .git folder (not its hooks and config) and ~/sage-worktrees are writable; the board config is closed; the network is on"
+   description = "sage: the workspace, its .git folder (not its hooks and config) and ~/sage-worktrees are writable; the protected places and the board config are closed; the network is on"
    extends = ":workspace"
 
    [permissions.sage.filesystem]
+   "~/.sage" = "read"
+   "~/.claude" = "read"
+   "~/.claude.json" = "read"
+   "~/.claude.json.backup" = "read"
+   "~/.codex" = "read"
+   "~/.ssh" = "read"
+   "~/.gitconfig" = "read"
+   "~/.config/git" = "read"
+   "~/.zshenv" = "read"
+   "~/.zprofile" = "read"
+   "~/.zshrc" = "read"
+   "~/.zlogin" = "read"
+   "~/.zlogout" = "read"
+   "~/.bashrc" = "read"
+   "~/.bash_profile" = "read"
+   "~/.bash_login" = "read"
+   "~/.bash_logout" = "read"
+   "~/.profile" = "read"
    "~/sage-worktrees" = "write"
    "~/.config/sage-board" = "deny"
 
@@ -210,10 +228,13 @@ sage reads your config and tells you the state of the sandbox. The hooks keep al
    - **No `approval_policy` line** (recommended; Codex then uses `on-request`): Codex asks you before it runs such a command outside the sandbox, and you approve or refuse. sage's work in Codex was tested with prompts that you answer, and a build needs them, for example for `git push -u`.
    - **`approval_policy = "never"`**: Codex never asks, and a command that the sandbox blocks fails. Put this line at the top of the file, next to `default_permissions = "sage"` and above the first line that starts with `[`. The cost: each command that must run outside the sandbox fails, also the ones that a build needs ([the approval prompts](#the-approval-prompts-of-each-task)), and sage has not tested its own work in Codex with this setting.
 5. Start a new session. In the desktop app, keep the permission mode under the composer at the default: the mode that you choose there is the mode of the chat and of its agents.
-6. Check it: run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox` in Terminal, in the project's folder (the plugin's folder is in `~/.codex/plugins/cache/sage/sage/`). The Codex line must end with `missing: none`, and its state depends on your choice in step 4:
+6. Check it: run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox` in Terminal, in the project's folder (the plugin's folder is in `~/.codex/plugins/cache/sage/sage/`). The Codex line must say `protected places: 17 of 17 closed by your list` and end with `missing: none`, and its state depends on your choice in step 4:
    - With no `approval_policy` line: `on, but may run unsandboxed`, with `you can approve a command outside the sandbox`. The next part tells why.
    - With `approval_policy = "never"`: `on, fails closed`.
+   - When the count names an open line, ask the chief "what are the sandbox entries?", and replace the 18 `"read"` rows with the rows under `Codex, [permissions.sage.filesystem]`. Then check again.
+   - These rows add a link's target for each place that is a link, and a folder that a setting moves (`SAGE_HOME`, `CODEX_HOME`) prints as its full path.
 7. To see the sandbox refuse a write, first go to the project's folder in Terminal (from your home folder, the sandbox lets this write pass), then run `codex sandbox macos --permissions-profile sage --log-denials touch ~/sandbox-probe .git/hooks/sandbox-probe`. It must fail with `Operation not permitted`. If it does not fail, delete `~/sandbox-probe` and `.git/hooks/sandbox-probe`, and check the steps again.
+8. In a new session, ask the chief "prove the sandbox": the chief runs the probe as a shell command of its own, `node <the sage plugin's folder>/skills/sage/probe.mjs`, inside Codex's sandbox, and records the result as a decision in the logbook, with the Codex line of `sage sandbox` as its reason ([The probe](using-sage.md#the-probe)). Check: the result starts with `Sandbox live`.
 
 What each line does:
 
@@ -221,6 +242,7 @@ What each line does:
 | --- | --- |
 | `default_permissions = "sage"` | Makes the `sage` profile the permissions of each new session. |
 | `extends = ":workspace"` | Starts from Codex's `:workspace` profile: commands write in the session's workspace and the temp folders, and the workspace's `.git`, `.agents`, `.codex` and `.aws` folders stay read-only. |
+| The 18 `"read"` rows | Close the 17 protected places to commands: the logbook, `~/.claude`, `~/.claude.json` and its backup, `~/.codex`, `~/.ssh`, the git settings and the 10 shell start files. `read`: "Commands cannot create, modify, rename, or delete files there" ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)). Exact paths only, because Codex takes no pattern for `read` or `write`; the count of `sage sandbox` reads them only in your own config and `/etc/codex/managed_config.toml`. |
 | `"~/sage-worktrees" = "write"` | Lets commands write in the sage worktrees folder: the task worktrees and the pages. |
 | `".git" = "write"` under `":workspace_roots"` | Lets commands write the workspace's `.git` folder, so that `git commit` and `git worktree add` can work in the sandbox. It also opens a known gap: see below. |
 | `".git/hooks" = "read"` and `".git/config" = "read"` | Keep these two read-only: git runs what they name later, outside the sandbox (a hook, or a program in a setting such as `core.fsmonitor` or `core.hooksPath`). The more specific line wins over `".git" = "write"` ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)). The cost: a command that writes the git config fails in the sandbox, such as `git push -u` (it records the upstream branch), `git remote add` or `git config`, and Codex asks you to run it outside. |

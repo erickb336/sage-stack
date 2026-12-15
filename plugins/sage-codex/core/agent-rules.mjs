@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
 import { readLocalGit } from "./local-git.mjs";
+import { protectedPlaces } from "./protected-places.mjs";
 import { canonical } from "./protected-paths.mjs";
 import { commandWritePart, gitDestroysWork, literalNames, removalOutsideRun, scratchTarget } from "./shell-write-policy.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
@@ -54,12 +55,9 @@ export function chiefFileProblem(path, cwd, env = process.env) {
   if (scratchTarget(path, cwd, places, [worktreeRoot(env)])) return undefined;
   return scratchTarget(path, cwd, places) ? CHIEF_WORKTREE : CHIEF_FILE;
 }
-const HOME_PLACES = [".claude", ".claude.json", ".codex", ".ssh", ".gitconfig", ".config/git", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
-export function readOnlyPlace(roots, env = process.env, settings = {}) {
-  const home = env.HOME || homedir();
-  const protect = [...roots.map((path) => ({ path, name: "the logbook" })), { path: worktreeRoot(env), name: "the sage worktrees folder" },
-    ...Object.entries(settings).filter(([, path]) => path).map(([name, path]) => ({ path, name })),
-    ...HOME_PLACES.map((file) => ({ path: join(home, file), name: `~/${file}`, prefix: file === ".claude.json" }))];
+export function readOnlyPlace(roots, env = process.env, folders = {}) {
+  const home = env.HOME || homedir(), rows = protectedPlaces(roots, env, folders).map(({ place, path, name = place, prefix }) => ({ path, name, prefix }));
+  const protect = [...rows.filter((row) => row.name === "the logbook"), { path: worktreeRoot(env), name: "the sage worktrees folder" }, ...rows.filter((row) => row.name !== "the logbook")];
   return { readOnly: true, protect, home, known: { ...knownNames(env), HOME: home } };
 }
 const knownNames = (env) => ({ TMPDIR: env.TMPDIR });

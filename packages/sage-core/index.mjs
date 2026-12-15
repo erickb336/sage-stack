@@ -172,6 +172,7 @@ export { roleEditDenied } from "./role-policy.mjs";
 export { runFailure } from "./board-overview.mjs";
 export { runWord } from "./state-words.mjs";
 export { sandboxLine } from "./sandbox-state.mjs";
+export { sandboxProbe } from "./protected-places.mjs";
 export { sandboxState } from "./sandbox-state.mjs";
 export { sandboxStatus } from "./sandbox-state.mjs";
 export { sessionState } from "./chief-live.mjs";
