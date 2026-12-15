@@ -29,9 +29,9 @@ function legacy(t) {
   return run;
 }
 
-test("a retired order leaves the agents' read and stays in standing --all with its reason and date; its text is never deleted", (t) => {
+test("a retired order leaves the agents' read and stays in standing --all with its reason, kept literally, and its date; its text is never deleted", (t) => {
   const run = legacy(t), before = day();
-  assert.match(run("standing", "retire", "2", "--why", "replaced by order 4"), /^standing order 2 retired/);
+  assert.match(run("standing", "retire", "2", "--why", "replaced by order 4, not $1 or $& or $$ or $` or $'"), /^standing order 2 retired/);
   const today = [before, day()];
   const read = run("standing");
   assert.doesNotMatch(read, /Two|The rest of two/, "the order and its lines under it leave the agents' read");
@@ -40,7 +40,7 @@ test("a retired order leaves the agents' read and stays in standing --all with i
   assert.match(read, /^4\. Four\.$/m, "an order under a heading stays");
   assert.match(read, /Not shown: 1 retired \(sage standing --all prints every order\)\.$/);
   const all = run("standing", "--all");
-  const mark = all.match(/^2\. \[retired (\S+): replaced by order 4\] Two\.$/m);
+  const mark = all.match(/^2\. \[retired (\S+): replaced by order 4, not \$1 or \$& or \$\$ or \$` or \$'\] Two\.$/m);
   assert.ok(mark, all);
   assert.ok(today.includes(mark[1]), `the mark has today's date: ${mark[1]}`);
   assert.match(all, /^ {3}The rest of two\.$/m);
@@ -56,7 +56,7 @@ test("numbers never change: a later add takes the next new number, and a retired
   assert.match(run("standing", "--all"), /^4\. \[retired \S+: done\] Four\.$/m);
 });
 
-test("retire and chief refuse a missing or a retired number, and retire needs a reason; nothing changes", (t) => {
+test("retire and chief refuse a missing or a retired number, and retire needs a reason that is not empty after cleaning; nothing changes", (t) => {
   const run = legacy(t);
   run("standing", "retire", "1", "--why", "old");
   const was = run("standing", "--all");
@@ -64,25 +64,8 @@ test("retire and chief refuse a missing or a retired number, and retire needs a 
   assert.throws(() => run("standing", "chief", "9"), { message: "the standing orders have no order 9. Nothing changed." });
   assert.throws(() => run("standing", "retire", "1", "--why", "again"), { message: /^standing order 1 is retired already: \[retired \S+: old\]\. Nothing changed\.$/ });
   assert.throws(() => run("standing", "chief", "1"), { message: /^standing order 1 is retired already/ });
-  assert.throws(() => run("standing", "retire", "3"), /--why/);
+  for (const why of [[], ["--why", " "], ["--why", "\t \n"], ["--why", "​⁠"]]) assert.throws(() => run("standing", "retire", "3", ...why), /--why/, JSON.stringify(why));
   assert.throws(() => run("standing", "retire", "x", "--why", "y"), /takes one order number/);
-  assert.equal(run("standing", "--all"), was);
-});
-
-test("a reason keeps its text literally, also with $ patterns", (t) => {
-  const run = legacy(t);
-  run("standing", "retire", "2", "--why", "replaced by order $1 and $& and $$ and $` and $'");
-  assert.match(run("standing", "--all"), /^2\. \[retired \S+: replaced by order \$1 and \$& and \$\$ and \$` and \$'\] Two\.$/m);
-});
-
-test("a reason that is empty after cleaning is refused like a missing one, and nothing changes", (t) => {
-  const run = legacy(t);
-  const was = run("standing", "--all");
-  let missing;
-  assert.throws(() => run("standing", "retire", "3"), (e) => (missing = e.message, true));
-  for (const why of [" ", "\t \n", "\u200b\u2060"]) {
-    assert.throws(() => run("standing", "retire", "3", "--why", why), { message: missing }, JSON.stringify(why));
-  }
   assert.equal(run("standing", "--all"), was);
 });
 
