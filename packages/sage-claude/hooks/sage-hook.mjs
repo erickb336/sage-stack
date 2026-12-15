@@ -119,8 +119,10 @@ export function handle(input, state, slots) {
   const out = handleEvent(input, state, slots);
   if (RULES.has(out ?? {})) keepRefusal(input, out, slots);
   if (AGENT_TOOLS.test(input.tool_name ?? "") && (input.hook_event_name === "PostToolUse" || (input.hook_event_name === "PreToolUse" && out?.hookSpecificOutput?.permissionDecision !== "deny"))) noteStart(input);
-  return queueNote(input, state, out, slots);
+  const said = queueNote(input, state, out, slots), filled = FILLED.get(input);
+  return filled && said?.hookSpecificOutput?.permissionDecision !== "deny" ? { ...said, hookSpecificOutput: { ...said?.hookSpecificOutput, hookEventName: "PreToolUse", updatedInput: filled } } : said;
 }
+const FILLED = new WeakMap();
 
 const QUEUED = /^R[1-9]\d* is queued, place \d+ /m;
 const outText = (input) => String((typeof input.tool_response === "string" ? input.tool_response : input.tool_response?.stdout) ?? "");
@@ -279,9 +281,14 @@ function handleEvent(input, state, slots) {
   if (event === "PreToolUse" && main && state.sage && input.tool_name === "SendMessage" && slots.endedLead(input.tool_input?.to)) {
     return deny(event, "message-ended-lead", `${input.tool_input.to} has ended or holds no lead slot, so a message would wake it with no slot, and the hook would refuse its writes. End its lead run, record a new one (${stateCommand("run add <T> --role lead")}) and start a fresh lead with the note in its brief.`);
   }
-  const why = event === "PreToolUse" ? (main ? chiefProblem(input) : agentWriteProblem(input, slots)) : undefined;
-  const notChief = event === "PreToolUse" && main && !why ? chiefIdProblem(input) : undefined;
-  if (notChief) return deny(event, "chief-id", notChief);
+  const checked = event === "PreToolUse" ? (main ? chiefProblem(input) : agentWriteProblem(input, slots)) : undefined;
+  const notChief = event === "PreToolUse" && main && !checked ? chiefIdProblem(input) : undefined;
+  if (typeof notChief === "string") return deny(event, "chief-id", notChief);
+  const filled = checked?.tool_input ?? notChief?.tool_input, why = typeof checked === "string" ? checked : undefined;
+  if (filled) {
+    FILLED.set(input, filled);
+    input = { ...input, tool_input: filled };
+  }
   if (why && main) return deny(event, "logbook-write-chief", `${why} Only sage.mjs changes the logbook: run the state tool's command for this change (node <path to skills/sage/sage.mjs> ...), as a command of its own. If no command does it, ask the user.`);
   if (why && input.agent_type === "sage:lead") return deny(event, "logbook-write-lead", `${why} A lead writes the logbook only with ${LEAD_FORM}. Report to the sage what else the logbook needs.`);
   if (why) return deny(event, "logbook-write-agent", `${why} Only the chief writes the logbook. An agent may run only ${READ_FORM}. Report what the logbook needs, and the chief records it.`);
@@ -386,6 +393,7 @@ function handleEvent(input, state, slots) {
     }
     const [, run, task] = BRIEF_LINE.exec(String(ti.prompt ?? "").split("\n", 1)[0]) ?? [];
     keepRunText(input.cwd, "briefs", leadMark?.run ?? helperKey?.run ?? run, ti.prompt, leadMark?.task ?? helperKey?.task ?? task);
+    if (main) try { core.setCommitIdentity(input.cwd, stateTool.storeDir(input.cwd)); } catch {}
   }
   if (SHELL_TOOLS.test(tool)) {
     const cwd = /^mcp__terminal__/.test(tool) && ti.cwd !== undefined ? ti.cwd : input.cwd ?? process.cwd();
@@ -597,7 +605,7 @@ const TEAM = ["implementer", "code-reviewer", "security-reviewer", "ux-reviewer"
 const REVIEWERS = [...TEAM.slice(1), "evidence-review"];
 const LEAD_READ_MAX = 4 * 1024 * 1024;
 const digest = (text) => createHash("sha256").update(text).digest("hex");
-const LEAD_FORM = "node <path to skills/sage/sage.mjs> and a command of a lead's list on its own task, as one plain command from Bash in the project's folder, with no --project and no SAGE_PROJECT, and on a shared logbook with --lead <its lead run>, while its lead run runs";
+const LEAD_FORM = "node <path to skills/sage/sage.mjs> and a command of a lead's list on its own task, as one plain command from Bash in the project's folder, with no --project and no SAGE_PROJECT, while its lead run runs";
 const leadKey = (lead) => digest(`${lead.logbook}:${lead.run}`);
 const helperOf = (lead, run) => `${leadKey(lead)}.${run}`;
 const ownRun = (ctx, id) => /^R[1-9]\d*$/.test(id) && ctx.slots.helper(helperOf(ctx.lead, id)).owned;
@@ -700,8 +708,8 @@ function leadProblem(input, cmd, pos, opt, slots) {
   if (view.leadRun(own)?.id !== lead.run) return `${own}'s lead run ${lead.run} no longer runs, so this lead writes nothing (F-T273-4).`;
   const request = stateTool.leadRequest(cmd, pos, opt), why = stateTool.leadProblem(view, { id: lead.run, task: own }, request, input.cwd);
   if (why) return why;
-  if (view.shared && (opt.lead !== lead.run || opt.chief !== undefined)) return `this project's logbook is shared, so a lead's write names its lead run: add --lead ${lead.run}, with no --chief.`;
-  return leadEndProblem(request, view, { lead, slots });
+  if (view.shared && (opt.chief !== undefined || (opt.lead !== undefined && opt.lead !== lead.run))) return `a lead writes as its own lead run ${lead.run}, which the hook adds: leave out --lead and --chief.`;
+  return leadEndProblem(request, view, { lead, slots }) ?? (view.shared && opt.lead === undefined ? { fill: `--lead=${lead.run}` } : undefined);
 }
 const READ_WAY = `To run a read command of the state tool, run node <path to skills/sage/sage.mjs> with a read form (${core.READ_LIST}), with the path of the copy that this hook loads; to read the file, use cat <path> or git show <sha>:<path>.`;
 function optionsOf(args) {
@@ -747,7 +755,9 @@ function chiefIdProblem(input) {
     return undefined;
   }
   if (!id || opt.chief === id) return undefined;
-  return opt.chief === undefined ? `this project's logbook is shared, so each write names its chief: add --chief ${id} to this command.` : `this session is chief ${id}, not ${quoted(opt.chief)}: give --chief ${id}.`;
+  if (opt.chief !== undefined) return `this session is chief ${id}, not ${quoted(opt.chief)}: give --chief ${id}, or leave it out and the hook adds it.`;
+  const tool_input = { ...input.tool_input, command: `${String(input.tool_input.command).trimEnd()} --chief=${id}` };
+  return chiefWriteWords({ ...input, tool_input })?.words.join("\n") === [...words, `--chief=${id}`].join("\n") ? { tool_input } : undefined;
 }
 function chiefEnded(input, slots) {
   try {
@@ -917,7 +927,8 @@ function agentCheck(input, file, slots) {
       const command = String(ti.command ?? "").trim(), [node, path = ""] = command.split(/[ \t]+/);
       const plain = texts.length === 1 && runs.length === 1 && PLAIN.test(command) && node === "node" && /(?:^|\/)skills\/sage\/sage\.mjs$/.test(path) && !path.split("/").includes("..");
       if (!plain || canonical(resolve(cwd, path)) !== canonical(TOOL)) return `a lead runs a write of the state tool only as one plain command, with nothing before or after it, and only the copy that this hook loads. ${READ_WAY}`;
-      return twice ? `--${twice} is given twice (T275).` : leadProblem(input, cmd, pos, opt, slots);
+      const why = twice ? `--${twice} is given twice (T275).` : leadProblem(input, cmd, pos, opt, slots);
+      return why?.fill ? { tool_input: { ...ti, command: `${command} ${why.fill}` } } : why;
     }
   }
   const word = texts.map((t) => core.logbookWrite(t, cwd, roots)).find((w) => w !== undefined);
@@ -1007,7 +1018,7 @@ function gitGate(event, command, state, cwd, main, session) {
 const NO_GH = `an agent runs only these gh commands: ${Object.entries(core.AGENT_GH ?? {}).map(([group, subs]) => `gh ${group} ${subs.join(", ")}`).join("; ")}; and gh api with GET. Ask the chief to run any other gh command.`;
 const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
 export function agentProblem(command, cwd, path = process.env.PATH ?? "") {
-  const rules = { identity: () => { try { return core.commitIdentity(stateTool.storeDir(cwd)); } catch { return undefined; } }, pluginHomes: PLUGIN_HOMES };
+  const rules = { pluginHomes: PLUGIN_HOMES };
   try {
     programsRun(command, cwd, path);
   } catch (e) {

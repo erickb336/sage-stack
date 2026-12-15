@@ -12,7 +12,7 @@ Run it as `node ${CLAUDE_SKILL_DIR}/sage.mjs <command> --project <path to the pr
 
 Each option takes a value: `--name value`, or `--name=value` for a value that starts with `--`. A command refuses an option that it does not take, and names the options that it takes. It refuses an option given twice.
 
-In a shared logbook, each write names its actor: the chief adds `--chief C<n>`, and a lead adds `--lead R<n>`, its own lead run. The hook names the id at the first write and refuses another chief's id, also when a value is in quotes. It reads a write that is one command of its own: after `cd` or in a pipe, it names no id.
+In a shared logbook, each write names its actor: `--chief C<n>` for the chief, `--lead R<n>` for a lead, its own lead run. Leave it out: the hook adds it, and refuses another chief's id, also when a value is in quotes. It reads a write that is one command of its own: after `cd` or in a pipe, it adds no id, and the state tool asks for it.
 
 A reference path in this skill, such as `skills/sage/references/<name>.md` or `core/references/<name>.md`, is a file in the sage plugin's folder: your start text names that folder, and it is also two folders above this skill's own folder. Read a reference only when its trigger holds.
 
