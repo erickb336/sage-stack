@@ -27,9 +27,11 @@ test("board columns use every required state and completion dates, not latest ac
   assert.equal(model.tasks.find(t => t.id === "T15").column, null);
   assert.deepEqual(["T13", "T14", "T16"].map(id => cardOf(model, id).visible), [true, false, false]);
   assert.match(renderBoardStatus(model), /merged 2 · concluded 1\b/, "status still counts old completions");
-  const done = text => oneTask(task("T14", "concluded"), { decisions: [{ ...decision, decision: text, why: "task set" }] }).visible;
-  assert.equal(done("state concluded"), true);
-  assert.equal(done("changed title"), false);
+  for (const state of ["merged", "concluded"]) {
+    const done = text => oneTask(task("T14", state), { decisions: [{ ...decision, decision: text, why: "task set" }] }).visible;
+    assert.equal(done(`state ${state}`), true);
+    assert.equal(done("changed title"), false);
+  }
 });
 
 test("same task IDs in different sources stay separate and owner counts count tasks once", () => {
@@ -356,7 +358,7 @@ test("T314 R1040-4: Done stays newest first whatever the priority; the other col
   assert.deepEqual(model.columns.find(column => column.key === "backlog").tasks.map(card => card.id), ["T4", "T3"]);
   const gates = [{ id: "G1", task: "T3", question: "Sample: which option?", answer: "" }];
   const gated = buildBoardModel([source("one", [task("T3", "framed", { priority: "P3" }), task("T4", "framed", { priority: "P0" })], { gates })], { now });
-  assert.deepEqual(gated.columns[0].tasks.map(card => card.id), ["T3", "T4"]);
+  assert.deepEqual(gated.columns[0].tasks.map(card => [card.id, card.reasons.length > 0]), [["T3", true], ["T4", false]]);
 });
 
 test("T314 R1043-4: the board refuses a display name that is not in the composed form (NFC), and shows the next name", t => {
@@ -402,22 +404,27 @@ test("T305: the step line and the Now and Next lines follow the fixed rule of ea
 
 test("T280, T1099: a verified task that needs you shows its Merge step as needs you, and a refused merge keeps its reason on the Merge step while a question holds the task", () => {
   const clean = { ledger: ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) };
-  const mode = [observation("mode", { autopilot: false })];
-  const noHead = oneTask(task("T1", "verified", { pr: "41" }), {}, mode, {}, () => assert.fail("never check an unknown head"));
+  const verified = (landing, autopilot = true, tables = clean) => oneTask(task("T1", "verified", { pr: "41" }), tables, [observation("mode", { autopilot })], {}, landing);
+  const noHead = verified(() => assert.fail("never check an unknown head"), false, {});
   assert.equal(noHead.column, "review");
   assert.match(noHead.loop.now.text, /not checked.*does not know the last commit of PR 41/);
-  const refused = oneTask(task("T1", "pr-ready", { pr: "41" }), clean, mode, {}, () => ({ ok: false, reason: "Open findings." }));
-  assert.deepEqual([refused.column, refused.reasons, refused.loop.steps.at(-1).status], ["review", [], "blocked"]);
-  assert.match(refused.loop.now.text, /refuses aaaaaaa.*Open findings/);
-  const noCheck = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: true })], {}, null);
+  const deny = () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." });
+  for (const refused of [oneTask(task("T1", "pr-ready", { pr: "41" }), clean, [observation("mode", { autopilot: false })], {}, deny), verified(deny)]) {
+    assert.deepEqual([refused.column, refused.reasons, refused.loop.steps.at(-1).status], ["review", [], "blocked"]);
+    assert.match(refused.loop.now.text, /refuses aaaaaaa.*open findings/);
+    assert.equal(refused.loop.steps.at(-1).detail, refused.loop.now.text);
+  }
+  const noCheck = verified(null);
   assert.equal(noCheck.column, "review");
   assert.match(noCheck.loop.now.text, /not checked on aaaaaaa.*cannot run/);
   assert.equal(taskWord(noCheck).word, "needs you");
   assert.equal(line(noCheck).at(-1), "Merge: need", "the step agrees with the task's word, not 'waiting'");
   const gates = [{ id: "G1", task: "T1", question: "Sample: go on?", recommendation: "a", answer: "" }];
-  const held = oneTask(task("T1", "verified", { pr: "41" }), { ...clean, gates }, [observation("mode", { autopilot: true })], {}, () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." }));
+  const held = verified(deny, true, { ...clean, gates });
   assert.equal(held.loop.steps.at(-1).detail, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them. Held at gate G1 (the question above).");
-  const auto = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: true })]);
+  const ready = verified(passes, false), auto = verified();
+  assert.deepEqual([ready.column, ready.reasons.map(reason => reason.kind)], ["ready", ["merge"]]);
+  assert.match(ready.loop.steps.at(-1).detail, /does not check the PR's head branch.*merge waits for you/);
   assert.deepEqual([auto.column, auto.mergeCheck.ok], ["ready", true]);
   assert.equal(line(auto).at(-1), "Merge: idle", "with nothing for you, autopilot's merge is the chief's");
 });
@@ -447,6 +454,7 @@ test("T387: a task past its reviews shows only the cycles with a recorded clean 
   assert.deepEqual(line(card("merged", [])), ["Plan: done", "Build: done", "Merge: done"], "no recorded cycle: no review step claims one");
   assert.deepEqual(line(card("reviewing", cycle(1))), ["Plan: done", "Build: done", "Review 1 of 2: done", "Review 2 of 2: idle", "Merge: wait"], "a task in review still shows every cycle of its size");
   const complete = card("reviewing", [...cycle(1), ...cycle(2)]);
+  assert.deepEqual(line(complete), ["Plan: done", "Build: done", "Review 1 of 2: done", "Review 2 of 2: done", "Merge: idle"]);
   assert.deepEqual([complete.loop.now.text, complete.loop.next], ["The reviews are done, with 2 clean cycles on aaaaaaa.", "The chief checks the verdicts, then the merge."]);
 });
 

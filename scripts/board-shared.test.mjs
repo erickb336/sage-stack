@@ -113,8 +113,9 @@ test("a shared project shows once, named from its bindings.tsv row, with its old
   assert.deepEqual(["T321", "T322", "T323", "T324"].map(id => card(model, id).holder), ["Claude · C1", "Unclaimed", "Codex · C2", "C9"]);
   assert.equal(card(model, "T324").owner.unlisted, true);
   assert.ok(!model.needsOwner.some(item => item.id === "T324"));
-  assert.deepEqual(["T321", "T319", "T322"].flatMap(id => card(model, id).runs.map(run => [run.id, run.provider])),
-    [["R407", "Claude"], ["R420", "Claude"], ["R412", "Codex"], ["R430", null]]);
+  assert.deepEqual(["T321", "T319", "T322"].map(id => card(model, id).runs.map(run => [run.id, run.provider])),
+    [[["R407", "Claude"], ["R420", "Claude"]], [["R412", "Codex"]], [["R430", null]]]);
+  assert.match(renderBoardText(model), /Recommended: approve, when you know that Claude · C1 stopped/);
   assert.match(renderTaskText(card(model, "T319")), /R412 Codex · designer · in progress/);
   const damaged = world(t, { bindings: "root\tfolder\n/x\ty\n" }), broken = readBoardSources(damaged.sources, { now: NOW }).find(source => source.id === "shared").projects.find(project => project.key === `shared/${FOLDER}`);
   assert.deepEqual(broken.diagnostics, ["bindings: damaged table"]);
@@ -338,8 +339,10 @@ test("F-T624-12: a milestone that moved with its open task leaves the old logboo
 test("F-T624-13: the board server reads an old logbook under a provider root that its config leaves out, as the one-shot board does", async t => {
   const w = world(t);
   const env = { HOME: join(w.base, "home"), SAGE_SHARED_HOME: w.shared };
-  assert.deepEqual(standardSources({ HOME: "/h" }).map(source => source.path), ["/h/.claude/sage", "/h/.codex/sage", "/h/.sage"]);
-  assert.deepEqual(standardSources({ SAGE_HOME: "/s" }).map(source => source.path), ["/s", "/s/shared"]);
+  const locations = env => standardSources(env).map(source => [source.id, source.path]);
+  assert.deepEqual(locations({ HOME: "/h" }), [["claude", "/h/.claude/sage"], ["codex", "/h/.codex/sage"], ["shared", "/h/.sage"]]);
+  assert.deepEqual(locations({ SAGE_HOME: "/s" }), [["sage", "/s"], ["shared", "/s/shared"]]);
+  assert.deepEqual(readSources(w.sources.slice(0, 2), env).map(source => source.id), ["claude", "codex", "shared"]);
   assert.deepEqual(readSources(w.sources, env), w.sources);
   const server = quietBoard({ sources: readSources([w.sources[0]], env), port: await boardCommandPort(), app: APP, providerRoots: [{ path: w.codexRoot, provider: "codex" }] });
   t.after(() => server.close());

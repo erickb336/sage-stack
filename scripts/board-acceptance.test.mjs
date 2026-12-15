@@ -79,6 +79,7 @@ test("T205: two logbooks for one checkout keep both references and open only the
     assert.match(text, /\nRef: T1 T1$/);
     assert.deepEqual(partsOf(text)["Moving now"].sort(), ["- ⧗ Other task: held by the chief.", "- ⧗ Sample T1: held by the chief."]);
   }
+  assert.throws(() => f.view("task", "T1"), /task is ambiguous/);
   assert.match(f.view("task", "T1", key), /^\*\*Other task\*\* T1\nSecond · /);
   assert.throws(() => f.view("task", "T2", key), /Nearest recorded ids: T1.*No task was opened/);
   assert.match(f.view("task", "T2"), /Sample T2/, "old tasks still open by id");

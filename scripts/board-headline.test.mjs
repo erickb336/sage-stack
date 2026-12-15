@@ -163,6 +163,16 @@ function repairBoard(kind, session, shared = true, { gates = [], ...task } = {})
   return { problems: raw.tasks[0].problems.map(problem => problem.kind), headline: headlineOf(model), row: projectRows(model)[0] };
 }
 
+test("F-T1374-76/77: a failed check, QA or merge asks for a restart when no live chief holds the task", () => {
+  for (const [kind, { text }] of Object.entries(REPAIRS)) for (const shared of [true, false]) {
+    const stopped = repairBoard(kind, "stopped", shared), live = repairBoard(kind, "live", shared);
+    assert.ok(stopped.problems.includes(kind));
+    assert.deepEqual([stopped.headline.rung, stopped.headline.action?.label, stopped.row.problem], ["problem", "Copy a restart request for the chief", true], kind);
+    assert.equal(stopped.headline.more, text + (shared ? " Its chief ended." : " The board has no record of its chief."));
+    assert.deepEqual([live.headline.rung, live.headline.then, live.row.problem], ["quiet", "Then: 1 task in repair by its chief", false], kind);
+  }
+});
+
 test("F-T1374-81: a held task or a task in replan, with a real repair on its head, is never a repair in the headline: the owner or its chief decides first", () => {
   const hold = answer => ({ id: "G1", task: "T1", question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", recommendation: "keep held", default: "", answer, at: at(0.5) });
   const kept = { state: "held", round: "3", hold: "round", gates: [hold("keep held")] }, asked = { ...kept, gates: [hold("")] }, replan = { state: "replan", round: "3", keys: "F1" };
