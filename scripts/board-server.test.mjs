@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { logbookBytes } from "../packages/sage-core/storage.mjs";
@@ -310,12 +310,15 @@ test("board event streams deliver initial and atomic file updates and recover fr
 });
 
 test("T305 R1023-3: a file event that does not change the page sends nothing; the next change sends the new page", async t => {
-  const f = await fixture(t, { clock: () => "2026-10-18T12:00:00Z" }), stream = events(t, f);
-  const first = await stream.next(); assert.ok(has(first, "Sample first task"));
+  const f = await controlledWatches(t, { clock: () => "2026-10-18T12:00:00Z" });
+  const file = join(f.project, "tasks.tsv"), temporary = join(f.project, "tasks.pending");
   writeFileSync(join(f.project, "unrelated.txt"), "sample\n");
-  await new Promise(wake => setTimeout(wake, 1000));
-  const temporary = join(f.project, "tasks.pending"); writeFileSync(temporary, tasks(row("Sample changed title"))); renameSync(temporary, join(f.project, "tasks.tsv"));
-  const next = await stream.next();
+  f.notify(join(f.project, "unrelated.txt"));
+  f.notify(file);
+  await f.server.idle();
+  writeFileSync(temporary, tasks(row("Sample changed title"))); renameSync(temporary, file);
+  f.notify(file, "rename");
+  const next = await f.stream.next();
   assert.ok(has(next, "Sample changed title"), "the next event is the change, not a copy of the model");
 });
 
@@ -377,7 +380,7 @@ test("board watches a missing root and reattaches after root replacement without
   await stream.next(p => !p.stale && has(p, "Sample replacement changed"));
 });
 
-async function controlledWatches(t) {
+async function controlledWatches(t, options) {
   const original = fs.watch, watches = new Map();
   fs.watch = (path, callback) => {
     const watcher = new EventEmitter();
@@ -387,10 +390,11 @@ async function controlledWatches(t) {
   };
   syncBuiltinESMExports();
   t.after(() => { fs.watch = original; syncBuiltinESMExports(); });
-  const f = await fixture(t, { quiet: true, probe: null }), stream = events(t, f);
+  const f = await fixture(t, { ...options, quiet: true, probe: null }), stream = events(t, f);
   const first = await stream.next();
   assert.ok(!first.stale && has(first, "Sample first task"));
-  return { ...f, stream, watches };
+  const notify = (path, event = "change") => watches.get(dirname(path)).callback(event, basename(path));
+  return { ...f, stream, notify, watches };
 }
 
 test("board watcher errors publish a stale diagnostic and recover on an observed root change", async t => {
@@ -408,12 +412,12 @@ test("a parent rename that names only the destination refreshes the missing boar
 
 async function checkReplacement(f, reportedName) {
   renameSync(f.root, join(f.dir, "renamed-source"));
-  f.watches.get(f.dir).callback("rename", reportedName);
+  f.notify(join(f.dir, reportedName), "rename");
   const removed = await f.stream.next();
   assert.deepEqual([removed.stale, removed.problems, removed.tasks], [false, [], []]);
   assert.ok(!has(removed, "Sample first task"));
   populate(f.root, "Sample watcher restored");
-  f.watches.get(f.dir).callback("rename", "source");
+  f.notify(f.root, "rename");
   const restored = await f.stream.next();
   assert.ok(!restored.stale && has(restored, "Sample watcher restored"));
   assert.deepEqual(restored.problems, []);
@@ -446,9 +450,9 @@ const call = i => i.toString(16).padStart(8, "0");
 const action = (i, run = "R1") => `${JSON.stringify({ v: 1, at: new Date(Date.UTC(2026, 10, 14, 12, 0, i)).toISOString(), run, tool: "Read", kind: "file", target: `src/sample-${i}.mjs`, call: call(i), mark: "ok" })}\n`;
 const R1 = "sample/project-abcdef/R1";
 
-async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hooks = true } = {}) {
+async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hooks = true, start = fixture } = {}) {
   let reads = 0;
-  const f = await fixture(t, { quiet: true, lightEvery, duringRead: () => { reads++; }, before(project, root) {
+  const f = await start(t, { quiet: true, lightEvery, duringRead: () => { reads++; }, before(project, root) {
     writeFileSync(join(project, "runs.tsv"), `${HEADERS.runs.replaceAll(" ", "\t")}\nR1\tT1\tqa\t0\t\t\trunning\t\t\t${new Date(Date.now() - 60 * 60_000).toISOString()}\t\nR2\tT1\timplementer\t0\t\t\tdone\t\t\t2026-11-14T10:00:00Z\t2026-11-14T11:00:00Z\n${[11, 12, 13, 14, 15].map(n => `R${n}\tT1\tqa\t0\t\t\tdone\t\t\t2026-11-14T10:00:00Z\t2026-11-14T10:10:00Z\n`).join("")}`);
     if (hooks) slot(root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
     if (slotOnly) slot(root, "slot-2", ["project-project", "role-sage_explore"]);
@@ -459,17 +463,20 @@ async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hook
 }
 
 test("T1100: 100 action appends and 100 slot renewals cause at most 1 full read of the logbook, and the app stream gets coalesced activity events", async t => {
-  const every = 400, f = await lightBoard(t, { lightEvery: every }), stream = events(t, f);
-  await stream.until(() => stream.frames.some(frame => frame.event === "model"));
-  await wait(500);
+  const every = 400, f = await lightBoard(t, { start: controlledWatches, lightEvery: every }), { stream } = f;
   const reads = f.reads(), models = () => stream.frames.filter(frame => frame.model).length, shown = models();
   const start = performance.now();
-  for (let i = 1; i <= 100; i++) { appendFileSync(f.file, action(i)); const now = new Date(); utimesSync(f.slot, now, now); await wait(20); }
-  await wait(every + 500);
-  const full = f.reads() - reads;
-  assert.ok(full <= 1, `${full} full reads of the logbook for 100 appends and 100 slot renewals; the light path makes none`);
+  for (let i = 1; i <= 100; i++) {
+    appendFileSync(f.file, action(i)); f.notify(f.file);
+    const now = new Date(); utimesSync(f.slot, now, now); f.notify(f.slot, "rename");
+    await wait(20);
+  }
   const renewed = lstatSync(f.slot).mtimeMs;
+  await wait(every + 500);
   await stream.until(() => stream.activity[R1]?.now?.call === call(100) && stream.activity[R1]?.activity === renewed);
+  await f.server.idle();
+  const full = f.reads() - reads;
+  assert.ok([0, 1].includes(full), `Expected at most one full read for 100 appends and 100 slot renewals, saw ${full}`);
   assert.deepEqual(stream.activity[R1].now, JSON.parse(action(100)), "the event carries the run's last action, as the file has it");
   const sent = stream.frames.filter(frame => frame.event === "activity"), elapsed = performance.now() - start;
   assert.ok(sent.length >= 2 && sent.length <= Math.floor(elapsed / every) + 3, `timing-ok: the light reads are at least ${every} ms apart, so ${elapsed.toFixed(0)} ms hold at most ${Math.floor(elapsed / every) + 3} events, not one for each change; saw ${sent.length}`);
@@ -481,11 +488,12 @@ test("T1100: 100 action appends and 100 slot renewals cause at most 1 full read 
 });
 
 test("T1100: a quiet agent that wakes, also one whose slot names no run, and a slot that comes, still get a full read, so the Agents data shows the new state", async t => {
-  const f = await lightBoard(t, { lightEvery: 200, quiet: true, slotOnly: true }), stream = events(t, f);
+  const f = await lightBoard(t, { start: controlledWatches, lightEvery: 200, quiet: true, slotOnly: true }), { stream } = f;
   const runs = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs) ?? [];
   const r1 = () => runs().find(run => run.id === "R1");
-  await stream.until(() => r1()?.flag?.text === "Look at it" && /^no note for 40 min, and past 10 min/.test(r1().why));
-  const reads = f.reads(), renew = path => { const now = new Date(); utimesSync(path, now, now); };
+  assert.equal(r1()?.flag?.text, "Look at it");
+  assert.match(r1().why, /^no note for 40 min, and past 10 min/);
+  const reads = f.reads(), renew = path => { const now = new Date(); utimesSync(path, now, now); f.notify(path, "rename"); };
   renew(join(f.root, ".hooks", "slots", "slot-2"));
   for (let i = 0; i < 600 && f.reads() === reads; i++) await wait(50);
   assert.ok(f.reads() > reads, "the agent of the slot with no run works again, and that is a full read (F-T1100-1)");
@@ -493,6 +501,8 @@ test("T1100: a quiet agent that wakes, also one whose slot names no run, and a s
   await stream.until(() => r1() && !r1().flag);
   writeFileSync(join(f.project, "runs.tsv"), `${readFileSync(join(f.project, "runs.tsv"), "utf8")}R3\tT1\tcode-reviewer\t0\t\t\trunning\t\t\t${new Date().toISOString()}\t\n`);
   slot(f.root, "slot-3", ["project-project", "role-sage_code-reviewer", "run-R3"]);
+  f.notify(join(f.project, "runs.tsv"));
+  f.notify(join(f.root, ".hooks", "slots", "slot-3"), "rename");
   await stream.until(() => runs().some(run => run.id === "R3" && run.role === "code-reviewer" && run.status === "running"));
 });
 
@@ -506,6 +516,10 @@ test("T1099 (F-T1088-2): a board that starts before the hook's folder exists see
   slot(f.root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
   const long = new Date(Date.now() - 40 * 60_000); utimesSync(f.slot, long, long);
   await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""));
+  const now = new Date(); utimesSync(f.slot, now, now);
+  await stream.until(() => r1() && !r1().flag);
+  appendFileSync(f.file, action(1));
+  await stream.until(() => stream.activity[R1]?.now?.call === call(1));
 });
 
 test("T1100: GET /api/actions/R<n> gives a known run's last 20 actions, and refuses path tricks, unknown runs and links", async t => {
