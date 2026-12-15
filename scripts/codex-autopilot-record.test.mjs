@@ -348,6 +348,43 @@ const typed = (turn, text, client) => [owner(turn, text), delivery(turn, text, c
 const MODE_TURN = [started("mode-turn", "user"), owner("mode-turn", "sage mode")];
 const keyOf = (lines, text = "autopilot on") => { const at = lines.findLastIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === text); return { turn: lines[at].payload.internal_chat_message_metadata_passthrough.turn_id, from: at }; };
 
+const realtime = (type, fields, ordinal) => ({
+  type: "realtime_item", ordinal, payload: { id: `item-${ordinal}`, realtime_session_id: "audio", type, ...fields },
+});
+const audio = [
+  realtime("realtime_session_started", {}, 0),
+  realtime("transcript_segment", { role: "user", text: "autopilot on" }, 1),
+  realtime("bem_item_promoted", { turn_id: TURN, item_id: "promoted", presentation: delivery(TURN, "autopilot on") }, 2),
+  realtime("realtime_session_closed", { outcome: "completed" }, 3),
+];
+
+test("T1527: realtime items count as lines but never as owner messages or delivery evidence", () => {
+  const base = [META, ...MODE_TURN, started(TURN, "composer")];
+  const before = [...base, ...audio];
+  assert.deepEqual(decide(before), WAIT);
+  const lines = [...before, owner(TURN, "autopilot on")];
+  assert.deepEqual(decide(lines, before.length), ON);
+  assert.deepEqual(decide(lines, lines.length), WAIT, "resume excludes the earlier switch");
+  assert.deepEqual(decide([...lines, owner(TURN, "autopilot off"), ...audio]), OFF);
+  const queue = [META, ...MODE_TURN, started(TURN, "queue"), owner(TURN, "autopilot on"), ...audio];
+  assert.deepEqual(decide(queue), UNDELIVERED);
+  assert.deepEqual(decide([...queue, delivery(TURN, "autopilot on")]), ON);
+});
+
+test("T1527: malformed and unknown realtime items refuse even after a valid owner switch", () => {
+  const lines = [META, ...MODE_TURN, started(TURN, "composer"), owner(TURN, "autopilot on")];
+  assert.deepEqual(decide(lines), ON);
+  const [start, segment, promoted, close] = audio;
+  const change = (entry, fields) => ({ ...entry, payload: { ...entry.payload, ...fields } });
+  for (const bad of [
+    { ...start, ordinal: undefined }, { ...start, ordinal: "0" }, change(start, { type: "future" }),
+    change(start, { id: null }), change(start, { realtime_session_id: 1 }),
+    change(segment, { role: false }), change(segment, { text: [] }), change(close, { outcome: undefined }),
+    change(promoted, { turn_id: null }), change(promoted, { item_id: 1 }),
+    change(promoted, { presentation: null }), change(promoted, { presentation: [] }),
+  ]) assert.deepEqual(decide([...lines, bad]), FORM(`line ${lines.length + 1} has an unknown payload`));
+});
+
 test("F-T677-13, T764 (a): an on that joins a running turn counts only with Codex's record of its delivery, with a client message id; an off that joins one always counts", () => {
   const lines = RECORDS["app-steer"];
   assert.equal(lines[0].payload.cli_version, "0.167.0-alpha.3.2");
