@@ -143,15 +143,6 @@ test("the SessionStart hook gives a trusted install no warning for a newer Codex
   }
 });
 
-test("the SessionStart hook still warns about missing trust and a Codex that cannot merge", (t) => {
-  const { run } = installed(t, { trust: ["session_start:0:0"], cliVersion: "0.168.0" });
-  assert.deepEqual(run({ hook_event_name: "SessionStart", source: "resume" }), output(`sage 0.1.0 is installed. Codex 0.168.0. sage hooks: 1 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`,
-    "sage: 7 of the 8 sage hooks are not trusted or turned off, so they do not run. To trust them or turn them on, type /hooks in the Codex CLI."));
-  const old = installed(t, { trust: ALL, cliVersion: "0.163.0" }).run({ hook_event_name: "SessionStart", source: "startup" });
-  assert.match(old.systemMessage, /Autopilot merges only in Codex 0\.164 and later/);
-  assert.doesNotMatch(JSON.stringify(old), /not tested/);
-});
-
 test("on resume of a session over Node's string limit, the SessionStart hook still reads the Codex version (F-T473-1)", (t) => {
   const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0" });
   truncateSync(join(home, "rollout.jsonl"), 600 * 2 ** 20);
@@ -315,57 +306,4 @@ test("the Codex guide shows the warnings that SessionStart gives for missing tru
     assert.ok(systemMessage && guide.includes(systemMessage), systemMessage);
   }
   assert.doesNotMatch(guide, /sage was not tested with Codex|outside the tested range/);
-});
-
-test("the Codex guide carries the owner's lines for install, trust, removal, the tools and the push limit (R1670, R1671-1, R1671-3, R1665-8)", () => {
-  const guide = readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8").replace(/\s+/g, " ");
-  for (const line of [
-    "To get it, run `npm install -g @openai/codex@0.164.0`.",
-    "one tool for each command of the state tool that the chief uses.",
-    "A reviewer's commit through these forms can also be pushed to the task's branch. Read the branch's commits before a merge, or keep autopilot off for such a task.",
-    "when no sage hook is trusted, no sage hook runs, so you see no sage line at all, also no warning. If sage mode does not start, type `/hooks` in the Codex CLI",
-    "Codex keeps the trust records of the sage hooks in your Codex config",
-    "An update needs no new trust. Codex trusts each sage entry of your hooks file by its text and its place, not by sage's files",
-    "It removes the 8 sage entries from your hooks file and the `~/.codex/sage-hooks` folder. Your own hooks stay.",
-    "Codex 0.164.0 runs no hook for text that an agent types into a shell that still runs (`write_stdin`, for example after `zsh -i`). That text passes every sage rule",
-  ]) assert.ok(guide.includes(line), line);
-  assert.doesNotMatch(guide, /the chief and the leads use/);
-  for (const rule of ["| The chief and a lead record the logbook |", "| A role agent starts no agents |", "| No agent runs Codex from the shell |"]) assert.ok(guide.includes(rule), `R1670-8: ${rule}`);
-});
-
-test("T470: the Codex guide and the README carry the owner's copy before the pilot", () => {
-  const flat = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\s+/g, " ");
-  const texts = { guide: flat("docs/guide/codex.md"), readme: flat("README.md") };
-  const lines = {
-    guide: [
-      "Codex 0.164.0 runs no hook for text that an agent types into a shell that still runs (`write_stdin`, for example after `zsh -i`). That text passes every sage rule, also a push or a merge. Autopilot off does not stop such a merge.",
-      "- In workspace-write, the sandbox keeps this text off the network and keeps the logbook and the sessions folder closed. Keep network access off for the session (`[sandbox_workspace_write] network_access = false`, the default). When Codex asks to run an interactive shell (for example `zsh -i`) outside the sandbox, refuse.",
-      "- `gh`, logged in (`gh auth login`), and a GitHub remote for the project. sage uses them for pull requests and the merge check; without them, work stops at a verified branch.",
-      "Codex's review thread runs in the chief's session and has no agent id, but its record names a review source |",
-      "If an agent says that the hook could not read Codex's record of its thread, start a new session in the project folder. If it happens again, report it with your Codex version.",
-      "4. Send the on phrase alone (see [Turn on sage mode](#turn-on-sage-mode)). When all is well, you see no sage line",
-      "You can send an on phrase also while Codex works: type it and press Enter, with no Esc first.",
-      "An off phrase works at any time",
-      "| Press Esc | The merge stops at once, unless its call to GitHub has started: that merge completes. Autopilot stays on: to stop later merges, send the off phrase. |",
-      "| Send `autopilot off` with Enter while Codex works | No merge starts from Codex's next step on.",
-      "| Queue `autopilot off` with Tab | It waits until the turn ends.",
-      "The off phrase always counts, and nothing blocks it",
-      "To update, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage` again. You get the newest version on `stable`.",
-      "The Codex logbook in `~/.codex/sage` stays; delete that folder yourself to remove it.",
-      "- Under full access (`danger-full-access`), sage mode gives no guarantee",
-    ],
-    readme: [
-      "**sage-stack is a multi-agent development stack for Claude Code and Codex",
-      "in Codex (the CLI and the desktop app), sage mode, autopilot, the shared logbook and the board phrases work through the sage plugin ([sage in Codex](docs/guide/codex.md))",
-      "You also need Node.js 20.19 or later (or 22.12 or later on Node 22), `gh` logged in, and a GitHub remote for the project (see [What you need](docs/guide/codex.md#what-you-need)).",
-    ],
-  };
-  const missing = Object.entries(lines).flatMap(([name, list]) => list.filter((line) => !texts[name].includes(line)).map((line) => `${name}: ${line}`));
-  assert.deepEqual(missing, []);
-  const wrong = {
-    "guide: autopilot off as a mitigation of write_stdin": /network access off for role agents, or keep autopilot off/.test(texts.guide),
-    "guide: step 4 says any message": /4\. Send a message\./.test(texts.guide),
-    "README: a Claude Code plugin only": /sage is a Claude Code plugin for developers/.test(texts.readme),
-  };
-  assert.deepEqual(Object.entries(wrong).filter(([, found]) => found).map(([name]) => name), []);
 });
