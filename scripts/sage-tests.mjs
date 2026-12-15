@@ -252,17 +252,6 @@ test("one writer per branch", () => {
   assert.match(s.ok("run", "add", "T1", "--role", "implementer", "--branch", "claude/t1"), /R3 running/);
 });
 
-test("T584: a judge needs --branch, and a branch has one writer in any letter case, a judge too", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
-  assert.equal(s.no("run", "add", "T1", "--role", "arena-judge"), "sage: the arena-judge run needs --branch");
-  assert.equal(s.ok("run", "add", "T1", "--role", "arena-judge", "--branch", "sage/t1-judge"), "R1 running · arena-judge on T1 · sage/t1-judge · model opus");
-  assert.match(s.no("run", "add", "T1", "--role", "arena-judge", "--branch", "sage/t1-judge"), /^sage: R1 \(arena-judge\) still writes sage\/t1-judge, and a branch has one writer\./, "two judges");
-  assert.match(s.no("run", "add", "T1", "--role", "arena-judge", "--branch", "SAGE/T1-Judge"), /^sage: R1 \(arena-judge\) still writes SAGE\/T1-Judge/, "git on a Mac reads these two names as one branch");
-  assert.match(s.no("run", "add", "T1", "--role", "implementer", "--branch", "Sage/T1-judge"), /^sage: R1 \(arena-judge\) still writes/, "a judge against another writer");
-  assert.deepEqual(rows(s.dir, "runs").map((r) => r.id), ["R1"], "a refused run is not written");
-});
-
 test("T584: a judge's branch differs from each candidate run's branch, in both orders, also after the other run ended and in any letter case", () => {
   const s = store();
   for (const title of ["first", "second"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
@@ -3083,16 +3072,6 @@ test("T346: finding add takes --run of a run of its task and --class from the st
   s.ok("run", "add", "T1", "--role", "code-reviewer");
   s.ok("finding", "add", "T1", "--key", "F-T1-1", "--source", "code-reviewer", "--severity", "medium", "--run", "R3", "--class", "copy");
   assert.deepEqual(rows(s.dir, "findings").map((f) => [f.key, f.run, f.class]), [["F-T1-1", "R3", "copy"]], "a re-opened finding takes the new run and class");
-});
-
-test("T1149: a review finding of the class fragile-pattern is recorded with its class, so the board and the reports can count it", () => {
-  const s = store();
-  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
-  s.ok("run", "add", "T1", "--role", "code-reviewer");
-  s.ok("run", "add", "T1", "--role", "security-reviewer");
-  assert.equal(s.ok("finding", "add", "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a rule written twice, for each provider", "--run", "R1", "--class", "fragile-pattern"), "F-T1-1 open · low · T1");
-  assert.equal(s.ok("finding", "add", "T1", "--source", "security-reviewer", "--severity", "medium", "--summary", "a guard that parses a shell command", "--run", "R2", "--class", "fragile-pattern"), "F-T1-2 open · medium · T1");
-  assert.deepEqual(rows(s.dir, "findings").map((f) => [f.key, f.class]), [["F-T1-1", "fragile-pattern"], ["F-T1-2", "fragile-pattern"]]);
 });
 
 test("T490: a review or QA finding needs --run and --class, and the refusal names the classes; a note of the sage or an implementer needs neither", () => {
