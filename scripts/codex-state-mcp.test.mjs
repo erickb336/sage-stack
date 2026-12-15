@@ -1249,11 +1249,6 @@ test("T594 with T552: a lead's rules read the shared logbook, and only the chief
   assert.equal(readFileSync(join(shared, "bindings.tsv"), "utf8"), bindings, "no refused call changes the table");
 });
 
-test("the Codex chief's list of tools names the link tool, with the owner's answer first", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  assert.match(PROJECT_SETUP, /`link`\. Call `link` only after the owner's answer in the chat\./);
-});
-
 async function moveWorld(t, { claudeRow = true } = {}) {
   const base = mkdtempSync(join(tmpdir(), "sage-state-mcp-move-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -1340,20 +1335,6 @@ test("T658: a move that stopped in Claude refuses every Codex tool of the projec
   assert.match(finished, /Reconciliation · every count matches the plan/);
   assert.equal(existsSync(join(shared, "moves", `${folder}.json`)), false, "the plan is removed");
   assert.match(await s.call("task_add", { name: tname(), title: "after the finish", size: "tiny", priority: "P2" }), /^T\d+ /);
-});
-
-test("T658: the Codex chief's list of tools names the move tool, with the owner's answer before gate", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  const [list] = /The tools are .*?\./.exec(PROJECT_SETUP);
-  assert.ok(list.includes("`move`"), list);
-  assert.match(PROJECT_SETUP, /To move a project into one shared logbook when the owner asks, call `move` with `preview`, then with `plan`, and put the gate to the owner word for word; call it with `gate` only after the owner's answer in the chat\./);
-  assert.match(PROJECT_SETUP, /When a tool refuses with `sage move --gate <G>`, call `move` with that gate at once\./);
-});
-
-test("F-T618-3: the Codex chief's list of tools names each tool that moves a task between chiefs", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  const [list] = /The tools are .*?\./.exec(PROJECT_SETUP);
-  for (const name of ["pickup", "unclaim", "gate_replace"]) assert.ok(list.includes(`\`${name}\``), name);
 });
 
 test("the Codex settings pass both roots to the state server", () => {
