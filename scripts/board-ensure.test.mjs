@@ -2,6 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs, { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, request } from "node:http";
 import { createServer } from "node:net";
@@ -25,6 +26,7 @@ const owned = new Map();
 let beforeStop = () => {};
 function startBoard(cli, args, env, cwd) {
   const child = spawn(process.execPath, [TEST_CHILD, cli, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  child.stdout.resume(); child.stderr.resume();
   const exited = new Promise((done, fail) => { child.once("error", fail); child.once("exit", done); });
   const closed = Promise.all([exited, finished(child.stdout), finished(child.stderr)]);
   owned.set(child, { home: env.HOME, closed });
@@ -62,11 +64,7 @@ function resultOf(child) {
     child.once("close", failed); child.once("error", failed); child.on("message", received);
   });
 }
-function board(cli, args, env) {
-  const child = startBoard(cli, ["board", ...args], env);
-  child.stdout.resume(); child.stderr.resume();
-  return resultOf(child);
-}
+const board = (cli, args, env) => resultOf(startBoard(cli, ["board", ...args], env));
 
 const get = (port) => new Promise((done) => {
   const req = request({ host: "127.0.0.1", port, path: "/", agent: false, headers: { Host: `127.0.0.1:${port}` } }, (response) => {
@@ -108,11 +106,12 @@ test("T216: setup without --sources lists the standard Claude and Codex roots an
   assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), written);
 });
 
-test("T216: ensure sets the board up, starts one detached server, and leaves a running server as it is", async (t) => {
+test("T216: ensure starts one server, leaves it running, and the supervisor cleans it up on parent disconnect", async (t) => {
   const { dir, env, config } = scratch(t);
   const port = await boardCommandPort();
   try {
-    const first = await board(CLI, ["--ensure", "--port", String(port)], env);
+    const child = startBoard(CLI, ["board", "--ensure", "--port", String(port)], env);
+    const first = await resultOf(child);
     assert.equal(first.status, 0, first.stderr);
     assert.equal(first.stdout, `Sage board started: http://127.0.0.1:${port}/ · only on this Mac.\n`);
     const { secret, password, allowedHosts, sources } = JSON.parse(readFileSync(config, "utf8"));
@@ -132,7 +131,41 @@ test("T216: ensure sets the board up, starts one detached server, and leaves a r
     const settings = await board(CLI, ["--ensure", "--port", String(port)], env);
     assert.equal(settings.status, 1);
     assert.equal(settings.stderr, `sage board: the board config ${config} exists, and setup does not change it. To move the board to another port, run node ${CLI} board --port <port> --config ${config}. To change another setting, first run node ${CLI} board --stop --config ${config}, then edit that file, then ask for the board again. To set the board up again, remove the file first.\n`);
+    child.disconnect();
+    await owned.get(child).closed;
+    assert.equal((await get(port)).error, "ECONNREFUSED");
+    assert.equal(existsSync(pidFile), false);
   } finally { await stop(dir, port); }
+});
+
+test("board teardown waits for a descendant to exit after it acknowledges shutdown", async t => {
+  const { dir, env } = scratch(t), fixture = join(dir, "fixture.mjs");
+  writeFileSync(fixture, `
+    import { spawn } from "node:child_process";
+    import { once } from "node:events";
+    if (process.argv.includes("--descendant")) {
+      process.stdin.resume();
+      process.once("SIGTERM", () => process.stdout.write("C"));
+      process.stdout.write("R");
+    } else {
+      const child = spawn(process.execPath, [process.argv[1], "board", "--descendant"], { stdio: ["pipe", "pipe", "pipe"] });
+      process.on("message", message => { if (message.kind === "fixture-release") child.stdin.end(); });
+      await once(child.stdout, "data");
+      child.stdout.pipe(process.stdout);
+    }
+  `);
+  const child = startBoard(fixture, ["board"], env);
+  await resultOf(child);
+  const closing = once(child.stdout, "data", { signal: AbortSignal.timeout(30_000) });
+  let closed = false;
+  const completed = closeChild(child).then(() => { closed = true; });
+  try {
+    assert.equal(String((await closing)[0]), "C");
+    assert.equal(closed, false, "a shutdown request is not evidence of process exit");
+  } finally {
+    if (child.connected) child.send({ kind: "fixture-release" }, () => {});
+    await completed;
+  }
 });
 
 const UNREACHABLE = `--import=${JSON.stringify(fileURLToPath(new URL("./fixtures/unreachable-board.mjs", import.meta.url)))}`;

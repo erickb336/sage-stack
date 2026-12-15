@@ -57,15 +57,18 @@ test("F-T996-1: a releases table that cannot be read is a Needs you item, and no
   assert.ok(!needs.includes("logbook cannot be read"), needs);
 });
 
-test("F-T996-2, T1217: a dropped milestone with tasks still in it, in a done release, keeps its line under Milestones, with its next step", () => {
+test("F-T996-2/13, T1217: dropped milestones show the next step for one or more tasks, even in a done release", () => {
   const tables = releasesTables();
+  tables.gates.find(gate => gate.id === "G3").answer = "drop";
   tables.tasks.push({ ...tables.tasks[0], id: "T950", title: "Old plan pilot", state: "framed", release: "", milestone: "M4" });
   tables.gates.push({ id: "G4", task: "T950", question: "Approve milestone M4? No task builds before you approve. Name: Old plan", options: "approve|change|drop", recommendation: "approve", default: "", answer: "drop", at: tables.gates[0].at });
   tables.milestones.push({ id: "M4", name: "Old plan", goal: "Sample goal.", pilot: "T950", gate: "G4", at: tables.milestones[0].at, release: "0.9" });
   const data = model(tables), text = renderBoardText(data);
   assert.equal(data.releases[0].releases[0].word, "done", "0.9 holds a done task and a stopped milestone: done");
   assert.ok(!text.includes("Release 0.9"), "a done release has no line");
-  assert.ok(partOf(text, "Milestones").includes("\n- ◫ Old plan: you dropped it. 1 task is still in it. Ask the chief to take the task out of the milestone."), text);
+  const lines = partOf(text, "Milestones").split("\n");
+  assert.ok(lines.includes("- ◫ Old plan: you dropped it. 1 task is still in it. Ask the chief to take the task out of the milestone."), text);
+  assert.ok(lines.includes("- ◫ Faster reviews: you dropped it. 2 tasks are still in it. Ask the chief to take each task out of the milestone."), text);
   tables.tasks = tables.tasks.filter(task => task.id !== "T950");
   assert.ok(!renderBoardText(model(tables)).includes("Old plan"));
 });

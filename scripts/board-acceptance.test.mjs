@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, createStateTool } from "../packages/sage-core/index.mjs";
+import { installMergeHead } from "./fixtures/merge-head.mjs";
 
 const HEADERS = {
   tasks: "id title size risk route state branch pr round keys",
@@ -45,6 +46,24 @@ function fixture(t) {
 const plain = text => text.replace(/\\(.)/g, "$1");
 const partsOf = text => Object.fromEntries([...text.matchAll(/^### (?:🔴 )?([^\n]+)\n([\s\S]*?)(?=\n\n(?:### |Quiet: |Archived: |Incomplete source: |Setting ignored: |Logbook note: |More: )|(?![\s\S]))/gm)]
   .map(([, name, body]) => [name, body.split("\n").filter(line => line.startsWith("- "))]));
+
+test("T280: the global board refuses a clean head with verdicts in another logbook and names only its folder", t => {
+  const f = fixture(t), sha = installMergeHead(f.project), short = sha.slice(0, 7);
+  const ledger = ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "21", sha, kind, cycle: "1", at: AT }));
+  table(f.book, "tasks", [task("T1", "verified", { pr: "21" })]);
+  table(f.book, "ledger", ledger);
+  writeFileSync(join(f.root, "projects.tsv"), `logbook\tat\thow\nproject-abcdef\t${AT}\tinit\n`);
+  const detail = () => plain(f.view("task", "T1"));
+  assert.ok(detail().includes(`The merge check passes on ${short}.`));
+  const other = join(f.root, "stranger-123456");
+  mkdirSync(other);
+  table(other, "ledger", [ledger[0]]);
+  const before = snapshot(f.root), text = f.view("chat"), refused = detail();
+  assert.ok(partsOf(text)["Moving now"].some(line => line.includes("Sample T1")), text);
+  assert.ok(refused.includes(`The merge check refuses ${short}. Stranger-123456 has verdicts on ${short}`), refused);
+  assert.ok(!plain(text + refused).includes(f.root));
+  assert.deepEqual(snapshot(f.root), before);
+});
 
 test("T205 acceptance: owner questions and hostile text remain escaped, complete and source-qualified", t => {
   const f = fixture(t);
