@@ -163,26 +163,19 @@ test("T1214 F-T1214-17: a git read that fails for another reason than a missing 
   assert.doesNotMatch(said, /fetch/);
 });
 
-test("T1214 F-T1214-16: when the deadline runs out before the read of the PR's head, the merge answer gives the same text as the other deadline refusals", async (t) => {
+test("T1214 F-T1214-16, T1314 F-T1314-1: when the deadline runs out before the read of the PR's head, or inside the merge check's own logbook reads, the answer gives the same next step as the other deadline refusals", async (t) => {
   const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
   t.after(() => core.endDeadline());
-  const dir = mkdtempSync(join(tmpdir(), "sage-late-head-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  core.startDeadline("claude", Date.now() - 9000);
-  const { ok, reason } = tool.mergeAnswer("a".repeat(40), { ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, { pr: "41", project: dir, session: "s1" });
-  assert.equal(ok, false);
-  assert.equal(reason, "the hook's 8 s deadline ran out before gh pr view 41. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.");
-});
-
-test("T1314 F-T1314-1: when the deadline runs out inside the merge check's own logbook reads, the answer gives the same next step as the other deadline refusals", async (t) => {
-  const core = await import("../plugins/sage/core/index.mjs"), tool = await import("../plugins/sage/skills/sage/sage.mjs");
-  t.after(() => core.endDeadline());
-  const dir = mkdtempSync(join(tmpdir(), "sage-late-logbook-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  core.startDeadline("claude", Date.now() - 9000);
-  const { ok, reason } = tool.mergeCheck("a".repeat(40), { ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, { project: dir });
-  assert.equal(ok, false);
-  assert.equal(reason, "the hook's 8 s deadline ran out before git rev-parse. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.");
+  for (const [read, answer] of [
+    ["gh pr view 41", (env, dir) => tool.mergeAnswer("a".repeat(40), env, { pr: "41", project: dir, session: "s1" })],
+    ["git rev-parse", (env, dir) => tool.mergeCheck("a".repeat(40), env, { project: dir })],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), "sage-late-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    core.startDeadline("claude", Date.now() - 9000);
+    const { ok, reason } = answer({ ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, dir);
+    assert.deepEqual({ ok, reason }, { ok: false, reason: `the hook's 8 s deadline ran out before ${read}. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.` });
+  }
 });
 
 test("T1214 F-T1214-24 F-T1214-27: a GitHub read of the merge check that runs out says that nothing merged and to merge again in a minute, not to check the gh login", async (t) => {
