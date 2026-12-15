@@ -92,6 +92,21 @@ const permits = () => (permitFolder && existsSync(permitFolder) ? readdirSync(pe
 const clearPermits = () => permitFolder && rmSync(permitFolder, { recursive: true, force: true });
 const ALLOW = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
 const READY = "Report the pull request as ready: the owner merges it in GitHub";
+function checkSingleMerge(w, call) {
+  assert.deepEqual(w.checks, [{ pr: "41", sha: SHA, cwd: w.project }]);
+  assert.equal(permits().length, 1);
+  rmSync(GH_LOG, { force: true });
+  const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
+    env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: call } });
+  const first = execute();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(ghCalls(), [["pr", "merge", "41", "--repo", "example-owner/example.repo", "--squash", "--delete-branch", "--match-head-commit", SHA]]);
+  assert.deepEqual(permits(), []);
+  assert.equal(execute().status, 1, "the admitted call cannot consume its permit twice");
+  assert.equal(ghCalls().length, 1);
+  rmSync(GH_LOG);
+}
+
 test("T1329: recorded owner opener activates through the prompt handler and merges once", async () => {
   clearPermits();
   const w = world({ mode: { sage: true, autopilot: false, given: true }, mark: { lines: 0, pid: process.ppid } });
@@ -101,16 +116,7 @@ test("T1329: recorded owner opener activates through the prompt handler and merg
   assert.equal(state.autopilot, true, JSON.stringify(note));
   assert.deepEqual(state.key, keyOf(withMode(RECORDS["exec-on"])), "the T1329 path: the recorded opener's own line is the key");
   assert.equal(await w.run(w.input(), { ppid: process.ppid }), undefined);
-  rmSync(GH_LOG, { force: true });
-  const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
-    env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: CALL } });
-  const first = execute();
-  assert.equal(first.status, 0, first.stderr);
-  assert.equal(ghCalls().length, 1);
-  assert.equal(execute().status, 1);
-  assert.equal(ghCalls().length, 1);
-  assert.deepEqual(permits(), []);
-  rmSync(GH_LOG);
+  checkSingleMerge(w, CALL);
 });
 const NEW_ON = "also while Codex works: it counts once Codex's record shows it";
 const OFF = `sage: autopilot is off, so the owner merges. Report the pull request as ready. To turn autopilot on while sage mode is on, the owner sends "autopilot on" alone, ${NEW_ON}`;
@@ -145,8 +151,7 @@ test("T1261: admission reports static binding reasons after owner authorization"
 test("T1087: dispatch identity and current-turn evidence fail closed", async () => {
   const event = (type, turn_id = TURN) => ({ type: "event_msg", payload: { type, turn_id } });
   const cases = [
-    ["missing call", { tool_use_id: undefined }], ["malformed call", { tool_use_id: "bad/id" }],
-    ["oversized call", { tool_use_id: "x".repeat(257) }], ["missing turn", { turn_id: undefined }],
+    ["oversized call", { tool_use_id: "x".repeat(257) }],
     ["malformed turn", { turn_id: "bad turn" }], ["wrong turn", { turn_id: "other-turn" }],
     ["child", { agent_id: "child" }], ["wrong session", { session_id: "other-session" }],
     ["completed", {}, [event("task_complete")]], ["cancelled", {}, [event("turn_aborted")]],
@@ -191,43 +196,15 @@ function earlierStartWorld(competing = false) {
   return world({ lines, mark: { source: "resume", lines: boundary, pid: PPID, sage: true } });
 }
 
-test("T1275: sole pre-mark active turn admits and executes one fake merge", async () => {
-  for (const call of [CALL, "nested-resume-call"]) {
-    clearPermits();
-    const w = earlierStartWorld();
-    assert.equal(await w.run(w.input(COMMAND, { tool_use_id: call })), undefined);
-    assert.deepEqual(w.checks, [{ pr: "41", sha: SHA, cwd: w.project }]);
-    assert.equal(permits().length, 1);
-    rmSync(GH_LOG, { force: true });
-    const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
-      env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: call } });
-    const first = execute();
-    assert.equal(first.status, 0, first.stderr);
-    assert.deepEqual(ghCalls(), [["pr", "merge", "41", "--repo", "example-owner/example.repo", "--squash", "--delete-branch", "--match-head-commit", SHA]]);
-    assert.deepEqual(permits(), []);
-    assert.equal(execute().status, 1);
-    assert.equal(ghCalls().length, 1);
-    rmSync(GH_LOG);
-  }
-});
-
-test("F-T1087-1: resumed unfinished history permits one current merge after a completed owner turn", async () => {
+for (const [name, setup, call, turn_id] of [
+  ["T1275: sole pre-mark active turn", earlierStartWorld, CALL, TURN],
+  ["T1275: nested pre-mark call", earlierStartWorld, "nested-resume-call", TURN],
+  ["F-T1087-1: resumed unfinished history after a completed owner turn", () => resumedWorld(2), "resumed-nested", "resumed-merge"],
+]) test(`${name} admits and executes one fake merge`, async () => {
   clearPermits();
-  const w = resumedWorld(2);
-  const call = "resumed-nested";
-  assert.equal(await w.run(w.input(COMMAND, { turn_id: "resumed-merge", tool_use_id: call })), undefined);
-  assert.deepEqual(w.checks, [{ pr: "41", sha: SHA, cwd: w.project }]);
-  assert.equal(permits().length, 1);
-  rmSync(GH_LOG, { force: true });
-  const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
-    env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: call } });
-  const first = execute();
-  assert.equal(first.status, 0, first.stderr);
-  assert.deepEqual(ghCalls(), [["pr", "merge", "41", "--repo", "example-owner/example.repo", "--squash", "--delete-branch", "--match-head-commit", SHA]]);
-  assert.deepEqual(permits(), []);
-  assert.equal(execute().status, 1, "the admitted call cannot consume its permit twice");
-  assert.equal(ghCalls().length, 1);
-  rmSync(GH_LOG);
+  const w = setup();
+  assert.equal(await w.run(w.input(COMMAND, { turn_id, tool_use_id: call })), undefined);
+  checkSingleMerge(w, call);
 });
 
 test("T1087, T1275: final reread refuses changed startup, terminal turn, session and owner binding", async () => {

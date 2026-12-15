@@ -199,6 +199,120 @@ test("in sage mode the chief changes no project file, and a child may", async (t
   assert.equal(await fixed({ sage: false }).run(pre("apply_patch", p)), undefined, "outside sage mode the root edits");
 });
 
+test("T1330: the six documented reads deliver the whole sample, including a last line without LF", async t => {
+  const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
+  const commands = [...doc.matchAll(/^sed -n '(\d+),(\d+|\$)p' "\/absolute\/path\/document\.md"$/gm)];
+  const measurement = doc.match(/^LC_ALL=C awk '[^']+' "\/absolute\/path\/document\.md"$/m)[0];
+  assert.equal(commands.length, 6);
+  const dir = mkdtempSync(join(tmpdir(), "sage-long-read-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "document.md");
+  const body = Array.from({ length: 582 }, (_, i) => String(i + 1).padEnd(111, ".")).join("\n");
+  for (const ending of ["\n", ""]) {
+    writeFileSync(file, body + ending);
+    const parts = commands.map(([, start, end]) => {
+      const r = spawnSync("sed", ["-n", `${start},${end}p`, file], { encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    });
+    assert.equal(parts.join(""), body + ending);
+  }
+  for (const role of ["lead", "qa", "code_reviewer"]) {
+    const extra = { ...sageChild(t, `/root/sage_${role}_t1330_r1`), cwd: dir };
+    for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
+      assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
+    }
+    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" of="${file}"`]) {
+      assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
+    }
+    assert.equal(Boolean(denied(await fixed().run(pre("Bash", `dd if="${file}" bs=1 count=100`, extra)))), role === "lead", `${role}: dd with no of= only reads`);
+  }
+});
+
+async function shellChecks(t, cwd = CWD, role = "qa") {
+  const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
+  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {} };
+  const g = fixed(), child = sageChild(t, `/root/sage_${role}_t1_r4`);
+  return {
+    claude: (command, chief = false) => deniedRaw(handle({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd, session_id: "s1",
+      ...(!chief && { agent_id: "a1", agent_type: `sage:${role}` }) }, { sage: true, autopilot: false, start: false }, slots)),
+    codex: async (command, chief = false) => deniedRaw(await g.run(pre("Bash", command, { cwd, ...(!chief && child) }))),
+  };
+}
+
+test("T936: git push origin HEAD tells the chief and implementer which push form to use", async t => {
+  const hooks = await shellChecks(t, CWD, "implementer");
+  const form = /^sage: "HEAD" is not part of the push form\. Push only with git \[-C <dir>\] push .*not the default branch, main or master, HEAD, @/;
+  for (const [provider, run] of Object.entries(hooks)) for (const chief of [true, false]) {
+    for (const command of ["git push origin HEAD", "git push -u origin HEAD"]) {
+      assert.match(await run(command, chief) ?? "passed", form, `${provider} ${chief ? "chief" : "implementer"}: ${command}`);
+    }
+  }
+});
+
+test("T1199 F-T1199-7: both hooks name the protected place the command writes into", async t => {
+  const project = mkdtempSync(join(tmpdir(), "sage-place-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  mkdirSync(join(project, ".git"));
+  const { claude, codex } = await shellChecks(t, project);
+  const home = SCRATCH_HOME, config = [join(home, "claude-config"), join(home, "codex-home")];
+  const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  t.after(() => { for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: config[0], CODEX_HOME: config[1] });
+  for (const [command, place] of [["echo x > ~/.claude/settings.json", "~/.claude"], ["cp /tmp/x/a ~/.ssh/config", "~/.ssh"], ["echo x >> ~/.zprofile", "~/.zprofile"], ["echo x > ~/.claude.json.backup", "~/.claude.json"],
+    [`git clone https://example.invalid/r ${home}/.ssh/r`, "~/.ssh"], [`echo x > ${project}/a.txt`, "the project's checkout"], [`echo x > ${config[0]}/settings.json`, "the Claude config folder"], [`echo x > ${config[1]}/config.toml`, "the Codex config folder"]]) {
+    const hit = why => /: it writes into (.+?)\. /.exec(why)?.[1];
+    const why = claude(command);
+    assert.equal(hit(why), place, `Claude: ${command}`);
+    if (place !== "the Codex config folder") {
+      const reason = await codex(command);
+      assert.equal(hit(reason), place, `Codex: ${command}`);
+      assert.equal(reason, why.replace(/\.$/, ""), command);
+    }
+  }
+});
+
+test("T1233: an agent may read the logbook, but write options remain refused in both hooks", async t => {
+  const { claude, codex } = await shellChecks(t);
+  const claudeTool = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
+  const claudeState = rest => claude(`node ${claudeTool} ${rest}`);
+  const codexState = rest => codex(`node ${TOOL} ${rest}`);
+  const AGENT_READS = ["help", "--help", "help --chief C1", "finding show T12 F-T12-1", "pages T12", "log T12", "log -", "log T12 --chief C2", "status", "standing", "standing --all", "logbook", `merge-check --sha ${SHA}`];
+  const AGENT_WRITES = ["pages T12 record /tmp/x/page.md", "pages T12 --run R1 --text x", "finding add T12 --source qa --severity low --summary x", "finding triage T12 F-T12-1 fix", "finding show T12",
+    "finding show T12 F-T12-1 --why x", "log T12 decided --why x", "log T12 --why x", "task T12 --why x", "task T12 set state=abandoned", "standing add x", "standing retire 4 --why x", "standing chief 4", "logbook repair --accept-loss runs"];
+  for (const rest of AGENT_READS) assert.deepEqual([claudeState(rest), await codexState(rest)], [undefined, undefined], rest);
+  for (const rest of ["task T12", "task T12 --lead R1", "config"]) assert.equal(claudeState(rest), undefined, rest);
+  for (const rest of AGENT_WRITES) {
+    assert.match(claudeState(rest) ?? "passed", /writes the logbook, or is not a read command of the state tool/, rest);
+    assert.equal(await codexState(rest), LOGBOOK, rest);
+  }
+});
+
+test("T931, T1059, T1079: board files and pairing stay protected in both modes, and only the chief can link or change ports", async t => {
+  const CONFIG = "sage: the board config rule (T229): no agent reads, copies or replaces the board config (~/.config/sage-board/board.json), or lists, searches, copies or moves the board's folder or a folder that holds it, because only the owner and the board command change the board's state. The board command's own output (board --ensure, the chat board) says what you need. The rule covers the board's state folder (~/.config/sage-board/state) too, because it holds the browser pairing (T1059)";
+  const MOVE = "sage: the board port rule (T1079): no agent runs board --port. It moves the owner's board to another port: it stops the board, changes the board config and starts the board again. The owner runs it in Terminal, or asks the chief to run it; give the owner the command, and do not run it";
+  const PAIR = "sage: the board pairing rule (T1059, T1125): no agent runs board --pair, and only the chief runs board --ensure --link. Each one pairs the owner's browser with the board, so that the browser can answer questions and rename chiefs: --pair prints a one-time code for the owner's eyes only, and --link prints a one-time pairing link that only the chief shows, in the chat text. The owner runs --pair in Terminal; give the owner the command, and do not run it. Run board --ensure without --link";
+  const child = sageChild(t, "/root/sage_implementer_t1_r1");
+  for (const sage of [true, false]) for (const extra of [{}, child]) {
+    const g = fixed({ sage }), who = `sage mode ${sage}, ${extra.agent_id ? "a child" : "the chief"}`;
+    for (const file of ["board.json", "state/paired.json"]) {
+      const edit = patch(`*** Update File: ${SCRATCH_HOME}/.config/sage-board/${file}`, "@@", "-a", "+b");
+      assert.equal(denied(await g.run(pre("apply_patch", edit, extra))), CONFIG, `${who}: patch ${file}`);
+    }
+    for (const [expected, commands] of [
+      [CONFIG, ["cat ~/.config/sage-board/board.json", `cat ${SCRATCH_HOME}/.config/sage-board/board.json`, "echo '{}' > ~/.config/sage-board/board.json", "ls ~/.config/sage-board", "grep -r hash ~/.config", "cp -R ~/.config /work/x"]],
+      [CONFIG, ["cat ~/.config/sage-board/state/paired.json", `head -c 10 ${SCRATCH_HOME}/.config/sage-board/state/pair-code.json`, "ls ~/.config/sage-board/state", "cp ~/.config/sage-board/state/seen.json /tmp/x"]],
+      [PAIR, ["node /opt/sage/board/cli.mjs board --pair", "node /opt/sage/board/cli.mjs board --pair --config ~/.config/sage-board/board.json", "npm run board -- --pair"]],
+      [undefined, ["node /opt/sage/board/cli.mjs board --set-password", "node /opt/sage/board/cli.mjs board --ensure --config ~/.config/sage-board/board.json", "ls packages/sage-board", "grep -n pair packages/sage-board/cli.mjs"]],
+      [extra.agent_id ? PAIR : undefined, ["node /opt/sage/board/cli.mjs board --ensure --link", "npm run board -- --ensure --link"]],
+      [extra.agent_id ? MOVE : undefined, ["node /opt/sage/board/cli.mjs board --port 43124", "npm run board -- --port 43124 --config /tmp/x/board.json"]],
+    ]) for (const command of commands) {
+      const result = await g.run(pre("Bash", command, extra));
+      assert.equal(expected ? denied(result) : result, expected, `${who}: ${command}`);
+    }
+  }
+});
+
 test("T1499: the Codex gate gives core's shared answers for the chief's and each agent's shell commands; core's own tests and the Claude hook's tests hold each rule's cases", async (t) => {
   const thread = (path) => ({ ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: path, source: { subagent: { thread_spawn: { depth: 1 } } } }) });
   const qa = "sage_qa_t1_r4", lead = "sage_lead_t1", implementer = "sage_implementer_t1_r1", worker = "worker_1";
@@ -206,26 +320,26 @@ test("T1499: the Codex gate gives core's shared answers for the chief's and each
   const KILL = /^sage: an agent never signals or controls a real process, so "kill" is refused: /;
   const STASH = /^sage: an agent never runs git stash: /;
   const PLUGIN = /^sage: an agent runs a claude or codex plugin command only with a scratch home/;
-  const BOARD = /^sage: the board config rule \(T229\)/;
-  const config = mkdtempSync(join(tmpdir(), "sage-gates-claude-config-")), saved = process.env.CLAUDE_CONFIG_DIR;
-  process.env.CLAUDE_CONFIG_DIR = config;
-  t.after(() => { rmSync(config, { recursive: true, force: true }); if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = saved; });
   const rows = [
     [on, undefined, "echo x > src/a.js", `sage: ${CHIEF_SHELL_TEXT}`.replace(/\.$/, "")],
     [on, undefined, "git reset --hard", `sage: ${CHIEF_GIT_TEXT}`.replace(/\.$/, "")],
     [on, undefined, "echo x > /tmp/notes/out.txt", undefined],
     [off, undefined, "echo x > src/a.js", undefined],
     [on, undefined, "kill 1", undefined],
-    [on, undefined, "cat ~/.config/sage-board/board.json", BOARD],
     [on, qa, "echo x > src/a.js", RO_SHELL("qa")],
     [on, qa, "git checkout main", RO_SHELL("qa")],
     [on, qa, "echo x > /tmp/x/out.txt", undefined],
-    [on, qa, `echo x > ${config}/settings.json`, /: it writes into the Claude config folder\. /],
     [on, qa, "rm -rf /tmp/x", /^sage: in sage mode, the qa agent removes a folder tree /],
     [on, qa, "rm -rf /tmp/R4/x", undefined],
     [on, qa, "ps aux", undefined],
     [on, qa, "kill 1", KILL],
     [off, qa, "git stash", STASH],
+    [off, qa, "claude plugin list", PLUGIN],
+    [on, worker, "claude plugin list", PLUGIN],
+    [off, worker, "claude plugin list", undefined],
+    [on, undefined, "claude plugin list", undefined],
+    [off, implementer, "kill 1", KILL],
+    [off, implementer, "ps aux", undefined],
     [on, qa, "claude plugin list", PLUGIN],
     [on, qa, "HOME=/tmp/x/home CLAUDE_CONFIG_DIR=/tmp/x/home/.claude claude plugin list", undefined],
     [on, worker, "git stash pop", STASH],
@@ -235,7 +349,6 @@ test("T1499: the Codex gate gives core's shared answers for the chief's and each
     [on, undefined, "gh release download v1 -O site.tgz", `sage: ${CHIEF_SHELL_TEXT}`.replace(/\.$/, "")],
     [on, undefined, "gh release download v1 -O -", undefined],
     [on, qa, "git branch --sort -committerdate", undefined],
-    [on, qa, `git clone https://example.invalid/r ${SCRATCH_HOME}/.ssh/r`, /: it writes into ~\/\.ssh\. /],
     [on, qa, "git clone https://example.invalid/r /tmp/x/r", undefined],
     [on, qa, `git -C /tmp/x/r bundle create ${SCRATCH_HOME}/.zshrc HEAD`, /: it writes into ~\/\.zshrc\. /],
     [on, qa, "gsed -e s/a/b/ -i .env", RO_SHELL("qa")],
@@ -426,6 +539,9 @@ test("T115: every recognized merge refuses in every mode, role and check result"
     for (const extra of [{}, CHILD]) for (const command of [MERGE, `gh pr merge 41 --squash --match-head-commit ${SHA}`, "gh pr merge 41 --squash --delete-branch", `${MERGE} && echo done`, `bash -c "${MERGE}"`]) {
       assert.equal(denied(await g.run(pre("Bash", command, extra))), OWNER_MERGE, command);
       assert.equal(await g.run(ask(command, extra)), undefined);
+    }
+    for (const request of [ask("curl https://example.com"), ask(`gh pr merge 41 --merge --match-head-commit ${SHA}`), { ...ask(MERGE), tool_name: "apply_patch" }]) {
+      assert.equal(await g.run(request), undefined, request.tool_name);
     }
     assert.equal(g.checks.length, 0, "no merge authority depends on merge_check");
     assert.equal(await g.run(pre("Bash", "git status")), undefined, "safe reads still pass");
