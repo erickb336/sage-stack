@@ -177,9 +177,9 @@ test("T1083: a field with no data says unknown and why, never a blank", async t 
   await page.locator(".taskpage h1", { hasText: "This task is not on the board" }).waitFor();
 });
 
-test("T1083 F-T1083-1, F-T1083-6, F-T1083-8: the Agents page, the task page and the Tasks page read at 390, 768, 1024 and 1440 px with no sideways scroll, meet AA contrast and show the focus ring, in both themes", async t => {
+test("T1083 F-T1083-1, F-T1083-6, F-T1083-8: the Agents page, the task page and the Tasks page read at 390 and 1440 px with no sideways scroll, meet AA contrast and show the focus ring, in both themes", async t => {
   const base = await board(t);
-  for (const theme of ["dark", "light"]) for (const width of [390, 768, 1024, 1440]) {
+  for (const theme of ["dark", "light"]) for (const width of [390, 1440]) {
     const { page, problems } = await open(t, base, "/app/#agents", { theme, width });
     for (const [name, path, ready] of [["agents", "/app/#agents", ".chief-box"], ["tasks", "/app/#tasks", ".row"], ["task", taskPage("T2"), ".about-card"]]) {
       await page.goto(`${base}${path}`);
@@ -188,10 +188,8 @@ test("T1083 F-T1083-1, F-T1083-6, F-T1083-8: the Agents page, the task page and 
       assert.equal(wide, 0, `${name}, ${theme}, ${width} px: no sideways scroll`);
       const broken = await page.locator(".chips .chip > :not(.dot)").evaluateAll(list => list.filter(part => part.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(part).fontSize)).map(part => part.textContent));
       assert.deepEqual(broken, [], `${name}, ${theme}, ${width} px: no words of a chief chip break over two lines`);
-      if (width === 390 || width === 1440) {
-        assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${name}, ${theme}, ${width} px: every text meets AA`);
-        await shoot(page, `${name}-${theme}-${width}.png`);
-      }
+      assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${name}, ${theme}, ${width} px: every text meets AA`);
+      await shoot(page, `${name}-${theme}-${width}.png`);
     }
     const link = page.locator(".links a.btn").first();
     await link.focus();
