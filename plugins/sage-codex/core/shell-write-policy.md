@@ -28,8 +28,8 @@ there that git does not list is protected too. It also adds the protected
 places of `protected-places.mjs` (T1199, T1518), the one table that `sage
 sandbox entries`, the sandbox line's count and the probe read too: the logbook
 roots, the agent config folders `~/.claude` and `~/.codex` (and the folders that
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` name, which each hook passes as `folders`,
-because core names no provider setting), Claude's user config file
+the provider settings name, which each hook passes as `folders`, because core
+names no provider setting), Claude's user config file
 `~/.claude.json` (a prefix place for the hook: every name that starts with
 `.claude.json`, because it holds the MCP servers, F-T1199-8) and its backup
 `~/.claude.json.backup` (an exact row, for the sandbox lists), `~/.ssh`, the git
