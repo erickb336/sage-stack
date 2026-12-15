@@ -234,3 +234,17 @@ test("F-T1485-9: the refusal names the protected place and the scratch way, and 
   assert.match(text, /redirect it into your scratch folder/);
   assert.doesNotMatch(text, /cannot tell/);
 });
+
+test("T1499: a read-only role's file write (Claude's file tools and Codex's apply_patch) passes only in its scratch places: the temp folder and the logbook's run scratch folder, and for investigate its pages", () => {
+  const away = "/sage-t1499-not-created", pagesRoot = join(away, "worktrees", "project-1", "pages");
+  for (const role of ["qa", "investigate", "lead"]) {
+    const scratch = core.readOnlyScratch(role, () => pagesRoot), file = (path) => core.readOnlyFile(role, "apply_patch", [path], project, scratch);
+    for (const path of [join(base, "R1", "notes.md"), join(away, "worktrees", "project-1", "scratch", "R1", "probe.mjs")]) assert.equal(file(path), undefined, `${role}: ${path}`);
+    assert.equal(file(join(pagesRoot, "T1", "research.md")) === undefined, role === "investigate", `${role}: its pages`);
+    for (const path of ["a.js", join(project, "src", "a.js"), join(away, "worktrees", "project-1", "t2", "a.js"), join(away, "home", ".ssh", "k"), join(away, "home", ".sage", "p1", "tasks.tsv"), ""]) {
+      assert.match(file(path) ?? "", new RegExp(`^in sage mode, the ${role} agent changes no project files, so its apply_patch of "[^"]*" is refused\\.`), `${role}: ${path}`);
+    }
+  }
+  assert.match(core.readOnlyFile("qa", "Write", [], project, core.TEMP) ?? "", /its Write of "" is refused/, "a call with no path");
+  assert.deepEqual(core.readOnlyScratch("qa", () => { throw Error("no logbook"); }), core.TEMP, "with no logbook, the temp folder alone");
+});

@@ -180,7 +180,7 @@ test("T119: event identity, configured home, nested boundaries and roles", async
   const project = { ...chief, tool_input: { command: `*** Begin Patch\n*** Add File: ${w.main}/new\n+x\n*** End Patch` } };
   assert.match(reason(await gate(project, { env: w.env, mode: () => ({ sage: true }) })), /chief/i);
   writeFileSync(w.transcript, JSON.stringify({ type: "session_meta", payload: { id: "child", agent_path: "/root/sage_code_reviewer_t1_r1", source: { subagent: { thread_spawn: { depth: 1 } } } } }) + "\n");
-  assert.match(reason(await w.send(join(w.linked, "new"), {}, true)), /reviewer|read.only/i);
+  assert.match(reason(await w.send(join(w.linked, "new"), { cwd: w.linked }, true)), /the code-reviewer agent changes no project files/, "a reviewer's patch into its own checkout");
   w.git("init", "-q", join(w.linked, ".codex", "nested"));
   assert.match(reason(await w.send(join(w.linked, ".codex", "nested", "new"))), /codex/i);
   const wrongHome = { ...w.env, CODEX_HOME: join(w.dir, "another-home") };

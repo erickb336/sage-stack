@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
 import { readLocalGit } from "./local-git.mjs";
@@ -79,6 +79,18 @@ export const READ_ONLY_PAGE_NOTE = "The investigate agent writes only its pages,
 const quotedPart = (text) => `"${[...String(text).replace(/\\\n/g, "").replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`\u2018-\u201f\uff02\\]/gu, "")].slice(0, 60).join("")}"`;
 const PROTECTED = "the project's checkouts (its main checkout and each worktree of it that is not in the temp folder), the sage worktrees folder, the logbook, an agent config folder (~/.claude, ~/.claude.json and its backups, ~/.codex, or the folder that the provider's setting names), ~/.ssh, the git settings (~/.gitconfig and ~/.config/git), and the shell start files (~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin, ~/.zlogout, ~/.bashrc, ~/.bash_profile, ~/.bash_login, ~/.bash_logout and ~/.profile)";
 export const readOnlyShell = (role, { part, place, error } = {}) => error ? unreadable(error) : `in sage mode, the ${role} agent changes no file in a protected place, also not from the shell, so ${quotedPart(part)} is refused: ${place ? `it writes into ${place}` : "it has a write form outside your scratch folder, or one whose target the hook cannot tell"}. The protected places are ${PROTECTED}. There the agent runs no git command that changes the checkout either, such as git checkout, reset, clean, commit or branch -D.${place ? " A write into any other folder passes." : ""} ${role === "investigate" ? `${READ_ONLY_PAGE_NOTE} Redirect a page into its pages folder, with a literal path.` : "Report the finding instead."} ${READ_ONLY_SHELL_WAY}`;
+export const readOnlyScratch = (role, pages) => {
+  try { const root = pages(); return [...TEMP, join(dirname(root), "scratch"), ...(role === "investigate" ? [root] : [])]; } catch { return TEMP; }
+};
+export function readOnlyFile(role, tool, paths, cwd, scratch) {
+  let outside;
+  try {
+    const project = canonical(cwd), folders = scratch.map(canonical), under = (file, folder) => file.startsWith(folder.endsWith(sep) ? folder : folder + sep);
+    const inside = (file) => file !== project && !under(file, project) && folders.some((folder) => under(file, folder));
+    outside = paths.length ? paths.find((path) => typeof path !== "string" || !path || !inside(canonical(from(cwd, path)))) : "";
+  } catch { outside = paths[0] ?? ""; }
+  return outside === undefined ? undefined : `in sage mode, the ${role} agent changes no project files, so its ${tool} of ${quoted(outside)} is refused. ${role === "investigate" ? READ_ONLY_PAGE_NOTE : "Report the finding instead."} A file in your scratch folder in the temp folder passes, with a literal path (for example /tmp/<run>/notes.md).`;
+}
 const gitRead = (folder, args) => readLocalGit(folder, args, undefined, { timeout: 1500 }).toString();
 const marksOf = (folders) => Object.fromEntries([...new Set(folders.filter(Boolean))].flatMap((folder) => {
   try { return [[folder, createHash("sha256").update(gitRead(folder, ["status", "--porcelain=v2", "--branch"]).replace(/^# branch\.(?:upstream|ab) .*\n/gm, "")).digest("hex")]]; } catch { return []; }

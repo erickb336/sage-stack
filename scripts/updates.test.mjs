@@ -123,5 +123,5 @@ test("in sage mode, the Codex gate lets the implementer and the designer save an
     assert.equal(await refusal("Bash", `cp /tmp/R12/shot.png ${pages}/updates/R12-1.png`, child(name)), undefined, `${name}: the picture`);
   }
   assert.equal(await refusal("Bash", `node /plugins/sage-codex/core/updates.mjs ${pages} --since 1765720000000.5`), undefined, "the chief's watcher");
-  assert.match(await refusal("apply_patch", note.replace(join(pages, "updates", "R12-1.txt"), "src/a.js"), child("sage_ux_reviewer_t1_r13")) ?? "", /changes no files/, "the gate still reads these calls: a read-only role's edit is refused");
+  assert.match(await refusal("apply_patch", note.replace(join(pages, "updates", "R12-1.txt"), "src/a.js"), child("sage_ux_reviewer_t1_r13")) ?? "", /changes no project files/, "the gate still reads these calls: a read-only role's edit is refused");
 });

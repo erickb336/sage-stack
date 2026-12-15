@@ -17,7 +17,7 @@ import { modeDirectory } from "./sage-codex-hook.mjs";
 import { autopilotSwitch, capacityOwner, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
 import { launcherFolder, versionsFolder } from "./launch.mjs";
 import { ASK_INSTALL } from "./entries.mjs";
-import { CHIEF_SHELL, chiefFileProblem, chiefShellProblem, helperRemovalProblem, READ_ONLY_SHELL_WAY, readOnlyShell, TEMP } from "sage-core";
+import { CHIEF_SHELL, chiefFileProblem, chiefShellProblem, helperRemovalProblem, READ_ONLY_SHELL_WAY, readOnlyFile, readOnlyScratch, readOnlyShell } from "sage-core";
 import { mergeCommand, permitFile, permitFolder } from "../skills/sage/merge.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,8 +46,6 @@ const LEAD_SPAWN = (task, name) => `sage: a lead starts only the team of its own
 const NO_BRIEF = (name) => `sage: ${name} does not start, because no brief for it was checked in the last 30 minutes. Run the sage tool brief with this task name and the whole brief until it says checked, then spawn the agent again.`;
 const MALFORMED = (name) => `sage: ${JSON.stringify(name)} does not start, because its name is malformed: it starts with sage_, but a sage task name is ${NAME_RULE}. Give the agent such a name.`;
 const LEAD_RESUME = "sage: a lead restarts no agent, because each agent works only from its checked brief. To go on with its work, start a new agent on a new run, with a new brief.";
-const CHILD_SEND = "sage: agents send no input to another thread, because a message to the chief's thread would count as the user's. Put it in your report.";
-const LEAD_SEND = "sage: a lead sends no message to an agent, because each agent works only from its checked brief. To steer your team, start a new agent on a new run, with a new brief.";
 const ROOT_SEND = "sage: no thread sends input to the session's main thread, because Codex counts that message as the user's own typed message, also a mode phrase. Put it in your reply or your report.";
 const V1_REFUSED = "sage: in sage mode, no thread uses multi-agent v1's send_input, because Codex can deliver it to the main thread as the user's typed message. sage sends with multi-agent v2.";
 const AGENT_GH_TEXT = `${Object.entries(AGENT_GH).map(([group, subs]) => `gh ${group} ${subs.join(", ")}`).join("; ")}; and gh api with GET`;
@@ -162,6 +160,8 @@ function childChange(t, sage, way) {
   return denied ? READ_ONLY(role, way) : undefined;
 }
 
+const leafRole = (t) => (t.parts && !t.codex ? taskRole(t.parts.findLast(sageName) ?? "") : null);
+const scratchOf = (role, cwd, env) => readOnlyScratch(role, () => tool.pagesRoot(real(cwd) ?? cwd, env));
 const taskParts = (name) => /_t(\d+)(?:_r(\d+))?$/.exec(name).slice(1);
 const taskNumber = (name) => taskParts(name)[0];
 const leadOf = (name) => {
@@ -548,10 +548,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   if (SEND_INPUT.test(f.tool)) {
     if (V1_SEND.test(f.tool) && mode(f, env).sage) return deny("send-input-v1", V1_REFUSED);
     const targets = V1_SEND.test(f.tool) ? [f.input.target, f.input.id].filter((target) => target !== undefined) : [f.input.target];
-    if (targets.some((target) => sendsToRoot(target, f.session))) return deny("root-send", ROOT_SEND);
-    const under = thread.child && underSage(thread);
-    if (under === false) return undefined;
-    return refuse(thread, "agent-send", !under ? UNREAD_ROLE : realLead(thread) ? LEAD_SEND : CHILD_SEND);
+    return targets.some((target) => sendsToRoot(target, f.session)) ? deny("root-send", ROOT_SEND) : undefined;
   }
   if (SPAWN.test(f.tool)) {
     const under = thread.child && underSage(thread);
@@ -585,7 +582,8 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
       const why = chiefEditDenied({ sage, chief: true }) ? paths.map((path) => chiefFileProblem(path, f.cwd, env)).find(Boolean) : undefined;
       return why ? deny("chief-patch", `sage: ${why}`) : undefined;
     }
-    const why = childChange(thread, sage);
+    const change = childChange(thread, sage), role = leafRole(thread), scoped = role && [READ_ONLY(role), LEAD_EDIT].includes(change);
+    const file = scoped && readOnlyFile(role, "apply_patch", paths, f.cwd, scratchOf(role, f.cwd, env)), why = scoped ? file && `sage: ${file}` : change;
     return why ? refuse(thread, "agent-patch", why) : undefined;
   }
   const parsedWrites = shellWriteEvidence(f.command, f.cwd, env.PATH ?? "");
@@ -608,10 +606,10 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   if (thread.child) {
     const knownThread = thread.codex || thread.parts?.length;
     if (stateToolWrites(f.command, f.cwd, env) && !(knownThread && scopedStateRead(f.command, f.cwd, env))) return refuse(thread, "logbook-write-agent", recordsAsLead(thread) ? LEAD_SHELL : CHILD_LOGBOOK);
-    const change = childChange(thread, mode(f, env).sage, READ_ONLY_SHELL_WAY), role = thread.parts && !thread.codex ? taskRole(thread.parts.findLast(sageName) ?? "") : null;
+    const change = childChange(thread, mode(f, env).sage, READ_ONLY_SHELL_WAY), role = leafRole(thread);
     const roots = role && change === READ_ONLY(role, READ_ONLY_SHELL_WAY) ? logbookRoots(env) : undefined;
     const place = roots ? readOnlyPlace(roots, env, { "the Claude config folder": env.CLAUDE_CONFIG_DIR, "the Codex config folder": env.CODEX_HOME }) : { readOnly: true };
-    const write = change ? commandWritePart(f.command, f.cwd, TEMP, place) ?? (runsPatch(f.command, f.cwd, env) ? { part: f.command } : undefined) : undefined;
+    const write = change ? commandWritePart(f.command, f.cwd, scratchOf(role, f.cwd, env), place) ?? (runsPatch(f.command, f.cwd, env) ? { part: f.command } : undefined) : undefined;
     const why = write === undefined ? undefined : roots ? `sage: ${readOnlyShell(role, write)}` : change;
     if (why) return refuse(thread, "read-only-write", why);
     const run = /_r([1-9]\d*)$/.exec(thread.parts?.findLast(sageName) ?? "")?.[1], removal = role && mode(f, env).sage ? helperRemovalProblem(role, [f.command], f.cwd, run && `R${run}`) : undefined;
