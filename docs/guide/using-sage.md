@@ -312,13 +312,15 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 
 The chief can write directly in chat. You may see a short answer, a list, or a longer reply with a divider (`---`), a title and short headings. An update can finish without a **Where** or **Changes** heading, and an incident can omit **Seen before**.
 
+A progress note, a catch-up and a report always give an **Estimate**: one line for each running or next task, with its time left as a range and its basis in a few words, or "no basis". When no task runs or comes next, it says "None running".
+
 Here are the usual forms.
 
 - **A question** comes on the host's choice card: you pick an answer, and the chief's pick is the first. First the chief sends a short message in segments, each under its own heading: **Where** (where the work is), **Approve** (what you approve), **Choice** (the one real choice), **Default** (what happens if you do not answer) and **Due** (when the answer is needed).
 - **A question while agents work** in Claude Code, or one with more than 4 questions or answers, comes as text, because Claude's card holds the chief's turn until you answer. Codex's card does not, so there it can come while agents work. The text has the same segments and a numbered list of answers (my pick first and marked, with **Next** and **Cost** under each answer), so agents' reports keep arriving and the default applies when you do not answer.
 - **A batch of questions** in the text form gives each question its own heading, such as "Question 1: Old pages", with its own answers.
-- **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points** and **Needs you**.
-- **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if** and **Needs you**.
+- **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points**, **Estimate** and **Needs you**.
+- **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if**, **Estimate** and **Needs you**.
 
 The chief usually gives task and pull request numbers in a short Ref line. The optional `message` command checks the parts and their order before it prints a message. A question saved for your answer on the board must also pass those checks.
 
