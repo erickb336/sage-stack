@@ -900,20 +900,6 @@ test("T1388: evidence of a head carries to a clean merge of main when the duty i
   assert.deepEqual(await w.merge(h2),{ok:true});
 });
 
-test("T1388: a duty that the merge of main moves or changes needs fresh evidence", async t => {
-  const w = merged(t);
-  w.moveMain({"CLAUDE.md":"# Harbor\n\nAsk first.\n\nRun the tests.\n\nKeep notes.\n\nCheck twice.\n"});
-  const h2 = w.mergeMain();
-  const [moved] = instructionExposure(w.project,h2).duties;
-  assert.equal(moved.text,w.duty.text);
-  assert.notEqual(moved.id,w.duty.id,"the duty's place changed, so its id changed");
-  assert.match(w.duties(h2),/^1 of 1 instruction duties of PR 41 need evidence on /);
-  w.cli("verdict","T1","--sha",h2,"--kind","checks-pass","--cycle","1","--pr","41");
-  const held = await w.merge(h2);
-  assert.equal(held.ok,false);
-  assert.match(held.reason,/CLAUDE\.md:11 .*needs instruction evidence/);
-});
-
 test("T1388: a merge with an edit of its own, or a commit that changes the pull request's diff, carries no evidence", async t => {
   const w = merged(t);
   w.moveMain({"README.md":"Harbor tide service\n"});

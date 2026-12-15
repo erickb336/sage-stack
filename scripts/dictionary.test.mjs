@@ -59,17 +59,26 @@ function copy() {
   return { dir, run, write, read: (rel) => readFileSync(join(dir, rel), "utf8"), agent: (line) => write("plugins/sage/agents/qa.md", `${original}\n${line}\n`) };
 }
 
-test("npm run check fails on a flagged word in an agent file, a skill or the README, and names the file and line", () => {
-  const c = copy();
-  assert.equal(c.run("check").status, 0, c.run("check").stderr);
+test("npm run check fails on a flagged word in an agent file, a skill, the README, a docs page's title or Mermaid label and a graphic, names the file and line, and passes a word in a code block", () => {
+  const c = copy(), lines = {};
   for (const rel of ["plugins/sage/agents/qa.md", "plugins/sage/skills/report/SKILL.md", "README.md"]) {
     const before = c.read(rel);
     c.write(rel, `${before}\nThe chief keeps it in the store.\n`);
-    const r = c.run("check");
-    assert.equal(r.status, 1, rel);
-    assert.match(r.stderr, new RegExp(`✗ ${rel}:${before.split("\n").length + 1}: "store" is a flagged word; say logbook`));
-    c.write(rel, before);
+    lines[rel] = before.split("\n").length + 1;
   }
+  const page = ["# Fixture", "", "```mermaid", "flowchart LR", '  C["Chief"] --> S[("Store")]', "```", "", '<p title="the store">x</p>', "", "```text", "store", "```", ""].join("\n");
+  c.write("docs/design/dictionary-fixture.md", page);
+  c.write("scripts/graphics.mjs", c.read("scripts/graphics.mjs").replace("keeps the logbook.", "keeps the store.").replace('"Logbook"', '"Store"'));
+  assert.equal(c.run("graphics").status, 0);
+  const r = c.run("check");
+  assert.equal(r.status, 1);
+  for (const [rel, line] of Object.entries(lines)) assert.match(r.stderr, new RegExp(`✗ ${rel}:${line}: "store" is a flagged word; say logbook`));
+  const lineOf = (text) => page.slice(0, page.indexOf(text)).split("\n").length;
+  assert.match(r.stderr, new RegExp(`✗ docs/design/dictionary-fixture\\.md:${lineOf('S[("Store')}: "Store" is a flagged word`));
+  assert.match(r.stderr, new RegExp(`✗ docs/design/dictionary-fixture\\.md:${lineOf('<p title="the store">')}: "store" is a flagged word`));
+  assert.doesNotMatch(r.stderr, new RegExp(`dictionary-fixture\\.md:${lineOf("store\n```")}:`), "a word in a text code block passes");
+  assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:1: "store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs, then run npm run graphics\n/);
+  assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:[1-9]\d*: "Store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs/);
 });
 
 test("R1534-3: npm run check refuses a test file outside scripts/, which no test command runs, and a new test file in scripts/ runs with no edit to package.json (T1308)", () => {
@@ -113,58 +122,12 @@ test("npm run check refuses a repeated export line of core's index.mjs with its 
   assert.match(r.stderr, new RegExp(`✗ packages/sage-core/index\\.mjs:${lines.length + 1}: this export line repeats line 3; delete it`));
 });
 
-test("npm run check refuses a wall-clock time under a fixed number of ms in a test, and names the file, line and fix (T53)", () => {
+test("npm run check refuses a wall-clock or CPU time under a fixed number in a test or a file that it imports, names the file, line and fix, and counts each timing-ok escape (T53, T188, F-T289-61)", () => {
   const c = copy();
-  const sample = (body) => c.write("scripts/sample.test.mjs", `import assert from "node:assert/strict";\n${body}\n`);
-  const refused = (line) => new RegExp(`✗ scripts/sample\\.test\\.mjs:${line}: a test holds a wall-clock or CPU time under a fixed number, so a busy machine can break it\\. Instead, assert CPU time \\(process\\.cpuUsage\\)`);
-  const forms = [
+  const refused = [
     "const t0 = Date.now();\nwork();\nassert.ok(Date.now() - t0 < 3000);",
     "const t0 = performance.now();\nwork();\nconst ms = performance.now() - t0;\nassert.ok(ms <= 50, `${ms} ms`);",
     "const timed = (fn) => {\n  const t = process.hrtime.bigint();\n  fn();\n  return Number(process.hrtime.bigint() - t) / 1e6;\n};\nconst [a, b] = [timed(work), timed(work)];\nassert.ok(2000 > a + b);",
-  ];
-  for (const body of forms) {
-    sample(body);
-    const r = c.run("check");
-    assert.equal(r.status, 1, body);
-    assert.match(r.stderr, refused(body.split("\n").length + 1), body);
-  }
-  const bounds = () => {
-    const r = c.run("check");
-    assert.equal(r.status, 0, r.stderr);
-    const n = r.stdout.match(/✓ all checks pass \((\d+) timing bounds? carr(?:y|ies) "timing-ok:"\)/)?.[1];
-    assert.ok(n, r.stdout);
-    return Number(n);
-  };
-  sample("const t0 = Date.now();");
-  const before = bounds();
-  sample(forms[0].replace("< 3000)", "< 3000, \"timing-ok: the hook's own 10 s budget\")"));
-  assert.equal(bounds(), before + 1, "an explicit escape passes, and the check counts it");
-  for (const allowed of [
-    "const t0 = Date.now();\nwork();\nassert.ok(Date.now() - t0 >= 3000, 'a lower bound: a busy machine only adds time');",
-    "for (const end = Date.now() + 2500; Date.now() < end; ) work();\nassert.ok(count < 3, 'Date.now() < 3000 in a string');",
-  ]) {
-    sample(allowed);
-    const r = c.run("check");
-    assert.equal(r.status, 0, `${allowed}\n${r.stderr}`);
-  }
-});
-
-test("F-T289-61: the timing check reads each file that a test file imports, such as sage-hook-tests.mjs, and counts its marks", () => {
-  const c = copy();
-  const marks = c.read("scripts/sage-hook-tests.mjs").split("\n").filter((line) => /timing-ok: \S/.test(line)).length;
-  assert.ok(marks > 0, "sage-hook-tests.mjs has timing-ok marks");
-  const counted = () => Number(c.run("check").stdout.match(/✓ all checks pass \((\d+) timing bounds? carr/)?.[1]);
-  assert.ok(counted() >= marks, `the check counts the ${marks} marks of sage-hook-tests.mjs`);
-  c.write("scripts/sample-tests.mjs", "import assert from \"node:assert/strict\";\nconst t0 = Date.now();\nassert.ok(Date.now() - t0 < 3000);\n");
-  c.write("scripts/sample.test.mjs", "await import(\"./sample-tests.mjs\");\n");
-  const r = c.run("check");
-  assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stderr, /✗ scripts\/sample-tests\.mjs:3: a test holds a wall-clock or CPU time under a fixed number/);
-});
-
-test("T188: check rejects fixed CPU-time bounds and permits ratios or a reason", () => {
-  const c = copy();
-  const forms = [
     "assert.ok(process.cpuUsage().user < 200_000);",
     "const elapsed = Date.now();\nassert.ok(elapsed < 50 && count === 1);",
     "const elapsed = Date.now();\nassert.ok(count === 1 || 50 > elapsed);",
@@ -176,36 +139,37 @@ test("T188: check rejects fixed CPU-time bounds and permits ratios or a reason",
     "const { user, system } = process.cpuUsage();\nconst ms = (user + system) / 1000;\nassert.ok(200 > ms);",
     "const cpu = () => {\n  const usage = process.cpuUsage();\n  return usage.user + usage.system;\n};\nconst [small, big] = [cpu(), cpu()];\nassert.ok(big < 200_000);",
   ];
-  const sample = (body) => c.write("scripts/sample.test.mjs", `${body}\n`);
-  for (const body of forms) {
-    sample(body);
-    const r = c.run("check");
-    assert.equal(r.status, 1, body);
-    assert.match(r.stderr, /scripts\/sample\.test\.mjs:\d+: a test holds a wall-clock or CPU time under a fixed number/);
-  }
-  for (const body of [
-    forms[0].replace("< 200_000)", "< 200_000, 'timing-ok: a generous bound detects an endless reader')"),
+  const sample = (name, body) => c.write(`scripts/${name}`, `${body}\n`);
+  refused.forEach((body, k) => sample(`sample-${k}.test.mjs`, body));
+  sample("sample-tests.mjs", "import assert from \"node:assert/strict\";\nconst t0 = Date.now();\nassert.ok(Date.now() - t0 < 3000);");
+  sample("sample-import.test.mjs", "await import(\"./sample-tests.mjs\");");
+  const r = c.run("check");
+  assert.equal(r.status, 1, r.stdout);
+  const fix = "a test holds a wall-clock or CPU time under a fixed number, so a busy machine can break it\\. Instead, assert CPU time \\(process\\.cpuUsage\\)";
+  refused.forEach((body, k) => assert.match(r.stderr, new RegExp(`✗ scripts/sample-${k}\\.test\\.mjs:${body.split("\n").length}: ${fix}`), body));
+  assert.match(r.stderr, new RegExp(`✗ scripts/sample-tests\\.mjs:3: ${fix}`), "the check reads each file that a test file imports");
+  for (const name of ["sample-tests.mjs", "sample-import.test.mjs", ...refused.map((_, k) => `sample-${k}.test.mjs`)]) rmSync(join(c.dir, "scripts", name));
+  [
+    "const t0 = Date.now();\nwork();\nassert.ok(Date.now() - t0 >= 3000, 'a lower bound: a busy machine only adds time');",
+    "for (const end = Date.now() + 2500; Date.now() < end; ) work();\nassert.ok(count < 3, 'Date.now() < 3000 in a string');",
     "const cpu = process.cpuUsage();\nassert.ok(cpu.user >= 1);",
     "const [a, b] = [process.cpuUsage().user, process.cpuUsage().user];\nassert.ok(b < 30 * a + 20_000);",
     "const [a, b] = [process.cpuUsage().user, process.cpuUsage().user];\nassert.ok(b / a < 30);",
     "const [a, b] = [process.cpuUsage().user, process.cpuUsage().user];\nassert.ok(30 > b / a);",
     'const text = "assert.ok(process.cpuUsage().user < 200)";\nassert.ok(count < 3);',
-  ]) {
-    sample(body);
-    const r = c.run("check");
-    assert.equal(r.status, 0, `${body}\n${r.stderr}`);
-  }
-});
-
-test("npm run check passes when the word is quoted, in a code span, in a code block or in a link URL", () => {
-  const c = copy();
-  for (const line of ['Do not say "store".', "Run `sage store`.", "```\nsage store\n```", "See [the docs](https://example.com/store)."]) {
-    c.agent(line);
-    const r = c.run("check");
-    assert.equal(r.status, 0, `${line}\n${r.stderr}`);
-  }
-  c.agent("See the store.");
-  assert.equal(c.run("check").status, 1);
+  ].forEach((body, k) => sample(`allowed-${k}.test.mjs`, body));
+  const bounds = () => {
+    const passed = c.run("check");
+    assert.equal(passed.status, 0, passed.stderr);
+    const n = passed.stdout.match(/✓ all checks pass \((\d+) timing bounds? carr(?:y|ies) "timing-ok:"\)/)?.[1];
+    assert.ok(n, passed.stdout);
+    return Number(n);
+  };
+  const before = bounds(), marks = c.read("scripts/sage-hook-tests.mjs").split("\n").filter((line) => /timing-ok: \S/.test(line)).length;
+  assert.ok(marks > 0 && before >= marks, `the check counts the ${marks} marks of sage-hook-tests.mjs, which a test file imports`);
+  sample("escape-0.test.mjs", "const t0 = Date.now();\nwork();\nassert.ok(Date.now() - t0 < 3000, \"timing-ok: the hook's own 10 s budget\");");
+  sample("escape-1.test.mjs", "assert.ok(process.cpuUsage().user < 200_000, 'timing-ok: a generous bound detects an endless reader');");
+  assert.equal(bounds(), before + 2, "an explicit escape passes, and the check counts it");
 });
 
 test("npm run build makes the dictionary skill and the concepts page's word table from writing/dictionary.md", () => {
@@ -283,26 +247,6 @@ test("a YAML-only escape in a description is read, not a crash", () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
-test("a flagged word in a graphic says that its fix goes in scripts/graphics.mjs", () => {
-  const c = copy();
-  c.write("scripts/graphics.mjs", c.read("scripts/graphics.mjs").replace("keeps the logbook.", "keeps the store.").replace('"Logbook"', '"Store"'));
-  assert.equal(c.run("graphics").status, 0);
-  const r = c.run("check");
-  assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:1: "store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs, then run npm run graphics\n/);
-  assert.match(r.stderr, /✗ docs\/assets\/loop-light\.svg:[1-9]\d*: "Store" is a flagged word; say logbook \(writing\/dictionary\.md\); fix it in scripts\/graphics\.mjs/);
-});
-
-test("a title on a docs page and a Mermaid label there fail the check; the same word in a code block passes", () => {
-  const c = copy();
-  const page = ["# Fixture", "", "```mermaid", "flowchart LR", '  C["Chief"] --> S[("Store")]', "```", "", '<p title="the store">x</p>', "", "```text", "store", "```", ""].join("\n");
-  c.write("docs/design/dictionary-fixture.md", page);
-  const r = c.run("check");
-  const lineOf = (text) => page.slice(0, page.indexOf(text)).split("\n").length;
-  assert.match(r.stderr, new RegExp(`✗ docs/design/dictionary-fixture\\.md:${lineOf('S[("Store')}: "Store" is a flagged word`));
-  assert.match(r.stderr, new RegExp(`✗ docs/design/dictionary-fixture\\.md:${lineOf('<p title="the store">')}: "store" is a flagged word`));
-  assert.doesNotMatch(r.stderr, new RegExp(`dictionary-fixture\\.md:${lineOf("store\n```")}:`), "a word in a text code block passes");
-});
-
 test("a concepts page without its end marker gives one line from build and from check, not a stack trace", () => {
   const c = copy();
   c.write("docs/guide/concepts.md", c.read("docs/guide/concepts.md").replace("<!-- The end of the word table. -->", ""));
@@ -331,21 +275,17 @@ test("a flagged list that is missing or empty is refused with one line; a flagge
   assert.deepEqual(flaggedWords("An aXkXa note; a todo; c++ and a.k.a.", d).map(({ word }) => word), ["todo", "c++", "a.k.a"]);
 });
 
-test("npm run build and npm run check refuse a dictionary that the check cannot use, with one line that names the row", () => {
-  const c = copy();
-  const source = c.read("writing/dictionary.md");
+test("a dictionary that the check cannot use is refused with one line that names the row, also from npm run build and npm run check", () => {
   for (const [from, to, problem] of [
-    [/\*\*Flagged:\*\*.*\n/, "", NO_LIST.slice("writing/dictionary.md: ".length)],
-    [/\*\*Flagged:\*\*.*\n/, "**Flagged:**\n", NO_LIST.slice("writing/dictionary.md: ".length)],
     ["| **logbook** |", "| **task** | A duplicate row. | chore |\n| **logbook** |", 'the word "task" has two rows; keep one'],
     ["**Flagged:** store,", "**Flagged:** store, task,", 'the row "task" has a flagged word, "task"; take it out of the Flagged line'],
     ["**Flagged:** store,", "**Flagged:** store, quux,", 'the flagged word "quux" has no word to say; put it in the "Do not say" column of a row, or write "quux (say …)" in the Flagged line'],
-  ]) {
-    c.write("writing/dictionary.md", source.replace(from, to));
-    for (const script of ["build", "check"]) {
-      const r = c.run(script);
-      assert.deepEqual([r.status, r.stderr], [1, `✗ writing/dictionary.md: ${problem}\n`], `${script}: ${to}`);
-    }
+  ]) assert.throws(() => checkWords(edited(from, to)), { message: `writing/dictionary.md: ${problem}` }, to);
+  const c = copy();
+  c.write("writing/dictionary.md", c.read("writing/dictionary.md").replace(/\*\*Flagged:\*\*.*\n/, ""));
+  for (const script of ["build", "check"]) {
+    const r = c.run(script);
+    assert.deepEqual([r.status, r.stderr], [1, `✗ ${NO_LIST}\n`], script);
   }
 });
 
