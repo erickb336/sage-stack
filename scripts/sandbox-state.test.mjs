@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -355,7 +355,7 @@ test("Codex: the guide's sage profile reads as on but may run unsandboxed, becau
 
 test("F-T1241-9: the guide keeps .git/hooks and .git/config read-only under a writable .git, and the line names them when they are gone", (t) => {
   const s = scratch(t);
-  assert.deepEqual(parseToml(CODEX_BLOCK).permissions.sage.filesystem[":workspace_roots"], { ".git": "write", ".git/hooks": "read", ".git/config": "read" });
+  assert.deepEqual({ ...parseToml(CODEX_BLOCK).permissions.sage.filesystem[":workspace_roots"] }, { ".git": "write", ".git/hooks": "read", ".git/config": "read" });
   for (const gone of ['".git/hooks" = "read"\n', '".git/config" = "read"\n']) {
     s.codex(`${NEVER}${CODEX_BLOCK.replace(gone, "")}`);
     assert.deepEqual(s.state("codex").missing, ['".git/hooks" = "read" and ".git/config" = "read" in [permissions.sage.filesystem.":workspace_roots"]'], gone);
@@ -586,8 +586,8 @@ test("Codex: a config that sage cannot read or parse, or a profile that Codex re
     assert.deepEqual(found.writes, [], why);
     return found.reason;
   };
-  assert.match(strict(`${CODEX_BLOCK}enabled = false\n`, "a key given twice"), /^~\/\.codex\/config\.toml is not valid TOML \(TOML line \d+: enabled is given twice\)$/);
-  assert.equal(strict('default_permissions = "sage\n', "an open string"), "~/.codex/config.toml is not valid TOML (TOML line 1: line break in a string)");
+  assert.match(strict(`${CODEX_BLOCK}enabled = false\n`, "a key given twice"), new RegExp(`^~/\\.codex/config\\.toml is not valid TOML \\(TOML line ${CODEX_BLOCK.split("\n").length}: [^\\n]+\\)$`));
+  assert.match(strict('default_permissions = "sage\n', "an open string"), /^~\/\.codex\/config\.toml is not valid TOML \(TOML line 1: [^\n]+\)$/);
   assert.match(strict('default_permissions = "missing"\n', "no such profile"), /"missing" has no \[permissions\.missing\] table/);
   assert.match(strict('default_permissions = "x"\n[permissions.x]\nextends = ":danger-full-access"\n', "Codex refuses this parent"), /extends ":danger-full-access", which Codex refuses/);
   assert.match(strict('default_permissions = "x"\n[permissions.x]\nextends = "y"\n[permissions.y]\nextends = "x"\n', "a loop"), /extends itself/);
@@ -727,7 +727,6 @@ test("F-T1241-87, F-T1241-89: a mistyped config value that reaches a strict reas
     ['default_permissions = "x"\n[permissions.x]\nextends = ":workspace"\n[permissions.x.filesystem]\n"rel\\npath" = "write"\n', 'filesystem."rel\\npath" is not a path that sage knows'],
     ['default_permissions = "x"\n[permissions.x]\nextends = ":workspace"\n[permissions.x.workspace_roots]\n"r\\n" = 1\n', 'workspace_roots."r\\n" is not true or false'],
     ['[profiles."f\\n"]\nsandbox_mode = "read-only"\n', '[profiles.f\\n] sets sandbox_mode, and sage does not follow profiles'],
-    ['"a\\nb" = 1\n"a\\nb" = 2\n', '~/.codex/config.toml is not valid TOML (TOML line 2: a\\nb is given twice)'],
   ]) {
     s.codex(config);
     const [, codex] = oneLinePerProvider(s);
@@ -791,34 +790,19 @@ test("F-T1241-8: sage sandbox in each plugin prints the reader's lines for the m
   assert.match(entries.stderr, /run it with the Claude Code plugin's sage\.mjs/);
 });
 
-test("the guide's blocks parse: the JSON block as JSON, the TOML block with core's reader and with Python's tomllib", (t) => {
+test("the guide's blocks parse: the JSON block as JSON, the TOML block with core's reader", () => {
   const json = JSON.parse(CLAUDE_BLOCK);
   assert.deepEqual(Object.keys(json.sandbox), ["enabled", "failIfUnavailable", "allowUnsandboxedCommands", "autoAllowBashIfSandboxed", "excludedCommands", "filesystem"]);
   assert.equal(json.sandbox.excludedCommands.length, entries().length, "the block has a line for each line of sage sandbox entries");
-  const toml = parseToml(CODEX_BLOCK);
+  const toml = JSON.parse(JSON.stringify(parseToml(CODEX_BLOCK)));
   assert.equal(toml.default_permissions, "sage", "the top line is a top-level key, not a key of a table");
   assert.deepEqual(toml.permissions.sage.filesystem, { "~/sage-worktrees": "write", "~/.config/sage-board": "deny", ":workspace_roots": { ".git": "write", ".git/hooks": "read", ".git/config": "read" } });
-  const s = scratch(t);
-  const python = spawnSync("python3", ["-I", "-c", "import json, sys, tomllib; print(json.dumps(tomllib.loads(sys.stdin.read())))"], { input: CODEX_BLOCK, env: { PATH: process.env.PATH, HOME: s.home }, encoding: "utf8" });
-  if (python.error || python.status !== 0) return t.skip(`python3 with tomllib is not here: ${python.error?.message ?? python.stderr}`);
-  assert.deepEqual(JSON.parse(python.stdout), toml);
 });
 
-test("core's TOML reader reads what tomllib reads, and refuses what TOML refuses", (t) => {
-  const sample = [
-    "# a comment", 'model = "m" # a comment after a value', "n = 1_000", "hex = 0xff", "f = -1.5e3", "yes = true",
-    'text = """', "a line [not a table]", 'x = 1', '"""', "raw = '''C:\\path'''", 'escaped = "tab\\tu\\u00e9 \\"q\\""', 'joined = """a \\', '    b"""',
-    "roots = [", '  "/a", # one', "  '~/b',", "]", 'inline = { a = 1, "b.c" = { d = true } }', '"quoted key".x = "y"',
-    "[permissions.sage]", 'extends = ":workspace"', '[permissions.sage.filesystem.":workspace_roots"]', '".git" = "write"',
-    "[[skills.config]]", 'path = "a"', "[[skills.config]]", 'path = "b"', "[skills.config.sub]", "q = 2",
-  ].join("\n") + "\n";
-  const read = parseToml(sample);
-  assert.equal(read.text, "a line [not a table]\nx = 1\n");
-  assert.equal(read.joined, "a b");
-  assert.deepEqual(read.skills.config, [{ path: "a" }, { path: "b", sub: { q: 2 } }]);
-  const s = scratch(t);
-  const python = spawnSync("python3", ["-I", "-c", "import json, sys, tomllib; print(json.dumps(tomllib.loads(sys.stdin.read())))"], { input: sample, env: { PATH: process.env.PATH, HOME: s.home }, encoding: "utf8" });
-  if (!python.error && python.status === 0) assert.deepEqual(JSON.parse(python.stdout), read);
-  for (const bad of ["a = 1\na = 2", 'a = "x', "a =", "[a]\n[a]", "a = 1 b", "a = [1, 2", "a.b = 1\na = 2", "a = 007", "[x]\nk = 1\n[x.k]", 'a = """x', "a = { b = 1", "a = 1\n[[a]]"])
-    assert.throws(() => parseToml(bad), /^Error: TOML line \d+: /, JSON.stringify(bad));
+test("a copy of core's TOML reader and parser with no node_modules loads, and a parse names the fix", async (t) => {
+  const dir = mkdtempSync(join(BASE, "sage-toml-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ["toml.mjs", "toml-parser.mjs"]) copyFileSync(join(ROOT, "packages/sage-core", name), join(dir, name));
+  const copy = await import(pathToFileURL(join(dir, "toml.mjs")).href);
+  assert.throws(() => copy.parseToml("a = 1\n"), /install the pinned smol-toml package \(npm ci\), or use the built plugin/);
 });
