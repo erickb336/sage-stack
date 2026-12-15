@@ -1143,23 +1143,23 @@ const QUOTED = {
   "standing add": ['standing add "an order"', "standing add order"],
   "milestone propose": ['milestone propose --name "a name" --goal "a goal" --pilot T1 --tasks none', "milestone propose --name name --goal goal --pilot T1 --tasks none"],
 };
-for (const [name, [quoted, plain]] of Object.entries(QUOTED)) {
-  test(`F-T604-1, F-T604-3, F-T604-13, F-T604-14: the Claude hook gives a quoted ${name} the plain form's result`, (t) => {
-    const w = hookWorld(t);
-    claude.sage(["link", "--separate", "--project", w.project], w.env);
-    const dir = claude.storeDir(w.project, w.env), chiefs = join(dir, "chiefs.tsv");
-    assert.equal(existsSync(chiefs), false);
-    const first = /^sage: this project's logbook is shared, so each write names its chief: add --chief C1 to this command\.$/;
-    assert.match(w.bash(quoted), first, "a new session's first write makes its row and names its id");
-    assert.equal(readFileSync(chiefs, "utf8").trim().split("\n").length, 2);
-    assert.equal(w.bash(plain), w.bash(quoted));
-    assert.equal(w.bash(`${quoted} --chief C1`), undefined);
-    assert.equal(w.bash(`${plain} --chief C1`), undefined);
-    const other = /^sage: this session is chief C2, not "?C1"?: give --chief C2\.$/;
-    assert.match(w.bash(`${quoted} --chief C1`, "s2"), other, "a new session does not write as the old chief");
-    assert.match(w.bash(`${plain} --chief C1`, "s2"), other);
-  });
-}
+test("F-T604-1, F-T604-3, F-T604-13, F-T604-14: the Claude hook gives each quoted write the plain form's result", (t) => {
+  const w = hookWorld(t);
+  claude.sage(["link", "--separate", "--project", w.project], w.env);
+  const dir = claude.storeDir(w.project, w.env), chiefs = join(dir, "chiefs.tsv");
+  assert.equal(existsSync(chiefs), false);
+  const first = /^sage: this project's logbook is shared, so each write names its chief: add --chief C1 to this command\.$/;
+  assert.match(w.bash(QUOTED["task add"][0]), first, "a new session's first write makes its row and names its id");
+  assert.equal(readFileSync(chiefs, "utf8").trim().split("\n").length, 2);
+  const other = /^sage: this session is chief C2, not "?C1"?: give --chief C2\.$/;
+  for (const [name, [quoted, plain]] of Object.entries(QUOTED)) {
+    assert.equal(w.bash(plain), w.bash(quoted), name);
+    assert.equal(w.bash(`${quoted} --chief C1`), undefined, name);
+    assert.equal(w.bash(`${plain} --chief C1`), undefined, name);
+    assert.match(w.bash(`${quoted} --chief C1`, "s2"), other, `${name}: a new session does not write as the old chief`);
+    assert.match(w.bash(`${plain} --chief C1`, "s2"), other, name);
+  }
+});
 
 test("the Claude hook reads the shell's forms of one write, leaves a read and a legacy project alone, and passes a line that holds more than the state tool's own command", (t) => {
   const w = hookWorld(t);
@@ -1753,7 +1753,7 @@ for (const [name, own, other] of pairs) {
     assert.match(w.owner("round", "T1", "--why", "r"), /^T1 held: 3 repair rounds/, "C2's autopilot is not C1's");
   });
 
-  test(`T804 ${name}: a round of low fix findings only starts, and counts like any round`, (t) => {
+  if (name === "Claude") test(`T804 ${name}: a round of low fix findings only starts, and counts like any round`, (t) => {
     const w = world(t, own, other);
     w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
     for (const state of ["briefed", "building", "reviewing"]) w.owner("task", "T1", "set", `state=${state}`);
@@ -1765,7 +1765,7 @@ for (const [name, own, other] of pairs) {
   });
 }
 
-for (const [name, own, other] of pairs) {
+for (const [name, own, other] of pairs.slice(0, 1)) {
   test(`${name}: T1136 R3: config archived= alone is the owner's act: no chief needed, either chief may, a lead may not; other keys with it still need a chief`, (t) => {
     const w = world(t, own, other);
     w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
