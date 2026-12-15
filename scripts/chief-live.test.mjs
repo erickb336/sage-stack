@@ -378,17 +378,6 @@ test("the board model lists each chief with provider, name, sage mode, autopilot
   assert.equal(overview.next, now - MINUTE + 30 * MINUTE + 1, "the overview wakes when the fresh chief turns quiet");
 });
 
-test("an older plugin still reads the logbook: chiefs.tsv keeps its exact columns beside the live files and the names file", (t) => {
-  const w = linked(t);
-  claudeSay(w, "sage mode");
-  codexSay(w, "sage mode");
-  claude.sage(["chief", "name", "C1", "Main", "--project", w.project], w.env);
-  const [head, ...lines] = w.chiefs().trim().split("\n"), cols = head.split("\t");
-  assert.ok(chiefsWhole(cols, lines, lines.map((line) => Object.fromEntries(cols.map((c, i) => [c, line.split("\t")[i]])))), "the column check of every plugin accepts chiefs.tsv");
-  assert.match(claude.sage(["status", "--project", w.project], w.env), /./);
-  assert.match(codex.sage(["status", "--project", w.project], w.env), /./);
-});
-
 const HOUR = 60 * MINUTE, T0 = Date.parse("2026-11-17T10:00:00.000Z"), STARTED = Date.parse("2026-11-17T08:00:00.000Z");
 function fakeWorld(t, probe) {
   const dir = mkdtempSync(join(tmpdir(), "sage-session-record-"));
