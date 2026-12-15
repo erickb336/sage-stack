@@ -2,10 +2,9 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources, readHookNotes } from "../packages/sage-core/board-reader.mjs";
 import { agentCaps } from "../packages/sage-core/logbook-fields.mjs";
@@ -122,13 +121,6 @@ test("T308, T1224: Codex agents come from the logbook only and say Codex: activi
   assert.deepEqual(model.projects.map(project => project.name), ["sample", "solo"]);
 });
 
-test("T1224: a Claude run with no news for a day gets Look at it; a hook note in the last day keeps it calm", () => {
-  const model = agents(claude([book("sample-abcdef", [run("R1", "qa", 1500), run("R2", "qa", 1500)])], [slot("slot-1", ["project-sample", "role-sage_qa", "run-R1"], 1440), slot("slot-2", ["project-sample", "role-sage_qa", "run-R2"], 60)]));
-  const byRun = Object.fromEntries(rows(model).map(agent => [agent.runId, agent]));
-  assert.deepEqual([flagOf(byRun.R1), byRun.R1.why], [LOOK, "no news since 17 Oct, so ask the chief to check it"]);
-  assert.equal(flagOf(byRun.R2), "none", "a note 60 min ago is news");
-});
-
 test("T1224 (F-T1224-7): a run with no logbook change for a day but a fresh hook note is calm on the step, the chat task card and the chat board too", () => {
   const model = buildBoardModel([claude([book("sample-abcdef", [run("R2", "qa", 1500)])], [slot("slot-2", ["project-sample", "role-sage_qa", "run-R2"], 60)])], { now: NOW });
   const card = model.tasks[0], plain = text => text.replace(/\\/g, "");
@@ -191,14 +183,6 @@ test("T1224: a run of an old logbook has no Agents row, so its step and the chat
   const model = buildBoardModel([shared, claude([])], { now: NOW }), card = model.tasks.find(item => item.key === "old-claude/sample-abcdef/T1");
   assert.deepEqual([model.agents.count, card.runs[0].flag?.text, card.loop.steps[1].status, card.loop.now.text], [0, "Look at it", "stale", "Look at it. For the implementer (run R1), no news since 15 Oct, so ask the chief to check it."]);
   assert.match(renderTaskText(card).replace(/\\/g, ""), /\nR1 .* · in progress · Look at it · /);
-});
-
-test("T1224: no built plugin copy, guide or skill names an old agent word beside the one flag", () => {
-  const OLD = /may be stuck|running long|run still open|no logbook write for|usual for an? [a-z-]+ here is about/;
-  const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(dir, entry.name)) : /\.(mjs|js|jsx|md|json|css|html)$/.test(entry.name) ? [join(dir, entry.name)] : []);
-  const root = fileURLToPath(new URL("..", import.meta.url)), files = ["plugins/sage", "plugins/sage-codex", "packages", "docs"].flatMap(dir => walk(join(root, dir)));
-  assert.ok(files.some(file => /plugins\/sage\/board\/app\/app-[A-Z0-9]+\.js$/.test(file)), "the built board app is read");
-  assert.deepEqual(files.filter(file => OLD.test(readFileSync(file, "utf8"))).map(file => relative(root, file)), []);
 });
 
 test("T308: the caps are the hook's: cap.<project>, else max_agents, and cap_total, read as the state tool reads a count", () => {

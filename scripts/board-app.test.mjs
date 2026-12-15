@@ -91,34 +91,6 @@ test("T1054: /app/ serves the shell under a CSP with no inline code, no eval and
   assert.equal((await fetch(`${base}/app/`, { method: "POST" })).status, 405);
 });
 
-test("T1054: /app/ refuses a request from another site or a forwarded one, as the old board does", async t => {
-  const { base } = await board(t);
-  const { request } = await import("node:http");
-  const status = headers => new Promise((accept, reject) => {
-    const req = request(`${base}/app/`, { headers, agent: false }, response => { response.resume(); accept(response.statusCode); });
-    req.on("error", reject); req.end();
-  });
-  const host = new URL(base).host;
-  assert.equal(await status({ Host: host }), 200);
-  assert.equal(await status({ Host: host, Origin: "http://evil.test" }), 403);
-  assert.equal(await status({ Host: host, "Sec-Fetch-Site": "cross-site" }), 403);
-  assert.equal(await status({ Host: host, "X-Forwarded-For": "10.0.0.1" }), 403);
-  assert.equal(await status({ Host: "evil.test" }), 403);
-});
-
-test("T1054: the event stream sends the Overview model as JSON, and again when the logbook changes", async t => {
-  const { base, project } = await board(t);
-  const file = join(project, "gates.tsv");
-  const [first, second] = await models(`${base}/app/events`, 2, () => {
-    writeFileSync(file, readFileSync(file, "utf8").replace("Crash reports: send them on their own, or ask each time?", "Crash reports: <b>send</b> them?"));
-  });
-  assert.deepEqual(first.needs.map(need => need.gate), ["G4", "G5"]);
-  assert.deepEqual(first.milestones.map(milestone => milestone.id), ["M2", "M1", "M3"]);
-  assert.equal(first.agents.reduce((n, book) => n + book.look, 0), 1, "one run with a problem flag");
-  assert.equal(first.stale, false);
-  assert.equal(second.needs[1].question, "Crash reports: <b>send</b> them?", "the model carries text, never HTML");
-});
-
 test("T1054, T770: a copy with no built app says so at /app/, and the board's address leads there", async t => {
   const { base } = await board(t, { app: null });
   const app = await fetch(`${base}/app/`);

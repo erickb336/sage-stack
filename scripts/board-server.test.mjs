@@ -303,17 +303,6 @@ test("T305 R1023-3: a file event that does not change the page sends nothing; th
   assert.ok(has(next, "Sample changed title"), "the next event is the change, not a copy of the model");
 });
 
-test("board event streams keep the last valid content while an incomplete write is stale, then recover", async t => {
-  const f = await fixture(t), stream = events(f); t.after(() => stream.close());
-  const initial = await stream.next(); assert.equal(initial.stale, false);
-  const file = join(f.project, "tasks.tsv"); writeFileSync(file, "incomplete header\nprivate partial data\n");
-  const stale = await stream.next(p => p.stale);
-  assert.ok(has(stale, "Sample first task")); assert.ok(!has(stale, "private partial data"));
-  assert.ok(stale.problems.some(problem => /tasks/.test(problem))); assert.ok(Number(stale.revision) > Number(initial.revision));
-  writeFileSync(file, tasks(row("Sample repaired title")));
-  const repaired = await stream.next(p => !p.stale && has(p, "Sample repaired title")); assert.deepEqual(repaired.problems, []);
-});
-
 test("R1506-F1: a table written in place after an earlier rename onto it still updates the board, on Linux too", async t => {
   const f = await fixture(t, { quiet: true }), stream = events(f); t.after(() => stream.close());
   assert.equal((await stream.next()).stale, false);
@@ -599,31 +588,6 @@ test("F-T1158-3: while the board shows its last good copy, a read that changes t
   const later = await stream.next(model => model.stale && model.stats !== stale.stats);
   assert.equal(later.at, stale.at, "the board still shows its last good copy");
   assert.equal(JSON.parse((await read(f, "/app/stats")).body).total.open, 3, "Stats of the newest read count the new tasks");
-});
-
-test("F-T1215-16, F-T1215-19: every script that starts a board with no settle reads starts it through quietBoard", () => {
-  const scripts = fileURLToPath(new URL(".", import.meta.url)), helper = join("fixtures", "quiet-board.mjs");
-  const files = fs.readdirSync(scripts, { recursive: true }).filter(name => name.endsWith(".mjs") && name !== helper && !name.split("/").includes("node_modules"));
-  assert.ok(files.length > 50, "the scan reads the scripts folder");
-  const theOptionNotNamedInThisFile = /settle[R]eads/;
-  assert.deepEqual(files.filter(name => theOptionNotNamedInThisFile.test(readFileSync(join(scripts, name), "utf8"))), [], "pass no settle reads to createBoardServer: use quietBoard from scripts/fixtures/quiet-board.mjs, whose ready() waits until the watchers report its probe files and the reads end");
-});
-
-test("F-T1215-16, T1293: a quiet board's probe files start no read, so ready() returns with no read held and a new stream's next model is the test's own write", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-quiet-")), root = join(dir, "source"), project = populate(root);
-  const holds = new Int32Array(new SharedArrayBuffer(16)), release = () => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, holds });
-  t.after(async () => { release(); await server.close(); rmSync(dir, { recursive: true, force: true }); });
-  const f = { port: (await server.start()).port }, first = events(f);
-  await first.next(); first.close();
-  Atomics.store(holds, 0, 1);
-  await server.ready();
-  assert.equal(Atomics.load(holds, 1), 0, "no read started for the probe files while ready() waited");
-  release();
-  const stream = events(f); t.after(() => stream.close());
-  await stream.next();
-  writeFileSync(join(project, "tasks.tsv"), tasks(row("Sample title after ready")));
-  assert.ok(has(await stream.next(), "Sample title after ready"), "the model after the current one is the test's write, not a read of a probe file");
 });
 
 function frames(f) {

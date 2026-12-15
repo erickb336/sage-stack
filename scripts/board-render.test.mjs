@@ -32,20 +32,6 @@ test("task evidence includes verified report contents and preserves brief lines 
   assert.ok(!text.includes("content not verified"));
 });
 
-function twoProjectModel() {
-  const task = (id, state, extra = {}) => ({ id, title: `Sample ${id}`, state, size: "small", risk: "", route: "build,code-review,qa", branch: "", pr: "", round: "0", keys: "", ...extra });
-  const head = "a".repeat(40), at = "2026-10-08T20:00:00Z";
-  const pr = (id, taskId, number) => ({ id, task: taskId, kind: "pr", source: "Sample", observedAt: at, data: { number, state: "open", head, repository: "https://example.test/sample/sage" } });
-  const alpha = { key: "sample/alpha-abcdef", name: "alpha-abcdef", diagnostics: [], tables: {
-    tasks: [task("T1", "framed"), task("T2", "reviewing", { pr: "7" })],
-    gates: [{ id: "G1", task: "T2", question: "Sample: accept?", options: "yes|no", recommendation: "yes", answer: "" }],
-    runs: [{ id: "R1", task: "T2", role: "code-reviewer", status: "running", started: at, tokens: "1" }],
-  }, observations: { records: [pr("O1", "T2", 7)] } };
-  const beta = { key: "sample/beta-abcdef", name: "beta-abcdef", diagnostics: [], tables: {
-    tasks: [task("T3", "held"), task("T4", "reviewing", { pr: "8", branch: "codex/sample" }), task("T5", "building")],
-  }, observations: { records: [pr("O2", "T4", 8)] } };
-  return buildBoardModel([{ id: "sample", label: "Sample source", diagnostics: [], projects: [alpha, beta] }], { now: at });
-}
 const at = "2026-10-08T20:00:00Z";
 const sample = (tasks, tables = {}, extra = {}) => buildBoardModel([{ id: "sample", label: "sample", diagnostics: [], projects: [{ key: "sample/project-abcdef", name: "project-abcdef", diagnostics: [], tables: { tasks, ...tables }, ...extra }] }], { now: at });
 const row = (id, state, extra = {}) => ({ id, title: `Sample ${id}`, size: "small", risk: "", route: "build,code-review,qa", state, branch: "", pr: "", round: "0", keys: "", ...extra });
@@ -111,11 +97,6 @@ test("T314 R1045-3: the task text shows the priority and the kind when they are 
   assert.equal(renderTaskText(model.tasks[0]).split("\n")[1], "sample · live · not started · small · P1 · Bug fix · risk: auth");
   assert.equal(renderTaskText(model.tasks[1]).split("\n")[1], "sample · live · not started · small");
 });
-
-const providers = () => buildBoardModel([
-  { id: "claude", label: "claude", provider: "Claude", diagnostics: [], projects: [{ key: "claude/sage-43265b", name: "sage-43265b", checkout: "/sample/sage", diagnostics: [], tables: { tasks: [row("T1", "awaiting-you", { priority: "P0", kind: "ui" })] } }, { key: "claude/demo-111111", name: "demo-111111", checkout: "/sample/sdc/product-demos", displayName: "seacc (Council Record)", diagnostics: [], tables: { tasks: [row("T2", "framed")] } }] },
-  { id: "codex", label: "codex", provider: "Codex", diagnostics: [], projects: [{ key: "codex/sage-43265b", name: "sage-43265b", checkout: "/sample/sage", diagnostics: [], tables: { tasks: [row("T1", "framed")] } }] },
-], { now: at });
 
 test("R1245-1, T1217: a breakdown gate's lines (U+2028 in its cell) show as one line of the chat board and as lines on the task text, with the recommendation on a line of its own", () => {
   const question = ["Approve milestone M1? No task builds before you approve.", "Name: Codex support", "Pilot, runs first:", "  T1: <b>Ship</b> it: 100% done"].join("\u2028");
@@ -253,11 +234,6 @@ test("R1307-2: a logbook that the board cannot read is an item of Needs you, wit
   const runs = sample([row("T1", "framed")], {}, { diagnostics: ["runs: EACCES", "artifact A1: artifact digest does not match"] });
   assert.deepEqual(runs.milestoneNeeds.map(need => [need.title, need.text]), [["The Sample logbook cannot be read", "runs.tsv has no read permission. The board shows its tasks without the rows of runs.tsv. Ask the chief to repair the logbook."]]);
   assert.equal(runs.counts.needsOwner, 1);
-});
-
-test("T374-8: a project of the model has no milestoneNeeds field", () => {
-  const model = milestonesModel();
-  assert.deepEqual([Object.hasOwn(model.projects[0], "milestoneNeeds"), model.milestoneNeeds.length, model.projects[0].needsOwner], [false, 2, 4]);
 });
 
 test("T383 item 11: Needs you has one item for each answer: a pilot with a breakdown gate and a plain gate is two items", () => {

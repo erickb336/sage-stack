@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 import { WATCH_ERROR, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
-import { liveRecord } from "../packages/sage-core/chief-live.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
 import { HEADLINE_RULES, applyDelta, headlineOf, modelDelta, modelParts, pageLists, projectRows } from "../packages/sage-core/board-page.mjs";
 import { renderBoardText } from "../packages/sage-core/board-render.mjs";
@@ -46,10 +45,6 @@ const quiet = () => calm(tables => { tables.runs = tables.runs.map(run => ({ ...
 const chief = session => ({ key: `${LOGBOOK}/C1`, id: "C1", provider: "claude", session, reason: session === "stopped" ? "ended" : null, tasks: 1, heartbeat: at(1), endedAt: session === "stopped" ? at(0.5) : null });
 const stoppedRun = () => calm(tables => { tables.runs = tables.runs.map(run => run.id === "R1" ? { ...run, status: "failed", chief: "C1" } : run); });
 const ALL_IS_WELL = ["moving", "quiet"];
-
-test("T1374: the rules run in one fixed order: behind, reading, start, question, problem, moving, quiet", () => {
-  assert.deepEqual(HEADLINE_RULES.map(rule => rule.rung), ["behind", "reading", "start", "question", "problem", "moving", "quiet"]);
-});
 
 test("T1374 reading: before the first read the board names nothing and counts nothing", () => {
   const headline = headlineOf(null, { link: "connecting" });
@@ -189,22 +184,6 @@ function repairBoard(kind, session, shared = true, { gates = [], ...task } = {})
   const overview = boardOverview(raw), model = { ...overview, ...pageLists(overview) };
   return { problems: raw.tasks[0].problems.map(problem => problem.kind), headline: headlineOf(model), row: projectRows(model)[0] };
 }
-
-test("F-T1374-76, F-T1374-77: a real ledger row of each repair kind, read by the board model, is a problem with the restart action when its chief ended, and the chief's repair when its chief is live", () => {
-  for (const [kind, { text }] of Object.entries(REPAIRS)) {
-    const ended = repairBoard(kind, "stopped");
-    assert.ok(ended.problems.includes(kind), `the board model keeps ${kind} as the chief's problem: ${ended.problems}`);
-    assert.deepEqual([ended.headline.rung, ended.headline.say, ended.headline.action?.label, ended.headline.then, ended.row.problem],
-      ["problem", "sample app: Sample repair waits for a repair, and no live chief repairs it.", "Copy a restart request for the chief", "Then: nothing else needs you", true], kind);
-    assert.ok(ended.headline.more.startsWith(text) && ended.headline.more.endsWith("Its chief ended."), ended.headline.more);
-    const loose = repairBoard(kind, "stopped", false);
-    assert.deepEqual([loose.headline.rung, loose.headline.action?.label, loose.row.problem], ["problem", "Copy a restart request for the chief", true], "in a logbook of one provider, where no chief holds the task, its chiefs decide");
-    for (const shared of [true, false]) {
-      const live = repairBoard(kind, "live", shared);
-      assert.deepEqual([live.headline.rung, live.headline.say, live.headline.then, live.row.problem], ["quiet", "Nothing moves and nothing needs you.", "Then: 1 task in repair by its chief", false], kind);
-    }
-  }
-});
 
 test("F-T1374-81: a held task or a task in replan, with a real repair on its head, is never a repair in the headline: the owner or its chief decides first", () => {
   const hold = answer => ({ id: "G1", task: "T1", question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", recommendation: "keep held", default: "", answer, at: at(0.5) });

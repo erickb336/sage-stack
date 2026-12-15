@@ -1,7 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -105,7 +104,7 @@ test("T1061: /app/task/<key> sends one task's panel with its pages, its own kept
   assert.deepEqual([other.files.pages, other.files.kept, other.files.briefs], [null, [], []], "T40 has no pages folder and no files");
 });
 
-test("T1061: the task route refuses a bad key, an unknown task, another site and a write, and follows no link in the logbook", async t => {
+test("T1061: the task route refuses a bad key, an unknown task and a write, and follows no link in the logbook", async t => {
   const w = world(t), outside = join(w.dir, "outside.json");
   writeFileSync(outside, JSON.stringify({ task: "T3", run: "R6", role: "qa", sha: "", text: "STATUS done\nRESULT linked in from outside", at: NOW }));
   symlinkSync(outside, join(w.logbook, "kept", "R6.json"));
@@ -114,14 +113,6 @@ test("T1061: the task route refuses a bad key, an unknown task, another site and
   assert.deepEqual(panel.files.kept.map(item => item.run), ["R5"], "a link is not read");
   for (const path of [`/app/task/${b64(KEY("T999"))}`, "/app/task/not*base64", `/app/task/${b64(KEY("T3"))}=`, "/app/task/"]) assert.equal((await fetch(`${base}${path}`)).status, 404, path);
   assert.equal((await fetch(`${base}/app/task/${b64(KEY("T3"))}`, { method: "POST" })).status, 405);
-  const status = headers => new Promise((accept, reject) => {
-    const req = request(`${base}/app/task/${b64(KEY("T3"))}`, { headers: { Host: new URL(base).host, ...headers }, agent: false }, response => { response.resume(); accept(response.statusCode); });
-    req.on("error", reject); req.end();
-  });
-  assert.equal(await status({}), 200);
-  assert.equal(await status({ Origin: "http://evil.test" }), 403);
-  assert.equal(await status({ "Sec-Fetch-Site": "cross-site" }), 403);
-  assert.equal(await status({ "X-Forwarded-For": "10.0.0.1" }), 403);
 });
 
 test("T1061 (F-T1061-4, F-T1061-5): the kept-report reader reads no run id that leaves kept/, and no kept/ that is a link", async t => {

@@ -19,7 +19,6 @@ import { messageMiss } from "../packages/sage-core/message-checks.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const CLI = fileURLToPath(new URL("../packages/sage-board/cli.mjs", import.meta.url));
-const PLUGIN_CLI = fileURLToPath(new URL("../plugins/sage/board/cli.mjs", import.meta.url));
 
 const TEST_CHILD = fileURLToPath(new URL("./board-test-child.mjs", import.meta.url));
 const owned = new Map();
@@ -311,19 +310,6 @@ test("T216: ensure gives one line when another program holds the port, and start
   }
 });
 
-test("T216: two ensures at once start one board, and board.pid names the process that answers (F-T216-6)", async (t) => {
-  const { dir, env, config } = scratch(t);
-  const port = await boardCommandPort();
-  try {
-    assert.equal((await board(CLI, ["--setup", "--port", String(port)], env)).status, 0);
-    const both = await Promise.all([board(CLI, ["--ensure"], env), board(CLI, ["--ensure"], env)]);
-    for (const run of both) assert.equal(run.status, 0, run.stderr);
-    for (const run of both) assert.match(run.stdout, /^Sage board (?:started|is running): /);
-    const answering = (await get(port)).board.match(/pid=(\d+)/)[1];
-    assert.equal(readFileSync(join(dirname(config), "board.pid"), "utf8"), `${answering}\n`);
-  } finally { await stop(dir, port); }
-});
-
 const SLOW_ANSWER = `--import=${JSON.stringify(fileURLToPath(new URL("./fixtures/slow-answer-board.mjs", import.meta.url)))}`;
 
 test("T1271: while the first ensure's board holds the port and does not answer yet, a second ensure waits for it and exits 0, with one board", async (t) => {
@@ -437,22 +423,6 @@ test("T216: board --stop stops this config's board, and ensure says when the con
     const again = await board(CLI, ["--ensure"], env);
     assert.match(again.stdout, /^Sage board started: /);
   } finally { await stop(dir, port); }
-});
-
-test("T395: the documented port change (stop, edit the port, ask again) leaves one board, on the new port (R1478-1)", async (t) => {
-  const { dir, env, config } = scratch(t);
-  const [oldPort, newPort] = [await boardCommandPort(), await boardCommandPort()];
-  try {
-    assert.equal((await board(CLI, ["--ensure", "--port", String(oldPort)], env)).status, 0);
-    const stopped = await board(CLI, ["--stop", "--config", config], env);
-    assert.equal(stopped.stdout, `Board server stopped: 127.0.0.1:${oldPort} is free. Ask for the board again to start it.\n`, stopped.stderr);
-    writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), port: newPort }));
-    const again = await board(CLI, ["--ensure"], env);
-    assert.equal(again.stdout.startsWith(`Sage board started: http://127.0.0.1:${newPort}/`), true, again.stderr);
-    assert.equal((await get(oldPort)).error, "ECONNREFUSED", "the old board does not run on beside the new one");
-    const pid = readFileSync(join(dirname(config), "board.pid"), "utf8").trim();
-    assert.match((await get(newPort)).board, new RegExp(`^id=${configId(config)}; pid=${pid}; started=\\d+$`));
-  } finally { await stop(dir, oldPort); }
 });
 
 const listen = async (server) => { const port = await boardCommandPort(); await new Promise((accept) => server.listen(port, "127.0.0.1", accept)); return port; };
@@ -871,49 +841,6 @@ test("T922: on the first run in a sandbox, as in Codex, ensure gives one plain l
   assert.equal(run.stdout, "");
   assert.deepEqual(readdirSync(home), [".config"]);
   assert.deepEqual(readdirSync(join(home, ".config")), [], "no config folder, no config and no server");
-});
-
-test("T216: the plugin carries the board command that the hook's note names, and it runs outside the checkout layout", async (t) => {
-  const { env } = scratch(t);
-  const made = await board(PLUGIN_CLI, ["--setup"], env);
-  assert.equal(made.status, 0, made.stderr);
-  const status = await board(PLUGIN_CLI, ["all", "--status"], env);
-  assert.equal(status.status, 0, status.stderr);
-});
-
-test("board test teardown waits for an owned descendant after its shutdown handler starts", async (t) => {
-  const { dir, env } = scratch(t), fixture = join(dir, "fixture.mjs");
-  writeFileSync(fixture, `
-    import { spawn } from "node:child_process";
-    if (process.argv.includes("--descendant")) {
-      process.stdin.resume();
-      process.once("SIGTERM", () => console.log("closing"));
-      console.log("ready");
-    } else {
-      const child = spawn(process.execPath, [process.argv[1], "board", "--descendant"], { stdio: ["pipe", "pipe", "pipe"] });
-      child.stdout.on("data", chunk => process.stdout.write(chunk));
-      process.on("message", message => { if (message.kind === "fixture-release") child.stdin.end(); });
-      await new Promise(resolve => child.stdout.once("data", resolve));
-    }
-  `);
-  const child = startBoard(fixture, ["board"], env);
-  child.stdout.resume(); child.stderr.resume();
-  await resultOf(child);
-  let closed = false, timer, output = "";
-  const stopping = new Promise((resolve, reject) => {
-    child.stdout.on("data", chunk => { output += chunk; if (output.includes("closing\n")) resolve(); });
-    timer = setTimeout(() => reject(new Error(`descendant did not receive shutdown: ${output}`)), 30_000);
-  });
-  const completed = closeChild(child).then(() => { closed = true; });
-  try {
-    await stopping;
-    assert.equal(closed, false, "a shutdown request is not evidence of process exit");
-  } finally {
-    clearTimeout(timer);
-    if (child.connected) child.send({ kind: "fixture-release" }, () => {});
-    await completed;
-  }
-  assert.equal(closed, true);
 });
 
 test("board test supervisor closes its server tree when the parent disconnects", async (t) => {

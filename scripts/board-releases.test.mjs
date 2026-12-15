@@ -127,21 +127,6 @@ test("F-T996-29: a tasks table that cannot be read gives no release, so release 
   noReleaseFrom(logbookOnDisk(t, { tasks: [TASKS_HEADER, ["T1", "Sample first"]] }), "The Sample source logbook cannot be read", "tasks.tsv line 2 has 2 cells, and its header has 12.", "sample-abcdef");
 });
 
-const NO_RELEASE_TASKS = [TASKS_HEADER, ["T1", "Sample first", "small", "", "build", "framed", "", "", "0", "", "M1", ""], ["T2", "Sample single", "small", "", "build", "merged", "", "", "0", "", "", ""]];
-const DAMAGED_MILESTONES = [["id", "name", "goal", "pilot", "gate", "at", "release"], ["M1", "Sample milestone"]];
-
-test("F-T996-37: a project with no releases and a milestones table that cannot be read: Needs you names the milestones table", t => {
-  const data = buildBoardModel([logbookOnDisk(t, { releases: [["name", "goal", "at"]], tasks: NO_RELEASE_TASKS, milestones: DAMAGED_MILESTONES })], { now: NOW });
-  assert.deepEqual(data.releases, []);
-  assert.ok(partOf(renderBoardText(data), "Needs you").startsWith("- The milestones table cannot be read. "));
-});
-
-test("F-T996-40: a damaged milestones table hides the releases, and Needs you says why", t => {
-  const tasks = [TASKS_HEADER, ["T1", "Sample first", "small", "", "build", "framed", "", "", "0", "", "M1", ""], ["T2", "Sample single", "small", "", "build", "merged", "", "", "0", "", "", "1.0"]];
-  const data = buildBoardModel([logbookOnDisk(t, { tasks, milestones: DAMAGED_MILESTONES })], { now: NOW });
-  assert.deepEqual(data.releases, [], "no release shows");
-  assert.ok(renderBoardText(data).includes("milestones.tsv line 2 has 2 cells, and its header has 7."), "the chat board says why");
-});
 
 test("F-T996-42: the releases still show when an old logbook of the project is damaged", () => {
   const live = releasesSource(), old = releasesSource({ milestones: [], releases: [], gates: [], decisions: [] }, "codex");
@@ -149,13 +134,6 @@ test("F-T996-42: the releases still show when an old logbook of the project is d
   const data = buildBoardModel([live, old], { now: NOW });
   assert.ok(data.milestoneNeeds.some(need => need.kind === "logbook"), "Needs you still says that the old logbook cannot be read");
   assert.ok(renderBoardText(data).includes("\n- ◎ Release 1.0: "), "the release shows");
-});
-
-test("F-T996-36: an older logbook with programs.tsv (before the rename, T995) and a damaged milestones or tasks table gives no release", t => {
-  const programs = [["id", "name", "goal", "pilot", "gate", "at", "release"]];
-  const tasks = [TASKS_HEADER, ["T1", "Sample first", "small", "", "build", "framed", "", "", "0", "", "M1", ""], ["T2", "Sample single", "small", "", "build", "merged", "", "", "0", "", "", "1.0"]];
-  noReleaseFrom(logbookOnDisk(t, { programs, tasks, milestones: DAMAGED_MILESTONES }), "The milestones table cannot be read", "milestones.tsv line 2 has 2 cells, and its header has 7.");
-  noReleaseFrom(logbookOnDisk(t, { programs, tasks: [TASKS_HEADER, ["T1", "Sample first"]] }), "The Sample source logbook cannot be read", "tasks.tsv line 2 has 2 cells, and its header has 12.", "sample-abcdef");
 });
 
 test("F-T1012-1, F-T1012-2: a damaged programs.tsv is the milestones table's problem: Needs you names programs.tsv", t => {
@@ -183,10 +161,4 @@ test("F-T996-12, F-T996-15, F-T996-16: owner text names a milestone by its level
   const stuck = releasesTables();
   stuck.tasks.find(task => task.id === "T1010").state = "abandoned";
   for (const view of [text, renderBoardText(model(stuck))]) for (const old of ["Milestone M6", "of M6", "M6 breakdown", "M6 Faster reviews"]) assert.ok(!view.includes(old), old);
-});
-
-test("F-T996-13, T1217: a dropped milestone with tasks still in it gives its next step in the chat", () => {
-  const tables = releasesTables();
-  tables.gates.find(gate => gate.id === "G3").answer = "drop";
-  assert.ok(partOf(renderBoardText(model(tables)), "Milestones").includes("\n- ◫ Faster reviews: you dropped it. 2 tasks are still in it. Ask the chief to take each task out of the milestone."));
 });

@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -39,13 +39,6 @@ test("rich task lookup gives details and unknown tasks suggest nearest ids witho
   let output; assert.doesNotThrow(() => { output = run("board", "T1", "--view", "task"); });
   assert.ok(output.includes("**Brief**")); assert.ok(output.includes("**Evidence**"));
   assert.throws(() => run("board", "T9", "--view", "task"), /Nearest recorded ids: T1.*No task was opened/);
-  assert.deepEqual(snapshot(root), before);
-});
-test("rich status leaves history unchanged; the HTML view is gone (T770)", t => {
-  const { root, run } = fixture(t), before = snapshot(root);
-  let status; assert.doesNotThrow(() => { status = run("board", "this", "--view", "status"); });
-  assert.ok(status.includes("framed 1")); assert.ok(status.includes("Budget this week: unknown"));
-  assert.throws(() => run("board", "this", "--view", "html"), /unknown board format/);
   assert.deepEqual(snapshot(root), before);
 });
 

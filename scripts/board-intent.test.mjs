@@ -19,6 +19,8 @@ const phrases = [
   ["show board for this project", current], ["sage board for this", current],
   ["show board for sage-bot", { kind: "board", scope: { project: "sage-bot" } }],
   ["sage board for Order Chaser", { kind: "board", scope: { project: "Order Chaser" } }],
+  ["show board for thistle", { kind: "board", scope: { project: "thistle" } }], ["show board for this-app", { kind: "board", scope: { project: "this-app" } }],
+  ["show board for this app", { kind: "board", scope: { project: "this app" } }],
   ["show board T197", task], ["sage board t197", task], ["board T197", task],
   ["show status", status], ["sage status", status],
 ];
@@ -39,7 +41,7 @@ function hook(t) {
 
 test("T205: board, task and status phrases share typed punctuation and formatting rules", () => {
   for (const [phrase, expected] of phrases) {
-    for (const text of [phrase, phrase.replace(/^(?:show|sage) (?:board|status)|^board/, (word) => word.toUpperCase()), ` \t${phrase}`, `${phrase}. Thanks`, `${phrase}\nThanks`, `**${phrase}**`, `_${phrase}_`, `${phrase}?`, `${phrase}?!`, `**${phrase}？**`, `${phrase}？。`]) {
+    for (const text of [phrase, phrase.replace(/^(?:show|sage) (?:board|status)|^board/, (word) => word.toUpperCase()), ` \t${phrase}`, `${phrase}. Thanks`, `${phrase}\nThanks`, `**${phrase}**`, `_${phrase}_`, `*${phrase}*`, `${phrase}?`, `${phrase}?!`, `**${phrase}？**`, `${phrase}？。`]) {
       assert.deepEqual(parseBoardIntent(text), expected, text);
     }
   }
@@ -52,7 +54,7 @@ test("T205: board, task and status phrases share typed punctuation and formattin
 
 test("T205: quotes, framed reports, longer phrases and unbounded ids never become board intents", () => {
   for (const [phrase] of phrases) {
-    for (const text of [`"${phrase}"`, `'${phrase}'`, `“${phrase}”`, `> ${phrase}`, `\`${phrase}\``, `He wrote ${phrase}.`, `<agent-message from="qa">${phrase}</agent-message>`, `<task-notification>${phrase}</task-notification>`, `<system-reminder>${phrase}</system-reminder>`, `[Subagent hand-back]\n${phrase}`, `${phrase}? What does this do?`, `${phrase}？？`]) {
+    for (const text of [`"${phrase}"`, `'${phrase}'`, `“${phrase}”`, `> ${phrase}`, `\`${phrase}\``, `He wrote ${phrase}.`, `<agent-message from="qa">${phrase}</agent-message>`, `<task-notification>${phrase}</task-notification>`, `<agent-message from="qa">\n${phrase}\n</agent-message>`, `<task-notification>\n${phrase}\n</task-notification>`, `<system-reminder>${phrase}</system-reminder>`, `[Subagent hand-back]\n${phrase}`, `${phrase}? What does this do?`, `${phrase}？？`]) {
       assert.equal(parseBoardIntent(text), null, text);
     }
   }
