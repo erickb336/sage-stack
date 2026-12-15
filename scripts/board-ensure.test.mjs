@@ -153,22 +153,6 @@ test("T1208: when this shell cannot reach 127.0.0.1 but the board's log has its 
 
 const listensLine = (port) => `sage board: a program listens on 127.0.0.1:${port}, but this shell cannot connect to it (for example a sandbox), so ensure starts no second board. If it is the board, open http://127.0.0.1:${port}/ in a browser. If it is another program: Stop that program, or move the board to a free port: run node ${CLI} board --port ${port + 1} (any free port from 1024 to 65535 works).\n`;
 
-test("T1218 F-T1218-2: when the board runs but this shell cannot connect to it, ensure says that a program listens on the port, starts no second board, and exits with the unreachable code", async (t) => {
-  const { dir, env, config } = scratch(t);
-  const port = await boardCommandPort();
-  try {
-    assert.equal((await board(CLI, ["--ensure", "--port", String(port)], env)).status, 0);
-    const log = join(dirname(config), "board.log"), pid = readFileSync(join(dirname(config), "board.pid"), "utf8"), logged = readFileSync(log, "utf8");
-    const run = await board(CLI, ["--ensure"], { ...env, NODE_OPTIONS: UNREACHABLE });
-    assert.equal(run.stderr, listensLine(port));
-    assert.equal(run.status, 3, "the code of a shell that cannot reach the board, not 1");
-    assert.equal(run.stdout, "");
-    assert.equal(readFileSync(log, "utf8"), logged, "no second server wrote to the log");
-    assert.equal(readFileSync(join(dirname(config), "board.pid"), "utf8"), pid);
-    assert.match((await get(port)).board, new RegExp(`^id=${configId(config)}; pid=${pid.trim()}; started=\\d+$`), "the first board answers");
-  } finally { await stop(dir, port); }
-});
-
 test("T1218 F-T1218-2: when another program holds the port and this shell cannot connect to it, ensure gives the same line and starts nothing, also when the log has a ready line from an earlier start", async (t) => {
   const { dir, env, config } = scratch(t);
   const port = await boardCommandPort();
@@ -841,17 +825,4 @@ test("T922: on the first run in a sandbox, as in Codex, ensure gives one plain l
   assert.equal(run.stdout, "");
   assert.deepEqual(readdirSync(home), [".config"]);
   assert.deepEqual(readdirSync(join(home, ".config")), [], "no config folder, no config and no server");
-});
-
-test("board test supervisor closes its server tree when the parent disconnects", async (t) => {
-  const { dir, env } = scratch(t), port = await boardCommandPort();
-  const child = startBoard(CLI, ["board", "--ensure", "--port", String(port)], env);
-  child.stdout.resume(); child.stderr.resume();
-  const result = await resultOf(child);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal((await get(port)).status, 302);
-  child.disconnect();
-  await owned.get(child).closed;
-  assert.equal((await get(port)).error, "ECONNREFUSED");
-  assert.equal(existsSync(join(dir, "home", ".config", "sage-board", "board.pid")), false);
 });

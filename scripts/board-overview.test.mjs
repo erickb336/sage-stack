@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
-import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
+import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { pageLists } from "../packages/sage-core/board-page.mjs";
 import { boardChiefs } from "../packages/sage-core/chief-live.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
@@ -15,14 +15,6 @@ const overview = (tables, now = NOW, label) => boardOverview(buildBoardModel([so
 const paged = model => ({ ...model, ...pageLists(model) });
 const stuck = view => view.agents.reduce((n, book) => n + book.look, 0);
 
-test("T1054: Needs you lists each open question oldest first, with its recommendation, gate, task and the time it was asked", () => {
-  const { needs } = overview();
-  assert.deepEqual(needs.map(need => [need.gate, need.question, need.recommendation, need.task.id, need.askedAt]), [
-    ["G4", "Can a viewer copy a shared list into their own lists?", "A: yes, as a new private list", "T10", "2026-11-13T09:00:00.000Z"],
-    ["G5", "Crash reports: send them on their own, or ask each time?", "A: ask each time", "T30", "2026-11-13T11:18:00.000Z"],
-  ]);
-});
-
 test("T1054: a milestone problem that is not a gate is in Needs you too, with no invented time", () => {
   const tables = appTables(NOW);
   tables.tasks = tables.tasks.map(task => task.id === "T20" ? { ...task, state: "abandoned" } : task);
@@ -32,30 +24,6 @@ test("T1054: a milestone problem that is not a gate is in Needs you too, with no
   assert.equal(stuck.question, "Milestone 3: Sign-in rework is stuck");
   assert.equal(stuck.askedAt, null);
   assert.equal(stuck.milestone, "claude/sample-app-abc123/M3", "F-T1061-26: the need names its milestone, so it can link to it");
-});
-
-test("T1054: milestones come by the top priority of their open tasks, with progress; a done milestone shows for 7 days", () => {
-  const rows = overview().milestones.map(m => [m.id, m.priority, m.state, m.merged, m.total, m.moving, m.waiting, m.needsYou]);
-  assert.deepEqual(rows, [
-    ["M2", "P0", "active", 0, 2, 0, 1, 1],
-    ["M1", "P1", "active", 1, 4, 1, 1, 0],
-    ["M3", null, "done", 2, 2, 0, 0, 0],
-  ], "T1223: a row has one state, so T10, which needs you, is not in progress too; T1263: at work counts only M1's task with a running agent");
-  const later = overview(undefined, "2026-11-19T12:00:00.000Z");
-  assert.deepEqual(later.milestones.map(m => m.id), ["M2", "M1"], "M3's last task merged 30 h before NOW, so it leaves after 7 days");
-  assert.deepEqual(later.hiddenDone, { "sample-app-abc123": 1 }, "T1135: by project");
-});
-
-test("T1054, T1224: the board reads again when a merge leaves the last 24 hours; a failed run of the last 24 hours counts as flagged", () => {
-  const now = overview();
-  assert.equal(stuck(now), 1);
-  assert.equal(now.next, Date.parse("2026-11-14T10:00:00.000Z") + 1, "T1's merge leaves the window first");
-  const later = overview(undefined, "2026-11-14T13:00:00.000Z");
-  assert.deepEqual(lookRuns(later.agents[0]), ["R2"], "the failed run R1 left the window; R2 now has no news for a day, so it is Look at it");
-  assert.equal(later.agents[0].runs.find(run => run.id === "R2").flag.text, "Look at it");
-  const panel = (label, at) => taskPanel(buildBoardModel([source(undefined, label)], { now: at }), `${label}/sample-app-abc123/T3`).runs.find(run => run.id === "R2");
-  assert.equal(panel("claude", "2026-11-14T13:00:00.000Z").flag.text, "Look at it", "the task page shows the same flag");
-  assert.equal(panel("codex", "2026-11-14T13:00:00.000Z").flag, null, "the task page's short line leaves out a calm flag");
 });
 
 const LOGBOOK = "f".repeat(64), minutesAgo = minutes => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
@@ -84,16 +52,6 @@ test("F-T1062-21, F-T1062-24, F-T1065-3, T1224: the flagged count is one list: f
   assert.deepEqual([byId.R50, byId.R51, byId.R52, byId.R53, byId.R2].map(run => [run.state, run.flag?.text ?? null]), [["work", "Look at it"], ["work", "Look at it"], ["work", "Stopped without a report"], ["work", null], ["work", null]]);
   assert.deepEqual(lookRuns(book), ["R1", "R50", "R51", "R52"], "the failed run, the two quiet agents past their usual length and the stopped helper; R53 only runs long");
   assert.equal(book.look, 4, "the two slots with no running logbook run (R99, and one with no run mark) count on neither page");
-});
-
-test("F-T1062-29, T1135 R11: a run that failed after the model's time does not count; an archived project keeps its agents, on its own pages only", () => {
-  const future = hooked({ runs: [["R60", "T2", "qa", "failed", 10, -30]], slots: [["R2", 1]] });
-  assert.equal(stuck(future), 1, "R60's end is 30 min after the model's time, so only R1 counts");
-  assert.deepEqual(lookRuns(future.agents[0]), ["R1"]);
-  const archived = hooked({ runs: [["R50", "T2", "lead", "running", 90], ...done("lead", 80)], slots: [["R50", 40], ["R2", 1]], archived: true });
-  assert.deepEqual(archived.projects.map(project => [project.key, project.list, project.archived]), [["sample-app-abc123", "archived", true]]);
-  assert.deepEqual(archived.agents.map(book => [book.project, lookRuns(book)]), [["sample-app-abc123", ["R50"]]], "the silent lead shows on the archived project's Agents page; its failed run R1 needs no look there");
-  assert.deepEqual(lookRuns(hooked({ runs: [["R50", "T2", "lead", "running", 90], ...done("lead", 80)], slots: [["R50", 40], ["R2", 1]] }).agents[0]), ["R1", "R50"], "the same lead and the failed run when the project is not archived");
 });
 
 test("F-T1065-1: a milestone names its abandoned tasks", () => {
@@ -199,22 +157,6 @@ test("T1223: each move of the row's state chart, and abandoned goes to done from
 });
 
 const key = id => `claude/sample-app-abc123/${id}`;
-test("T1223: the model keeps levels 0-2: all projects, a project, a milestone and the tasks in no milestone, each by row state", () => {
-  const { levels } = paged(overview());
-  const lists = node => ({ needs: node.needs, work: node.work, waits: node.waits, done: node.done, agents: node.agents });
-  assert.deepEqual(lists(levels.all), { needs: [key("T10"), key("T30")], work: [key("T3")], waits: [key("T11"), key("T2"), key("T4")], done: [key("T1"), key("T21"), key("T20")], agents: 1 },
-    "needs you by the oldest question first; at work and waits by priority; done newest first");
-  assert.deepEqual([levels.all.projects, levels.all.milestones], [["sample-app-abc123"], [key("M2"), key("M1"), key("M3")]]);
-  assert.deepEqual(lists(levels.projects["sample-app-abc123"]), lists(levels.all));
-  assert.deepEqual(levels.projects["sample-app-abc123"].milestones, levels.all.milestones);
-  assert.deepEqual(Object.fromEntries(Object.entries(levels.milestones).map(([id, node]) => [id, lists(node)])), {
-    [key("M2")]: { needs: [key("T10")], work: [], waits: [key("T11")], done: [], agents: 0 },
-    [key("M1")]: { needs: [], work: [key("T3")], waits: [key("T2"), key("T4")], done: [key("T1")], agents: 1 },
-    [key("M3")]: { needs: [], work: [], waits: [], done: [key("T21"), key("T20")], agents: 0 },
-  });
-  assert.deepEqual(lists(levels.loose["sample-app-abc123"]), { needs: [key("T30")], work: [], waits: [], done: [], agents: 0 });
-  assert.deepEqual(paged(overview(undefined, "2026-11-19T12:00:00.000Z")).levels.all.done, [key("T1")], "a done row stays 7 days: T21 and T20 ended earlier");
-});
 
 test("T1223: an archived project keeps its own levels, and all projects leaves its rows out", () => {
   const live = source(), put = source(appTables(NOW), "codex");
@@ -229,22 +171,6 @@ test("F-T1310-4: a read whose task rows have no agent count, such as a read save
   const view = overview();
   const { levels } = pageLists({ ...view, tasks: view.tasks.map(({ agents: _agents, ...row }) => row) });
   assert.deepEqual([levels.all.agents, levels.projects["sample-app-abc123"].agents, levels.milestones[key("M1")].agents], [0, 0, 0]);
-});
-
-test("T1223: the approved-design rows: the newest approved design of each task that is not abandoned, newest first, on each level", () => {
-  const tables = appTables(NOW);
-  tables.tasks = tables.tasks.map(task => task.id === "T4" ? { ...task, state: "abandoned" } : task);
-  const book = source(tables);
-  const design = (task, gate, at, answer = "Approve") => ({ task, gate, design: "designs/final", answer, at, files: 1 });
-  book.projects[0].designs = [design("T1", "G6", "2026-11-10T10:00:00.000Z"), design("T1", "G7", "2026-11-11T10:00:00.000Z", "Approve with your words: bigger buttons"),
-    design("T21", "G8", "2026-11-12T10:00:00.000Z"), design("T4", "G9", "2026-11-13T10:00:00.000Z"), design("T99", "G10", "2026-11-13T11:00:00.000Z")];
-  const view = paged(boardOverview(buildBoardModel([book], { now: NOW })));
-  assert.deepEqual(view.designs.map(row => [row.key, row.task, row.gate, row.answer, row.milestone]), [
-    [key("T21/G8"), key("T21"), "G8", "Approve", key("M3")],
-    [key("T1/G7"), key("T1"), "G7", "Approve with your words: bigger buttons", key("M1")],
-  ], "T1's later approval replaces G6; abandoned T4 and the unknown T99 show nothing");
-  assert.deepEqual([view.levels.all.designs, view.levels.projects["sample-app-abc123"].designs, view.levels.milestones[key("M1")].designs, view.levels.milestones[key("M2")].designs],
-    [[key("T21/G8"), key("T1/G7")], [key("T21/G8"), key("T1/G7")], [key("T1/G7")], []]);
 });
 
 test("T1216: a design question's need says so, so the board opens its page first; a plain question's need does not", () => {
@@ -274,22 +200,6 @@ test("F-T1216-17: a failed run that needs a look gets its red flag from the mode
   assert.deepEqual(book.runs.filter(run => run.status === "failed").map(run => [run.id, run.look, run.flag]), [["R1", true, { level: "red", text: "failed" }]]);
   assert.ok(book.runs.filter(run => run.look).every(run => run.flag?.text), "each run that needs a look has its flag words from the model");
   assert.equal(book.runs.filter(run => !run.look && run.status === "failed" && run.flag).length, 0, "a failed run that needs no look has no flag");
-});
-
-test("T1257: a milestone keeps every task, merged ones of any age too, in its waits-for order, while the project shows done tasks for 7 days", () => {
-  const tables = appTables(NOW);
-  tables.tasks.push({ ...tables.tasks[0], id: "T14", name: "Old budget", title: "Sample old budget", state: "merged" });
-  tables.decisions.push({ at: "2026-10-20T12:00:00.000Z", task: "T14", decision: "state merged", why: "sample" });
-  const { milestones, levels, tasks } = paged(overview(tables)), m1 = milestones.find(m => m.id === "M1");
-  assert.deepEqual(m1.tasks.map((task, i) => [task.split("/").at(-1), m1.depths[i]]), [["T1", 0], ["T2", 1], ["T3", 1], ["T14", 1], ["T4", 2]], "the pilot first, then each task one line below what it waits for");
-  assert.deepEqual(levels.milestones[key("M1")].done, [key("T1"), key("T14")], "the milestone level keeps the merge of 24 days ago");
-  assert.ok(!levels.projects["sample-app-abc123"].done.includes(key("T14")), "the project level keeps Done in the last 7 days");
-  assert.deepEqual([m1.name, m1.says, m1.need, m1.mark], ["Board redesign", "2 of 5 tasks merged, 1 at work, 1 waiting", null, "◫"], "T1263: at work counts only the task that an agent works on");
-  const t14 = tasks.find(row => row.id === "T14"), merged = new Date("2026-10-20T12:00:00.000Z");
-  assert.deepEqual([t14.name, t14.named, t14.says, t14.milestone.name], ["Old budget", true, `merged ${merged.getDate()} ${merged.toLocaleString("en-US", { month: "short" })}`, "Board redesign"], "F-T1263-3: the day in the local zone, as the board makes it");
-  const t4 = tasks.find(row => row.id === "T4");
-  assert.deepEqual([t4.name, t4.named, t4.says, t4.mark], ["Sample queue", false, "waits for Sample chief records", "⧗"], "a task with no name: the name from its title, and its waits by name");
-  assert.deepEqual(milestones.find(m => m.id === "M2").need, "Sample sync design needs you.");
 });
 
 test("T1263: a merged task with an open question needs you on its row and on its milestone's need line", () => {

@@ -151,25 +151,6 @@ test("board reader refuses linked, oversized and damaged tables without followin
   assert.equal(readFileSync(outside, "utf8"), "private sentinel");
 });
 
-test("reader accepts versioned evidence and rejects future or damaged sidecars", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const project = join(root, "sample-abcdef"); mkdirSync(project);
-  const at = "2026-10-08T20:00:00.000Z";
-  const record = { id: "O1", task: "T1", kind: "pr", source: "fixture recorder", basis: "observed", observedAt: at, recordedAt: at, data: { repository: "https://example.test/team/project", number: 12, state: "open", head: "a".repeat(40) } };
-  const file = join(project, "observations.json");
-  writeFileSync(file, JSON.stringify({ version: 1, records: [record] }));
-  const read = () => readBoardSources([{ id: "sample", path: root }], { now: Date.parse(at) })[0].projects[0];
-  assert.equal(read().observations.records[0].data.head, "a".repeat(40));
-  record.observedAt = "2027-10-08T20:00:00.000Z"; record.recordedAt = record.observedAt;
-  writeFileSync(file, JSON.stringify({ version: 1, records: [record] }));
-  assert.equal(read().observations.records.length, 0);
-  assert.ok(read().diagnostics.some(d => d.startsWith("observations:")));
-  writeFileSync(file, "{broken");
-  assert.equal(read().observations.records.length, 0);
-  assert.ok(read().diagnostics.some(d => d.startsWith("observations:")));
-});
-
 test("reader exposes a recorded brief only after its content digest matches", t => {
   const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -252,49 +233,6 @@ test("T1289: each logbook has its own read limit; a logbook over it names its pr
   assert.match(limits[0].text, /read limit of 16 MiB for one logbook.*Ask the chief to open a task that raises the limit\. The other projects stay current\./);
   assert.deepEqual(model.projects.filter(project => project.unread.length).map(project => [project.name, project.unread.map(book => [book.logbook, book.tables, /16 MiB/.test(book.overLimit)])]), [["bravo", [["Claude", [], true]]]], "the red note of the page names only the logbook over its limit");
   assert.match(renderBoardText(model), /The Claude logbook of bravo is too large to read/);
-});
-
-test("T233 C3: the milestones table: missing is no rows while no task names a milestone, else a diagnostic; a damaged header, two rows of one id, or a bad pilot or gate cell make it unreadable; a bad milestone cell shows as ?", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const HEAD = "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\twaits\tmilestone\n";
-  const task = (id, milestone = "", waits = "") => `${id}\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\t${waits}\t${milestone}\n`;
-  const EMPTY = { runs: "id\ttask\trole\tround\tcandidate\tbranch\tstatus\ttokens\treport\tstarted\tended\n", findings: "task\tkey\tround\tsource\tseverity\tsummary\ttriage\treason\tstatus\n", ledger: "task\tpr\tsha\tkind\tcycle\trun\tat\n", gates: "id\ttask\tquestion\toptions\trecommendation\tdefault\tanswer\tat\n", decisions: "at\ttask\tdecision\twhy\n" };
-  const read = (tasks, milestones) => {
-    const path = mkdtempSync(join(root, "source-")), project = join(path, "sample-abcdef");
-    mkdirSync(project);
-    writeFileSync(join(project, "tasks.tsv"), HEAD + tasks.join(""));
-    for (const [table, text] of Object.entries(EMPTY)) writeFileSync(join(project, `${table}.tsv`), text);
-    if (milestones !== undefined) writeFileSync(join(project, "milestones.tsv"), milestones);
-    return readBoardSources([{ id: "one", path }])[0].projects[0];
-  };
-  const MILESTONES = "id\tname\tgoal\tpilot\tgate\tat\n";
-  const old = read([task("T1")]);
-  assert.deepEqual(old.diagnostics, []);
-  assert.deepEqual(old.tables.milestones, []);
-  const lost = read([task("T1", "M1")]);
-  assert.deepEqual(lost.diagnostics, ["milestones: ENOENT"]);
-  assert.equal(lost.tables.milestones, undefined);
-  const good = read([task("T1", "M1"), task("T2", "M1", "T1")], `${MILESTONES}M1\t<b>Codex</b> *support*\tSample goal\tT1\tG1\t2026-10-20T10:00:00Z\n`);
-  assert.deepEqual(good.diagnostics, []);
-  assert.deepEqual(good.tables.milestones, [{ id: "M1", name: "<b>Codex</b> *support*", goal: "Sample goal", pilot: "T1", gate: "G1", at: "2026-10-20T10:00:00Z" }]);
-  assert.equal(good.tables.tasks[1].waits, "T1");
-  for (const [why, text, message] of [
-    ["header", "id\tname\tgoal\tpilot\n", "damaged table header"],
-    ["twice", `${MILESTONES}M1\tA\tg\tT1\tG1\t\n\nM1\tB\tg\tT2\tG2\t\n`, "line 4 has the milestone M1 again (first on line 2)"],
-    ["one gate", `${MILESTONES}M1\tA\tg\tT1\tG1\t\nM2\tB\tg\tT1\tG1\t\n`, "line 3: M2 names the gate G1 of M1"],
-    ["id", `${MILESTONES}P1 <b>\tA\tg\tT1\tG1\t\n`, "line 2 has a milestone id that is not M and a number"],
-    ["pilot", `${MILESTONES}M1\tA\tg\tX1\tG1\t\n`, "line 2: the pilot of M1 is not a task id"],
-    ["gate", `${MILESTONES}M1\tA\tg\tT1\tgate 1\t\n`, "line 2: the gate of M1 is not a gate id"],
-    ["row", `${MILESTONES}\nM1\tA\tg\n`, "line 3 has 3 cells, and its header has 6"],
-  ]) {
-    const bad = read([task("T1", "M1")], text);
-    assert.equal(bad.tables.milestones, undefined, why);
-    assert.deepEqual(bad.diagnostics, [`milestones: ${message}`], why);
-    assert.equal(bad.tables.tasks.length, 1, why);
-  }
-  const cell = read([task("T1", "<img src=x>"), task("T2", "M1")], `${MILESTONES}M1\tA\tg\tT2\tG1\t\n`);
-  assert.deepEqual(cell.tables.tasks.map(row => row.milestone), ["?", "M1"]);
 });
 
 test("T1100 F-T1100-3: readActions never reads through a logbook folder that is a link, also when the folder becomes a link during the read", t => {

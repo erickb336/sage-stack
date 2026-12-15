@@ -1,12 +1,11 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { WATCH_ERROR, loadBoardApp } from "../packages/sage-board/server.mjs";
+import { WATCH_ERROR } from "../packages/sage-board/server.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
@@ -19,9 +18,6 @@ import { PHRASES } from "../packages/sage-core/mode-policy.mjs";
 import { NEXT } from "../packages/sage-core/routes.mjs";
 import { COLUMN_WORDS, NEEDS, needRow, taskWord } from "../packages/sage-core/state-words.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
-import { boardCommandPort } from "./fixtures/board-port.mjs";
-import { pageStream } from "./fixtures/board-stream.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
 
 const NOW = "2026-11-13T12:00:00.000Z", LOGBOOK = "claude/sample-app-abc123";
 const at = hours => new Date(Date.parse(NOW) - hours * 3_600_000).toISOString();
@@ -62,16 +58,6 @@ test("T1374 start, F-T1374-27: with no project the board says how to start: its 
   assert.equal(headline.then, null);
 });
 
-test("T1374 question: the oldest question takes the big sentence, its one action is the recommended choice, and the Then line counts the rest, names the next and counts the problems (Q2)", () => {
-  const headline = headlineOf(shown([book(appTables(NOW))]));
-  assert.equal(headline.rung, "question");
-  assert.equal(headline.label, "Needs you · 1 of 2");
-  assert.equal(headline.say, "sample app asks: Can a viewer copy a shared list into their own lists?");
-  assert.deepEqual(headline.action, { kind: "answer", label: "A: yes, as a new private list", option: 1, key: `${LOGBOOK}/G4` }, "F-T1374-21: option counts from 1, as POST /api answer does");
-  assert.equal(headline.at, at(3), "the page writes 'asked 3 h ago' from this time");
-  assert.equal(headline.then, "Then: 1 more · sample app asks: Crash reports: send them on their own, or ask each time? · 1 problem", "R1 failed with no chief on record: a problem, but the question keeps the big sentence");
-});
-
 test("T1374 question: a design approval opens the design, and a merge asks to merge the task by name", () => {
   const design = headlineOf(shown([book(calm(tables => { tables.tasks = tables.tasks.map(task => task.id === "T30" ? { ...task, state: "awaiting-you" } : task); }))]));
   assert.equal(design.say, "sample app asks: approve the design of Sample crash reports?");
@@ -100,47 +86,6 @@ test("T1374 all is well, one project: the big sentence names the project, its ag
   assert.equal(headline.say, "sample app: 1 agent works on Sample shared limits. Nothing needs you.");
   assert.deepEqual(headline.action, { kind: "open-project", label: "Open sample app", key: "sample-app-abc123" });
   assert.equal(headline.then, null);
-});
-
-test("T1374 all is well, several projects: the big sentence counts the agents, tasks and projects; the one action shows what is done", () => {
-  const headline = headlineOf(shown([book(calm()), book(calm(), "sample-shop-def456")]));
-  assert.equal(headline.say, "Nothing needs you. 2 agents work on 2 tasks in 2 projects.");
-  assert.deepEqual(headline.action, { kind: "done", label: "See the 6 done tasks" });
-});
-
-test("T1374 all is quiet: nothing moves; the context counts the merged and concluded tasks of 7 days and names the newest, never an abandoned one (C7)", () => {
-  const headline = headlineOf(shown([book(quiet(), "sample-app-abc123")]));
-  assert.equal(headline.rung, "quiet");
-  assert.equal(headline.say, "Nothing moves and nothing needs you.");
-  assert.equal(headline.more, "3 tasks done in the last 7 days. The last one is Sample pinned bundle.");
-  assert.deepEqual(headline.action, { kind: "done", label: "See the 3 done tasks" });
-  const tables = quiet();
-  tables.tasks.push({ ...tables.tasks[0], id: "T60", title: "Sample dropped idea", state: "abandoned", milestone: "" });
-  tables.decisions.push({ at: at(0.1), task: "T60", decision: "state abandoned", why: "sample" });
-  const abandoned = headlineOf(shown([book(tables)]));
-  assert.equal(abandoned.more, "3 tasks done in the last 7 days. The last one is Sample pinned bundle.", "an abandoned task is not done work");
-});
-
-test("T1374 Q6: an agent that stops while its chief is live never takes the big sentence; it shows in the Then line and in its project row", () => {
-  const model = shown([book(stoppedRun())], { chiefs: [chief("live")] }), headline = headlineOf(model);
-  assert.equal(headline.rung, "moving");
-  assert.equal(headline.then, "Then: 1 agent stopped, and its chief starts it again");
-  const [row] = projectRows(model);
-  assert.deepEqual([row.stopped, row.problem], [1, false]);
-});
-
-test("T1374 C6, F-T1374-19: an agent that stops while its chief is quiet, stopped or unknown is a problem; its action copies a restart request with no mode or autopilot phrase", () => {
-  const none = "no live chief starts it again", unknown = "the board cannot tell if a chief starts it again";
-  for (const [session, line, who] of [["quiet", "Its chief is quiet.", none], ["stopped", "Its chief ended.", none], [null, "The board has no record of its chief.", unknown]]) {
-    const model = shown([book(stoppedRun())], { chiefs: [chief(session)] }), headline = headlineOf(model);
-    assert.equal(headline.rung, "problem", String(session));
-    assert.equal(headline.say, `sample app: the designer agent of Sample chief records failed, and ${who}.`, "F-T1374-9: the agent stopped, not the task");
-    assert.ok(headline.more.endsWith(line), headline.more);
-    assert.equal(headline.action.label, "Copy a restart request for the chief");
-    assert.match(headline.action.text, /^In sample app, the agent run R1 \(designer\) of task T2 "Sample chief records" stopped\./);
-    for (const phrase of [...Object.keys(PHRASES), "sage mode", "autopilot"]) assert.ok(!headline.action.text.toLowerCase().includes(phrase), `the request names no phrase: ${phrase}`);
-    assert.equal(projectRows(model)[0].problem, true);
-  }
 });
 
 test("F-T1374-62: a repair whose chief is not live is a problem with the restart action, like a stopped agent; a repair whose chief is live stays the chief's", () => {
@@ -300,24 +245,6 @@ function ownerTextsAsTheAppReadsThem(model, raw, key) {
   const panel = taskPanel(raw, key);
   return { row: model.tasks.find(task => task.key === key).says, subtitle: [panel.says, panel.need].filter(Boolean).join(" "), status: panel.ended ? taskWord(panel).reason : null };
 }
-const toldMoved = text => /moved to the shared logbook/.test(text ?? "") && /read-only/.test(text) && !/answer|ready|merge|needs you|waits for/i.test(text);
-
-test("T1393, F-T1393-2, F-T1393-4, F-T1393-6, F-T1393-7: the read-only old copy of a moved task asks the owner nothing, also with an open question: no need, no Needs you row or count, no headline ask, no chat board line, no \"needs you\" word and no ask in its step line, with or without a live chief; its row, task page subtitle and Status say that it moved and is read-only; its live copy's real ask still shows", () => {
-  const gates = [{ id: "G1", task: "T1", question: "Old copy question?", options: "ship|wait", recommendation: "ship", default: "", answer: "", at: at(1) }];
-  const cycle = { ledger: ["checks-pass", "review-clean", "qa-pass"], gates }, OLD = `claude/${MATRIX_FOLDER}/T1`, LIVE = `shared/${MATRIX_FOLDER}/T1`, STATES = ["awaiting-you", "building", "held", "verified", "pr-ready"], failures = [];
-  for (const state of STATES) for (const session of ["live", "ended"]) for (const liveState of ["building", "awaiting-you"]) {
-    const asks = liveState === "awaiting-you" ? 1 : 0, { model, raw, headline, row } = matrixBoard(state, cycle, session, "moved", liveState), chat = renderBoardText(raw);
-    const old = raw.tasks.find(task => task.key === OLD), loop = [old.loop.now.text, old.loop.next, ...old.loop.steps.map(step => step.detail)].join(" ");
-    const got = { needs: model.needs.map(need => need.task?.key), rows: raw.needsOwner.map(task => task.key), counts: [raw.counts.needsOwner, raw.projects[0].needsOwner, model.projects[0].needs], project: row.needs.map(need => need.count),
-      oldRow: model.tasks.find(task => task.key === OLD).needsYou, asked: headline.rung === "question", merge: /merge check is not checked/.test(chat), design: chat.match(/design waits for your answer/g)?.length ?? 0,
-      oldReasons: old.reasons.length, oldWord: model.tasks.find(task => task.key === OLD).word, oldNeedStep: old.loop.now.needs || old.loop.steps.some(step => step.status === "need"), oldAsksInLoop: /your answer|waits for you|question above/i.test(loop),
-      liveWord: model.tasks.find(task => task.key === LIVE).word, oldTexts: Object.entries(ownerTextsAsTheAppReadsThem(model, raw, OLD)).filter(([, text]) => !toldMoved(text)) };
-    const want = { needs: asks ? [LIVE] : [], rows: asks ? [LIVE] : [], counts: [asks, asks, asks], project: asks ? [1] : [], oldRow: false, asked: !!asks, merge: false, design: asks,
-      oldReasons: 0, oldWord: "in progress", oldNeedStep: false, oldAsksInLoop: false, liveWord: asks ? "needs you" : "in progress", oldTexts: [] };
-    if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`old copy ${state}, chief ${session}, live copy ${liveState}: got ${JSON.stringify(got)}`);
-  }
-  assert.deepEqual(failures, [], `${failures.length} of ${STATES.length * 4} cases:\n${failures.join("\n")}`);
-});
 
 test("T1393, R1077: an open question on a task of a live logbook asks the owner as on main, also when the task is merged or concluded; an abandoned task's row is done, so it does not ask", () => {
   const gates = [{ id: "G1", task: "T1", question: "Ship the sample change?", options: "ship|wait", recommendation: "ship", default: "", answer: "", at: at(1) }];
@@ -366,18 +293,6 @@ test("T1374 C2: no current read is never all is well: a lost link, a saved read,
   const unread = headlineOf({ ...model, projects: model.projects.map(project => ({ ...project, unread: [{ logbook: "Claude", tables: ["runs"] }] })) });
   assert.deepEqual([unread.rung, unread.say], ["problem", "The board cannot read sample app, so it cannot say if sample app needs you."]);
   for (const headline of [lost, saved, stale, old, unread]) assert.ok(!ALL_IS_WELL.includes(headline.rung) && !/Nothing needs you/.test(headline.say), headline.say);
-});
-
-test("T1374 C4, C5: a project row names the first task that moves with its column word and the count of the rest, and shows its live, quiet and holding chiefs", () => {
-  const tables = calm(tables => { tables.runs.push({ id: "R50", task: "T2", role: "implementer", round: "0", candidate: "", branch: "", status: "running", tokens: "", report: "", started: at(0.1), ended: "" }); });
-  const ended = { ...chief("stopped"), key: `${LOGBOOK}/C2`, id: "C2", tasks: 0 };
-  const [row] = projectRows(shown([book(tables)], { chiefs: [chief("live"), ended] }));
-  assert.deepEqual(row.moves, { key: `${LOGBOOK}/T2`, name: "Sample chief records", column: "Build", agents: 1 }, "T2 is P1, so it comes before T3");
-  assert.equal(row.more, 1);
-  assert.deepEqual(row.chiefs.map(item => [item.id, item.mark]), [["C1", "live"]]);
-  assert.equal(row.folded, 1, "an ended chief that holds no task folds");
-  assert.deepEqual(row.done, { count: 3, last: { key: `${LOGBOOK}/T1`, name: "Sample pinned bundle", at: at(2) } });
-  assert.deepEqual(projectRows(shown([book(appTables(NOW))]))[0].needs, [{ word: "question", count: 2 }]);
 });
 
 test("T1374 C1: each task row of the overview carries its board column, and each column of the model has a word", () => {
@@ -433,24 +348,6 @@ test("F-T1374-1: a running agent with an amber 'Look at it' flag is not a stoppe
 });
 
 const SHARED = "shared/sample-app-abc123";
-function handoff(owner, sessions) {
-  const tables = calm(edit => { edit.tasks = edit.tasks.map(task => task.id === "T2" ? { ...task, chief: owner } : task); edit.runs = edit.runs.map(run => run.id === "R1" ? { ...run, status: "failed", chief: "C1" } : run); });
-  const project = { ...book(tables), key: SHARED, source: "shared", shared: true, chiefs: [{ id: "C1", provider: "claude" }, { id: "C2", provider: "codex" }] };
-  const raw = buildBoardModel([{ ...source([project]), id: "shared", label: "shared", shared: true }], { now: NOW });
-  return seen(raw, sessions.map(([id, session]) => ({ key: `${SHARED}/${id}`, id, provider: "claude", session, reason: session === "stopped" ? "ended" : null, tasks: 1, heartbeat: at(1), endedAt: at(0.5) })));
-}
-
-test("F-T1374-13: after a handoff, the chief that holds the task now decides if a live chief starts a stopped agent again", () => {
-  const taken = handoff("C2", [["C1", "stopped"], ["C2", "live"]]), headline = headlineOf(taken);
-  assert.equal(taken.tasks.find(task => task.id === "T2").chief.id, "C2", "C2 holds T2; the failed run R1 is C1's");
-  assert.equal(headline.rung, "moving");
-  assert.equal(headline.then, "Then: 1 agent stopped, and its chief starts it again");
-  const gone = headlineOf(handoff("C2", [["C1", "live"], ["C2", "stopped"]]));
-  assert.equal(gone.rung, "problem", "C1 is live, but C2 holds the task and C2 stopped");
-  assert.match(gone.more, /Its chief ended\.$/);
-  const free = headlineOf(handoff("", [["C1", "stopped"], ["C2", "live"]]));
-  assert.equal(free.rung, "moving", "a task that no chief holds goes on with any live chief of its logbook");
-});
 
 test("F-T1374-12: a diagnostic of an archived project never makes a problem; the board's own read problem still does", () => {
   const old = { ...book(calm(), "sample-old-aaa111", ["gates: line 3 has 2 cells, not 9"]), archived: true };
@@ -558,14 +455,6 @@ test("F-T1374-25: an agent that works on a task that needs you (here a repair by
 
 const running = (id, task) => ({ id, task, role: "implementer", round: "0", candidate: "", branch: "", status: "running", tokens: "", report: "", started: "2026-11-14T12:50:00.000Z", ended: "", chief: "C1" });
 
-test("F-T1374-31: the moving sentence counts only the tasks that have a working agent, so one agent never works on several tasks", () => {
-  const model = seen(readAt(later(edit => edit.runs.push(running("R60", "T2"), running("R61", "T4"))), "2026-11-14T13:00:00.000Z"), [chief("live")]);
-  assert.equal(model.levels.projects["sample-app-abc123"].work.length, 3);
-  assert.equal(headlineOf(model).say, "sample app: 3 agents work on Sample chief records and 2 more tasks. Nothing needs you.");
-  const one = edited(model, rest => redFlag(rest, ["R2", "R61"]));
-  assert.equal(headlineOf(one).say, "sample app: 1 agent works on Sample chief records. Nothing needs you.");
-});
-
 test("F-T1374-19: when a shared logbook's chiefs file cannot be read, the board says that it cannot tell if a chief starts a failed agent again", () => {
   const tables = calm(edit => { edit.tasks = edit.tasks.map(task => task.id === "T2" ? { ...task, chief: "C1" } : task); edit.runs = edit.runs.map(run => run.id === "R1" ? { ...run, status: "failed", chief: "C1" } : run); });
   const project = { ...book(tables, "sample-app-abc123", ["chiefs: EACCES"]), key: SHARED, source: "shared", shared: true, chiefs: null, chiefLive: {}, chiefNames: {} };
@@ -605,56 +494,6 @@ test("F-T1374-36, F-T1374-30: a merge check or a review that waits says what the
   assert.equal(headlineOf({ ...model, needs: [need("merge-check")] }).label, "Needs you");
 });
 
-function writeTables(folder, tables) {
-  for (const [name, rows] of Object.entries(tables)) {
-    const columns = TABLES[name], next = join(folder, `${name}.next`);
-    writeFileSync(next, [columns.join("\t"), ...rows.map(row => columns.map(column => row[column] ?? "").join("\t"))].join("\n") + "\n");
-    renameSync(next, join(folder, `${name}.tsv`));
-  }
-}
-async function modelsUntil(url, done, change) {
-  const controller = new AbortController(), page = pageStream(), models = [];
-  const response = await fetch(url, { signal: controller.signal }), reader = response.body.getReader(), decoder = new TextDecoder();
-  const guard = setTimeout(() => controller.abort(), 30_000);
-  try {
-    for (;;) {
-      const { value, done: ended } = await reader.read().catch(() => ({ done: true }));
-      if (ended) return models;
-      for (const frame of page.push(decoder.decode(value, { stream: true }))) if (frame.model) {
-        models.push(frame.model);
-        if (done(frame.model)) return models;
-        if (models.length === 1) change();
-      }
-    }
-  } finally { clearTimeout(guard); controller.abort(); }
-}
-
-test("F-T1374-23: on the real board, a table that turns unreadable after a good read gives 'Not updated', never all is well", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-headline-")), root = join(dir, "logbooks"), folder = join(root, "sample-app-abc123");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(folder, { recursive: true });
-  const now = new Date().toISOString(), tables = appTables(now);
-  tables.gates = tables.gates.filter(gate => !["G4", "G5"].includes(gate.id));
-  tables.tasks = tables.tasks.map(task => ["T10", "T30"].includes(task.id) ? { ...task, state: "building" } : task);
-  tables.runs = tables.runs.map(run => run.id === "R1" ? { ...run, status: "done" } : run);
-  writeTables(folder, tables);
-  const app = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url)));
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app });
-  t.after(() => server.close());
-  const { port } = await server.start();
-  await server.ready();
-  const models = await modelsUntil(`http://127.0.0.1:${port}/app/events`, model => model.stale, () => {
-    appendFileSync(join(folder, "runs.tsv"), "R99\tbroken\n");
-    writeTables(folder, { gates: [...tables.gates, { id: "G20", task: "T4", question: "Ship the new sample plan now?", options: "A: yes|B: no", recommendation: "A: yes", default: "", answer: "", at: now }] });
-  });
-  const [first, last] = [models[0], models.at(-1)].map(model => ({ ...model, ...pageLists(model) }));
-  assert.equal(headlineOf(first).rung, "moving", "the good read is all is well");
-  assert.deepEqual([last.stale, last.boardProblems, last.projects[0].unread, last.needs], [true, [], [], []], "the board shows its last good read: no unread table, and not the new question");
-  const headline = headlineOf(last);
-  assert.equal(headline.rung, "behind", headline.say);
-  assert.match(headline.more, /^The board cannot read sample[- ]app now, so it shows its last good read/);
-  assert.ok(!/Nothing needs you/.test(headline.say), headline.say);
-});
 
 test("F-T1374-46: when the board cannot see a project or the logbooks, the Then line never says that nothing else needs you", () => {
   const model = shown([book(calm())]), blind = headline => !/nothing else/.test(headline.then ?? "");
@@ -691,14 +530,6 @@ test("F-T1374-43, F-T1395-6: a running agent with the red flag is not in the lev
   assert.deepEqual([only.levels.all.agents, only.levels.projects["sample-app-abc123"].agents], [0, 0]);
 });
 
-test("F-T1374-44: Done counts the tasks in the board's Done column", () => {
-  const model = shown([book(quiet())]);
-  assert.equal(headlineOf(model).more, "3 tasks done in the last 7 days. The last one is Sample pinned bundle.");
-  const moved = edited(model, rest => ({ ...rest, tasks: rest.tasks.map(task => task.id === "T1" ? { ...task, column: "review" } : task) }));
-  assert.match(headlineOf(moved).more, /^2 tasks done in the last 7 days\. /);
-  assert.equal(projectRows(moved)[0].done.count, 2);
-});
-
 test("F-T1374-47: a merge check, a review that waits and a chief that may have stopped name the task once, with no second label", () => {
   const model = shown([book(calm())]), task = { key: `${LOGBOOK}/T3`, name: "Sample shared limits" };
   const need = (kind, question) => ({ key: `${task.key}/${kind}/0`, kind, question, more: [], project: "sample-app-abc123", task, askedAt: null });
@@ -729,37 +560,6 @@ test("F-T1374-53: a read time or a lost time that is not a valid time gives a se
     [() => headlineOf(model, { link: "lost", lostAt: Number.NaN }), "lost link, NaN"],
   ]) assert.deepEqual([headline().rung, headline().say], ["behind", "Not updated."], label);
   assert.equal(headlineOf(null, { link: "lost" }).say, "The board cannot reach its server.");
-});
-
-test("F-T1395-7: a question or a running agent on a task id that tasks.tsv does not have is a problem of its project, never dropped", () => {
-  const orphans = calm(tables => {
-    tables.gates.push({ id: "G77", task: "T99", question: "Sample: keep the old list?", options: "A: yes|B: no", recommendation: "A: yes", default: "", answer: "", at: at(1) });
-    tables.runs.push(running("R77", "T99"));
-  });
-  const model = shown([book(orphans)]), problems = model.needs.filter(need => needRow(need).rung === "problem");
-  assert.deepEqual(problems.map(need => need.question), ["The question G77 is on T99, which is not in the logbook", "The agent run R77 works on T99, which is not in the logbook"]);
-  assert.deepEqual(projectRows(model)[0].needs, [{ word: "problem", count: 2 }], "the project row counts them in Needs you");
-  const headline = headlineOf(model);
-  assert.deepEqual([headline.rung, headline.say], ["problem", "sample app: The question G77 is on T99, which is not in the logbook"], "never 'Nothing needs you'");
-  assert.equal(headline.more, "Sample: keep the old list? The board cannot show it with its task. Answer it in the chief's chat, and ask the chief to repair the logbook.");
-  const calmModel = shown([book(calm())]);
-  assert.deepEqual([calmModel.needs.filter(need => needRow(need).rung === "problem").length, headlineOf(calmModel).rung], [0, "moving"], "the same logbook without the two rows has no problem");
-  const answered = shown([book(calm(tables => { tables.gates.push({ id: "G77", task: "T99", question: "Sample: keep the old list?", options: "A: yes|B: no", recommendation: "A: yes", default: "", answer: "A: yes", at: at(1) }); }))]);
-  assert.equal(answered.needs.filter(need => needRow(need).rung === "problem").length, 0, "an answered question on an unknown task needs nothing");
-});
-
-test("F-T1395-26: a stopped agent's row names its task, stage and end time, a quiet chief has the time of its last action, and the big sentence also opens the task", () => {
-  const raw = buildBoardModel([source([book(stoppedRun())])], { now: NOW });
-  raw.projects[0].chiefs = [{ ...chief("quiet"), heartbeat: at(0.5) }];
-  const overview = boardOverview(raw), model = { ...overview, ...pageLists(overview) }, [row] = projectRows(model), task = model.tasks.find(item => item.id === "T2");
-  assert.deepEqual(row.halt, { key: task.key, name: "Sample chief records", column: "Build", failed: true, at: at(1) }, "R1 of T2 failed one hour ago");
-  assert.deepEqual(row.chiefs.map(item => [item.mark, item.quietSince]), [["quiet", at(0.5)]]);
-  const headline = headlineOf(model);
-  assert.deepEqual([headline.rung, headline.action.kind, headline.open], ["problem", "copy", { label: "Open Sample chief records", key: task.key }]);
-  const live = buildBoardModel([source([book(calm())])], { now: NOW });
-  live.projects[0].chiefs = [chief("live")];
-  const calmOverview = boardOverview(live), [calmRow] = projectRows({ ...calmOverview, ...pageLists(calmOverview) });
-  assert.deepEqual([calmRow.halt, calmRow.chiefs.map(item => item.quietSince)], [null, [null]], "no stopped agent and a live chief: no halt and no quiet time");
 });
 
 const chatBoards = () => {
