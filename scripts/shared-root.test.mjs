@@ -351,13 +351,16 @@ let fakes = 0;
 function fakeGh(w, answers) {
   const bin = join(w.base, `fake-gh-${++fakes}`), log = join(bin, "calls.log");
   mkdirSync(bin);
-  writeFileSync(join(bin, "gh"), `#!${process.execPath}
-const fs = require("node:fs"), args = process.argv.slice(2), answers = ${JSON.stringify(answers)};
-fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
-const answer = answers[/^repos\\/(.+)$/.exec(args.find((arg) => arg.startsWith("repos/")) ?? "")?.[1]];
-if (answer === "sleep") setTimeout(() => fs.writeFileSync(${JSON.stringify(`${log}.slept`)}, ""), 30000);
-else if (args[0] === "api" && answer) process.stdout.write(JSON.stringify({ ...answer, private: false }));
-else process.exit(1);
+  writeFileSync(join(bin, "gh"), Object.values(answers).includes("sleep") ? `#!${process.execPath}
+require("node:fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
+setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(`${log}.slept`)}, ""), 30000);
+` : `#!/bin/sh
+printf '%s\\n' "$*" >> '${log}'
+for a; do case "$a" in repos/*) name="\${a#repos/}" ;; esac; done
+case "$1 $name" in
+${Object.entries(answers).map(([name, answer]) => `  'api ${name}') printf '%s' '${JSON.stringify({ ...answer, private: false })}' ;;`).join("\n")}
+  *) exit 1 ;;
+esac
 `, { mode: 0o755 });
   return { env: { ...w.env, PATH: bin }, calls: () => (existsSync(log) ? readFileSync(log, "utf8") : ""), slept: () => existsSync(`${log}.slept`) };
 }
