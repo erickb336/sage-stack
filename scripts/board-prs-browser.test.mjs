@@ -74,55 +74,28 @@ test("T1063: J5 is within two clicks of the Overview, and the graph's file loads
   assert.deepEqual(problems, [], "no script error and no CSP refusal");
 });
 
-const linksThroughBoxes = page => page.evaluate(() => {
-  const boxes = [...document.querySelectorAll(".react-flow__node")].map(node => ({ id: node.dataset.id.split("/").pop(), rect: node.getBoundingClientRect() }));
-  return [...document.querySelectorAll(".react-flow__edge")].map(edge => {
-    const path = edge.querySelector(".react-flow__edge-path"), length = path.getTotalLength(), through = new Set();
-    for (let at = 0; at <= length; at += 2) {
-      const point = new DOMPoint(path.getPointAtLength(at).x, path.getPointAtLength(at).y).matrixTransform(path.getScreenCTM());
-      for (const { id, rect } of boxes) if (point.x > rect.left + 2 && point.x < rect.right - 2 && point.y > rect.top + 2 && point.y < rect.bottom - 2) through.add(id);
-    }
-    return { link: edge.getAttribute("aria-label").replace(/shared\/sample-app-abc123\//g, ""), label: edge.querySelector(".react-flow__edge-text")?.textContent ?? "", through: [...through] };
-  });
-});
-
-test("T1063: no link of the graph passes through a box, and a loop or a task that waits for itself shows its way back with a mark", async t => {
-  const cases = [
-    ["T3 to T13 skips a column, and T6 is in T3's row there", { waits: { T6: "T5", T7: "T5", T13: "T3,T7" } }, null],
-    ["T3 and T8 may conflict, with T50 between them in one column", { hostile: true }, null],
-    ["T6 and T13 wait for each other", { waits: { T6: "T13", T13: "T6" } }, ["Edge from T13 to T6", "loop"]],
-    ["T6 waits for itself", { waits: { T6: "T6" } }, ["Edge from T6 to T6", "waits for itself"]],
-  ];
-  for (const [name, options, mark] of cases) {
-    const { page, problems } = await open(t, options, "/app/#pull-requests");
-    await page.getByRole("button", { name: "Graph" }).click();
-    await page.locator(".react-flow__edge-path").first().waitFor({ state: "attached" });
-    const links = await linksThroughBoxes(page);
-    assert.deepEqual(links.filter(link => link.through.length), [], name);
-    if (mark) assert.deepEqual(links.filter(link => link.label === mark[1]).map(link => link.link), [mark[0]], `${name}: the link that goes back carries the mark`);
-    assert.deepEqual(problems, [], name);
-  }
-});
-
 const drawnProblems = async page => graphProblems(await page.evaluate(() => ({
   boxes: [...document.querySelectorAll(".react-flow__node")].map(node => { const [x, y] = node.style.transform.match(/-?[\d.]+/g).map(Number); return { id: node.dataset.id.split("/").pop(), x, y, w: node.offsetWidth, h: node.offsetHeight }; }),
   links: [...document.querySelectorAll(".react-flow__edge")].map(edge => ({ id: edge.dataset.id.replace(/shared\/sample-app-abc123\//g, ""), d: edge.querySelector(".react-flow__edge-path").getAttribute("d") })),
 })));
 
-test("T1063: each link of the graph keeps its own line: two links never share a track, and a wait and a conflict of one pair both show", async t => {
+test("T1063: each link of the graph keeps its own line: two links never share a track or pass through a box, a wait and a conflict of one pair both show, and a loop or a task that waits for itself shows its way back with a mark", async t => {
   const cases = [
     ["F-T1063-15: T7 waits for T5; T6 for T5, T3 and T7; T13 for T5 and T7", { waits: { T7: "T5", T6: "T5,T3,T7", T13: "T5,T7" } }, "T5>T7 T5>T6 T3>T6 T7>T6 T5>T13 T7>T13 T3|T8 T2>T4 T10>T11"],
     ["F-T1063-17: T6 waits for T5, T13 for T7, T4 for T7 and T6, T2 for T3 and T13", { waits: { T6: "T5", T13: "T7", T4: "T7,T6", T2: "T3,T13" } }, "T5>T6 T7>T13 T7>T4 T6>T4 T3>T2 T13>T2 T3|T8 T10>T11"],
     ["F-T1063-19: T8 waits for T3, and the two may conflict", { waits: { T8: "T3" } }, "T5>T6 T6>T13 T3>T8 T3|T8 T2>T4 T10>T11"],
     ["F-T1063-20: ten tasks in one column all may conflict", { crowd: 10 }, `T5>T6 T6>T13 T3|T8 T2>T4 T10>T11 ${Array.from({ length: 10 }, (_, a) => Array.from({ length: 9 - a }, (_, k) => `T${80 + a}|T${81 + a + k}`)).flat().join(" ")}`],
+    ["T6 and T13 wait for each other", { waits: { T6: "T13", T13: "T6" } }, "T13>T6 T6>T13 T3|T8 T2>T4 T10>T11", ["T13>T6", "loop"]],
+    ["T6 waits for itself", { waits: { T6: "T6" } }, "T6>T6 T6>T13 T3|T8 T2>T4 T10>T11", ["T6>T6", "waits for itself"]],
   ];
   const sorted = text => text.split(" ").map(link => link.includes("|") ? link.split("|").sort().join("|") : link).sort();
-  for (const [name, options, expected] of cases) {
+  for (const [name, options, expected, mark] of cases) {
     const { page, problems } = await open(t, options, "/app/#pull-requests");
     await page.getByRole("button", { name: "Graph" }).click();
     await page.locator(".react-flow__edge-path").first().waitFor({ state: "attached" });
-    const drawn = await page.locator(".react-flow__edge").evaluateAll(edges => edges.map(edge => edge.dataset.id.replace(/^\w+:|shared\/sample-app-abc123\//g, "")));
-    assert.deepEqual(sorted(drawn.join(" ")), sorted(expected), `${name}: the graph draws each link of the logbook, and no other`);
+    const drawn = await page.locator(".react-flow__edge").evaluateAll(edges => edges.map(edge => [edge.dataset.id.replace(/^\w+:|shared\/sample-app-abc123\//g, ""), edge.querySelector(".react-flow__edge-text")?.textContent]));
+    assert.deepEqual(sorted(drawn.map(([id]) => id).join(" ")), sorted(expected), `${name}: the graph draws each link of the logbook, and no other`);
+    if (mark) assert.deepEqual(drawn.filter(([, label]) => label === mark[1]).map(([id]) => id), [mark[0]], `${name}: the link that goes back carries the mark`);
     assert.deepEqual(await drawnProblems(page), { through: [], shared: [] }, name);
     assert.deepEqual(problems, [], name);
   }

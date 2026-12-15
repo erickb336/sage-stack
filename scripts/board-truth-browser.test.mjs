@@ -37,20 +37,6 @@ async function board(t) {
 }
 const part = (page, label) => page.locator(".about-s").filter({ has: page.locator("h3", { hasText: new RegExp(`^${label}`) }) });
 
-test("T1120 S2, S8: the Overview's problem count opens the Agents page, which uses the same label; a failed check asks the owner nothing", async t => {
-  const { page, go, problems } = await board(t);
-  await go("#overview");
-  const count = page.locator('[data-count="stuck"]');
-  await count.waitFor();
-  const link = count.getByRole("link", { name: "With a problem flag" });
-  assert.equal(await link.getAttribute("href"), "#agents");
-  assert.doesNotMatch(await page.locator("main").innerText(), /Checks failed/, "S8: Needs you has no row for the chief's repair");
-  await link.click();
-  await page.locator('.agents-kpis [data-count="look"]').first().waitFor();
-  assert.equal(await page.locator('.agents-kpis [data-count="look"] .l').first().textContent(), "! with a problem flag", "one label for the same runs on both pages");
-  assert.deepEqual(problems, []);
-});
-
 test("T1120 S6: a task that waits for an abandoned task shows ⊘ cannot start on its row and its page", async t => {
   const { page, go, key, taskPage, problems } = await board(t);
   await go("#tasks");

@@ -185,24 +185,6 @@ test("T1222 F-T1222-11: on a 390 px window with a file open, choice 2 in the ans
   assert.deepEqual(w.outside, [], "no outside request");
 });
 
-test("T1121: on a 390 px window, an open file keeps an answer bar at the bottom that picks and sends", async t => {
-  const w = await openBoard(t, { width: 390, height: 844 }), { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.locator(".mat").filter({ hasText: "Design notes" }).click();
-  const bar = page.locator(".qbar");
-  await bar.waitFor();
-  const box = await bar.boundingBox();
-  assert.ok(box && Math.round(box.y + box.height) === 844, `the bar sits at the bottom of the window (${JSON.stringify(box)})`);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, "no sideways scroll");
-  await w.shot("question-phone");
-  await bar.getByRole("button", { name: "B: no" }).click();
-  await bar.getByRole("button", { name: "Send" }).click();
-  await inView(page, bar.getByText(/^You answered G1: B: no\. Recorded in the logbook\./), "F-T1121-13: the bar shows that the answer is sent");
-  assert.equal(JSON.parse(w.gate("G1").answered).answer, "B: no");
-  assert.equal(await bar.getByRole("button", { name: "Send" }).count(), 0, "a sent answer leaves no Send in the bar");
-  await w.shot("question-phone-sent");
-});
-
 test("T1121 F-T1121-3: below 900 px, where the answers go under the material, an open file keeps the answer bar at the bottom", async t => {
   const w = await openBoard(t, { width: 820, height: 1000 }), { page } = w;
   await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);

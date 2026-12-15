@@ -481,24 +481,14 @@ test("T1080 (F-T1080-15, F-T1080-20): a milestone link from Needs you lands on a
   assert.match(await lost.textContent(), /The breakdown gate G11 of M10 is not in the logbook\. Ask the chief to repair the logbook, or to propose M10 again\..*The logbook links no task to this milestone\./);
 });
 
-test("T1080 (F-T1080-19), F-T1168-8: a live chief's dot has a name, and the task page says the chief's liveness in plain words", async t => {
+test("T1080 (F-T1080-19), F-T1168-8, T770 (F-T770-9): a live chief's dot has a name, and the task page says the chief's liveness in plain words, or \"No chief\", not \"Run by No chief\"", async t => {
   const { page, base } = await open(t, { chiefCases: true }, "/app/#tasks");
   assert.equal(await row(page, "T3").getByRole("img", { name: "Chief in progress" }).count(), 1);
-  for (const [id, title, text] of [["T3", "Sample shared limits", "Codex · C2 \\(chief active\\)"], ["T70", "Sample stopped chief", "Claude · C3 \\(chief stopped\\)"], ["T40", "Sample crash fix", "Claude · C1 \\(chief state unknown\\)"]]) {
+  for (const [id, title, text] of [["T3", "Sample shared limits", "Run by Codex · C2 \\(chief active\\)"], ["T70", "Sample stopped chief", "Run by Claude · C3 \\(chief stopped\\)"], ["T40", "Sample crash fix", "Run by Claude · C1 \\(chief state unknown\\)"], ["T72", "Sample task with no chief", "^(?:(?!Run by).)*· No chief"]]) {
     await page.goto(`${base}${taskPage(id)}`);
     await taskTitle(page).filter({ hasText: title }).waitFor();
-    assert.match(await page.locator(".facts-line").textContent(), new RegExp(`Run by ${text}(?: ·|$)`));
+    assert.match(await page.locator(".facts-line").first().textContent(), new RegExp(`${text}(?: ·|$)`));
   }
-});
-
-test("T770 (F-T770-9): the task page of a task with no chief says \"No chief\", not \"Run by No chief\"", async t => {
-  const { page, base } = await open(t, { chiefCases: true }, "/app/#tasks");
-  await page.goto(`${base}${taskPage("T72")}`);
-  const facts = page.locator(".facts-line").first();
-  await facts.waitFor();
-  const text = await facts.textContent();
-  assert.match(text, /· No chief(?: ·|$)/);
-  assert.doesNotMatch(text, /Run by/);
 });
 
 test("T1099 (F-T1099-56): a task in a logbook that records no chief names the logbook's provider and an unknown chief once, not \"Chief unknown (chief unknown)\"", async t => {

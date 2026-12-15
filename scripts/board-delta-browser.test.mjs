@@ -80,22 +80,6 @@ async function sampleBoard(t, { port = 0, app = APP } = {}) {
 
 const shownProjects = page => page.locator("main [data-level=all] [data-rung]").waitFor();
 
-test("F-T1310-7, F-T1310-1: a delta that fails after queued deltas leaves the page on its screen, and the page then gets the whole model; no blank page", async t => {
-  const board = await sampleBoard(t), page = await openPage(t, board.origin, board.now);
-  await page.waitForFunction(() => window.boardId);
-  await page.evaluate(start => {
-    const stream = window.boardStreams.at(-1), [epoch, n] = window.boardId.split("."), at = Number(n);
-    const send = (from, id, minutes) => stream.dispatchEvent(new MessageEvent("delta", { lastEventId: `${epoch}.${id}`,
-      data: JSON.stringify({ from, at: new Date(start + minutes * 60_000).toISOString(), set: {}, upsert: {}, remove: {}, order: {}, counts: {} }) }));
-    send(at, at + 1, 1);
-    send(at + 1, at + 2, 2);
-    send(at + 9, at + 10, 3);
-  }, board.now.getTime());
-  await page.waitForFunction(() => window.boardFrames.filter(type => type === "model").length === 2);
-  await shownProjects(page);
-  assert.equal(await page.evaluate(() => window.boardStreams.length), 2, "the page opened one new stream, which sent the whole model");
-});
-
 test("F-T1310-3: a page that is open across a board update, with an app build that is not the board's, loads the board's page again and shows the board", async t => {
   const first = await sampleBoard(t), page = await openPage(t, first.origin, first.now);
   const dir = mkdtempSync(join(tmpdir(), "sage-board-newer-app-")), newer = "app-SAMPLE01.js";

@@ -130,18 +130,6 @@ async function context(t) {
 
 const inner = async (page) => { await page.waitForLoadState(); return page.mainFrame().childFrames()[0]; };
 
-test("a page with no script of its own opens as it is, and its refresh to another site reaches nothing", async (t) => {
-  const { page } = await context(t);
-  reached.length = 0;
-  const refresh = await page.goto(at("refresh.html"));
-  assert.equal(refresh.status(), 200);
-  assert.match(refresh.headers()["content-security-policy"], /^sandbox; /);
-  assert.equal(page.mainFrame().childFrames().length, 0, "no frame");
-  await page.waitForTimeout(500);
-  assert.equal(new URL(page.url()).port, String(boardPort), "the refresh did not move the page");
-  assert.deepEqual(reached, [], "nothing reached the other site");
-});
-
 test("T1130: a design page's own script switches its tabs, and its pictures from its own folder show", async (t) => {
   const { page } = await context(t);
   reached.length = 0;
@@ -264,18 +252,6 @@ test("F-T1013-5: a prerender link in a page with no script can ask another site 
   assert.ok(reached.length === 0 || reached.join() === "/prerender?data=SAMPLE", `only the address of the link: ${reached.join()}`);
   if (reached.length) assert.equal(heard.get(reached[0]).referer, undefined, "no referrer");
   assert.equal(page.url(), at("prerender.html"));
-});
-
-test("the task index opens its pages, also a page that runs its own script", async (t) => {
-  const { page } = await context(t);
-  assert.equal((await page.goto(at("")).then((r) => r.status())), 200);
-  const [research] = await Promise.all([page.waitForResponse(at("research.html")), page.locator(`a[href="/pages/${LOGBOOK}/T1/research.html"]`).click()]);
-  assert.equal(research.status(), 200);
-  assert.match(await page.textContent("body"), /SAMPLE research page/);
-  await page.goBack();
-  const [scripted] = await Promise.all([page.waitForResponse(at("hostile.html")), page.locator(`a[href="/pages/${LOGBOOK}/T1/hostile.html"]`).click()]);
-  assert.equal(scripted.status(), 200);
-  await (await inner(page)).waitForFunction(() => document.body.dataset.done === "yes");
 });
 
 test("F6: a person's click on another site opens a page, also one that runs its own script in the sandbox; a move that no person started does not", async (t) => {

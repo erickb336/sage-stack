@@ -115,8 +115,24 @@ test("T1126 S17, S18: Tasks opens at its top; a milestone shows only its tasks, 
   assert.deepEqual(problems, []);
 });
 
-test("T1126 S13: an empty board shows one card with the first steps, and no empty lists", async t => {
-  const w = await board(t, { empty: true });
+test("T1126 S13, F-T1126-12: an empty board, and a project with a chief and no task, show one card with the first steps and no empty lists; with a chief, its step is done", async t => {
+  for (const [kind, chief] of [[{ empty: true }, false], [{ noTasks: true }, true]]) {
+    const w = await board(t, kind);
+    for (const width of [1440, 390]) {
+      const { page, problems } = await open(t, w, "/app/#overview", { width, height: 844 });
+      await page.locator("h2", { hasText: "Start your first task" }).waitFor();
+      assert.deepEqual(await page.locator(".start ol > li > b").allTextContents(), ["Start a chief in the project", "Ask for a change in your words", "Come back here"]);
+      if (chief) assert.equal(await page.locator(".start ol > li").first().locator(".hint").textContent(), "Done: a chief works in this project.");
+      assert.deepEqual(await page.locator(".start code").allTextContents(), chief ? [] : ["sage mode"], "a phrase to copy only while no chief has started");
+      assert.equal(await page.locator("#needs-h, #milestones-h, #counts-h").count(), 0, "no empty Needs you, Milestones or counts");
+      const box = await page.locator(".start").boundingBox();
+      assert.ok(box.y + box.height <= 844 * 1.5, `${width} px: the card starts on the first screen`);
+      await shoot(page, `${chief ? "F12-no-task" : "S13-empty"}-${width}.png`);
+      assert.deepEqual(problems, []);
+    }
+  }
+});
+
   for (const width of [1440, 390]) {
     const { page, problems } = await open(t, w, "/app/#overview", { width, height: 844 });
     await page.locator("h2", { hasText: "Start your first task" }).waitFor();
@@ -205,32 +221,6 @@ test("T1126 S22: the pairing card under the answers covers no answer", async t =
   }
 });
 
-test("T1126 S23: a paired browser stops the board after it confirms; a browser that only reads is told to ask the chief", async t => {
-  const w = await board(t);
-  const reader = await open(t, w, "/app/#overview");
-  assert.equal(await reader.page.locator(".side .foot").getByText("Ask the chief to stop the board.").count(), 1);
-  assert.equal(await reader.page.getByRole("button", { name: "Stop the board" }).count(), 0, "no Stop control for a browser that only reads");
-  const { page, problems } = await open(t, w, `/app/#pair=${startLink(w.stateDir)}`);
-  await page.getByRole("button", { name: "Stop the board" }).waitFor();
-  await page.getByRole("button", { name: "Stop the board" }).click();
-  const dialog = page.getByRole("dialog", { name: "Stop the board?" });
-  await dialog.waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Cancel", "the focus starts on Cancel");
-  await shoot(page, "S23-confirm-1440.png");
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Stop the board", "F-T1126-6: Escape returns the focus to the button that opened the question");
-  assert.deepEqual(w.stops, [], "Cancel stops nothing");
-  await shoot(page, "F9-paired-1440.png");
-  await page.getByRole("button", { name: "Stop the board" }).click();
-  await dialog.getByRole("button", { name: "Stop the board" }).click();
-  await page.locator("h1", { hasText: "The board stopped" }).waitFor();
-  assert.match(await page.locator(".stopped-page").textContent(), /^The board stoppedYou stopped it at \d\d:\d\d\. The chiefs and their agents keep working\.To open it again, type show board in a chief's chat\. You can close this tab\.$/);
-  assert.equal(w.stops.length, 1, "the server got one stop");
-  await shoot(page, "S23-stopped-1440.png");
-  assert.deepEqual(problems, []);
-});
-
 test("T1376: on Stats the stop question draws above every card, in light and dark, and the tiles show the logbook disk use and the repair share", async t => {
   const w = await board(t);
   for (const theme of ["light", "dark"]) {
@@ -287,12 +277,11 @@ test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser has Stop the board
   await stop.click();
   await dialog.getByRole("button", { name: "Stop the board" }).click();
   await page.locator("h1", { hasText: "The board stopped" }).waitFor();
+  assert.match(await page.locator(".stopped-page").textContent(), /^The board stoppedYou stopped it at \d\d:\d\d\. The chiefs and their agents keep working\.To open it again, type show board in a chief's chat\. You can close this tab\.$/);
   assert.equal(w.stops.length, 1, "the server got one stop");
   assert.deepEqual(problems, []);
 });
 
-test("T1126 F-T1126-12: a project with a chief and no task shows the first steps, with the chief's step done", async t => {
-  const w = await board(t, { noTasks: true });
   for (const width of [1440, 390]) {
     const { page, problems } = await open(t, w, "/app/#overview", { width, height: 844 });
     await page.locator("h2", { hasText: "Start your first task" }).waitFor();

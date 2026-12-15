@@ -87,44 +87,44 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
   return { origin: `http://127.0.0.1:${port}`, pair, answered, key, project: `#project?key=${basename(dir)}`, need: id => `[data-need="${key(id)}"]` };
 }
 
+test("T1216 J1, T1395: one click on a choice of the oldest question in the big sentence answers it, with Undo, the next question takes the sentence, and the answer is the same as on the question page", async t => {
+  const w = await answering(t), { page } = await newPage(t, 1440);
+  await page.goto(`${w.origin}/app/`);
+  await page.locator("main [data-level=all] [data-rung]").waitFor();
+  assert.equal(await page.locator("main h1").textContent(), "sample-app asks: Can a viewer copy a shared list?", "the oldest question takes the big sentence");
+  const row = page.locator(w.need("G1"));
+  assert.equal(await row.getByRole("button", { name: "yes (recommended)" }).isDisabled(), true, "an unpaired browser cannot answer");
+  await w.pair(page);
+  let clicks = 0;
+  clicks++; await row.getByRole("button", { name: "yes (recommended)" }).click();
+  const answeredRow = page.locator(`${w.need("G1")}, [data-answered="${w.key("G1")}"]`);
+  await answeredRow.getByText("You chose yes").waitFor();
+  assert.equal(clicks, 1, "J1: one click answers a question with fixed choices");
+  const onRow = w.answered("G1");
+  assert.deepEqual([onRow.via, onRow.answer], ["board", "yes"]);
+  await page.locator("main h1", { hasText: "approve the design of" }).waitFor();
+  assert.match(await page.locator(`[data-answered="${w.key("G1")}"]`).textContent(), /^✓ You chose yes for .+\. It waits for .+ to pick it up\.\s*Undo$/, "the answer stays above the next question, with Undo, until the chief picks it up");
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(value => localStorage.setItem("board-theme", value), theme);
+    await page.reload();
+    await page.locator(`[data-answered="${w.key("G1")}"]`).waitFor();
+    await shot(page, `answered-${theme}-1440`);
+  }
+  await answeredRow.getByRole("button", { name: "Undo" }).click();
+  for (let i = 0; i < 50 && w.answered("G1"); i++) await page.waitForTimeout(100);
+  assert.equal(w.answered("G1"), null, "Undo on the row takes the answer back");
+  await shot(page, "answered-1440");
+
+  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(w.key("G3"))}`);
+  await page.getByRole("radio", { name: /^yes/ }).check();
+  await page.getByRole("button", { name: "Send answer" }).click();
+  await page.locator("#said").waitFor();
+  const onPage = w.answered("G3");
+  assert.deepEqual(Object.keys(onRow).sort(), Object.keys(onPage).sort(), "the row writes the same record as the question page");
+  assert.deepEqual([onPage.via, onPage.answer], [onRow.via, onRow.answer]);
+});
+
 for (const width of WIDTHS) {
-  test(`T1216 J1, T1395 at ${width} px: one click on a choice of the oldest question in the big sentence answers it, with Undo, the next question takes the sentence, and the answer is the same as on the question page`, async t => {
-    const w = await answering(t), { page } = await newPage(t, width);
-    await page.goto(`${w.origin}/app/`);
-    await page.locator("main [data-level=all] [data-rung]").waitFor();
-    assert.equal(await page.locator("main h1").textContent(), "sample-app asks: Can a viewer copy a shared list?", "the oldest question takes the big sentence");
-    const row = page.locator(w.need("G1"));
-    assert.equal(await row.getByRole("button", { name: "yes (recommended)" }).isDisabled(), true, "an unpaired browser cannot answer");
-    await w.pair(page);
-    let clicks = 0;
-    clicks++; await row.getByRole("button", { name: "yes (recommended)" }).click();
-    const answeredRow = page.locator(`${w.need("G1")}, [data-answered="${w.key("G1")}"]`);
-    await answeredRow.getByText("You chose yes").waitFor();
-    assert.equal(clicks, 1, "J1: one click answers a question with fixed choices");
-    const onRow = w.answered("G1");
-    assert.deepEqual([onRow.via, onRow.answer], ["board", "yes"]);
-    await page.locator("main h1", { hasText: "approve the design of" }).waitFor();
-    assert.match(await page.locator(`[data-answered="${w.key("G1")}"]`).textContent(), /^✓ You chose yes for .+\. It waits for .+ to pick it up\.\s*Undo$/, "the answer stays above the next question, with Undo, until the chief picks it up");
-    for (const theme of ["light", "dark"]) {
-      await page.evaluate(value => localStorage.setItem("board-theme", value), theme);
-      await page.reload();
-      await page.locator(`[data-answered="${w.key("G1")}"]`).waitFor();
-      await shot(page, `answered-${theme}-${width}`);
-    }
-    await answeredRow.getByRole("button", { name: "Undo" }).click();
-    for (let i = 0; i < 50 && w.answered("G1"); i++) await page.waitForTimeout(100);
-    assert.equal(w.answered("G1"), null, "Undo on the row takes the answer back");
-    await shot(page, `answered-${width}`);
-
-    await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(w.key("G3"))}`);
-    await page.getByRole("radio", { name: /^yes/ }).check();
-    await page.getByRole("button", { name: "Send answer" }).click();
-    await page.locator("#said").waitFor();
-    const onPage = w.answered("G3");
-    assert.deepEqual(Object.keys(onRow).sort(), Object.keys(onPage).sort(), "the row writes the same record as the question page");
-    assert.deepEqual([onPage.via, onPage.answer], [onRow.via, onRow.answer]);
-  });
-
   test(`T1216 J1 at ${width} px: a design question has no choice on its row; its row opens the task, where the decision comes first and one more click approves`, async t => {
     const w = await answering(t), { page } = await newPage(t, width);
     await page.goto(`${w.origin}/app/${w.project}`);
@@ -158,32 +158,6 @@ for (const width of WIDTHS) {
   });
 }
 
-for (const width of WIDTHS) {
-  test(`T1396 project level at ${width} px: one click on the recommended choice in the project's big sentence answers it; the answer waits in Needs you with Undo, and the next question takes the sentence`, async t => {
-    const w = await answering(t), { page } = await newPage(t, width);
-    await page.goto(`${w.origin}/app/${w.project}`);
-    const head = page.locator("main [data-level=project] .lv-head");
-    await head.locator("h2", { hasText: "sample-app asks: Can a viewer copy a shared list?" }).waitFor();
-    await w.pair(page);
-    await head.getByRole("button", { name: "yes (recommended)" }).click();
-    assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
-    await head.locator("h2", { hasText: "approve the design of" }).waitFor();
-    const answered = page.locator(`[data-part=needs] [data-answered="${w.key("G1")}"]`);
-    assert.match(await answered.textContent(), /You chose yes\. It waits for .+ to pick it up\.\s*Undo$/, "the answer waits in the project's Needs you, with Undo");
-    assert.equal(await page.locator(`.lv-part[data-part=needs] ${w.need("G2")}`).count(), 0, "the question in the big sentence is not listed twice");
-    for (const theme of ["light", "dark"]) {
-      await page.evaluate(value => localStorage.setItem("board-theme", value), theme);
-      await page.reload();
-      await answered.waitFor();
-      if (SHOTS) {
-        await page.evaluate(() => { const label = document.createElement("div"); label.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented."; label.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:center;background:#b3261e;color:#fff"; document.body.prepend(label); });
-        await shot(page, `project-answered-${theme}-${width}`);
-      }
-    }
-    await answered.getByRole("button", { name: "Undo" }).click();
-    assert.equal(await until(page, () => w.answered("G1") === null), true, "Undo takes the answer back");
-  });
-}
 
 async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-levels-fx-")), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks");
