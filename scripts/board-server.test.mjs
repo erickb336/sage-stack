@@ -511,15 +511,13 @@ test("T1099 (F-T1088-2): a board that starts before the hook's folder exists see
   const r1 = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs).find(run => run.id === "R1");
   await stream.until(() => r1() !== undefined);
   assert.doesNotMatch(r1().why ?? "", /no note for 40 min/, "no hook folder yet: the run has no slot");
-  mkdirSync(join(f.root, ".hooks"));
-  await wait(400);
-  slot(f.root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
-  const long = new Date(Date.now() - 40 * 60_000); utimesSync(f.slot, long, long);
+  slot(f.dir, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
+  const hooks = join(f.dir, ".hooks"), long = new Date(Date.now() - 40 * 60_000);
+  utimesSync(join(hooks, "slots", "slot-1"), long, long);
+  renameSync(hooks, join(f.root, ".hooks"));
   await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""));
-  const now = new Date(); utimesSync(f.slot, now, now);
-  await stream.until(() => r1() && !r1().flag);
-  appendFileSync(f.file, action(1));
-  await stream.until(() => stream.activity[R1]?.now?.call === call(1));
+  await keepWriting(() => { const now = new Date(); utimesSync(f.slot, now, now); }, stream.until(() => r1() && !r1().flag));
+  await keepWriting(() => writeFileSync(f.file, action(1)), stream.until(() => stream.activity[R1]?.now?.call === call(1)));
 });
 
 test("T1100: GET /api/actions/R<n> gives a known run's last 20 actions, and refuses path tricks, unknown runs and links", async t => {
