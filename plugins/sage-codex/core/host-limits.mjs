@@ -2,6 +2,7 @@ export const HOST_LIMITS = Object.freeze({ claude: 10, codex: 30 });
 export const DEADLINE_SHARE = 0.8;
 export const GH_READ_MS = 3000;
 export const GIT_READ_MS = 2000;
+export const PUSH_DRY_RUN_MS = 5000;
 
 export class SlowRead extends Error {}
 export class LateRead extends SlowRead {}

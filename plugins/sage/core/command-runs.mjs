@@ -119,10 +119,6 @@ export function ghRuns(command, cwd, path) {
     return { group, sub, method: group === "api" ? ghApiMethod(run.args) : undefined, args: run.args };
   });
 }
-export const AGENT_GH = Object.freeze({
-  pr: Object.freeze(["create", "view", "comment", "edit", "checks", "diff", "list", "status"]),
-  issue: Object.freeze(["view", "list"]),
-  run: Object.freeze(["view", "list", "watch"]),
-  repo: Object.freeze(["view"]),
-});
-export const agentGh = ({ group, sub, method }) => (group === "api" ? method === "GET" : Object.hasOwn(AGENT_GH, group ?? "") && AGENT_GH[group].includes(sub));
+const GH_READS = new Set(["view", "list", "status", "checks", "diff", "watch"]);
+export const agentGh = ({ group, sub, method }) => (group === "api" ? method === "GET" : group === "search" || GH_READS.has(sub) || (group === "pr" && ["create", "comment", "edit"].includes(sub)));
+export const agentGhWhy = (run) => `an agent runs gh reads (${[...GH_READS].join(", ")}, gh search, and gh api with GET), and of the writes only gh pr create, comment and edit. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} writes on GitHub: ask the chief to run it.`;

@@ -655,18 +655,33 @@ sage config commit_email=12345+name@users.noreply.github.com commit_name="Your N
 - Without the setting, the hook checks no commit identity. `commit_email=` alone removes it.
 - The chief's own commits, a git alias and an identity from an exported variable are not checked.
 
+### The push rule
+
+In sage mode, the hook checks each `git push`, of the chief and of every agent, in Claude Code and in Codex. It runs git's own dry run of the same push (`git push --dry-run --porcelain`, which sends nothing and runs no pre-push hook) and judges what git would send, not the push's words.
+
+So any form passes when git sends only the task's branch, for example `git push`, `git push origin HEAD` or `git push origin HEAD:<branch>`.
+
+| The hook refuses a push that | Why |
+| --- | --- |
+| writes main, master or the remote's default branch (the hook asks GitHub for it), also through a push setting or an upstream | Work reaches main only through a pull request. |
+| rewrites a branch on the remote (git marks it as a forced update) | sage mode never force-pushes. |
+| writes a branch of a live task of another chief | Only the owning chief pushes it ([Shared logbooks](#shared-logbooks)). |
+| sends a commit whose email is not `commit_email` | [The author check](#the-author-check-at-a-push), below. |
+| goes to a place that is not a remote of the checkout | The hook can read the default branch only of a remote. |
+| sends a tag, also a tag that git follows (`--follow-tags`, or the setting `push.followTags`) | sage mode pushes branches only. A release makes its tag with `gh release create`. Push with `--no-follow-tags`. |
+| writes `stable`, when the project has `stable=yes` | Only the chief's stable move moves it. |
+| fails in git's dry run, or does not answer in time | The refusal gives git's own error, or says to push again in a minute. |
+
+The dry run talks to the remote, so the check takes about as long as one push to GitHub, within the hook's time limit. `git subtree push`, `gh repo sync` and `gh repo edit --default-branch` are refused too.
+
 ### The author check at a push
 
 The commit rule above checks the command. The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
 
-- **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
-- **Tags:** for a tag push, it reads the new commits of the tag in the same way, and the tag itself when it is an annotated tag. A tag goes only by its name (`v1` or `refs/tags/v1`). `--tags` is refused, and an annotated tag of another tag is refused, because the hook reads the tagger of the outer tag only.
-- **Follow tags:** the hook refuses a push with `--follow-tags`, or while the git setting `push.followTags` is on, because such a push also sends annotated tags that it does not name. This includes a branch delete and a push of a tag by its name. The refusal gives the same push with `--no-follow-tags`, which sends no tag that it does not name.
-- **The rule:** the author email and the committer email of each new commit, and the tagger email of each annotated tag, equal `commit_email`, in any letter case. One commit or tag with another email refuses the whole push, and the refusal names up to 5 of them. Nothing is sent.
-- **Submodules:** the hook refuses a push while the git setting `push.recurseSubmodules` is `on-demand` or `only`, or `submodule.recurse` is on, because such a push also sends new commits of the submodules, which the hook does not check. When both settings are set, the one that comes last in git's settings decides, as in git. The hook also refuses the flags `--recurse-submodules=on-demand` and `only`, and each refusal gives the same push with `--recurse-submodules=no`.
-- **Settings that send a branch elsewhere:** with `push.default` set to `upstream` or `tracking`, or with a `remote.<remote>.push` setting, git can send `git push origin <branch>` onto another branch, such as main. The hook then refuses the push. The refusal gives the same push with the branch named on both sides, which git sends to the branch of the same name: `git push origin <branch>:refs/heads/<branch>`.
-- **Names and settings that git cannot read:** with such a setting, the line of the refusal gives a tag as `<tag>:refs/tags/<tag>`. A name that is not a local branch or tag, and a `push.default` value that git cannot read (such as `UpStream`), are refused with no line. Fix the name or the setting first.
-- **It passes:** a branch delete (with `--no-follow-tags` while `push.followTags` is on), a push with no new commits, and every push when `commit_email` is not set.
+- **What it reads:** each new commit of each branch that the push sends, that is, each commit that the remote does not hold yet (`git log <branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
+- **Submodules:** the dry run also checks that the new commits of each submodule are on its remote. A push that would also send submodule commits is refused, because the hook does not check them.
+- **The rule:** the author email and the committer email of each new commit equal `commit_email`, in any letter case. One commit with another email refuses the whole push, and the refusal names up to 5 of them. Nothing is sent.
+- **It passes:** a branch delete, a push with no new commits, and every push when `commit_email` is not set.
 - **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
 - **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
 - **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
@@ -678,8 +693,7 @@ The commit rule above checks the command. The author check reads the commits the
 
   The refusal fills in each value; you never type `<base>` or `<branch>`. `<base>` is the parent of the oldest new commit, so only the new commits change. When the branch is checked out in another worktree, the line runs in that worktree (`-C <worktree>`). When the branch is not checked out anywhere, the line checks out that branch, and the refusal gives the command to switch back.
 - **A commit by another person** (for example a contributor's commit that an agent picks into a branch) is refused too. The line is only for the agent's own commits that a wrong local email made, because it would make the agent the author of the other person's commit. The agent reports the refusal to the chief, the chief tells you, and you push the commit yourself.
-- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push whose new commits have another email gets no rewrite line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
-- **A tagger email:** when only the tagger email is wrong, a fetch does not change it. The refusal gives the line that makes the tag again with the project's identity (`git tag -f -a -m '<your message>'`), and says that the branch can go without its tags. An agent that did not make the tag reports it.
+- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
 
 ## Wait for a teammate's approval
 
@@ -1522,11 +1536,11 @@ The harm stop in counts, with the base arm at its base (trial arm minus base arm
 | A phrase did nothing while Claude worked | A phrase that you send while Claude works counts as when you send it alone, but only as the whole message. Send the exact phrase alone ([A message that you send while Claude works](#a-message-that-you-send-while-claude-works)). |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
 | A merge "waits for review" | The project has `team_review=yes`, and no teammate with write access approved the head commit on GitHub, or a teammate with write access requested changes. Ask a teammate to approve the pull request, then merge again ([Wait for a teammate's approval](#wait-for-a-teammates-approval)). |
-| A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again; a tag with only a wrong tagger email gets a line that makes the tag again. A refusal with no line (a merge commit, a root commit, or a tag whose new commits have another email) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
+| A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again. A refusal with no line (a merge commit or a root commit) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
 | A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A shell command is blocked, and Claude Code says that a hook failed or timed out | Claude Code v2.1.295 or later blocks a shell command when sage's hook does not answer (the `onFailure` block), so nothing ran. Run the command again in a minute. If it is blocked again, start a new session, and tell the chief if that does not help ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A merge is refused because the checkout does not have a merge into main | The checkout is old. Run `git fetch origin`, then merge again. For a shallow checkout, run `git fetch --unshallow origin` ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
-| A push or a merge is refused | The hook refuses it: an agent pushes only `git push <remote> <branch>` on its own branch, never to the default branch, and never merges. The refusal names the form that passes; a push also needs a remote URL on `github.com` (not an ssh host alias) and `gh` logged in, because the hook asks GitHub for the default branch. Ask the chief what it needs. |
+| A push or a merge is refused | The hook refuses it: a push never writes the default branch, a tag or another chief's branch, never rewrites a remote branch, and an agent never merges ([The push rule](#the-push-rule)). A push also needs a remote URL on `github.com` (not an ssh host alias) and `gh` logged in, because the hook asks GitHub for the default branch. Ask the chief what it needs. |
 | A second push to a blank repository is refused | The first push made the task's branch the default branch. The chief creates main, then runs `gh repo edit github.com/<owner>/<repo> --default-branch main`. Both commands ask you, and the hook refuses the move past 20 commits on the default branch, 5 branches or 3 open pull requests. |
 | No pull request opens | Check that `gh` is installed and logged in (`gh auth status`), and that the project has a GitHub remote. Without a remote, the work stops at a verified branch. |
 | A task waits and nothing moves | Send `show board`. An open question under "Needs you" holds the task until you answer. A task of a milestone waits for your approval of the breakdown, then for its pilot. |

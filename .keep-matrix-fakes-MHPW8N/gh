@@ -1,0 +1,7 @@
+#!/opt/homebrew/Cellar/node/26.8.2/bin/node
+const fs = require("fs"), args = process.argv.slice(2);
+fs.appendFileSync("/Users/erickb336/workspace/sage-stack/.claude/worktrees/t1498-hook-trim-c/.keep-matrix-fakes-MHPW8N/gh-calls.log", args.join(" ") + "\n");
+if (args[0] === "--keep-matrix") process.stdout.write("fake gh\n");
+else if (args[0] === "api" && args.at(-1) === ".default_branch") process.stdout.write((process.env.KEEP_DEFAULT_BRANCH || "main") + "\n");
+else if (args[0] === "pr" && args[1] === "view") process.stdout.write(JSON.stringify({ headRefName: "sage/t1-a", isCrossRepository: false }));
+else process.exit(1);

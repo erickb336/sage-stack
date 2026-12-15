@@ -5,7 +5,7 @@ import { accessSync, constants, existsSync, linkSync, mkdirSync, readdirSync, re
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { AGENT_GH, agentCommandProblem, agentGh, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, stableOn, TEAM } from "sage-core";
+import { agentCommandProblem, agentGh, agentGhWhy, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, createPushPolicy, ghRuns, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, readModeFile, readOnlyPlace, readTime, roleEditDenied, sharedRoot, shellCommands, shellWriteEvidence, stableOn, TEAM } from "sage-core";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { verificationOptions } from "../skills/sage/verify-install.mjs";
 import { briefProject, markFile, privateDirectory, readState } from "./hook-state.mjs";
@@ -48,8 +48,6 @@ const MALFORMED = (name) => `sage: ${JSON.stringify(name)} does not start, becau
 const LEAD_RESUME = "sage: a lead restarts no agent, because each agent works only from its checked brief. To go on with its work, start a new agent on a new run, with a new brief.";
 const ROOT_SEND = "sage: no thread sends input to the session's main thread, because Codex counts that message as the user's own typed message, also a mode phrase. Put it in your reply or your report.";
 const V1_REFUSED = "sage: in sage mode, no thread uses multi-agent v1's send_input, because Codex can deliver it to the main thread as the user's typed message. sage sends with multi-agent v2.";
-const AGENT_GH_TEXT = `${Object.entries(AGENT_GH).map(([group, subs]) => `gh ${group} ${subs.join(", ")}`).join("; ")}; and gh api with GET`;
-const NO_GH = (run) => `sage: in sage mode, an agent runs only these gh commands: ${AGENT_GH_TEXT}. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} is not one of them. Ask the chief to run any other gh command.`;
 
 const SAGE_TOOL = /^mcp__sage__(.+)$/;
 const SPAWN = /(?:spawn|resume)_agent$/;
@@ -69,7 +67,7 @@ function ghProblem(command, cwd, env) {
   let runs;
   try { runs = ghRuns(command, cwd, env.PATH ?? ""); } catch { return undefined; }
   const run = runs.find((r) => !agentGh(r));
-  return run && NO_GH(run);
+  return run && `sage: in sage mode, ${agentGhWhy(run)}`;
 }
 const CHILD_PAGES_PROJECT = "sage: a child requests pages only from its assigned shared project. The project binding is missing, unreadable or belongs to another project. Ask the chief to check the assigned checkout.";
 

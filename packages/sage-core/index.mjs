@@ -1,4 +1,3 @@
-export { AGENT_GH } from "./command-runs.mjs";
 export { AGENT_QUIET_MS } from "./agent-flag.mjs";
 export { BOARD_CONFIG } from "./board-probe.mjs";
 export { BOARD_LINE } from "./board-intent.mjs";
@@ -48,6 +47,7 @@ export { agentCaps } from "./logbook-fields.mjs";
 export { agentCommandProblem } from "./agent-rules.mjs";
 export { agentFlag } from "./agent-flag.mjs";
 export { agentGh } from "./command-runs.mjs";
+export { agentGhWhy } from "./command-runs.mjs";
 export { answerNames } from "./state-words.mjs";
 export { applyParts } from "./board-page.mjs";
 export { askingRun } from "./logbook-fields.mjs";

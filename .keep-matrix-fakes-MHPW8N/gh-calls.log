@@ -1,0 +1,11 @@
+--keep-matrix
+--keep-matrix
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch
+api --hostname github.com repos/acme/project --jq .default_branch

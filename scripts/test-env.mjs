@@ -14,6 +14,7 @@ process.on("exit", () => rmSync(process.env.SAGE_SHARED_HOME, { recursive: true,
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.PATH = `${join(import.meta.dirname, "fixtures", "fake-gh")}:${process.env.PATH}`;
 process.env.GIT_CONFIG_NOSYSTEM = "1";
+process.env.GIT_ALLOW_PROTOCOL = "file";
 
 process.env.SAGE_TEST_MACHINE_ID = "test-machine";
 const { LOG, withGuard } = await import("./fixtures/owner-board-guard.mjs");

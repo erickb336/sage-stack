@@ -60,7 +60,7 @@ test("T1214: a deadline at zero refuses the push before any read starts; with ti
   process.env.PATH = `${fakes}:${path}`;
   const push = () => createPushPolicy().pushProblem(`git -C ${dir} push -u origin sage/t9-push`, dir);
   startDeadline("claude", Date.now() - 9000);
-  assert.match(push() ?? "passed", /^the hook could not check this push in time \(the hook's 8 s deadline ran out before the read of the push's settings \(git config\)\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.$/);
+  assert.match(push() ?? "passed", /^the hook could not check this push in time \(the hook's 8 s deadline ran out before git's dry run of the push \(git push --dry-run\)\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.$/);
   assert.equal(readFileSync(seen, { encoding: "utf8", flag: "a+" }), "", "no git or gh read started");
   startDeadline("claude");
   push();
@@ -76,7 +76,9 @@ test("T1214 F-T1214-12: with time left on the deadline, a GitHub read slower tha
   const fakes = join(dir, "bin"), repo = join(dir, "repo"), env = { ...process.env, HOME: dir };
   mkdirSync(fakes);
   writeFileSync(join(fakes, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
-  for (const args of [["init", "-q", "-b", "sage/t9-push", repo], ["-C", repo, "remote", "add", "origin", "https://github.com/acme/project.git"]]) assert.equal(spawnSync("git", args, { env }).status, 0);
+  const bare = join(dir, "origin.git");
+  for (const args of [["init", "-q", "-b", "sage/t9-push", repo], ["init", "-q", "--bare", bare], ["-C", repo, "remote", "add", "origin", "https://github.com/acme/project.git"],
+    ["-C", repo, "config", `url.${bare}.insteadOf`, "https://github.com/acme/project.git"], ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]]) assert.equal(spawnSync("git", args, { env }).status, 0, args.join(" "));
   process.env.PATH = `${fakes}:${path}`;
   startDeadline("codex");
   const said = createPushPolicy().pushProblem(`git -C ${repo} push -u origin sage/t9-push`, repo);
