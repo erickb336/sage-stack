@@ -7,7 +7,7 @@ import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pending
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, hostname, platform, tmpdir, uptime } from "node:os";
+import { hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
@@ -21,7 +21,7 @@ import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
-import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, NAME_MAX, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
+import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";

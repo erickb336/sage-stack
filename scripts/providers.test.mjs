@@ -471,6 +471,9 @@ test("provider packages are complete outside the checkout, with no opposite adap
     const config = run("config");
     assert.equal(config.status, 0, config.stderr);
     assert.match(config.stdout, provider === "codex" ? /inherit,inherit,inherit/ : /opus,sonnet,sonnet/);
+    const { parseToml } = await import(pathToFileURL(join(plugin, "core/toml.mjs")).href);
+    assert.equal(parseToml('[permissions.sage.network]\nenabled = true\n').permissions.sage.network.enabled, true, `${provider}: the plugin carries its TOML parser`);
+    assert.match(readFileSync(join(plugin, "licenses/smol-toml.txt"), "utf8"), /^smol-toml \d+\.\d+\.\d+\n\nCopyright /, `${provider}: smol-toml's licence ships with the plugin`);
   }
 });
 
