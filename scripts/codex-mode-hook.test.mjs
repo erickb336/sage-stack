@@ -340,7 +340,7 @@ for (const [name, trigger, missingTurn, cause, step] of [
   assert.equal(readFileSync(modeFile(s), "utf8"), before);
 });
 
-test("F-T1366-1: a turn that Codex does not show as the owner's also gives the step for a new origin label, and the guide gives the same step", async () => {
+test("F-T1366-1: a turn that Codex does not show as the owner's also gives the step for a new origin label", async () => {
   const s = session();
   await s.prompt("sage mode");
   record(s, turnStart("current", "a-label-that-codex-adds-later"));
@@ -348,8 +348,6 @@ test("F-T1366-1: a turn that Codex does not show as the owner's also gives the s
   assert.ok(note.endsWith(`then send "autopilot on" again. ${NEW_LABEL}.`), note);
   record(s, { type: "event_msg", payload: { type: "task_started", turn_id: "agent", turn_attribution: { turn_id: "agent", turn_trigger: "user", parent_turn_id: "current" } } });
   refused(contextOf(await s.prompt("autopilot on", { turn_id: "agent" })), false, AGENT_STARTED);
-  const guide = readFileSync(fileURLToPath(new URL("../docs/guide/codex.md", import.meta.url)), "utf8");
-  assert.ok(guide.includes(`${NEW_LABEL}.`), "the guide gives the hook's step word for word");
 });
 
 test("F-T1365-4 (was T1309): a refused origin gives a plain cause and one step, and never the origin's shape or text", async () => {

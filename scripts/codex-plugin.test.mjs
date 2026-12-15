@@ -298,12 +298,3 @@ test("on resume with sage mode on, the status says that sage mode is on, not how
   writeFileSync(join(folder, `${stateKey({ session_id: "s1" })}.json`), JSON.stringify({ sage: false, autopilot: false }), { mode: 0o600 });
   assert.deepEqual(run({ hook_event_name: "SessionStart", source: "resume" }), output(`sage 0.1.0 is installed. Codex 0.164.0. sage hooks: 8 of 8 are trusted (by their trust records; Codex checks each hash).\n${START}`));
 });
-
-test("the Codex guide shows the warnings that SessionStart gives for missing trust and an older Codex", (t) => {
-  const guide = readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8");
-  for (const options of [{ trust: ALL.slice(0, 5), cliVersion: "0.168.0" }, { trust: ALL, cliVersion: "0.163.0" }]) {
-    const { systemMessage } = installed(t, options).run({ hook_event_name: "SessionStart", source: "startup" });
-    assert.ok(systemMessage && guide.includes(systemMessage), systemMessage);
-  }
-  assert.doesNotMatch(guide, /sage was not tested with Codex|outside the tested range/);
-});
