@@ -672,7 +672,7 @@ So any form passes when git sends only the task's branch, for example `git push`
 | writes `stable`, when the project has `stable=yes` | Only the chief's stable move moves it. |
 | fails in git's dry run, or does not answer in time | The refusal gives git's own error, or says to push again in a minute. |
 
-The dry run talks to the remote, so the check takes about as long as one push to GitHub, within the hook's time limit. `git subtree push`, `gh repo sync` and `gh repo edit --default-branch` are refused too.
+The dry run talks to the remote, and it has 5 seconds within the hook's time limit; a dry run that does not answer in time refuses the push. `git subtree push`, `gh repo sync` and `gh repo edit --default-branch` are refused too.
 
 ### The author check at a push
 
