@@ -506,15 +506,33 @@ test("T1100: a quiet agent that wakes, also one whose slot names no run, and a s
   await stream.until(() => runs().some(run => run.id === "R3" && run.role === "code-reviewer" && run.status === "running"));
 });
 
+function quietHooks(dir) {
+  slot(dir, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
+  const hooks = join(dir, ".hooks"), long = new Date(Date.now() - 40 * 60_000);
+  utimesSync(join(hooks, "slots", "slot-1"), long, long);
+  return hooks;
+}
+
+test("T1099: the board sees slots that arrive after it starts watching the empty hook folder", async t => {
+  const f = await lightBoard(t, { start: controlledWatches, lightEvery: 50, hooks: false });
+  const hooks = join(f.root, ".hooks");
+  mkdirSync(hooks); f.notify(hooks, "rename");
+  for (let i = 0; i < 600 && !f.watches.has(hooks); i++) await wait(50);
+  assert.ok(f.watches.has(hooks));
+  writeFileSync(f.file, action(1)); f.notify(f.file);
+  await f.stream.until(() => f.stream.activity[R1]?.now?.call === call(1));
+  quietHooks(f.root);
+  f.notify(join(hooks, "slots"), "rename");
+  const next = await f.stream.next();
+  assert.match(next.agents.flatMap(book => book.runs).find(run => run.id === "R1")?.why ?? "", /^no note for 40 min/);
+});
+
 test("T1099 (F-T1088-2): a board that starts before the hook's folder exists sees the slots made after it", async t => {
   const f = await lightBoard(t, { lightEvery: 50, hooks: false }), stream = events(t, f);
   const r1 = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs).find(run => run.id === "R1");
   await stream.until(() => r1() !== undefined);
   assert.doesNotMatch(r1().why ?? "", /no note for 40 min/, "no hook folder yet: the run has no slot");
-  slot(f.dir, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
-  const hooks = join(f.dir, ".hooks"), long = new Date(Date.now() - 40 * 60_000);
-  utimesSync(join(hooks, "slots", "slot-1"), long, long);
-  renameSync(hooks, join(f.root, ".hooks"));
+  renameSync(quietHooks(f.dir), join(f.root, ".hooks"));
   await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""));
   await keepWriting(() => { const now = new Date(); utimesSync(f.slot, now, now); }, stream.until(() => r1() && !r1().flag));
   await keepWriting(() => writeFileSync(f.file, action(1)), stream.until(() => stream.activity[R1]?.now?.call === call(1)));
