@@ -53,7 +53,6 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
         const entry = page.getByRole("link", { name: "Arena · candidates, scores and the judge's final", exact: true });
         const design = page.getByRole("link", { name: "Design · 1 version", exact: true });
         const none = page.getByText("No artifact is recorded for this task yet.", { exact: true });
-        // The board can show the last state's model until it reads the rewritten fixture: wait for this state's entries, shown ones first.
         for (const [link, shown] of [[entry, hasArena], [design, hasDesign], [none, state === "empty"]].sort((a, b) => b[1] - a[1])) await link.waitFor({ state: shown ? "visible" : "detached" });
         await shot(`${state}-${name}-task`);
         assert.equal(await entry.count(), Number(hasArena), `${state} ${name}: Arena entry`);
