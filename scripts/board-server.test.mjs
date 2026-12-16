@@ -630,6 +630,18 @@ test("F-T1498-16: a watcher that coalesces probe events can report readiness, th
   await turn();
   assert.ok(ready);
   await started;
+  const project = join(probe, "project-abcdef");
+  mkdirSync(project);
+  waiting = false;
+  const next = board.probeAndWait(project);
+  const [second] = fs.readdirSync(project);
+  assert.ok(second && second !== first);
+  report(probe, second);
+  await turn();
+  assert.equal(waiting, false, "a source event does not prove that its project watcher is ready");
+  report(project, second);
+  await next;
+  assert.ok(waiting);
 });
 
 test("F-T1215-16, T1293, F-T1498-17: a quiet board's probe files start no read and a new stream's next model is the test's own write", async t => {
@@ -637,7 +649,7 @@ test("F-T1215-16, T1293, F-T1498-17: a quiet board's probe files start no read a
   const f = await fixture(t, { quiet: true, duringRead: () => { reads++; } });
   const afterSetup = reads;
   assert.ok(afterSetup > 0);
-  await f.server.probeAndWait();
+  await f.server.probeAndWait(f.project);
   assert.equal(reads, afterSetup, "the probe files started no read");
   const stream = events(f); t.after(() => stream.close());
   await stream.next();
