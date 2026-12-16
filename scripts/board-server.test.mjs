@@ -38,12 +38,12 @@ const APP = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", impo
 const has = (model, text) => JSON.stringify(model).includes(text);
 const BOARD_POLICY = "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
 
-async function fixture(t, { missing = false, id, clock, before, quiet = false, probe, maxModel } = {}) {
+async function fixture(t, { missing = false, id, clock, before, quiet = false, probe, maxModel, duringRead } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-server-")), root = join(dir, "source");
   if (!missing) populate(root);
   before?.(join(root, "project-abcdef"));
   const sources = [{ id: "sample", path: root, label: "Sample source" }];
-  const options = { sources, port: await boardCommandPort(), id, app: APP, ...(clock ? { clock } : {}), ...(maxModel ? { maxModel } : {}) };
+  const options = { sources, port: await boardCommandPort(), id, app: APP, duringRead, ...(clock ? { clock } : {}), ...(maxModel ? { maxModel } : {}) };
   const server = quiet ? quietBoard(options, probe === undefined ? {} : { probe }) : createBoardServer(options);
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
@@ -609,21 +609,47 @@ test("F-T1215-16, F-T1215-19: every script that starts a board with no settle re
   assert.deepEqual(files.filter(name => theOptionNotNamedInThisFile.test(readFileSync(join(scripts, name), "utf8"))), [], "pass no settle reads to createBoardServer: use quietBoard from scripts/fixtures/quiet-board.mjs, whose ready() waits until the watchers report its probe files and the reads end");
 });
 
-test("F-T1215-16, T1293: a quiet board's probe files start no read, so ready() returns with no read held and a new stream's next model is the test's own write", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-quiet-")), root = join(dir, "source"), project = populate(root);
-  const holds = new Int32Array(new SharedArrayBuffer(16)), release = () => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, holds });
-  t.after(async () => { release(); await server.close(); rmSync(dir, { recursive: true, force: true }); });
-  const f = { port: (await server.start()).port }, first = events(f);
-  await first.next(); first.close();
-  Atomics.store(holds, 0, 1);
-  await server.ready();
-  assert.equal(Atomics.load(holds, 1), 0, "no read started for the probe files while ready() waited");
-  release();
+test("F-T1498-16: a slow watcher can catch up with the last probe before the board becomes idle", async t => {
+  const probe = mkdtempSync(join(tmpdir(), "sage-board-probe-"));
+  t.after(() => rmSync(probe, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const idle = Promise.withResolvers(), turn = () => new Promise(done => setImmediate(done));
+  let report, waiting = false, ready = false;
+  const board = quietBoard({}, { probe, create({ onWatch }) {
+    report = onWatch;
+    return { ready: async () => {}, idle() { waiting = true; return idle.promise; } };
+  } });
+  const started = board.ready().then(() => { ready = true; });
+  await turn();
+  t.mock.timers.tick(200);
+  const [first, last] = fs.readdirSync(probe).sort();
+  assert.ok(first && last);
+  report(probe, first);
+  await turn();
+  assert.equal(waiting, false, "the last probe still waits");
+  t.mock.timers.tick(400);
+  report(probe, last);
+  await turn();
+  assert.equal(waiting, true, "a watcher a probe behind can catch up");
+  assert.equal(ready, false, "a read can still be running");
+  idle.resolve();
+  await turn();
+  assert.ok(ready);
+  await started;
+});
+
+test("F-T1215-16, T1293, F-T1498-17: a quiet board's probe files start no read and a new stream's next model is the test's own write", async t => {
+  let reads = 0;
+  const f = await fixture(t, { quiet: true, duringRead: () => { reads++; } });
+  const afterSetup = reads;
+  assert.ok(afterSetup > 0);
+  await f.server.probeAndWait();
+  assert.equal(reads, afterSetup, "the probe files started no read");
   const stream = events(f); t.after(() => stream.close());
   await stream.next();
-  writeFileSync(join(project, "tasks.tsv"), tasks(row("Sample title after ready")));
+  writeFileSync(join(f.project, "tasks.tsv"), tasks(row("Sample title after ready")));
   assert.ok(has(await stream.next(), "Sample title after ready"), "the model after the current one is the test's write, not a read of a probe file");
+  assert.ok(reads > afterSetup, "the task write started a read");
 });
 
 function frames(f) {
