@@ -96,13 +96,13 @@ const BOTH = Object.keys(ROLES), CHIEFS = ["claude chief", "codex chief"], CLAUD
 const WRITERS = AGENT;
 const WHY = {
   merge: /merge|reaches main/i,
-  push: /force-push|reaches main|default branch|gh repo sync|subtree push|owning chief|dry run of this push failed|not a branch|cannot tell which checkout/,
+  push: /command of its own|force-push|reaches main|default branch|gh repo sync|subtree push|owning chief|dry run of this push failed|not a branch|cannot tell which checkout/,
   logbook: /logbook file from the shell/,
   board: /board config rule/,
   process: /process list/,
   stash: /git stash/,
   "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work/,
-  "agent gh": /writes on GitHub: ask the chief to run it/,
+  "agent gh": /is outside that list/,
   state: /state tool|writes the logbook/,
 };
 const CODEX_WHY = { logbook: /^sage: no agent writes, moves or removes a logbook file from the shell/, board: /^sage: the board config rule/,
@@ -189,7 +189,7 @@ const PASSED = [
   ["gh pr create --title t --body 'after the review, the chief runs gh pr merge 12 and git push origin main'"],
   [`git -C ${T} commit --allow-empty -m 'then git push origin main'`],
   [{ claude: `git -C ${T} push -u origin sage/t1-a`, codex: `git -C ${T} push origin sage/t2-b` }],
-  [{ claude: `git -C ${T} add -A && git -C ${T} commit -m x && git -C ${T} push origin sage/t1-a`, codex: `git -C ${T} push origin sage/t2-b && npm test` }],
+  [{ claude: `git -C ${T} push origin sage/t1-a && git status`, codex: `git -C ${T} push origin sage/t2-b && npm test` }],
   [`git -C ${T} config core.hooksPath .husky`],
   [`echo x > ${PROJECT}/.git/info/exclude`, WRITERS],
   ["grep -rn 'gh pr merge' docs"],

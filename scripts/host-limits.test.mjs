@@ -60,7 +60,7 @@ test("T1214: a deadline at zero refuses the push before any read starts; with ti
   process.env.PATH = `${fakes}:${path}`;
   const push = () => createPushPolicy().pushProblem(`git -C ${dir} push -u origin sage/t9-push`, dir);
   startDeadline("claude", Date.now() - 9000);
-  assert.match(push() ?? "passed", /^the hook could not check this push in time \(the hook's 8 s deadline ran out before git's dry run of the push \(git push --dry-run\)\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.$/);
+  assert.match(push() ?? "passed", /^the hook could not check this push in time \(the hook's 8 s deadline ran out before the read of the push's settings \(git config\)\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.$/);
   assert.equal(readFileSync(seen, { encoding: "utf8", flag: "a+" }), "", "no git or gh read started");
   startDeadline("claude");
   push();

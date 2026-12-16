@@ -2092,7 +2092,7 @@ test("in sage mode a push meets core's push rule, as in the Claude hook; outside
   const w = world(t);
   githubOrigin(w.project);
   const pushes = { "git push --force origin rewritten": /^sage: sage mode never force-pushes/, "git push origin main": /^sage: work reaches main only through a pull request/,
-    "git push": /^sage: git's dry run of this push failed/, "git push upstream sage/t1": /^sage: git's dry run of this push failed/, "git push origin HEAD:main": /^sage: work reaches main only through a pull request/,
+    "git push": /^sage: git's dry run of this push failed/, "git push upstream sage/t1": /before the dry run/, "git push origin HEAD:main": /^sage: work reaches main only through a pull request/,
     "bash -c 'git push -f origin rewritten'": /^sage: /, "git push origin +rewritten": /^sage: sage mode never force-pushes/, "git push origin HEAD:refs/tags/v1": /^sage: this push sends refs\/tags\/v1, which is not a branch/ };
   const toStable = ["git push origin HEAD:stable", "git push origin HEAD:refs/heads/stable"], TO_STABLE = /^sage: stable is the branch that users install/;
   for (const on of [false, true]) {
@@ -2172,12 +2172,13 @@ test("T536: in sage mode no push reaches the default branch, whatever the remote
     "git push github refs/heads/main": MAIN, "git push github HEAD:refs/heads/main": MAIN,
     "git push --all github": MAIN, "git push --mirror github": /^sage: /, [`git -C ${w.project} push github HEAD:main`]: MAIN,
     "git push https://github.com/acme/site.git HEAD:main": MAIN,
-    "git -c remote.github.push=refs/heads/sage/t1:refs/heads/main push github sage/t1": MAIN,
+    "git -c remote.github.push=refs/heads/sage/t1:refs/heads/main push github sage/t1": /before the dry run/,
+    "git add -A && git commit -m x && git push -u github sage/t1 && gh pr create --draft --title t --body b": /command of its own/,
+    "git fetch -u github main; git push github sage/t1": /command of its own/,
   };
   const passes = ["git push -u github sage/t1", "git push github sage/t1 2>&1 | tail -3", "git push --delete github sage/t9",
     "git push https://github.com/acme/site.git sage/t1", "git -c push.default=upstream push github sage/t1",
-    "git add -A && git commit -m x && git push -u github sage/t1 && gh pr create --draft --title t --body b",
-    "printf x >> /tmp/notes.txt; git push github sage/t1", "git push github sage/t1 > /tmp/push.log 2>&1", "git fetch -u github main; git push github sage/t1"];
+    "git push github sage/t1 > /tmp/push.log 2>&1"];
   const check = (cases, ok, label) => {
     for (const [command, why] of Object.entries(cases)) assert.match(denied(w.send(pre("Bash", command))) ?? "runs", why, `${label}: ${command}`);
     for (const command of ok) assert.equal(denied(w.send(pre("Bash", command))), undefined, `${label}: ${command}`);
@@ -2476,7 +2477,7 @@ const gateMatcher = () => ROUTES.PreToolUse.find(([, , hook]) => hook.name === "
 test("a tool call inside a code-mode exec cell reaches the gate as a direct call does, and the gate applies its rules (T541)", async (t) => {
   const nested = (tool_name, tool_input, extra = {}) => ({ ...base, hook_event_name: "PreToolUse", tool_name, tool_use_id: "exec-0b6c3c2e-8d1e-4f55-9d7a-1f0e2a3b4c5d", tool_input, ...extra });
   const g = fixed({ sage: true });
-  assert.match(denied(await g.run(nested("Bash", { command: "git push github HEAD:main" }))) ?? "runs", /^sage: (?:work reaches main only through a pull request|git's dry run of this push failed)/);
+  assert.match(denied(await g.run(nested("Bash", { command: "git push github HEAD:main" }))) ?? "runs", /^sage: (?:work reaches main only through a pull request|the hook cannot verify this destination)/);
   assert.match(denied(await g.run(nested("apply_patch", { command: patch("*** Update File: src/a.js", "@@", "-a", "+b") }))) ?? "runs", /^sage: sage mode is on, so the chief does not change files/);
   assert.equal(denied(await g.run(nested("mcp__sage__verdict", { project: CWD, task: "T1" }, sageChild(t, "/root/sage_code_reviewer_t1_r1")))), LOGBOOK);
   assert.equal(await g.run(nested("mcp__sage__verdict", { project: CWD, task: "T1" })), undefined, "the chief records");
@@ -2589,13 +2590,13 @@ test("no thread sends input to the main thread, in any spelling that Codex reads
 
 test("in sage mode an agent runs core's gh reads, gh pr create, comment and edit, and gh api with GET, as in the Claude hook; the chief's gh meets only the merge and push rules (T909, T1498)", async (t) => {
   const g = fixed({ sage: true, autopilot: true }), child = sageChild(t, "/root/sage_implementer_t1_r1");
-  const NO_GH = /^sage: in sage mode, an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\), and of the writes only gh pr create, comment and edit\. "(gh [^"]+)" writes on GitHub: ask the chief to run it$/;
+  const NO_GH = /^sage: in sage mode, an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "(gh [^"]+)" is outside that list$/;
   const refused = [["gh pr close 1", "gh pr close"], ["gh issue close 1", "gh issue close"], ["gh pr ready 41", "gh pr ready"], ["env FOO=1 gh alias set x y", "gh alias set"],
     ["gh api -X DELETE repos/o/r/git/refs/heads/x", "gh api DELETE"], ["gh api repos/o/r/pulls/41/merge -X PUT", "gh api PUT"], ["gh repo sync", "gh repo sync"],
-    ["gh release create v1", "gh release create"], ["gh repo edit --visibility public", "gh repo edit"], ["gh auth token", "gh auth token"]];
+    ["gh release create v1", "gh release create"], ["gh repo edit --visibility public", "gh repo edit"], ["gh auth status -t", "gh auth status"], ["gh auth status --show-token", "gh auth status"], ["gh auth token", "gh auth token"]];
   for (const [command, words] of refused) assert.equal(NO_GH.exec(denied(await g.run(pre("Bash", command, child))) ?? "")?.[1], words, command);
   const passes = ["gh pr view 41", "gh pr create --fill", "gh pr checks 41", "gh pr diff 41", "gh api repos/o/r/pulls/41", "gh run view 7 --log", "gh issue view 2",
-    "gh repo view", "gh auth status", "gh release view v1", "gh alias list", "gh workflow list", "gh search issues x", "brew install gh jq", "man gh pr", "op run -- gh pr close 1", "G=gh; $G pr close 1"];
+    "gh repo view", "gh auth status", "gh status", "gh release view v1", "gh alias list", "gh workflow list", "gh search issues x", "brew install gh jq", "man gh pr", "op run -- gh pr close 1", "G=gh; $G pr close 1"];
   for (const command of passes) assert.equal(denied(await g.run(pre("Bash", command, child))), undefined, command);
   for (const command of ["gh pr close 1", "gh alias list", "gh land 360", "gh pr ready 41", "gh config set pager less"]) {
     assert.equal(denied(await g.run(pre("Bash", command))), undefined, `the chief: ${command}`);

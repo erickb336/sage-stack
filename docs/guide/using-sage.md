@@ -659,9 +659,11 @@ sage config commit_email=12345+name@users.noreply.github.com commit_name="Your N
 
 ### The push rule
 
-In sage mode, the hook checks each `git push`, of the chief and of every agent, in Claude Code and in Codex. It runs git's own dry run of the same push (`git push --dry-run --porcelain`, which sends nothing and runs no pre-push hook) and judges what git would send, not the push's words.
+In sage mode, both providers check each `git push` by the chief and the agents. A `cd` before it and a pipe after it are fine. Run a commit or a branch switch separately so the hook checks the right commits.
 
-So any form passes when git sends only the task's branch, for example `git push`, `git push origin HEAD` or `git push origin HEAD:<branch>`.
+Use `git push -u origin <branch>`, `git push origin HEAD` or `git push` with a known upstream. The hook checks the GitHub remote and options before it contacts the remote. It refuses options it cannot check, including `--receive-pack`, `--exec` and settings that can run programs.
+
+Git then lists what it would send with `--dry-run --porcelain --no-quiet`, even for a quiet push. It sends nothing and runs no pre-push hook.
 
 | The hook refuses a push that | Why |
 | --- | --- |
@@ -672,7 +674,7 @@ So any form passes when git sends only the task's branch, for example `git push`
 | goes to a place that is not a remote of the checkout | The hook can read the default branch only of a remote. |
 | sends a tag, also a tag that git follows (`--follow-tags`, or the setting `push.followTags`) | sage mode pushes branches only. A release makes its tag with `gh release create`. Push with `--no-follow-tags`. |
 | writes `stable`, when the project has `stable=yes` | Only the chief's stable move moves it. |
-| fails in git's dry run, or does not answer in time | The refusal gives git's own error, or says to push again in a minute. |
+| fails in git's dry run, gives an incomplete list or times out | The hook cannot check every change. It keeps the remote's error text out of the report. |
 
 The dry run talks to the remote, and it has 5 seconds within the hook's time limit; a dry run that does not answer in time refuses the push. `git subtree push`, `gh repo sync` and `gh repo edit --default-branch` are refused too.
 

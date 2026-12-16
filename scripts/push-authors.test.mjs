@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { agentCommandProblem, createPushPolicy, programsRun } from "../packages/sage-core/index.mjs";
+import { agentCommandProblem, agentGh, agentGhWhy, createPushPolicy, ghRuns, programsRun } from "../packages/sage-core/index.mjs";
 
 const IDENTITY = { email: "12345+someone@users.noreply.github.com", name: "Some One" };
 const MACHINE = "someone@build-host.local";
@@ -129,10 +129,10 @@ test("T1214: a commit on the remote that the checkout has not fetched counts as 
   assert.equal(policy.pushProblem(PUSH(r.repo), r.repo, { identity }), undefined, "the fetch shows that the remote holds the commit, so it is not new");
 });
 
-test("T1498: a push that git's dry run refuses is refused with git's own error, and nothing reaches the remote", (t) => {
+test("T1498: a push that git's dry run refuses is refused without quoting remote errors, and nothing reaches the remote", (t) => {
   const r = repository(t);
   const before = r.remoteRefs();
-  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-gone`, r.repo, { identity }) ?? "passed", /^git's dry run of this push failed, so the hook refuses the push\. Nothing was sent\. Git says: error: src refspec sage\/t9-gone does not match any/);
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-gone`, r.repo, { identity }) ?? "passed", /^git's dry run of this push failed, so the hook refuses the push\. Nothing was sent\. /, "git rejected the push");
   assert.equal(r.remoteRefs(), before);
 });
 
@@ -319,11 +319,59 @@ test("T1314 F-T1314-22: a git read that ignores SIGTERM still ends at its cap, s
   const started = Date.now();
   const said = createPushPolicy({ readGh: fakeGh }).pushProblem(`git -C ${dir} push origin sage/t9-push`, dir) ?? "passed";
   const took = Date.now() - started;
-  assert.match(said, /^the hook could not check this push in time \(git's dry run of the push \(git push --dry-run\) did not answer in 5 seconds\)/);
-  assert.ok(took < 15000, `timing-ok: the 5 s cap ends the dry run; a SIGTERM that the fake ignores would wait for its 20 s (saw ${took} ms)`);
+  assert.match(said, /^the hook could not check this push in time \(the read of the push's settings \(git config\) did not answer in 2 seconds\)/);
+  assert.ok(took < 15000, `timing-ok: the 2 s cap ends the settings read; a SIGTERM that the fake ignores would wait for its 20 s (saw ${took} ms)`);
 });
 
 const TO_MAIN = /^work reaches main only through a pull request\./;
+test("T1498: quiet pushes still report the protected destination and missing output stops the push", (t) => {
+  const r = repository(t);
+  r.commit("new.txt");
+  for (const quiet of ["-q", "--quiet", "-uq"]) {
+    assert.match(policy.pushProblem(`git push ${quiet} origin HEAD:main`, r.repo) ?? "passed", TO_MAIN);
+    assert.match(policy.pushProblem(`git push ${quiet} origin HEAD`, r.repo, { identity }) ?? "passed", /no-reply identity/);
+  }
+});
+
+test("T1498: the hook refuses program options and unknown destinations before transport, and missing output after it", (t) => {
+  const r = repository(t);
+  const path = process.env.PATH, bin = join(r.repo, "bin");
+  mkdirSync(bin);
+  const called = join(bin, "called");
+  const git = spawnSync("which", ["git"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, "git"), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.includes("--marker")) { console.log("fake git"); process.exit(0); }
+if (args.includes("push")) { require("node:fs").writeFileSync(${JSON.stringify(called)}, "push"); process.exit(0); }
+process.exit(require("node:child_process").spawnSync(${JSON.stringify(git)}, args, { stdio: "inherit" }).status);
+`, { mode: 0o755 });
+  assert.equal(spawnSync(join(bin, "git"), ["--marker"], { encoding: "utf8" }).stdout.trim(), "fake git");
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => { process.env.PATH = path; });
+  for (const before of ["git commit --amend --no-edit", "git switch main", "git update-ref refs/heads/main HEAD", "git fetch origin"]) {
+    assert.match(policy.pushProblem(`${before} && git push origin HEAD`, r.repo) ?? "passed", /command of its own/);
+  }
+  r.git(["remote", "add", "outside", "https://example.invalid/private"]);
+  for (const words of ["-c core.sshCommand=false push origin HEAD", "--exec-path=/missing push origin HEAD",
+    "--config-env=core.askpass=HOME push origin HEAD", "push --receive-pack=false origin HEAD", "push --exec=false origin HEAD",
+    "push --repo=elsewhere HEAD", "push https://example.invalid/private HEAD", "push ext::false HEAD", "push outside HEAD"]) {
+    const reason = policy.pushProblem(`git ${words}`, r.repo) ?? "passed";
+    assert.match(reason, /before the dry run/, words);
+    assert.doesNotMatch(reason, /private/);
+  }
+  assert.equal(existsSync(called), false);
+  assert.match(policy.pushProblem("git push origin HEAD", r.repo) ?? "passed", /incomplete/);
+  assert.equal(existsSync(called), true);
+});
+
+test("T1498: agents can read status but cannot print tokens, run a workflow or use unsupported reads", () => {
+  for (const words of ["auth status", "status", "workflow list", "pr checks", "api repos/a/b"]) assert.equal(agentGh(ghRuns("gh " + words, "/")[0]), true, words);
+  for (const words of ["auth status --show-token", "auth status --show-token=true", "auth status -t", "auth status -at", "auth token", "workflow run", "api repos/a/b -f x=y", "repo clone"]) {
+    const run = ghRuns("gh " + words, "/")[0];
+    assert.equal(agentGh(run), false, words);
+    assert.doesNotMatch(agentGhWhy(run), /writes on GitHub/);
+  }
+});
 test("T1498: a push onto main, master or the default branch is refused, also through HEAD:<name>, an upstream or a push setting; nothing reaches the remote", (t) => {
   const r = repository(t);
   r.commit("a.txt", IDENTITY.email);
@@ -347,7 +395,7 @@ test("T1498: a push that rewrites the remote branch is refused (git's dry run ma
   r.commit("b.txt", IDENTITY.email);
   const before = r.remoteRefs(), says = (words) => policy.pushProblem(`git -C ${r.repo} ${words}`, r.repo, { identity }) ?? "passed";
   for (const words of ["push --force origin sage/t9-push", "push origin +sage/t9-push", "push --force-with-lease origin sage/t9-push", "push -f origin HEAD:sage/t9-push"]) assert.equal(says(words), "sage mode never force-pushes. Push a new commit instead.", words);
-  assert.match(says("push origin sage/t9-push"), /^git's dry run of this push failed, .*Git says: error: failed to push some refs/, "without force, git itself refuses it");
+  assert.match(says("push origin sage/t9-push"), /^git's dry run of this push failed, .*/, "git rejected the push");
   assert.equal(r.remoteRefs(), before);
   r.git(["push", "-q", "--force", "origin", "sage/t9-push"]);
   r.commit("c.txt", IDENTITY.email);
@@ -369,9 +417,9 @@ test("T1498 F3: a push to a place that is not a remote of the checkout is refuse
   const r = repository(t);
   const other = join(r.bare, "..", "other.git");
   assert.equal(spawnSync("git", ["init", "-q", "--bare", "-b", "main", other], { env: r.env }).status, 0);
-  assert.match(policy.pushProblem(`git -C ${r.repo} push ${other} sage/t9-push`, r.repo) ?? "passed", new RegExp(`^this push goes to ${other}, which is not a remote of this checkout \\(git remote -v\\), so the hook cannot tell its default branch\\. Nothing was sent\\.`));
+  assert.match(policy.pushProblem(`git -C ${r.repo} push ${other} sage/t9-push`, r.repo) ?? "passed", /before the dry run/);
   r.git(["remote", "add", "second", other]);
-  assert.match(policy.pushProblem(`git -C ${r.repo} push second sage/t9-push`, r.repo) ?? "passed", /^second is not a GitHub repository URL that the hook can read/, "a remote whose default branch the hook cannot read");
+  assert.match(policy.pushProblem(`git -C ${r.repo} push second sage/t9-push`, r.repo) ?? "passed", /before the dry run/, "a remote whose default branch the hook cannot read");
   assert.equal(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-push`, r.repo), undefined);
 });
 
@@ -397,7 +445,8 @@ test("T1498: the hook's dry run never pushes and runs no pre-push hook, also aft
   r.git(["config", "core.hooksPath", hooks]);
   assert.equal(spawnSync("git", ["-C", r.bare, "config", "receive.advertisePushOptions", "true"], { env: r.env }).status, 0);
   const before = r.remoteRefs();
-  for (const words of ["push --no-dry-run origin sage/t9-push", "push --no-dry-run origin sage/t9-push -o", "push --verify origin sage/t9-push", "push origin -- sage/t9-push"]) {
+  assert.match(policy.pushProblem("git push --no-dry-run origin sage/t9-push -o", r.repo) ?? "passed", /before the dry run/);
+  for (const words of ["push --no-dry-run origin sage/t9-push", "push --verify origin sage/t9-push", "push origin -- sage/t9-push"]) {
     assert.equal(policy.pushProblem(`git -C ${r.repo} ${words}`, r.repo, { identity }), undefined, words);
     assert.equal(r.remoteRefs(), before, words);
   }
@@ -409,7 +458,7 @@ test("T1498: forms that the old push form refused pass when git sends only the t
   r.commit("a.txt", IDENTITY.email);
   r.git(["push", "-q", "-u", "origin", "sage/t9-push"]);
   r.commit("b.txt", IDENTITY.email);
-  for (const words of ["push", "push origin HEAD", "push -u origin HEAD", "push origin HEAD:sage/t9-push", "push --porcelain origin sage/t9-push", "-c core.askPass=true push origin sage/t9-push", "--no-pager push origin @", "push --recurse-submodules=no origin sage/t9-push"]) {
+  for (const words of ["push", "push origin HEAD", "push -u origin HEAD", "push origin HEAD:sage/t9-push", "push --porcelain origin sage/t9-push", "--no-pager push origin @", "push --recurse-submodules=no origin sage/t9-push"]) {
     assert.equal(policy.pushProblem(`git -C ${r.repo} ${words}`, r.repo, { identity }), undefined, words);
   }
   assert.equal(policy.pushProblem(`cd ${r.repo} && git push origin sage/t9-push 2>&1 | tail -3`, "/"), undefined, "after a cd");

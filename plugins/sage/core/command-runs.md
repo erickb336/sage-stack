@@ -28,8 +28,9 @@ gate uses `mergeRun`, the push readers and `logbookWrite`, with its own roots
   is no run.
 - `ghRuns(command, cwd, path)` gives each gh run's command words and, for
   `gh api`, its method (core's `ghApiMethod`).
-  `agentGh` says if an agent runs a gh command: every read, and of the writes
-  only `gh pr create`, `comment` and `edit`; `agentGhWhy` is its refusal.
+  `agentGh` allows the listed reads, including `gh status`, `gh workflow list`
+  and `gh auth status` without `--show-token` or `-t`. It allows only three
+  writes, `gh pr create`, `comment` and `edit`. `agentGhWhy` gives the reason.
 
 The merge rule is `mergeRun`, a method of `createCommandPolicy`, because it
 needs the policy's pull request pattern for the one merge form.

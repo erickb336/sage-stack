@@ -120,5 +120,9 @@ export function ghRuns(command, cwd, path) {
   });
 }
 const GH_READS = new Set(["view", "list", "status", "checks", "diff", "watch"]);
-export const agentGh = ({ group, sub, method }) => (group === "api" ? method === "GET" : group === "search" || GH_READS.has(sub) || (group === "pr" && ["create", "comment", "edit"].includes(sub)));
-export const agentGhWhy = (run) => `an agent runs gh reads (${[...GH_READS].join(", ")}, gh search, and gh api with GET), and of the writes only gh pr create, comment and edit. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} writes on GitHub: ask the chief to run it.`;
+export function agentGh({ group, sub, method, args = [] }) {
+  if (group === "auth") return sub === "status" && !args.some((a) => /^(?:-[^-]*t|--show-token)/.test(a));
+  if (group === "api") return method === "GET";
+  return group === "status" || group === "search" || GH_READS.has(sub) || (group === "pr" && ["create", "comment", "edit"].includes(sub));
+}
+export const agentGhWhy = (run) => `an agent runs gh reads (${[...GH_READS].join(", ")}, gh search, and gh api with GET) that print no token, and of the writes only gh pr create, comment and edit. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} is outside that list.`;

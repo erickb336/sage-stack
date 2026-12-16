@@ -551,9 +551,7 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
     "git push --all origin",
     "git push --branches origin",
     "git --no-pager push origin main",
-    'git -c core.askPass=true push origin main',
     `cd ${FEATURE} && git -C ${FEATURE} -c push.default=current push origin main`,
-    "git -c remote.origin.push=HEAD:main push origin",
     "/usr/bin/git push origin main",
     "GIT_TRACE=1 git push origin main",
     "env -u X git push origin main",
@@ -562,7 +560,6 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
     "timeout 120 git push origin main",
     "command -p git push origin main",
     "time git push origin main",
-    "eval git push origin HEAD:main",
     "if git push origin main; then echo ok; fi",
     "! git push origin main",
     "until git push origin main; do sleep 1; done",
@@ -578,7 +575,11 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
     "git push origin main&& echo ok",
   ];
   const refused = [
+    "eval git push origin HEAD:main",
     "bash -c 'git push origin main'",
+    "git -c core.askPass=true push origin main", "git -c remote.origin.push=HEAD:main push origin",
+    "git -c remote.origin.mirror=true push origin", "git commit -m x && git push -u origin claude/t1",
+    "git log origin/main..HEAD && git push origin claude/t1",
     "bash -lc 'git push origin main'",
     'sh -c "eval git push origin main"',
     "git push origin $BR",
@@ -610,11 +611,10 @@ test("T1498: a push that rewrites the remote branch is refused in every form; gi
     "GIT_TRACE=1 git push origin +claude/t1",
     "timeout 60 git push --force origin claude/t1",
     "env -u X git push -f origin claude/t1",
-    "git -c remote.origin.mirror=true push origin",
   ];
   git("branch", "--set-upstream-to=origin/claude/t1");
   assert.deepEqual(wrongRefusals(s, force, FORCE, dir), []);
-  assert.match(denied(s.send(bash("git push origin claude/t1", dir))) ?? "allowed", /^sage: git's dry run of this push failed, so the hook refuses the push\. Nothing was sent\. Git says: /, "without force, git refuses it itself");
+  assert.match(denied(s.send(bash("git push origin claude/t1", dir))) ?? "allowed", /^sage: git's dry run of this push failed, so the hook refuses the push\. Nothing was sent\./, "without force, git refuses it itself");
 });
 
 test("T1429: with the project's setting stable=yes, a push to stable is refused in every form; with the setting off, the hook leaves stable alone", () => {
@@ -650,8 +650,6 @@ test("a push of the task's branch passes in any form that sends only that branch
     "git push --porcelain origin claude/t1",
     `git -C ${FEATURE} push -u origin claude/t1`,
     "git push origin claude/t1 2>&1 | tail -5",
-    "git commit -m 'never git push origin main' && git push -u origin claude/t1",
-    "git log origin/main..HEAD && git push origin claude/t1",
     `cd ${FEATURE} && git push -u origin claude/t1 && gh pr create --title t --body 'never push to main'`,
     "gh pr create --title x --body \"$(cat <<'B'\ngit push origin main is refused.\nB\n)\"",
     "echo 'git push origin main is refused'",
@@ -672,14 +670,14 @@ test("T536: no push reaches the default branch through a remote with another nam
   const refused = (command, why) => assert.match(denied(s.send(bash(command, dir))) ?? "allowed", why, command);
   const passes = (command) => assert.equal(denied(s.send(bash(command, dir))), undefined, command);
   for (const command of ["git push github HEAD:main", "git push github HEAD:refs/heads/main", "git push --all github"]) refused(command, TO_MAIN);
-  refused(`git push ${MAIN_CHECKOUT}.git claude/t1`, /^sage: this push goes to \S+, which is not a remote of this checkout \(git remote -v\)/);
+  refused(`git push ${MAIN_CHECKOUT}.git claude/t1`, /before the dry run/);
   git("branch", "topic");
   git("branch", "trunk");
   passes("git push -u github claude/t1");
   passes("git push github topic");
-  passes("git config push.default upstream && git push github claude/t1");
-  refused("git -c push.default=upstream -c branch.claude/t1.remote=github -c branch.claude/t1.merge=refs/heads/main push", TO_MAIN);
-  passes("git fetch --set-upstream github main && git push github claude/t1");
+  refused("git config push.default upstream && git push github claude/t1", /command of its own/);
+  refused("git -c push.default=upstream -c branch.claude/t1.remote=github -c branch.claude/t1.merge=refs/heads/main push", /before the dry run/);
+  refused("git fetch --set-upstream github main && git push github claude/t1", /command of its own/);
   refused("printf x > .git/info/exclude", CHIEF_SHELL);
   passes("git ship");
   assert.equal(denied(s.send(tool("Bash", { command: "git status", description: "git push --force github main" }, { cwd: dir }))), undefined, "a description runs nothing");
@@ -898,7 +896,7 @@ test("a commit answer with no list of parents gets its own reason, not that it h
   assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST(`GitHub's answer for commit ${ROOT_SHA} has no list of parents\\. `));
 });
 
-const AGENT_GH = /^sage: an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\), and of the writes only gh pr create, comment and edit\. "gh [^"]+" writes on GitHub: ask the chief to run it\.$/;
+const AGENT_GH = /^sage: an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "gh [^"]+" is outside that list\.$/;
 test("only the exact gh api form from the main session can ask; no other form asks (T24 DESTINATION-NOT-BOUND, MULTI-URL-ORIGIN)", () => {
   const s = firstSession();
   const agent = { agent_id: "a1", agent_type: "sage:implementer" };
@@ -2727,8 +2725,8 @@ test("R466-PROCSUB: a process substitution is read as commands of its own, not a
   s.send(prompt("sage mode"));
   const withGh = session();
   withGh.send(prompt("sage mode"));
-  assert.equal(withGh.send(bash("cat <(git log) <(git status); git push origin claude/t1")), undefined);
-  assert.equal(withGh.send(bash("comm <(git branch) <(git branch -r); git push origin claude/t1")), undefined);
+  assert.match(denied(withGh.send(bash("cat <(git log) <(git status); git push origin claude/t1"))) ?? "", /command of its own/);
+  assert.match(denied(withGh.send(bash("comm <(git branch) <(git branch -r); git push origin claude/t1"))) ?? "", /command of its own/);
   assert.match(denied(s.send(bash("diff <(git push origin main) x"))) ?? "", TO_MAIN);
   assert.equal(await refusal("diff <(sort a) <(sort b) | grep kill"), undefined);
   for (const command of ["diff <(top) x", "tee >(kill 1) < f", "cat <(echo $(top))"]) assert.match((await refusal(command)) ?? "", /standing order 14/, command);
@@ -3747,9 +3745,9 @@ test("F-T815-14: a long word keeps its start and its end, so the root part shows
 test("F-T815-17, F-T815-6: command -v and -V run nothing; gh api with a bundled -iX reads its method", async () => {
   for (const command of ["command -v gh", "command -V ps", "command -v ps && echo found", "command -pv kill"]) assert.equal(await refusal(command), undefined, command);
   assert.match((await refusal("command kill 1")) ?? "", /standing order 14/, "command <program> runs it");
-  assert.match((await refusal("command gh pr close 1")) ?? "", /"gh pr close" writes on GitHub: ask the chief to run it\.$/);
+  assert.match((await refusal("command gh pr close 1")) ?? "", /"gh pr close" is outside that list\.$/);
   for (const [command, method] of [["gh api -iXDELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX DELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX POST repos/o/r/issues", "POST"]]) {
-    assert.match((await refusal(command)) ?? "", new RegExp(`"gh api ${method}" writes on GitHub: ask the chief to run it\\.$`), command);
+    assert.match((await refusal(command)) ?? "", new RegExp(`"gh api ${method}" is outside that list\\.$`), command);
   }
   assert.equal(await refusal("gh api -i repos/o/r/pulls"), undefined, "a GET with -i passes");
 });
@@ -3989,13 +3987,14 @@ test("T197, T815, T1498: an agent runs every gh read, gh pr create, comment and 
     "gh pr checks 41", "gh pr diff 41", "gh pr list", "gh pr status", "gh -R o/r pr view 41", "gh pr view 41; echo done",
     "gh issue view 70", "gh issue list", "gh run view 5", "gh run list --limit 5", "gh run watch 5", "gh repo view",
     "gh api repos/o/r", "gh api repos/o/r -X=GET", "gh api repos/o/r --method GET", "gh api -XGET search/issues -f q=hello", "gh api --method=GET search/issues --raw-field q=hello",
-    "gh auth status", "gh release view v1", "gh release list", "gh workflow list", "gh search prs --author x", "gh issue status", `${f.gh} label list`, "bash -c 'gh run view 5'",
+    "gh auth status", "gh status", "gh release view v1", "gh release list", "gh workflow list", "gh search prs --author x", "gh issue status", `${f.gh} label list`, "bash -c 'gh run view 5'",
   ]) assert.equal(f.send(command), undefined, command);
   for (const command of [
     "gh auth token", "gh m 41", "gh repo delete o/r", "gh issue create --title x", "gh run rerun 5", `${f.gh} auth logout`, "gh release create v1",
     "gh repo edit --visibility public", "env gh repo delete o/r", "bash -c 'gh repo delete o/r'", "echo $(gh repo delete o/r --yes)", "echo o/r | xargs gh repo delete",
+    "gh auth status -t", "gh auth status --show-token",
     "gh api repos/o/r -X POST", "gh api repos/o/r --method=PATCH", "gh api repos/o/r -f name=changed", "gh api repos/o/r --input data.json", "gh api repos/o/r -X GET --method DELETE",
-  ]) assert.match(denied(f.send(command)) ?? "", /writes on GitHub: ask the chief to run it\.$|reaches main only through a pull request|merge only with/, command);
+  ]) assert.match(denied(f.send(command)) ?? "", /is outside that list\.$|reaches main only through a pull request|merge only with/, command);
   assert.equal(f.send("gh auth token", false), undefined, "the chief keeps its own gh");
   for (const command of [`${f.hard} auth token`, `${f.linked} auth token`, `cp ${f.gh} /tmp/x`, "alias m='gh pr view'"]) assert.equal(f.send(command), undefined, `${command} (a limit of the hook)`);
   for (const command of ["brew install gh jq", "find . -name gh -type f", "du -sh gh node_modules", "cp gh backup", "man gh pr", "tree gh src",
@@ -7448,7 +7447,7 @@ test("T621: an implementer opens and reads its pull request from its worktree: c
     assert.equal(denied(f.send(command)), undefined, command);
   }
   const refused = [`cd ${FEATURE} && gh auth token`, `cd ${FEATURE} && gh pr merge 41`, "gh pr create --title t --body \"$(gh auth token)\"", "X=$(gh repo delete o/r --yes)"];
-  for (const command of refused) assert.match(denied(f.send(command)) ?? "", /writes on GitHub: ask the chief to run it|merge only with/, command);
+  for (const command of refused) assert.match(denied(f.send(command)) ?? "", /is outside that list|merge only with/, command);
 });
 
 test("T621: a git push before gh pr create keeps the push rule: the task's branch passes, the default branch does not", () => {
@@ -7597,7 +7596,7 @@ test("T621 F-T621-11, T815: a heredoc body in a text flag of gh pr passes", () =
   const body = "$(cat <<'EOF'\n--web\nEOF\n)";
   const pass = [`gh pr create --title t --body "${body}"`, `gh pr create --title t --body="${body}"`, `gh pr create -t "${body}" -b b`, `gh pr comment 41 --body "${body}"`, `gh pr edit 41 --title "${body}"`];
   for (const command of pass) assert.equal(denied(f.send(command)), undefined, command);
-  assert.match(denied(f.send(`gh repo delete acme/project --body "${body}"`)) ?? "", /"gh repo delete" writes on GitHub: ask the chief to run it\.$/);
+  assert.match(denied(f.send(`gh repo delete acme/project --body "${body}"`)) ?? "", /"gh repo delete" is outside that list\.$/);
 });
 
 const pause = (s, active = true) => s.send({ hook_event_name: "SubagentStop", ...LEAD, stop_hook_active: active, last_assistant_message: "I'm waiting for the background CI wait to report." });
