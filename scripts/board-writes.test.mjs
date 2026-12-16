@@ -15,7 +15,7 @@ import { createBoardServer, loadBoardApp, withoutPaths } from "../plugins/sage/b
 import { writeInWorker } from "../plugins/sage/board/writes.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
 const CLI = new URL("../plugins/sage/board/cli.mjs", import.meta.url).pathname, TEST_CHILD = new URL("./board-test-child.mjs", import.meta.url).pathname;
@@ -66,11 +66,11 @@ function sample(t) {
   return { base, env, project, dir, as, own: { "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" } };
 }
 
-async function board(t, { ready = true, more = [], ...options } = {}) {
+async function board(t, { ready = true, more = [], probe, ...options } = {}) {
   const w = sample(t), { base, env, dir } = w;
   const config = join(base, "home", ".config", "sage-board", "board.json");
   const stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { create: createBoardServer });
+  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { probe, create: createBoardServer });
   t.after(() => server.close());
   const { port } = await server.start();
   if (ready) await server.ready();
@@ -687,12 +687,14 @@ test("F-T1077-5: a write to a logbook that is not shared says that the board wri
 });
 
 test("F-T1077-4: a chief that is silent for 9 h and waits for the owner still waits after the owner answers on the board, until it picks the answer up", async t => {
-  const w = await board(t);
+  const w = await controlledWatches(options => board(t, options));
   mkdirSync(join(w.dir, "live"), { recursive: true });
   writeFileSync(join(w.dir, "live", "C1.json"), JSON.stringify({ provider: "claude", checkout: w.project, sageMode: true, autopilot: false, at: new Date(Date.now() - 9 * 3600_000).toISOString() }));
+  w.notify(w.dir, "rename", "live");
   const c1 = async () => (await needs(w)).chiefs.find(chief => chief.id === "C1");
   await waitFor(async () => (await c1())?.waitsForOwner === true, "C1 waits for the owner's answer to G1");
   claude.sage(["gate", "answer", "G1", "--option", "1", "--via", "board", "--project", w.project], w.env);
+  w.notify(w.dir, "rename", "gates.tsv");
   await waitFor(async () => (await needs(w)).answered.some(item => item.gateId === "G1"), "the board answer shows");
   assert.deepEqual((({ waitsForOwner, stopped }) => ({ waitsForOwner, stopped }))(await c1()), { waitsForOwner: true, stopped: false }, "not stopped: its tasks do not pass on before it picks the answer up");
 });
