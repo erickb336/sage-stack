@@ -15,7 +15,8 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGINS = ["plugins/sage", "plugins/sage-codex"];
 
-async function board(t, { app = loadBoardApp(join(ROOT, "plugins/sage/board/app")), now = new Date().toISOString(), probe } = {}) {
+const board = (t, options) => controlledWatches(watch => start(t, { ...options, ...watch }));
+async function start(t, { app = loadBoardApp(join(ROOT, "plugins/sage/board/app")), now = new Date().toISOString(), probe }) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-app-")), root = join(dir, "logbooks");
   const project = writeAppLogbook(root, now);
   const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app }, { probe });
@@ -107,10 +108,11 @@ test("T1054: /app/ refuses a request from another site or a forwarded one, as th
 });
 
 test("T1054: the event stream sends the Overview model as JSON, and again when the logbook changes", async t => {
-  const { base, project } = await board(t);
+  const { base, project, notify } = await board(t);
   const file = join(project, "gates.tsv");
   const [first, second] = await models(`${base}/app/events`, 2, () => {
     writeFileSync(file, readFileSync(file, "utf8").replace("Crash reports: send them on their own, or ask each time?", "Crash reports: <b>send</b> them?"));
+    notify(project, "change", "gates.tsv");
   });
   assert.deepEqual(first.needs.map(need => need.gate), ["G4", "G5"]);
   assert.deepEqual(first.milestones.map(milestone => milestone.id), ["M2", "M1", "M3"]);
@@ -145,7 +147,7 @@ test("F-T1065-4, -12: a manifest that names a missing file leaves /app/ off, wit
 });
 
 test("F-T1065-14: the app stream sends a model only when it changed, and refuses a 17th stream as the old board does", async t => {
-  const { base, project, server, notify } = await controlledWatches(options => board(t, options));
+  const { base, project, server, notify } = await board(t);
   const file = join(project, "tasks.tsv"), text = readFileSync(file, "utf8"), damaged = "not\ta\ttasks\ttable\n";
   const frames = await models(`${base}/app/events`, 3, async count => {
     writeFileSync(file, damaged);
