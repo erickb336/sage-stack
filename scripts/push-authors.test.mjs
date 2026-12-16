@@ -317,10 +317,10 @@ test("T1314 F-T1314-22: a git read that ignores SIGTERM still ends at its cap, s
   process.env.PATH = `${fakes}:${path}`;
   t.after(() => { process.env.PATH = path; });
   const started = Date.now();
-  const said = createPushPolicy({ readGh: fakeGh }).pushProblem(`git -C ${dir} push origin sage/t9-push`, dir) ?? "passed";
+  const said = createPushPolicy({ readGh: fakeGh }).pushProblem(`git -C ${dir} push origin sage/t9-push`, dir);
   const took = Date.now() - started;
   assert.match(said, /^the hook could not check this push in time \(the read of the push's settings \(git config\) did not answer in 2 seconds\)/);
-  assert.ok(took < 15000, `timing-ok: the 2 s cap ends the settings read; a SIGTERM that the fake ignores would wait for its 20 s (saw ${took} ms)`);
+  assert.ok(took < 12000, `timing-ok: the 2 s cap ends the settings read; a SIGTERM that the fake ignores would wait for its 20 s (saw ${took} ms)`);
 });
 
 const TO_MAIN = /^work reaches main only through a pull request\./;

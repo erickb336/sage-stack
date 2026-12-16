@@ -808,9 +808,8 @@ test("shared merge and push extraction applies the core push rules in both isola
     const f = isolated(t, provider);
     const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
     const tool = join(f.plugin, "skills/sage/sage.mjs");
-    pushProject(f.dir);
     const adapter = await import(pathToFileURL(join(f.plugin, provider === "claude" ? "hooks/command-policy.mjs" : "core/index.mjs")));
-    const policy = adapter.createPushPolicy({ readGh: fakeGh }), cwd = join(f.dir, "project");
+    const policy = adapter.createPushPolicy({ readGh: fakeGh }), cwd = pushProject(f.dir);
     for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push origin HEAD", "git push origin HEAD:topic", "git push --delete origin rewritten",
       "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
       "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
@@ -818,18 +817,18 @@ test("shared merge and push extraction applies the core push rules in both isola
       assert.equal(policy.pushProblem(text, cwd), undefined, text);
     }
     assert.equal(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), undefined, "a cd and a -C");
-    const refused = { main: /^work reaches main only through a pull request\./, force: /^sage mode never force-pushes\./, other: /./ };
+    const refused = { main: /^work reaches main only through a pull request\./, force: /^sage mode never force-pushes\./, other: /\S/ };
     for (const [text, why] of [["git push origin main", "main"], ["git push origin HEAD:refs/heads/master", "main"], ["git push origin topic:main", "main"], ["sudo git push origin main", "main"],
       ["eval git push origin main", "other"], ["git push --all origin", "other"], ["git push -f origin rewritten", "force"], ["git push --force-with-lease origin rewritten", "force"],
       ["sh -c 'git push -f origin rewritten'", "other"], ["git push origin +rewritten", "force"], ["git push --mirror origin", "other"], ["git push upstream topic", "other"],
       ["git push -u --follow-tags origin topic", "other"], ["git push origin '$BRANCH'", "other"], ["git push 'origin", "other"], ["echo $(git push origin HEAD:main)", "main"]]) {
-      assert.match(policy.pushProblem(text, cwd) ?? "passed", refused[why], text);
+      assert.match(policy.pushProblem(text, cwd), refused[why], text);
     }
     for (const text of ["sh -c 'git push origin topic'", "eval git push origin topic", "git switch main && git push origin HEAD"]) {
-      assert.match(policy.pushProblem(text, cwd) ?? "passed", /command of its own/, text);
+      assert.match(policy.pushProblem(text, cwd), /command of its own/, text);
     }
     for (const text of ["git push origin topic:stable", "git push origin HEAD:refs/heads/stable", "git push origin topic:Stable", "sudo git push origin HEAD:stable"]) {
-      assert.match(policy.pushProblem(text, cwd, { stable: () => true }) ?? "passed", /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
+      assert.match(policy.pushProblem(text, cwd, { stable: () => true }), /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
       assert.equal(policy.pushProblem(text, cwd, { stable: () => false }), undefined, `${text}: the project's setting is off`);
     }
     assert.match(policy.pushProblem("git push origin HEAD:stable", cwd, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
