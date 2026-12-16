@@ -39,7 +39,7 @@ function call(port, path, { method = "POST", headers = {}, body } = {}) {
   });
 }
 
-async function board(t, { ready = true, more = [], ...options } = {}) {
+function sample(t) {
   const base = mkdtempSync(join(tmpdir(), "sage-board-writes-"));
   const saved = { ...process.env };
   t.after(async () => {
@@ -63,6 +63,11 @@ async function board(t, { ready = true, more = [], ...options } = {}) {
   const as = (...args) => claude.sage([...args, "--project", project, "--chief", "C1"], env);
   as("task", "add", "--name", tname(), "--title", "Sample share sheet", "--size", "small", "--priority", "P1");
   as("gate", "add", "--message", QUESTION, "T1", "--question", "Can a viewer copy a shared list?", "--options", "yes|no", "--recommend", "yes");
+  return { base, env, project, dir, as, own: { "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" } };
+}
+
+async function board(t, { ready = true, more = [], ...options } = {}) {
+  const w = sample(t), { base, env, dir } = w;
   const config = join(base, "home", ".config", "sage-board", "board.json");
   const stateDir = join(base, "home", ".config", "sage-board", "state");
   const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { create: createBoardServer });
@@ -71,11 +76,11 @@ async function board(t, { ready = true, more = [], ...options } = {}) {
   if (ready) await server.ready();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: env.SAGE_SHARED_HOME }])], { output: () => {}, env });
   const origin = `http://127.0.0.1:${port}`;
-  const own = { Origin: origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" };
+  const own = { ...w.own, Origin: origin };
   const logbook = `shared/${dir.split("/").at(-1)}`;
   const gates = () => readFileSync(join(dir, "gates.tsv"), "utf8");
   const gate = id => claude.read(dir, "gates").find(row => row.id === id);
-  return { base, env, project, dir, config, stateDir, port, origin, own, logbook, gates, gate, as, server };
+  return { ...w, config, stateDir, port, origin, own, logbook, gates, gate, server };
 }
 
 async function pair(w) {
@@ -141,13 +146,12 @@ test("board --pair refuses input that is not a terminal, prints a one-time code 
 });
 
 test("F-T1119-1, F-T1119-2: the pairing command on the page quotes a path with !, quotes, $, a backtick, a backslash and a space for an interactive shell, and names a config that is not the default with --config", async t => {
-  const w = await board(t), odd = "it's $HOME `x` \"q\" !! copy";
+  const w = sample(t), odd = "it's $HOME `x` \"q\" !! copy";
   cpSync(new URL("../plugins/sage/", import.meta.url), join(w.base, odd), { recursive: true });
   const config = join(w.base, "config \\ folder", "board.json"), port = await boardCommandPort();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])], { output: () => {}, env: w.env });
   const server = await (await import(pathToFileURL(join(w.base, odd, "board", "cli.mjs")).href)).runBoardCli(["board", "--serve", "--config", config], { output: () => {}, env: w.env });
-  t.after(() => server.close());
-  const shell = await call(port, "/app/", { method: "GET" });
+  const shell = await call(port, "/app/", { method: "GET" }).finally(() => server.close());
   const shown = /<meta name="sage-pair" content="([^"]*)">/.exec(shell.text)[1].replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code));
   assert.equal(shown, `node '${w.base}/it'\\''s $HOME \`x\` "q" !! copy/board/cli.mjs' board --pair --config '${w.base}/config \\ folder/board.json'`);
 });
@@ -470,7 +474,7 @@ test("the state tool's lock never runs on the server's event thread: a read answ
 });
 
 test("F-T1059-52, F-T1059-28: the real board process answers a clear 500 and stays up when its state folder cannot be written or paired.json is a symlink", async t => {
-  const w = await board(t);
+  const w = sample(t);
   const config = join(w.base, "serve", "board.json"), stateDir = join(w.base, "serve", "state"), port = await boardCommandPort();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])], { output: () => {}, env: w.env });
   const child = spawn(process.execPath, [TEST_CHILD, CLI, "board", "--serve", "--config", config], { env: w.env, stdio: ["ignore", "ignore", "pipe", "ipc"] });
@@ -508,7 +512,7 @@ test("F-T1059-52, F-T1059-28: the real board process answers a clear 500 and sta
 });
 
 test("T1126, F-T1159-40: Stop from a paired browser closes the real board process: its port is free, its board.pid is gone and the process ends; a browser that is not paired and a page on another port cannot stop it", async t => {
-  const w = await board(t);
+  const w = sample(t);
   const config = join(w.base, "serve", "board.json"), port = await boardCommandPort();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])], { output: () => {}, env: w.env });
   const child = spawn(process.execPath, [TEST_CHILD, CLI, "board", "--serve", "--config", config], { env: w.env, stdio: ["ignore", "ignore", "pipe", "ipc"] });

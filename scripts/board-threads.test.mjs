@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const HEADERS = {
@@ -49,11 +49,11 @@ function writeLogbook(root, { title = "Sample first task", running = false } = {
   return project;
 }
 
-async function board(t, { ready = true, root, logbook, ...options } = {}) {
+async function board(t, { ready = true, root, logbook, probe, ...options } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-threads-"));
   root ??= join(dir, "source");
   const project = writeLogbook(root, logbook);
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options }, { probe });
   t.after(async () => { if (options.holds) { Atomics.store(options.holds, 0, 0); Atomics.notify(options.holds, 0); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   if (ready) await within(server.ready(), "the first read");
@@ -277,7 +277,8 @@ test("T1294: a read with the same content and a new time sends no second model, 
 test("T1294: a page that reads its stream slowly gets the newest model and read time when it catches up, not a read time for an older model", async t => {
   let now = "2026-11-29T10:00:00.000Z";
   const keptBlocked = "the server keeps the blocked page for 1 hour here, not 30 s: it stays paused while 9 reads end, which took 17 s to 76 s on a busy Mac (F-T1294-2, F-T1294-4), and the test's own 30 s guards end the test first";
-  const f = await board(t, { clock: () => now, blockedFor: 3_600_000 }), events = stream(f); t.after(() => events.close());
+  const f = await controlledWatches(options => board(t, { ...options, clock: () => now, blockedFor: 3_600_000 }));
+  const events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
   const slow = { page: pageStream() };
   const req = request({ host: "127.0.0.1", port: f.port, path: "/app/events", agent: false, headers: { Host: `127.0.0.1:${f.port}` } }, incoming => { slow.incoming = incoming; incoming.pause(); });
@@ -287,10 +288,12 @@ test("T1294: a page that reads its stream slowly gets the newest model and read 
   for (let i = 1; i <= 8; i++) {
     now = `2026-11-29T10:0${i}:00.000Z`;
     writeFileSync(join(f.project, "tasks.tsv"), tasks(wide(i)));
+    f.notify(f.project, "change", "tasks.tsv");
     await events.model(model => has(model, `Sample wide title ${i} `));
   }
   now = "2026-11-29T10:30:00.000Z";
   writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  f.notify(f.project, "change", "tasks.tsv");
   await events.find(frame => frame.event === "read" && frame.data.at === now);
   slow.incoming.setEncoding("utf8");
   slow.incoming.on("data", chunk => { slow.page.push(chunk); slow.model = slow.page.model; });

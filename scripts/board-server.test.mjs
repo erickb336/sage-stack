@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { logbookBytes } from "../packages/sage-core/storage.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const HEADERS = {
@@ -294,11 +294,17 @@ test("board event streams deliver initial and atomic file updates and reconnect"
 });
 
 test("T305 R1023-3: a file event that does not change the page sends nothing; the next change sends the new page", async t => {
-  const f = await fixture(t, { clock: () => "2026-10-18T12:00:00Z" }), stream = events(f); t.after(() => stream.close());
+  const f = await controlledWatches(options => fixture(t, { ...options, quiet: true, clock: () => "2026-10-18T12:00:00Z" }));
+  const stream = events(f); t.after(() => stream.close());
   const first = await stream.next(); assert.ok(has(first, "Sample first task"));
-  writeFileSync(join(f.project, "unrelated.txt"), "sample\n");
-  await new Promise(wake => setTimeout(wake, 1000));
+  const bytes = logbookBytes(f.project);
+  utimesSync(join(f.project, "tasks.tsv"), new Date(), new Date());
+  f.notify(f.project, "change", "tasks.tsv");
+  f.notify(f.root, "rename", "project-abcdef");
+  await f.server.idle();
+  assert.equal(logbookBytes(f.project), bytes, "even the disk use stays the same");
   const temporary = join(f.project, "tasks.pending"); writeFileSync(temporary, tasks(row("Sample changed title"))); renameSync(temporary, join(f.project, "tasks.tsv"));
+  f.notify(f.project, "rename", "tasks.tsv");
   const next = await stream.next();
   assert.ok(has(next, "Sample changed title"), "the next event is the change, not a copy of the model");
 });
@@ -373,19 +379,17 @@ test("board watches a missing root and reattaches after root replacement without
 });
 
 test("board watcher errors publish a stale diagnostic and recover on an observed root change", async t => {
-  const original = fs.watch, captured = [];
-  fs.watch = (...args) => { const watcher = original(...args); captured.push({ path: args[0], watcher }); return watcher; };
-  syncBuiltinESMExports();
-  let f;
-  try { f = await fixture(t); } finally { fs.watch = original; syncBuiltinESMExports(); }
+  const f = await controlledWatches(options => fixture(t, { ...options, quiet: true }));
   const stream = events(f); t.after(() => stream.close()); await stream.next();
-  const root = captured.find(item => item.path === f.root); assert.ok(root);
-  root.watcher.emit("error", new Error("sample watcher failure"));
+  const root = f.watchers.get(f.root); assert.ok(root);
+  root.emit("error", new Error("sample watcher failure"));
   const stale = await stream.next(p => p.stale && p.problems.some(problem => /File watching/.test(problem)));
   assert.ok(has(stale, "Sample first task")); assert.ok(!has(stale, "sample watcher failure"));
   renameSync(f.root, join(f.dir, "old-source"));
+  f.notify(f.dir, "rename", "source");
   await stream.next(p => !p.tasks.length);
   populate(f.root, "Sample watcher restored");
+  f.notify(f.dir, "rename", "source");
   await stream.next(p => !p.stale && has(p, "Sample watcher restored"));
 });
 
@@ -413,25 +417,16 @@ test("a folder that is gone before the board can watch it (a write's short lock)
 
 
 test("a parent rename that names only the destination refreshes the missing board root", async t => {
-  const original = fs.watch, captured = [];
-  fs.watch = (path, callback) => {
-    const watcher = new EventEmitter(); watcher.close = () => { watcher.closed = true; };
-    captured.push({ path, callback, watcher });
-    return watcher;
-  };
-  syncBuiltinESMExports();
-  let f;
-  try { f = await fixture(t, { quiet: true, probe: null }); } finally { fs.watch = original; syncBuiltinESMExports(); }
+  const f = await controlledWatches(options => fixture(t, { ...options, quiet: true }));
   const stream = events(f); t.after(() => stream.close());
   await stream.next(p => !p.stale);
   renameSync(f.root, join(f.dir, "renamed-source"));
-  const parent = captured.find(entry => entry.path === f.dir);
-  assert.ok(parent);
-  parent.callback("rename", "renamed-source");
+  assert.ok(f.watchers.has(f.dir));
+  f.notify(f.dir, "rename", "renamed-source");
   const missing = await stream.next(p => !p.tasks.length);
   assert.equal(missing.stale, false); assert.ok(!has(missing, "Sample first task"));
   populate(f.root, "Sample recreated source");
-  parent.callback("rename", "source");
+  f.notify(f.dir, "rename", "source");
   await stream.next(p => !p.stale && has(p, "Sample recreated source"));
 });
 
@@ -609,7 +604,7 @@ test("F-T1215-16, F-T1215-19: every script that starts a board with no settle re
   assert.deepEqual(files.filter(name => theOptionNotNamedInThisFile.test(readFileSync(join(scripts, name), "utf8"))), [], "pass no settle reads to createBoardServer: use quietBoard from scripts/fixtures/quiet-board.mjs, whose ready() waits until the watchers report its probe files and the reads end");
 });
 
-test("F-T1498-16: a slow watcher can catch up with the last probe before the board becomes idle", async t => {
+test("F-T1498-16: a watcher that coalesces probe events can report readiness, then the board must go idle", async t => {
   const probe = mkdtempSync(join(tmpdir(), "sage-board-probe-"));
   t.after(() => rmSync(probe, { recursive: true, force: true }));
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
@@ -621,16 +616,15 @@ test("F-T1498-16: a slow watcher can catch up with the last probe before the boa
   } });
   const started = board.ready().then(() => { ready = true; });
   await turn();
-  t.mock.timers.tick(200);
-  const [first, last] = fs.readdirSync(probe).sort();
-  assert.ok(first && last);
+  const [first] = fs.readdirSync(probe);
+  assert.ok(first);
+  t.mock.timers.tick(600);
+  report(probe, "watch-probe-from-another-start.txt");
+  await turn();
+  assert.equal(waiting, false, "only this board's probe counts");
   report(probe, first);
   await turn();
-  assert.equal(waiting, false, "the last probe still waits");
-  t.mock.timers.tick(400);
-  report(probe, last);
-  await turn();
-  assert.equal(waiting, true, "a watcher a probe behind can catch up");
+  assert.equal(waiting, true, "a delayed event from this start confirms the watcher is live");
   assert.equal(ready, false, "a read can still be running");
   idle.resolve();
   await turn();
