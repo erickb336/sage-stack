@@ -9,20 +9,20 @@ import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { APP_SOURCE, BUDGET, budgetProblems, buildBoardApp, licencesOf } from "./board-app.mjs";
 import { writeAppLogbook } from "./fixtures/board-app.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGINS = ["plugins/sage", "plugins/sage-codex"];
 
-async function board(t, { app = loadBoardApp(join(ROOT, "plugins/sage/board/app")), now = new Date().toISOString() } = {}) {
+async function board(t, { app = loadBoardApp(join(ROOT, "plugins/sage/board/app")), now = new Date().toISOString(), probe } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-app-")), root = join(dir, "logbooks");
   const project = writeAppLogbook(root, now);
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app }, { probe });
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   await server.ready();
-  return { base: `http://127.0.0.1:${port}`, project };
+  return { base: `http://127.0.0.1:${port}`, project, server };
 }
 
 async function models(url, count, change = () => {}, wait = 30_000) {
@@ -145,13 +145,15 @@ test("F-T1065-4, -12: a manifest that names a missing file leaves /app/ off, wit
 });
 
 test("F-T1065-14: the app stream sends a model only when it changed, and refuses a 17th stream as the old board does", async t => {
-  const { base, project } = await board(t);
+  const { base, project, server, notify } = await controlledWatches(options => board(t, options));
   const file = join(project, "tasks.tsv"), text = readFileSync(file, "utf8"), damaged = "not\ta\ttasks\ttable\n";
   const frames = await models(`${base}/app/events`, 3, async count => {
     writeFileSync(file, damaged);
+    notify(project, "change", "tasks.tsv");
     if (count === 1) return;
-    await new Promise(accept => setTimeout(accept, 500));
+    await server.idle();
     writeFileSync(file, text);
+    notify(project, "change", "tasks.tsv");
   });
   assert.deepEqual(frames.map(frame => frame.stale), [false, true, false], "a second read of the same damaged table, with the same last good data, sent nothing");
   const { base: fresh } = await board(t), streams = [];
