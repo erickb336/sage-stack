@@ -651,8 +651,23 @@ test("T1429: with the project's setting stable=yes, a push to stable, or to a ta
   assert.deepEqual([...wrongRefusals(s, toStable, TO_STABLE), ...wrongRefusals(s, ["git push origin +stable", "git push -f origin feat:stable"], FORCE)], []);
 });
 
+function fixedPushCheckouts(...dirs) {
+  const reads = {};
+  for (const dir of dirs) {
+    for (const words of [["config", "-z", "--list"], ["rev-parse", "--abbrev-ref", "HEAD"]]) {
+      const args = ["-C", dir, ...words];
+      reads[JSON.stringify(args)] = execFileSync("git", args, { encoding: "utf8" });
+    }
+  }
+  const fixture = new URL("./fixtures/push-checkouts.mjs", import.meta.url);
+  return {
+    SAGE_TEST_PUSH_READS: JSON.stringify(reads),
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${fixture.href}`,
+  };
+}
+
 test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
-  const s = session();
+  const s = session(fixedPushCheckouts(FEATURE));
   s.send(prompt("sage mode"));
   const pass = [
     "git push -u origin claude/t1",
@@ -682,7 +697,7 @@ test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-f
 });
 
 test("a push from a checkout of main or master is refused; a push with -C or after cd into a worktree passes", () => {
-  const s = session();
+  const s = session(fixedPushCheckouts(FEATURE, MAIN_CHECKOUT));
   s.send(prompt("sage mode"));
   const ON_MAIN = /^sage: this checkout is on main\. Push from the task's worktree, on the task's branch\. Push only with/;
   assert.match(denied(s.send(bash("git push -u origin claude/t1", MAIN_CHECKOUT))) ?? "", ON_MAIN);
@@ -694,12 +709,13 @@ test("a push from a checkout of main or master is refused; a push with -C or aft
 });
 
 test("T536: no push reaches the default branch through a remote with another name; the task's branch goes to any remote", () => {
-  const s = session();
-  s.send(prompt("sage mode"));
   const dir = checkout("claude/t1");
   const git = (...args) => assert.equal(spawnSync("git", ["-C", dir, ...args]).status, 0, args.join(" "));
   git("remote", "rename", "origin", "github");
   git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/main");
+  const checkoutReads = fixedPushCheckouts(dir);
+  const s = session(checkoutReads);
+  s.send(prompt("sage mode"));
   const refused = (command, why) => assert.match(denied(s.send(bash(command, dir))) ?? "allowed", why, command);
   const passes = (command) => assert.equal(denied(s.send(bash(command, dir))), undefined, command);
   for (const command of ["git push github HEAD:main", "git push github :main", "git push github HEAD:refs/heads/main", "git push --all github"]) refused(command, TO_MAIN);
@@ -718,13 +734,13 @@ test("T536: no push reaches the default branch through a remote with another nam
   refused("cd ~ && gh repo sync", /^sage: gh repo sync writes a branch on GitHub/);
   passes("op run -- gh repo sync");
   passes("cp /usr/bin/git /tmp/git-copy");
-  const trunk = session({ FAKE_DEFAULT_BRANCH: "trunk" });
+  const trunk = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "trunk" });
   trunk.send(prompt("sage mode"));
   const trunkSays = (command) => denied(trunk.send(bash(command, dir))) ?? "allowed";
   assert.match(trunkSays("git push github trunk"), /^sage: trunk is the default branch of github: work reaches main only through a pull request/);
   assert.equal(trunkSays("git push github topic"), "allowed");
   assert.equal(trunkSays("git push github claude/t1"), "allowed");
-  const unread = session({ FAKE_DEFAULT_BRANCH: "fail" });
+  const unread = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "fail" });
   unread.send(prompt("sage mode"));
   assert.match(denied(unread.send(bash("git push github claude/t1", dir))) ?? "allowed", /^sage: the hook cannot read the default branch of acme\/project from GitHub/);
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(dir, ".git/info/exclude"), content: "x" }, { cwd: dir }), ...AGENT })), undefined);
