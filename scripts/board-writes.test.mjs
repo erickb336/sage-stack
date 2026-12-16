@@ -70,7 +70,7 @@ async function board(t, { ready = true, more = [], probe, ...options } = {}) {
   const w = sample(t), { base, env, dir } = w;
   const config = join(base, "home", ".config", "sage-board", "board.json");
   const stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { probe, create: createBoardServer });
+  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { probe: probe === undefined ? dir : probe, create: createBoardServer });
   t.after(() => server.close());
   const { port } = await server.start();
   if (ready) await server.ready();
@@ -344,15 +344,17 @@ test("T1299: while the board shows its last saved read after a restart, a write 
 test("T1215 (C1): a write sent during the read that follows an archive gets the state tool's refusal; after that read ends, the board refuses it itself", async t => {
   const holds = new Int32Array(new SharedArrayBuffer(16));
   t.after(() => release(holds));
-  const w = await board(t, { holds }), p = await pair(w), need = (await needs(w)).needs.find(item => item.gate === "G1");
+  const w = await controlledWatches(options => board(t, { ...options, holds })), p = await pair(w), need = (await needs(w)).needs.find(item => item.gate === "G1");
   const answer = { logbook: w.logbook, gate: "G1", option: 1, digest: need.digest }, before = w.gates();
   Atomics.store(holds, 0, 1);
   claude.sage(["config", "archived=yes", "--project", w.project], w.env);
+  w.notify(w.dir, "rename", "config.json");
   await readHeld(holds);
   const during = await call(w.port, "/api/answer", { headers: p.headers, body: answer });
   assert.deepEqual([during.status, during.json.text], [409, "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed."], "the board still shows the last read, so the state tool refuses it");
   release(holds);
-  await waitFor(async () => (await needs(w)).projects[0]?.archived, "the board reads the archive");
+  await w.server.idle();
+  assert.ok((await needs(w)).projects[0]?.archived, "the board reads the archive");
   const after = await call(w.port, "/api/answer", { headers: p.headers, body: answer });
   assert.deepEqual([after.status, after.json.text], [409, "project is archived, so the board records no answer or other write for it. Restore it first, then try again. Nothing changed."]);
   assert.equal(w.gates(), before, "no answer reached the logbook");
