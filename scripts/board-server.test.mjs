@@ -92,13 +92,13 @@ function events(f, path = "/app/events") {
   });
   req.on("error", stop); req.end();
   return {
-    next(predicate = () => true) {
+    next(predicate = () => true, expected = "matching board event") {
       const index = queue.findIndex(predicate);
       if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0]);
       if (ended) return Promise.reject(new Error("event stream is closed"));
       return new Promise((accept, reject) => {
         const waiter = { accept, reject, predicate, timer: null };
-        waiter.timer = setTimeout(() => { waiters.delete(waiter); reject(new Error("no matching board event")); }, EVENT_GUARD);
+        waiter.timer = setTimeout(() => { waiters.delete(waiter); reject(new Error(`no ${expected}`)); }, EVENT_GUARD);
         waiters.add(waiter);
       });
     },
@@ -293,10 +293,13 @@ test("board event streams deliver initial and atomic file updates and reconnect"
   const snapshot = await reconnect.next(); assert.ok(Number(snapshot.revision) >= Number(updated.revision)); assert.ok(has(snapshot, "Sample replaced title"));
 });
 
-test("T305 R1023-3: a file event that does not change the page sends nothing; the next change sends the new page", async t => {
+test("T305 R1023-3, F-T1215-16, F-T1498-17: the stream shows the first task change, skips an unchanged read and shows the rename", async t => {
   const f = await controlledWatches(options => fixture(t, { ...options, quiet: true, clock: () => "2026-10-18T12:00:00Z" }));
   const stream = events(f); t.after(() => stream.close());
-  const first = await stream.next(); assert.ok(has(first, "Sample first task"));
+  assert.ok(has(await stream.next(undefined, "initial model"), "Sample first task"));
+  writeFileSync(join(f.project, "tasks.tsv"), tasks(row("Sample title after ready")));
+  f.notify(f.project, "change", "tasks.tsv");
+  assert.ok(has(await stream.next(undefined, "model after the task change"), "Sample title after ready"));
   const bytes = logbookBytes(f.project);
   utimesSync(join(f.project, "tasks.tsv"), new Date(), new Date());
   f.notify(f.project, "change", "tasks.tsv");
@@ -320,12 +323,23 @@ test("board event streams keep the last valid content while an incomplete write 
   const repaired = await stream.next(p => !p.stale && has(p, "Sample repaired title")); assert.deepEqual(repaired.problems, []);
 });
 
-test("R1506-F1: a table written in place after an earlier rename onto it still updates the board, on Linux too", async t => {
-  const f = await fixture(t, { quiet: true }), stream = events(f); t.after(() => stream.close());
-  assert.equal((await stream.next()).stale, false);
+test("R1506-F1, T1293: real watchers ignore probes and report a rename and later writes in place, on Linux too", async t => {
+  let reads = 0;
+  const f = await fixture(t, { quiet: true, duringRead: () => { reads++; } });
+  const afterSetup = reads;
+  assert.ok(afterSetup > 0);
+  await f.server.probeAndWait(f.project);
+  assert.equal(reads, afterSetup, "the probe files started no read");
+  const stream = events(f); t.after(() => stream.close());
+  const initial = await stream.next();
+  assert.equal(initial.stale, false);
+  assert.ok(has(initial, "Sample first task"));
   const target = join(f.project, "tasks.tsv"), temporary = join(f.project, "tasks.pending");
   const renamed = () => { writeFileSync(temporary, tasks(row("Sample renamed title"))); renameSync(temporary, target); };
-  await keepWriting(renamed, stream.next(p => !p.stale && has(p, "Sample renamed title")));
+  const next = await keepWriting(renamed, stream.next());
+  assert.equal(next.stale, false);
+  assert.ok(has(next, "Sample renamed title"), "the first update shows the rename, not a probe");
+  assert.ok(reads > afterSetup, "the task write started a read");
   const stale = await keepWriting(() => writeFileSync(target, "Sample invalid table header\nSample incomplete write\n"), stream.next(p => p.stale));
   assert.ok(has(stale, "Sample renamed title")); assert.ok(!has(stale, "Sample incomplete write"));
   await keepWriting(() => writeFileSync(target, tasks(row("Sample written in place"))), stream.next(p => !p.stale && has(p, "Sample written in place")));
@@ -649,20 +663,6 @@ test("F-T1498-16: a watcher that coalesces probe events can report readiness, th
   report(project, second);
   await next;
   assert.ok(waiting);
-});
-
-test("F-T1215-16, T1293, F-T1498-17: a quiet board's probe files start no read and a new stream's next model is the test's own write", async t => {
-  let reads = 0;
-  const f = await fixture(t, { quiet: true, duringRead: () => { reads++; } });
-  const afterSetup = reads;
-  assert.ok(afterSetup > 0);
-  await f.server.probeAndWait(f.project);
-  assert.equal(reads, afterSetup, "the probe files started no read");
-  const stream = events(f); t.after(() => stream.close());
-  await stream.next();
-  writeFileSync(join(f.project, "tasks.tsv"), tasks(row("Sample title after ready")));
-  assert.ok(has(await stream.next(), "Sample title after ready"), "the model after the current one is the test's write, not a read of a probe file");
-  assert.ok(reads > afterSetup, "the task write started a read");
 });
 
 function frames(f) {

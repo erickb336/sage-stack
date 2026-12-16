@@ -97,6 +97,11 @@ async function waitFor(check, what) {
   for (const end = Date.now() + 10_000; Date.now() < end; await new Promise(wake => setTimeout(wake, 50))) if (await check()) return;
   assert.fail(`timed out: ${what}`);
 }
+const controlledBoard = (t, extra) => controlledWatches(options => board(t, { ...options, ...extra }));
+async function changed(w, file = "gates.tsv") {
+  w.notify(w.dir, "rename", file);
+  await w.server.idle();
+}
 async function needs(w) {
   const shell = await call(w.port, "/app/", { method: "GET" });
   assert.equal(shell.status, 200);
@@ -203,7 +208,7 @@ test("every forged write is refused before it reaches the logbook: a plain curl,
 });
 
 test("the owner answers, undoes and answers again from the board; a changed question and an earlier chat answer are refused, and each refusal names why", async t => {
-  const w = await board(t), p = await pair(w);
+  const w = await controlledBoard(t), p = await pair(w);
   const open = await needs(w);
   assert.match(open.tasks.find(task => task.id === "T1").addedAt, /^\d{4}-\d\d-\d\dT/, "task add keeps the time when the task was added");
   const need = open.needs.find(item => item.gate === "G1");
@@ -219,10 +224,10 @@ test("the owner answers, undoes and answers again from the board; a changed ques
   assert.match(sent.json.text, /^G1 recorded · no · from the board, at .*sage gate undo G1 takes it back\.$/);
   assert.equal(JSON.parse(w.gate("G1").answered).via, "board");
   assert.equal(w.gate("G1").answer, "", "a board answer only records: the chief applies it at pickup");
-  await waitFor(async () => (await needs(w)).answered.some(item => item.gateId === "G1"), "the model lists the pending answer");
+  await changed(w);
   const after = await needs(w);
+  assert.equal(after.answered.find(item => item.gateId === "G1")?.answer, "no", "the model lists the pending answer");
   assert.equal(after.needs.some(item => item.gate === "G1"), false, "F-T1059-9: a pending board answer is not a question that needs you");
-  assert.equal(after.answered.find(item => item.gateId === "G1").answer, "no");
   assert.match(claude.sage(["status", "--project", w.project], w.env), /gates {3}0 open · 1 answered on the board, not picked up yet · G1 .* \(board answer: no\)/);
 
   const undo = await call(w.port, "/api/undo", { headers: p.headers, body: { logbook: w.logbook, gate: "G1" } });
@@ -234,19 +239,20 @@ test("the owner answers, undoes and answers again from the board; a changed ques
   const late = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest } });
   assert.equal(late.status, 409);
   assert.match(late.json.text, /^G1 has the answer "yes" already, from the chat at .*: the first answer wins, so this answer is not recorded\./);
+  await changed(w);
   const detail = await call(w.port, `/app/gate/${Buffer.from(`${w.logbook}/G1`).toString("base64url")}`, { method: "GET" });
-  await waitFor(async () => (await call(w.port, `/app/gate/${Buffer.from(`${w.logbook}/G1`).toString("base64url")}`, { method: "GET" })).json?.answer === "yes", "the gate detail shows the chat answer");
   assert.equal(detail.status, 200);
+  assert.equal(detail.json.answer, "yes", "the gate detail shows the chat answer");
 });
 
 test("T1222: a board answer to a design question sends the owner's words with choice 2 as hex, and the state tool keeps them as one answer", async t => {
-  const w = await board(t), p = await pair(w);
+  const w = await controlledBoard(t), p = await pair(w);
   const pages = w.as("pages", "T1");
   mkdirSync(join(pages, "designs", "final"), { recursive: true });
   writeFileSync(join(pages, "designs", "final", "index.html"), "<p>SAMPLE receipt mail</p>");
   w.as("gate", "add", "T1", "--design", "designs/final", "--question", "Approve design v1 of the receipt mail?", "--recommend", "1", "--message", pageQuestion("T1", "designs/final/index.html"));
-  let need;
-  await waitFor(async () => (need = (await needs(w)).needs.find(item => item.gate === "G2")), "the model lists the design question");
+  await changed(w);
+  const need = (await needs(w)).needs.find(item => item.gate === "G2");
   assert.deepEqual(need.options, ["Approve", "Approve with your words", "New version"]);
   const body = extra => ({ logbook: w.logbook, gate: "G2", option: 2, digest: need.digest, ...extra });
   const bare = await call(w.port, "/api/answer", { headers: p.headers, body: body({}) });
@@ -264,7 +270,7 @@ test("T1222: a board answer to a design question sends the owner's words with ch
 test("T1219: each owner write that reaches the state tool after an archive, while the board's read still shows the project as not archived, is refused by the state tool with one text and writes nothing", async t => {
   let w, during = false;
   const archive = word => claude.sage(["config", `archived=${word}`, "--project", w.project], w.env);
-  w = await board(t, { write: async job => {
+  w = await controlledBoard(t, { write: async job => {
     if (!during) return writeInWorker(job);
     archive("yes");
     try { return await writeInWorker(job); } finally { archive("no"); }
@@ -273,7 +279,7 @@ test("T1219: each owner write that reaches the state tool after an archive, whil
   const send = (job, body) => call(w.port, `/api/${job}`, { headers: p.headers, body });
   const answer = { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest }, shut = "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed.";
   const tables = () => ["gates", "tasks"].map(table => readFileSync(join(w.dir, `${table}.tsv`), "utf8")).join("\n");
-  const open = () => waitFor(async () => (({ projects = [] }) => projects.length === 1 && !projects[0].archived)(await needs(w)), "the board reads the project as not archived");
+  const open = async () => assert.deepEqual((await needs(w)).projects.map(project => !!project.archived), [false], "the board reads the project as not archived");
   const refusedDuringArchive = async (job, body) => {
     await open();
     const before = tables();
@@ -281,6 +287,7 @@ test("T1219: each owner write that reaches the state tool after an archive, whil
     const got = await send(job, body).finally(() => { during = false; });
     assert.deepEqual([got.status, got.json.text], [409, shut], `${job}: the state tool refuses it, not the board's own check`);
     assert.equal(tables(), before, `${job}: a refused write writes nothing`);
+    await changed(w, "config.json");
   };
 
   await refusedDuringArchive("answer", answer);
@@ -344,7 +351,7 @@ test("T1299: while the board shows its last saved read after a restart, a write 
 test("T1215 (C1): a write sent during the read that follows an archive gets the state tool's refusal; after that read ends, the board refuses it itself", async t => {
   const holds = new Int32Array(new SharedArrayBuffer(16));
   t.after(() => release(holds));
-  const w = await controlledWatches(options => board(t, { ...options, holds })), p = await pair(w), need = (await needs(w)).needs.find(item => item.gate === "G1");
+  const w = await controlledBoard(t, { holds }), p = await pair(w), need = (await needs(w)).needs.find(item => item.gate === "G1");
   const answer = { logbook: w.logbook, gate: "G1", option: 1, digest: need.digest }, before = w.gates();
   Atomics.store(holds, 0, 1);
   claude.sage(["config", "archived=yes", "--project", w.project], w.env);
@@ -576,13 +583,14 @@ function holdLock(w) {
 }
 
 test("F-T1076-7: a question whose message file cannot be read opens without the message, and the board stays up", async t => {
-  const w = await board(t);
+  const w = await controlledBoard(t);
   const fields = ["Where", "Approve", "Choice", "Default", "Due", "Next"].map(label => ({ t: "field", label, text: `Sample: ${label}.` }));
   const table = { t: "table", head: ["Answer", "Next", "Cost"], rows: [["yes", "The chief ships it.", "None."], ["no", "The chief waits.", "None."]], pick: 0 };
   writeFileSync(join(w.base, "message.json"), JSON.stringify({ kind: "question", title: "Ship the share sheet?", blocks: [...fields.slice(0, 3), table, ...fields.slice(3)] }));
   w.as("gate", "add", "T1", "--question", "Ship the share sheet?", "--options", "yes|no", "--recommend", "yes", "--message", join(w.base, "message.json"));
   const url = `/app/gate/${Buffer.from(`${w.logbook}/G2`).toString("base64url")}`;
-  await waitFor(async () => (await call(w.port, url, { method: "GET" })).json?.message?.title === "Ship the share sheet?", "the question view has its message");
+  await changed(w);
+  assert.equal((await call(w.port, url, { method: "GET" })).json?.message?.title, "Ship the share sheet?", "the question view has its message");
   renameSync(join(w.dir, "gates", "G2.json"), join(w.dir, "gates", "kept.json"));
   symlinkSync("kept.json", join(w.dir, "gates", "G2.json"));
   const linked = await call(w.port, url, { method: "GET" });
@@ -689,15 +697,15 @@ test("F-T1077-5: a write to a logbook that is not shared says that the board wri
 });
 
 test("F-T1077-4: a chief that is silent for 9 h and waits for the owner still waits after the owner answers on the board, until it picks the answer up", async t => {
-  const w = await controlledWatches(options => board(t, options));
+  const w = await controlledBoard(t);
   mkdirSync(join(w.dir, "live"), { recursive: true });
   writeFileSync(join(w.dir, "live", "C1.json"), JSON.stringify({ provider: "claude", checkout: w.project, sageMode: true, autopilot: false, at: new Date(Date.now() - 9 * 3600_000).toISOString() }));
-  w.notify(w.dir, "rename", "live");
+  await changed(w, "live");
   const c1 = async () => (await needs(w)).chiefs.find(chief => chief.id === "C1");
-  await waitFor(async () => (await c1())?.waitsForOwner === true, "C1 waits for the owner's answer to G1");
+  assert.equal((await c1())?.waitsForOwner, true, "C1 waits for the owner's answer to G1");
   claude.sage(["gate", "answer", "G1", "--option", "1", "--via", "board", "--project", w.project], w.env);
-  w.notify(w.dir, "rename", "gates.tsv");
-  await waitFor(async () => (await needs(w)).answered.some(item => item.gateId === "G1"), "the board answer shows");
+  await changed(w);
+  assert.ok((await needs(w)).answered.some(item => item.gateId === "G1"), "the board answer shows");
   assert.deepEqual((({ waitsForOwner, stopped }) => ({ waitsForOwner, stopped }))(await c1()), { waitsForOwner: true, stopped: false }, "not stopped: its tasks do not pass on before it picks the answer up");
 });
 
