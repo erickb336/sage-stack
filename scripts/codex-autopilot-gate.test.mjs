@@ -92,15 +92,21 @@ const permits = () => (permitFolder && existsSync(permitFolder) ? readdirSync(pe
 const clearPermits = () => permitFolder && rmSync(permitFolder, { recursive: true, force: true });
 const ALLOW = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
 const READY = "Report the pull request as ready: the owner merges it in GitHub";
-test("T1329: recorded owner opener activates through the prompt handler and merges once", async () => {
+test("T1329, T1527: after a long realtime history the owner opener activates through the prompt handler and merges once", async () => {
   clearPermits();
-  const w = world({ mode: { sage: true, autopilot: false, given: true }, mark: { lines: 0, pid: process.ppid } });
+  const lines = withMode(RECORDS["exec-on"]).filter((row) => row.payload.type !== "task_complete" || row.payload.turn_id !== TURN);
+  const history = Array(24896).fill({ type: "turn_context", payload: {} });
+  const segment = { type: "realtime_item", ordinal: 1, payload: { type: "transcript_segment", id: "segment", realtime_session_id: "audio", role: "user", text: "autopilot off" } };
+  lines.splice(1, 0, ...history, segment);
+  const w = world({ lines, mode: { sage: true, autopilot: false, given: true }, mark: { lines: 0, pid: process.ppid } });
   rmSync(GH_LOG, { force: true });
   const note = answer({ hook_event_name: "UserPromptSubmit", session_id: SESSION, turn_id: TURN, transcript_path: w.transcript, cwd: w.project, prompt: "autopilot on" }, w.env);
   const state = JSON.parse(readFileSync(w.modeFile, "utf8"));
   assert.equal(state.autopilot, true, JSON.stringify(note));
-  assert.deepEqual(state.key, keyOf(withMode(RECORDS["exec-on"])), "the T1329 path: the recorded opener's own line is the key");
+  assert.deepEqual(state.key, keyOf(lines), "the recorded opener's own line is the key");
+  appendFileSync(w.transcript, JSON.stringify({ ...segment, ordinal: 2 }) + "\n");
   assert.equal(await w.run(w.input(), { ppid: process.ppid }), undefined);
+  assert.equal(w.checks.length, 1);
   rmSync(GH_LOG, { force: true });
   const execute = () => spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
     env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: CALL } });
@@ -111,6 +117,20 @@ test("T1329: recorded owner opener activates through the prompt handler and merg
   assert.equal(ghCalls().length, 1);
   assert.deepEqual(permits(), []);
   rmSync(GH_LOG);
+});
+test("T1527: an unknown realtime item blocks both admission and the final recheck", async () => {
+  clearPermits();
+  const w = world();
+  assert.equal(await w.run(w.input()), undefined);
+  rmSync(GH_LOG, { force: true });
+  const unknown = { type: "realtime_item", ordinal: 1, payload: { type: "future", id: "item", realtime_session_id: "audio" } };
+  appendFileSync(w.transcript, JSON.stringify(unknown) + "\n");
+  const result = spawnSync(process.execPath, [MERGE, "41", SHA], { cwd: w.project, encoding: "utf8",
+    env: { ...w.env, CODEX_SESSION_ID: SESSION, CODEX_THREAD_ID: SESSION, CODEX_TOOL_CALL_ID: CALL } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /unknown payload/);
+  assert.match(denied(await w.run(w.input())), /unknown payload/);
+  assert.deepEqual([w.checks.length, permits(), ghCalls()], [1, [], []]);
 });
 const NEW_ON = "also while Codex works: it counts once Codex's record shows it";
 const OFF = `sage: autopilot is off, so the owner merges. Report the pull request as ready. To turn autopilot on while sage mode is on, the owner sends "autopilot on" alone, ${NEW_ON}`;
