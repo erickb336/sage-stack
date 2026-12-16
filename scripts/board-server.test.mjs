@@ -435,21 +435,19 @@ const call = i => i.toString(16).padStart(8, "0");
 const action = (i, run = "R1") => `${JSON.stringify({ v: 1, at: new Date(Date.UTC(2026, 10, 14, 12, 0, i)).toISOString(), run, tool: "Read", kind: "file", target: `src/sample-${i}.mjs`, call: call(i), mark: "ok" })}\n`;
 const R1 = "sample/project-abcdef/R1";
 
-async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hooks = true, slotAge = 0, probe } = {}) {
+async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hooks = true, probe } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-light-")), root = join(dir, "source"), project = populate(root);
   writeFileSync(join(project, "runs.tsv"), `${HEADERS.runs.replaceAll(" ", "\t")}\nR1\tT1\tqa\t0\t\t\trunning\t\t\t${new Date(Date.now() - 60 * 60_000).toISOString()}\t\nR2\tT1\timplementer\t0\t\t\tdone\t\t\t2026-11-14T10:00:00Z\t2026-11-14T11:00:00Z\n${[11, 12, 13, 14, 15].map(n => `R${n}\tT1\tqa\t0\t\t\tdone\t\t\t2026-11-14T10:00:00Z\t2026-11-14T10:10:00Z\n`).join("")}`);
   if (hooks) slot(root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
   if (slotOnly) slot(root, "slot-2", ["project-project", "role-sage_explore"]);
-  if (slotAge) { const then = new Date(Date.now() - slotAge * 60_000); utimesSync(join(root, ".hooks", "slots", "slot-1"), then, then); }
   if (quiet) { const long = new Date(Date.now() - 40 * 60_000); for (const name of slotOnly ? ["slot-2", "slot-1"] : ["slot-1"]) utimesSync(join(root, ".hooks", "slots", name), long, long); }
   mkdirSync(join(project, "actions"));
   let reads = 0;
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), ...(lightEvery ? { lightEvery } : {}), duringRead: () => { reads++; },
-    app: loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url))) }, { probe });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), lightEvery, duringRead: () => { reads++; }, app: APP }, { probe });
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   await server.ready();
-  return { dir, root, project, port, server, file: join(project, "actions", "R1.jsonl"), slot: join(root, ".hooks", "slots", "slot-1"), reads: () => reads };
+  return { dir, root, project, port, file: join(project, "actions", "R1.jsonl"), slot: join(root, ".hooks", "slots", "slot-1"), reads: () => reads };
 }
 
 function appFrames(f) {
@@ -470,9 +468,9 @@ function appFrames(f) {
   })().catch(() => {});
   return {
     frames, activity,
-    until(predicate) {
+    until(predicate, expected = "matching app stream frame") {
       if (predicate()) return Promise.resolve();
-      return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error("no matching app stream frame")); }, EVENT_GUARD) }; waiters.add(waiter); });
+      return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error(`no ${expected}`)); }, EVENT_GUARD) }; waiters.add(waiter); });
     },
     close() { controller.abort(); },
   };
@@ -519,18 +517,23 @@ test("T1100: a quiet agent that wakes, also one whose slot names no run, and a s
   await stream.until(() => runs().some(run => run.id === "R3" && run.role === "code-reviewer" && run.status === "running"));
 });
 
-test("T1099 (F-T1088-2): a board that starts before the hook's folder exists sees the slots made after it", async t => {
-  const f = await controlledWatches(options => lightBoard(t, { ...options, lightEvery: 50, hooks: false })), stream = appFrames(f); t.after(() => stream.close());
-  const r1 = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs).find(run => run.id === "R1");
-  await stream.until(() => r1() !== undefined);
-  assert.doesNotMatch(r1().why ?? "", /no note for 40 min/, "no hook folder yet: the run has no slot");
-  mkdirSync(join(f.root, ".hooks"));
-  f.notify(f.root, "rename", ".hooks");
-  await f.server.probeAndWait(join(f.root, ".hooks"));
-  slot(f.root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
-  const long = new Date(Date.now() - 40 * 60_000); utimesSync(f.slot, long, long);
-  await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""));
-});
+test("T1099 (F-T1088-2): a board that starts before the hook's folder exists sees the slots made after it", t =>
+  controlledWatches(options => lightBoard(t, { ...options, lightEvery: 50, hooks: false }), async f => {
+    const hooks = join(f.root, ".hooks"), stream = appFrames(f); t.after(() => stream.close());
+    const r1 = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs).find(run => run.id === "R1");
+    await stream.until(() => r1() !== undefined, "initial R1 model");
+    assert.doesNotMatch(r1().why ?? "", /no note for 40 min/, "no hook folder yet: the run has no slot");
+    mkdirSync(hooks);
+    f.notify(f.root, "rename", ".hooks");
+    await f.watching(hooks);
+    appendFileSync(f.file, action(1));
+    f.notify(join(f.project, "actions"), "change", "R1.jsonl");
+    await stream.until(() => stream.activity[R1]?.now?.call === call(1), "R1 activity confirming the first .hooks read ended");
+    slot(f.root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
+    const long = new Date(Date.now() - 40 * 60_000); utimesSync(f.slot, long, long);
+    f.notify(hooks, "rename", "slots");
+    await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""), "R1 slot update");
+  }));
 
 test("T1100: GET /api/actions/R<n> gives a known run's last 20 actions, and refuses path tricks, unknown runs and links", async t => {
   const f = await lightBoard(t), logbook = "sample/project-abcdef", url = (run, query = `logbook=${logbook}`) => `/api/actions/${run}?${query}`;

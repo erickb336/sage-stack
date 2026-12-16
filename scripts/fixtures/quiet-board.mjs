@@ -1,4 +1,4 @@
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import fs, { lstatSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
@@ -24,16 +24,19 @@ export function quietBoard(options, { probe = folder(options.sources[0].path) ??
   return Object.freeze({ ...board, probeAndWait, ready: () => readied ??= board.ready().then(() => probeAndWait()) });
 }
 
-export async function controlledWatches(start) {
-  const original = fs.watch, watchers = new Map();
+export async function controlledWatches(start, whileControlled = board => board) {
+  const original = fs.watch, watchers = new Map(), added = new EventEmitter();
   fs.watch = (path, callback) => {
     const watcher = new EventEmitter().on("change", callback);
     watchers.set(path, watcher);
+    added.emit(path);
     return Object.assign(watcher, { close() { watchers.delete(path); } });
   };
   syncBuiltinESMExports();
   try {
     const board = await start({ probe: null });
-    return { ...board, watchers, notify: (path, event, name) => watchers.get(path).emit("change", event, name) };
+    const watching = path => watchers.has(path) || once(added, path, { signal: AbortSignal.timeout(GUARD) });
+    const notify = (path, event, name) => watchers.get(path).emit("change", event, name);
+    return await whileControlled({ ...board, watchers, watching, notify });
   } finally { fs.watch = original; syncBuiltinESMExports(); }
 }
