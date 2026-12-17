@@ -1757,7 +1757,9 @@ test("an older plugin stops at the moved logbook's milestone column, and a repai
   assert.ok(rowsIn(join(dir, "decisions.tsv")).some((d) => d.decision === "R3 is the run floor of the move from claude and codex"));
   const old = join(w.base, "old-plugin");
   mkdirSync(old);
-  execFileSync("tar", ["-x", "-C", old], { input: execFileSync("git", ["-C", REPO, "archive", "0e13a3ff", "plugins/sage/core", "plugins/sage/skills/sage"], { maxBuffer: 64 * 1024 * 1024 }) });
+  const archive = join(w.base, "old-plugin.tar");
+  execFileSync("git", ["-C", REPO, "archive", "-o", archive, "0e13a3ff", "plugins/sage/core", "plugins/sage/skills/sage"]);
+  execFileSync("tar", ["-x", "-f", archive, "-C", old]);
   w.claude("task", "add", "--name", tname(), "--title", "a chief's first write", "--size", "tiny", "--priority", "P2");
   const chief = rowsIn(join(dir, "chiefs.tsv"))[0].id;
   const older = (...args) => spawnSync(process.execPath, [join(old, "plugins/sage/skills/sage/sage.mjs"), ...args, "--chief", chief, "--project", w.project], { env: { ...w.env, NODE_TEST_CONTEXT: "child" }, encoding: "utf8" });
