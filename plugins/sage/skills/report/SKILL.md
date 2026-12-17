@@ -6,7 +6,7 @@ license: MIT
 
 # The sage report
 
-End your work with this report, and nothing after it. The chief of staff reads many reports, so keep it short: about 2,000 tokens or fewer, with long material in files that you name. The sage hook does not let you finish until each field starts a line. Write "none" in a field that has nothing.
+End your work with this report, and nothing after it. The chief of staff reads many reports, so keep it short: about 2,000 tokens or fewer, with long material in files that you name. When a field does not start a line, the sage hook stops you once and names the field. Your next stop ends your run with the report as it is. Write "none" in a field that has nothing.
 
 ```
 STATUS        done, blocked or question

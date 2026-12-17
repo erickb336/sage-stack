@@ -1040,8 +1040,8 @@ test("Codex includes each bundled MCP dependency license", (t) => {
 });
 
 
-async function roleInstructionsFixture(t) {
-  const f = isolated(t, "codex");
+async function roleInstructionsFixture(t, provider = "codex") {
+  const f = isolated(t, provider);
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   assert.equal(typeof api.renderRoleInstructions, "function", "shared role instructions must ship in core");
   const bindings = JSON.parse(readFileSync(join(f.plugin, "role-bindings.json"), "utf8"));
@@ -1085,6 +1085,26 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
       assert.match(roles, /^## Recover a closed connection$/m);
       assert.match(roles, /^## Canonical first read$/m);
     }
+  }
+});
+
+test("T1338: QA gives no proof form of its own: the shared report that each provider gives QA holds it, and its gate statement gives the stop guarantee", async t => {
+  const proofForm = /`proof: <one command[^`]*>` and `saw: <[^`]*>`, or for a screen `proof: screenshot <path>` and `steps: <the url and the actions>`/;
+  for (const provider of ["claude", "codex"]) {
+    const f = await roleInstructionsFixture(t, provider);
+    assert.doesNotMatch(f.api.renderRoleInstructions("qa", f.bindings.qa), /`saw:|`steps:/, `${provider}: QA repeats the proof form`);
+    let given;
+    if (provider === "claude") {
+      assert.match(readFileSync(join(f.plugin, "agents", "qa.md"), "utf8"), /^skills:\n(?: {2}- .*\n)*? {2}- sage:report\n/m, "claude: QA loads the report skill");
+      given = readFileSync(join(f.plugin, "skills/report/SKILL.md"), "utf8");
+    } else {
+      const result = spawnSync(process.execPath, [join(f.plugin, "skills/sage/role.mjs"), "qa"], { encoding: "utf8", cwd: f.dir });
+      assert.equal(result.status, 0, result.stderr);
+      given = result.stdout;
+    }
+    assert.match(given, proofForm, `${provider}: the report that QA reads gives the proof form`);
+    assert.match(f.api.renderReportInstructions(f.bindings.report), /When a field does not start a line, the (?:sage hook|gate) stops you once and names the field\. Your next stop ends your run with the report as it is\./,
+      `${provider}: the gate statement gives the guarantee that the stop tests check: one stop, then the next stop goes through`);
   }
 });
 
