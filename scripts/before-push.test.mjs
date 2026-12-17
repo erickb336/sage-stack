@@ -15,6 +15,7 @@ const FILES = {
   "scripts/file-events.mjs": "process.exit(1);\n",
   "scripts/fixtures/quiet-board.mjs": "export const quietBoard = () => {};\n",
   "lib/board.mjs": "export const board = () => \"board\";\n",
+  "scripts/board-words.test.mjs": "import { test } from \"node:test\";\nimport { board } from \"../lib/board.mjs\";\ntest(\"a test that only names the fixture\", () => board(\"./fixtures/quiet-board.mjs\"));\n",
   "scripts/board-watch.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { board } from \"../lib/board.mjs\";\nimport { quietBoard } from \"./fixtures/quiet-board.mjs\";\ntest(\"a stand-in for a board test that waits for native file events\", () => assert.equal(board(), \"board\"));\n",
   "docs/guide.md": GUIDE,
   "lib/sum.mjs": "export const sum = (a, b) => a + b;\n",
@@ -124,6 +125,7 @@ test("F-T1434-3: where native file events are off, a selected test that watches 
   assert.match(out, /^- native file events are off here: this run skips the test files that watch real folders, and CI runs them: scripts\/board-watch\.test\.mjs$/m);
   assert.doesNotMatch(out, /^. scripts\/board-watch\.test\.mjs \(/m, "the watcher file does not run");
   assert.match(out, /^✔ scripts\/sum\.test\.mjs /m, "a test that watches nothing still runs");
+  assert.match(out, /^✔ scripts\/board-words\.test\.mjs /m, "a test that names the fixture in a text, and does not import it, still runs");
 });
 
 test("F-T1434-3: where native file events arrive, a test that watches real folders runs, and no line says that events are off", (t) => {

@@ -9,7 +9,7 @@ const PHRASE_WORDS = 5;
 const SHARED_NAME = 3;
 const LIMITS = ["scripts/check.mjs", "scripts/start-text.mjs"];
 const USAGE = "usage: node scripts/before-push.mjs [--base <commit>] [--list]";
-const REAL_WATCHERS = /\/quiet-board\.mjs["']/;
+const REAL_WATCHERS = /\bfrom\s+["'][^"']*\/quiet-board\.mjs["']/;
 
 const git = (root, ...args) => {
   const run = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
