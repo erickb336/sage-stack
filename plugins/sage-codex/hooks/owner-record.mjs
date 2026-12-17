@@ -4,7 +4,7 @@ import { capacityTarget, exactPhrase, PHRASES, switchModes } from "../core/index
 export const RECORD_BUDGET = Object.freeze({ chunk: 64 * 1024, entry: 64 * 1024 * 1024, values: 16 * 1024 * 1024, facts: 200_000, milliseconds: 6000 });
 export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})|[1-9]\d*\.(?:0|[1-9]\d*))\.(?:0|[1-9]\d*)(?:-[a-z]+(?:\.(?:0|[1-9]\d*))+)?$/;
 export const RECORD_RANGE = "0.164 and later";
-const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata"]);
+const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata", "realtime_item"]);
 const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
 const ORIGINS = Object.freeze({ user: "person", exec: "person", composer: "person", remote_ios: "person", queue: "queue",
   composer_queue: false, composer_queue_run_now: false, page_composer: false, edit_user_message: false,
@@ -12,6 +12,16 @@ const ORIGINS = Object.freeze({ user: "person", exec: "person", composer: "perso
 const RETRIES = 3;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function realtimeItem({ ordinal, payload: p }) {
+  if (!Number.isFinite(ordinal) || typeof p.id !== "string" || typeof p.realtime_session_id !== "string") return false;
+  switch (p.type) {
+    case "realtime_session_started": return true;
+    case "realtime_session_closed": return typeof p.outcome === "string";
+    case "transcript_segment": return typeof p.role === "string" && typeof p.text === "string";
+    case "bem_item_promoted": return typeof p.turn_id === "string" && typeof p.item_id === "string" && isObject(p.presentation);
+    default: return false;
+  }
+}
 const detached = (value) => typeof value === "string" ? Buffer.from(value, "utf16le").toString("utf16le")
   : value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
 const TURN_ORIGINS = Object.freeze({ person: Object.freeze({ counts: "person" }), queue: Object.freeze({ counts: "queue" }),
@@ -143,6 +153,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       values += bytes;
     };
     const project = (entry, i) => {
+      if (entry.type === "realtime_item") return realtimeItem(entry) ? undefined : FORM(`line ${i + 1} has an unknown payload`);
       const p = entry.payload;
       if (entry.type === "session_meta") {
         const failed = retain(p.id); if (failed) return failed;
