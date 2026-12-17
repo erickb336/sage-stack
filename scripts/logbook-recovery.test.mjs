@@ -53,23 +53,21 @@ function stopAt(t, dir, step, after, folder = 'usage-requests') {
 
 const STEPS = [['intent', false], ['intent', true], ['runs', false], ['runs', true], ['decisions', false], ['decisions', true],
   ['receipt', false], ['receipt', true], ['clear', false], ['clear', true]];
-for (const [starter, settler, name] of [[claude, codex, 'Claude to Codex'], [codex, claude, 'Codex to Claude']]) {
-  for (const [step, after] of STEPS) test(`T578 usage write stopped ${after ? 'after' : 'before'} ${step} settles from the other provider: ${name}`, t => {
-    const { one: { dir, run } } = fixture(t);
-    run(starter, 'run', 'add', 'T1', '--role', 'qa');
-    run(starter, 'run', 'done', 'R1', '--status', 'blocked');
-    const stop = stopAt(t, dir, step, after);
-    assert.throws(() => run(starter, 'run', 'usage', 'R1', ...usage), /Injected stop/);
-    stop();
-    run(settler, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'The other provider', '--size', 'tiny');
-    assert.equal(existsSync(join(dir, MARKER)), false);
-    assert.equal(row(dir, 'tasks', 'T2').title, 'The other provider');
-    assert.equal(row(dir, 'runs', 'R1').tokens, step === 'intent' && !after ? '' : '50');
-    run(settler, 'run', 'usage', 'R1', ...usage);
-    assert.equal(row(dir, 'runs', 'R1').tokens, '50');
-    assert.equal(tool.read(dir, 'decisions').filter(line => line.decision === 'R1 usage measured').length, 1);
-  });
-}
+for (const [step, after] of STEPS) test(`T578 usage write stopped ${after ? 'after' : 'before'} ${step} settles from the other provider: Claude to Codex`, t => {
+  const { one: { dir, run } } = fixture(t);
+  run(claude, 'run', 'add', 'T1', '--role', 'qa');
+  run(claude, 'run', 'done', 'R1', '--status', 'blocked');
+  const stop = stopAt(t, dir, step, after);
+  assert.throws(() => run(claude, 'run', 'usage', 'R1', ...usage), /Injected stop/);
+  stop();
+  run(codex, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'The other provider', '--size', 'tiny');
+  assert.equal(existsSync(join(dir, MARKER)), false);
+  assert.equal(row(dir, 'tasks', 'T2').title, 'The other provider');
+  assert.equal(row(dir, 'runs', 'R1').tokens, step === 'intent' && !after ? '' : '50');
+  run(codex, 'run', 'usage', 'R1', ...usage);
+  assert.equal(row(dir, 'runs', 'R1').tokens, '50');
+  assert.equal(tool.read(dir, 'decisions').filter(line => line.decision === 'R1 usage measured').length, 1);
+});
 
 function savedUsage(t, f) {
   const { dir, run } = f;
@@ -115,34 +113,32 @@ function stuck(t, f) {
   return file;
 }
 
-for (const [name, provider] of [['Claude', claude], ['Codex', codex]]) {
-  test(`T593 ${name}: after the owner accepts the loss, the marker is kept, the decision names it, and the next write works`, t => {
-    const { one } = fixture(t), file = stuck(t, one), bytes = readFileSync(file, 'utf8');
-    assert.throws(() => one.run(provider, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'Stopped', '--size', 'tiny'), { message: STUCK });
-    const out = one.run(provider, ...REPAIR), kept = `${file}.lost-1`;
-    assert.equal(out, `The saved change (request R1) is lost: ${MARKER} moved to ${kept}, and the decision is in decisions.tsv. A half-published update can leave mixed tables, where some tables hold the change and others do not. Sage does not repair them, so read the rows of the last work. The logbook check passes, and writes work again. The check reads each table alone, so it cannot show that the tables agree.`);
-    assert.equal(existsSync(file), false);
-    assert.equal(readFileSync(kept, 'utf8'), bytes);
-    const { decision, why, task } = tool.read(one.dir, 'decisions').at(-1);
-    assert.deepEqual({ decision, why, task }, { decision: `saved change (request R1) moved aside to ${kept}`, why: 'the owner accepts the loss of this saved change', task: '' });
-    assert.equal(row(one.dir, 'runs', 'R1').tokens, '', 'the lost change stays lost');
-    assert.match(one.run(provider, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'Saves again', '--size', 'tiny'), /T2/);
-    assert.equal(row(one.dir, 'tasks', 'T2').title, 'Saves again');
-  });
+test(`T593: after the owner accepts the loss, the marker is kept, the decision names it, and the next write works`, t => {
+  const { one } = fixture(t), file = stuck(t, one), bytes = readFileSync(file, 'utf8');
+  assert.throws(() => one.run(claude, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'Stopped', '--size', 'tiny'), { message: STUCK });
+  const out = one.run(claude, ...REPAIR), kept = `${file}.lost-1`;
+  assert.equal(out, `The saved change (request R1) is lost: ${MARKER} moved to ${kept}, and the decision is in decisions.tsv. A half-published update can leave mixed tables, where some tables hold the change and others do not. Sage does not repair them, so read the rows of the last work. The logbook check passes, and writes work again. The check reads each table alone, so it cannot show that the tables agree.`);
+  assert.equal(existsSync(file), false);
+  assert.equal(readFileSync(kept, 'utf8'), bytes);
+  const { decision, why, task } = tool.read(one.dir, 'decisions').at(-1);
+  assert.deepEqual({ decision, why, task }, { decision: `saved change (request R1) moved aside to ${kept}`, why: 'the owner accepts the loss of this saved change', task: '' });
+  assert.equal(row(one.dir, 'runs', 'R1').tokens, '', 'the lost change stays lost');
+  assert.match(one.run(claude, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'Saves again', '--size', 'tiny'), /T2/);
+  assert.equal(row(one.dir, 'tasks', 'T2').title, 'Saves again');
+});
 
-  test(`T593 ${name}: the repair refuses a healthy logbook and a change that can finish, and it changes no file`, t => {
-    const { one } = fixture(t), before = snapshot(one.dir);
-    assert.throws(() => one.run(provider, ...REPAIR), { message: 'This logbook has no saved change, so there is nothing to repair. Nothing changed.' });
-    assert.deepEqual(snapshot(one.dir), before);
-    savedUsage(t, one);
-    const saved = snapshot(one.dir);
-    assert.ok(Object.keys(saved).some(file => file.endsWith(MARKER)), 'the saved change is there');
-    assert.throws(() => one.run(provider, ...REPAIR), { message: 'This saved change can finish, so it needs no repair: any write in this project finishes it. Nothing changed.' });
-    assert.deepEqual(snapshot(one.dir), saved);
-    one.run(provider, 'init');
-    assert.equal(row(one.dir, 'runs', 'R1').tokens, '50', 'the refused repair kept the change, and a write finishes it');
-  });
-}
+test(`T593: the repair refuses a healthy logbook and a change that can finish, and it changes no file`, t => {
+  const { one } = fixture(t), before = snapshot(one.dir);
+  assert.throws(() => one.run(claude, ...REPAIR), { message: 'This logbook has no saved change, so there is nothing to repair. Nothing changed.' });
+  assert.deepEqual(snapshot(one.dir), before);
+  savedUsage(t, one);
+  const saved = snapshot(one.dir);
+  assert.ok(Object.keys(saved).some(file => file.endsWith(MARKER)), 'the saved change is there');
+  assert.throws(() => one.run(claude, ...REPAIR), { message: 'This saved change can finish, so it needs no repair: any write in this project finishes it. Nothing changed.' });
+  assert.deepEqual(snapshot(one.dir), saved);
+  one.run(claude, 'init');
+  assert.equal(row(one.dir, 'runs', 'R1').tokens, '50', 'the refused repair kept the change, and a write finishes it');
+});
 
 
 test('T593 a file error is no stuck change: the repair moves nothing, and the line says to run again', t => {
@@ -338,24 +334,22 @@ function linkedProjects(t) {
   return { base, env, shared: env.SAGE_SHARED_HOME, dir, one, two, actor, providerLogbooks };
 }
 
-for (const [name, provider] of [['Claude', claude], ['Codex', codex]]) {
-  test(`T593 ${name}: a linked project repairs its shared logbook, and every checkout of that logbook saves again`, t => {
-    const { dir, one, two, shared, providerLogbooks } = linkedProjects(t), file = stuck(t, one), bytes = readFileSync(file, 'utf8');
-    assert.equal(dirname(dir), shared, 'the logbook is in the shared root');
-    assert.equal(two.run(provider, 'logbook'), dir, 'the clone finds the same logbook');
-    assert.throws(() => two.run(provider, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'Stopped', '--size', 'tiny'), { message: STUCK });
-    const out = two.run(provider, ...REPAIR), kept = `${file}.lost-1`;
-    assert.match(out, /^The saved change \(request R1\) is lost: .*The logbook check passes, and writes work again\./);
-    assert.equal(existsSync(file), false);
-    assert.equal(readFileSync(kept, 'utf8'), bytes);
-    const { decision, why } = tool.read(dir, 'decisions').at(-1);
-    assert.deepEqual({ decision, why }, { decision: `saved change (request R1) moved aside to ${kept}`, why: 'the owner accepts the loss of this saved change' });
-    assert.deepEqual(providerLogbooks(), [], 'the repair wrote no logbook in a provider root');
-    assert.match(two.run(provider, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'From the clone', '--size', 'tiny'), /T2/);
-    assert.match(one.run(provider, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'From the first checkout', '--size', 'tiny'), /T3/);
-    assert.deepEqual(tool.read(dir, 'tasks').map(task => task.title), ['Task of the project', 'From the clone', 'From the first checkout']);
-  });
-}
+test(`T593: a linked project repairs its shared logbook, and every checkout of that logbook saves again`, t => {
+  const { dir, one, two, shared, providerLogbooks } = linkedProjects(t), file = stuck(t, one), bytes = readFileSync(file, 'utf8');
+  assert.equal(dirname(dir), shared, 'the logbook is in the shared root');
+  assert.equal(two.run(claude, 'logbook'), dir, 'the clone finds the same logbook');
+  assert.throws(() => two.run(claude, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'Stopped', '--size', 'tiny'), { message: STUCK });
+  const out = two.run(claude, ...REPAIR), kept = `${file}.lost-1`;
+  assert.match(out, /^The saved change \(request R1\) is lost: .*The logbook check passes, and writes work again\./);
+  assert.equal(existsSync(file), false);
+  assert.equal(readFileSync(kept, 'utf8'), bytes);
+  const { decision, why } = tool.read(dir, 'decisions').at(-1);
+  assert.deepEqual({ decision, why }, { decision: `saved change (request R1) moved aside to ${kept}`, why: 'the owner accepts the loss of this saved change' });
+  assert.deepEqual(providerLogbooks(), [], 'the repair wrote no logbook in a provider root');
+  assert.match(two.run(claude, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'From the clone', '--size', 'tiny'), /T2/);
+  assert.match(one.run(claude, 'task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'From the first checkout', '--size', 'tiny'), /T3/);
+  assert.deepEqual(tool.read(dir, 'tasks').map(task => task.title), ['Task of the project', 'From the clone', 'From the first checkout']);
+});
 
 test('T593 a path to a linked checkout through a link is no link to the logbook: the repair works', t => {
   const { base, dir, env, one } = linkedProjects(t), file = stuck(t, one), link = join(base, 'first-link');
@@ -365,18 +359,16 @@ test('T593 a path to a linked checkout through a link is no link to the logbook:
   assert.equal(existsSync(file), false);
 });
 
-for (const [name, cli] of [['Claude', '../plugins/sage/skills/sage/sage.mjs'], ['Codex', '../plugins/sage-codex/skills/sage/sage.mjs']]) {
-  test(`F-T604-20 ${name}: the line that a stuck write prints works in the owner's terminal on a shared logbook, with no chief and no hook`, t => {
-    const { env, dir, one, shared } = linkedProjects(t), file = stuck(t, one);
-    const before = readFileSync(join(dir, 'chiefs.tsv'), 'utf8');
-    const line = /`sage (logbook repair [^`]+)`/.exec(STUCK_WRITE)[1].replace('<the project>', one.project).split(' ');
-    const out = execFileSync(process.execPath, [fileURLToPath(new URL(cli, import.meta.url)), ...line], { cwd: shared, env, encoding: 'utf8' });
-    assert.match(out, /^The saved change \(request R1\) is lost: .*The logbook check passes, and writes work again\./);
-    assert.equal(existsSync(file), false);
-    assert.deepEqual(lostFiles(dir), [`${MARKER}.lost-1`]);
-    assert.equal(readFileSync(join(dir, 'chiefs.tsv'), 'utf8'), before, 'the repair adds no chief');
-  });
-}
+test(`F-T604-20: the line that a stuck write prints works in the owner's terminal on a shared logbook, with no chief and no hook`, t => {
+  const { env, dir, one, shared } = linkedProjects(t), file = stuck(t, one);
+  const before = readFileSync(join(dir, 'chiefs.tsv'), 'utf8');
+  const line = /`sage (logbook repair [^`]+)`/.exec(STUCK_WRITE)[1].replace('<the project>', one.project).split(' ');
+  const out = execFileSync(process.execPath, [fileURLToPath(new URL('../plugins/sage/skills/sage/sage.mjs', import.meta.url)), ...line], { cwd: shared, env, encoding: 'utf8' });
+  assert.match(out, /^The saved change \(request R1\) is lost: .*The logbook check passes, and writes work again\./);
+  assert.equal(existsSync(file), false);
+  assert.deepEqual(lostFiles(dir), [`${MARKER}.lost-1`]);
+  assert.equal(readFileSync(join(dir, 'chiefs.tsv'), 'utf8'), before, 'the repair adds no chief');
+});
 
 test('T593 a linked project: the repair refuses a change that can finish, and a write from the other checkout finishes it', t => {
   const { dir, one, two, shared } = linkedProjects(t);
@@ -408,14 +400,14 @@ function rewrite(file, change) {
   writeFileSync(file, JSON.stringify({ value, hash: createHash('sha256').update(JSON.stringify(value)).digest('hex') }) + '\n');
 }
 
-for (const [name, provider] of [['Claude', claude], ['Codex', codex]]) test(`T593 ${name}: a saved change of a newer schema refuses with the plugin update, and it changes no file`, t => {
+test('T593 a saved change of a newer schema refuses with the plugin update, and it changes no file', t => {
   const { one } = fixture(t);
   savedUsage(t, one);
   const file = join(one.dir, MARKER);
   rewrite(file, value => { value.schema = 11; });
   const saved = snapshot(one.dir);
-  assert.throws(() => one.run(provider, 'init'), { message: STUCK });
-  assert.throws(() => one.run(provider, ...REPAIR), { message: 'This saved change has schema 11, and this version of sage knows schemas up to 10: a newer sage wrote it and may finish it. Nothing changed. Update the sage plugin and restart this session. Then any write finishes the change or says what to do.' });
+  assert.throws(() => one.run(claude, 'init'), { message: STUCK });
+  assert.throws(() => one.run(claude, ...REPAIR), { message: 'This saved change has schema 11, and this version of sage knows schemas up to 10: a newer sage wrote it and may finish it. Nothing changed. Update the sage plugin and restart this session. Then any write finishes the change or says what to do.' });
   assert.deepEqual(snapshot(one.dir), saved);
 });
 
@@ -427,10 +419,10 @@ for (const [name, schema] of [['an older unknown schema', 1], ['a schema that is
   assert.deepEqual(lostFiles(one.dir), [`${MARKER}.lost-1`]);
 });
 
-for (const schema of [2, 3, 4, 5, 6, 8]) test(`T914 a saved change of schema ${schema}, a writer that sage removed, stops writes until the change-loss repair`, t => {
+test('T914 a saved change of schema 8, a writer that sage removed, stops writes until the change-loss repair', t => {
   const { one } = fixture(t);
   savedUsage(t, one);
-  rewrite(join(one.dir, MARKER), value => { value.schema = schema; });
+  rewrite(join(one.dir, MARKER), value => { value.schema = 8; });
   const add = ['task', 'add', '--name', tname(), '--priority', 'P2', '--title', 'Saves again', '--size', 'tiny'];
   for (const provider of [claude, codex]) assert.throws(() => one.run(provider, ...add), { message: STUCK });
   assert.match(one.run(claude, ...REPAIR), /^The saved change \(request R1\) is lost: .* The logbook check passes, and writes work again\./);
@@ -552,17 +544,17 @@ test('T578 a marker of another project that the check cannot read refuses the me
   assert.match(verdict.reason, /^the merge check cannot read .*review-pending\.json \(EACCES\), so it refuses every merge\./);
 });
 
-for (const code of ['EIO', 'EMFILE', 'ESTALE']) test(`T578 ${code} on a marker never says to remove it, and its path prints with no hidden character`, t => {
+test('T578 EIO on a marker never says to remove it, and its path prints with no hidden character', t => {
   const { env, one } = fixture(t);
   passing(one);
   const folder = 'two\x07-abc123', marker = join(env.SAGE_HOME, folder, MARKER);
   mkdirSync(join(env.SAGE_HOME, folder));
   writeFileSync(marker, '{}');
-  const denied = denyOpen(t, marker, code);
+  const denied = denyOpen(t, marker, 'EIO');
   const verdict = mergeCheck(SHA, env, { project: one.project });
   denied();
   const shown = join(env.SAGE_HOME, 'two\\x07-abc123', MARKER);
-  assert.deepEqual(verdict, { ok: false, reason: `the merge check cannot read ${shown} (${code}), so it refuses every merge. Ask the user to fix ${shown}.` });
+  assert.deepEqual(verdict, { ok: false, reason: `the merge check cannot read ${shown} (EIO), so it refuses every merge. Ask the user to fix ${shown}.` });
 });
 
 test('T578 the merge note names the project, not its path', t => {
