@@ -118,9 +118,9 @@ Steps 3 and 4 need the network, as do the push and the pull request after an are
 
 ## Thread limit
 
-Codex v2 allows 4 threads in a session by default: the chief and 3 children. So a lead and 2 helpers fill the default, and a third helper at the same time fails. When no thread is free, a spawn fails with `collab spawn failed: agent thread limit reached`, and the setting is `agents.max_concurrent_threads_per_session`. A finished or interrupted agent frees its thread. With the setting at 10, a lead ran 4 helpers at the same time.
+For a higher project limit, ask for a number and this exact message alone, for example “Raise this project's Sage agent limit to 12”. Only on that direct owner turn, call `config` with the current checkout and only `max_agents` set to that number. Report the requested and saved limits, running and queued counts, Codex estimate and any action for the owner.
 
-When a spawn of the chief fails so, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. When its brief was checked more than 30 minutes before, call `brief` again first. One lead with one helper at a time stays inside the default. Three leads fill it, and then no lead can start a helper, so ask the owner to set the limit to 10 before you run more than one lead. An agent never changes that setting.
+Codex limits each session separately. For `collab spawn failed: agent thread limit reached`, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. When its brief was checked more than 30 minutes before, call `brief` again first. Leave places for helpers. Only the owner changes Codex settings in the trusted checkout and checks a new session.
 
 ## The report check
 
@@ -134,9 +134,25 @@ The check runs only after the owner installs sage's hooks (`hooks install`) and 
 
 The chief can call `report_compare` through the sage MCP server for its assigned project. Supply `project`, `task`, `run` and `sha256`. Save the exact report with `pages`, and reuse its returned `sha256`. Do not embed report text in a shell digest command. Preserve Markdown, newlines and spaces. The comparison also works after the run ends.
 
-The result contains only `status`: `match`, `mismatch`, `missing` or `damaged`. A match requires valid stored identity fields and an equal recomputed digest. Existing records have no stored digest. Unknown or incomplete storage formats return `damaged`; access and input failures remain errors. No report text or private identifiers leave this operation.
+With a digest, the result contains only `status`. It can be `match`, `mismatch`, `missing` or `damaged`. A match requires valid stored identity fields and an equal recomputed digest. Existing records have no stored digest. Unknown or incomplete storage formats return `damaged`. Access and input failures remain errors. No report text or private identifiers leave this operation.
 
 This read changes no logbook, retained report, review decision or approval. It uses the existing one-call gate admission. Role agents cannot call it. A match describes the observed stored text; it does not prove who wrote the report or that the review succeeded. An incomplete, blocked or question report can match. A manually saved report page does not count as retained text.
+
+## Recover a closed connection
+
+1. On `Transport closed`, stop polling sage. Pause dispatch and writes. Keep the exact reports, task and run ids, head SHA and last confirmed call. A lost reply leaves the write uncertain. A lead waits for active helpers and reports the gap to the chief.
+2. Ask the owner to restart the affected Codex session. After restart, check `status` and `standing` through sage MCP in that chat. A CLI read or another chat cannot prove this connection works. If either call fails, report it and stop. Never switch chief, mode or autopilot to restore a connection.
+3. Confirm the same project, owning chief, task, branch and head. Check each child and its descendants in Codex with `list_agents` and the original spawn and stop results. A logbook row, a timeout or an absent child proves no stop. Wait for active agents. Leave uncertain runs open.
+4. The chief calls `report_compare` with just `project`, `task` and `run` for each affected run. Compare the facts below with the original reports, page decisions and ledger before any write.
+5. Fill only confirmed gaps. If the page or its decision is missing, give `pages` the original run and exact report. An exact retry records the page once. Compare the returned digest as above. Stop on damage, mismatch, unknown state or conflicting evidence. Missing retention cannot support a verdict.
+6. End only an outstanding run whose outcome you confirmed. Preserve its original status, usage, findings and verdicts on their original head. For a run you proved never started, use `failed` with the reason. Never repeat a repair to recover its records. Keep all owner gates, clean cycles and merge checks.
+
+Without a digest, `report_compare` gives these facts without the text.
+
+- `runStatus` is the logbook state. `reportAttached` says whether the row names a report. Neither proves a child stopped.
+- `retained` checks the hook's report. `page` checks the run's inline file and decision. An `unrecorded` file lacks a decision. A `recorded` file matches its recorded digest. A missing file with a decision counts as `damaged`.
+- `comparison` compares those two reports. It is `unavailable` when either cannot be read.
+- `serverStartedAt` gives the start time of the responding sage server in UTC. It cannot tell why the earlier connection closed.
 
 ## Read-only investigation roles
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { balancedModels, createStateTool, readModeFile } from "../../core/index.mjs";
 import { markFile, modeDirectory, readState, stateKey } from "../../hooks/hook-state.mjs";
 import { legacyRoots, replaceStep } from "../../runtime/logbook-env.mjs";
 import { verifyInstall } from "./verify-install.mjs";
-import { hooksCommand } from "../../hooks/entries.mjs";
+import { CATALOG, hooksCommand, MARKETPLACE_COPY, toStable, UPDATE } from "../../hooks/entries.mjs";
 import { autopilotSwitch, readRecord, turnAborted } from "../../hooks/owner-record.mjs";
 
 export const modeFile = (session, env) => join(modeDirectory(env), `${stateKey({ session_id: session })}.json`);
@@ -35,7 +35,11 @@ export const sandboxPlaces = (env) => {
     codex: { user: join(codex, "config.toml"), userShown: env.CODEX_HOME ? "$CODEX_HOME/config.toml" : "~/.codex/config.toml", project: ".codex/config.toml", named: ["CLAUDE_CONFIG_DIR", "CODEX_HOME"], system: "/etc/codex/config.toml", managed: "/etc/codex/managed_config.toml" },
   };
 };
-export const tool = createStateTool({ provider: "codex", replaceStep, legacyRoots, sandboxPlaces,
+export const updatePlaces = (env) => {
+  const codexHome = env.CODEX_HOME ?? join(env.HOME || homedir(), ".codex");
+  return { installed: join(dirname(fileURLToPath(import.meta.url)), "../.."), marketplace: join(codexHome, MARKETPLACE_COPY), catalog: CATALOG, step: UPDATE, toStable: toStable(codexHome) };
+};
+export const tool = createStateTool({ provider: "codex", replaceStep, legacyRoots, sandboxPlaces, updatePlaces,
   queueWait: () => "Codex has no wait for a place: after a run ends, call spawn_agent again with the same task name. The gate names the run's place again, or lets it start.", autopilot: provenAutopilot,
   models: ["opus", "sonnet", "haiku", "fable", "inherit"], modelDefaults: balancedModels("opus", "sonnet"),
   spawnFields: (model) => (Object.hasOwn(EFFORTS, model) ? { reasoning_effort: EFFORTS[model] } : {}), usageInterfaces: [

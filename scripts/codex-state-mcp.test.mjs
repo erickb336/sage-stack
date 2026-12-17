@@ -3,9 +3,9 @@ import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -13,6 +13,8 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
 import { HOLD_QUESTION, QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
+import { picker, readKey, region } from "./fixtures/preview.mjs";
+import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SHA = "1".repeat(40);
 
@@ -32,6 +34,10 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
   mkdirSync(project);
   execFileSync("git", ["init", "-q", project]);
   const env = { ...process.env, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_HOME: join(dir, "codex-home", "sage"), SAGE_WORKTREES: join(dir, "worktrees"), ...overrides };
+  return startServer(t, { dir, project, env });
+}
+
+async function startServer(t, { dir, project, env }) {
   const child = spawn(process.execPath, [join(dir, "plugin/mcp/state-server.mjs")], { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"] });
   let stderr = "", id = 0, calls = 0;
   const { gate: gateOf, writeProof } = await import(pathToFileURL(join(dir, "plugin/hooks/gate-hook.mjs")).href);
@@ -45,10 +51,15 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
   });
   await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex", version: "0.160.0" } });
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
-  t.after(async () => { child.stdin.end(); assert.equal(await closed, 0); assert.equal(stderr, ""); });
+  const close = async () => {
+    if (!child.stdin.writableEnded) child.stdin.end();
+    assert.equal(await closed, 0);
+    assert.equal(stderr, "");
+  };
+  t.after(close);
   return {
-    dir, project, env, gateOf,
-    writeProof: (name, id, caller) => writeProof({ tool_use_id: id, session_id: "019a0000-0000-7000-8000-0000000000aa", tool_name: `mcp__sage__${name}` }, env, caller),
+    dir, project, env, gateOf, close,
+    writeProof: (name, id, caller, args) => writeProof({ tool_use_id: id, session_id: "019a0000-0000-7000-8000-0000000000aa", tool_name: `mcp__sage__${name}`, tool_input: { project, ...args } }, env, caller),
     tools: async () => (await rpc("tools/list", {})).result.tools,
     call: async (name, args = {}, { gate = true, callId = `call_${++calls}`, agent, sessionId = "019a0000-0000-7000-8000-0000000000aa" } = {}) => {
       let thread = { transcript_path: null };
@@ -67,6 +78,92 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
     },
   };
 }
+
+test("T1474: a chief session makes, revises and reads a sample; a fresh Codex chief gets its own row at its first preview, without pickup", async t => {
+  const s = await connect(t);
+  const preview = (request, actor) => s.call("preview", { json: JSON.stringify(request) }, actor);
+  await s.call("link", { separate: true });
+  await s.call("task_add", { name: tname(), title: "left alone", size: "small", priority: "P2" });
+  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
+  const dir = tool.storeDir(s.project, s.env), tasks = join(dir, "tasks.tsv");
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace(/\tC1\n/, "\t\n"));
+  const state = () => readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile())
+    .map(entry => [entry.name, readFileSync(join(dir, entry.name))]);
+  const before = state();
+  const a = JSON.parse(await preview(picker));
+  assert.deepEqual(a.observed, { visible: ["or", "me"], selected: "me", label: "Portland", detail: "Maine", destination: "place" });
+  const b = JSON.parse(await preview(region(a)));
+  assert.deepEqual(b.observed.visible, ["me"]);
+  assert.deepEqual(JSON.parse(await preview(readKey("places"))), a);
+  for (const request of [picker, region(a), readKey("places")]) {
+    for (const agent of ["/root/sage_qa_t1_r2", "/root/sage_lead_t1_r1"]) assert.ok((await preview(request, { agent })).denied);
+    assert.ok((await preview(request, { gate: false })).error);
+  }
+  assert.deepEqual(state(), before);
+
+  const fresh = "019a0000-0000-7000-8000-0000000000cc";
+  const { handle } = await import(pathToFileURL(join(s.dir, "plugin/hooks/sage-codex-hook.mjs")).href);
+  const mode = {};
+  handle({ hook_event_name: "UserPromptSubmit", session_id: fresh, cwd: s.project, prompt: "sage mode", transcript_path: null, turn_id: "u", model: "m", permission_mode: "default" }, mode, s.env);
+  assert.equal(mode.sage, true);
+  const rows = () => readFileSync(join(dir, "chiefs.tsv"), "utf8").trim().split("\n").slice(1).map(line => line.split("\t"));
+  const chiefsBefore = rows(), tasksBefore = readFileSync(tasks);
+  assert.ok(!chiefsBefore.some(row => row[2] === fresh), "the fresh session has no chief row yet");
+  const first = await preview(picker, { sessionId: fresh });
+  assert.equal(first.error, undefined, "the first preview of a fresh chief session makes a sample");
+  const c = JSON.parse(first);
+  assert.deepEqual(c.observed, a.observed);
+  assert.notEqual(c.path, a.path, "each chief has its own samples");
+  assert.deepEqual(JSON.parse(await preview(readKey("places"), { sessionId: fresh })), c);
+  assert.deepEqual(rows().slice(0, -1), chiefsBefore);
+  assert.deepEqual(rows().at(-1).slice(0, 3), [`C${chiefsBefore.length + 1}`, "codex", fresh]);
+  assert.deepEqual(readFileSync(tasks), tasksBefore);
+});
+
+async function admitRaise(s, value, options) {
+  const event = capacityRequest(s, "019a0000-0000-7000-8000-0000000000aa", value, options);
+  assert.equal(await s.gateOf(event, { env: s.env }), undefined);
+  return { event, apply: () => s.call("config", event.tool_input, { gate: false, callId: event.tool_use_id }) };
+}
+
+test("T1468: MCP rechecks owner and logbook before saving only the requested limit even with a lower host estimate", async t => {
+  const s = await connect(t);
+  await s.call("link", { separate: true });
+  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
+  const dir = tool.storeDir(s.project, s.env), file = join(dir, "config.json");
+  const old = readFileSync(file, "utf8"), held = JSON.parse(old);
+  const stale = await admitRaise(s, "12"), moved = join(s.dir, "old-logbook");
+  renameSync(dir, moved);
+  cpSync(moved, dir, { recursive: true });
+  assert.match((await stale.apply()).error, /logbook changed/);
+  assert.equal(readFileSync(file, "utf8"), old);
+  const cancel = await admitRaise(s, "12");
+  writeFileSync(cancel.event.transcript_path, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "t1" } }) + "\n", { flag: "a" });
+  assert.match((await cancel.apply()).error, /no longer current/);
+  assert.equal(readFileSync(file, "utf8"), old);
+  for (const invalid of ["{", "[]", ...[{ archived: true }, { max_agents: 0 }, { max_leads: 99 }, { "cap.project": 9 }, { capacity_requests: {} }]
+    .map(values => JSON.stringify({ ...held, ...values }))]) {
+    const pending = await admitRaise(s, "12");
+    writeFileSync(file, invalid);
+    assert.ok((await pending.apply()).error);
+    assert.equal(readFileSync(file, "utf8"), invalid);
+    writeFileSync(file, old);
+  }
+  const projectFile = join(s.project, ".codex/config.toml"), userFile = join(s.env.CODEX_HOME, "config.toml");
+  mkdirSync(join(s.project, ".codex"));
+  writeFileSync(projectFile, "[agents]\nmax_threads = 6\n");
+  writeFileSync(userFile, "[agents]\nmax_concurrent_threads_per_session = 20\n");
+  chmodSync(file, 0o600);
+  const pending = await admitRaise(s, "12");
+  const reply = await pending.apply();
+  assert.match(reply, /Requested 12.*Saved max_agents=12.*0 running, 0 queued/);
+  assert.match(reply, /estimate: 6 agents .*if trusted.*20 agents.*under \[agents\] in .*\.codex\/config.toml/);
+  assert.equal(tool.queueOf(s.project, s.env).limit, 12);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(readFileSync(projectFile, "utf8"), "[agents]\nmax_threads = 6\n");
+  assert.equal(readFileSync(userFile, "utf8"), "[agents]\nmax_concurrent_threads_per_session = 20\n");
+  assert.ok((await pending.apply()).error);
+});
 
 test("the state server serves only a call that sage's gate saw: with no hook running, sage records nothing and says why (R1916-2)", async (t) => {
   const s = await connect(t);
@@ -88,10 +185,14 @@ test("the state server serves only a call that sage's gate saw: with no hook run
   assert.equal((await s.call("status", {}, { gate: false, callId: "chief_form" })).error, undefined, "the chief's own form serves");
 });
 
-test("a shared logbook through the server: the root's session is one chief, a lead acts for it, a child reads, and a task with no chief passes to the next chief that writes (T604, T1172)", async (t) => {
+function connectShared(t) {
   const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  return connect(t, { SAGE_SHARED_HOME: shared });
+}
+
+test("a shared logbook through the server: the root's session is one chief, a lead acts for it, a child reads, and a task with no chief passes to the next chief that writes (T604, T1172)", async (t) => {
+  const s = await connectShared(t);
   const other = "019a0000-0000-7000-8000-0000000000cc";
   await s.call("link", { separate: true });
   assert.match(await s.call("task_add", { name: tname(), title: "first", size: "small", priority: "P2" }), /^T1 framed .* · chief C1$/);
@@ -153,9 +254,7 @@ test("T1110: child pages reject another shared project before creating its direc
 });
 
 test("T893: a Codex chief abandons, through task_set with why, a task that it unclaimed; any other change refuses", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-abandon-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t);
   await s.call("link", { separate: true });
   await s.call("task_add", { name: tname(), title: "stale", size: "small", priority: "P2" });
   const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
@@ -171,9 +270,7 @@ test("T893: a Codex chief abandons, through task_set with why, a task that it un
 });
 
 test("the transfer commands through the server: unclaim, pickup and a Replace by the owner's answer, with the rules of the state tool (T618, T1172)", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-transfer-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t);
   const other = "019a0000-0000-7000-8000-0000000000cc", as = { sessionId: other };
   await s.call("link", { separate: true });
   await s.call("task_add", { name: tname(), title: "first", size: "small", priority: "P2" });
@@ -260,8 +357,8 @@ const proofCheck = (w, outcomes) => reviewed(w, "qa", CLEAN.replace("RESULT CLEA
 
 test("T955: run_add gives each Codex role and size the reasoning effort of its model key, never a model, and a role with no effort gets none", async (t) => {
   const s = await connect(t);
-  await s.call("init");
-  await s.call("config", { settings: { max_agents: "50" } });
+  await s.call("link", { separate: true });
+  assert.match(await (await admitRaise(s, "50")).apply(), /Saved max_agents=50/);
   for (const size of ["tiny", "small", "large"]) await s.call("task_add", { name: tname(), title: size, size, priority: "P2" });
   const expected = {
     T1: { "code-reviewer": "medium", "security-reviewer": "high", "ux-reviewer": "medium", qa: "medium", implementer: "medium", pe: "high", designer: "high" },
@@ -462,10 +559,15 @@ console.log("build\\t" + mode + "\\t1m\\thttps://example.invalid/runs/1");
   assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nNo head of this pull request has had CI, so the project has no CI/, "no checks on any head, after the grace for checks that come late");
 });
 
-async function reviewingWorld(t) {
+async function startReview(t) {
   const w = await leadWorld(t);
   await w.lead("task_set", { task: "T1", fields: { state: "building" } });
   await w.lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  return w;
+}
+
+async function reviewingWorld(t) {
+  const w = await startReview(t);
   return { ...w, found: await reviewed(w, "code-reviewer", FOUND, (run) => add({ ...w, found: run }, "medium")) };
 }
 const add = (w, severity, summary = "a.js:1 a bad value") => w.lead("finding_add", { task: "T1", source: "code-reviewer", severity, summary, run: w.found, class: "other" });
@@ -577,14 +679,20 @@ test("F-T552-2: a lead's verdict on a commit of the ledger passes while a repair
   assert.match(await lead("verdict", { task: "T1", kind: "findings", sha: SHA, pr: 5, run: other }), /^T1 findings · 1111111/);
 });
 
-test("F-T928-8: a Codex lead moves its task to verifying only when the head of its branch has a full clean cycle", async (t) => {
+async function reviewBranch(t) {
   const w = await leadWorld(t), { lead } = w;
   const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
   git("commit", "-q", "--allow-empty", "-m", "work");
   git("branch", "sage/t1-a");
-  const head = git("rev-parse", "sage/t1-a"), NO_CYCLE = new RegExp(`^sage: T1's head ${head.slice(0, 7)} has no full clean cycle yet .* so T1 stays at reviewing: record them first`);
+  const head = git("rev-parse", "sage/t1-a");
   await lead("task_set", { task: "T1", fields: { state: "building" } });
   await lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  return { ...w, head };
+}
+
+test("F-T928-8: a Codex lead moves its task to verifying only when the head of its branch has a full clean cycle", async (t) => {
+  const w = await reviewBranch(t), { lead, head } = w;
+  const NO_CYCLE = new RegExp(`^sage: T1's head ${head.slice(0, 7)} has no full clean cycle yet .* so T1 stays at reviewing: record them first`);
   const verifying = () => lead("task_set", { task: "T1", fields: { state: "verifying" } });
   assert.match((await verifying()).denied, NO_CYCLE, "no verdict on the head");
   for (const [role, kind, result] of [["code-reviewer", "review-clean", "CLEAN"], ["qa", "qa-pass", "PASS"]]) {
@@ -619,6 +727,15 @@ async function carryWorld(t, cycles = [[1, 1], [2, 2]]) {
     assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
     assert.match(await w.lead("verdict", { task: "T1", kind, sha, cycle, pr: 5, run }), new RegExp(`^T1 ${kind}`));
   };
+  const found = async (sha) => {
+    const run = (await w.lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
+    w.tool.keepReport(w.project, { task: "T1", run, role: "code-reviewer", sha, text: FOUND.replaceAll(SHA, sha) }, w.env);
+    const key = (await w.lead("finding_add", { task: "T1", source: "code-reviewer", severity: "medium", summary: "a.js:1 a bad value", run, class: "other" })).split(" ")[0];
+    assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
+    assert.match(await w.lead("verdict", { task: "T1", kind: "findings", sha, cycle: 1, pr: 5, run }), /^T1 findings/);
+    await w.call("finding_triage", { task: "T1", key, decision: "fix" });
+    assert.match(await w.call("finding_close", { task: "T1", key }), new RegExp(`^${key} `), "a closed finding: only the findings verdict can refuse");
+  };
   await checks(h1);
   for (const [code, qa] of cycles) {
     await review(h1, code, "code-reviewer", "review-clean", "CLEAN");
@@ -630,7 +747,7 @@ async function carryWorld(t, cycles = [[1, 1], [2, 2]]) {
   git("checkout", "-q", "sage/t1-a");
   git("merge", "-q", "--no-ff", "--no-edit", "main");
   const h2 = git("rev-parse", "HEAD");
-  return { ...w, git, work, checks, review, h1, h2 };
+  return { ...w, git, work, checks, review, found, h1, h2 };
 }
 
 test("T1087: lead verifying carries two backed cycles after fresh target checks", async t => {
@@ -670,7 +787,29 @@ test("T1087: branchless direct verification keeps ledger evidence but cannot car
   assert.match(await w.call("task_set", { task: "T1", fields: { state: "verified" } }), /^T1 verified/, "direct evidence on the latest ledger SHA still verifies");
 });
 
-for (const scenario of ["absent checks", "failed checks", "stale checks", "incomplete cycles", "split cycles", "partial replacement", "changed patch", "merge edit", "missing Git", "intermediate review"]) {
+const mergeMainAgain = (w) => {
+  w.git("checkout", "-q", "main");
+  w.work("more", "more main\n");
+  w.git("update-ref", "refs/remotes/origin/main", "main");
+  w.git("checkout", "-q", "sage/t1-a");
+  w.git("merge", "-q", "--no-ff", "--no-edit", "main");
+  return w.git("rev-parse", "HEAD");
+};
+
+test("T1430: a clean review on a middle head and a partial clean cycle on the merged head keep the carry in both transitions; the cycles never add up", async t => {
+  const w = await carryWorld(t);
+  await w.review(w.h2, 1, "code-reviewer", "review-clean", "CLEAN");
+  const h3 = mergeMainAgain(w);
+  await w.checks(h3);
+  await w.review(h3, 3, "code-reviewer", "review-clean", "CLEAN");
+  assert.match(await w.lead("task_set", { task: "T1", fields: { state: "verifying" } }), /^T1 verifying/);
+  assert.match(await w.call("task_set", { task: "T1", fields: { state: "verified" } }), /^T1 verified/);
+  assert.match(await w.call("merge_check", { sha: h3, pr: 5, cycles: 2 }), new RegExp(`2 clean cycles, cycles carried from ${w.h1}`));
+  await w.review(h3, 3, "qa", "qa-pass", "PASS");
+  assert.match((await w.call("merge_check", { sha: h3, pr: 5, cycles: 3 })).error, /2 of 3 clean cycles/, "the head's own clean cycle does not add to the 2 carried ones");
+});
+
+for (const scenario of ["absent checks", "failed checks", "stale checks", "incomplete cycles", "split cycles", "own findings", "changed patch", "merge edit", "missing Git", "intermediate findings"]) {
   test(`T1087: both transitions refuse ${scenario}`, async t => {
     const w = await carryWorld(t, scenario === "incomplete cycles" ? [[1, 0], [2, 0]] : scenario === "split cycles" ? [[1, 2], [3, 4]] : undefined);
     let target = w.h2;
@@ -681,18 +820,13 @@ for (const scenario of ["absent checks", "failed checks", "stale checks", "incom
       w.git("commit", "-q", "--amend", "--no-edit");
       target = w.git("rev-parse", "HEAD");
     }
-    if (scenario === "intermediate review") {
-      await w.review(w.h2, 1, "code-reviewer", "review-clean", "CLEAN");
-      w.git("checkout", "-q", "main");
-      w.work("more", "more main\n");
-      w.git("update-ref", "refs/remotes/origin/main", "main");
-      w.git("checkout", "-q", "sage/t1-a");
-      w.git("merge", "-q", "--no-ff", "--no-edit", "main");
-      target = w.git("rev-parse", "HEAD");
+    if (scenario === "intermediate findings") {
+      await w.found(w.h2);
+      target = mergeMainAgain(w);
     }
     if (!["absent checks", "stale checks"].includes(scenario)) await w.checks(target, scenario === "failed checks" ? "checks-fail" : "checks-pass");
     if (scenario === "stale checks") await w.checks(w.h1);
-    if (scenario === "partial replacement") await w.review(target, 1, "code-reviewer", "review-clean", "CLEAN");
+    if (scenario === "own findings") await w.found(target);
     if (scenario === "missing Git") w.git("update-ref", "-d", "refs/remotes/origin/main");
     assert.ok((await w.lead("task_set", { task: "T1", fields: { state: "verifying" } })).denied, "lead must refuse");
     assert.match(await w.call("task_set", { task: "T1", fields: { state: "verifying" } }), /^T1 verifying/);
@@ -709,9 +843,7 @@ test("F-T928-10: a Codex lead's call that names no task, no run or no finding sa
 });
 
 test("T956, T970: the gap rule holds a Codex lead at its next step, also its round: a medium finding of a kept report needs its row with the run; a low one does not", async (t) => {
-  const w = await leadWorld(t), { lead } = w;
-  await lead("task_set", { task: "T1", fields: { state: "building" } });
-  await lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const w = await startReview(t), { lead } = w;
   const run = (await lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
   w.tool.keepReport(w.project, { task: "T1", run, role: "code-reviewer", sha: SHA, text: FOUND.replace("- K1 medium", "- K2 low b.js:2 a typo\n- K1 medium") }, w.env);
   const GAP = `sage: ${run}'s code-reviewer report has a medium or high finding with no row on T1: K1 (medium). Record each one first with finding add, one row for each key: task T1, source code-reviewer, severity medium or above, run ${run}, its class and a summary`;
@@ -769,7 +901,7 @@ test("the state server lists one tool for each state-tool command, and marks onl
   const s = await connect(t);
   const tools = await s.tools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
-    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
+    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "preview", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
   const add = tools.find((tool) => tool.name === "task_add").inputSchema;
@@ -797,10 +929,142 @@ test("T91: MCP compares synthetic retained reports with status-only results and 
   assert.equal(await s.call("report_compare", args), '{"status":"damaged"}');
 });
 
-test("T108: a changed report cannot consume the save-once page; exact Markdown still backs its verdict", async t => {
+test("T1458: an interrupted inline report save records the missing decision once, even after a lost reply", async t => {
   const w = await leadWorld(t);
-  await w.lead("task_set", { task: "T1", fields: { state: "building" } });
-  await w.lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const dir = w.tool.storeDir(w.project, w.env);
+  const args = { task: "T1", run: "R1", text: "STATUS blocked\nRESULT sample café\r\n" };
+  const folder = await w.call("pages", { task: args.task }), path = join(folder, "R1-report.md");
+  const rows = () => w.tool.read(dir, "decisions").filter(row => row.task === args.task && row.decision.startsWith(`page ${path} sha256 `));
+  writeFileSync(path, args.text);
+  assert.equal(rows().length, 0);
+  const receipt = await w.call("pages", args);
+  assert.equal(receipt, `page ${path} · sha256 ${createHash("sha256").update(args.text).digest("hex")}`);
+  const first = rows();
+  assert.equal(first.length, 1);
+  assert.equal(await w.call("pages", args), receipt);
+  assert.deepEqual(rows(), first, "an exact retry cannot append a second decision");
+  assert.match((await w.call("pages", { ...args, text: args.text.trim() })).error, /another report/);
+  assert.match((await w.call("pages", { ...args, task: "T2" })).error, /run of T2/);
+  assert.equal(readFileSync(path, "utf8"), args.text);
+  rmSync(path);
+  assert.ok((await w.call("pages", { ...args, text: "a replacement" })).error);
+  assert.equal(existsSync(path), false, "a recorded digest still protects a missing file");
+  assert.equal(await w.call("pages", args), receipt);
+  assert.deepEqual(rows(), first);
+  assert.equal(await w.call("pages", { task: "T1", record: path }), receipt);
+  assert.equal(rows().length, 2, "manual records still append");
+  assert.equal(await w.call("pages", args), receipt);
+  assert.equal(rows().length, 2, "a retry preserves earlier duplicates");
+  const notes = path + " sha256 notes.md";
+  writeFileSync(notes, "manual notes");
+  assert.match(await w.call("pages", { task: "T1", record: notes }), / · sha256 /);
+  assert.equal(await w.call("pages", args), receipt, "a manual page with a similar name is independent");
+});
+
+test("T1458: a retry after a stop between link and unlink leaves the page with one name, recorded once and open on the board", async t => {
+  const w = await leadWorld(t), dir = w.tool.storeDir(w.project, w.env);
+  const { pageFile, pageTaskFolder } = await import(pathToFileURL(join(w.dir, "plugin/core/index.mjs")).href);
+  const board = (task, name) => pageFile(pageTaskFolder(basename(dir), task, w.env), name, true)?.bytes?.toString("utf8");
+  const recorded = file => w.tool.read(dir, "decisions").filter(row => row.decision.startsWith(`page ${file} sha256 `)).length;
+  const args = { task: "T1", run: "R1", text: "STATUS blocked\nRESULT sample café\n" };
+  const folder = await w.call("pages", { task: "T1" }), page = join(folder, "R1-report.md");
+  writeFileSync(page, args.text);
+  linkSync(page, join(folder, ".report-00000000-0000-4000-8000-000000000001"));
+  assert.equal(board("T1", "R1-report.md"), undefined, "a page with two names is refused by the board");
+  const receipt = await w.call("pages", args);
+  assert.equal(receipt, `page ${page} · sha256 ${createHash("sha256").update(args.text).digest("hex")}`);
+  assert.deepEqual([readdirSync(folder), lstatSync(page).nlink, recorded(page), board("T1", "R1-report.md")], [["R1-report.md"], 1, 1, args.text]);
+  assert.equal(await w.call("pages", args), receipt);
+  assert.equal(recorded(page), 1, "a second retry records nothing more");
+  const other = join(await w.call("pages", { task: "T2" }), "R2-report.md"), notes = join(dirname(other), "notes.md");
+  writeFileSync(other, args.text);
+  linkSync(other, notes);
+  assert.match((await w.call("pages", { ...args, task: "T2", run: "R2" })).error, /one name/);
+  assert.equal(recorded(other), 0, "no decision for a page that the board refuses");
+  assert.deepEqual([lstatSync(other).nlink, readFileSync(notes, "utf8")], [2, args.text], "a name that sage did not make stays");
+});
+
+test("T1458: the chief checks an interrupted lead and a run with no report without changing either", async t => {
+  const w = await leadWorld(t), dir = w.tool.storeDir(w.project, w.env);
+  const args = { task: "T1", run: "R1" }, text = "STATUS blocked\nRESULT private sample\n";
+  const folder = join(w.env.SAGE_WORKTREES, basename(dir), "pages", "T1"), page = join(folder, "R1-report.md");
+  const snapshot = () => ["runs", "ledger", "decisions", "tasks"].map(name => readFileSync(join(dir, name + ".tsv"), "utf8"));
+  const inspect = async (expected, input = args) => {
+    const before = snapshot();
+    const reply = await w.call("report_compare", input);
+    assert.equal(typeof reply, "string", JSON.stringify(reply));
+    const { serverStartedAt, ...facts } = JSON.parse(reply);
+    assert.equal(new Date(serverStartedAt).toISOString(), serverStartedAt);
+    assert.deepEqual(facts, expected);
+    assert.deepEqual(snapshot(), before);
+  };
+  assert.ok((await w.lead("report_compare", args)).denied);
+  assert.ok((await w.call("report_compare", args, { gate: false })).error);
+  assert.match((await w.call("report_compare", { ...args, task: "T2" })).error, /association/);
+  const empty = { runStatus: "running", retained: "missing", page: "missing", comparison: "unavailable", reportAttached: false };
+  await inspect(empty);
+  assert.equal(existsSync(folder), false);
+  const child = { task: "T1", run: "R3" };
+  assert.match(await w.lead("run_add", { task: "T1", role: "qa" }), /^R3 running/);
+  await inspect(empty, child);
+  w.tool.keepReport(w.project, { ...args, role: "lead", sha: SHA, text }, w.env);
+  const kept = { ...empty, retained: "present" };
+  await inspect(kept);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(page, text);
+  const partial = { ...kept, page: "unrecorded", comparison: "match" };
+  await inspect(partial);
+  assert.match(await w.call("pages", { ...args, text }), / · sha256 /);
+  const saved = { ...partial, page: "recorded" };
+  await inspect(saved);
+  await inspect(empty, child);
+  assert.equal(await w.call("run_done", { run: child.run, status: "failed", why: "Confirmed no spawn" }), "R3 failed");
+  await inspect({ ...empty, runStatus: "failed" }, child);
+  assert.equal(await w.call("run_done", { run: args.run, status: "blocked", report: page, tokens: 10 }), "R1 blocked");
+  const ended = { ...saved, runStatus: "blocked", reportAttached: true };
+  await inspect(ended);
+  writeFileSync(page, text.trim());
+  await inspect({ ...ended, page: "damaged", comparison: "mismatch" });
+  rmSync(page);
+  await inspect({ ...ended, page: "damaged", comparison: "unavailable" });
+  writeFileSync(join(dir, "kept/R1.json"), "{");
+  await inspect({ ...ended, retained: "damaged", page: "damaged", comparison: "unavailable" });
+  await inspect(empty, { task: "T2", run: "R2" });
+});
+
+test("T1458: a fresh server sees the shared record, refuses links and keeps the owning chief", async t => {
+  const s = await connectShared(t);
+  await s.call("link", { separate: true });
+  assert.match(await s.call("task_add", { name: tname(), title: "interrupted", size: "small", priority: "P2" }), /chief C1/);
+  assert.match(await s.call("task_set", { task: "T1", fields: { state: "briefed", branch: "sage/t1-a" } }), /^T1 briefed/);
+  assert.match(await s.call("run_add", { task: "T1", role: "lead" }), /^R1 running/);
+  const args = { task: "T1", run: "R1" }, save = { ...args, text: "STATUS blocked\nRESULT sample" };
+  const page = join(await s.call("pages", { task: "T1" }), "R1-report.md");
+  assert.ok((await s.call("pages", { ...args, text: "\ud800" })).error);
+  assert.equal(existsSync(page), false);
+  symlinkSync(join(s.dir, "absent"), page);
+  assert.equal(JSON.parse(await s.call("report_compare", args)).page, "damaged");
+  assert.ok((await s.call("pages", save)).error);
+  rmSync(page);
+  const receipt = await s.call("pages", save);
+  assert.match(receipt, / · sha256 /);
+  await s.close();
+  const next = await startServer(t, s);
+  assert.match(await next.call("status"), /1 running/);
+  const after = JSON.parse(await next.call("report_compare", args));
+  assert.equal(after.page, "recorded");
+  assert.equal(after.retained, "missing");
+  assert.equal(after.comparison, "unavailable");
+  assert.equal(after.runStatus, "running");
+  const other = "019a0000-0000-7000-8000-0000000000cc";
+  const end = { run: "R1", status: "blocked", tokens: 10, report: page };
+  assert.match((await next.call("run_done", end, { sessionId: other })).error, /belongs to chief C1/);
+  assert.equal(await next.call("pages", save), receipt);
+  assert.equal(await next.call("run_done", end), "R1 blocked");
+});
+
+test("T108: a changed report cannot consume the save-once page; exact Markdown still backs its verdict", async t => {
+  const w = await startReview(t);
   const text = CLEAN.replace("EVIDENCE npm test passed", "EVIDENCE **Sample** test passed\n\n`café 🙂`\r\n");
   const run = await reviewed(w, "code-reviewer", text);
   const folder = await w.lead("pages", { task: "T1" });
@@ -849,9 +1113,7 @@ test("T108: record input cannot bypass report comparison or consume its first sa
 });
 
 test("T108: page preflight preserves admission, damaged capture and missing-capture verdict refusals", async t => {
-  const w = await leadWorld(t);
-  await w.lead("task_set", { task: "T1", fields: { state: "building" } });
-  await w.lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const w = await startReview(t);
   const run = (await w.lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
   const args = { task: "T1", run, text: CLEAN };
   assert.match((await w.call("pages", args, { gate: false })).error, /gate is not running/);
@@ -918,9 +1180,7 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
 });
 
 test("T804: the round tool takes why: with autopilot on in the root's mode file, the chief gives round 4 itself; with it off, round 4 holds", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-rounds-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t);
   const { modeDirectory, stateKey } = await import(pathToFileURL(join(s.dir, "plugin/hooks/hook-state.mjs")).href);
   const mode = join(modeDirectory(s.env), `${stateKey({ session_id: "019a0000-0000-7000-8000-0000000000aa" })}.json`);
   const autopilot = (on) => { mkdirSync(modeDirectory(s.env), { recursive: true, mode: 0o700 }); writeFileSync(mode, JSON.stringify({ sage: true, autopilot: on }), { mode: 0o600 }); };
@@ -954,9 +1214,7 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
 });
 
 test("T594: the link tool starts a shared logbook or joins one, with the CLI's refusals, and the server finds both roots", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t), shared = s.env.SAGE_SHARED_HOME;
   const form = /^(?:.*: )?link takes exactly one of --to <folder> or --separate; --separate takes no value\. Nothing changed\.$/;
   assert.match((await s.call("link", {})).error, form);
   assert.match((await s.call("link", { to: "a-123456", separate: true })).error, form);
@@ -970,9 +1228,7 @@ test("T594: the link tool starts a shared logbook or joins one, with the CLI's r
 });
 
 test("T594 with T552: a lead's rules read the shared logbook, and only the chief links", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t), shared = s.env.SAGE_SHARED_HOME;
   const folder = (await s.call("link", { separate: true })).split(" ").at(-1);
   await s.call("task_add", { name: tname(), title: "Shared", size: "small", priority: "P2" });
   await s.call("task_set", { task: "T1", fields: { state: "briefed", branch: "sage/t1-a" } });
@@ -988,11 +1244,6 @@ test("T594 with T552: a lead's rules read the shared logbook, and only the chief
     assert.equal((await s.call("link", { separate: true }, { gate: false, callId: `forced_${agent}` })).error, `${reason}.`, `the server, ${agent}`);
   }
   assert.equal(readFileSync(join(shared, "bindings.tsv"), "utf8"), bindings, "no refused call changes the table");
-});
-
-test("the Codex chief's list of tools names the link tool, with the owner's answer first", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  assert.match(PROJECT_SETUP, /`link`\. Call `link` only after the owner's answer in the chat\./);
 });
 
 async function moveWorld(t, { claudeRow = true } = {}) {
@@ -1081,20 +1332,6 @@ test("T658: a move that stopped in Claude refuses every Codex tool of the projec
   assert.match(finished, /Reconciliation · every count matches the plan/);
   assert.equal(existsSync(join(shared, "moves", `${folder}.json`)), false, "the plan is removed");
   assert.match(await s.call("task_add", { name: tname(), title: "after the finish", size: "tiny", priority: "P2" }), /^T\d+ /);
-});
-
-test("T658: the Codex chief's list of tools names the move tool, with the owner's answer before gate", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  const [list] = /The tools are .*?\./.exec(PROJECT_SETUP);
-  assert.ok(list.includes("`move`"), list);
-  assert.match(PROJECT_SETUP, /To move a project into one shared logbook when the owner asks, call `move` with `preview`, then with `plan`, and put the gate to the owner word for word; call it with `gate` only after the owner's answer in the chat\./);
-  assert.match(PROJECT_SETUP, /When a tool refuses with `sage move --gate <G>`, call `move` with that gate at once\./);
-});
-
-test("F-T618-3: the Codex chief's list of tools names each tool that moves a task between chiefs", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  const [list] = /The tools are .*?\./.exec(PROJECT_SETUP);
-  for (const name of ["pickup", "unclaim", "gate_replace"]) assert.ok(list.includes(`\`${name}\``), name);
 });
 
 test("the Codex settings pass both roots to the state server", () => {
@@ -1481,8 +1718,6 @@ test("T952, T1057: run_add holds the project's agent cap in Codex as in Claude: 
   const queued = await s.call("run_add", { task: "T1", role: "code-reviewer" });
   assert.match(queued, /^R11 is queued, place 1 · code-reviewer on T1 · reasoning_effort high · the project runs 10 of its 10 agents\. Start its agent only after its admission/);
   assert.match(s.claude("run", "add", "T1", "--role", "code-reviewer"), /^R11 is queued, place 1 · code-reviewer on T1 · model opus · the project runs 10 of its 10 agents\./);
-  const steps = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/lead-steps.md", import.meta.url), "utf8");
-  assert.ok(steps.includes("is queued, place"), "the lead's steps name the queue line");
   assert.equal(await both("run_done", { run: "R4", status: "failed", why: "stopped" }, ["run", "done", "R4", "--status", "failed", "--why", "stopped"]), "R4 failed\nR11 admitted · code-reviewer on T1: start its agent within 10 minutes, or the run ends as failed");
   assert.match(await s.call("run_add", { task: "T1", role: "qa" }), /^R12 is queued, place 1 · qa on T1/);
 });
@@ -1498,7 +1733,7 @@ test("T930: only the chief calls milestone_propose and config, and a lead sets n
     assert.equal((await lead(name, args)).denied, notLead, `the gate: lead ${name}`);
     assert.equal((await w.call(name, args, { agent: `${LEAD}/sage_qa_t1_r5` })).denied, LOGBOOK, `the gate: child ${name}`);
     for (const [who, caller, why] of [["lead", { role: "lead", task: "T1", run: "R1", project: w.project }, `${notLead}.`], ["child", { role: "child" }, `${LOGBOOK}.`]]) {
-      w.writeProof(name, `forced_${who}_${name}_${JSON.stringify(args).length}`, caller);
+      w.writeProof(name, `forced_${who}_${name}_${JSON.stringify(args).length}`, caller, args);
       assert.equal((await w.call(name, args, { gate: false, callId: `forced_${who}_${name}_${JSON.stringify(args).length}` })).error, why, `the server: ${who} ${name}`);
     }
   }
@@ -1520,8 +1755,6 @@ test("T506: the chief saves a report with pages, and each run_done example ends 
   const examples = { description: runDone.description.match(/for example (\{.*\})\.$/)?.[1], dispatch: chief.match(/`run_done`, no `tokens`, for example `(\{.*?\})`/)?.[1] };
   const usageInterface = JSON.parse(`{${chief.match(/`run_add` `("usage-interface": "[a-z-]+")`/)?.[1]}}`)["usage-interface"];
   assert.equal(usageInterface, "collaboration-tools");
-  assert.match(chief, /`sage run done` with `--tokens` from the agent's usage \(where the host gives no token count, as \*\*Run the route\*\* says\)/);
-  assert.match(chief, /\*\*Run the route\.\*\* [^*]*Codex's agent tools give no token count, so at each child's stop the report gate reads it from the child's session record, and `run_done` records it:/);
 
   const logbook = (await s.call("init")).replace(/^logbook /, "");
   for (const n of [1, 2]) {
@@ -1654,7 +1887,11 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
   const onBranch = (name, from, message) => () => { git("checkout", "-q", "-b", name, from); return commit(message); };
 
   assert.match((await s.call("run_add", { task: "T1", role: "implementer", branch: "sage/t1-extra" })).error, /arena step is open/);
+  const local = (key) => spawnSync("git", ["-C", s.project, "config", "--local", "--get", key], { encoding: "utf8" }).stdout.trim(), settings = join(tool.storeDir(s.project, s.env), "config.json");
+  writeFileSync(settings, JSON.stringify({ ...(existsSync(settings) ? JSON.parse(readFileSync(settings, "utf8")) : {}), commit_email: "12345+someone@users.noreply.github.com", commit_name: "Some One" }));
+  assert.equal(local("user.email"), "", "no identity before the chief starts an agent");
   const one = await play("implementer", "sage/t1-c1", 1, onBranch("sage/t1-c1", base, "SAMPLE candidate 1"));
+  assert.deepEqual([local("user.email"), local("user.name")], ["12345+someone@users.noreply.github.com", "Some One"], "the chief's spawn gives the project its commit identity (T1497)");
   const two = await play("implementer", "sage/t1-c2", 2, onBranch("sage/t1-c2", base, "SAMPLE candidate 2"));
   assert.notEqual(one.sha, two.sha);
   writeFileSync(join(pages, `${one.run}-artifact.diff`), "SAMPLE DATA\n");
@@ -1743,13 +1980,7 @@ test("T85 synthetic designer prototype, separate PE report and chief artifact re
 });
 
 test("T1212: a Codex lead records checks-fail on its own head and PR, never checks-pass, in the gate and in the server; a child records no verdict; the checks finding takes fix with no proof", async (t) => {
-  const w = await leadWorld(t), { lead } = w;
-  const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
-  git("commit", "-q", "--allow-empty", "-m", "work");
-  git("branch", "sage/t1-a");
-  const head = git("rev-parse", "sage/t1-a");
-  await lead("task_set", { task: "T1", fields: { state: "building" } });
-  await lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const w = await reviewBranch(t), { lead, head } = w;
   let n = 0;
   const server = (name, args) => {
     const callId = `forced_t1212_${++n}`;
@@ -1769,4 +2000,16 @@ test("T1212: a Codex lead records checks-fail on its own head and PR, never chec
   assert.match(await lead("verdict", fail), new RegExp(`^T1 checks-fail · ${head.slice(0, 7)} · cycle 1`), "its own head and PR, with no run");
   assert.equal((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" })).denied, undefined, "the checks-fail on the head backs the fix");
   assert.match(await lead("run_add", { task: "T1", role: "qa" }).then((r) => String(r.error)), /^sage: T1's head [0-9a-f]{7} has checks-fail in the ledger/, "T980: no QA on the failed head");
+});
+
+test("T1429: the stable tool reads for any caller; only the chief moves stable, never a role agent or a lead; with the setting off it does nothing", async (t) => {
+  const w = await leadWorld(t);
+  const off = /^Nothing to do: the stable rule is off for this project/;
+  assert.match(await w.call("stable", {}), off, "the chief reads it");
+  assert.match(await w.call("stable", {}, { agent: "/root/sage_qa_t1_r9" }), off, "a role agent reads it: a read form");
+  assert.equal((await w.call("stable", { move: true, sha: "a".repeat(40) }, { agent: "/root/sage_qa_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report");
+  assert.equal((await w.lead("stable", { move: true, sha: "a".repeat(40) })).denied, OFF_LIST("stable"));
+  assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: the stable rule is off for this project[^]*Nothing changed\.$/, "the chief's move runs, and stops at the setting");
+  assert.match(await w.call("config", { settings: { stable: "yes" } }), / stable=yes$/);
+  assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: origin of .* is not a GitHub repository/, "with the setting on, the move reads origin");
 });

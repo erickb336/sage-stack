@@ -154,6 +154,11 @@
     },
     {
       "t": "field",
+      "label": "Estimate",
+      "text": "None running: the change is merged."
+    },
+    {
+      "t": "field",
       "label": "Needs you",
       "text": "Update sage in Claude Code and in Codex, and start new sessions."
     }

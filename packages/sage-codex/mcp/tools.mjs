@@ -12,6 +12,11 @@ const sha = z.string().describe("the full 40-character SHA of the head commit");
 const chief = id("C", "the id of a chief of this logbook");
 
 export const TOOLS = {
+  preview: {
+    describe: "Chief only. Make, revise or read an offline sample for a direct owner request. Use the preview JSON in references/commands.md. No task or approval.",
+    input: { json: z.string().describe("One JSON request with op, turn and key. Use invented data only.") },
+    argv: () => ["preview"],
+  },
   init: { describe: "Make the project's logbook and its standing orders, or check an existing one. Run it once for a new project.", argv: () => ["init"] },
   link: {
     describe: "Only after the owner's answer in the chat: link this checkout to a logbook of the shared root (to), or start a new shared logbook for it (separate). Give one of the two.",
@@ -73,8 +78,8 @@ export const TOOLS = {
     pos: ["milestone", "release"], argv: (i) => ["milestone", i.milestone, "set", `release=${i.release}`],
   },
   config: {
-    describe: "Set config keys, only when the owner asks, and print the values. name (the project's name on the board; an empty value removes it), archived (yes or no) and start (sage-mode: each new session of the project starts in sage mode, also in Claude when the two share the logbook; normal: it starts off) and lint_offer (never: the lint offer does not come back; ask: it may), commit_email and commit_name (the identity that each agent commit must carry on its command; an empty value removes it) docs_paths (globs, joined by a comma, that also count as documentation for the docs-only merge rule; it refuses globs that together match every file) and team_review (yes: the merge check waits for a teammate's approval of the head on GitHub; no: it does not) are keys of this project's logbook: set them in a call of their own. archived only for this chat's own project: an archived project takes no task or run, starts no agent and merges nothing; when the owner asks in this chat, after the archive, for new work there, set archived no first and tell the owner in one line. "
-      + "cycles.small, cycles.large, cycles.risk, max_rounds, arena, cap_total and the model keys are for all projects; max_agents, max_leads and this project's cap.<project> go into a shared project's logbook, for every chief of the project.",
+    describe: "Set config keys, only when the owner asks, and print the values. name (the project's name on the board; an empty value removes it), archived (yes or no) and start (sage-mode: each new session of the project starts in sage mode, also in Claude when the two share the logbook; normal: it starts off) and lint_offer (never: the lint offer does not come back; ask: it may), commit_email and commit_name (the identity that each agent commit must carry on its command; an empty value removes it) docs_paths (globs, joined by a comma, that also count as documentation for the docs-only merge rule; it refuses globs that together match every file) team_review (yes: the merge check waits for a teammate's approval of the head on GitHub; no: it does not) and stable (yes: the stable rule, the stable move and the push guard of the stable branch apply to this project; no, the default: they do not) are keys of this project's logbook: set them in a call of their own. archived only for this chat's own project: an archived project takes no task or run, starts no agent and merges nothing; when the owner asks in this chat, after the archive, for new work there, set archived no first and tell the owner in one line. "
+      + "cycles.small, cycles.large, cycles.risk, max_rounds, arena, cap_total and the model keys are for all projects. max_leads and max_agents apply to one shared project. For max_agents alone, the owner must send one direct message such as “Raise this project's Sage agent limit to 12” with a higher number through 50. Use this checkout and the exact number.",
     input: { settings: z.record(z.string().regex(/^[a-z][a-z0-9_.-]*$/), z.string()).describe('the keys and values to set, for example {"cycles.large": "3", "max_leads": "4"} or {"name": "Council Record"}') },
     pos: ["settings"], argv: (i) => ["config", ...Object.entries(i.settings).map(([k, v]) => `${k}=${v}`)],
   },
@@ -156,7 +161,7 @@ export const TOOLS = {
   merge_check: {
     describe: "Check whether this chief may merge the reviewed head. It lists every gap at once, the chief's step (checks-pass) last. After CI, check before starting reviews. A changed agent duty needs instruction evidence even on a docs-only head. A docs-only head otherwise needs checks-pass and applicable lint. Existing review, finding, gate and ownership checks still apply.",
     input: { sha, pr: count("the pull request number"), cycles: count("a higher count of clean cycles"), head: optional("the pull request's branch"),
-      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass"),
+      duties: z.literal(true).optional().describe("true, with pr, to list every changed duty that needs evidence, in full, also before checks-pass: each changed text once, with each place that delivers it"),
       ready: z.literal(true).optional().describe("true for a lead before it reports ready: it passes when every gap left is the chief's step (checks-pass), and refuses with the whole list otherwise") },
     argv: () => ["merge-check"],
   },
@@ -170,6 +175,12 @@ export const TOOLS = {
       + "With prune true, after you showed the list, it removes each clean worktree of a merged, concluded or abandoned task, or of a branch that a merge brought into origin/main, and prints each path that it removes or keeps with the reason. It keeps the primary checkout, the project's own worktree, a locked one, one that holds another worktree, and one with changes, untracked files, ignored files or unpushed commits, and it deletes no branch. Only an ignored node_modules or dist folder or link keeps no worktree: the prune deletes it with the worktree and names it.",
     input: { prune: z.literal(true).optional().describe("true: remove the clean worktrees that may go") },
     pos: ["prune"], argv: (i) => ["worktrees", ...(i.prune ? ["prune", "--yes"] : [])],
+  },
+  stable: {
+    describe: "Only for a project whose logbook has stable=yes (config); with it off, it does nothing and says so. Without move: fetch main and stable from origin, then print the stable branch (what users install), main, the target of the stable rule, and the first 10 later commits of main, each with the reason it waits. For each commit of main after stable, it asks GitHub (origin's repository) which pull request merged it and that pull request's head; the commit passes when the merge check's clean cycles and checks-pass are on that head, or when an exact revert (by git patch-id) at or before the target takes it out. The target is the newest commit up to which each commit passes, with CI passed on main. "
+      + "With move and sha, the chief moves stable: it refuses a sha that is not the target or does not come after stable, and pushes sha to stable with no force. Users get it at their next update.",
+    input: { move: z.literal(true).optional().describe("true: move stable to sha"), sha: sha.describe("with move: the target that stable printed").optional() },
+    pos: ["move"], argv: (i) => ["stable", ...(i.move ? ["move"] : [])],
   },
   trial: {
     describe: "Start or end the trial of a speed change on the speed-quality scorecard. task is the task of the change and the trial's id. start: the trial covers the tasks of sizes (small,tiny when left out) and risk (any: with or without a risk flag, the default; none: only tasks with no risk flag); each covered task framed from now on gets its arm at framing, and the tool that frames it prints it. A trial runs once. stop, with why: new tasks get no arm; the arms stay on the scorecard.",

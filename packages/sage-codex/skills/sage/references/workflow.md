@@ -6,6 +6,8 @@ Stop only the denied action after an incidental refusal. Continue independent wo
 
 The parent is the chief. It writes the logbook, and a lead writes only the records of its own task. The chief frames work, asks product questions and shows results. One lead coordinates each build task and its PR. Specialists implement or review. This is a procedure followed by agents; it is not strict runtime admission.
 
+For a local prototype or an edit to one, first read `core/references/playbooks/preview.md` in the plugin. After setup, use one `preview` MCP call for a clear sample and return its link and observed selection. Ask and wait on mixed or unclear requests. Only an explicit app change starts a fresh task below.
+
 1. Resolve the project and inspect current tasks, standing orders, worktrees and known active ownership. Preserve other sessions' work.
 2. Frame a task through the CLI. Follow its route and risks. Resolve product decisions before dependent implementation.
 3. Confirm the host supports the required hierarchy and roles. Use its actual agent tools and capacity, not tool names from another provider.
@@ -20,6 +22,8 @@ The parent is the chief. It writes the logbook, and a lead writes only the recor
 Tiny work still needs an independent code review under this workflow, unless its pull request is docs-only; add that block with a reason if the framed route lacks it. Run security review for applicable risks and UX review when the experience changes. PE and designer use the public helper after installed acceptance. A lead uses it too, and its real run in an installed Codex is a pilot that remains to do. An arena follows [run an arena](arena.md), and its real run in an installed Codex is the pilot that remains to do. Do not silently skip required review or rename a missing role. Stop the dependent phase and explain the gap.
 
 ## Capacity, failures and recovery
+
+On `Transport closed`, stop polling sage. Follow [recovery in the affected chat](roles.md#recover-a-closed-connection) before dispatch or writes.
 
 Use current host limits. Five subagents in one environment is not a portable limit. If capacity is full, wait or use supported lifecycle controls. A spawn that fails with `collab spawn failed: agent thread limit reached` is this case: see [the thread limit](roles.md#thread-limit). Continue only independent work that fits the available capability.
 

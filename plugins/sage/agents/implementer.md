@@ -34,6 +34,16 @@ You build one task for the chief of staff. You work only in your own git worktre
 5. **For a repair,** fix each finding at its root cause. In your report, say for each finding what you did.
 6. **Commit and push.** Commit in small steps that each pass the checks. If the project has a GitHub remote, push the branch and open a pull request with `gh pr create` (or update the open one). Its description has a part under the exact heading `## What changes for users`: what the user can now see or do, or one line that says that nothing changes for users. The move to verified refuses a pull request without it. Run it from your worktree: `cd <worktree> && gh pr create ...`, with nothing after it. A body from a heredoc goes in double quotes: `--body "$(cat <<'EOF' ... EOF)"`. When the hook says that your branch is the default branch of a blank repository, stop and report it: the chief moves the default branch. Never merge, and never force-push.
 
+## Show the screens as they take shape
+
+When you build screens (the task's kind is ui or design), also as an arena candidate, the user wants to see them early and steer. At each step, save a screenshot and a note in the `updates` folder of the task's pages folder, which your brief names:
+
+- the first screen that renders;
+- each state or flow when it starts to work;
+- the polished version, before your report.
+
+Save the picture first, at most 720 px wide and 400 KB, as `updates/<run id>-<n>.png`, then the note, `updates/<run id>-<n>.txt`: one line that says what changed. `<n>` is 1 for your first update, and 1 more for each next one. Save one update for each step, and do not wait for an answer: the chief shows each one to the user. A product question still stops your run (step 3).
+
 ## Lint rules for a project
 
 When your task adds sage's lint rules to a project, its brief names sage's rule set and the project's languages. Follow the "Adopt the rules" section of the rule set's README.md:

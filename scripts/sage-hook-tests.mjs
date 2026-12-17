@@ -636,6 +636,21 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
 });
 
+test("T1429: with the project's setting stable=yes, a push to stable, or to a tag named stable, is refused in every form; with the setting off, the hook leaves stable alone", () => {
+  const s = session();
+  s.send(prompt("sage mode"));
+  const tool = (...args) => spawnSync("node", [TOOL, ...args, "--project", FEATURE], { encoding: "utf8", env: s.vars });
+  const TO_STABLE = /^sage: stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs, and no tag takes its name\. .*Push only with git \[-C <dir>\] push/;
+  const toStable = ["git push origin stable", "git push origin refs/heads/stable", "git push origin HEAD:stable", "git push origin feat:refs/heads/stable",
+    "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "sudo git push origin stable",
+    "git push origin refs/tags/stable", "git push origin stable:refs/tags/stable", "git push origin v1:refs/tags/stable", "git push --delete origin refs/tags/stable"];
+  assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "no logbook: the setting is off");
+  assert.equal(tool("init").status, 0);
+  assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "a logbook with the setting off");
+  assert.equal(tool("config", "stable=yes").status, 0);
+  assert.deepEqual([...wrongRefusals(s, toStable, TO_STABLE), ...wrongRefusals(s, ["git push origin +stable", "git push -f origin feat:stable"], FORCE)], []);
+});
+
 test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
   const s = session();
   s.send(prompt("sage mode"));
@@ -1162,7 +1177,7 @@ test("T240: the help phrase switches nothing and lists every phrase that the hoo
       assert.notEqual(core.parseBoardIntent(form.replace("<project>", "sage-bot").replace("<task id>", "T197")), null, form);
     }
   }
-  assert.match(note, /"claude plugin update sage@sage"/);
+  assert.match(note, /\n- "claude plugin marketplace update sage", then "claude plugin update sage@sage": updates sage from its stable branch;/);
   assert.match(note, /\nSwitches: send the phrase alone, as the whole message, in any letter case\. Spaces at the ends and one full stop are fine\. Any other message switches nothing\.\nA phrase also works in a message that you send while Claude works: Claude Code gives the hook that message bare, as it gives a new one\.\n/);
   assert.equal((await modesAfter(["sage help"], { notes: true })).note.split("\n")[1], "Now: sage mode is off, and autopilot is off.");
   assert.equal((await modesAfter(["sage help me with the board"], { notes: true })).note, "", "more words: no help, and no note");
@@ -2119,6 +2134,7 @@ const SHELL_WRITES = ["sed -i '' 's/a/b/' README.md", "sed -i.bak s/a/b/ src/app
   `echo x > ${FEATURE}/notes.txt`,
   "echo x > $OUTDIR/out.txt",
   `node -e "require('fs').writeFileSync('a.txt', 'x')"`, "git diff --output=out.patch"];
+const UNTOLD_WRITES = ["echo x > $OUTDIR/out.txt", `node -e "require('fs').writeFileSync('a.txt', 'x')"`, "git diff --output=out.patch"];
 const SCRATCH_WRITES = [`cp README.md ${SCRATCH}/copy.md`, `sed -i '' s/a/b/ ${SCRATCH}/copy.md`, `D=${SCRATCH}/d; mkdir -p $D && echo x > "$D/out.txt"`];
 const CHIEF_SCRATCH_WRITES = [`cp README.md ${SCRATCH}/copy.md`, `printf x | tee ${SCRATCH}/out.txt`];
 const SHELL_READS = ["npm test", "node --test scripts/sage-hook-1.test.mjs", `npm test > ${SCRATCH}/out.txt 2>&1`,
@@ -2126,13 +2142,15 @@ const SHELL_READS = ["npm test", "node --test scripts/sage-hook-1.test.mjs", `np
   `git show HEAD:README.md | sed 's/a/b/' > ${SCRATCH}/copy.md`, "npm test > /dev/null 2>&1", "cat README.md", "grep -n sage README.md",
   "git diff main...HEAD", "git log --oneline -5", "mkdir -p /tmp/sage-t933-probe", `git worktree add --detach ${SCRATCH}/old HEAD`];
 
-test("T933: in sage mode a reviewer, QA, the PE and the lead change no files from the shell; a redirection into scratch passes", () => {
+test("T933, T1485: in sage mode a reviewer, QA, the PE and the lead change no file in the project's checkout from the shell; a redirection into scratch passes; a write whose target the hook cannot tell passes, except for the lead", () => {
   const s = session();
   s.send(prompt("sage mode"));
   for (const role of READ_ONLY_ROLES) {
     const who = { agent_id: `ro-${role}`, agent_type: `sage:${role}` };
     for (const command of SHELL_WRITES) {
-      assert.match(denied(s.send(bash(command, FEATURE, who))) ?? "", new RegExp(`the ${role} agent changes no file in the project, the logbook or the agent's settings, also not from the shell.*write form.*Report the finding instead.*scratch folder`), `${role}: ${command}`);
+      const why = denied(s.send(bash(command, FEATURE, who)));
+      if (UNTOLD_WRITES.includes(command) && role !== "lead") assert.equal(why, undefined, `${role}: ${command}`);
+      else assert.match(why ?? "", new RegExp(`the ${role} agent changes no file in a protected place, also not from the shell, so "[^"]+" is refused: (?:it writes into the project's checkout|it has a write form).*Report the finding instead.*scratch folder`), `${role}: ${command}`);
     }
     for (const command of SHELL_READS) assert.equal(s.send(bash(command, FEATURE, who)), undefined, `${role}: ${command}`);
     for (const command of SCRATCH_WRITES) {
@@ -2143,9 +2161,9 @@ test("T933: in sage mode a reviewer, QA, the PE and the lead change no files fro
   }
   const qa = { agent_id: "ro-qa", agent_type: "Sage:QA" };
   for (const name of ["Monitor", "PowerShell", "mcp__terminal__run_in_terminal"]) {
-    assert.match(denied(s.send(tool(name, { command: "rm -rf src", description: "d" }, { cwd: FEATURE, ...qa }))) ?? "", /the qa agent changes no file in the project, the logbook or the agent's settings, also not from the shell/, name);
+    assert.match(denied(s.send(tool(name, { command: "rm -rf src", description: "d" }, { cwd: FEATURE, ...qa }))) ?? "", /the qa agent changes no file in a protected place, also not from the shell/, name);
   }
-  assert.match(denied(s.send(bash("rm -rf src", FEATURE, { agent_id: "x1", agent_type: "sage:researcher" }))) ?? "", /the researcher agent changes no file in the project, the logbook or the agent's settings, also not from the shell/);
+  assert.match(denied(s.send(bash("rm -rf src", FEATURE, { agent_id: "x1", agent_type: "sage:researcher" }))) ?? "", /the researcher agent changes no file in a protected place, also not from the shell/);
 });
 
 const WORKTREE_ROOT = "/sage-t932-not-created/worktrees";
@@ -2167,7 +2185,9 @@ test("T932: in sage mode the investigate and evidence-review agents change no pr
   const investigate = { agent_id: "inv-1", agent_type: "sage:investigate" }, evidence = { agent_id: "ev-1", agent_type: "sage:evidence-review" };
   for (const [role, who] of [["investigate", investigate], ["evidence-review", evidence]]) {
     for (const command of SHELL_WRITES) {
-      assert.match(denied(s.send(bash(command, FEATURE, who))) ?? "", new RegExp(`the ${role} agent changes no file in the project, the logbook or the agent's settings, also not from the shell.*write form`), `${role}: ${command}`);
+      const why = denied(s.send(bash(command, FEATURE, who)));
+      if (UNTOLD_WRITES.includes(command)) assert.equal(why, undefined, `${role}: ${command}`);
+      else assert.match(why ?? "", new RegExp(`the ${role} agent changes no file in a protected place, also not from the shell.*it writes into the project's checkout`), `${role}: ${command}`);
     }
     for (const command of [...SHELL_READS, ...SCRATCH_WRITES]) assert.equal(s.send(bash(command, FEATURE, who)), undefined, `${role}: ${command}`);
     for (const event of fileWrites(join(FEATURE, "README.md"), who)) {
@@ -2183,12 +2203,12 @@ test("T932: in sage mode the investigate and evidence-review agents change no pr
   const beside = join(dirname(dirname(pages)), "R1-t1", "src", "a.js");
   for (const event of fileWrites(beside, investigate)) assert.match(denied(s.send(event)) ?? "", /the investigate agent changes no project files.*writes only its pages, in the task's pages folder/, `investigate: ${event.tool_name} beside the pages folder`);
   for (const command of [`echo x > ${beside}`, `echo x > ${pages}/../../R1-t1/a.js`, `rm -rf ${dirname(pages)}`, `cp README.md ${dirname(dirname(pages))}/copy.md`]) {
-    assert.match(denied(s.send(bash(command, FEATURE, investigate))) ?? "", /the investigate agent changes no file in the project, the logbook or the agent's settings.*the sage worktrees folder.*writes only its pages/, `investigate: ${command}`);
+    assert.match(denied(s.send(bash(command, FEATURE, investigate))) ?? "", /the investigate agent changes no file in a protected place.*the sage worktrees folder.*writes only its pages/, `investigate: ${command}`);
   }
   assert.equal(denied(s.send(bash(`cp README.md ${pages}/copy.md`, FEATURE, investigate))), undefined, "investigate: a copy into its pages folder (T1153)");
   assert.match(denied(s.send(tool("NotebookEdit", { file_path: join(pages, "a.ipynb"), notebook_path: join(FEATURE, "a.ipynb"), new_source: "x" }, { cwd: FEATURE, ...investigate }))) ?? "", /the investigate agent changes no project files, so its NotebookEdit of "[^"]+" is refused/);
   assert.match(denied(s.send(tool("Write", { content: "x" }, { cwd: FEATURE, ...investigate }))) ?? "", /the investigate agent changes no project files, so its Write of "" is refused/, "no path");
-  assert.match(denied(s.send(bash(`echo x > ${pages}/review.md`, FEATURE, evidence))) ?? "", /the evidence-review agent changes no file in the project, the logbook or the agent's settings, also not from the shell.*Report the finding instead/, "the pages folder is no open folder for the evidence review");
+  assert.match(denied(s.send(bash(`echo x > ${pages}/review.md`, FEATURE, evidence))) ?? "", /the evidence-review agent changes no file in a protected place, also not from the shell.*Report the finding instead/, "the pages folder is no open folder for the evidence review");
   assert.match(denied(s.send(fileWrites(join(pages, "review.md"), evidence)[0])) ?? "", /the evidence-review agent changes no project files.*Report the finding instead/);
   assert.equal(denied(s.send(fileWrites(join(FEATURE, "README.md"), { agent_id: "imp-1", agent_type: "sage:implementer" })[0])), undefined, "the implementer");
   const off = session();
@@ -2322,11 +2342,11 @@ test("T936: in sage mode a reviewer's git that changes the checkout is refused a
   const s = session();
   s.send(prompt("sage mode"));
   const reviewer = { agent_id: "t936-cr", agent_type: "sage:code-reviewer" }, implementer = { agent_id: "t936-imp", agent_type: "sage:implementer" };
-  for (const command of ["git reset --hard", "git checkout -- .", "git commit -am 'a fix'", "git add -A", "git clean -fd", "git restore .", "git branch -D claude/t1", "git config user.email a@b.example", "git apply fix.patch", "git worktree add .claude/worktrees/x claude/t1", `awk '{print > "out.txt"}' a.txt`]) {
-    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in the project, the logbook or the agent's settings, also not from the shell.*a git command that changes the checkout.*git worktree add --detach \/tmp\/<run>\/head <sha>/, command);
+  for (const command of ["git reset --hard", "git checkout -- .", "git commit -am 'a fix'", "git add -A", "git clean -fd", "git restore .", "git branch -D claude/t1", "git config user.email a@b.example", "git apply fix.patch", "git worktree add .claude/worktrees/x claude/t1"]) {
+    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in a protected place, also not from the shell.*git command that changes the checkout.*git worktree add --detach \/tmp\/<run>\/head <sha>/, command);
     assert.equal(s.send(bash(command, FEATURE, implementer)), undefined, `the implementer: ${command}`);
   }
-  for (const command of ["git worktree add /sage-t936-not-created/wt claude/t1", `git worktree add --detach ${SCRATCH}/head HEAD`, `git -C ${SCRATCH}/head reset --hard HEAD~1`, `cd ${SCRATCH} && git -C head checkout main`, "git fetch origin", "git apply --check fix.patch", `chmod +x ${SCRATCH}/ps`]) {
+  for (const command of ["git worktree add /sage-t936-not-created/wt claude/t1", `git worktree add --detach ${SCRATCH}/head HEAD`, `git -C ${SCRATCH}/head reset --hard HEAD~1`, `cd ${SCRATCH} && git -C head checkout main`, "git fetch origin", "git apply --check fix.patch", `chmod +x ${SCRATCH}/ps`, `awk '{print > "out.txt"}' a.txt`, "git -C $WT reset --hard"]) {
     assert.equal(s.send(bash(command, FEATURE, reviewer)), undefined, command);
   }
   for (const command of [`node ${TOOL} log T1 "rm of the old files" --why rm`, `node ${TOOL} log - "tee the log" --why "cp, mv and rm"`, "npm install", "man tee", "git checkout main"]) {
@@ -2358,7 +2378,7 @@ test("T1372: a helper stops its own server through its background task and remov
     assert.match(denied(s.send(bash("kill 4242", FEATURE, helper))) ?? "", /never signals or controls a real process.*A process that you started with & \(or nohup, disown or setsid\) is no task, and no agent can stop it: name its command and port in your report, so that the chief stops it\.$/, `${agent_type}: kill`);
     assert.match(denied(s.send(tool("TaskStop", { task_id: "R12" }, helper))) ?? "", /an agent stops no agent/, `${agent_type}: an agent`);
     for (const command of [`git -C ${FEATURE} worktree remove ${root}/t1`, `git -C ${FEATURE} worktree remove --force ${root}/t1`, "git worktree remove .claude/worktrees/x", "git worktree remove --force .claude/worktrees/x"]) {
-      assert.match(denied(s.send(bash(command, FEATURE, helper))) ?? "", /agent changes no file in the project, the logbook or the agent's settings/, `${agent_type}: ${command}`);
+      assert.match(denied(s.send(bash(command, FEATURE, helper))) ?? "", /agent changes no file in a protected place/, `${agent_type}: ${command}`);
     }
   }
 });
@@ -2397,7 +2417,7 @@ test("T1399 F-T1399-1, F-T1399-3: a helper removes a folder tree or force-remove
     const refused = [`rm -rf ${SCRATCH}/R999/shots`, `rm -rf ${SCRATCH}/shared`, `rm -rf ${SCRATCH}`, `rm -R ${SCRATCH}/R999`, `rm --recursive ${SCRATCH}/R999`, `rm -rf ${own}/shots ${SCRATCH}/R999`, `rm -rf ${own}/../R999`, `rm -rf ${own}/*`, `rm -rf $TMPDIR/${run}`,
       `git -C ${FEATURE} worktree remove --force ${SCRATCH}/R999/head`, `git -C ${FEATURE} worktree remove --force ${SCRATCH}/shared/head`, "rm -rf /sage-t1399-not-created/owner/Documents"];
     if (ROLE_WRITES.has(role)) refused.push(`git -C ${FEATURE} worktree remove --force ${root}/t1`, `rm -rf ${root}/t1`, `rm -rf ${root}/pages/T1/designs/A`);
-    const why = ROLE_WRITES.has(role) ? OWN_RUN_FOLDER : new RegExp(`${OWN_RUN_FOLDER.source}|agent changes no file in the project`);
+    const why = ROLE_WRITES.has(role) ? OWN_RUN_FOLDER : new RegExp(`${OWN_RUN_FOLDER.source}|agent changes no file in a protected place`);
     for (const command of refused) assert.match(denied(s.send(bash(command, FEATURE, helper))) ?? "", why, `${role}: ${command}`);
     assert.match(denied(s.send(bash(`rm -rf ${SCRATCH}/R999`, FEATURE, helper))) ?? "", new RegExp(`only in its own run's scratch folder, <scratch>/${run}/ in the temp folder \\(standing order 20\\).*git -C <project> worktree remove --force <scratch>/${run}/head`), `${role}: the refusal names the run's own folder`);
   }
@@ -2480,7 +2500,7 @@ test("T968: in sage mode the chief's git that throws away uncommitted work is re
   const reviewer = { agent_id: "t968-cr", agent_type: "sage:code-reviewer" };
   for (const command of ["git checkout main", "git checkout -- .", "git reset --hard HEAD"]) {
     assert.equal(denied(s.send(bash(command, wt, reviewer))), undefined, `the reviewer in its worktree: ${command}`);
-    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in the project, the logbook or the agent's settings, also not from the shell/, `the reviewer in the project: ${command}`);
+    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in a protected place, also not from the shell/, `the reviewer in the project: ${command}`);
   }
 });
 
@@ -2490,7 +2510,7 @@ test("T931: in sage mode a lead's state-tool command and a reviewer's reads pass
   const lead = { agent_id: "t931-lead", agent_type: "sage:lead" }, reviewer = { agent_id: "t931-cr", agent_type: "sage:code-reviewer" };
   assert.equal(s.send(bash(`node ${TOOL} standing --project ${FEATURE}`, FEATURE, lead)), undefined, "the lead's state-tool command");
   for (const command of ["git log --oneline -5", `npm test > ${SCRATCH}/out.txt 2>&1`]) assert.equal(s.send(bash(command, FEATURE, reviewer)), undefined, command);
-  assert.match(denied(s.send(bash("echo x > README.md", FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in the project, the logbook or the agent's settings, also not from the shell/);
+  assert.match(denied(s.send(bash("echo x > README.md", FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in a protected place, also not from the shell/);
 });
 
 const SYSTEM_PATH = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
@@ -3821,7 +3841,7 @@ test("T529: a reviewer writes a fake with \"$*\", a heredoc with braces, and run
     `printf '%s\\n' 'kill -9 1' 'sage.mjs verdict T1' > ${own}/more.txt`,
   ];
   for (const command of allowed) assert.equal(denied(s.send(bash(command, FEATURE, reviewer))), undefined, command);
-  assert.match(denied(s.send(bash(`node -e 'const {spawnSync}=require("node:child_process"); console.log(spawnSync("${own}/bin/gh", ["x"]).status)'`, FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in the project, the logbook or the agent's settings, also not from the shell/);
+  assert.equal(denied(s.send(bash(`node -e 'const {spawnSync}=require("node:child_process"); console.log(spawnSync("${own}/bin/gh", ["x"]).status)'`, FEATURE, reviewer))), undefined, "code in node -e passes: the hook cannot tell its target (T1485)");
   for (const role of ["sage:security-reviewer", "sage:ux-reviewer", "sage:qa"]) {
     const n = role.length;
     const other = scratchSession(), who = other.agent(`a${n}`, role, `Run R${n} · task T521`);
@@ -6922,6 +6942,22 @@ test("T504: a helper with no run done of the sage works as before: the slot hold
   assert.equal(overCap(s, "after-its-stop"), undefined, "the cap has room again");
   assert.equal(waitOut(s, 60_000), `${run} stopped · qa · PASS · sha ${s.head().slice(0, 7)}\nEnd each of these runs (run done), with its findings and its verdict, then go on.`, "the lead gets the report");
   assert.equal(denied(stateRun(s, `run done ${run} --status done --tokens 1`)), undefined, "the lead ends the run");
+});
+
+test("T1485: a read-only helper that changes a checkout while it runs is named at the wait as a finding for the lead; an implementer's change is not", () => {
+  const s = leadSession();
+  s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
+  const qa = liveHelper(s, "qa", { cwd: s.dir });
+  writeFileSync(join(s.dir, "stray.txt"), "x");
+  s.send(ended(`child-${qa}`, "sage:qa", { last_assistant_message: report("PASS") }));
+  const out = waitOut(s, 60_000);
+  assert.match(out, new RegExp(`^${qa} stopped · qa · PASS · sha [0-9a-f]{7} · changed ${realpathSync(s.dir).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\nEnd each of these runs \\(run done\\), with its findings and its verdict, then go on\\.\\nA changed checkout is a finding of that run: `), out);
+  assert.match(out, /This check does not see a new edit of a file that was already changed, an ignored file, a new file in a folder that git already shows as untracked, or a change that was undone before the stop\.$/);
+  s.sage("run", "done", qa, "--status", "done", "--tokens", "1");
+  const build = liveHelper(s, "implementer", { cwd: s.dir }, "--branch", "claude/t1");
+  writeFileSync(join(s.dir, "built.txt"), "x");
+  s.send(ended(`child-${build}`, "sage:implementer", { last_assistant_message: report("DONE") }));
+  assert.equal(waitOut(s, 60_000), `${build} stopped · implementer · DONE · sha ${s.head().slice(0, 7)}\nEnd each of these runs (run done), with its findings and its verdict, then go on.`, "a writer's change is its work");
 });
 
 test("T504: a slot whose stop never comes is still freed by the stale slot rule, and only then", () => {

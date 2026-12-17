@@ -4,6 +4,38 @@ This page is the user guide to sage mode in Claude Code. It gives the rules behi
 
 In sage's words, the **chief** is the main session in sage mode: your chief of staff. The [Concepts](concepts.md) page gives every word.
 
+## Try a local sample
+
+In Claude Code, Codex desktop or the Codex terminal, ask the chief in your shared project for a local prototype. For example, “Show me a local sample where I choose pickup or delivery and see a confirmation.” Use invented details. You need the usual plugin and a browser.
+
+Turn sage mode on in that session, so that the chief follows the sample steps. A session with sage mode off can make a sample too.
+
+In Claude Code and in Codex, the first sample also makes the session a chief of the project, as the first change of any chief does. It takes no task and changes no task owner. In sage mode, each chief of the project applies your board answers to questions that no chief owns, so this session can apply them too.
+
+The chief gives you the file path. Open it in your system browser if the chat cannot open local files.
+
+“Selection logic checked” tells you what the model of the controls selected and where it went. It does not mean anyone opened a browser.
+
+Try a choice, then use **Reset** to start again. The page keeps nothing from your visit.
+
+Ask in the same chat to change a choice, search or destination. Each change saves a new file. Earlier links still work, even if you go back to an old version.
+
+The files and their sample data stay on your machine under the project's `previews` folder in the sage worktrees area, outside the board and logbook.
+
+| Chief's command | What you get |
+| --- | --- |
+| `preview --json <request>` with `new` | A private page with text, choices, search or a change of screen. |
+| The same command with `revise` | A separate revision and links to earlier files. |
+| The same command with `read` | A saved result by request key or the latest revision by sample id. |
+
+The chief asks and waits if the request mixes a sample and an app change, or could mean two samples. A sample uses no helpers, server, real data or external services.
+
+A refusal stops that action. A failed edit leaves the earlier file in place.
+
+“Looks good” keeps the sample as it is. To change the app, ask for the change directly.
+
+The chief starts a fresh task with the normal approvals, reviews, tests and merge checks. The sample gives no approval or test credit, even with Autopilot.
+
 ## Every phrase
 
 Send each phrase as a message of its own. Sage mode and autopilot switch only on the exact phrase as the whole message (the rules are below):
@@ -280,13 +312,15 @@ Until then, you can take a board answer back. An answer in the chat or on a card
 
 The chief can write directly in chat. You may see a short answer, a list, or a longer reply with a divider (`---`), a title and short headings. An update can finish without a **Where** or **Changes** heading, and an incident can omit **Seen before**.
 
+A progress note, a catch-up and a report always give an **Estimate**: one line for each running or next task, with its time left as a range and its basis in a few words, or "no basis". When no task runs or comes next, it says "None running".
+
 Here are the usual forms.
 
 - **A question** comes on the host's choice card: you pick an answer, and the chief's pick is the first. First the chief sends a short message in segments, each under its own heading: **Where** (where the work is), **Approve** (what you approve), **Choice** (the one real choice), **Default** (what happens if you do not answer) and **Due** (when the answer is needed).
 - **A question while agents work** in Claude Code, or one with more than 4 questions or answers, comes as text, because Claude's card holds the chief's turn until you answer. Codex's card does not, so there it can come while agents work. The text has the same segments and a numbered list of answers (my pick first and marked, with **Next** and **Cost** under each answer), so agents' reports keep arriving and the default applies when you do not answer.
 - **A batch of questions** in the text form gives each question its own heading, such as "Question 1: Old pages", with its own answers.
-- **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points** and **Needs you**.
-- **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if** and **Needs you**.
+- **A report** has a title that says what happened and what it needs, a **Changes** list with one item for each piece of work (**For you**, **Evidence**, **Cost**, **Needs you**), then **Not checked**, **Weak points**, **Estimate** and **Needs you**.
+- **A catch-up** draws the release, its milestones and its tasks as boxes inside boxes, each with its state word: not started, waiting, needs you, in progress, done or stopped. The task that runs now is in a double box. Then come **Boxes**, **Since**, **Changes**, **What if**, **Estimate** and **Needs you**.
 
 The chief usually gives task and pull request numbers in a short Ref line. The optional `message` command checks the parts and their order before it prints a message. A question saved for your answer on the board must also pass those checks.
 
@@ -338,6 +372,27 @@ Known limits:
 - The hook does not read the `Ref:` line. Ids, a question or other words in it are not checked.
 - A page loads nothing and runs only its own switch, but a page that you open can still send its own content out, for example through a link in it. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address.
 - A terminal with an East Asian wide setting draws the box marks two columns wide, so a picture there can look broken.
+
+### Pictures while a screen or a design takes shape
+
+On a task of kind ui or design, you see the work while it is built, not only at the end. At each step, the agent saves a screenshot and a one-line note. The chief shows each one to you at once, on a progress page that opens on your phone.
+
+The progress page is one HTML file for each task, `updates/index.html` in the task's pages folder:
+
+- It has every update so far, newest first: the note, its time and the picture.
+- The pictures are in the file itself, so the page needs no server, no network and no script.
+- In Claude Code, the chief sends you the page at each new update, so that it opens in the Claude app on your phone. A short progress note in the chat names it too.
+
+| Who works | When you get a picture |
+| --- | --- |
+| The implementer that builds the screens | The first screen that renders; each state or flow when it starts to work; the polished version, before its report |
+| The designer, and each arena candidate | The first sketch; each state when it is drawn; the page before the final |
+
+- Each note says what changed. The agent does not wait for your answer, so the work goes on.
+- To steer, answer the note: the chief passes your words to the running lead, or puts them in the next brief. A product question still comes to you as a question.
+- The pictures stay in the task's pages folder, under `updates/`, so the board's list of the task's pages shows them too.
+- The agents save each picture at most 720 px wide. A picture over 400 KB shows as a line of text on the page, with its file name.
+- In Claude Code, the chief wakes at each new note. In Codex, the chief looks each time that it checks its agents, at least every 2 minutes.
 
 ## The lead and the models
 
@@ -424,14 +479,23 @@ The hook holds each agent to its own things:
 | --- | --- | --- |
 | `TaskStop` (Claude) | A background task that the hook saw this agent start: the task id from the result of its own Bash call with `run_in_background` true, or of its own Monitor call. | Any other task id, and every agent. A lead stops no task. |
 | `rm -r`, `rm -rf`, `git worktree remove --force` (Claude and Codex) | A path in its run's own scratch folder: a folder named after its run id in the temp folder, such as `<scratch>/R12/` (standing order 20). | Any other path, a pattern or a variable. Every such removal when the hook cannot tell the run: the brief has no run line, or the Codex name no `_r<n>`. |
+| A shell write by a reviewer, QA, the PE, investigate or the evidence review (Claude and Codex; T1485) | A write into any folder that is not protected, such as its scratch folder (the temp folder, or the logbook's run scratch folder `~/sage-worktrees/<logbook>/scratch`), and every command whose target the hook cannot tell, such as code in `node -e` or a path that starts with a variable. The investigate agent also writes its pages in its task's pages folder. | A write whose target the hook can name in a protected place, with any write program (`rm`, `cp`, `ln`, `install`, `dd of=`, `tar -x`, `unzip`, `patch`, `perl -i`, `find -delete`, `curl -O`, `wget`, `scp`, `sqlite3`, `openssl -out` and the others; a program that writes into its folder names the command's folder): the project's checkouts (the main checkout and each task worktree), the sage worktrees folder (other tasks' worktrees and the pages folders), the logbook, `~/.claude`, `~/.codex`, `~/.ssh`, the git settings (`~/.gitconfig` and `~/.config/git`, so also `git config --global`) and the shell start files. Also git that changes a checkout there, such as `git reset --hard`, `git checkout -- .`, `git checkout <sha>`, `git clean -f` and `git commit`. A lead keeps the older rule: it writes only into the temp folder. |
+| A file edit by a reviewer, QA, the PE, investigate, the evidence review or a lead: Write, Edit, MultiEdit and NotebookEdit in Claude, `apply_patch` in Codex (Claude and Codex; T1499) | A file in its scratch places, outside the project: the temp folder and the logbook's run scratch folder. The investigate agent also edits its pages in its task's pages folder. | Any other file, also in a protected place. |
 | `claude plugin ...` or `codex plugin ...` (Claude and Codex; T1446) | The same command sets `HOME` to a literal folder under the temp folder, outside your home and the project, and the config folder (`CLAUDE_CONFIG_DIR`, or `CODEX_HOME`, or the one under that `HOME`) is there too. For example `HOME=/tmp/R12/home CLAUDE_CONFIG_DIR=/tmp/R12/home/.claude claude plugin list`. | The real home, or a home that the hook cannot read: an `export` or a sourced env file before it, a variable, or a `bash -c` inside. Your installed plugins and marketplace clones stay as you set them. `claude --version` and `codex --version` pass. |
 
 The second row holds for every role except the implementer, which may change its own worktree, and the lead. `git worktree remove` without `--force` passes as before: git refuses a worktree with changes.
 
+**The stop check** (Claude, T1485) is the backup for a write that the hook could not tell. When a lead starts a read-only helper, the hook keeps the HEAD commit and the `git status` lines of the main checkout and of the task's branch worktree, and it reads them again at the helper's stop. When one differs, the lead's wait names the changed checkout on the helper's line, and the lead adds a finding to that run.
+
+- The check does not see a second edit of a file that was already changed, an ignored file, a new file in a folder that git already shows as untracked, or a change that was undone before the stop.
+- A change by another agent or by you in the same time shows too, so the lead looks before it adds the finding.
+- When git is missing or slow, the check is skipped. It never blocks the helper's stop.
+- Codex has no stop check yet.
+
 **A merge of main.** After a clean merge of main into the branch, the lead waits for CI and starts no new cycle. Only the chief records `checks-pass`, and the merge check needs it to carry the clean cycles.
 
 1. When CI passes, the lead ends blocked, with RESULT `main merged. Left: the checks`. When CI fails, the CI repair above holds.
-2. The chief records `checks-pass` on the new head and runs the merge check. When the merge keeps the pull request's own change the same, the clean cycles carry to the new head.
+2. The chief records `checks-pass` on the new head and runs the merge check. When the merge is clean and keeps the pull request's own changed lines the same, the clean cycles and the instruction evidence carry: `cycles carried from <sha>: same PR diff, clean remerge, CI passed`. A clean review that the chief adds on the new head keeps the carry; only a findings or qa-fail verdict there ends it.
 3. When they do not carry, the chief starts a fresh lead. The new head now has `checks-pass`, so that lead runs a new cycle.
 
 **Proof by run.** Each medium or high finding of a review or QA carries its proof:
@@ -589,13 +653,13 @@ To keep a personal or machine-name email out of a public repository, ask the chi
 sage config commit_email=12345+name@users.noreply.github.com commit_name="Your Name"
 ```
 
-- In Claude and Codex, the hook then refuses an agent's `git commit`, `merge`, `pull`, `cherry-pick`, `revert`, `am`, `rebase` or `commit-tree` without that identity before the subcommand: `git -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com commit ...`. The refusal prints this form with the project's values.
-- Without the setting, the hook checks no commit identity. `commit_email=` alone removes it.
-- The chief's own commits, a git alias and an identity from an exported variable are not checked.
+- In Claude and Codex, each time the chief starts an agent, the hook writes that identity into the repository's own git config (`user.email` and `user.name`, which every worktree of the repository reads). So each task worktree commits with it, also when an agent sets its home to a scratch folder. The hook changes the config only when a value differs.
+- Without the setting, the hook writes no identity. `commit_email=` alone removes the setting, but not the values in the git config.
+- The hook does not check a commit when it is made: a commit in a scratch repository, such as a test fixture, passes with any email. The author check at a push keeps a wrong email off GitHub.
 
 ### The author check at a push
 
-The commit rule above checks the command. The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
+The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
 
 - **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
 - **Tags:** for a tag push, it reads the new commits of the tag in the same way, and the tag itself when it is an annotated tag. A tag goes only by its name (`v1` or `refs/tags/v1`). `--tags` is refused, and an annotated tag of another tag is refused, because the hook reads the tagger of the outer tag only.
@@ -608,7 +672,7 @@ The commit rule above checks the command. The author check reads the commits the
 - **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
 - **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
 - **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
-- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit and a commit with an empty message. The commit rule allows it:
+- **The fix, step 2:** only when the push is still refused, and the new commits are one straight line, the agent runs the one line of the refusal, then pushes again. The line rewrites the new commits with the project's identity, also an empty commit and a commit with an empty message:
 
   ```sh
   git -C <dir> -c user.name='Your Name' -c user.email=12345+name@users.noreply.github.com rebase --keep-empty --exec 'git commit --amend --no-edit --reset-author --allow-empty --allow-empty-message' <base> <branch>
@@ -778,22 +842,24 @@ Sage checks new duties in agent instructions before it gives a documentation cha
 
 ### Evidence for changed agent instructions
 
-The merge check names the first affected file, line, role, duty ID and revisions. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
+The merge check names the first affected file, line, role, duty ID and revisions, and how many more places the duty has. It names them in its list of gaps, also when another check holds the PR, such as a missing review, and on a head with no verdicts yet. So the lead sees the duties in the first cycle.
 
 The board shows the same reason. The assigned lead or chief runs `evidence` on that task.
 
 To see every duty at once, run `sage merge-check --sha <head> --pr <n> --duties`. It works before checks-pass, and an agent may run it.
 
-For each duty that still needs evidence, it prints the duty ID, the file and line, the readers, and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
+A duty is one changed text with each place that delivers it. For example, a rule in a source file and in its built copies for Claude and Codex is one duty with three places, so a reviewer judges it once.
+
+For each duty that still needs evidence, the list prints the duty ID, each place (the file, line and readers), and a ready `Instruction {…}` line with the full text as its `claim`. It also prints the digest of each kept report on that head.
 
 The code reviewer runs it at each review, also when its brief names no duty. It copies the line of each duty under EVIDENCE of its report and fills in `decision`, `consequence` and `reason`. `evidence` refuses an empty value.
 
 A new head needs a fresh check. Two cases keep a record:
 
 - **A new tip of main** keeps a record when the commits of main since the record do not change the duty's file. When they change it, the duty needs a fresh review.
-- **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same file, place, readers and text. A duty that the merge moves or changes gets a new ID and needs a fresh review.
+- **A clean merge of main** into the branch keeps a record under the rule that carries the clean cycles ([Cycles and merges](../../packages/sage-core/references/cycles-and-merges.md)): each new commit merges main with no conflict and no other edit, and the pull request's own diff is the same. The duty must have the same ID on the new head: the same text at the same places, with the same readers. A duty gets a new ID, and needs a fresh review, when the merge moves or changes one of its places, also when its other places stay the same.
 
-The clean verdict of a review that gives instruction evidence on a merged head does not stop the carry of the clean cycles. So after a merge of main, the review of the new duties alone does not make the head need a new QA run.
+A clean verdict on a merged head, also of a review that gives instruction evidence, does not stop the carry of the clean cycles or of the evidence. So after a merge of main, a review of the new duties or of the merge does not make the head need a new QA run, or a fresh judgment of the duties that kept their IDs.
 
 The instruction evidence compares the head with the base branch that GitHub names for the pull request: `origin/<base>`, for example `origin/develop` in a git-flow project. The merge check, `merge-check --duties` and `evidence` read that name from GitHub with `gh`. When the checkout has no `origin/<base>`, the merge check holds the PR and says what to do: run `git fetch origin`, then check again.
 
@@ -853,7 +919,12 @@ Keep custom loaders and their declarations together. The optional `loaders` obje
 
 Sage trusts a loader digest only when the default branch registers it. When a pull request registers a new digest, the loader's code is one duty: an independent reviewer judges what it now gives each role. The digests of the Codex role loader and role map in Sage's provider map work the same way.
 
-Sage checks the rules that a change adds or expands. Each paragraph, list item or table row is one duty, so a change of one row of a table is one duty. A change that removes a rule from an instruction file makes no duty today.
+Sage checks the rules that a change adds or expands. A change that removes a rule from an instruction file makes no duty today.
+
+- **A place:** each paragraph, list item or table row, so a change of one row of a table is one place.
+- **A duty:** the places with the same text. A duty needs one judgment.
+- **The same text:** two texts are the same when they differ only in spaces and line breaks. Any other difference, also one word, makes a separate duty.
+- **An older record:** a record made before sage grouped the places names one place, not a duty. It does not count, so the duty needs a fresh judgment.
 
 A missing source or an ambiguous heading that affects the change holds the merge. An edit to a human section outside the selected heading continues on the normal route.
 
@@ -922,11 +993,39 @@ A historical report without that identity needs a fresh assignment. Evidence app
 
 ## To update sage
 
-Run this command in a terminal:
+sage never updates on its own: you run the update commands when you choose. An update replaces sage's files under each running session, so update only at a quiet moment, when no lead or agent runs.
+
+Only you approve an update: the chief never runs it, and a merge, a restart or a request to continue is not an approval.
+
+To see whether an update changes anything, ask the chief for the status. The state tool's `status` compares the installed sage with the newest sage on the `stable` branch, and it writes nothing:
+
+| What `status` shows | What it means |
+| --- | --- |
+| No `update` line | The installed sage is the sage of `stable`, so an update changes nothing. sage also shows no line when it cannot read `stable`, for example offline. |
+| An `update` line that says to wait for a quiet moment | An update changes sage, and a run of the logbook still runs. Do not update now. |
+| An `update` line that says that only the owner approves an update | An update changes sage, and no run runs. The line gives the update commands. |
+
+An update changes sage when `stable` has another sage than the installed one, or when your marketplace copy does not take sage from `stable` (a catalog from before the `stable` branch).
+
+In Claude Code, `status` compares the commit of the installed sage with the newest commit of `stable` on GitHub: one read, of at most 3 seconds. In Codex, it compares the files with the `stable` branch in the marketplace copy, with no network read ([Update and remove](codex.md#update-and-remove)).
+
+To update, run these two commands in a terminal, in this order:
+
+```sh
+claude plugin marketplace update sage
+```
 
 ```sh
 claude plugin update sage@sage
 ```
+
+The first command reads sage's newest catalog. Claude Code does not read it again by itself, because auto-update is off by default for a marketplace that Anthropic does not run. The second command installs the newest sage of the catalog.
+
+Keep auto-update off, so that sage's files change only when you update ([Claude Code: Keep plugins updated](https://code.claude.com/docs/en/discover-plugins.md#keep-plugins-updated)).
+
+An install from before the `stable` branch needs the first command once. Without it, the second command says that sage is already at the newest version, and you keep your old version.
+
+You get the newest version on sage's `stable` branch. A change merges into `main` first, and the chief moves `stable` forward only past changes whose reviews are clean, after CI passed on `main` ([Where you get sage](how-it-works.md#where-you-get-sage-the-stable-branch)). So an update never gives you a change that waits for its reviews.
 
 The update applies to every running session at its next event: each hook event runs the newest installed sage. This holds for sessions that started on this version of sage or a later one.
 
@@ -1183,10 +1282,10 @@ A moved folder with no Git commits, or that is no Git repository, has no first c
 | You | `gate answer`, in your own words, from either provider, `gate undo`, `gate give`, each form of `logbook repair` (`--accept-loss`, `--accept-change-loss`, or both), `projects rebuild` and `chief name`: each is your act and names no chief, so the line that sage prints works in your terminal. |
 | A stop hook | The report and the end of the run of its own slot, so no report is lost. |
 | A push hook | After a push of a task's branch, in either provider: the `files` record of each open task on that branch, as `observe <T> files` writes it (the paths that the branch changes against origin/main, at most 500). A failure never stops the push. The board model marks two open tasks of different chiefs that change one file as "may conflict": a warning, never a wait. |
-| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list` and `scorecard`. Every other form is a write. |
+| A helper, or a command with no chief | Nothing. It only reads, with the read forms of the state tool: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable`. Every other form is a write. |
 
-- A Claude chief adds `--chief C<n>` to each write, and a Claude lead adds `--lead R<n>`.
-- The hook names the id at the first write, also when a value is in quotes. The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.
+- In Claude, the hook adds the id to each write that gives none: `--chief C<n>` for the chief's session, and `--lead R<n>` for a lead, its own lead run. It adds a value only when the session or the lead gives exactly one. A wrong id still refuses and names the right one.
+- The write must be one command of its own: after `cd` or in a pipe, the hook does not read it, and the state tool asks for the id.
 - A Codex chief or lead adds nothing, because the server knows its session.
 - A checkout has no chief until it has a row, so `link` needs none.
 

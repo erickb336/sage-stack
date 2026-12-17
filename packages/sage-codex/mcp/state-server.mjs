@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer, serveStdio, z } from "../runtime/mcp-sdk.mjs";
 import { tool } from "../skills/sage/sage.mjs";
 import { BRIEF_FIELDS } from "sage-core";
 import { BRIEF_LIMIT, NAME_RULE, recordBrief } from "../hooks/brief-hook.mjs";
-import { callerRefusal, NO_GATE, takeProof } from "../hooks/gate-hook.mjs";
+import { callerRefusal, NO_GATE, takeProof, verifyCapacity } from "../hooks/gate-hook.mjs";
+import { capacityEstimate } from "../hooks/session-start-hook.mjs";
 import { TASK_NAME } from "../hooks/report-gate.mjs";
 import { TOOLS, argvFor, id, task } from "./tools.mjs";
 import { readPlan, requiredDocuments } from "./required-reads.mjs";
@@ -15,6 +16,7 @@ import { readPlan, requiredDocuments } from "./required-reads.mjs";
 export { TOOLS, argvFor };
 
 export function createStateServer({ env = process.env } = {}) {
+  const serverStartedAt = new Date().toISOString();
   const server = new McpServer({ name: "sage", version: "0.1.0" });
   const registerTool = (name, spec, run) => server.registerTool(name, spec, async (input, extra) => {
     const caller = takeProof(extra?.mcpReq?._meta, name, env, input);
@@ -43,16 +45,23 @@ export function createStateServer({ env = process.env } = {}) {
             return { isError: true, content: [{ type: "text", text: `sage: ${error.message}` }] };
         }
       }
-      const { code, text } = tool.command(argvFor(name, input), env, { project: input.project, native, leadTask: caller.role === "lead" ? caller.task : undefined });
-      return { ...(code ? { isError: true } : {}), content: [{ type: "text", text }] };
+      const { capacity } = caller;
+      const { code, text, saved } = tool.command(argvFor(name, input), env, { project: input.project, native, leadTask: caller.role === "lead" ? caller.task : undefined,
+        capacity, verifyCapacity: () => verifyCapacity(capacity, env) });
+      const estimate = saved ? "\n" + capacityEstimate(capacity.cwd, env.CODEX_HOME ?? resolve(env.HOME, ".codex"), saved) : "";
+      return { ...(code ? { isError: true } : {}), content: [{ type: "text", text: text + estimate }] };
     });
   }
   registerTool("report_compare", {
-    description: "Chief only: compare an existing retained role report with the SHA256 of exact UTF-8 text. Returns only match, mismatch, missing or damaged. This observed snapshot grants no review approval or native authenticity.",
-    inputSchema: z.object({ project, task, run: id("R", "the run id"), sha256: z.string().regex(/^[0-9a-f]{64}$/).describe("SHA256 of the exact UTF-8 report text, without normalization") }).strict(),
+    description: "Chief only. With sha256, compare a retained report and return only match, mismatch, missing or damaged. Omit sha256 to check the run record, retained report and inline page after an interruption. Neither read proves child liveness, review or approval.",
+    inputSchema: z.object({ project, task, run: id("R", "the run id"), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional().describe("SHA256 of the exact UTF-8 report text, without normalization") }).strict(),
     annotations: { readOnlyHint: true, destructiveHint: false },
   }, async input => {
-    try { return { content: [{ type: "text", text: JSON.stringify(tool.compareRetainedReport(input, env)) }] }; }
+    try {
+      const result = tool.compareRetainedReport(input, env);
+      if (input.sha256 === undefined) result.serverStartedAt = serverStartedAt;
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
+    }
     catch (error) { return { isError: true, content: [{ type: "text", text: `sage: ${error.message}` }] }; }
   });
   registerTool("brief", {
