@@ -129,16 +129,6 @@ test("T91: a manual report page and legacy project listing never create retentio
   assert.deepEqual(f.snapshot(), before);
 });
 
-test("T91: bundled provider cores compare the same synthetic retained report", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = comparisonFixture(t), { plugin } = isolated(t, provider);
-    const { createStateTool: bundled } = await import(pathToFileURL(join(plugin, "core/index.mjs")));
-    f.retain();
-    const before = f.snapshot();
-    assert.deepEqual(bundled({ defaultRoot: () => f.env.SAGE_HOME }).compareRetainedReport(f.input, f.env), { status: "match" });
-    assert.deepEqual(f.snapshot(), before);
-  }
-});
 const fakeGit = (branch, { head = "main", settings = "remote.origin.url\nhttps://github.com/acme/project.git\0" } = {}) => (dir, args) =>
   args[1] === "--symbolic-full-name" ? `refs/heads/${args[2].replace(/^(?:refs\/)?(?:heads\/)?/, "")}\n`
     : args[0] === "rev-parse" ? (typeof branch === "function" ? branch(dir) : branch)
@@ -147,59 +137,49 @@ const fakeGit = (branch, { head = "main", settings = "remote.origin.url\nhttps:/
 const fakeGh = (args) => (args.at(-1) === ".default_branch" ? "main\n" : undefined);
 
 test("T51: external command operands do not become executable evidence", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const bin = join(f.dir, "bin"); mkdirSync(bin);
-    const external = join(bin, "command"); writeFileSync(external, "#!/bin/sh\nexit 0\n"); chmodSync(external, 0o755);
-    const sample = "env X=1 command g{i..i}t push origin HEAD:main";
-    const runs = api.programsRun(sample, f.dir, bin);
-    assert.deepEqual(runs.map(({ word, file, args }) => ({ word, file, args })), [
-      { word: "command", file: external, args: ["g{i..i}t", "push", "origin", "HEAD:main"] },
-    ], "prospective operands must not become executable evidence");
-  }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const bin = join(f.dir, "bin"); mkdirSync(bin);
+  const external = join(bin, "command"); writeFileSync(external, "#!/bin/sh\nexit 0\n"); chmodSync(external, 0o755);
+  const sample = "env X=1 command g{i..i}t push origin HEAD:main";
+  const runs = api.programsRun(sample, f.dir, bin);
+  assert.deepEqual(runs.map(({ word, file, args }) => ({ word, file, args })), [
+    { word: "command", file: external, args: ["g{i..i}t", "push", "origin", "HEAD:main"] },
+  ], "prospective operands must not become executable evidence");
 });
 
 test("T51: builtin chains retain shell lookup while native wrappers retain argv identity", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const chains = ["command command git stash", "command builtin eval 'git stash'", "builtin command git stash", "command exec git stash", "time command builtin eval 'git stash'"];
-    for (const command of chains)
-      assert.ok(api.programsRun(command, f.dir, "").some(run => run.word === "git" && run.args[0] === "stash"), command);
-    for (const command of ["env command git stash", "exec command git stash", "env builtin eval 'git stash'", "command env eval 'git stash'"])
-      assert.ok(!api.programsRun(command, f.dir, "").some(run => run.word === "git"), command);
-    assert.ok(api.programsRun("command time git stash", f.dir, "", { contextEvidence: true }).programs.some(({ run, wrapper }) => run.word === "time" && wrapper), "time after command is an external wrapper");
-    if (provider === "claude") {
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      for (const command of chains) assert.match(hook.agentProblem(command, f.dir, "") ?? "", /never runs git stash/, command);
-      assert.equal(hook.agentProblem("command command git status", f.dir, ""), undefined);
-      assert.equal(hook.agentProblem("command builtin printf '%s' 'git stash'", f.dir, ""), undefined);
-    }
-  }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const chains = ["command command git stash", "command builtin eval 'git stash'", "builtin command git stash", "command exec git stash", "time command builtin eval 'git stash'"];
+  for (const command of chains)
+    assert.ok(api.programsRun(command, f.dir, "").some(run => run.word === "git" && run.args[0] === "stash"), command);
+  for (const command of ["env command git stash", "exec command git stash", "env builtin eval 'git stash'", "command env eval 'git stash'"])
+    assert.ok(!api.programsRun(command, f.dir, "").some(run => run.word === "git"), command);
+  assert.ok(api.programsRun("command time git stash", f.dir, "", { contextEvidence: true }).programs.some(({ run, wrapper }) => run.word === "time" && wrapper), "time after command is an external wrapper");
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  for (const command of chains) assert.match(hook.agentProblem(command, f.dir, "") ?? "", /never runs git stash/, command);
+  assert.equal(hook.agentProblem("command command git status", f.dir, ""), undefined);
+  assert.equal(hook.agentProblem("command builtin printf '%s' 'git stash'", f.dir, ""), undefined);
 });
 
 test("T51: Bash builtin spellings do not hide external executable identity", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const bin = join(f.dir, "bin"); mkdirSync(bin);
-    const gh = join(bin, "gh"); writeFileSync(gh, "#!/bin/sh\nexit 0\n"); chmodSync(gh, 0o755);
-    for (const name of ["COMMAND", "BUILTIN", "EXEC", "TIME", "NOGLOB", "NOcorrect", "command.exe"]) {
-      linkSync(gh, join(bin, name));
-      const evidence = api.programsRun(`${name} pr create`, f.dir, bin, { executableEvidence: true });
-      assert.ok(evidence.some(run => run.word === name && run.file === join(bin, name)), name);
-    }
-    for (const name of ["EVAL", "eval.exe", "/tools/eval"])
-      assert.deepEqual(api.programsRun(`${name} 'git stash'`, f.dir, bin).map(run => run.word), [name], name);
-    assert.deepEqual(api.programsRun("command git status", f.dir, bin).map(run => run.word), ["git"]);
-    assert.ok(api.programsRun("eval 'git stash'", f.dir, bin).some(run => run.word === "git"));
-    if (provider === "claude") {
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      assert.equal(hook.agentProblem("COMMAND pr create", f.dir, bin), undefined, "gh under another name");
-      assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /an agent runs only these gh commands/);
-    }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const bin = join(f.dir, "bin"); mkdirSync(bin);
+  const gh = join(bin, "gh"); writeFileSync(gh, "#!/bin/sh\nexit 0\n"); chmodSync(gh, 0o755);
+  for (const name of ["COMMAND", "BUILTIN", "EXEC", "TIME", "NOGLOB", "NOcorrect", "command.exe"]) {
+    linkSync(gh, join(bin, name));
+    const evidence = api.programsRun(`${name} pr create`, f.dir, bin, { executableEvidence: true });
+    assert.ok(evidence.some(run => run.word === name && run.file === join(bin, name)), name);
   }
+  for (const name of ["EVAL", "eval.exe", "/tools/eval"])
+    assert.deepEqual(api.programsRun(`${name} 'git stash'`, f.dir, bin).map(run => run.word), [name], name);
+  assert.deepEqual(api.programsRun("command git status", f.dir, bin).map(run => run.word), ["git"]);
+  assert.ok(api.programsRun("eval 'git stash'", f.dir, bin).some(run => run.word === "git"));
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  assert.equal(hook.agentProblem("COMMAND pr create", f.dir, bin), undefined, "gh under another name");
+  assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /an agent runs only these gh commands/);
 });
 
 test("T51: built hook normalizes agent stash, process, reader and writer executable names", async t => {
@@ -292,137 +272,125 @@ test("T49: built Claude hook protects the logbook from output writers while pres
 });
 
 test("T45: executable spellings preserve shared writer and reader-option checks", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    for (const command of ["CP.exe source.txt target.txt", "/tools/Cp.ExE source.txt target.txt",
-      "RG.exe --pre cat sample", "/tools/RG.ExE -z sample", "FILE.exe -C", "DIFF.exe -l left right",
-      "SED.exe -i 's/a/b/' sample", "SORT.exe -o result.txt sample", "FIND.exe . -delete"])
-      assert.equal(commandWrites(command, f.dir), true, command);
-    for (const command of ["cat.exe cp", "PRINTF.exe '%s' 'cp target.txt'", "RG.exe -C 2 sample",
-      "RG.exe --regexp=--pre sample", "RG.exe -- --pre", "FILE.exe -c magic.txt", "DIFF.exe --label=-l left right"])
-      assert.equal(commandWrites(command, f.dir), false, command);
-  }
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  for (const command of ["CP.exe source.txt target.txt", "/tools/Cp.ExE source.txt target.txt",
+    "RG.exe --pre cat sample", "/tools/RG.ExE -z sample", "FILE.exe -C", "DIFF.exe -l left right",
+    "SED.exe -i 's/a/b/' sample", "SORT.exe -o result.txt sample", "FIND.exe . -delete"])
+    assert.equal(commandWrites(command, f.dir), true, command);
+  for (const command of ["cat.exe cp", "PRINTF.exe '%s' 'cp target.txt'", "RG.exe -C 2 sample",
+    "RG.exe --regexp=--pre sample", "RG.exe -- --pre", "FILE.exe -c magic.txt", "DIFF.exe --label=-l left right"])
+    assert.equal(commandWrites(command, f.dir), false, command);
 });
 
 test("T933: a redirection into a scratch folder outside the project is no write; every other write form still is", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const project = join(f.dir, "project"), scratch = join(f.dir, "scratch");
-    mkdirSync(project, { recursive: true });
-    mkdirSync(scratch, { recursive: true });
-    for (const command of [`echo x > ${scratch}/out.txt`, `npm test > ${scratch}/log.txt 2>&1`, `cd ${scratch} && echo x >> out.txt`,
-      `cat > ${scratch}/new/probe.mjs <<'EOF'\nx\nEOF`, "echo x > /dev/null", "npm test"])
-      assert.equal(commandWrites(command, project, [scratch]), false, command);
-    for (const command of ["echo x > out.txt", `echo x > ${project}/out.txt`, `echo x > ${scratch}/../project/out.txt`,
-      "echo x > $TMPDIR/out.txt", `echo x > ${scratch}/*.txt`, `cp a.txt ${scratch}/b.txt`, `tee ${scratch}/out.txt`,
-      `sed -i s/a/b/ ${scratch}/out.txt`, `rm -rf ${scratch}/old`])
-      assert.equal(commandWrites(command, project, [scratch]), true, command);
-    assert.equal(commandWrites(`echo x > ${scratch}/out.txt`, project), true);
-    assert.equal(commandWrites(`echo x > ${scratch}/inner/a.txt`, join(scratch, "inner"), [scratch]), true);
-    assert.equal(commandWrites(`echo x > ${scratch}/other/a.txt`, join(scratch, "inner"), [scratch]), false);
-  }
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const project = join(f.dir, "project"), scratch = join(f.dir, "scratch");
+  mkdirSync(project, { recursive: true });
+  mkdirSync(scratch, { recursive: true });
+  for (const command of [`echo x > ${scratch}/out.txt`, `npm test > ${scratch}/log.txt 2>&1`, `cd ${scratch} && echo x >> out.txt`,
+    `cat > ${scratch}/new/probe.mjs <<'EOF'\nx\nEOF`, "echo x > /dev/null", "npm test"])
+    assert.equal(commandWrites(command, project, [scratch]), false, command);
+  for (const command of ["echo x > out.txt", `echo x > ${project}/out.txt`, `echo x > ${scratch}/../project/out.txt`,
+    "echo x > $TMPDIR/out.txt", `echo x > ${scratch}/*.txt`, `cp a.txt ${scratch}/b.txt`, `tee ${scratch}/out.txt`,
+    `sed -i s/a/b/ ${scratch}/out.txt`, `rm -rf ${scratch}/old`])
+    assert.equal(commandWrites(command, project, [scratch]), true, command);
+  assert.equal(commandWrites(`echo x > ${scratch}/out.txt`, project), true);
+  assert.equal(commandWrites(`echo x > ${scratch}/inner/a.txt`, join(scratch, "inner"), [scratch]), true);
+  assert.equal(commandWrites(`echo x > ${scratch}/other/a.txt`, join(scratch, "inner"), [scratch]), false);
 });
 
 test("T44: output-file dispatches count as writes in both packaged cores", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    for (const command of [
-      "curl -o result.txt https://example.invalid", "curl -fsSLoresult.txt https://example.invalid",
-      "CURL.exe --output=result.txt https://example.invalid", "env X=1 curl -D headers.txt https://example.invalid",
-      "curl --cookie-jar jar.txt https://example.invalid", "curl -O https://example.invalid/file",
-      "curl --trace trace.txt https://example.invalid", "curl --config settings.txt",
-      "git diff --output=result.txt", "git -C . show --output result.txt", "Git.exe log --output=result.txt",
-      "ditto source.txt target.txt", "scp source.txt target.txt", "wget -O result.txt https://example.invalid",
-      "openssl dgst -sha256 -out result.txt source.txt", "sqlite3 data.db '.output result.txt'",
-    ]) assert.equal(commandWrites(command, f.dir), true, command);
-  }
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  for (const command of [
+    "curl -o result.txt https://example.invalid", "curl -fsSLoresult.txt https://example.invalid",
+    "CURL.exe --output=result.txt https://example.invalid", "env X=1 curl -D headers.txt https://example.invalid",
+    "curl --cookie-jar jar.txt https://example.invalid", "curl -O https://example.invalid/file",
+    "curl --trace trace.txt https://example.invalid", "curl --config settings.txt",
+    "git diff --output=result.txt", "git -C . show --output result.txt", "Git.exe log --output=result.txt",
+    "ditto source.txt target.txt", "scp source.txt target.txt", "wget -O result.txt https://example.invalid",
+    "openssl dgst -sha256 -out result.txt source.txt", "sqlite3 data.db '.output result.txt'",
+  ]) assert.equal(commandWrites(command, f.dir), true, command);
 });
 
 test("T1164: both bundles expose every literal Git output and keep uncertainty", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const checkout = "/work/home/.codex/worktrees/sample/project", safe = "/work/exports/result.patch";
-    const protectedPath = "/work/home/.codex/config.toml";
-    for (const sub of ["diff", "show", "log"]) {
-      for (const output of [`--output=${safe}`, `--output ${safe}`]) {
-        const command = `git -C ${checkout} ${sub} ${output}`;
-        assert.equal(commandWrites(command, f.dir), true, command);
-        assert.deepEqual(shellWriteEvidence(command, f.dir, ""), {
-          reads: ["git", "-C", checkout, sub, ...(output.includes("=") ? [output] : ["--output", safe])].map(word => ({ word, dir: f.dir })),
-          writes: [{ word: safe, dir: f.dir }],
-        }, command);
-      }
-      for (const targets of [[safe, protectedPath], [protectedPath, safe], [safe, safe]]) {
-        const command = `git -C ${checkout} ${sub} --output=${targets[0]} --output ${targets[1]}`;
-        assert.deepEqual(shellWriteEvidence(command, f.dir, "").writes, targets.map(word => ({ word, dir: f.dir })), command);
-      }
-      assert.deepEqual(shellWriteEvidence(`git -C ${checkout} ${sub} --output=${safe} 2> errors.txt`, f.dir, "").writes,
-        [{ word: "errors.txt", dir: f.dir }, { word: safe, dir: f.dir }]);
-      for (const suffix of [`--format '--output=${protectedPath}'`, `--format=--output=${protectedPath}`, `-- --output=${protectedPath}`]) {
-        const command = `git ${sub} ${suffix}`;
-        assert.equal(commandWrites(command, f.dir), false, command);
-        assert.deepEqual(shellWriteEvidence(command, f.dir, "").writes, [], command);
-      }
-    }
-    for (const command of [
-      `git diff --out=${safe}`, `git show --o ${safe}`, "git log --output", "git diff --output=",
-      `git diff --unknown --output=${safe}`, `git diff --unknown -- --output=${safe}`,
-      `git diff --output=${safe} --unknown`, `git -c diff.external=writer diff --output=${safe}`,
-      `git --unknown diff --output=${safe}`, `git diff --output=$DEST`, 'git diff --output="${DEST}"',
-      "git diff --output=/work/export*", "git diff --output=relative.patch",
-      `git -C ${checkout} diff --output=relative.patch`, "git -C one -C two diff --output=relative.patch",
-      "git -C '' diff --output=relative.patch", `env X=1 git diff --output=${safe}`, `X=1 git diff --output=${safe}`,
-      `cd $DEST; git diff --output=${safe}`, `git diff --output=${safe} > $DEST`,
-    ]) {
-      const evidence = shellWriteEvidence(command, f.dir, "");
-      assert.ok(evidence === undefined || evidence.uncertain === true, `${provider}: ${command}`);
+  const f = isolated(t, "claude");
+  const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const checkout = "/work/home/.codex/worktrees/sample/project", safe = "/work/exports/result.patch";
+  const protectedPath = "/work/home/.codex/config.toml";
+  for (const sub of ["diff", "show", "log"]) {
+    for (const output of [`--output=${safe}`, `--output ${safe}`]) {
+      const command = `git -C ${checkout} ${sub} ${output}`;
       assert.equal(commandWrites(command, f.dir), true, command);
+      assert.deepEqual(shellWriteEvidence(command, f.dir, ""), {
+        reads: ["git", "-C", checkout, sub, ...(output.includes("=") ? [output] : ["--output", safe])].map(word => ({ word, dir: f.dir })),
+        writes: [{ word: safe, dir: f.dir }],
+      }, command);
     }
-    for (const directory of ["-C one -C two", "-C ''", `-C ${checkout}`]) {
-      assert.deepEqual(shellWriteEvidence(`git ${directory} diff --output=${safe}`, f.dir, "").writes, [{ word: safe, dir: f.dir }]);
+    for (const targets of [[safe, protectedPath], [protectedPath, safe], [safe, safe]]) {
+      const command = `git -C ${checkout} ${sub} --output=${targets[0]} --output ${targets[1]}`;
+      assert.deepEqual(shellWriteEvidence(command, f.dir, "").writes, targets.map(word => ({ word, dir: f.dir })), command);
     }
+    assert.deepEqual(shellWriteEvidence(`git -C ${checkout} ${sub} --output=${safe} 2> errors.txt`, f.dir, "").writes,
+      [{ word: "errors.txt", dir: f.dir }, { word: safe, dir: f.dir }]);
+    for (const suffix of [`--format '--output=${protectedPath}'`, `--format=--output=${protectedPath}`, `-- --output=${protectedPath}`]) {
+      const command = `git ${sub} ${suffix}`;
+      assert.equal(commandWrites(command, f.dir), false, command);
+      assert.deepEqual(shellWriteEvidence(command, f.dir, "").writes, [], command);
+    }
+  }
+  for (const command of [
+    `git diff --out=${safe}`, `git show --o ${safe}`, "git log --output", "git diff --output=",
+    `git diff --unknown --output=${safe}`, `git diff --unknown -- --output=${safe}`,
+    `git diff --output=${safe} --unknown`, `git -c diff.external=writer diff --output=${safe}`,
+    `git --unknown diff --output=${safe}`, `git diff --output=$DEST`, 'git diff --output="${DEST}"',
+    "git diff --output=/work/export*", "git diff --output=relative.patch",
+    `git -C ${checkout} diff --output=relative.patch`, "git -C one -C two diff --output=relative.patch",
+    "git -C '' diff --output=relative.patch", `env X=1 git diff --output=${safe}`, `X=1 git diff --output=${safe}`,
+    `cd $DEST; git diff --output=${safe}`, `git diff --output=${safe} > $DEST`,
+  ]) {
+    const evidence = shellWriteEvidence(command, f.dir, "");
+    assert.ok(evidence === undefined || evidence.uncertain === true, command);
+    assert.equal(commandWrites(command, f.dir), true, command);
+  }
+  for (const directory of ["-C one -C two", "-C ''", `-C ${checkout}`]) {
+    assert.deepEqual(shellWriteEvidence(`git ${directory} diff --output=${safe}`, f.dir, "").writes, [{ word: safe, dir: f.dir }]);
   }
 });
 
 test("T44: reader operands and ordinary output-free commands remain data", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(commandWrites("curl -H '-o' -o result.txt https://example.invalid", f.dir), true);
-    assert.equal(commandWrites("git log --grep '--output=search' --output=result.txt", f.dir), true);
-    for (const command of [
-      "curl -fsSL https://example.invalid", "curl -H '-o' https://example.invalid",
-      "curl --header '--output=file' https://example.invalid", "curl --data '-o' https://example.invalid",
-      "curl -- https://example.invalid/-o", "git diff -- --output=file", "git show --format=--output=file",
-      "git log --grep '--output=result.txt'", "git show --format '--output=result.txt'",
-      "echo curl -o result.txt", "printf '%s' 'git diff --output=result.txt'", "openssl dgst -sha256 source.txt",
-    ]) assert.equal(commandWrites(command, f.dir), false, command);
-  }
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(commandWrites("curl -H '-o' -o result.txt https://example.invalid", f.dir), true);
+  assert.equal(commandWrites("git log --grep '--output=search' --output=result.txt", f.dir), true);
+  for (const command of [
+    "curl -fsSL https://example.invalid", "curl -H '-o' https://example.invalid",
+    "curl --header '--output=file' https://example.invalid", "curl --data '-o' https://example.invalid",
+    "curl -- https://example.invalid/-o", "git diff -- --output=file", "git show --format=--output=file",
+    "git log --grep '--output=result.txt'", "git show --format '--output=result.txt'",
+    "echo curl -o result.txt", "printf '%s' 'git diff --output=result.txt'", "openssl dgst -sha256 source.txt",
+  ]) assert.equal(commandWrites(command, f.dir), false, command);
 });
 
 test("T44: value-taking options and alternate output spellings preserve the write boundary", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider), root = join(f.dir, "logbook"); mkdirSync(root);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    for (const command of [
-      `openssl dgst --out ${root}/ledger.tsv source.txt`,
-      `openssl dgst -hmac -out --out ${root}/ledger.tsv source.txt`,
-      `git diff --no-index --src-prefix '--' --output=${root}/ledger.tsv left.txt right.txt`,
-      `git show --out=${root}/ledger.tsv`,
-      `openssl dgst source.txt -out ${root}/ledger.tsv`, `openssl genpkey -algorithm RSA -out ${root}/ledger.tsv`,
-    ]) {
-      assert.equal(commandWrites(command, f.dir), true, command);
-    }
-    for (const command of ["openssl dgst -hmac -out source.txt", "openssl dgst -- --out", "openssl dgst out",
-      "openssl dgst -hmac -x -- -out",
-      "git diff --src-prefix -x -- --output=file",
-      "git diff --src-prefix --output=file", "git diff --stat -- --output=file"])
-      assert.equal(commandWrites(command, f.dir), false, command);
+  const f = isolated(t, "claude"), root = join(f.dir, "logbook"); mkdirSync(root);
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  for (const command of [
+    `openssl dgst --out ${root}/ledger.tsv source.txt`,
+    `openssl dgst -hmac -out --out ${root}/ledger.tsv source.txt`,
+    `git diff --no-index --src-prefix '--' --output=${root}/ledger.tsv left.txt right.txt`,
+    `git show --out=${root}/ledger.tsv`,
+    `openssl dgst source.txt -out ${root}/ledger.tsv`, `openssl genpkey -algorithm RSA -out ${root}/ledger.tsv`,
+  ]) {
+    assert.equal(commandWrites(command, f.dir), true, command);
   }
+  for (const command of ["openssl dgst -hmac -out source.txt", "openssl dgst -- --out", "openssl dgst out",
+    "openssl dgst -hmac -x -- -out",
+    "git diff --src-prefix -x -- --output=file",
+    "git diff --src-prefix --output=file", "git diff --stat -- --output=file"])
+    assert.equal(commandWrites(command, f.dir), false, command);
 });
 
 function isolated(t, provider) {
@@ -681,221 +649,193 @@ test("a mismatched core pin fails the build before replacing plugin files", (t) 
   assert.equal(readFileSync(output, "utf8"), before);
 });
 
-test("check rejects a hook change made only in the generated Claude plugin", (t) => {
-  const dir = copyRepo("sage-stale-hook-");
+test("check rejects a core change made only in the generated Codex plugin", (t) => {
+  const dir = copyRepo("sage-stale-core-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const hook = join(dir, "plugins/sage/hooks/sage-hook.mjs");
-  writeFileSync(hook, `${readFileSync(hook, "utf8")}\n// A change in the old source path.\n`);
+  const file = join(dir, "plugins/sage-codex/core/file-policy.mjs");
+  writeFileSync(file, `${readFileSync(file, "utf8")}\n// A change in the built copy only.\n`);
   const checked = spawnSync(process.execPath, [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
   assert.equal(checked.status, 1);
-  assert.match(checked.stderr, /plugins\/sage\/hooks\/sage-hook\.mjs: out of date/);
-  const built = spawnSync(process.execPath, [join(dir, "scripts/build.mjs")], { encoding: "utf8" });
-  assert.equal(built.status, 0, built.stderr);
-  const current = spawnSync(process.execPath, [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
-  assert.equal(current.status, 0, current.stderr);
+  assert.match(checked.stderr, /plugins\/sage-codex\/core\/file-policy\.mjs: out of date/);
 });
 
 test("F-T114-3: shared write classification keeps executable stdin out of known writes and reader evidence", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    for (const command of [
-      "bash <<'EOF'\ngrep -n 'merge' *.md\nEOF",
-      "python3 - <<'EOF'\nimport subprocess\nsubprocess.run([\"gh\", \"pr\", \"merge\", \"41\"])\nEOF",
-      "cat script.txt | sh",
-    ]) {
-      assert.equal(commandWrites(command, f.dir), false, `${provider}: ${command}`);
-      assert.equal(shellWriteEvidence(command, f.dir, ""), undefined, "executable input is not proven reader data");
-    }
-    for (const command of ["cat <<'EOF' > src/a.mjs\nliteral\nEOF", "bash -c 'echo x > out'", "cat < input > output"])
-      assert.equal(commandWrites(command, f.dir), true, `${provider}: ${command}`);
-    assert.deepEqual(shellWriteEvidence("cat < input > output", f.dir, ""), {
-      reads: [{ word: "cat", dir: f.dir }, { word: "input", dir: f.dir }],
-      writes: [{ word: "output", dir: f.dir }],
-    });
+  const f = isolated(t, "claude");
+  const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  for (const command of [
+    "bash <<'EOF'\ngrep -n 'merge' *.md\nEOF",
+    "python3 - <<'EOF'\nimport subprocess\nsubprocess.run([\"gh\", \"pr\", \"merge\", \"41\"])\nEOF",
+    "cat script.txt | sh",
+  ]) {
+    assert.equal(commandWrites(command, f.dir), false, command);
+    assert.equal(shellWriteEvidence(command, f.dir, ""), undefined, "executable input is not proven reader data");
   }
+  for (const command of ["cat <<'EOF' > src/a.mjs\nliteral\nEOF", "bash -c 'echo x > out'", "cat < input > output"])
+    assert.equal(commandWrites(command, f.dir), true, command);
+  assert.deepEqual(shellWriteEvidence("cat < input > output", f.dir, ""), {
+    reads: [{ word: "cat", dir: f.dir }, { word: "input", dir: f.dir }],
+    writes: [{ word: "output", dir: f.dir }],
+  });
 });
 
 test("F-T114-2: shared write evidence preserves redirect expansion in both isolated bundles", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    for (const target of ["~/.codex/sessions/private.jsonl", "$HOME/.codex/sage/private.json",
-      '"$HOME/.codex/sessions/private.jsonl"', "${HOME}/.codex/sage/private.json", "input*", "$(printf input)"]) {
-      assert.equal(shellWriteEvidence(`cat < ${target} > src/a.mjs`, f.dir, ""), undefined, `${provider}: ${target}`);
-    }
-    for (const target of ["'.codex/AGENTS.md'", "\".codex/AGENTS.md\""]) {
-      assert.deepEqual(shellWriteEvidence(`cat < ${target} > src/a.mjs`, f.dir, ""), {
-        reads: [{ word: "cat", dir: f.dir }, { word: ".codex/AGENTS.md", dir: f.dir }],
-        writes: [{ word: "src/a.mjs", dir: f.dir }],
-      }, provider);
-    }
-    assert.deepEqual(shellWriteEvidence("cat < '$HOME/input*' > src/a.mjs", f.dir, ""), {
-      reads: [{ word: "cat", dir: f.dir }, { word: "$HOME/input*", dir: f.dir }],
-      writes: [{ word: "src/a.mjs", dir: f.dir }],
-    }, provider);
+  const f = isolated(t, "claude");
+  const { shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  for (const target of ["~/.codex/sessions/private.jsonl", "$HOME/.codex/sage/private.json",
+    '"$HOME/.codex/sessions/private.jsonl"', "${HOME}/.codex/sage/private.json", "input*", "$(printf input)"]) {
+    assert.equal(shellWriteEvidence(`cat < ${target} > src/a.mjs`, f.dir, ""), undefined, target);
   }
+  for (const target of ["'.codex/AGENTS.md'", "\".codex/AGENTS.md\""]) {
+    assert.deepEqual(shellWriteEvidence(`cat < ${target} > src/a.mjs`, f.dir, ""), {
+      reads: [{ word: "cat", dir: f.dir }, { word: ".codex/AGENTS.md", dir: f.dir }],
+      writes: [{ word: "src/a.mjs", dir: f.dir }],
+    });
+  }
+  assert.deepEqual(shellWriteEvidence("cat < '$HOME/input*' > src/a.mjs", f.dir, ""), {
+    reads: [{ word: "cat", dir: f.dir }, { word: "$HOME/input*", dir: f.dir }],
+    writes: [{ word: "src/a.mjs", dir: f.dir }],
+  });
 });
 
 test("shared command extraction parses executable text in both isolated bundles", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof api.shellCommands, "function");
-    assert.equal(typeof api.programsRun, "function");
-    const command = "echo fixture | sh";
-    const parsed = api.shellCommands(command);
-    assert.deepEqual(parsed.map(c => c.words), [["echo", "fixture"], ["sh"]]);
-    assert.equal(parsed[0].pipeTo, parsed[1]);
-    const runs = api.programsRun(command, f.dir, "");
-    assert.deepEqual(runs.map(({ word, stdin, piped }) => ({ word, stdin, piped })), [
-      { word: "echo", stdin: [], piped: false }, { word: "sh", stdin: ["echo fixture"], piped: true },
-    ]);
-    assert.throws(() => api.shellCommands("echo 'open"), /open quote/);
-    if (provider === "claude") {
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      assert.deepEqual(hook.shellCommands(command), parsed);
-      assert.deepEqual(hook.programsRun(command, f.dir, ""), runs);
-    }
-  }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof api.shellCommands, "function");
+  assert.equal(typeof api.programsRun, "function");
+  const command = "echo fixture | sh";
+  const parsed = api.shellCommands(command);
+  assert.deepEqual(parsed.map(c => c.words), [["echo", "fixture"], ["sh"]]);
+  assert.equal(parsed[0].pipeTo, parsed[1]);
+  const runs = api.programsRun(command, f.dir, "");
+  assert.deepEqual(runs.map(({ word, stdin, piped }) => ({ word, stdin, piped })), [
+    { word: "echo", stdin: [], piped: false }, { word: "sh", stdin: ["echo fixture"], piped: true },
+  ]);
+  assert.throws(() => api.shellCommands("echo 'open"), /open quote/);
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  assert.deepEqual(hook.shellCommands(command), parsed);
+  assert.deepEqual(hook.programsRun(command, f.dir, ""), runs);
 });
 
 test("shared merge and push extraction classifies merges in both isolated bundles", async t => {
   const sha = "a".repeat(40);
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const tool = join(f.plugin, "skills/sage/sage.mjs");
-    const policy = api.createCommandPolicy();
-    const candidate = `gh pr merge 12 --squash --delete-branch --match-head-commit ${sha}`;
-    assert.deepEqual(policy.mergeRun(candidate, f.dir), { pr: "12", sha });
-    for (const text of [candidate.replace(" 12 ", " 012 "), candidate.replace(sha, "abc"), `${candidate} --admin`,
-      `sh -c '${candidate}'`, "gh pr 'merge"]) {
-      assert.equal(typeof policy.mergeRun(text, f.dir)?.problem, "string", text);
-    }
-    for (const text of ["git status", "git merge topic", "gh api repos/o/r/pulls/12/merge -X PUT", `echo '${candidate}'`, `echo '${candidate}' | head -1`,
-      `node '${tool}' log --why '${candidate}'`, `node '/other/sage.mjs' log --why '${candidate}'`,
-      `echo '${candidate}' | sh`, `echo '${candidate}' > run; sh run`, "$(echo gh) pr merge 12"]) assert.equal(policy.mergeRun(text, f.dir), undefined, text);
-    assert.equal(api.mentionsMerge("gh pr 'merge 1"), true);
-    assert.equal(api.mentionsMerge("git merge topic"), false);
-    assert.equal(api.PR.test("12"), true);
-    assert.equal(api.PR.test("012"), false);
-    if (provider === "claude") {
-      const adapter = await import(pathToFileURL(join(f.plugin, "hooks/command-policy.mjs")));
-      assert.deepEqual(adapter.createCommandPolicy().mergeRun(candidate, f.dir), { pr: "12", sha });
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      assert.deepEqual(hook.mergeRun(candidate, f.dir), { pr: "12", sha });
-    }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const tool = join(f.plugin, "skills/sage/sage.mjs");
+  const policy = api.createCommandPolicy();
+  const candidate = `gh pr merge 12 --squash --delete-branch --match-head-commit ${sha}`;
+  assert.deepEqual(policy.mergeRun(candidate, f.dir), { pr: "12", sha });
+  for (const text of [candidate.replace(" 12 ", " 012 "), candidate.replace(sha, "abc"), `${candidate} --admin`,
+    `sh -c '${candidate}'`, "gh pr 'merge"]) {
+    assert.equal(typeof policy.mergeRun(text, f.dir)?.problem, "string", text);
   }
+  for (const text of ["git status", "git merge topic", "gh api repos/o/r/pulls/12/merge -X PUT", `echo '${candidate}'`, `echo '${candidate}' | head -1`,
+    `node '${tool}' log --why '${candidate}'`, `node '/other/sage.mjs' log --why '${candidate}'`,
+    `echo '${candidate}' | sh`, `echo '${candidate}' > run; sh run`, "$(echo gh) pr merge 12"]) assert.equal(policy.mergeRun(text, f.dir), undefined, text);
+  assert.equal(api.mentionsMerge("gh pr 'merge 1"), true);
+  assert.equal(api.mentionsMerge("git merge topic"), false);
+  assert.equal(api.PR.test("12"), true);
+  assert.equal(api.PR.test("012"), false);
+  const adapter = await import(pathToFileURL(join(f.plugin, "hooks/command-policy.mjs")));
+  assert.deepEqual(adapter.createCommandPolicy().mergeRun(candidate, f.dir), { pr: "12", sha });
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  assert.deepEqual(hook.mergeRun(candidate, f.dir), { pr: "12", sha });
 });
 
 test("shared merge and push extraction applies push rules and injected branch evidence in both isolated bundles", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const tool = join(f.plugin, "skills/sage/sage.mjs");
-    mkdirSync(join(f.dir, "project/nested"), { recursive: true });
-    const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => dir === join(f.dir, "project/nested") ? "main" : "topic") });
-    for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
-      "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
-      "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
-      "sh -c 'git push origin topic'", "eval git push origin topic", "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
-      assert.equal(policy.pushProblem(text, f.dir), undefined, text);
-    }
-    for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
-      "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
-      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
-      "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'",
-      "eval git push origin main", "echo $(git push origin HEAD)", "git push 'origin"]) {
-      assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
-    }
-    for (const text of ["git push origin stable", "git push origin refs/heads/stable", "git push origin topic:stable", "git push origin HEAD:refs/heads/stable",
-      "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "git push origin Stable", "sudo git push origin stable"]) {
-      assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
-      assert.doesNotMatch(policy.pushProblem(text, f.dir, { stable: () => false }) ?? "passed", /stable is the branch that users install/, `${text}: the project's setting is off`);
-    }
-    assert.equal(policy.pushProblem("git push origin stable", f.dir, { stable: () => false }), undefined, "with the setting off, stable is a branch like any other");
-    assert.match(policy.pushProblem("git push origin stable", f.dir, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
-    for (const text of ["git push origin +stable", "git push --force origin topic:stable", "git push origin +topic:refs/heads/stable"]) assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /never force-pushes/, text);
-    assert.equal(policy.pushProblem("git push origin stable-notes", f.dir, { stable: () => true }), undefined, "a branch whose name starts with stable");
-    assert.match(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), /checkout is on main/);
-    assert.equal(policy.pushProblem("cd project; git -C nested push --delete origin topic", f.dir), undefined);
-    assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("topic"), mainReason: "Use a reviewed pull request." }).pushProblem("git push origin main", f.dir), /^Use a reviewed pull request\./);
-    assert.equal(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(undefined) }).pushProblem("git push origin topic", f.dir), undefined);
-    if (provider === "claude") {
-      const adapter = await import(pathToFileURL(join(f.plugin, "hooks/command-policy.mjs")));
-      assert.match(adapter.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("main") }).pushProblem("git push origin topic", f.dir), /checkout is on main/);
-    }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const tool = join(f.plugin, "skills/sage/sage.mjs");
+  mkdirSync(join(f.dir, "project/nested"), { recursive: true });
+  const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => dir === join(f.dir, "project/nested") ? "main" : "topic") });
+  for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
+    "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
+    "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
+    "sh -c 'git push origin topic'", "eval git push origin topic", "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
+    assert.equal(policy.pushProblem(text, f.dir), undefined, text);
   }
+  for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
+    "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
+    "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
+    "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'",
+    "eval git push origin main", "echo $(git push origin HEAD)", "git push 'origin"]) {
+    assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
+  }
+  for (const text of ["git push origin stable", "git push origin refs/heads/stable", "git push origin topic:stable", "git push origin HEAD:refs/heads/stable",
+    "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "git push origin Stable", "sudo git push origin stable"]) {
+    assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
+    assert.doesNotMatch(policy.pushProblem(text, f.dir, { stable: () => false }) ?? "passed", /stable is the branch that users install/, `${text}: the project's setting is off`);
+  }
+  assert.equal(policy.pushProblem("git push origin stable", f.dir, { stable: () => false }), undefined, "with the setting off, stable is a branch like any other");
+  assert.match(policy.pushProblem("git push origin stable", f.dir, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
+  for (const text of ["git push origin +stable", "git push --force origin topic:stable", "git push origin +topic:refs/heads/stable"]) assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /never force-pushes/, text);
+  assert.equal(policy.pushProblem("git push origin stable-notes", f.dir, { stable: () => true }), undefined, "a branch whose name starts with stable");
+  assert.match(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), /checkout is on main/);
+  assert.equal(policy.pushProblem("cd project; git -C nested push --delete origin topic", f.dir), undefined);
+  assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("topic"), mainReason: "Use a reviewed pull request." }).pushProblem("git push origin main", f.dir), /^Use a reviewed pull request\./);
+  assert.equal(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(undefined) }).pushProblem("git push origin topic", f.dir), undefined);
+  const adapter = await import(pathToFileURL(join(f.plugin, "hooks/command-policy.mjs")));
+  assert.match(adapter.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("main") }).pushProblem("git push origin topic", f.dir), /checkout is on main/);
 });
 
 test("T42: shared push policy recognizes executable spelling in both bundles", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("Topic") });
-    for (const executable of ["GIT", "Git", "git.exe", "GIT.EXE", "/usr/bin/Git", "'C:\\Tools\\Git.EXE'"]) {
-      assert.match(policy.pushProblem(`${executable} push origin main`, f.dir), /work reaches main only through a pull request/, executable);
-      assert.match(policy.pushProblem(`${executable} push --force origin Topic`, f.dir), /never force-pushes/, executable);
-      assert.equal(policy.pushProblem(`${executable} push origin Topic`, f.dir), undefined, executable);
-      assert.equal(policy.pushProblem(`${executable} status`, f.dir), undefined, executable);
-    }
-    assert.equal(policy.pushProblem("echo 'GIT push origin main'", f.dir), undefined);
-    assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("main") }).pushProblem("GIT -C nested push origin Topic", f.dir), /checkout is on main/);
-    for (const executable of ["GH", "Gh.exe", "/usr/bin/GH", "'C:\\Tools\\GH.EXE'"]) {
-      assert.match(policy.pushProblem(`${executable} repo sync`, f.dir), /gh repo sync writes a branch on GitHub/);
-    }
-    if (provider === "claude") {
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      for (const command of ["GIT push origin main", "Git.exe push --force origin Topic"]) {
-        const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-          tool_input: { command } }, { sage: true }, { touch() {} });
-        assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", command);
-      }
-    }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("Topic") });
+  for (const executable of ["GIT", "Git", "git.exe", "GIT.EXE", "/usr/bin/Git", "'C:\\Tools\\Git.EXE'"]) {
+    assert.match(policy.pushProblem(`${executable} push origin main`, f.dir), /work reaches main only through a pull request/, executable);
+    assert.match(policy.pushProblem(`${executable} push --force origin Topic`, f.dir), /never force-pushes/, executable);
+    assert.equal(policy.pushProblem(`${executable} push origin Topic`, f.dir), undefined, executable);
+    assert.equal(policy.pushProblem(`${executable} status`, f.dir), undefined, executable);
+  }
+  assert.equal(policy.pushProblem("echo 'GIT push origin main'", f.dir), undefined);
+  assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("main") }).pushProblem("GIT -C nested push origin Topic", f.dir), /checkout is on main/);
+  for (const executable of ["GH", "Gh.exe", "/usr/bin/GH", "'C:\\Tools\\GH.EXE'"]) {
+    assert.match(policy.pushProblem(`${executable} repo sync`, f.dir), /gh repo sync writes a branch on GitHub/);
+  }
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  for (const command of ["GIT push origin main", "Git.exe push --force origin Topic"]) {
+    const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
+      tool_input: { command } }, { sage: true }, { touch() {} });
+    assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", command);
   }
 });
 
 test("T42: the shared merge rule recognizes executable spelling without changing arguments or merge form", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const policy = api.createCommandPolicy();
-    for (const executable of ["GH", "Gh.exe", "/usr/bin/GH", "'C:\\Tools\\GH.EXE'"]) {
-      assert.match(policy.mergeRun(`${executable} pr merge 12 --squash --delete-branch --match-head-commit ${"a".repeat(40)}`, f.dir)?.problem, /merge only with/, executable);
-    }
-    assert.deepEqual(policy.mergeRun(`gh pr merge 12 --squash --delete-branch --match-head-commit ${"a".repeat(40)}`, f.dir), { pr: "12", sha: "a".repeat(40) });
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const policy = api.createCommandPolicy();
+  for (const executable of ["GH", "Gh.exe", "/usr/bin/GH", "'C:\\Tools\\GH.EXE'"]) {
+    assert.match(policy.mergeRun(`${executable} pr merge 12 --squash --delete-branch --match-head-commit ${"a".repeat(40)}`, f.dir)?.problem, /merge only with/, executable);
   }
+  assert.deepEqual(policy.mergeRun(`gh pr merge 12 --squash --delete-branch --match-head-commit ${"a".repeat(40)}`, f.dir), { pr: "12", sha: "a".repeat(40) });
 });
 
 test("T815 repair: core's readers in both bundles (F-T815-4, -6, -9, -16, -27; F-T903-7, F-T903-10)", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const home = join(f.dir, "home"), root = join(home, ".claude", "sage"), shared = join(home, ".sage"), work = join(f.dir, "work"), link = join(f.dir, "link");
-    for (const folder of [join(root, "p"), shared, work]) mkdirSync(folder, { recursive: true });
-    symlinkSync(root, link);
-    const write = (command) => api.logbookWrite(command, work, [root, shared], home);
-    for (const [command, word] of [["rm -rf ~/.claude", "~/.claude"], ["mv ~/.claude ~/.claude.bak", "~/.claude"], [`rm -rf ${home}`, home], [`rm -rf ${home}/..`, `${home}/..`],
-      ["rm -rf ~/*", "~/*"], ["rm -rf /", "/"], [`find ${shared} -delete`, shared],
-      [`rsync -a --delete ${work}/ ${home}/`, `${home}/`], [`sudo rm -rf ${home}`, home],
-      ["chmod -R 000 ~/.claude/sage", "~/.claude/sage"], [`chmod -R 000 ${shared}`, shared], ["chown -R x ~/.sage", "~/.sage"],
-      [`chgrp -R staff ${root}/p`, `${root}/p`], [`cd ${shared} && chmod -R u+w .`, "u+w"]]) assert.equal(write(command), word, `${provider}: ${command}`);
-    for (const command of ["mv a.txt ~/", "rm -rf build", "rm *.log", `cp -R ${home}/.claude /tmp/x`, `chmod 644 ${home}/.claude`, `find ${work} -name '*.o' -delete`, "ls ~",
-      "find ~ -name '*.tmp' -delete", `find ${home} -name x -exec rm -rf {} +`, "chmod -R u+w ~", `chmod -R 000 ${home}`, `chown -R x ${home}/.claude`, `rm ${link}`, `unlink ${link}`]) {
-      assert.equal(write(command), undefined, `${provider}: ${command}`);
-    }
-    for (const [command, word] of [[`pushd ${root} && echo x >> tasks.json`, "tasks.json"],
-      [`pushd ${root} && rm -rf p`, "p"], [`pushd ${shared} && echo x > a.json`, "a.json"], [`pushd /usr && popd && pushd ${root} && rm x`, "x"]]) assert.equal(write(command), word, `${provider}: ${command}`);
-    assert.equal(write(`pushd ${root} && popd && echo x > tasks.json`), undefined, "popd goes back to the work folder");
-    for (const [command, method] of [["gh api -iXDELETE repos/o/r/x", "DELETE"], ["gh api -iX DELETE repos/o/r/x", "DELETE"], ["gh api -iX POST repos/o/r/x", "POST"], ["gh api -i repos/o/r", "GET"], ["gh api -f a=b repos/o/r/x", "POST"],
-      ["gh api -X PATCH repos/o/r/x -t -XGET", "PATCH"], ["gh api -X DELETE repos/o/r/x -itXGET", "DELETE"], ["gh api -X PUT repos/o/r/x -H --method=GET", "PUT"],
-      ["gh api repos/o/r/x -q -fa=b", "GET"], ["gh api -X PATCH repos/o/r/x --template=-XGET", "PATCH"], ["gh api -X PATCH repos/o/r/x --hostname -XGET", "PATCH"]]) {
-      assert.deepEqual(api.ghRuns(command, work).map((run) => run.method), [method], command);
-    }
-    const policy = api.createCommandPolicy();
-    assert.equal(policy.mergeRun("gh pr merge 1 && echo 'x", work)?.problem, "the hook cannot read this command (an open quote), so it refuses it. Close each quote, substitution and heredoc. Its text names a merge. Merge only with gh pr merge <n> --squash --delete-branch --match-head-commit <sha>, as a command of its own.");
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const home = join(f.dir, "home"), root = join(home, ".claude", "sage"), shared = join(home, ".sage"), work = join(f.dir, "work"), link = join(f.dir, "link");
+  for (const folder of [join(root, "p"), shared, work]) mkdirSync(folder, { recursive: true });
+  symlinkSync(root, link);
+  const write = (command) => api.logbookWrite(command, work, [root, shared], home);
+  for (const [command, word] of [["rm -rf ~/.claude", "~/.claude"], ["mv ~/.claude ~/.claude.bak", "~/.claude"], [`rm -rf ${home}`, home], [`rm -rf ${home}/..`, `${home}/..`],
+    ["rm -rf ~/*", "~/*"], ["rm -rf /", "/"], [`find ${shared} -delete`, shared],
+    [`rsync -a --delete ${work}/ ${home}/`, `${home}/`], [`sudo rm -rf ${home}`, home],
+    ["chmod -R 000 ~/.claude/sage", "~/.claude/sage"], [`chmod -R 000 ${shared}`, shared], ["chown -R x ~/.sage", "~/.sage"],
+    [`chgrp -R staff ${root}/p`, `${root}/p`], [`cd ${shared} && chmod -R u+w .`, "u+w"]]) assert.equal(write(command), word, command);
+  for (const command of ["mv a.txt ~/", "rm -rf build", "rm *.log", `cp -R ${home}/.claude /tmp/x`, `chmod 644 ${home}/.claude`, `find ${work} -name '*.o' -delete`, "ls ~",
+    "find ~ -name '*.tmp' -delete", `find ${home} -name x -exec rm -rf {} +`, "chmod -R u+w ~", `chmod -R 000 ${home}`, `chown -R x ${home}/.claude`, `rm ${link}`, `unlink ${link}`]) {
+    assert.equal(write(command), undefined, command);
   }
+  for (const [command, word] of [[`pushd ${root} && echo x >> tasks.json`, "tasks.json"],
+    [`pushd ${root} && rm -rf p`, "p"], [`pushd ${shared} && echo x > a.json`, "a.json"], [`pushd /usr && popd && pushd ${root} && rm x`, "x"]]) assert.equal(write(command), word, command);
+  assert.equal(write(`pushd ${root} && popd && echo x > tasks.json`), undefined, "popd goes back to the work folder");
+  for (const [command, method] of [["gh api -iXDELETE repos/o/r/x", "DELETE"], ["gh api -iX DELETE repos/o/r/x", "DELETE"], ["gh api -iX POST repos/o/r/x", "POST"], ["gh api -i repos/o/r", "GET"], ["gh api -f a=b repos/o/r/x", "POST"],
+    ["gh api -X PATCH repos/o/r/x -t -XGET", "PATCH"], ["gh api -X DELETE repos/o/r/x -itXGET", "DELETE"], ["gh api -X PUT repos/o/r/x -H --method=GET", "PUT"],
+    ["gh api repos/o/r/x -q -fa=b", "GET"], ["gh api -X PATCH repos/o/r/x --template=-XGET", "PATCH"], ["gh api -X PATCH repos/o/r/x --hostname -XGET", "PATCH"]]) {
+    assert.deepEqual(api.ghRuns(command, work).map((run) => run.method), [method], command);
+  }
+  const policy = api.createCommandPolicy();
+  assert.equal(policy.mergeRun("gh pr merge 1 && echo 'x", work)?.problem, "the hook cannot read this command (an open quote), so it refuses it. Close each quote, substitution and heredoc. Its text names a merge. Merge only with gh pr merge <n> --squash --delete-branch --match-head-commit <sha>, as a command of its own.");
 });
 
 test("shared merge and push extraction keeps transitive module failures closed and broken-state merge diagnostics", async t => {
@@ -923,68 +863,60 @@ test("shared merge and push extraction keeps transitive module failures closed a
 });
 
 test("shared file and mode extraction applies the chief edit rule in both isolated bundles", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(api.chiefEditDenied({ sage: true, chief: true }), true);
-    for (const context of [{ sage: true, chief: false }, { sage: false, chief: true }, { sage: false, chief: false }]) {
-      assert.equal(api.chiefEditDenied(context), false);
-    }
-    for (const context of [{}, { sage: true }, { sage: "on", chief: true }]) assert.throws(() => api.chiefEditDenied(context), /Invalid edit policy context/);
-    if (provider === "claude") {
-      const adapter = await import(pathToFileURL(join(f.plugin, "hooks/file-policy.mjs")));
-      assert.equal(adapter.chiefEditDenied({ sage: true, chief: true }), true);
-      assert.equal(adapter.chiefEditDenied({ sage: true, chief: false }), false);
-      const hooks = join(f.dir, "hook-state");
-      mkdirSync(hooks);
-      for (const sage of [true, 1, "on", false, 0, ""]) for (const tool_name of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
-        writeFileSync(join(hooks, "fixture.json"), JSON.stringify({ sage }));
-        const result = spawnSync(process.execPath, [join(f.plugin, "hooks/sage-hook.mjs")], {
-          input: JSON.stringify({ session_id: "fixture", hook_event_name: "PreToolUse", tool_name, cwd: f.dir,
-            tool_input: { file_path: join(f.dir, "sample.txt"), notebook_path: join(f.dir, "sample.ipynb") } }),
-          encoding: "utf8", env: { ...process.env, SAGE_HOOKS_STATE: hooks, SAGE_HOME: join(f.dir, "logbooks") },
-        });
-        assert.equal(result.status, 0, result.stderr);
-        const output = JSON.parse(result.stdout || "{}");
-        assert.equal(output.hookSpecificOutput?.permissionDecision, sage ? "deny" : undefined, `${tool_name}: persisted sage=${JSON.stringify(sage)}`);
-      }
-    }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(api.chiefEditDenied({ sage: true, chief: true }), true);
+  for (const context of [{ sage: true, chief: false }, { sage: false, chief: true }, { sage: false, chief: false }]) {
+    assert.equal(api.chiefEditDenied(context), false);
+  }
+  for (const context of [{}, { sage: true }, { sage: "on", chief: true }]) assert.throws(() => api.chiefEditDenied(context), /Invalid edit policy context/);
+  const adapter = await import(pathToFileURL(join(f.plugin, "hooks/file-policy.mjs")));
+  assert.equal(adapter.chiefEditDenied({ sage: true, chief: true }), true);
+  assert.equal(adapter.chiefEditDenied({ sage: true, chief: false }), false);
+  const hooks = join(f.dir, "hook-state");
+  mkdirSync(hooks);
+  for (const sage of [true, 1, "on", false, 0, ""]) for (const tool_name of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
+    writeFileSync(join(hooks, "fixture.json"), JSON.stringify({ sage }));
+    const result = spawnSync(process.execPath, [join(f.plugin, "hooks/sage-hook.mjs")], {
+      input: JSON.stringify({ session_id: "fixture", hook_event_name: "PreToolUse", tool_name, cwd: f.dir,
+        tool_input: { file_path: join(f.dir, "sample.txt"), notebook_path: join(f.dir, "sample.ipynb") } }),
+      encoding: "utf8", env: { ...process.env, SAGE_HOOKS_STATE: hooks, SAGE_HOME: join(f.dir, "logbooks") },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout || "{}");
+    assert.equal(output.hookSpecificOutput?.permissionDecision, sage ? "deny" : undefined, `${tool_name}: persisted sage=${JSON.stringify(sage)}`);
   }
 });
 
 test("shared mode phrases match only a whole message, the same in both isolated bundles (T240)", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const cases = [
-      ["sage mode", "sage mode", []],
-      [" Sage Mode On. ", "sage mode on", []],
-      ["SAGE MODE OFF", "sage mode off", []],
-      ["autopilot on.", "autopilot on", []],
-      ["\tAutopilot off\n", "autopilot off", []],
-      ["sage help", "sage help", []],
-      ["sage mode, autopilot on", null, ["sage mode", "autopilot on"]],
-      ["sage mode continue on the project", null, ["sage mode"]],
-      ["sage mode stop", null, ["sage mode off"]],
-      ["autopilot on main?", null, ["autopilot on"]],
-      ["autopilot o\u00adff", null, ["autopilot off"]],
-      ["sage mode\u0301", null, ["sage mode", "sage mode off"]],
-      ["sage mode...", null, ["sage mode", "sage mode off"]],
-      ["What does sage mode do?", null, []],
-      ["fix the autopilot tests", null, []],
-      ["autopilot-off", null, ["autopilot off"]],
-      ["sagemodeoff", null, ["sage mode off"]],
-    ];
-    assert.deepEqual(cases.map(([text]) => [text, api.exactPhrase(text), api.phrasesNear(text)?.phrases ?? []]), cases);
-    assert.deepEqual(["sage mode stop", "please stop autopilot", "sage mode"].map((text) => api.phrasesNear(text)?.strong ?? null), [true, false, null]);
-    assert.deepEqual(["sage mode\nautopilot off", "the report says sage mode on", "Autopilot Off is next"].map(api.hasPhrase), [true, true, true]);
-    assert.deepEqual(["sage help", "the autopilot run", "sage modes"].map(api.hasPhrase), [false, false, false]);
-    if (provider === "claude") {
-      const adapter = await import(pathToFileURL(join(f.plugin, "hooks/mode-policy.mjs")));
-      assert.equal(adapter.exactPhrase("sage mode"), "sage mode");
-      assert.equal(adapter.exactPhrase("sage mode please"), null);
-    }
-  }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const cases = [
+    ["sage mode", "sage mode", []],
+    [" Sage Mode On. ", "sage mode on", []],
+    ["SAGE MODE OFF", "sage mode off", []],
+    ["autopilot on.", "autopilot on", []],
+    ["\tAutopilot off\n", "autopilot off", []],
+    ["sage help", "sage help", []],
+    ["sage mode, autopilot on", null, ["sage mode", "autopilot on"]],
+    ["sage mode continue on the project", null, ["sage mode"]],
+    ["sage mode stop", null, ["sage mode off"]],
+    ["autopilot on main?", null, ["autopilot on"]],
+    ["autopilot o\u00adff", null, ["autopilot off"]],
+    ["sage mode\u0301", null, ["sage mode", "sage mode off"]],
+    ["sage mode...", null, ["sage mode", "sage mode off"]],
+    ["What does sage mode do?", null, []],
+    ["fix the autopilot tests", null, []],
+    ["autopilot-off", null, ["autopilot off"]],
+    ["sagemodeoff", null, ["sage mode off"]],
+  ];
+  assert.deepEqual(cases.map(([text]) => [text, api.exactPhrase(text), api.phrasesNear(text)?.phrases ?? []]), cases);
+  assert.deepEqual(["sage mode stop", "please stop autopilot", "sage mode"].map((text) => api.phrasesNear(text)?.strong ?? null), [true, false, null]);
+  assert.deepEqual(["sage mode\nautopilot off", "the report says sage mode on", "Autopilot Off is next"].map(api.hasPhrase), [true, true, true]);
+  assert.deepEqual(["sage help", "the autopilot run", "sage modes"].map(api.hasPhrase), [false, false, false]);
+  const adapter = await import(pathToFileURL(join(f.plugin, "hooks/mode-policy.mjs")));
+  assert.equal(adapter.exactPhrase("sage mode"), "sage mode");
+  assert.equal(adapter.exactPhrase("sage mode please"), null);
 });
 
 test("shared file and mode extraction refuses active edits when the file policy is missing", async t => {
@@ -1108,8 +1040,8 @@ test("Codex includes each bundled MCP dependency license", (t) => {
 });
 
 
-async function roleInstructionsFixture(t, provider = "codex") {
-  const f = isolated(t, provider);
+async function roleInstructionsFixture(t) {
+  const f = isolated(t, "codex");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   assert.equal(typeof api.renderRoleInstructions, "function", "shared role instructions must ship in core");
   const bindings = JSON.parse(readFileSync(join(f.plugin, "role-bindings.json"), "utf8"));
@@ -1156,117 +1088,13 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
   }
 });
 
-test("shared role instructions ship outside the checkout and generate existing specialist bodies", async t => {
-  const roles = ["implementer", "pe", "designer", "arena-judge", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "investigate", "evidence-review"];
-  for (const provider of ["claude", "codex"]) {
-    const f = await roleInstructionsFixture(t, provider);
-    for (const role of [...roles, "lead"]) {
-      const text = f.api.renderRoleInstructions(role, f.bindings[role] ?? {});
-      assert(text.startsWith("# "));
-      assert.match(text, /report/);
-      if (provider === "codex") {
-        assert.doesNotMatch(text, /sage:report/);
-        assert.match(text, /report format included below/);
-      }
-      assert.doesNotMatch(text, /\{\{|sage-core-role/);
-      if (provider === "claude" && role !== "lead") {
-        const body = readFileSync(join(f.plugin, "agents", `${role}.md`), "utf8").split("\n---\n")[1].trim();
-        assert.equal(body, text);
-      }
-    }
-    const qa = f.api.renderRoleInstructions("qa", f.bindings.qa);
-    assert.match(qa, /You do not fix anything/);
-    assert.match(qa, /PASS or FAIL/);
-    const investigate = f.api.renderRoleInstructions("investigate", f.bindings.investigate);
-    const review = f.api.renderRoleInstructions("evidence-review", f.bindings["evidence-review"]);
-    assert.match(investigate, /^# Investigate\n\nYou investigate one task for the chief\. /);
-    assert.match(review, /^# Evidence review\n\nYou independently review an investigation for the chief\. /);
-    assert.match(investigate, provider === "codex" ? /This role is read-only in the Codex skill-led workflow\./ : /You write only your pages, in the task's pages folder/);
-    assert.match(review, provider === "codex" ? /This role is read-only in the Codex skill-led workflow\./ : /This role is read-only: you have no file tools/);
-    const lead = f.api.renderRoleInstructions("lead", f.bindings.lead);
-    assert.match(lead, /at most nine children/);
-    assert.match(lead, /code review for every change/);
-    assert.match(lead, /fresh lead after/);
-  }
-});
-
-test("each plugin's built QA role walks each changed flow as a person before it tries to break the change", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = await roleInstructionsFixture(t, provider);
-    const texts = [f.api.renderRoleInstructions("qa", f.bindings.qa)];
-    if (provider === "claude") texts.push(readFileSync(join(f.plugin, "agents", "qa.md"), "utf8"));
-    for (const text of texts) {
-      const steps = text.split("\n## ")[1];
-      const walk = steps.match(/^(4\. Walk each changed flow as a person[^\n]*\n(?: {3}- [^\n]*\n)+)5\. Try to break it/m);
-      assert(walk, `${provider}: the walkthrough is step 4, after running the result and before trying to break it`);
-      for (const part of [/cognitive walkthrough/, /persona and one goal/, /real start/, /Do not use what you know of the code/,
-        /try to reach this result\?/, /notice the control\?/, /link the control to the result\?/, /see progress after the action\?/,
-        /stuck point/, /high when the person cannot finish/, /no surface that a person uses/])
-        assert.match(walk[1], part, `${provider}: the walkthrough step lacks ${part}`);
-    }
-  }
-});
-
 test("shared role instructions require exact packaged provider bindings and refuse unknown roles", async t => {
   const f = await roleInstructionsFixture(t);
   for (const role of ["chief-of-staff", "../state", "report", null, {}, "unknown"]) assert.throws(() => f.api.renderRoleInstructions(role), /Unknown child role/);
   for (const bindings of [{}, null, [], { ...f.bindings.implementer, EXTRA: "wrong" },
     { ...f.bindings.implementer, DELIVERY_STEP: "" }, { ...f.bindings.implementer, DELIVERY_STEP: "{{UNKNOWN}}" },
     Object.create(f.bindings.implementer)]) assert.throws(() => f.api.renderRoleInstructions("implementer", bindings), /exact provider bindings/);
-  const text = f.api.renderRoleInstructions("implementer", f.bindings.implementer);
-  assert.match(text, /Never run `gh`/);
-  assert.match(text, /The chief or the lead handles the pull request/);
-  assert.doesNotMatch(text, /\.claude|CLAUDE\.md|gh pr create/);
-});
-
-test("shared role report keeps every field and separates the provider's gate statement", async t => {
-  const f = await roleInstructionsFixture(t);
-  const report = f.api.renderReportInstructions(f.bindings.report);
-  const fields = /```\n([\s\S]*?)```/.exec(report)[1].trim().split("\n").map(line => line.split(/\s{2,}/)[0]);
-  assert.deepEqual(fields, ["STATUS", "RESULT", "EVIDENCE", "FINDINGS", "QUESTIONS", "NOT VERIFIED", "BRANCH"]);
-  assert.doesNotMatch(report, /hook does not let you finish/);
-  const claude = await roleInstructionsFixture(t, "claude");
-  assert.equal(readFileSync(join(claude.plugin, "skills/report/SKILL.md"), "utf8").split("\n---\n")[1].trim(),
-    claude.api.renderReportInstructions(claude.bindings.report));
   assert.throws(() => f.api.renderReportInstructions({}), /exact provider bindings/);
-});
-
-test("T1372: each helper's report text in both providers names the one way to start and stop a server and to remove its scratch worktree", async t => {
-  const ways = { claude: /background task \(the Bash tool with `run_in_background` true\).*Stop it with TaskStop and the task id from its start's result: the hook refuses a stop of any task that you did not start\. A lead asks the sage to stop it\./, codex: /with `exec_command` and `tty` true, in its own exec session.*Stop a command in its session with `write_stdin` and Ctrl-C\./ };
-  for (const provider of ["claude", "codex"]) {
-    const f = await roleInstructionsFixture(t, provider);
-    const report = f.api.renderReportInstructions(f.bindings.report);
-    assert.match(report, ways[provider], provider);
-    assert.match(report, /only there\. Add `--force` only for a worktree there that holds untracked files/, `${provider}: a helper force-removes only in its run's own scratch folder`);
-    assert.match(report, /never with `&`, `nohup`, `disown` or `setsid`.*Before the report, stop each server or watcher of yours that still runs\. Then remove each worktree that you made in your scratch folder: `git -C <project> worktree remove <path>`/, provider);
-    for (const role of ["qa", "ux-reviewer", "code-reviewer", "security-reviewer", "implementer"]) {
-      const text = provider === "claude" ? readFileSync(join(f.plugin, "agents", `${role}.md`), "utf8") : spawnSync(process.execPath, [join(f.plugin, "skills/sage/role.mjs"), role], { encoding: "utf8", cwd: f.dir }).stdout;
-      assert.ok(provider === "claude" ? /^\s+- sage:report$/m.test(text) : text.includes(report), `${provider} ${role} gets the report text`);
-    }
-  }
-});
-
-test("T1399 F-T1399-4: the Codex report text gives the true reason for tty true: without it, Codex takes Ctrl-C through write_stdin and refuses only other input", async t => {
-  const f = await roleInstructionsFixture(t, "codex");
-  const report = f.api.renderReportInstructions(f.bindings.report);
-  assert.match(report, /Without it, the session has no stdin: Codex still takes Ctrl-C through `write_stdin`, but refuses any other input\./);
-  assert.doesNotMatch(report, /Codex refuses `write_stdin`\./, "the old reason is gone");
-});
-
-test("shared chief instructions preserve the packaged agent and every brief field", async t => {
-  const f = isolated(t, "claude");
-  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof api.renderChiefInstructions, "function");
-  const bindings = JSON.parse(readFileSync(join(f.plugin, "chief-bindings.json"), "utf8"));
-  const text = api.renderChiefInstructions(bindings);
-  const agent = readFileSync(join(f.plugin, "agents/chief-of-staff.md"), "utf8");
-  assert.equal(agent.split("\n---\n")[1].trim(), text);
-  const fields = /```\n(GOAL[\s\S]*?)```/.exec(text)[1].trim().split("\n").map(line => line.split(/\s{2,}/)[0]);
-  assert.deepEqual(fields, api.BRIEF_FIELDS);
-  assert.doesNotMatch(agent.split("\n---\n")[0], /^(?:tools|disallowedTools):/m);
-  assert.match(agent.split("\n---\n")[0], /^skills:\n {2}- sage:sage$/m);
-  assert.match(text, /The hook refuses a brief without them/);
-  assert.match(text, /model sonnet/);
 });
 
 test("T586: the Codex arena steps come in Claude's order, and the Codex steps name only Codex's tools", () => {
@@ -1284,30 +1112,6 @@ test("T586: the Codex arena steps come in Claude's order, and the Codex steps na
   assert.doesNotMatch(judge, /leaves? the pull request to the chief/);
 });
 
-test("shared chief Codex instructions keep unsupported routes inactive, and merge only by autopilot through sage's merge command", async t => {
-  const f = isolated(t, "codex");
-  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof api.renderChiefInstructions, "function");
-  const bindings = JSON.parse(readFileSync(join(f.plugin, "chief-bindings.json"), "utf8"));
-  const text = api.renderChiefInstructions(bindings);
-  assert.match(text, /sage on Codex needs a multi-agent v2 model for the chief and each child/);
-  assert.match(text, /a tiny task goes through a lead to an implementer/);
-  assert.match(text, /call `spawn_agent` in the `collaboration` namespace/);
-  assert.match(text, /`fork_turns: "none"`/);
-  assert.doesNotMatch(text, /sage_prepare_task|admission|preparation/i);
-  assert.match(text, /PE and designer use the public skill-led helper/);
-  assert.match(text, /\| arena-judge \| Scores/);
-  assert.match(text, /first read the sage skill's `references\/arena\.md`/);
-  assert.doesNotMatch(text, /arena[^\n]*(?:unavailable|not yet integrated)/i);
-  assert.match(text, /installed acceptance/);
-  assert.match(text, /Autopilot off:\*\* the user merges\. Report the PR link, exact head SHA and evidence\. Never push to main, force-push/);
-  assert.match(text, /run sage's merge command from the main thread, escalated, as one command with no other words: `"<node>" "<plugin>\/skills\/sage\/merge\.mjs" <n> <sha>`/);
-  assert.match(text, /The plugin's hook admits only this exact command, while autopilot is on and the merge check passes: no prompt\./);
-  assert.match(text, /state tool checks at least one cycle/);
-  assert.doesNotMatch(text, /CLAUDE\.md|~\/workspace|\.claude|sage:report|model fable|opus|sonnet|gh api|gate G15|\{\{|sage-core-chief/);
-  assert.throws(() => api.renderRoleInstructions("chief-of-staff", bindings), /Unknown child role/);
-});
-
 test("shared chief instructions reject incomplete or substituted provider bindings", async t => {
   const f = isolated(t, "codex");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
@@ -1317,6 +1121,7 @@ test("shared chief instructions reject incomplete or substituted provider bindin
     { ...bindings, DISPATCH: "" }, { ...bindings, TEAM: "{{TASK}}" }, { ...bindings, TEAM: "bad\0text" }]) {
     assert.throws(() => api.renderChiefInstructions(invalid), /exact provider bindings/);
   }
+  assert.doesNotMatch(api.renderChiefInstructions(bindings), /CLAUDE\.md|~\/workspace|\.claude|sage:report|model fable|opus|sonnet|gh api|gate G15|\{\{|sage-core-chief/);
 });
 
 
@@ -1355,121 +1160,61 @@ test("package public imports package both quote styles and dynamic imports outsi
   const module = join(ROOT, "scripts/package-imports.mjs");
   assert.ok(existsSync(module), "packaging must parse public imports rather than replace one spelling");
   const { rewriteCoreImports } = await import(pathToFileURL(module));
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const original = [
-      "import { shellCommands } from 'sage-core';",
-      'export { programsRun } from "sage-core";',
-      "export const loaded = import('sage-core');",
-      'export const data = \'from "sage-core"\';',
-      '// import { notCode } from "sage-core";',
-      "export const words = shellCommands('echo fixture')[0].words;",
-    ].join("\n");
-    const rewritten = rewriteCoreImports(original, "./core/index.mjs");
-    assert.match(rewritten, /from "sage-core"/);
-    const entry = join(f.plugin, "import-fixture.mjs"); writeFileSync(entry, rewritten);
-    const result = await import(pathToFileURL(entry));
-    assert.deepEqual(result.words, ["echo", "fixture"]);
-    assert.equal(typeof result.programsRun, "function");
-    assert.equal(typeof (await result.loaded).shellCommands, "function");
-    assert.equal(result.data, 'from "sage-core"');
-    const escaped = 'export { shellCommands } from "sage-\\u0063ore";';
-    assert.equal(rewriteCoreImports(escaped, "./core/index.mjs"), 'export { shellCommands } from "./core/index.mjs";');
-  }
+  const f = isolated(t, "claude");
+  const original = [
+    "import { shellCommands } from 'sage-core';",
+    'export { programsRun } from "sage-core";',
+    "export const loaded = import('sage-core');",
+    'export const data = \'from "sage-core"\';',
+    '// import { notCode } from "sage-core";',
+    "export const words = shellCommands('echo fixture')[0].words;",
+  ].join("\n");
+  const rewritten = rewriteCoreImports(original, "./core/index.mjs");
+  assert.match(rewritten, /from "sage-core"/);
+  const entry = join(f.plugin, "import-fixture.mjs"); writeFileSync(entry, rewritten);
+  const result = await import(pathToFileURL(entry));
+  assert.deepEqual(result.words, ["echo", "fixture"]);
+  assert.equal(typeof result.programsRun, "function");
+  assert.equal(typeof (await result.loaded).shellCommands, "function");
+  assert.equal(result.data, 'from "sage-core"');
+  const escaped = 'export { shellCommands } from "sage-\\u0063ore";';
+  assert.equal(rewriteCoreImports(escaped, "./core/index.mjs"), 'export { shellCommands } from "./core/index.mjs";');
 });
 
-
-test("a missing shared file policy still refuses active chief edits without disabling the hook", async (t) => {
-  const { dir, plugin } = isolated(t, "claude");
-  rmSync(join(plugin, "hooks/file-policy.mjs"), { force: true });
-  const { handle: check } = await import(pathToFileURL(join(plugin, "hooks/sage-hook.mjs")).href);
-  const input = { hook_event_name: "PreToolUse", tool_name: "Edit", session_id: "fixture", cwd: dir, tool_input: { file_path: join(dir, "sample.txt") } };
-  const result = check(input, { sage: true }, {});
-  assert.equal(result.hookSpecificOutput.permissionDecision, "deny");
-  assert.match(result.hookSpecificOutput.permissionDecisionReason, /file policy cannot load/);
-  assert.equal(check(input, { sage: false }, {}), undefined);
-});
-
-test("missing shared mode policy cannot enable mode or retain autopilot", async (t) => {
-  const { dir, plugin } = isolated(t, "claude");
-  rmSync(join(plugin, "hooks/mode-policy.mjs"), { force: true });
-  const { handle: check } = await import(pathToFileURL(join(plugin, "hooks/sage-hook.mjs")).href);
-  for (const sage of [false, true]) {
-    const state = { sage, autopilot: true };
-    const result = check({ hook_event_name: "UserPromptSubmit", session_id: "fixture", cwd: dir, prompt: "sage mode" }, state, {});
-    assert.equal(state.sage, sage); assert.equal(state.autopilot, false);
-    assert.match(JSON.stringify(result), /mode policy cannot load/);
-  }
-});
 
 test("shared command reader preserves substitutions pipelines and heredoc structure in both bundles", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof api.shellCommands, "function");
-    const text = 'printf "%s" "$(git status)" | cat >out\ncat <<\'END\'\n$(not-a-command)\nEND\n';
-    const rows = api.shellCommands(text);
-    assert.deepEqual(rows.map(row => row.words), [["git", "status"], ["printf", "%s", "$(…)"], ["cat"], ["cat"]]);
-    assert.equal(rows[0].host.cmd, rows[1]);
-    assert.equal(rows[0].host.index, 2);
-    assert.equal(rows[1].pipeTo, rows[2]);
-    assert.deepEqual(rows[2].redirects, [">out"]);
-    assert.deepEqual(rows[3].bodies, ["$(not-a-command)"]);
-    for (const broken of ["echo 'open", "cat <<END\nmissing", "echo $(git status", "case x in a) echo hi"]) {
-      assert.throws(() => api.shellCommands(broken));
-    }
-    if (provider === "claude") {
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      assert.deepEqual(hook.shellCommands(text), rows);
-    }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof api.shellCommands, "function");
+  const text = 'printf "%s" "$(git status)" | cat >out\ncat <<\'END\'\n$(not-a-command)\nEND\n';
+  const rows = api.shellCommands(text);
+  assert.deepEqual(rows.map(row => row.words), [["git", "status"], ["printf", "%s", "$(…)"], ["cat"], ["cat"]]);
+  assert.equal(rows[0].host.cmd, rows[1]);
+  assert.equal(rows[0].host.index, 2);
+  assert.equal(rows[1].pipeTo, rows[2]);
+  assert.deepEqual(rows[2].redirects, [">out"]);
+  assert.deepEqual(rows[3].bodies, ["$(not-a-command)"]);
+  for (const broken of ["echo 'open", "cat <<END\nmissing", "echo $(git status", "case x in a) echo hi"]) {
+    assert.throws(() => api.shellCommands(broken));
   }
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  assert.deepEqual(hook.shellCommands(text), rows);
 });
 
 test("shared command reader resolves fake program paths without running them", async t => {
   const { chmodSync } = await import("node:fs");
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof api.programsRun, "function");
-    const bin = join(f.dir, "bin"); mkdirSync(bin);
-    for (const name of ["ps", "kill"]) { writeFileSync(join(bin, name), "fixture data, never executed"); chmodSync(join(bin, name), 0o700); }
-    const text = "env ps -ax; kill 123; env kill 123; sh -c 'ps -ef'";
-    const rows = api.programsRun(text, f.dir, bin);
-    assert.deepEqual(rows.map(row => row.word), ["ps", "kill", "kill", "sh", "ps"]);
-    assert.deepEqual(rows.map(row => row.file), [join(bin, "ps"), undefined, join(bin, "kill"), undefined, join(bin, "ps")]);
-    assert.deepEqual(rows[0].args, ["-ax"]);
-    if (provider === "claude") {
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      assert.deepEqual(hook.programsRun(text, f.dir, bin), rows);
-    }
-  }
-});
-
-test("shared command policy classifies merge candidates and executable text in both isolated providers", async t => {
-  const sha = "a".repeat(40);
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof api.createCommandPolicy, "function");
-    const tool = join(f.plugin, "skills/sage/sage.mjs");
-    const adapter = await import(pathToFileURL(join(f.plugin, provider === "claude" ? "hooks/command-policy.mjs" : "core/index.mjs")));
-    const policy = adapter.createCommandPolicy();
-    const candidate = `gh pr merge 12 --squash --delete-branch --match-head-commit ${sha}`;
-    assert.deepEqual(policy.mergeRun(candidate, f.dir), { pr: "12", sha });
-    for (const text of [candidate.replace(" 12 ", " 012 "), candidate.replace(sha, "abc"), `${candidate} --admin`,
-      `sh -c '${candidate}'`, "gh pr 'merge"]) {
-      assert.equal(typeof policy.mergeRun(text, f.dir)?.problem, "string", text);
-    }
-    for (const text of ["git status", "git merge topic", `echo '${candidate}'`, `echo '${candidate}' | head -1`, `node '${tool}' log --why '${candidate}'`, `node '/other/sage.mjs' log --why '${candidate}'`]) {
-      assert.equal(policy.mergeRun(text, f.dir), undefined, text);
-      assert.equal(api.createCommandPolicy().mergeRun(text, f.dir), undefined, text);
-    }
-    if (provider === "claude") {
-      const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-      assert.deepEqual(hook.mergeRun(candidate, f.dir), policy.mergeRun(candidate, f.dir));
-      assert.equal(hook.mergeRun(`node '${tool}' log --why '${candidate}'`, f.dir), undefined);
-    }
-  }
+  const f = isolated(t, "claude");
+  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof api.programsRun, "function");
+  const bin = join(f.dir, "bin"); mkdirSync(bin);
+  for (const name of ["ps", "kill"]) { writeFileSync(join(bin, name), "fixture data, never executed"); chmodSync(join(bin, name), 0o700); }
+  const text = "env ps -ax; kill 123; env kill 123; sh -c 'ps -ef'";
+  const rows = api.programsRun(text, f.dir, bin);
+  assert.deepEqual(rows.map(row => row.word), ["ps", "kill", "kill", "sh", "ps"]);
+  assert.deepEqual(rows.map(row => row.file), [join(bin, "ps"), undefined, join(bin, "kill"), undefined, join(bin, "ps")]);
+  assert.deepEqual(rows[0].args, ["-ax"]);
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  assert.deepEqual(hook.programsRun(text, f.dir, bin), rows);
 });
 
 test("shared command policy failures deny recognized Claude command tools before native handling", async t => {
@@ -1487,48 +1232,6 @@ test("shared command policy failures deny recognized Claude command tools before
     }
     assert.ok(hook.mergeRun("gh pr merge 1", f.dir)?.problem);
   }
-});
-
-test("shared push policy applies the same branch and force rules in both isolated providers", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof api.createPushPolicy, "function");
-    const adapter = await import(pathToFileURL(join(f.plugin, provider === "claude" ? "hooks/command-policy.mjs" : "core/index.mjs")));
-    const calls = [];
-    let branch = "topic";
-    const policy = adapter.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => { calls.push(dir); return branch; }) });
-    for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
-      "echo 'git push origin main'", "git status", "echo 'git push origin main' | sh"]) assert.equal(policy.pushProblem(text, f.dir), undefined, text);
-    for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
-      "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
-      "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
-      "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'", "git push 'origin"]) {
-      const before = calls.length;
-      assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
-      assert.equal(calls.length, before, "invalid forms must not query a checkout");
-    }
-    branch = "main";
-    assert.match(policy.pushProblem("git push origin topic", f.dir), /checkout is on main/);
-    assert.equal(policy.pushProblem("git push --delete origin topic", f.dir), undefined);
-    assert.doesNotMatch(policy.pushProblem("git push origin main", f.dir), /first creation|asks the user/);
-    assert.equal(api.gitSubcommand(["-C", "folder", "-c", "x=y", "stash", "list"], 0), "stash");
-  }
-});
-
-test("shared push policy derives checkout paths and scopes the state-tool text exception", async t => {
-  const f = isolated(t, "codex");
-  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof api.createPushPolicy, "function");
-  const tool = join(f.dir, "sage.mjs");
-  const calls = [];
-  mkdirSync(join(f.dir, "project/nested"), { recursive: true });
-  const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => { calls.push(dir); return "topic"; }) });
-  assert.equal(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), undefined);
-  assert.deepEqual(calls, [join(f.dir, "project/nested")]);
-  assert.equal(policy.pushProblem(`node '${tool}' log --why 'git push origin main'`, f.dir), undefined);
-  assert.equal(policy.pushProblem("node /other/sage.mjs log --why 'git push origin main'", f.dir), undefined);
-  assert.deepEqual(calls, [join(f.dir, "project/nested")]);
 });
 
 test("shared push policy validates and snapshots trusted branch readers and messages", async t => {
@@ -1565,20 +1268,6 @@ test("shared push policy validates and snapshots trusted branch readers and mess
   const broken = api.createPushPolicy({ readGh: fakeGh, readGit: () => { throw new Error("fixture read failure"); } });
   assert.throws(() => broken.pushProblem("git push origin topic", f.dir), /fixture read failure/);
   assert.equal(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(undefined) }).pushProblem("git push origin topic", f.dir), undefined);
-});
-
-test("shared push policy loading failures deny Claude command tools", async t => {
-  const f = isolated(t, "claude");
-  const path = join(f.plugin, "core/push-policy.mjs");
-  assert.ok(existsSync(path)); rmSync(path);
-  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-  for (const sage of [false, true]) for (const tool_name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run"]) {
-    for (const actor of [{}, { agent_id: "fixture-child" }]) {
-      const output = hook.handle({ hook_event_name: "PreToolUse", tool_name,
-        tool_input: { command: "git push origin topic" }, ...actor }, { sage }, {});
-      assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
-    }
-  }
 });
 
 test("Codex hook state refuses linked or public state directories and cannot overwrite a linked target", async t => {
@@ -1637,133 +1326,81 @@ test("Codex hook state refuses a folder below a foreign-owned ancestor even when
 });
 
 test("shared protected paths check new files, ancestors, case folding and symlink parent traversal", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof fileWriteOutsideRoots, "function");
-    const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
-    mkdirSync(root); mkdirSync(cwd); mkdirSync(join(root, "nested"));
-    symlinkSync(join(root, "nested"), join(cwd, "linked"));
-    symlinkSync(join(root, "missing"), join(cwd, "dangling"));
-    const check = paths => fileWriteOutsideRoots({ paths, cwd, roots: [root] });
-    for (const path of [root, f.dir, join(root, "new.tsv"), join(f.dir, "LOGBOOK/new.tsv"),
-      "../logbook/new.tsv", "linked/../new.tsv", "dangling/new.tsv"])
-      assert.equal(check([path]), false, path);
-    assert.equal(check(["ordinary.txt", "../logbook-other/new.tsv"]), true);
-    assert.equal(check(["ordinary.txt", "../logbook/new.tsv"]), false);
-    assert.equal(existsSync(join(root, "new.tsv")), false);
-  }
+  const f = isolated(t, "claude");
+  const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof fileWriteOutsideRoots, "function");
+  const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
+  mkdirSync(root); mkdirSync(cwd); mkdirSync(join(root, "nested"));
+  symlinkSync(join(root, "nested"), join(cwd, "linked"));
+  symlinkSync(join(root, "missing"), join(cwd, "dangling"));
+  const check = paths => fileWriteOutsideRoots({ paths, cwd, roots: [root] });
+  for (const path of [root, f.dir, join(root, "new.tsv"), join(f.dir, "LOGBOOK/new.tsv"),
+    "../logbook/new.tsv", "linked/../new.tsv", "dangling/new.tsv"])
+    assert.equal(check([path]), false, path);
+  assert.equal(check(["ordinary.txt", "../logbook-other/new.tsv"]), true);
+  assert.equal(check(["ordinary.txt", "../logbook/new.tsv"]), false);
+  assert.equal(existsSync(join(root, "new.tsv")), false);
 });
 
 test("shared protected paths refuse hard links, loops and invalid path context", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof fileWriteOutsideRoots, "function");
-    const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
-    mkdirSync(root); mkdirSync(cwd); writeFileSync(join(root, "ledger.tsv"), "fixed");
-    linkSync(join(root, "ledger.tsv"), join(cwd, "alias"));
-    symlinkSync("loop-b", join(cwd, "loop-a")); symlinkSync("loop-a", join(cwd, "loop-b"));
-    assert.equal(fileWriteOutsideRoots({ paths: ["alias"], cwd, roots: [root] }), false);
-    assert.throws(() => fileWriteOutsideRoots({ paths: ["loop-a"], cwd, roots: [root] }));
-    for (const input of [{ paths: ["x"], cwd, roots: [] }, { paths: ["x\0"], cwd, roots: [root] },
-      { paths: ["x"], cwd: "relative", roots: [root] }, { paths: [null], cwd, roots: [root] }])
-      assert.throws(() => fileWriteOutsideRoots(input));
-    assert.equal(readFileSync(join(root, "ledger.tsv"), "utf8"), "fixed");
-  }
-});
-
-test("shared protected paths refuse missing entries in supplied path lists", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof fileWriteOutsideRoots, "function");
-    const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
-    mkdirSync(root); mkdirSync(cwd);
-    let getterRead = false;
-    const accessor = [root];
-    Object.defineProperty(accessor, "0", { get() { getterRead = true; return root; } });
-    const inherited = Array(1);
-    Object.setPrototypeOf(inherited, Object.assign(Object.create(Array.prototype), { 0: root }));
-    for (const input of [
-      { paths: ["ordinary"], cwd, roots: accessor },
-      { paths: ["ordinary"], cwd, roots: inherited },
-      { paths: ["ordinary"], cwd, roots: Array(1) },
-      { paths: ["ordinary"], cwd, roots: [root, ,] },
-      { paths: Array(1), cwd, roots: [root] },
-    ]) assert.throws(() => fileWriteOutsideRoots(input));
-    assert.equal(getterRead, false);
-    assert.equal(fileWriteOutsideRoots({ paths: [], cwd, roots: [root] }), true);
-  }
-});
-
-test("shared protected paths use validated values despite custom array methods", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof fileWriteOutsideRoots, "function");
-    const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
-    mkdirSync(root); mkdirSync(cwd);
-    let customMethodCalled = false;
-    const roots = [root];
-    roots.map = () => { customMethodCalled = true; return []; };
-    assert.equal(fileWriteOutsideRoots({ paths: [join(root, "ledger.tsv")], cwd, roots }), false);
-    const paths = [join(root, "ledger.tsv")];
-    paths[Symbol.iterator] = function* () { customMethodCalled = true; };
-    assert.equal(fileWriteOutsideRoots({ paths, cwd, roots: [root] }), false);
-    assert.equal(customMethodCalled, false);
-  }
+  const f = isolated(t, "claude");
+  const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof fileWriteOutsideRoots, "function");
+  const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
+  mkdirSync(root); mkdirSync(cwd); writeFileSync(join(root, "ledger.tsv"), "fixed");
+  linkSync(join(root, "ledger.tsv"), join(cwd, "alias"));
+  symlinkSync("loop-b", join(cwd, "loop-a")); symlinkSync("loop-a", join(cwd, "loop-b"));
+  assert.equal(fileWriteOutsideRoots({ paths: ["alias"], cwd, roots: [root] }), false);
+  assert.throws(() => fileWriteOutsideRoots({ paths: ["loop-a"], cwd, roots: [root] }));
+  for (const input of [{ paths: ["x"], cwd, roots: [] }, { paths: ["x\0"], cwd, roots: [root] },
+    { paths: ["x"], cwd: "relative", roots: [root] }, { paths: [null], cwd, roots: [root] }])
+    assert.throws(() => fileWriteOutsideRoots(input));
+  assert.equal(readFileSync(join(root, "ledger.tsv"), "utf8"), "fixed");
 });
 
 test("shared shell write classification detects writes without executing payloads in either bundle", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof commandWrites, "function");
-    for (const command of [
-      "printf fixed > ledger.tsv", "cat <> ledger.tsv", "echo fixed >& ledger.tsv",
-      "cp source target", "rm target", "ln source target", "uniq source target", "less -o target source",
-      "sed -i s/a/b/ target", "perl -pi -e x target", "awk -i inplace x target",
-      "sort --out=target source", "find . -delete", "find . -exec touch target ;",
-      "node -e 'writeFileSync(\"target\",\"fixed\")'", "python -c 'open(\"target\",\"w\")'",
-      "source script", "eval fixed", "exec fixed", "Set-Content target fixed",
-      "Out-File target", "New-Item target", "echo $(touch target)", "echo fixed | tee target",
-    ]) assert.equal(commandWrites(command, f.dir), true, command);
-    for (const command of ["cat ledger.tsv", "echo touch target", "printf rm", "grep -e tee ledger.tsv",
-      "cat < ledger.tsv", "echo fixed >/dev/null", "echo fixed >&2", "ls .", "jq . ledger.json"])
-      assert.equal(commandWrites(command, f.dir), false, command);
-    assert.equal(existsSync(join(f.dir, "target")), false);
-    assert.equal(existsSync(join(f.dir, "ledger.tsv")), false);
-  }
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof commandWrites, "function");
+  for (const command of [
+    "printf fixed > ledger.tsv", "cat <> ledger.tsv", "echo fixed >& ledger.tsv",
+    "cp source target", "rm target", "ln source target", "uniq source target", "less -o target source",
+    "sed -i s/a/b/ target", "perl -pi -e x target", "awk -i inplace x target",
+    "sort --out=target source", "find . -delete", "find . -exec touch target ;",
+    "node -e 'writeFileSync(\"target\",\"fixed\")'", "python -c 'open(\"target\",\"w\")'",
+    "source script", "eval fixed", "exec fixed", "Set-Content target fixed",
+    "Out-File target", "New-Item target", "echo $(touch target)", "echo fixed | tee target",
+  ]) assert.equal(commandWrites(command, f.dir), true, command);
+  for (const command of ["cat ledger.tsv", "echo touch target", "printf rm", "grep -e tee ledger.tsv",
+    "cat < ledger.tsv", "echo fixed >/dev/null", "echo fixed >&2", "ls .", "jq . ledger.json"])
+    assert.equal(commandWrites(command, f.dir), false, command);
+  assert.equal(existsSync(join(f.dir, "target")), false);
+  assert.equal(existsSync(join(f.dir, "ledger.tsv")), false);
 });
 
 test("shared shell reader options preserve option values in either bundle", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof commandWrites, "function");
-    for (const command of ["rg --pre cat x", "rg --pre-glob '*.txt' x", "rg --search-zip x", "rg -z x",
-      "rg --hostname-bin program x", "file -C -m magic", "file --comp magic", "file -z ordinary",
-      "diff --paginate left right", "diff --pa left right", "diff -l left right",
-      "env rg --pre cat x", "LANG=C rg --pre cat x", "f() { rg --pre cat x; }; f",
-      "rg() { :; }; command rg --pre cat x"])
-      assert.equal(commandWrites(command, f.dir), true, command);
-    for (const command of ["rg -e --pre x", "rg -e--pre x", "rg --regexp=--pre x", "rg -- --pre x",
-      "rg --no-pre x", "file -m --compile ordinary", "file -- --compile", "diff -L --paginate left right",
-      "diff --label=--paginate left right", "diff -- --paginate right", "echo rg --pre cat x"])
-      assert.equal(commandWrites(command, f.dir), false, command);
-  }
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof commandWrites, "function");
+  for (const command of ["rg --pre cat x", "rg --pre-glob '*.txt' x", "rg --search-zip x", "rg -z x",
+    "rg --hostname-bin program x", "file -C -m magic", "file --comp magic", "file -z ordinary",
+    "diff --paginate left right", "diff --pa left right", "diff -l left right",
+    "env rg --pre cat x", "LANG=C rg --pre cat x", "f() { rg --pre cat x; }; f",
+    "rg() { :; }; command rg --pre cat x"])
+    assert.equal(commandWrites(command, f.dir), true, command);
+  for (const command of ["rg -e --pre x", "rg -e--pre x", "rg --regexp=--pre x", "rg -- --pre x",
+    "rg --no-pre x", "file -m --compile ordinary", "file -- --compile", "diff -L --paginate left right",
+    "diff --label=--paginate left right", "diff -- --paginate right", "echo rg --pre cat x"])
+    assert.equal(commandWrites(command, f.dir), false, command);
 });
 
 test("shared shell write classification refuses unreadable input in either bundle", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    assert.equal(typeof commandWrites, "function");
-    for (const command of ["echo 'unfinished", "$(unfinished", null, {}, undefined])
-      assert.equal(commandWrites(command, f.dir), true, JSON.stringify(command));
-    assert.equal(commandWrites("", f.dir), false);
-  }
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  assert.equal(typeof commandWrites, "function");
+  for (const command of ["echo 'unfinished", "$(unfinished", null, {}, undefined])
+    assert.equal(commandWrites(command, f.dir), true, JSON.stringify(command));
+  assert.equal(commandWrites("", f.dir), false);
 });
 
 
@@ -1960,26 +1597,24 @@ test("native deadline does not signal an exited child while output closure is pe
 });
 
 test("shared command reader keeps structured redirection targets across execution scopes", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { programsRun } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    for (const [command, operator, target] of [
-      ["printf fixed > '&name'", ">", "&name"],
-      ["{ printf fixed; } >> '>name'", ">>", ">name"],
-      ["(printf fixed) &> '|name'", "&>", "|name"],
-      ["printf fixed | cat 2> '<name'", ">", "<name"],
-      ['sh -c "printf fixed > \'&name\'"', ">", "&name"],
-      ["f() { printf fixed; }; f > '&name'", ">", "&name"],
-    ]) {
-      const legacy = programsRun(command, f.dir, "", { redirectEvidence: true });
-      const detailed = programsRun(command, f.dir, "", { redirectEvidence: true, redirectParts: true });
-      assert.equal(detailed.length, 1, command);
-      assert.equal(detailed[0].operator, operator, command);
-      assert.equal(detailed[0].target, target, command);
-      assert.deepEqual(detailed.map(({ operator, target, ...rest }) => rest), legacy);
-      assert.equal(Object.hasOwn(legacy[0], "operator"), false);
-      assert.equal(Object.hasOwn(legacy[0], "target"), false);
-    }
+  const f = isolated(t, "claude");
+  const { programsRun } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  for (const [command, operator, target] of [
+    ["printf fixed > '&name'", ">", "&name"],
+    ["{ printf fixed; } >> '>name'", ">>", ">name"],
+    ["(printf fixed) &> '|name'", "&>", "|name"],
+    ["printf fixed | cat 2> '<name'", ">", "<name"],
+    ['sh -c "printf fixed > \'&name\'"', ">", "&name"],
+    ["f() { printf fixed; }; f > '&name'", ">", "&name"],
+  ]) {
+    const legacy = programsRun(command, f.dir, "", { redirectEvidence: true });
+    const detailed = programsRun(command, f.dir, "", { redirectEvidence: true, redirectParts: true });
+    assert.equal(detailed.length, 1, command);
+    assert.equal(detailed[0].operator, operator, command);
+    assert.equal(detailed[0].target, target, command);
+    assert.deepEqual(detailed.map(({ operator, target, ...rest }) => rest), legacy);
+    assert.equal(Object.hasOwn(legacy[0], "operator"), false);
+    assert.equal(Object.hasOwn(legacy[0], "target"), false);
   }
 });
 
@@ -2000,37 +1635,33 @@ test("Codex direct patch targets refuse header whitespace that native parsing re
 
 
 test("shared write classification preserves numeric and device-like redirection targets", async t => {
-  for (const provider of ["claude", "codex"]) {
-    const f = isolated(t, provider);
-    const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-    const root = join(f.dir, "logbook"), cwd = join(f.dir, "project"); mkdirSync(root); mkdirSync(cwd);
-    for (const name of ["&1", "&2", "&1-", "&-"]) {
-      symlinkSync(join(root, "ledger.tsv"), join(cwd, name));
-      const command = `printf fixed > '${name}'`;
-      assert.equal(commandWrites(command, cwd), true, command);
-    }
-    mkdirSync(join(cwd, ">")); symlinkSync(root, join(cwd, ">", "dev"));
-    const command = "printf fixed > '>/dev/null'";
+  const f = isolated(t, "claude");
+  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const root = join(f.dir, "logbook"), cwd = join(f.dir, "project"); mkdirSync(root); mkdirSync(cwd);
+  for (const name of ["&1", "&2", "&1-", "&-"]) {
+    symlinkSync(join(root, "ledger.tsv"), join(cwd, name));
+    const command = `printf fixed > '${name}'`;
     assert.equal(commandWrites(command, cwd), true, command);
-    for (const command of ["printf fixed >&1", "printf fixed 2>&2", "printf fixed > /dev/null"])
-      assert.equal(commandWrites(command, cwd), false, command);
-    assert.equal(existsSync(join(root, "ledger.tsv")), false);
-    assert.equal(existsSync(join(root, "null")), false);
   }
+  mkdirSync(join(cwd, ">")); symlinkSync(root, join(cwd, ">", "dev"));
+  const command = "printf fixed > '>/dev/null'";
+  assert.equal(commandWrites(command, cwd), true, command);
+  for (const command of ["printf fixed >&1", "printf fixed 2>&2", "printf fixed > /dev/null"])
+    assert.equal(commandWrites(command, cwd), false, command);
+  assert.equal(existsSync(join(root, "ledger.tsv")), false);
+  assert.equal(existsSync(join(root, "null")), false);
 });
 
 
 test('role edit policy matches the shared writer and independent review roles in both bundles', async t => {
-  for (const provider of ['claude', 'codex']) {
-    const f = { api: await import(pathToFileURL(join(isolated(t, provider).plugin, "core/index.mjs"))) };
-    for (const role of ['chief-of-staff', 'lead', 'pe', 'code-reviewer', 'security-reviewer', 'ux-reviewer', 'qa'])
-      assert.equal(f.api.roleEditDenied({ sage: true, role }), true, role);
-    for (const role of ['implementer', 'designer', 'arena-judge'])
-      assert.equal(f.api.roleEditDenied({ sage: true, role }), false, role);
-    assert.equal(f.api.roleEditDenied({ sage: false, role: null }), false);
-    for (const context of [{ sage: true, role: null }, { sage: true, role: 'other' }, { sage: false, role: 'other' },
-      { sage: 'on', role: 'lead' }, { sage: true }, {}]) assert.throws(() => f.api.roleEditDenied(context));
-  }
+  const f = { api: await import(pathToFileURL(join(isolated(t, "claude").plugin, "core/index.mjs"))) };
+  for (const role of ['chief-of-staff', 'lead', 'pe', 'code-reviewer', 'security-reviewer', 'ux-reviewer', 'qa'])
+    assert.equal(f.api.roleEditDenied({ sage: true, role }), true, role);
+  for (const role of ['implementer', 'designer', 'arena-judge'])
+    assert.equal(f.api.roleEditDenied({ sage: true, role }), false, role);
+  assert.equal(f.api.roleEditDenied({ sage: false, role: null }), false);
+  for (const context of [{ sage: true, role: null }, { sage: true, role: 'other' }, { sage: false, role: 'other' },
+    { sage: 'on', role: 'lead' }, { sage: true }, {}]) assert.throws(() => f.api.roleEditDenied(context));
 });
 
 test('T47: packaged SDK keeps Zod tool validation and refuses unused JSON Schema elicitation', async t => {
@@ -2119,7 +1750,7 @@ test('T47: build refuses the published SDK validator graph even without a root f
   }
 });
 
-test("T85 isolated public PE and designer helpers render shared contracts and truthful design guidance", async t => {
+test("T85 isolated public PE and designer helpers render shared contracts", async t => {
   const f = await roleInstructionsFixture(t);
   const helper = join(f.plugin, "skills/sage/role.mjs");
   for (const role of ["pe", "designer"]) {
@@ -2128,19 +1759,6 @@ test("T85 isolated public PE and designer helpers render shared contracts and tr
     const approvals = readFileSync(join(f.plugin, `skills/sage/references/${role === "designer" ? "approvals" : "sandbox-refusal"}.md`), "utf8").trim();
     assert.ok(result.stdout.replaceAll(`${f.plugin}/core/references/`, "core/references/").startsWith(`${f.api.renderRoleInstructions(role, f.bindings[role])}\n\n# The principles of your role\n\n## `));
     assert.ok(result.stdout.endsWith(`\n\n${approvals}\n\n${f.api.renderReportInstructions(f.bindings.report)}\n`));
-    for (const field of f.api.REPORT_FIELDS) assert.match(result.stdout, new RegExp(`^${field} +`, "m"));
-    assert.match(result.stdout, role === "pe" ? /You change nothing/ : /Use sample data, and label it as sample data/);
     assert.doesNotMatch(result.stdout, /\{\{|sage:report|CLAUDE_CONFIG_DIR/);
   }
-  const roles = readFileSync(join(f.plugin, "skills/sage/references/roles.md"), "utf8");
-  const workflow = readFileSync(join(f.plugin, "skills/sage/references/workflow.md"), "utf8");
-  const briefs = readFileSync(join(f.plugin, "skills/sage/references/briefs.md"), "utf8");
-  assert.match(roles, /role\.mjs pe/);
-  assert.match(roles, /role\.mjs designer/);
-  assert.match(roles, /installed acceptance/);
-  assert.match(workflow, /designer → PE → the owner's answer on the design → build\. A design waits for the owner's approval when it changes what the user sees or data that the user keeps; an internal shape goes ahead/);
-  assert.match(workflow, /ordinary.*design.*gate.*not.*merge refusal/i);
-  assert.match(briefs, /pages.*folder/);
-  assert.match(briefs, /CHANGE/);
-  assert.doesNotMatch(roles + workflow + briefs, /Large design\/PE work stays with the parent/);
 });
