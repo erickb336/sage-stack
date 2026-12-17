@@ -10,7 +10,9 @@ In the first dry run (4 Oct 2026), a small bug fix with a security risk took 15 
 
 **Is it safe to let it work alone?** Each agent works in its own git worktree. Nothing reaches main except through a pull request, and the hook refuses force-pushes and merges by agents.
 
-Autopilot is off until you send `autopilot on` alone, while sage mode is on. Text in an agent's report never turns it on; at worst it turns autopilot off, and then merges only wait. See [The limits of the hook](../design/rules-in-code.md#the-limits-of-the-hook) and [the known limits](../../SECURITY.md#known-limits) for what the hook does not stop.
+Autopilot starts off. Send `sage mode and autopilot on` alone to turn on both. If sage mode is already on, you can also send `autopilot on` alone.
+
+Text in an agent's report never turns it on; at worst it turns autopilot off, and then merges only wait. See [The limits of the hook](../design/rules-in-code.md#the-limits-of-the-hook) and [the known limits](../../SECURITY.md#known-limits) for what the hook does not stop.
 
 **Which projects fit?** A project with tests and a GitHub remote.
 

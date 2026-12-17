@@ -37,7 +37,7 @@ export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-
 
 const refusal = (cause, step, detail) => ({ refused: `${cause}. ${step}${detail ? ` (${detail})` : ""}` });
 const unreadable = (cause, step, onStep, startStep = onStep) => (detail) => ({ ...refusal(cause, step, detail), cause, onStep, startStep });
-export const onAgain = (step) => `${step}, then send "autopilot on" again`;
+export const onAgain = (step, phrase = "autopilot on") => `${step}, then send "${phrase}" again`;
 const IN_GITHUB = "The owner merges the pull request in GitHub";
 export const RESUME_OR_NEW = "resume the session or start a new one";
 const NEW_SESSION = "start a new session";
@@ -206,7 +206,8 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       if (message?.delivery && record.capacity && capacityTarget(message.text) !== record.capacity.target) record.capacity = undefined;
       if (entry.type === "event_msg" && p.type === "user_message" && record.capacity
         && capacityTarget(p.message) !== record.capacity.target) record.capacity = undefined;
-      if (said && user) record.lastUser.set(detached(turn), { i, on: PHRASES[exactPhrase(message?.text ?? "")]?.autopilot === true });
+      const phrase = message && exactPhrase(message.text);
+      if (said && user) record.lastUser.set(detached(turn), { i, phrase });
       if (message?.delivery) {
         const delivered = record.switches.findLast((s) => s.turn === p.turn_id && s.i === record.lastUser.get(p.turn_id)?.i);
         if (delivered && !delivered.delivery) {
@@ -214,7 +215,6 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
           delivered.delivery = detached({ text: message.text, thread: p.thread_id, client: p.item.client_id });
         }
       }
-      const phrase = message && exactPhrase(message.text);
       if (phrase && (message.owner || PHRASES[phrase]?.autopilot === false)) {
         const failed = retain(phrase, turn, message.text); if (failed) return failed;
         record.switches.push({ i, turn: detached(turn), phrase, text: detached(message.text), textOnly: message.textOnly });
@@ -295,15 +295,16 @@ export function capacityOwner(record, mark, request) {
 export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number.isInteger(key.from) && key.from >= 0;
 const NONE = "the owner has not turned autopilot on, with sage mode on, since this session started";
 
-export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
+export function hookOn(record, turn, mark, { session, pid, previous, phrase = "autopilot on" } = {}) {
   if (!dispatchId(turn)) return { why: bindingRefusal("invalid-turn-id") };
+  if (!record.root) return { why: bindingRefusal("non-root-record") };
   const notOwner = record.agentOpened.has(turn) ? "turn-agent-started" : record.trigger.get(turn)?.code;
   if (notOwner) return { why: bindingRefusal(notOwner) };
   const unmarked = markRefusal(record, mark);
   if (unmarked) return { why: unmarked };
   if (!record.opener.has(turn)) return { key: { turn, from: record.lines } };
   const last = record.lastUser.get(turn);
-  const recordedOpener = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
+  const recordedOpener = previous?.turn !== turn && last?.phrase === phrase && last.i === record.opener.get(turn);
   const code = turnBinding(record, mark, { session, turn }).refused ?? (mark.pid !== pid ? "mark-process-mismatch" : undefined);
   if (code) return { why: bindingRefusal(code) };
   if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };
@@ -316,9 +317,9 @@ const delivered = (record, { text, delivery }) => dispatchId(record.session) && 
 
 const turnCounts = (record, turn) => !record.agentOpened.has(turn) && record.trigger.get(turn)?.counts;
 
-function ownerOn(record, from, key, s) {
+function ownerOn(record, s) {
   const counts = turnCounts(record, s.turn);
-  if (!s.textOnly || !counts || s.i < from || s.turn !== key.turn || s.i < key.from) return false;
+  if (!s.textOnly || !counts) return false;
   return (counts === "person" && record.opener.get(s.turn) === s.i) || delivered(record, s);
 }
 
@@ -337,16 +338,22 @@ export function autopilotSwitch(record, mark, key) {
   let counted = false, latest;
   for (const s of record.switches) {
     if (s.i < record.start) continue;
-    if (PHRASES[s.phrase]?.autopilot === true) {
-      if (s.turn === key.turn && s.i >= key.from && s.i >= from) latest = s;
-      if (!ownerOn(record, from, key, s)) continue;
+    const change = PHRASES[s.phrase];
+    if (change?.autopilot) {
+      const current = s.turn === key.turn && s.i >= key.from && s.i >= from;
+      if (current) latest = s;
+      if (!ownerOn(record, s)) continue;
+      if (!current) {
+        if (change.sage) state.sage = true;
+        continue;
+      }
     }
     switchModes({ owner: true, text: s.phrase, all: s.phrase }, state, { autopilotOn: () => "" });
     counted ||= state.autopilot === true;
   }
   if (state.autopilot === true) return { on: true };
   if (!latest) return { on: false, reason: `Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started` };
-  if (ownerOn(record, from, key, latest)) return { on: false, reason: counted ? "the owner's latest autopilot switch is off" : NONE };
+  if (ownerOn(record, latest)) return { on: false, reason: counted ? "the owner's latest autopilot switch is off" : NONE };
   if (latest.textOnly && turnCounts(record, latest.turn) && !delivered(record, latest)) {
     return { on: false, reason: `Codex's record shows the owner's latest "autopilot on" without the record of its delivery (a completed message of this chat, with the same text and a client message id)` };
   }

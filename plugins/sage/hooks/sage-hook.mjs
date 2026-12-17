@@ -170,17 +170,18 @@ function handleEvent(input, state, slots) {
   }
 
   if (event === "UserPromptSubmit") {
+    if (!main) return undefined;
     const prompt = promptOf(input);
     const notes = switchModes(prompt, state, input.cwd);
-    const asked = main && prompt.owner && !core.error && core.parseBoardIntent(prompt.text);
+    const asked = prompt.owner && !core.error && core.parseBoardIntent(prompt.text);
     if (asked) notes.push(boardText(asked, input.cwd));
     if (state.sage && !state.given) {
       state.given = true;
       notes.unshift(chiefText());
-      const others = main ? sessionsNote(input) : "";
+      const others = sessionsNote(input);
       if (others) notes.push(others);
     }
-    const picked = main ? pickupNote(input, state) : "";
+    const picked = pickupNote(input, state);
     if (picked) notes.push(picked);
     return notes.length ? context(event, notes.join("\n\n---\n\n")) : undefined;
   }
