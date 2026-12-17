@@ -258,6 +258,7 @@ test("T584: a judge's branch differs from each candidate run's branch, in both o
   s.ok("run", "add", "T1", "--role", "designer", "--branch", "sage/t1-a", "--candidate", "1");
   s.ok("run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-b", "--candidate", "2");
   const refused = "and an arena's judge never shares a branch with a candidate. Give this run a new branch. Nothing changed.";
+  assert.equal(s.no("run", "add", "T1", "--role", "arena-judge"), "sage: the arena-judge run needs --branch");
   assert.equal(s.no("run", "add", "T1", "--role", "arena-judge", "--branch", "sage/t1-a"), `sage: R1 (designer, candidate 1) is on sage/t1-a, ${refused}`, "the candidate runs: the refusal names a new branch, not the end of that run, which changes nothing");
   s.ok("run", "done", "R1", "--status", "done");
   assert.equal(s.no("run", "add", "T1", "--role", "arena-judge", "--branch", "SAGE/t1-A"), `sage: R1 (designer, candidate 1) is on SAGE/t1-A, ${refused}`, "the candidate ended, and its branch stays its own");
@@ -479,11 +480,14 @@ test("T591: an abandoned task has no open arena step, so the abandon exit passes
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small", "--add", "arena", "--why", "no clear answer");
   s.ok("task", "T1", "set", "branch=sage/t1-build");
+  s.ok("run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-a", "--candidate", "1");
+  s.ok("run", "done", "R1", "--status", "done");
   for (const change of ["state=briefed", "state=building", "state=reviewing pr=41"]) s.ok("task", "T1", "set", ...change.split(" "));
   for (const k of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", k, "--cycle", "1", "--pr", "41");
   const check = (...head) => s.run("merge-check", "--sha", SHA, "--pr", "41", ...head);
   assert.equal(check("--head", "sage/t1-build").stderr.trim(), openStep, "the first refusal names the abandon exit");
   s.ok("task", "T1", "set", "state=abandoned");
+  assert.equal(check("--head", "sage/t1-a").stderr.trim(), wouldLand("sage/t1-a", 1, "R1"), "a candidate's branch never merges, also for an abandoned task");
   for (const head of [["--head", "sage/t1-build"], []]) {
     const passed = check(...head);
     assert.equal(passed.status, 0, passed.stderr);
@@ -1128,6 +1132,7 @@ test("T294: one finding of a verdict that is still open or closed keeps the bloc
   s.ok("finding", "triage", "T1", "F-T1-3", "fix");
   assert.match(s.no("merge-check", "--sha", SHA), /T1 has open findings: F-T1-3/, "a fix stays a block");
   s.ok("finding", "close", "T1", "F-T1-3");
+  assert.equal(s.no("finding", "triage", "T1", "F-T1-3", "dismiss", "--reason", "not a real problem"), "sage: F-T1-3 is closed: a closed finding is a fix, so it is not dismissed. A new head confirms it.");
   assert.equal(s.no("merge-check", "--sha", SHA), "sage: T1: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.", "a closed fix is confirmed by a new head, not on this one");
   const other = "b".repeat(40);
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t2", "--size", "small");
@@ -3849,6 +3854,7 @@ test("R1208-2, R1217-1: a started task joins a milestone only after the owner ap
   assert.equal(s.no(...p("T1", "T2")), started("T2", "is building"));
   assert.equal(s.no(...p("T1", "T3")), started("T3", "has R1 (lead) running"));
   propose(s, "T1", "Codex support", "T4");
+  assert.match(s.no("task", "T5", "set", "milestone=M1"), /^sage: the breakdown gate G1 of M1 is open, .* so no task joins M1 before the owner answers it\./, "a framed task waits for the owner's answer too");
   s.ok("gate", "answer", "G1", "--option", "2");
   assert.equal(s.no("task", "T2", "set", "milestone=M1"), started("T2", "is building"));
   assert.equal(s.no("task", "T3", "set", "milestone=M1"), started("T3", "has R1 (lead) running"));
@@ -3978,9 +3984,11 @@ test("T337: a lead run of a task that waits prints the report of the last lead o
   s.ok("gate", "answer", "G1", "--option", "1");
   assert.equal(s.ok("run", "add", "T1", "--role", "lead"), "R1 running · lead on T1", "a task that waits for nothing prints no reports");
   s.ok("run", "done", "R1", "--status", "done", "--tokens", "90000", "--report", "reports/R1.md");
+  s.ok("run", "add", "T1", "--role", "lead");
+  s.ok("run", "done", "R2", "--status", "done", "--tokens", "90000", "--report", "reports/R2.md");
   stateIs(s, "T1", "merged");
   stateIs(s, "T2", "concluded");
-  assert.equal(s.ok("run", "add", "T3", "--role", "lead"), `R2 running · lead on T3 · upstream reports: T2 no report recorded, T1 R1 ${join(s.dir, "reports", "R1.md")}`);
+  assert.equal(s.ok("run", "add", "T3", "--role", "lead"), `R3 running · lead on T3 · upstream reports: T2 no report recorded, T1 R2 ${join(s.dir, "reports", "R2.md")}`, "the latest lead run's report");
 });
 
 test("R1216-1: a pilot wait on a task of another PR names no pr= to set, while a plain wait on that task does", () => {
