@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { programsRun } from "./command-reader.mjs";
-import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
+import { gitSubcommand, programName, unreadable } from "./command-policy.mjs";
+import { readLocalGit } from "./local-git.mjs";
 import { canonical } from "./protected-paths.mjs";
 import { commandWritePart, gitDestroysWork, literalNames, removalOutsideRun, scratchTarget } from "./shell-write-policy.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
@@ -52,13 +54,13 @@ export function chiefFileProblem(path, cwd, env = process.env) {
   if (scratchTarget(path, cwd, places, [worktreeRoot(env)])) return undefined;
   return scratchTarget(path, cwd, places) ? CHIEF_WORKTREE : CHIEF_FILE;
 }
-const HOME_PLACES = [".claude", ".claude.json", ".codex", ".ssh", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
+const HOME_PLACES = [".claude", ".claude.json", ".codex", ".ssh", ".gitconfig", ".config/git", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
 export function readOnlyPlace(roots, env = process.env, settings = {}) {
   const home = env.HOME || homedir();
   const protect = [...roots.map((path) => ({ path, name: "the logbook" })), { path: worktreeRoot(env), name: "the sage worktrees folder" },
     ...Object.entries(settings).filter(([, path]) => path).map(([name, path]) => ({ path, name })),
     ...HOME_PLACES.map((file) => ({ path: join(home, file), name: `~/${file}`, prefix: file === ".claude.json" }))];
-  return { readOnly: true, protect, home, known: knownNames(env) };
+  return { readOnly: true, protect, home, known: { ...knownNames(env), HOME: home } };
 }
 const knownNames = (env) => ({ TMPDIR: env.TMPDIR });
 export const CHIEF_WORKTREE = 'sage mode is on, so the chief does not change a git work tree in the sage worktrees folder (~/sage-worktrees): a task worktree or a clone there holds repository files, and rm -rf can lose uncommitted work. This change writes into a work tree there, or removes a folder that holds one. To remove a worktree, run git worktree remove <path> (without --force): git refuses a worktree with changes. For a clone or any other change, brief an implementer or ask the owner. Folders there that hold no work tree stay your scratch place.';
@@ -75,7 +77,33 @@ export function chiefShellProblem(command, cwd, env = process.env) {
 export const READ_ONLY_SHELL_WAY = "To keep output or a probe, redirect it into your scratch folder in the temp folder, with a literal path (for example > /tmp/<run>/out.txt). To try a changed copy, write the copy the same way: git show <sha>:<path> | sed 's/a/b/' > /tmp/<run>/copy.mjs. To check out a head, make a worktree in your scratch folder: git worktree add --detach /tmp/<run>/head <sha>; git commands run there.";
 export const READ_ONLY_PAGE_NOTE = "The investigate agent writes only its pages, in the task's pages folder that its brief names, and files in its scratch folder.";
 const quotedPart = (text) => `"${[...String(text).replace(/\\\n/g, "").replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`\u2018-\u201f\uff02\\]/gu, "")].slice(0, 60).join("")}"`;
-export const readOnlyShell = (role, { part, place, error } = {}) => error ? unreadable(error) : `in sage mode, the ${role} agent changes no file in the project, the logbook or the agent's settings, also not from the shell, so ${quotedPart(part)} is refused: ${place ? `it writes into ${place}. The agent has no write form` : "it has a write form"} into the project's checkout, the sage worktrees folder, the logbook, an agent config folder (~/.claude, ~/.claude.json and its backups, ~/.codex, or the folder that the provider's setting names), ~/.ssh or a shell start file (~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin, ~/.zlogout, ~/.bashrc, ~/.bash_profile, ~/.bash_login, ~/.bash_logout or ~/.profile), or a write form whose target the hook cannot tell (for example code in node -e, tar, a pattern, a variable that the command does not set to a literal path before, or a git command that changes the checkout, such as git checkout, reset, commit or branch -D). A write into another folder passes, with a literal path, $TMPDIR or a variable set to a literal path earlier in the command; sed -i, curl -o and find -exec ls too. ${role === "investigate" ? `${READ_ONLY_PAGE_NOTE} Redirect a page into its pages folder, with a literal path.` : "Report the finding instead."} ${READ_ONLY_SHELL_WAY}`;
+const PROTECTED = "the project's checkouts (its main checkout and each worktree of it that is not in the temp folder), the sage worktrees folder, the logbook, an agent config folder (~/.claude, ~/.claude.json and its backups, ~/.codex, or the folder that the provider's setting names), ~/.ssh, the git settings (~/.gitconfig and ~/.config/git), and the shell start files (~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin, ~/.zlogout, ~/.bashrc, ~/.bash_profile, ~/.bash_login, ~/.bash_logout and ~/.profile)";
+export const readOnlyShell = (role, { part, place, error } = {}) => error ? unreadable(error) : `in sage mode, the ${role} agent changes no file in a protected place, also not from the shell, so ${quotedPart(part)} is refused: ${place ? `it writes into ${place}` : "it has a write form outside your scratch folder, or one whose target the hook cannot tell"}. The protected places are ${PROTECTED}. There the agent runs no git command that changes the checkout either, such as git checkout, reset, clean, commit or branch -D.${place ? " A write into any other folder passes." : ""} ${role === "investigate" ? `${READ_ONLY_PAGE_NOTE} Redirect a page into its pages folder, with a literal path.` : "Report the finding instead."} ${READ_ONLY_SHELL_WAY}`;
+export const readOnlyScratch = (role, pages) => {
+  try { const root = pages(); return [...TEMP, join(dirname(root), "scratch"), ...(role === "investigate" ? [root] : [])]; } catch { return TEMP; }
+};
+export function readOnlyFile(role, tool, paths, cwd, scratch) {
+  let outside;
+  try {
+    const project = canonical(cwd), folders = scratch.map(canonical), under = (file, folder) => file.startsWith(folder.endsWith(sep) ? folder : folder + sep);
+    const inside = (file) => file !== project && !under(file, project) && folders.some((folder) => under(file, folder));
+    outside = paths.length ? paths.find((path) => typeof path !== "string" || !path || !inside(canonical(from(cwd, path)))) : "";
+  } catch { outside = paths[0] ?? ""; }
+  return outside === undefined ? undefined : `in sage mode, the ${role} agent changes no project files, so its ${tool} of ${quoted(outside)} is refused. ${role === "investigate" ? READ_ONLY_PAGE_NOTE : "Report the finding instead."} A file in your scratch folder in the temp folder passes, with a literal path (for example /tmp/<run>/notes.md).`;
+}
+const gitRead = (folder, args) => readLocalGit(folder, args, undefined, { timeout: 1500 }).toString();
+const marksOf = (folders) => Object.fromEntries([...new Set(folders.filter(Boolean))].flatMap((folder) => {
+  try { return [[folder, createHash("sha256").update(gitRead(folder, ["status", "--porcelain=v2", "--branch"]).replace(/^# branch\.(?:upstream|ab) .*\n/gm, "")).digest("hex")]]; } catch { return []; }
+}));
+export function checkoutMarks(project, branch) {
+  let trees = [];
+  try { trees = gitRead(project, ["worktree", "list", "--porcelain"]).split("\n\n").map((block) => ({ path: /^worktree (.+)$/m.exec(block)?.[1], branch: /^branch (.+)$/m.exec(block)?.[1] })); } catch {}
+  return marksOf([trees[0]?.path, branch && trees.find((tree) => tree.branch === `refs/heads/${branch}`)?.path]);
+}
+export function changedCheckouts(marks) {
+  const now = marksOf(Object.keys(marks ?? {}));
+  return Object.keys(now).filter((folder) => now[folder] !== marks[folder]);
+}
 const REMOVES_ANYWHERE = new Set(["implementer", "lead"]);
 export function helperRemovalProblem(role, commands, cwd, run) {
   if (REMOVES_ANYWHERE.has(role)) return undefined;
@@ -87,45 +115,8 @@ export function helperRemovalProblem(role, commands, cwd, run) {
 const inTemp = (file) => !!file && TEMP.some((t) => file.startsWith(`${t}/`));
 const processText = (looks) => new RegExp(`(?:^|[\\s;&|(\`'"/<>])(?:${UNIX_PROCESS}|${POWERSHELL_PROCESS}${looks ? "" : `|${LOOKS}`})(?:\\.exe)?(?=$|[\\s;&|)\`'"<>])`, "im");
 
-const COMMIT_WORDS = "commit|commit-tree|merge|pull|cherry-pick|revert|am|rebase";
-const COMMITS = new RegExp(`^(?:${COMMIT_WORDS})$`);
-const STOPS = /^--(?:abort|quit)$/;
 export const sh = (text) => /^[\w./@+-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
 export const identityWords = ({ email, name }) => `${name ? `-c user.name=${sh(name)} ` : ""}-c user.email=${sh(email)}`;
-const IDENTITY_FORM = (identity, sub = "commit") => `git ${identityWords(identity)} ${sub} <its arguments>`;
-const NO_IDENTITY = (identity, sub, used) => `an agent commits only with the project's no-reply identity (the logbook setting commit_email), so this git ${sub} is refused: ${used}. With HOME in a scratch folder, git cannot read the global config and falls back to a machine-name email. Pass the identity on the command, before the subcommand: ${IDENTITY_FORM(identity, sub)}.`;
-function commitEmails(args, vars) {
-  const config = {}, env = {};
-  let k = 0;
-  for (; args[k]?.startsWith("-"); k += GIT_VALUE.test(args[k]) ? 2 : 1) {
-    if (args[k] !== "-c") continue;
-    const at = String(args[k + 1] ?? "").indexOf("=");
-    if (at > 0) config[args[k + 1].slice(0, at).toLowerCase()] = args[k + 1].slice(at + 1);
-  }
-  for (const word of vars) env[word.slice(0, word.indexOf("="))] = word.slice(word.indexOf("=") + 1);
-  let author;
-  for (let j = k + 1; j < args.length && args[j] !== "--"; j++) {
-    if (args[j] === "--author") author = args[++j] ?? "";
-    else if (args[j].startsWith("--author=")) author = args[j].slice(9);
-  }
-  return {
-    sub: args[k] ?? "",
-    rest: args.slice(k + 1),
-    author: author !== undefined ? (/<([^<>]*)>\s*$/.exec(author)?.[1] ?? author) : env.GIT_AUTHOR_EMAIL ?? config["author.email"] ?? config["user.email"],
-    committer: env.GIT_COMMITTER_EMAIL ?? config["committer.email"] ?? config["user.email"],
-  };
-}
-function identityProblem(args, vars, identity) {
-  const { sub, rest, author, committer } = commitEmails(args, vars);
-  if (!COMMITS.test(sub) || rest.some((a) => STOPS.test(a))) return undefined;
-  const wanted = identity();
-  if (!wanted) return undefined;
-  const same = (email) => typeof email === "string" && email.toLowerCase() === wanted.email.toLowerCase();
-  if (same(author) && same(committer)) return undefined;
-  const used = author === undefined && committer === undefined ? "the command sets no email, so git would take it from a config file or the machine's name"
-    : [["author", author], ["committer", committer]].filter(([, email]) => !same(email)).map(([who, email]) => email === undefined ? `it sets no ${who} email` : `the ${who} email would be ${quoted(email)}`).join(", and ");
-  return NO_IDENTITY(wanted, sub, used);
-}
 
 const pluginNames = (homes) => homes.map(({ programs }) => programs[0]).join(" or ");
 const pluginFix = (homes) => `Set the homes in the same command, as literal folders under the temp folder (or $TMPDIR), outside your home: ${homes.map(({ programs, folder, setting }) => `HOME=<scratch> ${setting}=<scratch>/${folder} ${programs[0]} plugin ...`).join(", or ")}. An export, a sourced env file, a bash -c inside or a variable that the hook cannot read does not count.`;
@@ -154,7 +145,7 @@ function pluginHomeProblem(command, cwd, path, env, homes) {
   return undefined;
 }
 
-export function agentCommandProblem(command, cwd, path = process.env.PATH ?? "", { identity = () => undefined, looks = true, env = process.env, pluginHomes = [] } = {}) {
+export function agentCommandProblem(command, cwd, path = process.env.PATH ?? "", { looks = true, env = process.env, pluginHomes = [] } = {}) {
   const plugin = pluginHomeProblem(command, cwd, path, env, pluginHomes);
   if (plugin) return plugin;
   const refuse = (word, ...names) => (names.some((n) => isProcess(n)) ? NO_PROCESS : NO_LOOK)(word);
@@ -163,18 +154,14 @@ export function agentCommandProblem(command, cwd, path = process.env.PATH ?? "",
     runs = programsRun(command, cwd, path);
   } catch (e) {
     const text = bare(command), program = processText(looks).exec(text)?.[0].replace(/^\W/, "");
-    const commits = COMMIT_WORDS.split("|").some((word) => gitThen(text, word)) && identity();
-    const [what, why] = gitThen(text, "stash") ? ["git stash", NO_STASH] : program ? [`a process program (${quoted(program)})`, refuse(program, program)]
-      : commits ? ["a git command that can write a commit", `run it plainly, with the identity on the command: ${IDENTITY_FORM(commits)}.`] : [];
+    const [what, why] = gitThen(text, "stash") ? ["git stash", NO_STASH] : program ? [`a process program (${quoted(program)})`, refuse(program, program)] : [];
     return why && `${unreadable(e, what)} ${why[0].toUpperCase()}${why.slice(1)}`;
   }
-  for (const { word, file, args, vars = [] } of runs) {
+  for (const { word, file, args } of runs) {
     const name = programName(word);
     if (name === "git" && /^stash$/i.test(gitSubcommand(args, 0))) return NO_STASH;
     if ((isProcess(name, looks) || isProcess(file ?? "", looks)) && !inTemp(file)) return refuse(word, name, file ?? "");
     if ([name, programName(file ?? "")].some((n) => /^ps$/i.test(n)) && !inTemp(file) && psEnvironment(args)) return NO_ENVIRONMENT(word);
-    const commit = name === "git" ? identityProblem(args, vars, identity) : undefined;
-    if (commit) return commit;
   }
   return undefined;
 }

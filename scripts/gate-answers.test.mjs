@@ -1086,14 +1086,13 @@ test("the lint offer belongs to the chief that ran lint: its hook applies a boar
   assert.equal(w.task("T2").chief, "C1");
 });
 
-test("in a shared logbook, the Claude hook asks a chief to name itself on a gate answer, so that the gate records which chief applied it", (t) => {
+test("in a shared logbook, the Claude hook adds the chief's id to its gate answer, so that the gate records which chief applied it", (t) => {
   const w = shared(t);
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
   const pre = (command) => claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } })?.hookSpecificOutput ?? {};
   const answer = `node ${TOOLS.claude} gate answer G1 --option 1 --via claude-card --project ${w.project}`;
-  assert.equal(pre(answer).permissionDecision, "deny");
-  assert.match(pre(answer).permissionDecisionReason, /add --chief C1 to this command/);
+  assert.deepEqual([pre(answer).permissionDecision, pre(answer).updatedInput?.command], [undefined, `${answer} --chief=C1`]);
   assert.equal(pre(`${answer} --chief C1`).permissionDecision, undefined);
   assert.equal(pre(`node ${TOOLS.claude} gate undo G1 --project ${w.project}`).permissionDecision, undefined, "an undo is the owner's act and names no chief");
 });

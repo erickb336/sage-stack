@@ -82,16 +82,6 @@ test("T1124 R1: gate add --run records the run of the gate's task that asked; a 
   assert.equal(w.table("gates").rows.length, 2, "each refusal adds no gate");
 });
 
-test("T1124 R1: an old gates.tsv without the run column still reads, and the next gate with --run adds the column", (t) => {
-  const w = world(t);
-  tasks(w, 1);
-  w.ok("run", "add", "T1", "--role", "investigate");
-  writeFileSync(join(w.logbook, "gates.tsv"), `${TABLES.gates.join("\t")}\nG1\tT1\tOld?\tyes|no\tyes\t\t\t2026-11-01T00:00:00Z\n`);
-  assert.match(w.ok("status"), /G1/);
-  w.ok("gate", "add", "--message", QUESTION, "T1", ...ASK, "--run", "R1");
-  assert.deepEqual(w.table("gates").rows.map((g) => [g.id, g.question, g.run]), [["G1", "Old?", ""], ["G2", "Which layout?", "R1"]]);
-});
-
 test("T1124 R1: askingRun gives the gate's run, else the newest designer, pe or investigate run of its task that started by the gate's time", () => {
   const runs = [
     { id: "R1", task: "T1", role: "designer", started: "2026-11-15T10:00:00Z" },

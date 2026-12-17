@@ -224,8 +224,8 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
     if (!COMMAND_CONTEXT.get(c).groupOwned) execute.redirects(c.redirects, [state]);
     if (COMMAND_CONTEXT.get(c).functionHeader) return { states: [state] };
     const { bodies, syntax } = c;
-    const words = [...c.words];
-    let launched = false;
+    const words = [...c.words], literals = COMMAND_CONTEXT.get(c).wordLiterals;
+    let launched = false, aligned = true;
     let here = path;
     const vars = [];
     let at = dir;
@@ -255,7 +255,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
       const npmWords = wrapper === "npm" ? [...words] : undefined;
       const npm = npmWords && wrapperArguments(npmWords, k + 1, wrapper, here, at);
       if (npm?.ordinary) wrapper = undefined;
-      else if (npm) words.splice(0, words.length, ...npmWords);
+      else if (npm) { words.splice(0, words.length, ...npmWords); aligned = false; }
       if (wrapper) {
         if (!shellWrapper) emit({ word: w, file, args: originalArgs, dir: at, path: here, stdin: [], piped: false }, true, uncertain);
         if (wrapper.includes(" ")) k++;
@@ -291,13 +291,15 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
       }
       const pipes = commands.filter((p) => p.pipeTo === c);
       const stdin = [...bodies, ...pipes.map((p) => p.words.join(" "))];
-      emit({ word: w, file: w === "kill" && !viaExec ? undefined : file, args, dir: at, path: here, vars, stdin, piped: pipes.length > 0 }, false, uncertain);
+      const argLiterals = aligned ? literals.slice(k + 1) : undefined;
+      emit({ word: w, file: w === "kill" && !viaExec ? undefined : file, args, literals: argLiterals, dir: at, path: here, vars, stdin, piped: pipes.length > 0 }, false, uncertain);
       const texts = name === "eval" && (viaExec || w !== "eval") ? [] : commandText(name, args, bodies);
       for (const text of texts) inner(text, at, here, uncertain);
       const exec = [name, file && programName(file)].includes("find") ? args.findIndex((a) => /^-(?:exec|execdir|ok|okdir)$/.test(a)) : -1;
       if (exec >= 0 && args[exec + 1]) {
         const end = args.findIndex((a, j) => j > exec && /^[;+]$/.test(a));
-        emit({ word: args[exec + 1], file: program(args[exec + 1], at, here, uncertain), args: args.slice(exec + 2, end < 0 ? undefined : end), dir: at, path: here, stdin: [], piped: false }, false, uncertain);
+        const found = args.slice(exec + 2, end < 0 ? undefined : end);
+        emit({ word: args[exec + 1], file: program(args[exec + 1], at, here, uncertain), args: found, literals: found.map((arg, j) => arg.includes("{}") ? null : argLiterals?.[exec + 2 + j]), dir: at, path: here, stdin: [], piped: false }, false, uncertain);
       }
       break;
     }
@@ -307,7 +309,8 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
   execute.redirects = (redirects, states) => {
     for (const state of states) for (let index = 0; index < redirects.length; index++) {
       const parts = found.redirectParts ? REDIRECT_PARTS.get(redirects)[index] : {};
-      found.redirects.push({ redirect: redirects[index], ...parts, dir: state.dir,
+      const literal = found.redirectParts && REDIRECT_LITERALS.get(redirects)?.[index] === false ? { literal: false } : {};
+      found.redirects.push({ redirect: redirects[index], ...parts, ...literal, dir: state.dir,
         ...(state.uncertainDirectory ? { uncertainDirectory: true } : {}) });
     }
   };
@@ -436,7 +439,7 @@ function program(word, dir, path, uncertain = false) {
 const FLOWS = new WeakMap();
 export const flowOf = (commands) => FLOWS.get(commands);
 const COMMAND_CONTEXT = new WeakMap();
-const REDIRECT_PARTS = new WeakMap();
+const REDIRECT_PARTS = new WeakMap(), REDIRECT_LITERALS = new WeakMap();
 
 export function shellCommands(src, { provenance = false } = {}) {
   const out = [], flow = { nodes: [] };
@@ -466,6 +469,7 @@ function readCommands(src, i, close, out, host, flow) {
     const command = { words: [], syntax: [], bodies: [], host, piped: false, grouped: false, writes: false, redirects: [], heredoc: false };
     COMMAND_CONTEXT.set(command, { children: [], wordLiterals: [], bodyLiterals: [], redirectLiterals: [] });
     REDIRECT_PARTS.set(command.redirects, []);
+    REDIRECT_LITERALS.set(command.redirects, COMMAND_CONTEXT.get(command).redirectLiterals);
     return command;
   };
   let cmd = fresh();

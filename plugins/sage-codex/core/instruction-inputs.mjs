@@ -401,7 +401,7 @@ function compare(git, main, merged, found) {
     if (key === MANIFEST || before.unknown.get(key)?.message !== issue.message || [key, ...issue.dependencies].some(p => p === EVERY_PATH || changed.has(p))) unresolved.push(issue.message);
   }
 
-  const duties = [];
+  const places = [];
   for (const [key, section] of after.delivered) {
     const where = JSON.parse(key);
     where[3] = previousPath.get(section.path) ?? section.path;
@@ -409,27 +409,36 @@ function compare(git, main, merged, found) {
     const old = new Set(earlier?.parts.map(p => JSON.stringify([p.title, p.value])) ?? []);
     for (const part of section.parts) {
       if (old.has(JSON.stringify([part.title, part.value]))) continue;
-      const id = sha(JSON.stringify([key, part.from, part.to, part.title, part.value]));
-      duties.push({ id, path: section.path, from: part.from, to: part.to, provider: section.provider,
+      places.push({ id: sha(JSON.stringify([key, part.from, part.to, part.title, part.value])), path: section.path, from: part.from, to: part.to, provider: section.provider,
         role: section.role, scope: section.scope, selector: section.heading || section.activation || "", bindingSource: section.bindingSource, digest: section.sourceDigest, text: part.value });
     }
   }
   for (const [key, { provider, path, digest, known }] of after.loaderCode) {
     if (!known.includes(digest) || before.loaderCode.get(key)?.known.includes(digest)) continue;
-    duties.push({ id: sha(JSON.stringify([key, digest])), path, from: 1, to: 1, provider, role: "*", scope: ".", selector: "", digest,
+    places.push({ id: sha(JSON.stringify([key, digest])), path, from: 1, to: 1, provider, role: "*", scope: ".", selector: "", digest,
       text: `The role loader code of ${path} (SHA-256 ${digest.slice(0, 12)}) is registered only by this change, not by the default branch, so the check cannot list what it delivers: judge what this code gives each role.` });
   }
-  return { ...found, duties, unresolved };
+  return { ...found, duties: dutiesByText(places), unresolved };
 }
 
-export function instructionExposure(project, head, baseBranch) {
+function dutiesByText(places) {
+  const duties = new Map();
+  for (const { text, ...place } of places) {
+    const same = text.replace(/\s+/g, " ").trim();
+    if (!duties.has(same)) duties.set(same, { text, places: [] });
+    duties.get(same).places.push(place);
+  }
+  return [...duties].map(([same, duty]) => ({ id: sha(JSON.stringify([same, ...duty.places.map(place => place.id).sort()])), ...duty }));
+}
+
+export function instructionExposure(project, head, branchOrCommit) {
   try {
     if (!/^[0-9a-f]{40}$/.test(head)) throw Error("give the full reviewed commit");
     const git = (args, input) => readLocalGit(project, args, input);
     const read = args => git(args).toString().trim();
-    const at = defaultBranch(project, baseBranch);
-    if (!at) throw Error(baseBranch ? NO_BASE_BRANCH(baseBranch) : NO_DEFAULT_BRANCH);
-    const { name, sha: main } = at, branch = name.slice("origin/".length);
+    const at = /^[0-9a-f]{40}$/.test(branchOrCommit ?? "") ? { name: branchOrCommit, sha: branchOrCommit } : defaultBranch(project, branchOrCommit);
+    if (!at) throw Error(branchOrCommit ? NO_BASE_BRANCH(branchOrCommit) : NO_DEFAULT_BRANCH);
+    const { name, sha: main } = at, branch = name.replace(/^origin\//, "");
     const base = read(["merge-base", main, head]), found = { main, base, head };
     if (base === main) return compare(git, main, head, found);
     return mergedTree(project, main, head, merge => {

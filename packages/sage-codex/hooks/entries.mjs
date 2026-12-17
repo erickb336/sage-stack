@@ -2,7 +2,8 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { activeVersion, LAUNCHER_VERSION, launchCommand, launcherFolder, planHooks, pluginOff, readText, sageGroup, TIMEOUTS, tomlValue, uninstall, versionsFolder, writeAtomic } from "./launch.mjs";
+import { catalogOnStable } from "sage-core";
+import { activeVersion, LAUNCHER_VERSION, localCopyWarning, launchCommand, launcherFolder, planHooks, pluginOff, readText, sageGroup, TIMEOUTS, tomlValue, uninstall, versionsFolder, writeAtomic } from "./launch.mjs";
 
 export const EVENTS = {
   SessionStart: { timeout: TIMEOUTS.SessionStart, additionalContextLimit: 6000 },
@@ -21,12 +22,16 @@ export const entries = (codexHome) => Object.fromEntries(Object.entries(EVENTS).
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const INSTALL = `node "${join(HERE, "..", "skills", "sage", "sage.mjs")}" hooks install`;
 export const ASK_INSTALL = `the user runs this command in a terminal, or says yes and then the chief runs it (never without that yes): ${INSTALL}`;
-export const UNPIN = "codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage";
+export const MARKETPLACE_COPY = join(".tmp", "marketplaces", "sage");
+export const CATALOG = join(".agents", "plugins", "marketplace.json");
+export const UPDATE = "codex plugin marketplace upgrade sage, then codex plugin add sage@sage";
+const UNPIN = "codex plugin marketplace remove sage, then codex plugin marketplace add https://github.com/erickb336/sage-stack.git, then codex plugin add sage@sage";
+export const toStable = (codexHome) => (tomlValue(codexHome, ["marketplaces", "sage", "ref"]) === undefined ? UPDATE : UNPIN);
 
-export function pinWarning(codexHome) {
-  const sha = /^"([0-9a-f]{7,40})"$|^'([0-9a-f]{7,40})'$/i.exec(tomlValue(codexHome, ["marketplaces", "sage", "ref"]) ?? "");
-  if (!sha) return undefined;
-  return `sage: ${join(codexHome, "config.toml")} pins the sage marketplace to the commit ${sha[1] ?? sha[2]}, so an upgrade gets no newer sage. To get updates, the user runs in a terminal: ${UNPIN}. Then start a new session.`;
+export function stableWarning(codexHome) {
+  const copy = join(codexHome, MARKETPLACE_COPY);
+  if (catalogOnStable(copy, CATALOG) !== false) return undefined;
+  return `sage: the catalog in the sage marketplace copy (${copy}) does not take sage from the stable branch, so an update can install changes that are not reviewed yet. To move to stable, at a quiet moment the user runs in a terminal: ${toStable(codexHome)}. Then start a new session.`;
 }
 const snake = (event) => event.replace(/(?<!^)([A-Z])/g, "_$1").toLowerCase();
 
@@ -87,6 +92,8 @@ export function install(codexHome) {
       : `Wrote sage's ${Object.keys(EVENTS).length} entries in ${file}; the other hooks there stay as they were. A copy of the old file is in ${file}.sage-backup.`);
   }
   if (!lines.length) lines.push(`sage's hooks are already installed in ${file}. Nothing changed.`);
+  const local = localCopyWarning(codexHome);
+  if (local) lines.push(local);
   const { present, trusted } = hookState(codexHome);
   const left = present - trusted;
   if (left) lines.push(`Next: in the Codex CLI, type /hooks and trust the ${left} sage ${left === 1 ? "hook that is" : "hooks that are"} not trusted yet (the hooks of ${file}). Codex runs a hook only after this.`);
@@ -104,7 +111,7 @@ export function status(codexHome, env = process.env) {
     `Launcher: ${launcher === undefined ? `none in ${launcherFolder(codexHome)}` : `version ${launcher} in ${launcherFolder(codexHome)}`}; this sage version's launcher is version ${LAUNCHER_VERSION}.`,
     `Installed sage: ${version === undefined ? `none in ${versionsFolder(codexHome)}` : join(versionsFolder(codexHome), version)}${pluginOff(codexHome) ? ", turned off in config.toml" : ""}.`,
     ...(bad.length || launcher !== LAUNCHER_VERSION ? [`To fix: ${ASK_INSTALL}`] : []),
-    ...[pinWarning(codexHome)].filter(Boolean),
+    ...[stableWarning(codexHome), localCopyWarning(codexHome)].filter(Boolean),
   ];
 }
 

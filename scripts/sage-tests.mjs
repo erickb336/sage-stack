@@ -3751,7 +3751,7 @@ test("R1128-3: a hand-edited waits cell is read with the ids parser: its other t
 
 test("R1130-1, R1140-2, R1140-3, R1157-2, R1157-3, T381, T439: the rules page gives the update command and the restart first, and teaches a pair on one PR; the README warns before waits", () => {
   const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
-  const warn = "Before you use waits, run `claude plugin update sage@sage` (see To update sage), then restart every session that was already open: an older session still merges a waiting task.";
+  const warn = "Before you use waits, run `claude plugin marketplace update sage`, then `claude plugin update sage@sage` (see To update sage), then restart every session that was already open: an older session still merges a waiting task.";
   const pair = "To merge two tasks on one pull request, build both under the first task. The waiting task takes the same `pr=` and records its own verdicts with `--pr`, and gets its wait after its build. It moves to merged after the first one.";
   const shared = " The chief gives the waiting task the first task's `branch=` too, and autopilot merges the pull request when each task passes on its own verdicts.";
   const rule = read("docs/design/rules-in-code.md").split("\n").filter((l) => l.includes(warn));
@@ -4532,7 +4532,7 @@ test("T948: config start=sage-mode starts each new session of the project in sag
   assert.deepEqual(JSON.parse(readFileSync(own, "utf8")), { archived: true }, "normal removes the key");
   assert.equal(starts(), false);
   assert.equal(s.no("config", "start=on"), 'sage: start is sage-mode or normal, not "on". Nothing changed.');
-  assert.equal(s.no("config", "start=sage-mode", "max_leads=2"), 'sage: "max_leads" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths= and team_review= are keys of one logbook: set them in a config command of their own.');
+  assert.equal(s.no("config", "start=sage-mode", "max_leads=2"), 'sage: "max_leads" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.');
   for (const text of ['{"start":"on"}', '{"start":true}', "[1]", "not json"]) {
     writeFileSync(own, text);
     assert.equal(starts(), false, `${text}: a bad file is a normal start`);
@@ -4556,7 +4556,7 @@ test("T314: config refuses a name that is too long, empty of text, spaced at an 
   assert.equal(s.no("config", "name= seacc"), 'sage: the name " seacc" has a space at its start or end, or two spaces together. Nothing changed.');
   assert.equal(s.no("config", "name=sea  cc"), 'sage: the name "sea  cc" has a space at its start or end, or two spaces together. Nothing changed.');
   assert.equal(s.no("config", "archived=true"), 'sage: archived is yes or no, not "true". Nothing changed.');
-  assert.equal(s.no("config", "name=x", "arena=2"), 'sage: "arena" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths= and team_review= are keys of one logbook: set them in a config command of their own.');
+  assert.equal(s.no("config", "name=x", "arena=2"), 'sage: "arena" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.');
   assert.equal(s.no("config", "name"), "sage: name needs a value: write name=<value>");
   assert.equal(existsSync(own), false, "no refusal wrote the file");
   writeFileSync(own, "[1]");

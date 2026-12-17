@@ -23,11 +23,12 @@ const LOGBOOK = "sage: role agents report; only the chief records the logbook. P
 const READ_SAMPLES = [
   ["help"], ["status"], ["logbook"], ["standing"], ["standing", "--all"], ["config"], ["task", "T1"], ["log", "T1"], ["log", "-"],
   ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["merge-check", "--sha", SHA, "--pr", "1", "--duties"], ["board", "T1", "--view", "task"], ["stats"], ["stats", "--task", "T1"],
-  ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"], ["trial", "list"], ["scorecard"],
+  ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"], ["trial", "list"], ["scorecard"], ["stable"],
 ];
 const WRITE_SAMPLES = [
+  ["preview", "--json", '{"op":"read","turn":"owner.1","key":"first"}'],
   ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"],
-  ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"],
+  ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"], ["stable", "move", "--sha", SHA],
 ];
 
 function world(t) {
@@ -53,7 +54,8 @@ function world(t) {
   const answer = (r) => {
     assert.equal(r.status, 0, r.stderr);
     const out = r.stdout ? JSON.parse(r.stdout) : undefined;
-    return out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined;
+    const given = out?.hookSpecificOutput?.updatedInput?.command;
+    return out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : given && `added ${given.split(" ").at(-1)}`;
   };
   const claudeHook = (event, agent = { agent_id: "qa-1", agent_type: "sage:qa" }) => answer(spawnSync("node", LAUNCHER,
     { input: JSON.stringify({ session_id: "claude-session", cwd: project, hook_event_name: "PreToolUse", ...agent, ...event }), env, encoding: "utf8", timeout: 60_000 }));
@@ -90,7 +92,7 @@ test("T1282: the table has one row for each read form, each command of the state
   let listed;
   try { claude.sage(["no-such-command"]); } catch (error) { listed = /Commands: (.*)$/.exec(error.message)[1].split(", "); }
   assert.deepEqual(FORM_COMMANDS.filter((c) => c !== "help").sort(), [...listed].sort());
-  assert.equal(READ_FORMS.length, 18, "the design's read list has 18 forms");
+  assert.equal(READ_FORMS.length, 19, "the design's read list has 18 forms, and stable (T1429)");
   const covered = new Set(READ_SAMPLES.map((argv) => codex.stateForm(argv)?.form));
   assert.deepEqual([...covered].sort(), [...READ_FORMS].sort(), "each read form has a sample in this file, and each sample is a read form");
   for (const argv of WRITE_SAMPLES) assert.notEqual(codex.stateForm(argv)?.kind ?? "any", "read", argv.join(" "));
@@ -151,7 +153,7 @@ for (const lost of [false, true]) test(`T1282 (F-T1282-1, F-T1282-2): each read 
   assert.notDeepEqual(hashes(w), made, "a logbook write changes the shared root, and the hash sees it");
 });
 
-test("T1282: the chief names no --chief for a read form or a write outside the logbook tables, on a shared logbook; a logbook write asks for it", (t) => {
+test("T1282: the chief names no --chief for a read form or a write outside the logbook tables, on a shared logbook; the hook adds it to a logbook write", (t) => {
   const w = world(t);
   const chiefBash = (argv) => w.claudeHook({ tool_name: "Bash", tool_input: { command: `node ${CLAUDE_TOOL} ${argv.join(" ")}` } }, {});
   w.claudeHook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" }, {});
@@ -159,8 +161,8 @@ test("T1282: the chief names no --chief for a read form or a write outside the l
     assert.doesNotMatch(chiefBash(argv) ?? "", /--chief/, argv.join(" "));
     assert.deepEqual(codex.actorOptions(w.project, argv, { native: CODEX_SESSION }, w.env).filter((o) => o.startsWith("--chief")).length, argv[0] === "merge-check" ? 1 : 0, `actorOptions: ${argv.join(" ")}`);
   }
-  assert.match(chiefBash(["log", "T1", "a-decision", "--why", "a-reason"]) ?? "", /add --chief C1 to this command/);
-  assert.match(chiefBash(["release", "T1"]) ?? "", /add --chief C1 to this command/, "a form that no row matches is a write");
+  assert.equal(chiefBash(["log", "T1", "a-decision", "--why", "a-reason"]), "added --chief=C1");
+  assert.equal(chiefBash(["release", "T1"]), "added --chief=C1", "a form that no row matches is a write");
 });
 
 test("T1282: each Markdown list of the agents' read forms is the table's list", () => {
