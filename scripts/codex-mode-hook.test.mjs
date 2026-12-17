@@ -785,12 +785,17 @@ test("T453, T957: the entries run the sage hook on UserPromptSubmit and on Sessi
   assert.equal(ROUTES.UserPromptSubmit[0][2].name, "mode");
 });
 
-test("T494: the chief role reaches the chief whole, with 2000 bytes left under the real Codex limit, on activation and after compaction", async () => {
+const CHECKOUT_PLUGIN = fileURLToPath(new URL("../plugins/sage-codex", import.meta.url));
+const INSTALLED_PLUGIN_WITH_A_LONG_USER_NAME = `/Users/${"u".repeat(32)}/.codex/plugins/cache/sage/sage/0.1.0`;
+
+test("T494, F-T1434-2: the chief role reaches the chief whole, with 2000 bytes left under the real Codex limit, on activation and after compaction, measured as an install under Codex's plugin cache, so the checkout's path length does not count", async () => {
   const s = session();
   const roles = [contextOf(await s.prompt("sage mode")), contextOf(await s.start("compact"), "SessionStart")];
   for (const role of roles) {
     assert.match(role, ROLE);
     assert.ok(role.endsWith(CHIEF) || role.includes(`${CHIEF}\n\n---\n\n`), "the whole chief text");
-    assert.ok(Buffer.byteLength(role) + 2000 <= 6000 * 4, `${Buffer.byteLength(role)} bytes, ${6000 * 4 - Buffer.byteLength(role)} left of 24000`);
+    const installed = role.replaceAll(CHECKOUT_PLUGIN, INSTALLED_PLUGIN_WITH_A_LONG_USER_NAME), bytes = Buffer.byteLength(installed);
+    assert.notEqual(installed, role, `the role names the plugin's folder ${CHECKOUT_PLUGIN}`);
+    assert.ok(bytes + 2000 <= 6000 * 4, `${bytes} bytes, ${6000 * 4 - bytes} left of 24000`);
   }
 });
