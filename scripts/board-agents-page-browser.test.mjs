@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { startPairing } from "../packages/sage-board/access.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
@@ -20,7 +19,7 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function open(t, options = {}, { path = "/app/#overview", theme = "dark", width = 1440, failed = [], seen, twin = false, limits = null } = {}) {
+async function open(t, options = {}, { path = "/app/#overview", theme = "dark", width = 1440, failed = [], twin = false, limits = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-agents-page-")), saved = process.env.SAGE_WORKTREES, now = Date.now();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const logbook = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), new Date(now).toISOString(), { agents: true, chiefCases: true, ...options });
@@ -36,9 +35,7 @@ async function open(t, options = {}, { path = "/app/#overview", theme = "dark", 
     writeFileSync(join(other, "tasks.tsv"), readFileSync(join(other, "tasks.tsv"), "utf8").replace("Sample stopped chief", "Task of the other logbook"));
     for (const book of [logbook, other]) writeFileSync(join(book, "config.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(book, "config.json"), "utf8")), name: "twin" }));
   }
-  const stateDir = seen === undefined ? null : join(dir, "state");
-  if (stateDir) mkdirSync(stateDir, { mode: 0o700 });
-  const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" });
+  const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: await boardCommandPort(), app: APP });
   const { port } = await server.start();
   await server.ready();
   const base = `http://127.0.0.1:${port}`;
@@ -50,14 +47,8 @@ async function open(t, options = {}, { path = "/app/#overview", theme = "dark", 
   page.on("pageerror", error => problems.push(String(error)));
   page.on("console", message => { if (message.type() === "error" || /Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
   if (theme === "light") await page.addInitScript(() => localStorage.setItem("board-theme", "light"));
-  if (stateDir) await page.addInitScript(last => { if (!sessionStorage.getItem("board-seen")) localStorage.setItem("board-seen", last); }, at(seen));
   await page.goto(`${base}${path}`);
   await page.locator("main h1").waitFor();
-  if (stateDir) {
-    await page.getByPlaceholder("ABCD-EFGH").fill(startPairing(stateDir));
-    await page.getByRole("button", { name: "Pair", exact: true }).click();
-    await page.locator("#counts-h", { hasText: "Since you looked" }).waitFor();
-  }
   return { page, base, requests, problems };
 }
 
