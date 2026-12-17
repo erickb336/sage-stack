@@ -4,7 +4,7 @@ import { capacityTarget, exactPhrase, PHRASES, switchModes } from "../core/index
 export const RECORD_BUDGET = Object.freeze({ chunk: 64 * 1024, entry: 64 * 1024 * 1024, values: 16 * 1024 * 1024, facts: 200_000, milliseconds: 6000 });
 export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})|[1-9]\d*\.(?:0|[1-9]\d*))\.(?:0|[1-9]\d*)(?:-[a-z]+(?:\.(?:0|[1-9]\d*))+)?$/;
 export const RECORD_RANGE = "0.164 and later";
-const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata"]);
+const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata", "realtime_item"]);
 const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
 const ORIGINS = Object.freeze({ user: "person", exec: "person", composer: "person", remote_ios: "person", queue: "queue",
   composer_queue: false, composer_queue_run_now: false, page_composer: false, edit_user_message: false,
@@ -12,6 +12,16 @@ const ORIGINS = Object.freeze({ user: "person", exec: "person", composer: "perso
 const RETRIES = 3;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function realtimeItem({ ordinal, payload: p }) {
+  if (!Number.isFinite(ordinal) || typeof p.id !== "string" || typeof p.realtime_session_id !== "string") return false;
+  switch (p.type) {
+    case "realtime_session_started": return true;
+    case "realtime_session_closed": return typeof p.outcome === "string";
+    case "transcript_segment": return typeof p.role === "string" && typeof p.text === "string";
+    case "bem_item_promoted": return typeof p.turn_id === "string" && typeof p.item_id === "string" && isObject(p.presentation);
+    default: return false;
+  }
+}
 const detached = (value) => typeof value === "string" ? Buffer.from(value, "utf16le").toString("utf16le")
   : value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
 const TURN_ORIGINS = Object.freeze({ person: Object.freeze({ counts: "person" }), queue: Object.freeze({ counts: "queue" }),
@@ -27,7 +37,7 @@ export const dispatchId = (value) => typeof value === "string" && /^[A-Za-z0-9_-
 
 const refusal = (cause, step, detail) => ({ refused: `${cause}. ${step}${detail ? ` (${detail})` : ""}` });
 const unreadable = (cause, step, onStep, startStep = onStep) => (detail) => ({ ...refusal(cause, step, detail), cause, onStep, startStep });
-export const onAgain = (step) => `${step}, then send "autopilot on" again`;
+export const onAgain = (step, phrase = "autopilot on") => `${step}, then send "${phrase}" again`;
 const IN_GITHUB = "The owner merges the pull request in GitHub";
 export const RESUME_OR_NEW = "resume the session or start a new one";
 const NEW_SESSION = "start a new session";
@@ -143,6 +153,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       values += bytes;
     };
     const project = (entry, i) => {
+      if (entry.type === "realtime_item") return realtimeItem(entry) ? undefined : FORM(`line ${i + 1} has an unknown payload`);
       const p = entry.payload;
       if (entry.type === "session_meta") {
         const failed = retain(p.id); if (failed) return failed;
@@ -195,7 +206,8 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       if (message?.delivery && record.capacity && capacityTarget(message.text) !== record.capacity.target) record.capacity = undefined;
       if (entry.type === "event_msg" && p.type === "user_message" && record.capacity
         && capacityTarget(p.message) !== record.capacity.target) record.capacity = undefined;
-      if (said && user) record.lastUser.set(detached(turn), { i, on: PHRASES[exactPhrase(message?.text ?? "")]?.autopilot === true });
+      const phrase = message && exactPhrase(message.text);
+      if (said && user) record.lastUser.set(detached(turn), { i, phrase });
       if (message?.delivery) {
         const delivered = record.switches.findLast((s) => s.turn === p.turn_id && s.i === record.lastUser.get(p.turn_id)?.i);
         if (delivered && !delivered.delivery) {
@@ -203,7 +215,6 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
           delivered.delivery = detached({ text: message.text, thread: p.thread_id, client: p.item.client_id });
         }
       }
-      const phrase = message && exactPhrase(message.text);
       if (phrase && (message.owner || PHRASES[phrase]?.autopilot === false)) {
         const failed = retain(phrase, turn, message.text); if (failed) return failed;
         record.switches.push({ i, turn: detached(turn), phrase, text: detached(message.text), textOnly: message.textOnly });
@@ -284,15 +295,16 @@ export function capacityOwner(record, mark, request) {
 export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number.isInteger(key.from) && key.from >= 0;
 const NONE = "the owner has not turned autopilot on, with sage mode on, since this session started";
 
-export function hookOn(record, turn, mark, { session, pid, previous } = {}) {
+export function hookOn(record, turn, mark, { session, pid, previous, phrase = "autopilot on" } = {}) {
   if (!dispatchId(turn)) return { why: bindingRefusal("invalid-turn-id") };
+  if (!record.root) return { why: bindingRefusal("non-root-record") };
   const notOwner = record.agentOpened.has(turn) ? "turn-agent-started" : record.trigger.get(turn)?.code;
   if (notOwner) return { why: bindingRefusal(notOwner) };
   const unmarked = markRefusal(record, mark);
   if (unmarked) return { why: unmarked };
   if (!record.opener.has(turn)) return { key: { turn, from: record.lines } };
   const last = record.lastUser.get(turn);
-  const recordedOpener = previous?.turn !== turn && last?.on === true && last.i === record.opener.get(turn);
+  const recordedOpener = previous?.turn !== turn && last?.phrase === phrase && last.i === record.opener.get(turn);
   const code = turnBinding(record, mark, { session, turn }).refused ?? (mark.pid !== pid ? "mark-process-mismatch" : undefined);
   if (code) return { why: bindingRefusal(code) };
   if (!recordedOpener) return { key: { turn, from: record.lines }, steer: true };
@@ -305,9 +317,9 @@ const delivered = (record, { text, delivery }) => dispatchId(record.session) && 
 
 const turnCounts = (record, turn) => !record.agentOpened.has(turn) && record.trigger.get(turn)?.counts;
 
-function ownerOn(record, from, key, s) {
+function ownerOn(record, s) {
   const counts = turnCounts(record, s.turn);
-  if (!s.textOnly || !counts || s.i < from || s.turn !== key.turn || s.i < key.from) return false;
+  if (!s.textOnly || !counts) return false;
   return (counts === "person" && record.opener.get(s.turn) === s.i) || delivered(record, s);
 }
 
@@ -326,16 +338,22 @@ export function autopilotSwitch(record, mark, key) {
   let counted = false, latest;
   for (const s of record.switches) {
     if (s.i < record.start) continue;
-    if (PHRASES[s.phrase]?.autopilot === true) {
-      if (s.turn === key.turn && s.i >= key.from && s.i >= from) latest = s;
-      if (!ownerOn(record, from, key, s)) continue;
+    const change = PHRASES[s.phrase];
+    if (change?.autopilot) {
+      const current = s.turn === key.turn && s.i >= key.from && s.i >= from;
+      if (current) latest = s;
+      if (!ownerOn(record, s)) continue;
+      if (!current) {
+        if (change.sage) state.sage = true;
+        continue;
+      }
     }
     switchModes({ owner: true, text: s.phrase, all: s.phrase }, state, { autopilotOn: () => "" });
     counted ||= state.autopilot === true;
   }
   if (state.autopilot === true) return { on: true };
   if (!latest) return { on: false, reason: `Codex's record shows no "autopilot on" of the owner at or after sage's saved place in its turn, since this session started` };
-  if (ownerOn(record, from, key, latest)) return { on: false, reason: counted ? "the owner's latest autopilot switch is off" : NONE };
+  if (ownerOn(record, latest)) return { on: false, reason: counted ? "the owner's latest autopilot switch is off" : NONE };
   if (latest.textOnly && turnCounts(record, latest.turn) && !delivered(record, latest)) {
     return { on: false, reason: `Codex's record shows the owner's latest "autopilot on" without the record of its delivery (a completed message of this chat, with the same text and a client message id)` };
   }

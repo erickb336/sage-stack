@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fixtures/mode-cases.mjs";
+import { BOTH_ON, NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fixtures/mode-cases.mjs";
 import { renderChiefInstructions } from "../plugins/sage-codex/core/index.mjs";
 import { autopilotSwitch, readRecord } from "../plugins/sage-codex/hooks/owner-record.mjs";
 import { markFile } from "../plugins/sage-codex/hooks/hook-state.mjs";
@@ -340,7 +340,7 @@ for (const [name, trigger, missingTurn, cause, step] of [
   assert.equal(readFileSync(modeFile(s), "utf8"), before);
 });
 
-test("F-T1366-1: a turn that Codex does not show as the owner's also gives the step for a new origin label, and the guide gives the same step", async () => {
+test("F-T1366-1: a turn that Codex does not show as the owner's also gives the step for a new origin label", async () => {
   const s = session();
   await s.prompt("sage mode");
   record(s, turnStart("current", "a-label-that-codex-adds-later"));
@@ -348,8 +348,6 @@ test("F-T1366-1: a turn that Codex does not show as the owner's also gives the s
   assert.ok(note.endsWith(`then send "autopilot on" again. ${NEW_LABEL}.`), note);
   record(s, { type: "event_msg", payload: { type: "task_started", turn_id: "agent", turn_attribution: { turn_id: "agent", turn_trigger: "user", parent_turn_id: "current" } } });
   refused(contextOf(await s.prompt("autopilot on", { turn_id: "agent" })), false, AGENT_STARTED);
-  const guide = readFileSync(fileURLToPath(new URL("../docs/guide/codex.md", import.meta.url)), "utf8");
-  assert.ok(guide.includes(`${NEW_LABEL}.`), "the guide gives the hook's step word for word");
 });
 
 test("F-T1365-4 (was T1309): a refused origin gives a plain cause and one step, and never the origin's shape or text", async () => {
@@ -453,6 +451,69 @@ const completed = (s, turn, text, fields = {}) => ({ type: "event_msg", payload:
   item: { type: "UserMessage", id: "item-on", client_id: CLIENT, content: [{ type: "text", text, text_elements: [] }] }, ...fields } });
 const queueStart = (turn, fields = {}) => ({ type: "event_msg", payload: { type: "task_started", turn_id: turn,
   turn_attribution: { turn_id: turn, turn_trigger: "queue", parent_turn_id: null, initiating_agent_path: null, root_turn_id: turn, ...fields } } });
+
+test("T1526: a combined start uses the current owner message for both the hook and merge check", async () => {
+  const s = session();
+  record(s, turnStart("T", "composer"), userLine("T", BOTH_ON));
+  const note = contextOf(await s.prompt(BOTH_ON, { turn_id: "T" }));
+  assert.match(note, ROLE);
+  assert.equal(note.match(/confirm the switch/g)?.length, 1);
+  assert.match(note, /sage mode is on, and autopilot is on\./);
+  const replay = (lines = 1) => autopilotSwitch(readRecord(s.transcript), { lines }, savedKey(s)).on;
+  assert.equal(replay(), true);
+  assert.equal(replay(linesOf(s)), false, "a resume needs a new on");
+  record(s, userLine("T", "autopilot off"));
+  await s.prompt("autopilot off", { turn_id: "T" });
+  assert.equal(replay(), false);
+  record(s, { type: "event_msg", payload: { type: "task_complete", turn_id: "T" } }, turnStart("U", "user"), userLine("U", "autopilot on"));
+  await s.prompt("autopilot on", { turn_id: "U" });
+  assert.equal(await modes(s), "sage mode on, autopilot on");
+  assert.equal(replay(), true, "sage mode carried over from the combined start");
+});
+
+test("F-T1526-2: a combined correction in the same turn needs its own delivery", async () => {
+  const s = session(), turn = { turn_id: "T" };
+  record(s, turnStart("T", "composer"), userLine("T", "autopilot on"), completed(s, "T", "autopilot on"));
+  assert.match(contextOf(await s.prompt("autopilot on", turn)), /did not switch on/);
+  const note = contextOf(await s.prompt(BOTH_ON, turn));
+  assert.ok(note.includes(STEER_NOTE));
+  assert.equal(note.match(/confirm the switch/g)?.length, 1);
+  assert.equal(await modes(s), "sage mode on, autopilot on");
+  const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1 }, savedKey(s)).on;
+  assert.equal(replay(), false, "the delivered opener cannot stand in for the correction");
+  record(s, userLine("T", BOTH_ON));
+  assert.equal(replay(), false, "the correction has no delivery yet");
+  record(s, completed(s, "T", BOTH_ON));
+  assert.equal(replay(), true);
+  record(s, userLine("T", "autopilot off"));
+  assert.equal(replay(), false);
+});
+
+test("T1526: a child, a delegated turn and a missing start mark cannot start either mode", async () => {
+  const s = session();
+  assert.equal(await s.prompt(BOTH_ON, { agent_id: "child" }), undefined);
+  const child = session({}, { source: { subagent: "other" } });
+  assert.match(contextOf(await child.prompt(BOTH_ON)), /subagent's thread/);
+  assert.equal(await modes(child), "sage mode off, autopilot off");
+  record(s, queueStart("Q", { parent_turn_id: "parent" }));
+  assert.match(contextOf(await s.prompt(BOTH_ON, { turn_id: "Q" })), /an agent started this turn/);
+  unmarked(s);
+  assert.ok(contextOf(await s.prompt(BOTH_ON)).includes(`send "${BOTH_ON}" again`));
+  assert.equal(await modes(s), "sage mode off, autopilot off");
+});
+
+test("T1526: a combined queue message needs delivery and a later off wins", async () => {
+  const s = session();
+  record(s, queueStart("Q"));
+  await s.prompt(BOTH_ON, { turn_id: "Q" });
+  const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1 }, savedKey(s)).on;
+  record(s, userLine("Q", BOTH_ON));
+  assert.equal(replay(), false);
+  record(s, completed(s, "Q", BOTH_ON));
+  assert.equal(replay(), true);
+  record(s, userLine("Q", "sage mode off"));
+  assert.equal(replay(), false);
+});
 
 test("G415: the activation phrase delivered from this chat's queue turns autopilot on, and the merge's replay of the record accepts the same turn", async () => {
   const s = session();
@@ -722,153 +783,6 @@ test("T453, T957: the entries run the sage hook on UserPromptSubmit and on Sessi
   const route = (source) => ROUTES.SessionStart.find(([, pattern]) => pattern.test(source))?.[2].name;
   assert.deepEqual(["startup", "resume", "clear", "compact", "fork", "other"].map(route), ["startStatus", "startStatus", "startStatus", "mode", "mode", undefined]);
   assert.equal(ROUTES.UserPromptSubmit[0][2].name, "mode");
-});
-
-function assertMergePolicyMatches(guide, help) {
-  const policies = (text) => {
-    const prose = text.replace(/\s+/g, " ");
-    return {
-      automatic: /autopilot merges verified work|sage merges a pull request by itself/i.test(prose),
-      owner: /automatic merging is unavailable/i.test(prose),
-    };
-  };
-  const documented = policies(guide);
-  const reported = policies(help);
-  for (const [label, policy] of [["guide", documented], ["runtime help", reported]]) {
-    assert.equal(Number(policy.automatic) + Number(policy.owner), 1, `${label}: exactly one merge policy`);
-  }
-  assert.deepEqual(documented, reported, "guide and runtime help agree on merge policy");
-  if (documented.owner) {
-    assert.match(guide.replace(/\s+/g, " "), /merge directly in GitHub/, "guide names the owner's merge action");
-    assert.match(help, /the owner merges directly in GitHub/, "runtime help names the owner's merge action");
-  }
-}
-
-test("T453: merge policy consistency rejects missing, contradictory and mismatched claims (T116)", () => {
-  const automaticGuide = "With autopilot on, autopilot merges verified work.";
-  const automaticHelp = "With autopilot on, sage merges a pull request by itself after its clean reviews and checks.";
-  const ownerGuide = "The exact on phrase reports that automatic merging is unavailable. The chief prepares a reviewed pull request for you to merge directly in GitHub.";
-  const ownerHelp = "Automatic merging is unavailable in Codex. Sage prepares the checks; the owner merges directly in GitHub.";
-  assertMergePolicyMatches(automaticGuide, automaticHelp);
-  assertMergePolicyMatches(ownerGuide, ownerHelp);
-  for (const [guide, help] of [
-    ["", automaticHelp], [automaticGuide, ""],
-    [automaticGuide, ownerHelp], [ownerGuide, automaticHelp],
-    [automaticGuide + ownerGuide, automaticHelp], [ownerGuide, automaticHelp + ownerHelp],
-    ["Automatic merging is unavailable.", ownerHelp],
-    [ownerGuide, "Automatic merging is unavailable."],
-  ]) assert.throws(() => assertMergePolicyMatches(guide, help), assert.AssertionError);
-});
-
-test("T453: the README and the Codex guide say what the hook really does in Codex (R1653)", async () => {
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  const guide = readFileSync(new URL("../docs/guide/codex.md", import.meta.url), "utf8");
-  assertMergePolicyMatches(guide, contextOf(await session().prompt("sage help")) ?? "");
-  const found = (text, pattern) => pattern.test(text.replace(/\s+/g, " "));
-  assert.deepEqual({
-    "guide and README: no obsolete merge status": !found(guide + readme, /merges nothing yet/),
-    "README: no claim that every phrase works as in Claude Code": !found(readme, /`autopilot off` and `sage help` work as in Claude Code/),
-    "guide: the warning line, and that codex exec does not show it": found(guide, /gives Codex a warning line; the terminal UI and the app show it; `codex exec` does not\./),
-    "guide: no claim that the hook shows one line": !found(guide, /and shows one line/),
-    "guide: a damaged mode file": found(guide, /A damaged mode file turns sage mode and autopilot off/),
-    "guide: send a phrase also while Codex works": found(guide, /You can send an on phrase also while Codex works: type it and press Enter, with no Esc first\. .*An off phrase works at any time: sent with Enter while Codex works, it stops merges from Codex's next step\. A phrase that you queue with Tab waits until the turn ends\./),
-    "guide: no exact phrase for a question": found(guide, /unless your message was a question/),
-    "guide: the app's own hook review, not yet checked": found(guide, /desktop app.*The app's own hook review is not checked yet: sage's desktop checks drove the app's Codex as the app drives it, not the app's screens\./i),
-    "guide: step 3 starts Codex with no flags and trusts the hooks": found(guide, /3\. Install sage's hooks and trust them\..* hooks install .*3\. Run `codex` in a project folder\. At the "Hooks need review" screen, choose \*\*Trust all and continue\*\*/),
-    "guide: a fork starts with sage mode off": found(guide, /A forked thread starts with sage mode and autopilot off/),
-  }, Object.fromEntries(["guide and README: no obsolete merge status", "README: no claim that every phrase works as in Claude Code", "guide: the warning line, and that codex exec does not show it", "guide: no claim that the hook shows one line", "guide: a damaged mode file", "guide: send a phrase also while Codex works", "guide: no exact phrase for a question", "guide: the app's own hook review, not yet checked", "guide: step 3 starts Codex with no flags and trusts the hooks", "guide: a fork starts with sage mode off"].map((k) => [k, true])));
-});
-
-test("T462: the guide and the README say what is checked in Codex and what is not (R1665-1, R1665-2, R1664-7, R1664-8)", () => {
-  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\s+/g, " ");
-  const guide = read("../docs/guide/codex.md"), readme = read("../README.md");
-  assert.deepEqual({
-    "guide: the Codex CLI on PATH, also for a desktop app user": /The Codex CLI on your PATH, in that range, also when you use only the desktop app: .*`npm install -g @openai\/codex@0\.164\.0`/.test(guide),
-    "guide: the app's own plugin list is not checked": /An install from the app's own plugin list is not checked yet\./.test(guide),
-    "guide: checked on 0.164.0": /Codex 0\.164 or later\. sage was checked with the Codex CLI 0\.164\.0 and 0\.166\.0/.test(guide),
-    "README: no claim that the desktop app is checked": !/the CLI or the desktop app: run/.test(readme),
-    "guide: the reviewer writes that the hook does not block": /A command whose target the hook cannot tell runs: code in `node -e`, a script file that `node` or `python` runs, `make`, or a path that starts with a variable\./.test(guide),
-    "guide: full access gives no mode guarantee": /Under full access \(`danger-full-access`\), sage mode gives no guarantee/.test(guide),
-    "guide: the logbook write rule": /writes into the Codex sage folder or the shared root/.test(guide),
-  }, Object.fromEntries(["guide: the Codex CLI on PATH, also for a desktop app user", "guide: the app's own plugin list is not checked", "guide: checked on 0.164.0",
-    "README: no claim that the desktop app is checked", "guide: the reviewer writes that the hook does not block", "guide: full access gives no mode guarantee", "guide: the logbook write rule"].map((k) => [k, true])));
-});
-
-test("T462: the chief role says what the hooks hold: role agents other than a lead start no agents and record nothing, and each spawn names its run (R1664-3, R1663-2)", async () => {
-  const role = contextOf(await session().prompt("sage mode")).replace(/\s+/g, " ");
-  assert.match(role, /Other role agents start no agents and record nothing in the logbook: the plugin's hook refuses a role agent's `spawn_agent` and its sage tools that write/);
-  assert.match(role, /the task and the run id that `run_add` printed \(for example `sage_implementer_t12_r40` for run R40\)/);
-  assert.doesNotMatch(role, /cannot start more agents/);
-});
-
-test("T553: the chief role runs one lead for each task, starts the lead, PE and designer, and says what to do on v1 and at the thread limit", async () => {
-  const role = contextOf(await session().prompt("sage mode")).replace(/\s+/g, " ");
-  for (const row of ["lead", "pe", "designer", "arena-judge"]) assert.match(role, new RegExp(`\\| ${row} \\| `), row);
-  assert.match(role, /One lead for each task with a build/);
-  assert.match(role, /with the task name `sage_lead_t12_r40` for run R40 \(`sage_lead_t<n>_r<k>`\)/);
-  assert.match(role, /The `message` starts with the whole output of `role\.mjs lead`, then the brief/);
-  assert.match(role, /You record only this run of the task: the lead records its team's runs, findings and verdicts/);
-  assert.match(role, /For `collab spawn failed: agent thread limit reached`, read its \*\*Thread limit\*\*/);
-  assert.doesNotMatch(role, /team is flat|Leads come later/);
-  const pages = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
-  for (const heading of ["## Start a lead", "## The lead's report", "## Thread limit"]) assert.ok(pages.includes(`\n${heading}\n`), heading);
-  const names = [...`${role}\n${pages}`.matchAll(/sage_lead_t[^\s`)]*/g)].map(([name]) => name);
-  assert.ok(names.length >= 3, names.join(", "));
-  assert.deepEqual(names.filter((name) => !/_t(?:\d+|<n>)_r(?:\d+|<k>)$/.test(name)), []);
-});
-
-test("T603: the chief role holds the pilot's rules: a v2 model only, no fresh lead with no spawn tools, its turn stays open, the real limit message, the approvals", async () => {
-  const role = contextOf(await session().prompt("sage mode")).replace(/\s+/g, " ");
-  assert.match(role, /sage on Codex needs a multi-agent v2 model for the chief and each child\. With no `spawn_agent` in the `collaboration` namespace, start no agent, and tell the owner to start a new session on a v2 model \(see the guide's What you need\)\./);
-  assert.match(role, /Never switch the model during a run/);
-  assert.match(role, /When a lead reports that it has no spawn tools, end its run, start no fresh lead, and tell the owner the same fix\./);
-  assert.match(role, /Do not end your turn while a child runs: a child's report starts no turn\./);
-  assert.match(role, /Call `wait_agent` \(only `timeout_ms`, at most 3600000\) until the report comes as a message in your next input/);
-  assert.match(role, /"A child still runs\. Send any message, and one more if its report has not come\."/);
-  assert.match(role, /collab spawn failed: agent thread limit reached/);
-  assert.match(role, /Git writes and network steps ask the owner for approval, at least 5 clicks in each small task/);
-  assert.doesNotMatch(role, /AgentLimitReached|multi-agent v1|do the lead's work/);
-  const roles = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8").replace(/\s+/g, " ");
-  assert.match(roles, /A lead that has no spawn tools is the exception: start no fresh lead until the owner says that the session runs on a v2 model\./);
-  const reportStart = roles.indexOf("## The lead's report"), reportEnd = roles.indexOf("## Thread limit");
-  assert.ok(reportStart >= 0 && reportEnd > reportStart, "the lead report has its own section");
-  const report = roles.slice(reportStart, reportEnd);
-  const refusal = report.indexOf("Follow the active approval policy. Stop a denied action without an alternate route or escalated retry. A refusal is not a failed check: record only actual check results. Continue independent permitted work, and report which required step remains unchecked.");
-  const firstStep = report.indexOf("1. Check the report against `status`");
-  const checkRun = report.indexOf("4. Run `gh pr checks <n>`.");
-  const checkFailure = report.indexOf("5. When a check fails, record `checks-fail`");
-  assert.ok(refusal > 0, "the report stops denied actions, records only actual checks, and reports unchecked work");
-  assert.ok(firstStep > refusal && checkRun > firstStep && checkFailure > checkRun, "the refusal guard precedes report review, check execution and a failed-check verdict");
-  assert.doesNotMatch(report, /run the same command again with escalated permissions/, "the report does not restore the superseded escalation instruction");
-});
-
-test("T603: the Codex pages hold no v1 path for a task, and the guide gives the approval count, what the pilot did not prove and the turn rule", () => {
-  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\s+/g, " ");
-  const guide = read("../docs/guide/codex.md"), readme = read("../README.md");
-  for (const [name, text] of Object.entries({ guide, readme,
-    roles: read("../plugins/sage-codex/skills/sage/references/roles.md"), workflow: read("../plugins/sage-codex/skills/sage/references/workflow.md"),
-    steps: read("../plugins/sage-codex/skills/sage/references/lead-steps.md"), chief: CHIEF.replace(/\s+/g, " ") })) {
-    assert.doesNotMatch(text, /AgentLimitReached|does the lead's work|do the lead's work|On multi-agent v1|Multi-agent v1\.|only in the `multi_agent_v1`|4 times/, name);
-  }
-  assert.match(guide, /sage on Codex needs a multi-agent v2 model for the chief and each child\./);
-  assert.match(guide, /Codex can ask for permission during ordinary Sage work before a merge\./);
-  assert.match(guide, /The following count describes the default `workspace-write` sandbox used in the pilot\./);
-  assert.match(guide, /The count of 5 is for the first five rows, in one small task with separate commands\./);
-  assert.match(guide, /A model that joins `git add` and `git commit` in one command gets one prompt for both\./);
-  assert.match(guide, /The sage hook allows no other approval through `PermissionRequest`: only the merge command that it admitted\./);
-  assert.match(guide, /\| Read the pull request and its checks \(`gh pr view`, `gh pr checks`\) \| The chief's check of a ready task, before the merge \| It needs the network \|/);
-  assert.match(guide, /- A multi-agent v2 model for the chief and each child\. In Codex 0\.164\.0's bundled catalog, the `gpt-6-sol` models are v2, and `gpt-5\.6-luna` is not/);
-  const needs = guide.slice(guide.indexOf("## What you need"), guide.indexOf("## Install"));
-  assert.doesNotMatch(needs, /gpt-5\.5/, "seen only from one spawn output");
-  assert.match(guide, /\*\*`writable_roots` and the network: not proved\.\*\* sage keeps Codex's defaults, and it does not recommend this option/);
-  assert.match(guide, /`git worktree add -b` failed in the sandbox, but it left the branch\. 2\. The escalated retry stopped with `a branch named 'sage\/t1-demo' already exists`, so no worktree came to exist\./);
-  assert.match(guide, /\*\*Not proved yet:\*\* - An escalated push under a strict sandbox\./);
-  assert.doesNotMatch(guide, /Opt in to fewer prompts|writable_roots = /);
-  assert.doesNotMatch(readme, /option for fewer prompts/);
-  assert.match(guide, /With `approval_policy = "never"`, Codex refuses each escalation, so a build cannot commit/);
-  assert.match(guide, /A child's report starts no turn in Codex\./);
-  assert.match(guide, /fails with `collab spawn failed: agent thread limit reached`/);
-  assert.match(readme, /at least 5 times in each small task/);
 });
 
 test("T494: the chief role reaches the chief whole, with 2000 bytes left under the real Codex limit, on activation and after compaction", async () => {

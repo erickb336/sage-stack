@@ -34,7 +34,8 @@ function recordFile(lines, end = "\n") {
   return file;
 }
 const read = (lines, options) => readRecord(recordFile(lines), options);
-const latestKey = (record) => { const s = record.switches.findLast((s) => s.phrase === "autopilot on"); return s ? { turn: s.turn, from: s.i } : { turn: "no-on-yet", from: record.lines }; };
+const BOTH_ON = "sage mode and autopilot on";
+const latestKey = (record) => { const s = record.switches.findLast((s) => s.phrase === "autopilot on" || s.phrase === BOTH_ON); return s ? { turn: s.turn, from: s.i } : { turn: "no-on-yet", from: record.lines }; };
 const sw = (record, mark, key = latestKey(record)) => autopilotSwitch(record, mark, key);
 const decide = (lines, from = 0, key) => {
   const record = read(lines);
@@ -81,6 +82,11 @@ test("T1329: recorded opener activation requires current owner authority and a m
   const mark = { session: META.payload.id, source: "startup", pid: 4242, lines: 1, sage: true };
   const expected = { session: META.payload.id, pid: 4242 };
   assert.equal(onRefusal(read(lines), TURN, mark, expected), undefined);
+  for (const [first, phrase] of [["autopilot on", BOTH_ON], [BOTH_ON, "autopilot on"]]) {
+    const record = read([META, started(TURN, "composer"), owner(TURN, first)]);
+    const { key } = hookOn(record, TURN, mark, { ...expected, phrase });
+    assert.deepEqual(autopilotSwitch(record, mark, key), WAIT, "F-T1526-2: a different on cannot reuse a valid opener");
+  }
   assert.equal(onRefusal(read(lines), TURN, { ...mark, source: "resume", lines: 2 }, expected), undefined, "sole pre-mark active turn with a fresh opener");
   const afterWait = structuredClone(lines);
   afterWait.splice(2, 0, owner(TURN, "WAIT"));
@@ -348,6 +354,43 @@ const typed = (turn, text, client) => [owner(turn, text), delivery(turn, text, c
 const MODE_TURN = [started("mode-turn", "user"), owner("mode-turn", "sage mode")];
 const keyOf = (lines, text = "autopilot on") => { const at = lines.findLastIndex((o) => o.payload.role === "user" && o.payload.content?.[0]?.text === text); return { turn: lines[at].payload.internal_chat_message_metadata_passthrough.turn_id, from: at }; };
 
+const realtime = (type, fields, ordinal) => ({
+  type: "realtime_item", ordinal, payload: { id: `item-${ordinal}`, realtime_session_id: "audio", type, ...fields },
+});
+const audio = [
+  realtime("realtime_session_started", {}, 0),
+  realtime("transcript_segment", { role: "user", text: "autopilot on" }, 1),
+  realtime("bem_item_promoted", { turn_id: TURN, item_id: "promoted", presentation: delivery(TURN, "autopilot on") }, 2),
+  realtime("realtime_session_closed", { outcome: "completed" }, 3),
+];
+
+test("T1527: realtime items count as lines but never as owner messages or delivery evidence", () => {
+  const base = [META, ...MODE_TURN, started(TURN, "composer")];
+  const before = [...base, ...audio];
+  assert.deepEqual(decide(before), WAIT);
+  const lines = [...before, owner(TURN, "autopilot on")];
+  assert.deepEqual(decide(lines, before.length), ON);
+  assert.deepEqual(decide(lines, lines.length), WAIT, "resume excludes the earlier switch");
+  assert.deepEqual(decide([...lines, owner(TURN, "autopilot off"), ...audio]), OFF);
+  const queue = [META, ...MODE_TURN, started(TURN, "queue"), owner(TURN, "autopilot on"), ...audio];
+  assert.deepEqual(decide(queue), UNDELIVERED);
+  assert.deepEqual(decide([...queue, delivery(TURN, "autopilot on")]), ON);
+});
+
+test("T1527: malformed and unknown realtime items refuse even after a valid owner switch", () => {
+  const lines = [META, ...MODE_TURN, started(TURN, "composer"), owner(TURN, "autopilot on")];
+  assert.deepEqual(decide(lines), ON);
+  const [start, segment, promoted, close] = audio;
+  const change = (entry, fields) => ({ ...entry, payload: { ...entry.payload, ...fields } });
+  for (const bad of [
+    { ...start, ordinal: undefined }, { ...start, ordinal: "0" }, change(start, { type: "future" }),
+    change(start, { id: null }), change(start, { realtime_session_id: 1 }),
+    change(segment, { role: false }), change(segment, { text: [] }), change(close, { outcome: undefined }),
+    change(promoted, { turn_id: null }), change(promoted, { item_id: 1 }),
+    change(promoted, { presentation: null }), change(promoted, { presentation: [] }),
+  ]) assert.deepEqual(decide([...lines, bad]), FORM(`line ${lines.length + 1} has an unknown payload`));
+});
+
 test("F-T677-13, T764 (a): an on that joins a running turn counts only with Codex's record of its delivery, with a client message id; an off that joins one always counts", () => {
   const lines = RECORDS["app-steer"];
   assert.equal(lines[0].payload.cli_version, "0.167.0-alpha.3.2");
@@ -518,10 +561,10 @@ test("the switches agree with core's mode rules: an on counts only while sage mo
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on"), ...turn("queue", "sage mode off")]), OFF, "the off form of the mode phrase from a queued message");
   assert.deepEqual(decide([META, ...turn("user", "sage mode"), META, ...turn("exec", "autopilot on")]), NONE, "sage mode does not carry into a new session_meta");
 
-  const phrases = ["sage mode", "sage mode on", "sage mode off", "autopilot on", "autopilot off", "sage help"];
+  const phrases = ["sage mode", "sage mode on", BOTH_ON, "sage mode off", "autopilot on", "autopilot off", "sage help"];
   const sequences = [[]];
   for (let length = 1; length <= 4; length++) for (const s of sequences.filter((q) => q.length === length - 1)) for (const p of phrases) sequences.push([...s, p]);
-  assert.equal(sequences.length, 1 + 6 + 36 + 216 + 1296);
+  assert.equal(sequences.length, 1 + 7 + 49 + 343 + 2401);
   let on = 0;
   for (const sequence of sequences) {
     const lines = [META, ...turn("user", ...sequence)];

@@ -36,7 +36,7 @@ syncBuiltinESMExports();\n`);
     const r = spawnSync("node", LAUNCHER, { input: JSON.stringify({ session_id: "s1", hook_event_name: "PreToolUse", cwd: w, tool_name: "Bash", tool_input: { command: `node ${TOOL} ${WRITE}` } }), env: { ...env, ...extra }, encoding: "utf8", timeout: 60_000 });
     assert.equal(r.status, 0, r.stderr);
     const out = r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : undefined;
-    return out?.permissionDecision === "deny" ? out.permissionDecisionReason : "allowed";
+    return out?.permissionDecision === "deny" ? out.permissionDecisionReason : out?.updatedInput ? `added ${out.updatedInput.command.split(" ").at(-1)}` : "allowed";
   };
   const spied = () => {
     rmSync(spawns, { force: true });
@@ -46,7 +46,7 @@ syncBuiltinESMExports();\n`);
   return { base, env, a, b, w, write, spied };
 }
 
-const SHARED = /each write names its chief: add --chief C1/;
+const SHARED = "added --chief=C1";
 const CHANGES = {
   "the folder moved, and a worktree of another project took its path": ({ base, a, w }) => {
     renameSync(w, join(base, "w-moved"));
@@ -70,9 +70,9 @@ for (const [name, change] of Object.entries(CHANGES)) {
     assert.deepEqual(warm, { answer: "allowed", gits: 0 }, "a later start in the unchanged folder gives the same answer and runs no git");
     change(s);
     const after = s.spied();
-    assert.match(after.answer, SHARED, "the worktree is a's now: the kept answer (b) is stale, so the hook asks git again and refuses the write as a's logbook needs");
+    assert.equal(after.answer, SHARED, "the worktree is a's now: the kept answer (b) is stale, so the hook asks git again and adds the chief id that a's logbook needs");
     assert.ok(after.gits > 0, "the stale answer made the hook ask git");
-    assert.match(s.write(), SHARED, "the next start keeps refusing");
+    assert.equal(s.write(), SHARED, "the next start adds it too");
     assert.equal(claude.projectRoot(s.w), s.a, "the state tool in one process answers a too");
   });
 }
