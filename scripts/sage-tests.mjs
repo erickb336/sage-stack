@@ -599,6 +599,10 @@ test("T584: a large arena is a design arena: candidates, a judge's page, the PE,
   const check = (head) => s.run("merge-check", "--sha", SHA, "--pr", "41", "--head", head);
   assert.equal(check("sage/t1").status, 0, check("sage/t1").stderr);
   assert.equal(check("sage/t1-c1").stderr.trim(), wouldLand("sage/t1-c1", 1, "R1"));
+  const b = store();
+  b.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "large", "--add", "arena", "--why", "no clear answer");
+  b.ok("task", "T1", "set", "state=briefed", ...SKIP);
+  assert.match(b.ok(...candidate("implementer", 1)), /^R1 running · implementer on T1 · sage\/t1-c1 · candidate 1/, "once briefed, a large task may run a build arena");
 });
 
 test("T584: a full arena: two candidates, a judge on a third branch, the verdicts, then the merge check passes the judge and refuses each candidate", () => {
@@ -1142,6 +1146,8 @@ test("T294: one finding of a verdict that is still open or closed keeps the bloc
   s.ok("finding", "move", "T3", "F-T3-1", "--to", "Later");
   s.ok("finding", "triage", "T3", "F-T3-2", "dismiss", "--reason", "not a real problem");
   assert.equal(s.ok("merge-check", "--sha", other), "T3 may merge: 1 clean cycle on this SHA");
+  s.ok("finding", "triage", "T3", "F-T3-2", "fix");
+  assert.equal(s.no("merge-check", "--sha", other), "sage: T3: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.", "dismissed, then triaged fix: the block comes back");
 });
 
 test("T294: a verdict with no link to its findings keeps blocking, and a checks-fail always does", () => {
@@ -4112,6 +4118,8 @@ test("R1203-1, R1203-2: an id that only a milestone's pilot or gate cell, or a t
   byHand(s.dir, "tasks", 0, "T4", () => null);
   byHand(s.dir, "decisions", 1, "T3", () => null);
   assert.match(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Next", "--size", "small"), /^T5 framed/, "T4 is not given again (IDS.tasks waits)");
+  byHand(s.dir, "milestones", 0, "M1", () => null);
+  assert.match(propose(s, "T5", "Next"), /^M2 proposed/, "T1 still names M1, so M1 is not given again (IDS.tasks milestone)");
 });
 
 test("R1208-5: the status milestones line groups the tasks by milestone once, so many milestones and tasks take about the time of one milestone", async () => {
