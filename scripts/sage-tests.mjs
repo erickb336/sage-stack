@@ -3955,6 +3955,8 @@ test("R1209-4: after its pilot is abandoned, a milestone is stuck until a new pi
   assert.equal(rows(s.dir, "gates")[1].question, Q("Approve milestone M1 (round 2)? No task builds before you approve.", "Name: Codex support", "Goal: Codex runs sage too.", "Pilot, runs first:", "  T2: Port the state tool", "Then, each after T2:", "  T1 [abandoned]: Read the Codex hooks", "  T3: Show it on the board"));
   s.ok("gate", "answer", "G2", "--option", "1");
   assert.equal(milestonesLine(s), "milestone M1 · in progress · pilot T2: 0 of 3 merged · T1 abandoned · name: Codex support");
+  for (const t of ["T2", "T3"]) stateIs(s, t, "abandoned");
+  assert.equal(milestonesLine(s), "milestone M1 · needs you · 0 of 3 merged · T1, T2, T3 abandoned · pilot T2 abandoned: choose a new pilot, or drop the milestone · name: Codex support", "every task abandoned is stuck, not done");
 });
 
 test("R1225-2: a concluded pilot lets a started task join; an abandoned pilot does not", () => {
