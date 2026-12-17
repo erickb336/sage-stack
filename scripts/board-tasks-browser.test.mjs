@@ -346,6 +346,15 @@ test("T1061 (F-T1061-3, F-T1061-11): an open task page says so when its task lea
   await page.locator(".stale").filter({ hasText: "The page could not refresh. It shows what it read last, and tries again when the logbook changes." }).waitFor();
 });
 
+test("T1061 (F-T1061-13): a task with no route shows the route as unknown and no steps", async t => {
+  const { page, logbook } = await open(t, {}, "/app/#tasks");
+  editTasks(logbook, task => [task.id === "T40" ? { ...task, route: "" } : task]);
+  await page.goto(`${page.url().split("#")[0]}${taskPage("T40").slice("/app/".length)}`);
+  await taskTitle(page).filter({ hasText: "Sample crash fix" }).waitFor();
+  await page.locator(".about-s p.now").filter({ hasText: /^In progress: the logbook records no route for this task\./ }).waitFor();
+  assert.equal(await page.locator(".trail li").count(), 0);
+});
+
 test("T1061 (F-T1061-33): a row's chief dot is green only for a live chief; a stopped chief is grey, a chief of unknown liveness has a hollow dot named so, and no chief has no dot", async t => {
   const { page } = await open(t, { chiefCases: true }, "/app/#tasks");
   const colour = name => page.evaluate(name => getComputedStyle(document.documentElement).getPropertyValue(name).trim(), name);
