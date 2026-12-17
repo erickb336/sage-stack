@@ -537,8 +537,11 @@ test("T1159 F-T1159-4: when the message holds its answers in a section, the answ
     { t: "field", label: "Approve", text: "The copy rule." }, { t: "field", label: "Choice", text: "Does a viewer copy?" },
     { t: "section", label: "Question 1: Copy rule", body: [{ t: "p", text: "Sample text before the answers." }, { t: "table", head: ["Answer", "Next", "Cost"], rows: [["A: copy", "The chief adds it.", "1 h"], ["B: no copy", "View only.", "none"]], pick: 0 }] },
     { t: "field", label: "Default", text: "Sample default after the answers." }, { t: "field", label: "Due", text: "Sample: no time." }, { t: "field", label: "Next", text: "The chief builds the task." },
-    { t: "page", title: "Sample notes", task: "T1", file: "notes.md" }, { t: "page", title: "Far page", task: "T9", file: "far.md" }] };
+    { t: "page", title: "Far page", task: "T9", file: "far.md" }] };
   const w = await openBoard(t, SIZES[1], { setup: as => {
+    const far = join(as("C1", "pages", "T1"), "..", "T9");
+    mkdirSync(far, { recursive: true });
+    writeFileSync(join(far, "far.md"), "# Far page\n\nA page in a folder of a task that the board does not have.\n");
     writeFileSync(join(tmpdir(), `t1159-nested-${process.pid}.json`), JSON.stringify(nested));
     as("C1", "gate", "add", "T1", "--question", "Which copy rule?", "--options", "A: copy|B: no copy", "--recommend", "A: copy", "--message", join(tmpdir(), `t1159-nested-${process.pid}.json`));
   } });
