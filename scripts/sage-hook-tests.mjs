@@ -10,7 +10,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { NEAR_NOTE, PHRASE_CASES, S, S_ON } from "./fixtures/mode-cases.mjs";
+import { BOTH_ON, NEAR_NOTE, PHRASE_CASES, S, S_ON } from "./fixtures/mode-cases.mjs";
 import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { REPORT_FIELDS } from "../packages/sage-core/report.mjs";
@@ -631,8 +631,23 @@ test("T1429: with the project's setting stable=yes, a push to stable is refused 
   assert.equal(denied(s.send(bash("git push origin HEAD:stable-notes"))), undefined, "a branch whose name starts with stable");
 });
 
+function fixedPushCheckouts(...dirs) {
+  const reads = {};
+  for (const dir of dirs) {
+    for (const words of [["config", "-z", "--list"], ["rev-parse", "--abbrev-ref", "HEAD"]]) {
+      const args = ["-C", dir, ...words];
+      reads[JSON.stringify(args)] = execFileSync("git", args, { encoding: "utf8" });
+    }
+  }
+  const fixture = new URL("./fixtures/push-checkouts.mjs", import.meta.url);
+  return {
+    SAGE_TEST_PUSH_READS: JSON.stringify(reads),
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${fixture.href}`,
+  };
+}
+
 test("a push of the task's branch passes in any form that sends only that branch, also from a checkout of main", () => {
-  const s = session();
+  const s = session(fixedPushCheckouts(FEATURE, MAIN_CHECKOUT));
   s.send(prompt("sage mode"));
   const pass = [
     "git push -u origin claude/t1",
@@ -661,12 +676,13 @@ test("a push of the task's branch passes in any form that sends only that branch
 });
 
 test("T536: no push reaches the default branch through a remote with another name; the task's branch goes to any remote", () => {
-  const s = session();
-  s.send(prompt("sage mode"));
   const dir = checkout("claude/t1");
   const git = (...args) => assert.equal(spawnSync("git", ["-C", dir, ...args]).status, 0, args.join(" "));
   git("remote", "rename", "origin", "github");
   git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/main");
+  const checkoutReads = fixedPushCheckouts(dir);
+  const s = session(checkoutReads);
+  s.send(prompt("sage mode"));
   const refused = (command, why) => assert.match(denied(s.send(bash(command, dir))) ?? "allowed", why, command);
   const passes = (command) => assert.equal(denied(s.send(bash(command, dir))), undefined, command);
   for (const command of ["git push github HEAD:main", "git push github HEAD:refs/heads/main", "git push --all github"]) refused(command, TO_MAIN);
@@ -686,13 +702,13 @@ test("T536: no push reaches the default branch through a remote with another nam
   refused("cd ~ && gh repo sync", /^sage: gh repo sync writes a branch on GitHub/);
   passes("op run -- gh repo sync");
   passes("cp /usr/bin/git /tmp/git-copy");
-  const trunk = session({ FAKE_DEFAULT_BRANCH: "trunk" });
+  const trunk = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "trunk" });
   trunk.send(prompt("sage mode"));
   const trunkSays = (command) => denied(trunk.send(bash(command, dir))) ?? "allowed";
   assert.match(trunkSays("git push github trunk"), /^sage: trunk is the default branch of github: work reaches main only through a pull request/);
   assert.equal(trunkSays("git push github topic"), "allowed");
   assert.equal(trunkSays("git push github claude/t1"), "allowed");
-  const unread = session({ FAKE_DEFAULT_BRANCH: "fail" });
+  const unread = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "fail" });
   unread.send(prompt("sage mode"));
   assert.match(denied(unread.send(bash("git push github claude/t1", dir))) ?? "allowed", /^sage: the hook cannot read the default branch of acme\/project from GitHub/);
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(dir, ".git/info/exclude"), content: "x" }, { cwd: dir }), ...AGENT })), undefined);
@@ -701,7 +717,7 @@ test("T536: no push reaches the default branch through a remote with another nam
 const FAKE_GH = (() => {
   const dir = mkdtempSync(join(tmpdir(), "sage-fake-gh-"));
   writeFileSync(
-    join(dir, "gh"),
+    join(dir, "other.cjs"),
     `#!/usr/bin/env node
 const fs = require("fs");
 const args = process.argv.slice(2);
@@ -713,12 +729,6 @@ if (args[0] === "pr" && args[1] === "view") {
   else process.stdout.write(JSON.stringify({ headRefName: head, isCrossRepository: process.env.FAKE_PR_FORK === "1" }));
   return;
 }
-if (args[0] === "api" && args.at(-1) === ".default_branch") {
-  const name = process.env.FAKE_DEFAULT_BRANCH ?? "main";
-  if (name === "fail" || process.env.GH_HOST || process.env.GH_REPO) process.exit(1);
-  process.stdout.write(name + "\\n");
-  return;
-}
 if (args[0] !== "sleep" && args[0] !== "stubborn") process.exit(1);
 const stubborn = args[0] === "stubborn";
 if (stubborn) process.on("SIGTERM", () => {});
@@ -726,18 +736,20 @@ setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), s
 `,
     { mode: 0o755 },
   );
-  return dir;
-})();
-const PREPARED_GH = (() => {
-  const dir = join(FAKE_GH, "first");
-  mkdirSync(dir);
   writeFileSync(join(dir, "gh"), `#!/bin/sh
-if [ "$1" != api ] || [ "$4" != --include ]; then exec "$FAKE_GH_OTHER" "$@"; fi
-[ "$#" = 5 ] && [ "$2" = --hostname ] && [ "$3" = github.com ] && [ -z "$GH_HOST$GH_REPO" ] || exit 1
+other="\${0%/*}/other.cjs"
+if [ "$1" != api ] || [ "$2" != --hostname ]; then exec "$other" "$@"; fi
+[ "$3" = github.com ] && [ -z "$GH_HOST$GH_REPO" ] || exit 1
+if [ "$#" = 6 ] && [ "$5" = --jq ] && [ "$6" = .default_branch ]; then
+  [ "$FAKE_DEFAULT_BRANCH" != fail ] || exit 1
+  printf '%s\\n' "\${FAKE_DEFAULT_BRANCH-main}"
+  exit 0
+fi
+[ "$#" = 5 ] && [ "$4" = --include ] && [ -n "$FAKE_GH_ANSWERS" ] || exit 1
 while read -r endpoint index result; do
   [ "$endpoint" = "$5" ] || continue
   case "$result" in
-    sleep|stubborn) exec "$FAKE_GH_OTHER" "$result" ;;
+    sleep|stubborn) exec "$other" "$result" ;;
   esac
   cat "$FAKE_GH_ANSWERS.$index" || exit 1
   exit "$result"
@@ -759,7 +771,7 @@ const BLANK = {
   [`repos/o/r/git/trees/${TREE_SHA}?recursive=1`]: { status: 200, body: { sha: TREE_SHA, truncated: false, tree: blobs(Array.from({ length: 12 }, (_, n) => `f${String(n + 1).padStart(2, "0")}`)) } },
 };
 const firstSession = (env = {}) => {
-  const s = session({ PATH: `${PREPARED_GH}:${process.env.PATH}`, FAKE_GH_OTHER: join(FAKE_GH, "gh"), ...env });
+  const s = session(env);
   const answers = join(s.dir, "answers");
   s.vars.FAKE_GH_ANSWERS = answers;
   s.github = (more = {}) => {
@@ -784,7 +796,7 @@ const NOT_FIRST = (why) => new RegExp(`^sage: this command creates main on githu
 
 test("the first creation of main on GitHub, in the one gh api form, asks the user with the literal destination (T24)", () => {
   const s = firstSession({ GH_HOST: "ghe.example.com", GH_REPO: "evil/repo" });
-  const off = session({ PATH: `${FAKE_GH}:${process.env.PATH}` });
+  const off = session();
   assert.equal(off.send(bash(CREATE)), undefined, "outside sage mode the hook judges nothing");
   assert.equal(asked(s.send(bash(CREATE))), ASKED, "GH_HOST and GH_REPO in the session do not change where the hook looks");
   const bare = mkdtempSync(join(tmpdir(), "sage-no-repo-"));
@@ -1236,6 +1248,16 @@ const OFF = "autopilot off";
 test("owner: a plain prompt in the captured 7-field input is the owner's, and switches autopilot on", async () => {
   assert.equal(await modesAfter([...IN_SAGE_MODE, CAPTURED(ON)]), "sage mode on, autopilot on");
   assert.equal(await modesAfter([CAPTURED("sage mode")]), "sage mode on, autopilot off");
+  const both = await modesAfter([CAPTURED(BOTH_ON)], { notes: true });
+  assert.equal(both.modes, "sage mode on, autopilot on");
+  assert.equal(both.note.match(/confirm the switch/g)?.length, 1);
+  assert.match(both.note, /sage mode is on, and autopilot is on\./);
+  for (const message of [CAPTURED(QUEUED(BOTH_ON)), CAPTURED(HAND_BACK(BOTH_ON)), { ...CAPTURED(BOTH_ON), agent_id: "worker" }]) {
+    assert.equal(await modesAfter([message]), "sage mode off, autopilot off");
+  }
+  const stopped = await modesAfter([CAPTURED(`${BOTH_ON}\n${QUEUED(OFF)}`)], { notes: true });
+  assert.equal(stopped.modes, "sage mode on, autopilot off");
+  assert.match(stopped.note, /sage mode is on, and autopilot is off\./);
 });
 
 test("owner: an agent's hand-back report or a task notification with a phrase switches nothing; the owner's text after it does", async () => {

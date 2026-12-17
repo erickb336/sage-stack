@@ -34,7 +34,8 @@ function recordFile(lines, end = "\n") {
   return file;
 }
 const read = (lines, options) => readRecord(recordFile(lines), options);
-const latestKey = (record) => { const s = record.switches.findLast((s) => s.phrase === "autopilot on"); return s ? { turn: s.turn, from: s.i } : { turn: "no-on-yet", from: record.lines }; };
+const BOTH_ON = "sage mode and autopilot on";
+const latestKey = (record) => { const s = record.switches.findLast((s) => s.phrase === "autopilot on" || s.phrase === BOTH_ON); return s ? { turn: s.turn, from: s.i } : { turn: "no-on-yet", from: record.lines }; };
 const sw = (record, mark, key = latestKey(record)) => autopilotSwitch(record, mark, key);
 const decide = (lines, from = 0, key) => {
   const record = read(lines);
@@ -81,6 +82,11 @@ test("T1329: recorded opener activation requires current owner authority and a m
   const mark = { session: META.payload.id, source: "startup", pid: 4242, lines: 1, sage: true };
   const expected = { session: META.payload.id, pid: 4242 };
   assert.equal(onRefusal(read(lines), TURN, mark, expected), undefined);
+  for (const [first, phrase] of [["autopilot on", BOTH_ON], [BOTH_ON, "autopilot on"]]) {
+    const record = read([META, started(TURN, "composer"), owner(TURN, first)]);
+    const { key } = hookOn(record, TURN, mark, { ...expected, phrase });
+    assert.deepEqual(autopilotSwitch(record, mark, key), WAIT, "F-T1526-2: a different on cannot reuse a valid opener");
+  }
   assert.equal(onRefusal(read(lines), TURN, { ...mark, source: "resume", lines: 2 }, expected), undefined, "sole pre-mark active turn with a fresh opener");
   const afterWait = structuredClone(lines);
   afterWait.splice(2, 0, owner(TURN, "WAIT"));
@@ -555,10 +561,10 @@ test("the switches agree with core's mode rules: an on counts only while sage mo
   assert.deepEqual(decide([META, ...turn("user", "sage mode", "autopilot on"), ...turn("queue", "sage mode off")]), OFF, "the off form of the mode phrase from a queued message");
   assert.deepEqual(decide([META, ...turn("user", "sage mode"), META, ...turn("exec", "autopilot on")]), NONE, "sage mode does not carry into a new session_meta");
 
-  const phrases = ["sage mode", "sage mode on", "sage mode off", "autopilot on", "autopilot off", "sage help"];
+  const phrases = ["sage mode", "sage mode on", BOTH_ON, "sage mode off", "autopilot on", "autopilot off", "sage help"];
   const sequences = [[]];
   for (let length = 1; length <= 4; length++) for (const s of sequences.filter((q) => q.length === length - 1)) for (const p of phrases) sequences.push([...s, p]);
-  assert.equal(sequences.length, 1 + 6 + 36 + 216 + 1296);
+  assert.equal(sequences.length, 1 + 7 + 49 + 343 + 2401);
   let on = 0;
   for (const sequence of sequences) {
     const lines = [META, ...turn("user", ...sequence)];

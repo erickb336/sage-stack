@@ -29,7 +29,7 @@ The design of the two provider plugins is in [Separate provider packages](../des
 | sage mode: agent caps in code | Yes | Yes. At the project cap (`max_agents`, 10 by default), the state tool queues the next run and the gate gives its place. Codex can reach its own [thread limit](#what-you-need) first. |
 | Autopilot | Yes | Yes, in Codex 0.164 and later: autopilot merges verified work with sage's merge command, with no prompt for the merge ([Autopilot in Codex](#autopilot-in-codex)). The hook refuses `gh pr merge` in every mode |
 | The merge rule, the no-edit rules and the `.codex` rule | Yes | Yes, in the plugin's hooks ([The rules in Codex](#the-rules-in-codex)) |
-| The mode phrases (`sage mode`, `sage mode off`, `autopilot on`, `autopilot off`, `sage help`) | Yes | Yes |
+| The mode phrases (`sage mode`, `sage mode on`, `sage mode and autopilot on`, `sage mode off`, `autopilot on`, `autopilot off`, `sage help`) | Yes | Yes |
 | The board phrases (`show board`, `show status`) | Yes | Yes: the hook gives the chief the same board note as in Claude Code. The board in the browser starts after you approve one prompt ([The board in Codex](#the-board-in-codex)) |
 
 A project can use one [shared logbook](using-sage.md#shared-logbooks) for Claude and Codex, in `~/.sage` (or `SAGE_SHARED_HOME`). A new project gets one when both plugins are updated, and the chief can [move an existing project](using-sage.md#move-an-existing-project) into one. A project that did not move keeps its Codex logbook in `~/.codex/sage` (or `CODEX_HOME`), apart from Claude's.
@@ -280,17 +280,18 @@ Send each phrase alone, as the whole message, in any letter case.
 
 | Say | What happens in Codex |
 | --- | --- |
-| `sage mode` | The session becomes your chief of staff: the hook adds the chief's role to that turn. Send your request next. |
+| `sage mode` or `sage mode on` | The session becomes your chief of staff: the hook adds the chief's role to that turn. Send your request next. |
+| `sage mode and autopilot on` | Turn on both in one message, even if sage mode is already on. The chief confirms both settings in one line. |
 | `sage mode off` | A normal session again. Autopilot goes off too. The hook adds the role no more, also after a compaction. |
 | `autopilot on` / `autopilot off` | Autopilot turns on, while sage mode is on, or off. With autopilot on, autopilot merges verified work: the chief runs sage's merge command after the clean cycles and a passing merge check, with no prompt for the merge ([Autopilot in Codex](#autopilot-in-codex)). |
 | `sage help` | Every phrase, and whether sage mode and autopilot are on. |
 
-- To turn on autopilot, send `sage mode`, then `autopilot on`, each alone. Merges also need Codex 0.164 or later, and `node` and `gh` outside the folders that Codex's sandbox can write ([Autopilot in Codex](#autopilot-in-codex)).
+- To turn on both, send `sage mode and autopilot on` alone. You can still send `sage mode`, then `autopilot on`, each alone. Merges also need Codex 0.164 or later, and `node` and `gh` outside the folders that Codex's sandbox can write ([Autopilot in Codex](#autopilot-in-codex)).
 - Send the on phrase with no image. A phrase counts only as the whole message, and an image is part of the message. Codex gives the hook only the text, so the chief can confirm the switch, but sage's merge rule reads the whole message in Codex's record: with an image, the on counts for nothing, and merges wait for you.
 - With autopilot off, the chief prepares a reviewed pull request for you to merge in GitHub. It reports the PR link, exact head commit and evidence.
 - You can send an on phrase also while Codex works: type it and press Enter, with no Esc first. It joins the running turn, and the chief says that it counts once Codex's record shows it in that turn. Until then, merges wait.
 - An off phrase works at any time: sent with Enter while Codex works, it stops merges from Codex's next step. A phrase that you queue with Tab waits until the turn ends. In the terminal UI, an on phrase that you queue with Tab starts the next turn when the current turn ends, and counts there.
-- One rule decides which on phrase counts. The hook, the gate and the merge command share it (`ownerOn` in the plugin's `hooks/owner-record.mjs`). An on phrase counts when all of these hold:
+- One rule decides which on phrase counts. The hook, the gate and the merge command share it (`autopilotSwitch` in the plugin's `hooks/owner-record.mjs`). An on phrase counts when all of these hold:
   - it is your exact phrase, as the whole message, text only, and Codex marks each part of it as the user's;
   - its turn is a root turn that a person or this chat's queue started (see the origins below), with no parent turn and no agent path, and an agent's message did not open that turn;
   - it is after the session start mark. Codex runs the start hook in the first turn of a start or a resume, before anyone speaks in it, so the mark is the start of the latest running turn with no message yet, or else the end of the record; an earlier turn that never ended and has a message blocks no merge, and its on phrase never counts. An earlier turn that never ended and has no message can block merges until the next start or resume (see [Limits of autopilot in Codex](#autopilot-in-codex)). When the hook cannot read the record, it saves no mark and gives a warning with the cause and the step, and merges wait until the next start or resume;

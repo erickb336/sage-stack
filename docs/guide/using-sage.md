@@ -43,6 +43,7 @@ Send each phrase as a message of its own. Sage mode and autopilot switch only on
 | Send this, alone | What happens |
 | --- | --- |
 | `sage mode` or `sage mode on` | The session becomes your chief of staff. Send your request in the next message. |
+| `sage mode and autopilot on` | Turn on both in one message. The chief confirms both settings in one line. The same reviews and checks apply. |
 | `sage mode off` | A normal session again, for the rest of the session. Autopilot goes off too. |
 | `autopilot on` | While sage mode is on: verified pull requests merge by themselves after their clean cycles. |
 | `autopilot off` | Verified pull requests wait for you again. |
