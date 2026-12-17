@@ -186,11 +186,12 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
 
 test("F-T1119-3: the pairing card holds its whole command and the Copy button at 1440 px and 390 px, on the Overview and in the question view, and the page does not scroll sideways", async t => {
   const w = await openBoard(t, { copy: "sage plugin" }), { page } = w;
-  const card = page.locator("form.pair");
+  const card = page.locator("form.pair"), command = `node '${w.cli}' board --pair`;
   await card.locator("code").waitFor();
+  assert.equal(await card.locator("code").textContent(), command, "T1119: the card shows this board's own pairing command");
   await card.getByRole("button", { name: "Copy", exact: true }).click();
   await card.getByRole("button", { name: "Copied", exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await card.locator("code").textContent(), "T1119: Copy copies the command that the card shows");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command, "T1119: Copy copies the command that the card shows");
   const fits = async where => {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -210,6 +211,7 @@ test("F-T1119-3: the pairing card holds its whole command and the Copy button at
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("link", { name: MESSAGE.title }).click();
   await page.getByRole("heading", { name: MESSAGE.title, level: 1 }).waitFor();
+  assert.equal(await page.locator("form.pair code").textContent(), command, "T1119: the question view shows the same command");
   await fits("question");
   assert.deepEqual(w.problems, []);
 });

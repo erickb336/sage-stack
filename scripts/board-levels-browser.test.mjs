@@ -503,6 +503,10 @@ test("T1397: a double click or a double press of 1 on the big sentence answers o
     await settle();
     await shot(page, `double-press-settled-${level}-1440`);
     const shown = await question.getAttribute("data-need"), id = shown.split("/").pop();
+    if (level === "project") {
+      const listed = await page.locator(".lv-part[data-part=needs] [data-need]").evaluateAll(rows => rows.map(row => row.dataset.need));
+      assert.ok(listed.length > 0 && !listed.includes(shown), `T1396: Needs you lists the other questions, not the one in the big sentence: ${shown} in ${listed}`);
+    }
     await choice.click();
     assert.equal((await until(page, () => w.answered(id)))?.answer, "yes", "one click on a question that has settled answers it");
     await page.locator(`main [data-answered="${shown}"]`).getByRole("button", { name: "Undo" }).click();

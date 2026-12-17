@@ -537,7 +537,7 @@ test("T1159 F-T1159-4: when the message holds its answers in a section, the answ
     { t: "field", label: "Approve", text: "The copy rule." }, { t: "field", label: "Choice", text: "Does a viewer copy?" },
     { t: "section", label: "Question 1: Copy rule", body: [{ t: "p", text: "Sample text before the answers." }, { t: "table", head: ["Answer", "Next", "Cost"], rows: [["A: copy", "The chief adds it.", "1 h"], ["B: no copy", "View only.", "none"]], pick: 0 }] },
     { t: "field", label: "Default", text: "Sample default after the answers." }, { t: "field", label: "Due", text: "Sample: no time." }, { t: "field", label: "Next", text: "The chief builds the task." },
-    { t: "page", title: "Sample notes", task: "T1", file: "notes.md" }] };
+    { t: "page", title: "Sample notes", task: "T1", file: "notes.md" }, { t: "page", title: "Far page", task: "T9", file: "far.md" }] };
   const w = await openBoard(t, SIZES[1], { setup: as => {
     writeFileSync(join(tmpdir(), `t1159-nested-${process.pid}.json`), JSON.stringify(nested));
     as("C1", "gate", "add", "T1", "--question", "Which copy rule?", "--options", "A: copy|B: no copy", "--recommend", "A: copy", "--message", join(tmpdir(), `t1159-nested-${process.pid}.json`));
@@ -553,4 +553,6 @@ test("T1159 F-T1159-4: when the message holds its answers in a section, the answ
   });
   assert.ok(order.section >= 0 && order.section < order.before && order.before < order.answers && order.answers < order.after, `the answers sit where the message holds them: ${JSON.stringify(order)}`);
   assert.equal(order.tables, 0, "the answers show once, as the answers, not again as a table");
+  await page.locator(".mat").filter({ hasText: "Far page" }).click();
+  assert.equal(await page.locator(".viewer .note").textContent(), "The board does not show this page: it has no task T9 in the logbook of this question.", "F-T1121-19: a page of a task that the board does not have says the true reason");
 });
