@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -28,7 +28,7 @@ async function open(t, options = {}, { path = "/app/#overview", theme = "dark", 
     const row = { id, task, role, chief, round: "0", status: "failed", started: at(started), ended: at(ended) };
     return `${columns.map(column => row[column] ?? "").join("\t")}\n`;
   }).join(""));
-  writeFileSync(join(logbook, "..", "config.json"), JSON.stringify({ max_agents: JSON.parse(readFileSync(join(logbook, "config.json"), "utf8")).max_agents, ...limits }));
+  if (existsSync(join(logbook, "config.json"))) writeFileSync(join(logbook, "..", "config.json"), JSON.stringify({ max_agents: JSON.parse(readFileSync(join(logbook, "config.json"), "utf8")).max_agents, ...limits }));
   if (twin) {
     const other = join(dir, "logbooks", "other-app-def456");
     cpSync(writeTasksLogbook(join(dir, "other"), join(dir, "worktrees2"), new Date(now).toISOString(), { agents: true, chiefCases: true }), other, { recursive: true });
