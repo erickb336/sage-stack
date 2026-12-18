@@ -2,7 +2,7 @@
 name: sage-help
 description: "Help with sage: how to set it up, switch sage mode and autopilot, read the board, answer the chief's questions, pick a skill or a principle, fix a run that went wrong, and find where sage keeps its files. The user types /sage:sage-help (or /sage-help) with a question. Load it only when the user types it; do not load it on your own. Claude Code only."
 license: MIT
-allowed-tools: Read, Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/README.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/using-sage.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/board.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/learn-sage.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/how-it-works.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/principles.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/faq.md)
+allowed-tools: Read, Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/README.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/install.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/sage-mode.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/questions.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/troubleshooting.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/reference.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/board.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/learn-sage.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/how-it-works.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/principles.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/faq.md)
 ---
 
 # sage help
@@ -33,7 +33,7 @@ Give only the phrases that this map or the source writes, letter for letter: do 
   curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/<path>
   ```
 
-  The paths: `README.md`, `docs/guide/using-sage.md`, `docs/guide/board.md`, `docs/guide/learn-sage.md`, `docs/guide/how-it-works.md`, `docs/guide/principles.md` and `docs/guide/faq.md`.
+  The paths: `README.md`, `docs/guide/install.md`, `docs/guide/sage-mode.md`, `docs/guide/questions.md`, `docs/guide/troubleshooting.md`, `docs/guide/reference.md`, `docs/guide/board.md`, `docs/guide/learn-sage.md`, `docs/guide/how-it-works.md`, `docs/guide/principles.md` and `docs/guide/faq.md`.
 
 - **A plugin file** is in the installed plugin. Claude Code prints this skill's base directory above these instructions. Read the file at the path that the **Read** line gives, from that directory: for example `<base directory>/../../agents/chief-of-staff.md`.
 
@@ -56,13 +56,13 @@ When the picked group has two or more sections, ask a second choice question wit
 
 **Read:** the README, section "Quick start", and `docs/guide/faq.md`.
 
-Install the plugin, then start a new session: a session that is already open does not get the new skills and hooks. The [Quick start](https://github.com/erickb336/sage-stack/blob/main/README.md#quick-start) has the install commands, which the user runs in a terminal. [To update sage](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#to-update-sage) gives the update command. The [FAQ](https://github.com/erickb336/sage-stack/blob/main/docs/guide/faq.md) says which projects fit and what sage costs.
+Install the plugin, then start a new session: a session that is already open does not get the new skills and hooks. The [Quick start](https://github.com/erickb336/sage-stack/blob/main/README.md#quick-start) has the install commands, which the user runs in a terminal. [Update](https://github.com/erickb336/sage-stack/blob/main/docs/guide/install.md#update) gives the update command. The [FAQ](https://github.com/erickb336/sage-stack/blob/main/docs/guide/faq.md) says which projects fit and what sage costs.
 
 ## Switch sage mode or autopilot
 
-**Read:** `docs/guide/using-sage.md`, section "Every phrase".
+**Read:** `docs/guide/sage-mode.md`, section "Every phrase".
 
-sage mode makes the session the user's chief of staff. Autopilot lets verified pull requests merge without the user. Autopilot is off until the user turns it on. A switch needs the exact phrase as the user's whole message, in any letter case, with at most one full stop: "sage mode" or "sage mode on" turns the mode on, "sage mode off" turns it off, and "autopilot on" and "autopilot off" switch autopilot, which needs sage mode on. A message with more words switches nothing, so the request goes in the next message. The message "sage help" lists every phrase. The rules are in [Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#every-phrase): link that table, and do not copy it.
+sage mode makes the session the user's chief of staff. Autopilot lets verified pull requests merge without the user. Autopilot is off until the user turns it on. A switch needs the exact phrase as the user's whole message, in any letter case, with at most one full stop: "sage mode" or "sage mode on" turns the mode on, "sage mode off" turns it off, and "autopilot on" and "autopilot off" switch autopilot, which needs sage mode on. A message with more words switches nothing, so the request goes in the next message. The message "sage help" lists every phrase. The rules are in [Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/sage-mode.md#every-phrase): link that table, and do not copy it.
 
 ## Show the board
 
@@ -74,9 +74,9 @@ When another program on the Mac uses the board's port, link [Change the board's 
 
 ## Answer the chief's questions
 
-**Read:** `docs/guide/using-sage.md`, section "When the chief asks you".
+**Read:** `docs/guide/questions.md`, section "When the chief asks".
 
-The chief asks at most once per task, in one batch of product questions. Each question has options, a recommendation and a default. The user picks an option on the choice card, or answers in their own words, and the chief records the answer as theirs. An open question also shows under "Needs you" on the board. [When the chief asks you](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#when-the-chief-asks-you) gives the exceptions that can ask again.
+The chief asks at most once per task, in one batch of product questions. Each question has options, a recommendation and a default. The user picks an option on the choice card, or answers in their own words, and the chief records the answer as theirs. An open question also shows under "Needs you" on the board. [When the chief asks](https://github.com/erickb336/sage-stack/blob/main/docs/guide/questions.md#when-the-chief-asks) gives the exceptions that can ask again.
 
 ## What sage does alone, and what it asks
 
@@ -116,17 +116,17 @@ Each role agent of sage mode starts with the principles of its role, so the user
 
 ## Fix a run that went wrong
 
-**Read:** `docs/guide/using-sage.md`, section "Troubleshooting", and `docs/guide/how-it-works.md`, section "A task's life".
+**Read:** `docs/guide/troubleshooting.md`, and `docs/guide/how-it-works.md`, section "A task's life".
 
 | The user sees | What to do |
 | --- | --- |
-| A mode did not switch | The phrase must be the user's whole message, with no other words. A phrase sent while Claude works counts as when it is sent alone, also an on phrase. The message "sage help" lists every phrase. See [Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#every-phrase). |
-| Merges must stop now | Send the autopilot off phrase alone ([Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#every-phrase)). Pull requests then wait for the user. |
-| The user wants a normal session again | Send the off phrase of sage mode ([Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#every-phrase)). It holds for the rest of the session, also in a session that started as the chief. |
+| A mode did not switch | The phrase must be the user's whole message, with no other words. A phrase sent while Claude works counts as when it is sent alone, also an on phrase. The message "sage help" lists every phrase. See [Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/sage-mode.md#every-phrase). |
+| Merges must stop now | Send the autopilot off phrase alone ([Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/sage-mode.md#every-phrase)). Pull requests then wait for the user. |
+| The user wants a normal session again | Send the off phrase of sage mode ([Every phrase](https://github.com/erickb336/sage-stack/blob/main/docs/guide/sage-mode.md#every-phrase)). It holds for the rest of the session, also in a session that started as the chief. |
 | A task waits and nothing moves | Show the board: an open question under "Needs you" holds the task until the user answers. A task in the held state waits for the user: for an answer to a product question, or, after 3 repair rounds that did not make it clean, for the user to choose what comes next. The chief asks one question with options, a recommendation and a default; the user picks one or answers in their own words. A task in the replan state waits for a new plan. A task of a milestone waits for the user's approval of the milestone's breakdown (a question under "Needs you" on its pilot task), then for its pilot to merge; `status` shows what each task waits for. Link [the chief's instructions](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/agents/chief-of-staff.md), step 4 (an escalation when the tool says held or replan). |
 | A pull request does not merge | A merge needs its clean cycles on the exact head commit. A new commit starts again from cycle 1, except a clean merge of main that keeps the pull request's own change the same and passes CI ([A task's life](https://github.com/erickb336/sage-stack/blob/main/docs/guide/how-it-works.md#a-tasks-life)). Tell the chief what to do with it in your own words. |
-| An agent must stop | There is no fixed phrase: the user tells the chief in their own words. Give this example as the prompt, letter for letter: "stop the run on T3" (the user replaces T3 with the task id). The agent's slot frees as soon as the agent ends, fails or is stopped ([Rules held in code](https://github.com/erickb336/sage-stack/blob/main/docs/design/rules-in-code.md)). |
-| A new version of sage has no effect | Start a new session ([To update sage](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#to-update-sage)). |
+| An agent must stop | There is no fixed phrase: the user tells the chief in their own words. Give this example as the prompt, letter for letter: "stop the run on T3" (the user replaces T3 with the task id). The agent's slot frees as soon as the agent ends, fails or is stopped ([The agent limit](https://github.com/erickb336/sage-stack/blob/main/docs/guide/limits.md#the-agent-limit)). |
+| A new version of sage has no effect | Start a new session ([Update](https://github.com/erickb336/sage-stack/blob/main/docs/guide/install.md#update)). |
 
 ## Where sage keeps things
 
@@ -143,7 +143,7 @@ To see the exact folders, the user first sends the on phrase of sage mode as a m
 Make the pages folder of T3, and print its path and the path of this project's logbook.
 ```
 
-Link [Where sage keeps things](https://github.com/erickb336/sage-stack/blob/main/docs/guide/using-sage.md#where-sage-keeps-things).
+Link [Where sage keeps things](https://github.com/erickb336/sage-stack/blob/main/docs/guide/reference.md#where-sage-keeps-things).
 
 ## Close calls
 

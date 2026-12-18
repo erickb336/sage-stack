@@ -1,0 +1,78 @@
+# Sage mode and the phrases
+
+In sage mode, the session is your chief of staff: it frames your requests as tasks, starts the agents, and asks you only what it must. You switch it with short phrases. This page gives every phrase and its rules, in Claude Code and in Codex.
+
+## Every phrase
+
+<!-- The phrases table comes from the code (scripts/guide-tables.mjs): change the code, then run npm run build. -->
+
+Send each switch phrase alone, as the whole message:
+
+| Phrase | What it does |
+| --- | --- |
+| `sage mode` | It turns sage mode on. |
+| `sage mode on` | It turns sage mode on. |
+| `sage mode and autopilot on` | It turns on both sage mode and autopilot. |
+| `sage mode off` | It turns sage mode off, and autopilot with it. |
+| `autopilot on` | It turns autopilot on, while sage mode is on. |
+| `autopilot off` | It turns autopilot off. |
+| `sage help` | It lists every phrase, and whether sage mode and autopilot are on. |
+
+Put a board phrase at the start of a message:
+
+| Phrase | What it does |
+| --- | --- |
+| `show board` or `sage board` | It shows the board of this project, and the address of the local board server. |
+| `show board for all` or `sage board for all projects` | It shows the board of every project. |
+| `show board for <project>` or `sage board for <project>` | It shows the board of one project. |
+| `show board <task id>` or `board <task id>` | It shows one task in full. |
+| `show status` or `sage status` | It shows the task states, the agents and what needs you. |
+
+In Codex, the message `Raise this project's Sage agent limit to <n>`, alone, raises the agent limit to <n>, at most 50.
+
+<!-- The end of the phrases table. -->
+
+These words work inside a request, and switch nothing:
+
+- `arena` or `arena <n>`: the chief runs an [arena](how-it-works.md#the-arena) for the design, with 3 candidates or the number that you give. A large task of kind ui or design gets an arena by default; `no arena` drops it.
+- "Archive this project", or "restore it": the chief sets `config archived=yes` (or `no`). An archived project keeps its logbook, takes no new task and merges nothing ([Archive a project](board.md#archive-a-project)).
+
+<a href="../assets/tip-start-light.svg">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/tip-start-dark.svg">
+  <img alt="The toad sage's tip: to switch sage mode on, send the words sage mode alone, with no quote marks. To switch it off, send the words sage mode off alone. With any other words, the message switches nothing." src="../assets/tip-start-light.svg" width="100%">
+</picture>
+</a>
+
+## The exact phrase
+
+A switch needs the exact phrase as the whole message. The hook removes the spaces at the ends, ignores the letter case and allows one full stop at the end. Nothing else counts: no other words, no question mark, no quote mark and no look-alike letter.
+
+- So "sage mode. Fix the crash" switches nothing. Send `sage mode` first, then the request in a new message.
+- A message near a phrase switches nothing, and the chief asks you for the exact phrase, unless your message was a question.
+- Autopilot turns on only while sage mode is on. `sage mode off` turns autopilot off too.
+- Only your own text counts. A phrase inside an agent's report, a notice or another session's message never turns a mode on.
+- A documented limit: two sources look like your text to the hook, a prompt that Claude schedules for itself and a line written to the session's inbox.
+
+**While Claude works.** A message that you send while Claude works counts as when you send it alone, also an on phrase: Claude Code gives the hook that message bare. In Codex, an off phrase counts at once, and an on phrase counts once Codex's record shows it ([Autopilot in Codex](codex.md#autopilot-in-codex)).
+
+## Start every session in sage mode
+
+By default, each new session starts with sage mode off. To start every new session of a project in sage mode, ask the chief to run:
+
+```sh
+sage config start=sage-mode
+```
+
+- The setting is in the project's logbook, so it holds in every checkout. With a [shared logbook](shared-logbooks.md), Claude and Codex read the one setting.
+- A new session, or `/clear`, then starts in sage mode. `sage mode off` still gives a normal session for the rest of the session.
+- To go back, ask the chief to run `sage config start=normal`.
+
+## Stop work
+
+- **One task or agent:** tell the chief in your own words, for example "stop the run on T3". There is no fixed phrase.
+- **Merges:** send `autopilot off` alone. Pull requests then wait for you. In Codex, Esc also stops a merge that has not called GitHub yet.
+- **The chief's turn:** press Esc, as in any session.
+- **Sage mode:** send `sage mode off` alone. Ask the chief to stop the running agents first, if you want them to stop too.
+
+Nothing reaches main without a pull request, so a stopped task leaves at most a branch and an open pull request. Close them on GitHub when you do not want them.

@@ -11,7 +11,7 @@ import { hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -21,7 +21,7 @@ import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
-import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
+import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
@@ -105,12 +105,10 @@ function pathOf(task, to) {
   while (path[0] !== from) path.unshift(prev.get(path[0]));
   return path;
 }
-const DEFAULTS = { max_agents: MAX_AGENTS, "cycles.small": 1, "cycles.large": 2, "cycles.risk": 2, max_rounds: 3, arena: 3, arena_models: "inherit,inherit,inherit", ...modelDefaults };
-const FLOOR = { "cycles.large": 2, "cycles.risk": 2 };
-const floor = (key) => FLOOR[key] ?? 1;
-const LIMIT = { "cycles.small": 10, "cycles.large": 10, "cycles.risk": 10, max_rounds: 10 };
-const limit = (key) => LIMIT[key] ?? 50;
-const COUNTS = { max_agents: "no sage agent could start", "cycles.small": "a tiny or small task would merge with no review", "cycles.large": "a large task would merge with no review", "cycles.risk": "a task with a risk flag would merge with no review", max_rounds: "no repair round could start", arena: "an arena would have no candidates" };
+const DEFAULTS = { ...Object.fromEntries(Object.entries(COUNT_KEYS).map(([key, count]) => [key, count.value])), arena_models: "inherit,inherit,inherit", ...modelDefaults };
+const floor = (key) => COUNT_KEYS[key]?.floor ?? 1;
+const limit = (key) => COUNT_KEYS[key]?.top ?? 50;
+const COUNTS = Object.fromEntries(Object.entries(COUNT_KEYS).map(([key, count]) => [key, count.zero]));
 const MODEL = new RegExp(`^model\\.(${MODEL_ROLES.join("|")})(\\.(tiny|small|large|investigate|risk))?$`);
 const KEYS = "max_agents, cycles.small, cycles.large, cycles.risk, max_rounds and arena as key=number, model.<role>.<size>=<model>, model.<role>.risk=<model> or model.<role>=<model> for an agent role's model";
 const FILLED = { runs: ["model", ...USAGE_FIELDS], tasks: ["hold", "extra", "priority", "kind", "waits", "milestone", "adoption", "approvals"], findings: ["run", "class"] };
@@ -2283,7 +2281,6 @@ function releaseValue(value, releases, who) {
   return release?.name ?? refuse(`no release ${visible(value)}. ${releases.length ? `The releases: ${releases.map((r) => visible(r.name)).join(", ")}.` : "There is none yet."} To add a release: sage release add --name "<name>". Nothing changed.`);
 }
 
-const ROUND_CEILING = 5;
 const autopilotOf = (dir, chief, env, turn) => {
   const row = chief === undefined ? undefined : chiefs(dir).find((r) => r.id === chief);
   return row?.provider === provider && autopilot(row.native, env, turn) === true;
@@ -2687,7 +2684,7 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
   const credit = full && !task.risk ? Math.min(1, cleared) : 0, clean = full + credit;
   if (clean < want) {
     const missing = perCycle.filter((k) => !rows.some((r) => r.kind === k));
-    const high = want > LIMIT["cycles.small"] && cycleKeys(task).find((k) => cfg[k] === want);
+    const high = want > limit("cycles.small") && cycleKeys(task).find((k) => cfg[k] === want);
     const unused = cleared && !credit ? `, and ${cleared} cleared cycle${cleared === 1 ? "" : "s"}: ${task.risk ? "a task with a risk flag counts only fully clean cycles" : "a cleared cycle counts only next to one fully clean cycle"}` : "";
     const chief = [...new Set(rows.filter((r, i) => by[i] === "chief").map((r) => Number(r.cycle)))].sort((a, b) => a - b);
     const alone = chief.length && !task.risk ? `; ${chief.length === 1 ? `cycle ${chief[0]} does` : `cycles ${chief.join(", ")} do`} not count: a move or dismissal above low of its runs has no owner's answer on its record (finding triage or finding move with --gate G<n>)` : "";
