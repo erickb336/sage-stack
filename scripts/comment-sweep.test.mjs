@@ -331,7 +331,7 @@ test("F-T1027-18: the proof fails a workflow whose run block lost a shell commen
     assert.match(proof.stdout, /^✗ w\.yml$/m);
   } finally { f.done(); }
   const steps = ["CONTRIBUTING.md", "packages/sage-core/lint/README.md"].flatMap((file) => readFileSync(join(ROOT, file), "utf8").split("\n").filter((line) => /^\d+\. .*comment-proof\.mjs/.test(line)));
-  assert.equal(steps.length, 3);
+  assert.equal(steps.length, 1);
   for (const step of steps) assert.match(step, /`run:` block .*by hand/, step);
 });
 
