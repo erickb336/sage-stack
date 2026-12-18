@@ -61,7 +61,7 @@ export function adoptBrief({ task, gate, top, main, languages, binary, standing 
     "BUDGET      About 1 hour of agent time. On expiry, stop and report.",
     "FORBIDDEN   No merge, no force-push, no push to main, no changes out of scope. No install outside your scratch folder. No comment removed from the code.",
     "REPORT      The sage report. RESULT: the pull request, its rules and the settings that it turned off. BRANCH with the full 40-character head SHA.",
-    `STANDING    The standing orders apply in full: read them with ${standing} before you start, and put the same pointer in every helper brief.`,
+    `STANDING    The standing orders apply in full: read them with ${standing} --role implementer before you start.`,
     "",
   ].join("\n");
 }

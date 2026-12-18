@@ -12,7 +12,7 @@ export const FORMS = [
   { form: "help", when: () => true, need: READ },
   { form: "status", when: (pos) => !pos.length, need: READ },
   { form: "logbook", when: (pos) => !pos.length, need: READ },
-  { form: "standing [--all]", when: (pos) => !pos.length, need: READ },
+  { form: "standing [--all] [--role <role>]", when: (pos) => !pos.length, need: READ },
   { form: "config", when: (pos) => !pos.length, need: READ, scoped: true },
   { form: "task <T>", when: (pos, opt) => one(pos) && task(pos[0]) && none(opt, "why"), need: READ, scoped: true },
   { form: "log <T>", when: (pos, opt) => one(pos) && (task(pos[0]) || pos[0] === "-") && none(opt, "why"), need: READ },

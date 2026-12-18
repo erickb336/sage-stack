@@ -91,10 +91,10 @@ VERIFY      the exact commands, and how to run the app
 BUDGET      time and turns; on expiry, stop and report
 FORBIDDEN   no merge, no force-push, no push to main, no changes out of scope
 REPORT      the sage:report fields, what RESULT means for this step, and BRANCH with the full 40-character head SHA
-STANDING    a pointer to the orders: "The standing orders apply in full: read them with <the standing command> before you start, and put the same pointer in every helper brief."
+STANDING    a pointer to the orders: "The standing orders apply in full: read them with <the standing command> before you start."
 ```
 
-In STANDING, write `sage standing --project <folder>`, never a copy of the orders. Read yours with `--chief C<n>`.
+In STANDING, write `sage standing --project <folder> --role <the agent's role>`, never a copy of the orders: the agent reads the orders for every agent and those for its role. Read yours with `--chief C<n>`. Add an order for some roles only with `standing add "<order>" --for <role>,<role>`. Write an order as the rule alone, with no story, run ids or dates.
 
 **Trial T1433.** With `trial T1433: trial arm` on the framing line, the build brief's BUDGET also names the files to change, the test that proves the change and a line budget (a guide: say why when you go past it). With `trial T1433: base arm`, or no arm of T1433, BUDGET stays as the template says.
 
