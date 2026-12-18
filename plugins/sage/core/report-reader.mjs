@@ -40,7 +40,7 @@ function trimEnd(text) {
   return text.slice(0, end);
 }
 export const FINDING_FORM = "- <key> <severity> <summary>";
-const RESULT_WORDS = ["CLEAN", "PASS", "FINDINGS", "FAIL"];
+export const RESULT_WORDS = ["CLEAN", "PASS", "FINDINGS", "FAIL"];
 const SEVERE = /^(?:high|medium|low|critical|severe|blocker)(?![a-z])/i;
 const LABEL = /\b(?:high|medium|low|critical|severe|blocker)[*_)\]]*:/i;
 const MARKS = /^(?:[^\p{L}\p{N}\s]+[ \t]*|(?:\p{L}|\p{N}+)[.)][ \t]+)+/u;

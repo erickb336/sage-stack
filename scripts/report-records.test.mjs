@@ -53,16 +53,17 @@ function setup({ oneSecond = false, add } = {}) {
   asLead("task", "T1", "set", "state=building", "branch=sage/t1");
   const h1 = commit("first build");
   asLead("task", "T1", "set", "state=reviewing", "pr=7");
-  const stop = (role, text, sha) => {
+  const keep = (role, text, sha) => {
     const run = asLead("run", "add", "T1", "--role", role).split(" ")[0];
     keepReport(project, { task: "T1", run, role, sha, text }, env);
-    return { run, out: recordReport(project, { run }, env) };
+    return run;
   };
+  const stop = (role, text, sha) => ((run) => ({ run, out: recordReport(project, { run }, env) }))(keep(role, text, sha));
   const table = (name) => {
     const [head, ...rows] = readFileSync(join(storeDir(project, env), `${name}.tsv`), "utf8").trim().split("\n"), cols = head.split("\t");
     return rows.map((row) => Object.fromEntries(row.split("\t").map((v, i) => [cols[i], v])));
   };
-  return { project, env, ok, no, asLead, leadNo, commit, stop, table, h1, dir: storeDir(project, env) };
+  return { project, env, ok, no, asLead, leadNo, commit, keep, stop, table, h1, dir: storeDir(project, env) };
 }
 
 test("T1411 walk: a medium and a low finding, a round with only the medium, a repair commit, a cycle that confirms the fix, verifying; the lead types no run done, finding add or verdict", () => {
@@ -186,8 +187,7 @@ for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-1
   s.asLead("task", "T1", "set", "state=reviewing");
   assert.match(s.stop("code-reviewer", report({ result: "CLEAN", evidence: "\n- F-T1-1 fixed", sha: h2 }), h2).out, /fixed: F-T1-1 closed$/);
   const high = "\n- F-T1-1 high src/app.js:12 the repair did not land: a blank row still saves\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
-  const second = s.stop("code-reviewer", report({ result: "FINDINGS", status: "blocked", findings: high, sha: h2 }), h2);
-  assert.equal(second.out, "", "a blocked report records nothing at its stop");
+  const second = { run: s.keep("code-reviewer", report({ result: "FINDINGS", findings: high, sha: h2 }), h2) };
   s.ok("run", "done", second.run, "--status", "done", "--tokens", "5000");
   assert.match(s.leadNo("verdict", "T1", "--sha", h2, "--kind", "review-clean", "--cycle", "2", "--pr", "7", "--run", second.run), new RegExp(`${second.run}'s report has 1 medium or high finding .* each one needs a row at its severity or above`));
   assert.match(s.leadNo("task", "T1", "set", "state=verifying"), new RegExp(`${second.run}'s code-reviewer report has a medium or high finding with no row on T1: F-T1-1 \\(high\\)`));
@@ -241,8 +241,7 @@ for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-1
   const proof = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-1 not reproduced", sha: s.h1 }), s.h1);
   s.asLead("finding", "triage", "T1", "F-T1-1", "dismiss", "--proof", proof.run);
   const h2 = s.commit("another change");
-  const second = s.stop("code-reviewer", report({ result: "FINDINGS", status: "blocked", findings: AGAIN("F-T1-1"), sha: h2 }), h2);
-  assert.equal(second.out, "", "a blocked report records nothing at its stop");
+  const second = { run: s.keep("code-reviewer", report({ result: "FINDINGS", findings: AGAIN("F-T1-1"), sha: h2 }), h2) };
   s.ok("run", "done", second.run, "--status", "done", "--tokens", "5000");
   assert.match(s.leadNo("verdict", "T1", "--sha", h2, "--kind", "review-clean", "--cycle", "1", "--pr", "7", "--run", second.run), new RegExp(`${second.run}'s report has 1 medium or high finding .* each one needs a row at its severity or above`));
   s.stop("qa", report({ result: "PASS", sha: h2 }), h2);
@@ -250,16 +249,19 @@ for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-1
   assert.doesNotMatch(s.no("merge-check", "--sha", h2), /may merge/);
 });
 
-for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-15, all in one second" : ""}: a plain key dismissed by hand does not hold a later report's finding of that key; a dismissal after the report does`, () => {
+for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-15, all in one second" : ""}, F-T1411-60: a plain key dismissed by hand does not hold a later report's finding of that key; a dismissal after the report does, and only the owner's answer makes that cycle fully clean`, () => {
   const s = setup({ oneSecond });
   s.ok("finding", "add", "T1", "--key", "F1", "--source", "lead", "--severity", "medium", "--summary", "an-old-note");
   s.ok("finding", "triage", "T1", "F1", "dismiss", "--reason", "the old note is out of scope");
-  const review = s.stop("code-reviewer", report({ result: "FINDINGS", status: "blocked", findings: AGAIN("F1"), sha: s.h1 }), s.h1);
+  const review = { run: s.keep("code-reviewer", report({ result: "FINDINGS", findings: AGAIN("F1"), sha: s.h1 }), s.h1) };
   s.ok("run", "done", review.run, "--status", "done", "--tokens", "5000");
   const clean = ["verdict", "T1", "--sha", s.h1, "--kind", "review-clean", "--cycle", "1", "--pr", "7", "--run", review.run];
   assert.match(s.leadNo(...clean), new RegExp(`${review.run}'s report has 1 medium or high finding .* each one needs a row at its severity or above`));
   s.ok("finding", "triage", "T1", "F1", "dismiss", "--reason", "the chief read the new report: the same old note");
   assert.match(s.asLead(...clean), /^T1 /, "a dismissal after the report holds its finding");
+  s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
+  s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
+  assert.match(s.no("merge-check", "--sha", s.h1), /cycle 1 does not count: a move or dismissal above low of its runs has no owner's answer/, "the chief's dismissal of the report's finding is not the owner's");
 });
 
 const STILL = "\n- F-T1-1 medium src/app.js:12 the blank row still saves\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
@@ -291,7 +293,7 @@ for (const waits of [true, false]) test(`F-T1411-20: a fix key that another role
   assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1/, "the round has the key, so the flow is never stuck");
 });
 
-for (const [second, merges] of [["CLEAN", true], ["K1", false], ["F-T1-1", false]]) test(`F-T1411-48: a second cycle whose review ${second === "CLEAN" ? "is clean counts as fully clean" : second === "K1" ? "names a new key does not count after the chief's dismissal alone" : "names the open key again does not count after the chief's dismissal alone"}`, () => {
+for (const [second, merges] of [["CLEAN", true], ["K1", false], ["F-T1-1", false]]) test(`F-T1411-48${second === "F-T1-1" ? ", F-T1411-61" : ""}: a second cycle whose review ${second === "CLEAN" ? "is clean counts as fully clean" : second === "K1" ? "names a new key does not count after the chief's dismissal alone" : "names the open key again does not count after the chief's dismissal alone"}`, () => {
   const s = setup();
   const first = s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
   s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
@@ -299,9 +301,52 @@ for (const [second, merges] of [["CLEAN", true], ["K1", false], ["F-T1-1", false
   const review = s.stop("code-reviewer", second === "CLEAN" ? report({ result: "CLEAN", sha: s.h1 }) : report({ result: "FINDINGS", findings: AGAIN(second), sha: s.h1 }), s.h1);
   const keys = s.table("findings").filter((f) => f.status === "open").map((f) => f.key);
   for (const key of keys) s.ok("finding", "triage", "T1", key, "dismiss", "--reason", "the chief reads it as out of scope");
-  if (second === "F-T1-1") s.asLead("verdict", "T1", "--sha", s.h1, "--kind", "review-clean", "--cycle", "2", "--pr", "7", "--run", review.run);
   assert.deepEqual(s.table("ledger").filter((r) => r.kind === "review-clean").map((r) => r.run).sort(), [first.run, review.run].sort(), "each review backs a clean verdict on the head");
   s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
   if (merges) assert.equal(s.ok("merge-check", "--sha", s.h1), "T1 may merge: 1 clean cycle on this SHA", "cycle 1 is the chief's, and cycle 2 is fully clean");
   else assert.match(s.no("merge-check", "--sha", s.h1), /T1: 0 of 1 clean cycles on this SHA; cycles 1, 2 do not count: a move or dismissal above low of its runs has no owner's answer/);
+});
+
+test("F-T1411-59: a QA report whose RESULT says INCOMPLETE, of no finding of the task, backs no qa-pass at its stop or by hand", () => {
+  const s = setup();
+  const qa = s.stop("qa", report({ result: "INCOMPLETE", evidence: "\n- K7 could not run", sha: s.h1 }), s.h1);
+  assert.doesNotMatch(qa.out, /qa-pass/);
+  assert.match(s.leadNo("verdict", "T1", "--sha", s.h1, "--kind", "qa-pass", "--cycle", "1", "--pr", "7", "--run", qa.run), new RegExp(`${qa.run}'s report says RESULT INCOMPLETE`));
+  assert.deepEqual(s.table("ledger").filter((r) => r.run === qa.run), [], "no verdict of the run that could not run its check");
+});
+
+test("F-T1411-62: a QA report whose STATUS is blocked backs no qa-pass, also after a hand-written run done", () => {
+  const s = setup();
+  const qa = s.stop("qa", report({ result: "PASS", status: "blocked", sha: s.h1 }), s.h1);
+  assert.equal(qa.out, "", "a blocked report records nothing at its stop");
+  s.ok("run", "done", qa.run, "--status", "done", "--tokens", "5000");
+  assert.match(s.leadNo("verdict", "T1", "--sha", s.h1, "--kind", "qa-pass", "--cycle", "1", "--pr", "7", "--run", qa.run), new RegExp(`${qa.run}'s report says STATUS blocked, not done`));
+  assert.deepEqual(s.table("ledger"), []);
+});
+
+test("F-T1411-64: a fix key that its own role's clean verdict closed, and another role's report on the repair head names again, opens again under its key and joins the next round", () => {
+  const s = setup({ add: "security-review" });
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  proofFix(s, "F-T1-1", s.h1);
+  s.asLead("round", "T1");
+  const h2 = s.commit("a repair that misses");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("code-reviewer", report({ result: "CLEAN", sha: h2 }), h2).out, /fixed: F-T1-1 closed$/);
+  const security = s.stop("security-reviewer", report({ result: "FINDINGS", findings: STILL, sha: h2 }), h2);
+  assert.match(security.out, /no new finding · reported again: F-T1-1 \(medium\) · verdict findings/);
+  assert.deepEqual(s.table("findings").map((f) => [f.key, f.status, f.triage, f.round]), [["F-T1-1", "open", "fix", "1"]], "one row, open again, for the next round");
+  assert.match(s.no("finding", "move", "T1", "F-T1-1", "--to", "a follow-up"), /is a fix of T1's current round/);
+  assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1/);
+});
+
+test("F-T1411-66: a move of a key that two runs reported holds the finding of each run", () => {
+  const s = setup();
+  const first = s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  const second = s.stop("code-reviewer", report({ result: "FINDINGS", findings: AGAIN("F-T1-1"), sha: s.h1 }), s.h1);
+  assert.match(second.out, /reported again: F-T1-1 \(medium\)/);
+  const moved = s.ok("finding", "move", "T1", "F-T1-1", "--to", "a follow-up");
+  assert.deepEqual(s.table("ledger").filter((r) => r.kind === "review-clean").map((r) => r.run).sort(), [first.run, second.run].sort(), `each reporter gets its verdict at the move: ${moved}`);
+  s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
+  s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
+  assert.doesNotMatch(s.leadNo("round", "T1"), /with no row on T1/, "the lead's gap rule finds each report held by the move");
 });

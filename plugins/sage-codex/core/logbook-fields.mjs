@@ -10,7 +10,7 @@ export const FINDING_CLASSES = ["state-edge", "speed", "copy", "layout", "securi
 export const NAME_MAX = 60;
 export const TASK_ADDED = "task added";
 const MOVE = /^(\S+) moved to (T[1-9]\d*) as (F-T[1-9]\d*-[1-9]\d*)(?::|$)/;
-const MOVE_PART = /^the (?:follow-up|open) task(?: \(from (R[1-9]\d*), (low|medium)\))?: /;
+const MOVE_PART = /^the (?:follow-up|open) task(?: \(from (R[1-9]\d*(?:,R[1-9]\d*)*), (low|medium)\))?: /;
 const OLD_MOVE_PART = / · (the (?:follow-up|open) task[ :].*)$/;
 export function findingMoveOf({ decision, why }) {
   const [, was, to, key] = MOVE.exec(decision ?? "") ?? [];

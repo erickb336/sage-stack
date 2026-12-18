@@ -11,11 +11,13 @@ A lead reads this page when a helper ends with no report, or when the hook canno
 
 ## A report that the state tool did not record
 
-The state tool records a review or QA run at its stop only when the hook can read its report and its STATUS is done. When the wait says that such a run still runs after its stop, and the hook can read its report, record it yourself as before, in this order:
+The state tool records a review or QA run at its stop only when the hook can read its report and its STATUS is done. When the wait says that such a run still runs after its stop, and the hook can read its report, record it yourself, in this order:
 
 1. Add each finding of its report: `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`.
-2. End the run: `sage run done <R> --status done --tokens <n>`.
-3. After the proof check and the triage, record its verdict on the commit that the report names: `sage verdict <T> --sha <sha> --kind <kind> --cycle <n> --pr <n> --run <R>`.
+2. End the run with the STATUS of its report: `sage run done <R> --status <done, blocked or failed> --tokens <n>`.
+3. Only for a report whose STATUS is done and whose RESULT is CLEAN, PASS, FINDINGS or FAIL: after the proof check and the triage, record its verdict on the commit that the report names: `sage verdict <T> --sha <sha> --kind <kind> --cycle <n> --pr <n> --run <R>`.
+
+A report with another STATUS, or a RESULT such as INCOMPLETE, says that its check did not finish, so it backs no verdict, and the state tool refuses one. Run the review or QA again under a new run.
 
 In Codex, the tools of the same names do the same (`finding_add`, `run_done`, `verdict`).
 

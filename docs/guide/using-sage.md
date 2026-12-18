@@ -516,12 +516,16 @@ QA gives each assigned key one outcome. RESULT is `INCOMPLETE` if any proof coul
 
 The state tool checks the run named by `finding triage --proof R<n>`. A blocked run backs no triage, and a proof report backs no verdict. A review whose only blocking findings were dropped gives its clean verdict.
 
+- Any other review or QA report backs a verdict only when its STATUS is done and its RESULT is CLEAN, PASS, FINDINGS or FAIL.
+- A report that says `INCOMPLETE`, or a STATUS such as blocked, backs none, also when the lead ends its run by hand. The check runs again under a new run.
+- When two runs report the same key, its triage or move records the verdict of each run.
+
 An open low finding never blocks a merge; it stays on the task's polish list. The board in the chat shows each finding of a task (`show board T<n>`), and the board's Pull requests page counts the open findings of each PR. An open medium or high finding blocks the move to verifying and the merge.
 
 **After a repair round** there is no separate re-check. When the repair's commit is on the branch, the lead moves the task to reviewing, and the next full cycle on that commit confirms each fix key of the round. Each reviewer and QA gets the keys of its role, and its report says `- <key> fixed`, or names the key again under its findings.
 
 - The role's clean verdict closes the key, and so does a `findings` or `qa-fail` verdict whose report says the key is fixed.
-- A report of any role on that commit that names the key again keeps it open, also after a clean verdict of the key's role.
+- A report of any role on that commit that names the key again keeps it open. When a clean verdict of the key's role closed it first, the key opens again under its own key.
 - A key that the cycle does not confirm stays open, and the lead runs `round` again. That gives the next round, a replan when the round fixed none of its keys, or the hold after the last round.
 
 The lead ends blocked when it cannot clear a finding itself: a low finding that needs its own follow-up task.
