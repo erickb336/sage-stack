@@ -24,7 +24,7 @@ Run one proof check for each cycle that has a medium or high finding:
 5. Triage each finding that reproduced, or that could not run, `fix --proof R<n>`.
 6. When each medium and high finding of a run has its triage, the state tool records the run's verdict: its clean verdict when each one was dropped, else `findings` or `qa-fail`. Then run `round`.
 
-A fix key of the round that a cycle reports again needs no proof check: it stays open, and it joins the next round.
+A fix key of the round that a cycle reports again needs no proof check: it stays open for the next `round`, which replans when the round fixed none of its keys.
 
 A high finding that did not reproduce, or that has no proof, is the chief's: do not dismiss it, and name it in FINDINGS of your report. A lead's fix triage of a medium or high finding in reviewing or verifying needs `--proof`.
 

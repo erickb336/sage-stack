@@ -4,7 +4,7 @@ This page goes with the lead's file (`agents/lead.md`): its words `sage` and `wa
 
 ## A worked example
 
-Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The state tool records each review and QA run at its stop, so the lead types no `run done`, `finding add` or `verdict` for it. R7's brief names the fix key F-T1-1 of its role, and R7's clean verdict on the repair's commit closes it; the low finding F-T1-2 stays on the polish list. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
+Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The state tool records each review and QA run at its stop, so the lead types no `finding add` or `verdict` for it, and its `run done` only adds the tokens (left out here). R7's brief names the fix key F-T1-1 of its role, and R7's clean verdict on the repair's commit closes it; the low finding F-T1-2 stays on the polish list. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
 
 ```text
 $ sage status
@@ -77,8 +77,10 @@ $ sage run add T1 --role qa
     Instruction {"project":"<project>","task":"T1","pr":"12","base":"<base>","main":"<base>","head":"<sha>","duty":"<id>","type":"judgment","claim":"Use the name the customer recognizes.","decision":"Use account credit on this form.","consequence":"The customer can match the amount to the credit on their bill.","reason":"The customer's billing terms determine which name fits."}
 ! stop R8
 $ wait T1
-→ R7 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1
+→ R7 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1 · fixed: F-T1-1 closed
+→ The state tool recorded each of these runs from its report: its end, its findings and its verdict. Do not record them again.
 → R8 stopped · qa · no report · sha none
+→ End each of these runs (run done), with its findings and its verdict, then go on.
 $ sage evidence T1 --pr 12 --sha <sha> --duty <id> --type judgment --run R7
 → Instruction judgment recorded for CLAUDE.md:1 on <sha>
 $ sage run done R8 --status failed --why=gone

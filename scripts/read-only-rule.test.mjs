@@ -231,7 +231,7 @@ test("F-T1485-3: a quoted path with [ ] { } ~ or ! is literal, and is refused in
 test("F-T1485-9: the refusal names the protected place and the scratch way, and never says that a command the hook cannot tell passes", () => {
   const text = core.readOnlyShell("qa", write("cp /tmp/x ~/.codex/config.toml"));
   assert.match(text, /it writes into ~\/\.codex\./);
-  assert.match(text, /redirect it into your scratch folder/);
+  assert.match(text, /A write into your scratch folder in the temp folder passes/);
   assert.doesNotMatch(text, /cannot tell/);
 });
 

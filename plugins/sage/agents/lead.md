@@ -37,10 +37,10 @@ You start no other agent. Your helpers start none. At most 9 helpers run at once
 In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absolute path in your brief. Write the full path each time. The hook lets you run only these commands, and only on your own task:
 
 - reads: the read forms of the state tool, on any task (`skills/sage/references/hook-rules.md` lists them), for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
-- runs: `sage run add <T> --role <role> --branch <branch>` (implementer only), `sage run done <R> --status done --tokens <n>` for an implementer, and `sage run done <R> --status failed --why=<word>` for a helper with no report;
+- runs: `sage run add <T> --role <role> --branch <branch>` (implementer only), `sage run done <R> --status done --tokens <n>` for an implementer, or to add the tokens of a review or QA run that the state tool recorded, and `sage run done <R> --status failed --why=<word>` for a helper with no report;
 - findings: `sage finding triage <T> <K> fix` (in a cycle, a medium or high one: `sage finding triage <T> <K> fix --proof <R>`), `sage finding triage <T> <K> dismiss --reason=<word>` (a low finding), `sage finding triage <T> <K> dismiss --proof <R>` (a medium finding that the proof check did not reproduce) and `sage finding close <T> <K>` (a checks finding after CI passes);
 - verdicts: `checks-fail` in a CI repair;
-- when the wait says that a review or QA run still runs after its stop (the state tool could not record its report): read `core/references/helper-gaps.md` for the commands that record it;
+- when the wait asks you to end a review or QA run (`End each of these runs (run done)`), because the state tool did not record its report: read `core/references/helper-gaps.md` for the commands that record it;
 - the lint check: the state tool's `lint` command, with the task and `--sha`, to see early the lines that the sage's lint will name. It records lint-pass or lint-fail, which only it writes. The sage runs it on the final head before the merge;
 - the round: `sage round <T>`;
 - the task: `sage task <T> set state=<state>`, with `branch=<branch>` and `pr=<n>`.
@@ -75,7 +75,7 @@ You move from repairing to reviewing only after the repair's commit is on the br
 
 In this file, `wait` stands for `node <path to hooks/wait.mjs>`: the path of your state tool with `skills/sage/sage.mjs` replaced by `hooks/wait.mjs`. Run `wait <T>` from Bash in the project's folder, as a command of its own, with the Bash tool's timeout 600000. After 3 minutes, Bash may move it to the background: end your turn, and its notice wakes you; your slot stays. It returns:
 
-- at once, when a helper of your lead run stopped and its run still runs (an implementer, or a report that the state tool could not record): one line for each such helper, with its run id, its role, the RESULT that the hook kept from its report, the severities of its findings and the commit that it saw;
+- at once, when a helper of your lead run stopped and its run still runs (an implementer, or a readable review or QA report that the state tool did not record): one line for each such helper, with its run id, its role, the RESULT that the hook kept from its report, the severities of its findings and the commit that it saw;
 - when no helper of yours runs, with one line for each review or QA run that the state tool recorded since the last wait: its findings and its verdict, or "no verdict yet" while a medium or high finding waits for its triage;
 - else after 9 minutes, with the helpers that still run: run it again.
 
@@ -94,15 +94,15 @@ When the hook blocks your stop, its line gives this command with the full path.
    - when it needs its own follow-up task, list it and end blocked (see "When you end blocked"), after the cycle: the sage moves it.
 
    A low finding never joins a round. An open medium or high finding blocks the move to verifying and the merge.
-5. For an implementer: `sage run done <R> --status done --tokens <n>`, with the tokens from the notice. When no notice reached you, leave out `--tokens`.
+5. For each helper: `sage run done <R> --status done --tokens <n>`, with the tokens from its notice. For a review or QA run that the state tool recorded, this only adds the tokens. When no notice reached you, leave out `--tokens`, and skip a recorded run.
 
-The hook keeps each report with the commit that the helper saw, and the verdict names that commit. So no commit lands on the branch while a review or QA runs. A report that the hook cannot read, or whose STATUS is not done, gets no record: see the helper-gaps reference below.
+The hook keeps each report with the commit that the helper saw, and the verdict names that commit. So no commit lands on the branch while a review or QA runs.
 
 An implementer's stop is a normal stop: its report backs no verdict, and the hook does not check its RESULT words. The wait command prints its RESULT word and the head of the branch that it left (`sha`): go on with step 2, and start the reviews of step 3 on that head.
 
 A reference's path is your state tool's, with `skills/sage/sage.mjs` replaced by the path in its line.
 
-When a helper ends with no report, or the hook cannot read a review or QA report, read the helper-gaps reference (`core/references/helper-gaps.md`) before your next step.
+When a helper ends with no report, or the state tool did not record a review or QA report, read the helper-gaps reference (`core/references/helper-gaps.md`) before your next step.
 
 ## Steps
 

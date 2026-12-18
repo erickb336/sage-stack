@@ -97,7 +97,7 @@ for (const f of agents) {
 for (const role of Object.keys(ROLE_PRINCIPLES)) if (!agents.includes(`${role}.md`)) problems.push(`ROLE_PRINCIPLES names the role ${role}, which has no agent file in packages/sage-claude/agents/`);
 const principleNames = readdirSync(join(ROOT, "principles")).filter((f) => f.endsWith(".md") && f !== "README.md").map((f) => f.slice(0, -3));
 const mappedPrinciples = new Set(Object.values(ROLE_PRINCIPLES).flat());
-for (const [role, names] of Object.entries(ROLE_PRINCIPLES)) if (names.length > MAX_ROLE_PRINCIPLES) problems.push(`ROLE_PRINCIPLES gives ${role} ${names.length} principles: at most ${MAX_ROLE_PRINCIPLES} load at a start (packages/sage-core/roles.mjs); the others stay skills that an agent loads when their "Apply when" fits`);
+for (const [role, names] of Object.entries(ROLE_PRINCIPLES)) if (names.length > MAX_ROLE_PRINCIPLES) problems.push(`ROLE_PRINCIPLES gives ${role} ${names.length} principles: at most ${MAX_ROLE_PRINCIPLES} load at a start (packages/sage-core/roles.mjs); the others stay skills that a brief or a request names when they fit`);
 for (const p of mappedPrinciples) if (!principleNames.includes(p)) problems.push(`ROLE_PRINCIPLES names ${p}, which is not a file of principles/`);
 const template = /## The brief[\s\S]*?```\n([\s\S]*?)```/.exec(frontmatter(join(PLUGIN, "agents/chief-of-staff.md"))?.[2] ?? "")?.[1] ?? "";
 const briefFields = template.split("\n").map((l) => l.split(/\s+/)[0]).filter(Boolean);
