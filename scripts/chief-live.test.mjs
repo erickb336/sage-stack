@@ -638,17 +638,21 @@ test("F-T1172-9: a Codex beat records the start mark's pid only while it is stil
   assert.deepEqual(sessionState(record, {}, Date.now() + 2 * MINUTE, { machine: "test-machine", boot: Date.now() - HOUR, alive: () => false, started: () => NaN }), { state: "live", reason: null }, "the probe never stops it");
 });
 
-test("F-T1172-6: the agent cap drops the Claude slots of a stopped session, and keeps the slots of a live one", async (t) => {
+test("F-T1172-6: a slot's sweep drops the Claude slots of a stopped session, and keeps the slots of a live one", async (t) => {
   const { slotsFor } = await import(pathToFileURL(CLAUDE_HOOK).href);
   const dir = mkdtempSync(join(tmpdir(), "sage-slots-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const theirs = slotsFor(join(dir, "slots"), "claude-b", Date.now(), "claude-b"), mine = slotsFor(join(dir, "slots"), "claude-a", Date.now(), "claude-a");
-  for (let k = 0; k < 3; k++) assert.deepEqual(theirs.take("app", 3, `call-${k}`, { role: "sage:implementer" }), { ok: true });
-  assert.equal(mine.take("app", 3, "call-x", { role: "sage:implementer", gone: [] }).refused, "total", "3 of 3 places are taken by the other session");
-  assert.equal(mine.take("app", 3, "call-y", { role: "sage:implementer", gone: ["claude-a"] }).refused, "total", "a session never drops its own slots");
-  assert.deepEqual(mine.take("app", 3, "call-z", { role: "sage:implementer", gone: ["claude-b"] }), { ok: true }, "the stopped session's places are free");
-  assert.deepEqual(mine.take("app", 3, "call-w", { role: "sage:implementer", caller: "agent-1", gone: ["claude-b"] }), { ok: true }, "a helper of a lead (an exact slot) takes a place too");
-  assert.equal(readdirSync(join(dir, "slots")).filter((name) => name.startsWith("slot-")).length, 2);
+  const count = () => readdirSync(join(dir, "slots")).filter((name) => name.startsWith("slot-")).length;
+  for (let k = 0; k < 3; k++) assert.deepEqual(theirs.take("app", `call-${k}`, { role: "sage:implementer" }), { ok: true });
+  assert.deepEqual(mine.take("app", "call-x", { role: "sage:implementer", gone: [] }), { ok: true });
+  assert.equal(count(), 4, "the other session's 3 slots stay");
+  assert.deepEqual(mine.take("app", "call-y", { role: "sage:implementer", gone: ["claude-a"] }), { ok: true });
+  assert.equal(count(), 5, "a session never drops its own slots");
+  assert.deepEqual(mine.take("app", "call-z", { role: "sage:implementer", gone: ["claude-b"] }), { ok: true });
+  assert.equal(count(), 3, "the stopped session's slots are free");
+  assert.deepEqual(mine.take("app", "call-w", { role: "sage:implementer", caller: "agent-1", gone: ["claude-b"] }), { ok: true }, "a helper of a lead (an exact slot) takes one too");
+  assert.equal(count(), 4);
 });
 
 function codexThread(w, session) {
@@ -786,12 +790,12 @@ test("T1173: the sage mode on line says that no other session works here when no
 
 for (const [name, say] of [["Claude", claudeSay], ["Codex", codexSay]]) test(`T1173: ${name}: the sage mode on line names the one other live session, its tasks and agents, and the free agents`, (t) => {
   const w = modeOnWith(t, [{ provider: "claude", ago: MINUTE, tasks: 2, agents: 1 }]);
-  assert.equal(modeOnLine(say(w, "sage mode")), "sage: a Claude session C1 also works on this project: 2 tasks, 1 agent. Each session keeps its own tasks. You share 10 agents; 9 are free. Tell the user this in one line.");
+  assert.equal(modeOnLine(say(w, "sage mode")), "sage: a Claude session C1 also works on this project: 2 tasks, 1 agent. Each session keeps its own tasks. You share 40 agents; 39 are free. Tell the user this in one line.");
 });
 
 test("T1173: the sage mode on line names 2 other live sessions, and not an ended one", (t) => {
   const w = modeOnWith(t, [{ provider: "claude", ago: MINUTE, tasks: 14, agents: 3 }, { provider: "codex", ago: 2 * MINUTE, tasks: 2, agents: 1 }, { provider: "claude", ago: 9 * HOUR, tasks: 1 }]);
-  assert.equal(modeOnLine(claudeSay(w, "sage mode")), "sage: 2 other sessions also work on this project: Claude session C1 (14 tasks, 3 agents) and Codex session C2 (2 tasks, 1 agent). Each session keeps its own tasks. You share 10 agents; 6 are free. Tell the user this in one line.");
+  assert.equal(modeOnLine(claudeSay(w, "sage mode")), "sage: 2 other sessions also work on this project: Claude session C1 (14 tasks, 3 agents) and Codex session C2 (2 tasks, 1 agent). Each session keeps its own tasks. You share 40 agents; 36 are free. Tell the user this in one line.");
 });
 
 function beatsDue(w) {

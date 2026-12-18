@@ -118,7 +118,7 @@ Steps 3 and 4 need the network, as do the push and the pull request after an are
 
 ## Thread limit
 
-For a higher project limit, ask for a number and this exact message alone, for example “Raise this project's Sage agent limit to 12”. Only on that direct owner turn, call `config` with the current checkout and only `max_agents` set to that number. Report the requested and saved limits, running and queued counts, Codex estimate and any action for the owner.
+For a higher agent limit (max_agents, one limit for all projects on this Mac), ask for a number and this exact message alone, for example “Raise this project's Sage agent limit to 12”. Only on that direct owner turn, call `config` with the current checkout and only `max_agents` set to that number. Report the requested and saved limits, running and queued counts, Codex estimate and any action for the owner.
 
 Codex limits each session separately. For `collab spawn failed: agent thread limit reached`, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. When its brief was checked more than 30 minutes before, call `brief` again first. Leave places for helpers. Only the owner changes Codex settings in the trusted checkout and checks a new session.
 

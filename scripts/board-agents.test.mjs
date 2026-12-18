@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources, readHookNotes } from "../packages/sage-core/board-reader.mjs";
-import { agentCaps } from "../packages/sage-core/logbook-fields.mjs";
+import { maxAgents } from "../packages/sage-core/logbook-fields.mjs";
 import { taskPanel } from "../packages/sage-core/board-overview.mjs";
 import { renderBoardText, renderTaskText } from "../packages/sage-core/board-render.mjs";
 
@@ -201,11 +201,9 @@ test("T1224: no built plugin copy, guide or skill names an old agent word beside
   assert.deepEqual(files.filter(file => OLD.test(readFileSync(file, "utf8"))).map(file => relative(root, file)), []);
 });
 
-test("T308: the caps are the hook's: cap.<project>, else max_agents, and cap_total, read as the state tool reads a count", () => {
-  assert.deepEqual([agentCaps({}).cap("x"), agentCaps({}).total], [10, 20]);
-  const caps = agentCaps({ max_agents: "2.9", "cap.sage": 6, cap_total: "0", "cap.bad": "many" });
-  assert.deepEqual([caps.cap("sage"), caps.cap("other"), caps.cap("bad"), caps.total], [6, 2, 2, 1]);
-  assert.equal(agentCaps({ cap_total: 900 }).total, 50);
+test("T308, T1515: the board reads max_agents as the state tool reads a count, and old keys change nothing", () => {
+  assert.deepEqual([maxAgents({}), maxAgents(undefined), maxAgents({ max_agents: "2.9" }), maxAgents({ max_agents: "many" }), maxAgents({ max_agents: 900 })], [40, 40, 2, 40, 50]);
+  assert.equal(maxAgents({ max_agents: 6, "cap.sage": 2, cap_total: 1, max_leads: 1 }), 6);
 });
 
 test("T308: the reader takes slot marks and times, helper notes by name only, and refuses a link", t => {

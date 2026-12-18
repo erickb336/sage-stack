@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentCaps, PHRASES, readModeFile, startsInSageMode } from "sage-core";
+import { PHRASES, readModeFile, startsInSageMode } from "sage-core";
 import { privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
 import { RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
@@ -109,7 +109,7 @@ export function capacityEstimate(cwd, codexHome, need, warnOnly = false) {
   };
   try {
     const files = configFiles(codexHome, cwd);
-    if (!separateConfigs(files)) return `sage: Codex capacity unknown. The project cap is ${need}. A settings path may be linked or shared. Check the settings in a new session here.`;
+    if (!separateConfigs(files)) return `sage: Codex capacity unknown. The agent cap is ${need}. A settings path may be linked or shared. Check the settings in a new session here.`;
     const [user, ...project] = files;
     const own = layer(user), alone = agentLimit(new Map(own), need);
     const { allowed, from, fixes } = agentLimit(new Map([...own, ...project.flatMap(layer)]), need);
@@ -118,15 +118,15 @@ export function capacityEstimate(cwd, codexHome, need, warnOnly = false) {
     const scope = project.findLast(file => existsSync(file)) ?? project[0];
     const action = allowed < need && scope ? ` If you reach the thread limit in this trusted checkout, ${fixes.map(fix => `${fix} in ${scope}`).join(" or ")}, then start a new session.`
       : alone.allowed < need ? " Check which settings Codex loads in a new session here." : "";
-    return `sage: Codex config estimate: ${allowed} agents (${from})${trust}. The project cap is ${need}. Overrides, profiles and managed settings can change capacity.${action}`;
-  } catch { return `sage: Codex capacity unknown. The project cap is ${need}. Check the settings in a new session here.`; }
+    return `sage: Codex config estimate: ${allowed} agents (${from})${trust}. The agent cap is ${need}. Overrides, profiles and managed settings can change capacity.${action}`;
+  } catch { return `sage: Codex capacity unknown. The agent cap is ${need}. Check the settings in a new session here.`; }
 }
 
 function threadWarning(input, codexHome, env) {
   const cwd = input.cwd ?? process.cwd();
   let logbook;
   try { logbook = tool.storeDir(cwd, env); } catch {}
-  return capacityEstimate(cwd, codexHome, agentCaps(tool.config(env, logbook)).cap(tool.projectName(cwd)), true);
+  return capacityEstimate(cwd, codexHome, tool.config(env, logbook).max_agents, true);
 }
 
 function sageOn(input, env) {

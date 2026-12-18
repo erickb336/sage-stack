@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdir
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { validateObservations } from "./observations.mjs";
-import { capNames, logbookSettings } from "./logbook-fields.mjs";
+import { logbookSettings } from "./logbook-fields.mjs";
 import { MILESTONE_ID, TASK_ID, checkMilestones, renameRows } from "./milestone-rules.mjs";
 import { BINDING_COLUMNS, LOGBOOK_FOLDER, bindingRow, checkoutLine, githubRemote, gone, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
 import { CHIEF, chiefsWhole } from "./chiefs.mjs";
@@ -152,7 +152,6 @@ export function logbookIdentity(directory, budget = null, into = { diagnostics: 
     const settings = parsed(join(directory, "config.json"), budget, text => logbookSettings(parseJson(text)));
     if (settings.name !== null) found.displayName = settings.name;
     found.archived = settings.archived;
-    found.limits = settings.limits;
     into.warnings.push(...settings.warnings);
   } catch (error) { if (error.code !== "ENOENT") into.warnings.push(`config: ${error.code ?? error.message}`); }
   if (found.checkout === undefined) delete found.checkout;
@@ -495,7 +494,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
         const owner = shared ? ownerOf(bindings.rows, entry.name, goneRow) : undefined;
         const project = consistentRead(directory, base, { now, bound: shared ? owner?.root ?? null : undefined, duringRead });
         if (bindings?.problem) project.diagnostics.push(bindings.problem);
-        if (shared) Object.assign(project, linkedCheckouts(bindings.rows, entry.name), { capNames: capNames(entry.name, bindings.rows) });
+        if (shared) Object.assign(project, linkedCheckouts(bindings.rows, entry.name));
         result.projects.push(project);
         if (!shared) continue;
         project.notes = [];

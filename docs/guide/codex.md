@@ -17,7 +17,7 @@ The design of the two provider plugins is in [Separate provider packages](../des
 | The logbook and the board | Yes | Yes: the plugin's `sage` MCP tools write the logbook, and the board phrases show the board ([The board in Codex](#the-board-in-codex)) |
 | Milestones (one goal, several tasks, a breakdown gate) | Yes | Yes: the `milestone_propose` tool opens the breakdown gate, and `task_set` with `milestone=` puts a task in a milestone or takes it out ([The logbook tools](#the-logbook-tools)) |
 | Releases (a version that you ship: milestones and single tasks) | Yes | Yes: the `release_add` tool adds a release, `milestone_set` puts a milestone in it, and `task_set` with `release=` puts a single task in it ([The logbook tools](#the-logbook-tools)) |
-| The settings: cycle counts, `max_agents` and `max_leads` (one pair for each project, in its logbook, shared with Claude Code), the model keys, the project's board name and archive, and its start in sage mode | Yes | Yes: the `config` tool, when you ask the chief. A model key gives a Codex agent a reasoning effort, not a model ([Model keys in Codex](#model-keys-in-codex)) |
+| The settings: cycle counts, `max_agents` (one cap for all projects on this Mac, shared with Claude Code), the model keys, the project's board name and archive, and its start in sage mode | Yes | Yes: the `config` tool, when you ask the chief. A model key gives a Codex agent a reasoning effort, not a model ([Model keys in Codex](#model-keys-in-codex)) |
 | sage mode: the chief's role | Yes | Yes: the `sage mode` phrase gives it, and it comes back after a compaction |
 | Start every session of a project in sage mode | Yes: `config start=sage-mode`, or the `"agent"` line ([Start every session in sage mode](using-sage.md#start-every-session-in-sage-mode)) | Yes: the same `config start=sage-mode` setting turns sage mode on at each new session (one setting for both, with a shared logbook) |
 | Role agents | Yes: the lead, the implementer, the reviewers, QA, the PE, the designer, the arena judge and the investigation roles | The public helper supports each of these roles and the investigation roles. The chief starts one lead for each task with a build, and the lead starts its team and records its task; other role agents start no agents and record nothing. T1069 ran a real desktop task with a lead, implementer, code reviewers, security reviewers and QA; each thread needs a multi-agent v2 model (see [start a role agent](../../packages/sage-codex/skills/sage/references/roles.md#before-installed-acceptance) for the evidence and remaining gaps). |
@@ -26,7 +26,7 @@ The design of the two provider plugins is in [Separate provider packages](../des
 | The message check of the chief's messages | See [Sage's messages](using-sage.md#sages-messages) | The Stop entry asks for one rewrite for a hidden request, a misplaced pairing link or a question or confirmation that misses its form. An ordinary reply can finish with a style problem. The hook counts problems without message text in `message-misses.jsonl` in its private folder (`~/.codex/sage/.hooks/codex`, or under `SAGE_HOME`). |
 | The board link check of the chief's messages | Yes ([Board links in the chief's messages](board.md#board-links-in-the-chiefs-messages)) | Yes, in the Stop entry: the same check, with a wait of at most 6 seconds for the board, because Codex stops a hook after 10 seconds. A bad board link stops the message once, and the chief gets one line with the reason |
 | sage mode: the push rule in code | Yes | Yes: the same push rule as in Claude Code ([The rules in Codex](#the-rules-in-codex)) |
-| sage mode: agent caps in code | Yes | Yes. At the project cap (`max_agents`, 10 by default), the state tool queues the next run and the gate gives its place. Codex can reach its own [thread limit](#what-you-need) first. |
+| sage mode: agent caps in code | Yes | Yes. At the agent cap (`max_agents`, 40 by default, for all projects on this Mac), the state tool queues the next run and the gate gives its place. Codex can reach its own [thread limit](#what-you-need) first. |
 | Autopilot | Yes | Yes, in Codex 0.164 and later: autopilot merges verified work with sage's merge command, with no prompt for the merge ([Autopilot in Codex](#autopilot-in-codex)). The hook refuses `gh pr merge` in every mode |
 | The merge rule, the no-edit rules and the `.codex` rule | Yes | Yes, in the plugin's hooks ([The rules in Codex](#the-rules-in-codex)) |
 | The mode phrases (`sage mode`, `sage mode on`, `sage mode and autopilot on`, `sage mode off`, `autopilot on`, `autopilot off`, `sage help`) | Yes | Yes |
@@ -43,7 +43,7 @@ The board in the browser shows every logbook by default, and each task shows its
 - Node.js 20.19 or later (or 22.12 or later on Node 22), on your PATH: the sage hooks are Node scripts.
 - `gh`, logged in (`gh auth login`), and a GitHub remote for the project. sage uses them for pull requests and the merge check; without them, work stops at a verified branch.
 - A multi-agent v2 model for the chief and each child. In Codex 0.164.0's bundled catalog, the `gpt-6-sol` models are v2, and `gpt-5.6-luna` is not ([limits](#the-rules-in-codex)).
-- At startup, sage uses your user and project settings to estimate how many agents Codex can run. If the estimate is below the project's cap (`max_agents`, 10 by default), sage names the file and setting to change. Overrides, profiles and managed settings can change the actual limit.
+- At startup, sage uses your user and project settings to estimate how many agents Codex can run. If the estimate is below the agent cap (`max_agents`, 40 by default), sage names the file and setting to change. Overrides, profiles and managed settings can change the actual limit.
 
   **Act on this advice only if you reach the thread limit.** To allow 10 agents, you can set this value in the trusted checkout's `.codex/config.toml`.
 
@@ -57,17 +57,17 @@ The board in the browser shows every logbook by default, and each task shows its
   - A nearer trusted file can override a user setting, even with the old name `max_threads`. In one file the new name wins.
   - When trust is unknown, sage shows both estimates if they differ. Verify the result in a new session in that checkout.
 
-### Raise the project's agent limit
+### Raise the agent limit
 
-In the project's main chat, send this message alone. Replace 12 with the higher whole number you want, up to 50.
+The agent limit (`max_agents`) is one limit for all projects on this Mac. In a project's main chat, send this message alone. Replace 12 with the higher whole number you want, up to 50.
 
 > Raise this project's Sage agent limit to 12
 
 The chief reports the requested and saved limits, running and queued counts, and an estimate for this Codex session. Sage saves the limit even when Codex allows fewer agents. Only you change Codex settings.
 
-The limit applies across Codex and Claude Code in this shared project. Each lead and helper counts once. Chiefs do not count.
+The message names "this project", but the limit applies to all projects on this Mac, in Codex and Claude Code. Each lead and helper counts once. Chiefs do not count.
 
-The next admission check takes the oldest queued run first. The change starts no agent and leaves the lead, helper, total and review limits alone.
+The next admission check takes the oldest queued run first. The change starts no agent and leaves the helper and review limits alone.
 
 Send a fresh message for another raise. A queued message, an agent's report or another chat cannot authorize it. To lower the limit yourself, use the state tool's `config` command in your own terminal.
 
@@ -508,7 +508,7 @@ The plugin starts a local MCP server, `sage`, in the desktop app and in the CLI.
 | `task_add`, `task_set`, `task_names` | `task add`, `task <T> set`, `task names --file <file>`: `file` is the absolute path of a file with one task id and its name on each line |
 | `milestone_propose` | `milestone propose`, `milestone propose <M>`: [a milestone](using-sage.md#waits-and-milestones) and its breakdown gate. A task joins or leaves with `task_set` `milestone=` |
 | `release_add`, `milestone_set` | `release add`, `milestone <M> set release=<name>`: [a release](using-sage.md#releases) and the milestones in it. A single task goes in with `task_set` `release=` |
-| `config` | `config key=value ...` sets this project's `max_leads` and the project settings below. Cycle counts, other counts and model keys apply to all projects. For [a higher project limit](#raise-the-projects-agent-limit), give `max_agents` alone on the direct owner turn. |
+| `config` | `config key=value ...` sets the project settings below. Cycle counts, other counts and model keys apply to all projects. For [a higher agent limit](#raise-the-agent-limit), give `max_agents` alone on the direct owner turn. |
 | `config` project settings | The board name and archive (`name=`, `archived=`), start in sage mode (`start=sage-mode` or `start=normal`), lint offer (`lint_offer=never` or `lint_offer=ask`), [commit identity](using-sage.md#the-commit-identity-of-agents) (`commit_email=`, `commit_name=`), [documentation paths](using-sage.md#docs-only-pull-requests) (`docs_paths=`), [wait for a teammate's approval](using-sage.md#wait-for-a-teammates-approval) (`team_review=yes` or `team_review=no`) and [the stable rule](how-it-works.md#the-setting) (`stable=yes` or `stable=no`). |
 | `task_adopt` | `task-adopt <T>`: adopt another provider's task and PR from a separate logbook, with fresh destination reviews. In a shared logbook it refuses: use the takeover gate |
 | `run_add`, `run_done` | `run add`, `run done` |
@@ -750,7 +750,7 @@ Limits:
   - If the chief stops all the same, its last line says so. Send any message, and one more if the report has not come.
 - The default depends on your Codex version. For example, the chief, a lead and 2 helpers fill 4 threads. A third helper then fails with `collab spawn failed: agent thread limit reached`.
   - A finished or interrupted agent frees its thread, and the agent then tries again with the same name.
-  - Codex counts threads in one session. The project's `max_agents` cap counts active runs across all sessions of both providers. If you reach the thread limit, follow the [startup advice](#what-you-need).
+  - Codex counts threads in one session. The `max_agents` cap counts active runs of all projects on this Mac, across all sessions of both providers. If you reach the thread limit, follow the [startup advice](#what-you-need).
   - When a run ends, the state tool admits the oldest queued run. Codex's hooks cannot wake an idle chief, so the chief gets the notice on its next turn. If the agent does not start within 10 minutes of admission, the run fails.
 - The reviewer's limits above hold for a lead too: its shell write is blocked only in the plain forms. A lead sends the branch and opens the pull request from the shell, under the same push and `gh` rules as the chief, and it never merges. It starts no lead, PE, designer or arena judge.
 - The report gate records each review and QA run of a lead at the helper's stop, from the kept report: the run's end with its token count, each finding and the verdict, as the Claude hook does. When it could not record a report, the lead records it. In Claude and in Codex, the state tool refuses the lead's next run of that role, its run done of that run, its state move and its round while a medium or high finding of a kept report has no row with the run (the gap rule), and it refuses a review or QA verdict that such a report does not back.

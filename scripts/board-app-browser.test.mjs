@@ -54,7 +54,7 @@ test("T1054: the Overview answers J1 and J2 with no click, from the logbook, and
   assert.equal(await page.locator('.kpi[data-count="stuck"] .l').textContent(), "With a problem flag", "T1120 S2: the Agents page's label for the same runs");
   assert.equal(await page.locator('.kpi[data-count="stuck"] a').getAttribute("href"), "#agents", "T1120 S2: the count opens the Agents page");
   assert.equal(await page.locator(".counts h2").textContent(), "In the last 24 hours");
-  assert.equal(await page.locator("header.top a.limit").first().textContent(), "Agents 1 of 10 · no chief 1", "a logbook with no limit in its config has the default limit");
+  assert.equal(await page.locator("header.top a.limit").first().textContent(), "Agents 1 of 40 · no chief 1", "a logbook with no limit in its config has the default limit");
   await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: /^Agents/ }).click();
   await page.locator("main h1", { hasText: "Agents" }).waitFor();
   assert.deepEqual(await texts(page.locator(".chief-box h2")), ["No chief recorded"], "a logbook with no chief records shows its runs all the same");
@@ -183,14 +183,14 @@ test("test oracle: the contrast helper fails grey #777 on white (4.48:1) and pas
 test("T1054: the keyboard reaches each page link and the theme switch in order, with a visible focus ring", async t => {
   const { page } = await open(t);
   const reached = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 11; i++) {
     await page.keyboard.press("Tab");
     reached.push(await page.evaluate(() => {
       const element = document.activeElement, style = getComputedStyle(element);
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["All projects", "sample-app2 need you", "Overview2", "Tasks6", "Agents1", "Pull requests1", "Stats", "sample-app ▾", "Agents 1 of 10 · no chief 1", "Leads 0 of 5", "? Keys", "Switch to the light theme"]);
+  assert.deepEqual(reached.map(item => item.name), ["All projects", "sample-app2 need you", "Overview2", "Tasks6", "Agents1", "Pull requests1", "Stats", "sample-app ▾", "Agents 1 of 40 · no chief 1", "? Keys", "Switch to the light theme"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light", "Enter on the theme switch flips it");
@@ -275,7 +275,7 @@ test("T1135: the link's project opens first; each page shows that project only; 
   const { page, problems } = await open(t, { edit: fourProjects, path: "/app/#overview?project=garden-log-aaaaaa" });
   await until(() => picker(page).textContent(), "garden-log ▾");
   await until(() => hash(page), "#overview?project=garden-log-aaaaaa");
-  assert.match(await page.locator("header.top").textContent(), /Leads 0 of 53 in progress in all projects/, "R8: this project's agents against its own limit, and the running agents of every project");
+  assert.match(await page.locator("header.top").textContent(), /Agents 3 of 40 · no chief 13 in progress in all projects/, "R8: the running agents of every project on this Mac against the limit, this project's agents of each chief, and the running agents of every project");
   assert.equal(await page.locator("button.signal").textContent(), "1 other project needs you", "sample-app asks too; the archived and the older project never count");
   await page.locator("a[href='#tasks']").click();
   await until(() => hash(page), "#tasks?project=garden-log-aaaaaa");

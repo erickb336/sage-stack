@@ -71,6 +71,7 @@ function known(input) {
 
 function admittedNotes(input, state, env) {
   let q;
+  try { tool.sweepQueue(input.cwd, env); } catch {}
   try { q = tool.chiefQueue(input.cwd, input.session_id, env); } catch { return []; }
   const told = new Set(state.admitted ?? []), fresh = q.admitted.filter((r) => !told.has(r.id));
   if (fresh.length) state.admitted = [...told, ...fresh.map((r) => r.id)].slice(-50);

@@ -14,7 +14,7 @@ A queued run starts after its admission: run `wait --slot R<n>`, which returns w
 
 ## An example that ends blocked
 
-The same task, briefed, in a project whose agent cap is 2 (`max_agents=2`): the lead and one helper. So QA waits in the queue until the review ends: the state tool ends the review's run at its stop, and that end admits QA. The cycle is clean, but QA's low finding needs its own follow-up task and no round comes. The lead ends blocked; the sage moves the finding, sets no state, and starts a fresh lead (`! start lead-T1`). The fresh lead reads the logbook, finds T1 at reviewing after its clean cycle, and goes on to step 6.
+The same task, briefed, on a Mac whose agent cap is 2 (`max_agents=2`) and that runs no other agent: the lead and one helper. So QA waits in the queue until the review ends: the state tool ends the review's run at its stop, and that end admits QA. The cycle is clean, but QA's low finding needs its own follow-up task and no round comes. The lead ends blocked; the sage moves the finding, sets no state, and starts a fresh lead (`! start lead-T1`). The fresh lead reads the logbook, finds T1 at reviewing after its clean cycle, and goes on to step 6.
 
 ```text
 $ sage task T1 set state=building branch=sage/t1-example
