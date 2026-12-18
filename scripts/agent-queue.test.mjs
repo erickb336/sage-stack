@@ -384,7 +384,14 @@ test("T1515: configs that still hold max_leads, cap_total, cap.<project> or a lo
   assert.throws(() => w.claude("config", "max_leads=4"), /config takes max_agents, cycles\.small, /, "a removed key takes no new write");
 });
 
-test("T1515: run add counts the running agents of every shared project on this Mac, an old provider-root logbook adds none, and a sweep in the other project admits its queued run when a place frees", (t) => {
+const oldLogbook = (folder, running, { moved = false } = {}) => {
+  const cols = [...TABLES.runs];
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "runs.tsv"), [cols, ...Array.from({ length: running }, (_, i) => cols.map((c) => ({ id: `R${i + 1}`, task: "T1", role: "qa", round: "0", status: "running" })[c] ?? ""))].map((cells) => cells.join("\t")).join("\n") + "\n");
+  if (moved) writeFileSync(join(folder, "moved.json"), "{}\n");
+};
+
+test("T1515: run add counts the running agents of every shared project on this Mac, a moved provider-root logbook adds none, and a sweep in the other project admits its queued run when a place frees", (t) => {
   const w = world(t);
   shared(w);
   const other = join(w.base, "other");
@@ -392,16 +399,40 @@ test("T1515: run add counts the running agents of every shared project on this M
   const run = (...args) => tool.sage([...args, "--project", other, ...tool.actorOptions(other, args, { native: CODEX }, w.env)], w.env);
   run("link", "--separate");
   run("task", "add", "--name", tname(), "--title", "other task", "--size", "tiny", "--priority", "P2");
-  const stale = join(w.env.CLAUDE_CONFIG_DIR, "sage", "old-0a0a0a"), cols = [...TABLES.runs];
-  mkdirSync(stale, { recursive: true });
-  writeFileSync(join(stale, "runs.tsv"), [cols, ...[1, 2, 3].map((n) => cols.map((c) => ({ id: `R${n}`, task: "T1", role: "qa", round: "0", status: "running" })[c] ?? ""))].map((cells) => cells.join("\t")).join("\n") + "\n");
+  oldLogbook(join(w.env.CLAUDE_CONFIG_DIR, "sage", "old-0a0a0a"), 3, { moved: true });
   assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R1 running /);
-  assert.match(w.codex("run", "add", "T2", "--role", "lead"), /^R2 running /, "3 stale running runs of an old logbook take no place");
+  assert.match(w.codex("run", "add", "T2", "--role", "lead"), /^R2 running /, "3 running runs of a moved logbook take no place: they went to the shared logbook");
   assert.match(run("run", "add", "T1", "--role", "qa"), /^R1 running /);
   assert.match(run("run", "add", "T1", "--role", "qa"), /^R2 is queued, place 1 · qa on T1 · .*this Mac runs 3 of its 3 sage agents/, "the other project queues: 2 agents run in this project and 1 in the other");
   assert.equal(queueOf(other, w.env).running, 3);
   w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped");
   assert.deepEqual(tool.sweepQueue(other, w.env).map((line) => line.split(" · ")[0]), ["R2 admitted"], "a place that frees in one project admits the oldest queued run of the other at its next sweep");
+});
+
+test("T1515 F-T1515-1: projects whose logbooks are in a provider root share the one max_agents of this Mac, and a moved logbook counts none", (t) => {
+  const w = world(t);
+  const other = join(w.base, "other");
+  execFileSync("git", ["init", "-q", "-b", "main", other]);
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"], { cwd: other });
+  const run = (...args) => claudeRun([...args, "--project", other, ...actorOptions(other, args, { native: CLAUDE }, w.env)], w.env);
+  for (const [sage, project] of [[w.claude, w.project], [run, other]]) {
+    sage("init");
+    sage("task", "add", "--name", tname(), "--title", "a task", "--size", "tiny", "--priority", "P2");
+    assert.equal(join(storeDir(project, w.env), ".."), join(w.env.CLAUDE_CONFIG_DIR, "sage"), "the logbook is in Claude's root, not in the shared root");
+  }
+  w.claude("config", "max_agents=4");
+  assert.equal(queueOf(other, w.env).limit, 4, "the other project reads the same max_agents");
+  assert.equal(tool.queueOf(other, w.env).limit, 4, "a Codex chief reads it too, from the shared root, not from Claude's root");
+  oldLogbook(join(w.env.CODEX_HOME, "sage", "codex-old-0b0b0b"), 1);
+  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R1 running /);
+  assert.match(run("run", "add", "T1", "--role", "qa"), /^R1 running /);
+  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R2 running /);
+  assert.match(run("run", "add", "T1", "--role", "qa"), /^R2 is queued, place 1 · qa on T1 · .*this Mac runs 4 of its 4 sage agents \(max_agents, for all projects; 3 of them in other projects: project-[0-9a-f]{6} 2, codex-old-0b0b0b 1\)\. /,
+    "2 runs of this project, 2 of the first project and 1 of an old Codex logbook: the 4th agent queues, and the line names where the places are");
+  const [queue] = buildBoardModel(readBoardSources(boardRoots(w))).agents.queues;
+  assert.deepEqual([queue.mac, queue.limit], [4, 4], "the board counts the same agents against the same limit");
+  oldLogbook(join(w.env.CODEX_HOME, "sage", "codex-moved-0c0c0c"), 5, { moved: true });
+  assert.equal(queueOf(w.project, w.env).running, 4, "the moved logbook's 5 running runs take no place: they went to the shared logbook");
 });
 
 test("T1057 F-T1057-32: waiters with nothing to change take no lock, so they do not wake each other in a loop", async (t) => {

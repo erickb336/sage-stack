@@ -58,7 +58,7 @@ console.log("build\\t" + (state ?? "pass") + "\\t1m\\thttps://github.com/o/r/act
 `;
 const DEFAULT_CAP = (() => {
   const root = mkdtempSync(join(tmpdir(), "sage-lead-config-"));
-  const out = spawnSync("node", [TOOL, "config"], { env: { ...process.env, HOME: join(root, "home"), SAGE_HOME: join(root, "sage") } }).stdout;
+  const out = spawnSync("node", [TOOL, "config"], { env: { ...process.env, HOME: join(root, "home"), SAGE_HOME: join(root, "sage"), SAGE_SHARED_HOME: join(root, "shared") } }).stdout;
   return Number(/(?:^|\s)max_agents=(\d+)(?:\s|$)/.exec(out)?.[1] ?? assert.fail(`sage config prints no max_agents: ${out}`));
 })();
 const LEAD_RESULTS = [.../\*\*RESULT\*\*: first line ((?:`\w+`(?:, | or )?)+)/.exec(TEXT)?.[1].matchAll(/`(\w+)`/g) ?? assert.fail("agents/lead.md lists the RESULT words")].map((m) => m[1]);
@@ -105,7 +105,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), FAKE_GH, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, ...more };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_SHARED_HOME: join(dir, "shared"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, ...more };
   const git = (...args) => spawnSync("git", ["-C", folder, ...args]).stdout.trim();
   spawnSync("git", ["init", "-q", "-b", "main", folder]);
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");

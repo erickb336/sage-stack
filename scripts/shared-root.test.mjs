@@ -1076,7 +1076,7 @@ test("the first shared write takes the larger of the provider values, and a shar
   claudeSage(["config", "cycles.large=3", "max_rounds=2", "--project", w.base], w.env);
   codexSage(["config", "cycles.large=5", "max_rounds=4", "cycles.risk=3", "--project", w.base], w.env);
   w.claude("link", "--separate");
-  assert.deepEqual(counts(w.shared), { max_agents: 40, "cycles.small": 1, "cycles.large": 5, "cycles.risk": 3, max_rounds: 4 });
+  assert.deepEqual(counts(w.shared), { "cycles.small": 1, "cycles.large": 5, "cycles.risk": 3, max_rounds: 4 }, "max_agents is no provider count: every project reads it from the shared root");
   assert.match(w.claude("config"), /cycles\.large=5/);
   assert.match(w.codex("config"), /cycles\.large=5/);
   w.claude("config", "cycles.large=7");

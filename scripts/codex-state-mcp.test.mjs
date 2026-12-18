@@ -33,7 +33,7 @@ export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.C
   const project = join(dir, "project");
   mkdirSync(project);
   execFileSync("git", ["init", "-q", project]);
-  const env = { ...process.env, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_HOME: join(dir, "codex-home", "sage"), SAGE_WORKTREES: join(dir, "worktrees"), ...overrides };
+  const env = { ...process.env, HOME: join(dir, "home"), CODEX_HOME: join(dir, "codex-home"), SAGE_HOME: join(dir, "codex-home", "sage"), SAGE_SHARED_HOME: join(dir, "shared"), SAGE_WORKTREES: join(dir, "worktrees"), ...overrides };
   return startServer(t, { dir, project, env });
 }
 
@@ -1714,8 +1714,8 @@ test("F-T950-1: after the brief tool's check, the gate starts the chief's sage s
 test("T952, T1057: run_add holds the agent cap in Codex as in Claude: the 11th run waits in the queue with the same line, and an ended run admits it", async (t) => {
   const s = await milestoneWorld(t), { both } = s;
   s.claude("config", "max_agents=10");
-  mkdirSync(s.env.SAGE_HOME, { recursive: true });
-  writeFileSync(join(s.env.SAGE_HOME, "config.json"), JSON.stringify({ max_agents: 10 }));
+  mkdirSync(s.env.SAGE_SHARED_HOME, { recursive: true });
+  writeFileSync(join(s.env.SAGE_SHARED_HOME, "config.json"), JSON.stringify({ max_agents: 10 }));
   for (let n = 1; n <= 10; n++) {
     const task = `T${(n % 3) + 1}`;
     assert.match(await s.call("run_add", { task, role: "qa" }), new RegExp(`^R${n} running · qa on ${task}`));

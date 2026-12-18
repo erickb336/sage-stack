@@ -408,7 +408,8 @@ The lead does these things:
 
 The lead and each helper take a place of the agent cap (`max_agents`, 40 by default). The cap is one count for all projects on this Mac.
 
-- `max_agents` is in the `config.json` of the shared root (`~/.sage`). Every chief of every project, in Claude Code and in Codex, reads the same value, and a chief does not count toward it.
+- `max_agents` is in the `config.json` of the shared root (`~/.sage`). Every chief of every project, in Claude Code and in Codex, reads the same value, also for a project whose logbook is still in `~/.claude/sage` or `~/.codex/sage`. A chief does not count toward it.
+- The count takes the running runs of every logbook on this Mac: in the shared root and in both providers' roots. A moved logbook counts none. A run that still shows `running` in an old logbook takes a place until a chief of that project ends it, so the line of a queued run names the other projects that hold places.
 - When this Mac runs as many sage agents as the cap, `run add` records the next run as `queued` and prints its place: `R12 is queued, place 2`. The hook refuses the agent of a queued run, with its place.
 - Older configs can still hold `max_leads`, `cap_total` or a `cap.<project>` key. sage ignores them.
 - A run that ends admits the oldest queued run, under the logbook's lock, so two chiefs at the limit never pass it. The chief that owns the run gets a notice: in Claude Code at the hook's next event, and in Codex at the chief's next turn. In Claude Code, a chief that stops while its run waits is told once to start `wait.mjs --slot <R>` in the background; its end wakes the chief.
@@ -1372,7 +1373,7 @@ This check prevents mistakes. It does not stop an agent that gives another chief
 
 **Cycle counts.**
 
-- A shared project reads `cycles.*`, `max_rounds` and `max_agents` from the `config.json` of the shared root, and `sage config` writes them there.
+- A shared project reads `cycles.*` and `max_rounds` from the `config.json` of the shared root, and `sage config` writes them there. Every project reads and writes `max_agents` there.
 - The first shared write takes the largest value of both provider roots for each count, so a project never needs fewer cycles than you wrote. A later link leaves the shared counts.
 - Model keys, `arena` and the hook state stay in each provider root.
 

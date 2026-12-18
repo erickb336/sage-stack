@@ -610,7 +610,7 @@ function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs, flags) {
   const order = agent => flagRank(agent.flag) * 2 + (agent.state === "wait" ? 0 : 1);
   const sort = list => list.sort((a, b) => order(a) - order(b) || (b.running ?? 0) - (a.running ?? 0));
   for (const agent of rows) sort(agent.children);
-  const byGroup = new Map(), limits = limitsOf(groups);
+  const byGroup = new Map(), limits = limitsOf(sources, groups);
   for (const agent of rows) byGroup.set(agent.group, [...(byGroup.get(agent.group) ?? []), agent]);
   const projects = [...byGroup.entries()].map(([key, list]) => {
     const name = list[0].groupName, group = groups.find(item => item.key === key);
@@ -628,11 +628,11 @@ const durationsOf = memo(runs => {
   return byRole;
 });
 
-function limitsOf(groups) {
+function limitsOf(sources, groups) {
   const books = groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(book => ({ ...book, group: group.key })));
-  const shared = books.filter(({ project }) => project.shared).reduce((n, { project }) => n + runningIn(project.tables.runs ?? NONE).length, 0);
-  return books.map(({ group, source, project }) => {
-    const runs = project.tables.runs ?? NONE, running = runningIn(runs).length, mac = project.shared ? shared : shared + running, limit = maxAgents(source.config);
+  const mac = books.reduce((n, { project }) => n + runningIn(project.tables.runs ?? NONE).length, 0), limit = maxAgents(sources.find(source => source.shared)?.config);
+  return books.map(({ group, project }) => {
+    const runs = project.tables.runs ?? NONE, running = runningIn(runs).length;
     const chiefOf = run => (project.chiefs ?? NONE).find(chief => chief.id === run.chief);
     const queued = queueOf(runs).map((run, i) => ({ run: run.id, task: run.task, role: run.role, chief: run.chief || null, chiefProvider: chiefOf(run)?.provider ?? null, place: i + 1, since: run.started || null }));
     return { key: project.key, group, shared: !!project.shared, running, mac, limit, queued, text: `${mac} of ${limit} agents on this Mac${queued.length ? ` · ${queued.length} queued` : ""}` };

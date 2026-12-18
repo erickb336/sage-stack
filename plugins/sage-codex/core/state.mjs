@@ -338,11 +338,11 @@ function savedIn(root) {
 }
 const SHARED_KEYS = ["max_agents", "cycles.small", "cycles.large", "cycles.risk", "max_rounds"];
 const pick = (object, keys) => Object.fromEntries(Object.entries(object).filter(([k]) => keys.includes(k)));
+const commonKeys = (dir, env) => (isShared(dir, env) ? SHARED_KEYS : ["max_agents"]);
 function saved(env, dir) {
-  const own = savedIn(sageRoot(env));
-  if (!isShared(dir, env)) return own;
-  const rest = Object.fromEntries(Object.entries(own).filter(([k]) => ![...SHARED_KEYS, "autopilot_cycles"].includes(k)));
-  return { ...rest, ...pick(savedIn(sharedRoot(env)), SHARED_KEYS) };
+  const keys = commonKeys(dir, env), drop = keys === SHARED_KEYS ? [...keys, "autopilot_cycles"] : keys;
+  const rest = Object.fromEntries(Object.entries(savedIn(sageRoot(env))).filter(([k]) => !drop.includes(k)));
+  return { ...rest, ...pick(savedIn(sharedRoot(env)), keys) };
 }
 
 function config(env = process.env, dir) {
@@ -568,13 +568,20 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
 const LIVE = ["running", "queued"];
 const runningOf = (runs) => runs.filter((r) => r.status === "running");
 const agentCap = (dir, env) => (archivedIn(dir) ? 0 : config(env, dir).max_agents);
-function macRunning(dir, env, runs) {
-  let n = runningOf(runs).length;
-  for (const book of folders(sharedRoot(env))) {
-    try { if (book !== dir && lstatSync(join(book, "runs.tsv"), { throwIfNoEntry: false })) n += runningOf(read(book, "runs")).length; } catch {}
-  }
-  return n;
+function otherRunning(dir, env) {
+  return [...new Set([sharedRoot(env), sageRoot(env), ...legacyRoots(env)].map((root) => resolve(root)))].flatMap(folders).flatMap((book) => {
+    if (book === resolve(dir) || lstatSync(join(book, "moved.json"), NO) || !lstatSync(join(book, "runs.tsv"), NO)) return [];
+    try {
+      const n = runningOf(read(book, "runs")).length;
+      return n ? [{ name: basename(book), n }] : [];
+    } catch { return []; }
+  });
 }
+const macRunning = (dir, env, runs) => otherRunning(dir, env).reduce((n, book) => n + book.n, runningOf(runs).length);
+const heldElsewhere = (dir, env) => {
+  const books = otherRunning(dir, env).sort((a, b) => b.n - a.n);
+  return books.length ? `; ${books.reduce((n, book) => n + book.n, 0)} of them in other projects: ${books.map((book) => `${book.name} ${book.n}`).join(", ")}` : "";
+};
 const startMark = (dir, id) => join(dir, "kept", `${id}.start.json`);
 const started = (dir, run) => !!lstatSync(startMark(dir, run.id), { throwIfNoEntry: false });
 const awaiting = (dir, run) => run.status === "running" && !!run.admitted && !started(dir, run);
@@ -3367,7 +3374,7 @@ function sageCommand(argv, env) {
       const shared = isShared(home, env);
       if (shared) guard(home, cmd, pos, opt, project, env);
       notePlugin(env);
-      const common = shared ? pick(set, SHARED_KEYS) : {}, own = Object.fromEntries(Object.entries(set).filter(([k]) => !Object.hasOwn(common, k)));
+      const common = pick(set, commonKeys(home, env)), own = Object.fromEntries(Object.entries(set).filter(([k]) => !Object.hasOwn(common, k)));
       if (Object.keys(common).length) writeConfig(sharedRoot(env), common);
       if (Object.keys(own).length) writeConfig(sageRoot(env), own);
     }
@@ -3971,9 +3978,9 @@ function writeConfig(root, values) {
 }
 
 function raiseCounts(shared, env) {
-  const file = join(shared, "config.json"), held = savedIn(shared), roots = [...new Set([sageRoot(env), ...legacyRoots(env)])];
-  if (SHARED_KEYS.some((key) => Object.hasOwn(held, key))) return;
-  const next = Object.fromEntries(SHARED_KEYS.map((key) => {
+  const file = join(shared, "config.json"), held = savedIn(shared), roots = [...new Set([sageRoot(env), ...legacyRoots(env)])], raised = SHARED_KEYS.filter((key) => key !== "max_agents");
+  if (raised.some((key) => Object.hasOwn(held, key))) return;
+  const next = Object.fromEntries(raised.map((key) => {
     const values = roots.map((root) => [root, config({ ...env, SAGE_HOME: root })[key]]);
     const bad = values.find(([, value]) => value === "invalid");
     if (bad) refuse(`${key} in ${join(bad[0], "config.json")} is not a number, so sage cannot take the largest count for the shared root. Nothing changed. Set it to a whole number first.`);
@@ -4342,7 +4349,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const line = `${role} on ${task.id}${branch ? ` · ${branch}` : ""}${candidate ? ` · candidate ${candidate}` : ""}${Object.entries(fields).map(([k, v]) => ` · ${k} ${v}`).join("")}${upstream.length ? ` · upstream reports: ${upstream.join(", ")}` : ""}`;
         if (run.status === "running") return [`${run.id} running · ${line}`, ...admitted].join("\n");
         const q = queueOf(project, env);
-        return [`${run.id} is queued, place ${q.queued.length} · ${line} · this Mac runs ${q.running} of its ${q.limit} sage agents (max_agents, for all projects). Start its agent only after its admission: a run that ends admits the oldest queued run, and its agent must then start within ${ADMIT_LEASE_MS / 60_000} minutes.${queueWait(run.id) ? ` ${queueWait(run.id)}` : ""}`, ...admitted].join("\n");
+        return [`${run.id} is queued, place ${q.queued.length} · ${line} · this Mac runs ${q.running} of its ${q.limit} sage agents (max_agents, for all projects${heldElsewhere(dir, env)}). Start its agent only after its admission: a run that ends admits the oldest queued run, and its agent must then start within ${ADMIT_LEASE_MS / 60_000} minutes.${queueWait(run.id) ? ` ${queueWait(run.id)}` : ""}`, ...admitted].join("\n");
       }
       if (sub === "usage") return enrichUsage(dir, id, opt);
       if (sub === "done") {

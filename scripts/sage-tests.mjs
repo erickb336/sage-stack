@@ -37,7 +37,7 @@ const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 const KILLS = join(mkdtempSync(join(tmpdir(), "sage-kills-")), "kills");
 
 function testEnv(vars = {}) {
-  const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(SPY)}`.trim(), SAGE_TEST_KILLS: KILLS, SAGE_TEST_PIDS: "{}", ...vars };
+  const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(SPY)}`.trim(), SAGE_TEST_KILLS: KILLS, SAGE_TEST_PIDS: "{}", ...(vars.SAGE_HOME && { SAGE_SHARED_HOME: undefined }), ...vars };
   for (const name of Object.keys(env)) if (env[name] === undefined) delete env[name];
   return env;
 }
@@ -933,7 +933,7 @@ test("the merge check needs no open findings, checks-pass, and the route's verdi
 
 test("T42-HUGE-COUNT and F-T47-QA-1: a count has a limit, and a file count never eases a merge or starts more agents than written", () => {
   const s = store();
-  const f = join(s.home, "config.json");
+  const f = join(s.home, "config.json"), mac = join(s.home, "shared", "config.json");
   for (const [key, limit] of Object.entries({ "cycles.small": 10, "cycles.large": 10, "cycles.risk": 10, max_rounds: 10, max_agents: 50, arena: 50 })) {
     assert.equal(s.no("config", `${key}=${limit + 1}`), `sage: ${key} must be ${limit} or less: ${limit + 1} is above the limit, which keeps a typo from blocking every merge or starting too many agents`);
   }
@@ -942,21 +942,25 @@ test("T42-HUGE-COUNT and F-T47-QA-1: a count has a limit, and a file count never
   assert.match(s.ok("config", "cycles.small=10", "max_agents=50"), /max_agents=50 cycles\.small=10 /, "the limit itself is a valid count");
   assert.match(s.no("merge-check", "--sha", SHA, "--cycles", "11"), /--cycles is a whole number from 1 to 10/);
 
-  writeFileSync(f, '{"cycles.small": 20, "cycles.risk": 11, "max_agents": 200, "max_rounds": 11, "arena": 51}');
+  writeFileSync(f, '{"cycles.small": 20, "cycles.risk": 11, "max_rounds": 11, "arena": 51}');
+  writeFileSync(mac, '{"max_agents": 200}');
   assert.equal(s.ok("config"), "max_agents=50 cycles.small=20 cycles.large=2 cycles.risk=11 max_rounds=10 arena=50 arena_models=opus,sonnet,sonnet" + " " + MODEL_DEFAULTS);
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
   assert.match(s.no("merge-check", "--sha", SHA), /T1: 1 of 20 clean cycles/, "the merge check asks the owner's 20");
 
-  writeFileSync(f, '{"cycles.small": "3", "cycles.large": "5", "cycles.risk": "1", "max_agents": "1"}');
+  writeFileSync(f, '{"cycles.small": "3", "cycles.large": "5", "cycles.risk": "1"}');
+  writeFileSync(mac, '{"max_agents": "1"}');
   assert.equal(s.ok("config"), "max_agents=1 cycles.small=3 cycles.large=5 cycles.risk=2 max_rounds=3 arena=3 arena_models=opus,sonnet,sonnet" + " " + MODEL_DEFAULTS);
-  writeFileSync(f, '{"cycles.large": "1", "max_agents": "2x"}');
+  writeFileSync(f, '{"cycles.large": "1"}');
+  writeFileSync(mac, '{"max_agents": "2x"}');
   assert.equal(s.ok("config"), "max_agents=40 cycles.small=1 cycles.large=2 cycles.risk=2 max_rounds=3 arena=3 arena_models=opus,sonnet,sonnet" + " " + MODEL_DEFAULTS);
 });
 
 test("T54: one rule reads every count in config.json: cycles round up, other counts round down, and a cycles key with no number refuses every merge", () => {
   const s = store();
-  const f = join(s.home, "config.json");
+  const f = join(s.home, "config.json"), mac = join(s.home, "shared", "config.json");
+  mkdirSync(join(mac, ".."), { recursive: true });
   const all = (o = {}) => Object.entries({ max_agents: 40, "cycles.small": 1, "cycles.large": 2, "cycles.risk": 2, max_rounds: 3, arena: 3, arena_models: "opus,sonnet,sonnet", ...o }).map(([k, v]) => `${k}=${v}`).join(" ") + " " + MODEL_DEFAULTS;
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
@@ -972,13 +976,16 @@ test("T54: one rule reads every count in config.json: cycles round up, other cou
     ['{"max_rounds": "07"}', { max_rounds: 7 }],
   ];
   for (const [text, want] of table) {
-    writeFileSync(f, text);
+    const [file, other] = text.includes("max_agents") ? [mac, f] : [f, mac];
+    writeFileSync(file, text);
+    writeFileSync(other, "{}");
     assert.equal(s.ok("config"), all(want), text);
   }
   writeFileSync(f, '{"cycles.small": " 3"}');
   assert.match(s.no("merge-check", "--sha", SHA), /T1: 1 of 3 clean cycles/, "the merge check asks the count that config prints");
   for (const bad of ['"Infinity"', "1e400", "[3]", "true", '"abc"', '" "', "null", '"1e400"']) {
-    writeFileSync(f, `{"cycles.small": ${bad}, "max_agents": 2}`);
+    writeFileSync(f, `{"cycles.small": ${bad}}`);
+    writeFileSync(mac, '{"max_agents": 2}');
     assert.equal(s.ok("config"), all({ max_agents: 2, "cycles.small": "invalid" }), bad);
     assert.equal(s.no("merge-check", "--sha", SHA), `sage: the merge check refuses every merge, because cycles.small in ${f} is not a number. Set it with sage config cycles.small=<n> (a whole number from 1 to 10), or remove the key.`, bad);
   }
@@ -2143,11 +2150,11 @@ test("F4: a finding opened again takes the new summary and source, and the decis
 test("F-R44-1: a link in the sage folder is read and written through, so its values and rows stay and it stays a link (T42: a config write refuses a link)", () => {
   const s = store();
   const elsewhere = mkdtempSync(join(tmpdir(), "sage-dotfiles-"));
-  writeFileSync(join(elsewhere, "config.json"), JSON.stringify({ "cycles.large": 3, max_agents: 5 }));
+  writeFileSync(join(elsewhere, "config.json"), JSON.stringify({ "cycles.large": 3, max_rounds: 5 }));
   symlinkSync(join(elsewhere, "config.json"), join(s.home, "config.json"));
-  assert.equal(s.ok("config"), "max_agents=5 cycles.small=1 cycles.large=3 cycles.risk=2 max_rounds=3 arena=3 arena_models=opus,sonnet,sonnet" + " " + MODEL_DEFAULTS);
+  assert.equal(s.ok("config"), "max_agents=40 cycles.small=1 cycles.large=3 cycles.risk=2 max_rounds=5 arena=3 arena_models=opus,sonnet,sonnet" + " " + MODEL_DEFAULTS);
   assert.equal(s.no("config", "max_rounds=4"), `sage: ${join(s.home, "config.json")} is a link, not a regular file, so config writes nothing. Replace it with a regular file.`);
-  assert.deepEqual([lstatSync(join(s.home, "config.json")).isSymbolicLink(), JSON.parse(readFileSync(join(elsewhere, "config.json"), "utf8"))], [true, { "cycles.large": 3, max_agents: 5 }], "the link and its target are as they were");
+  assert.deepEqual([lstatSync(join(s.home, "config.json")).isSymbolicLink(), JSON.parse(readFileSync(join(elsewhere, "config.json"), "utf8"))], [true, { "cycles.large": 3, max_rounds: 5 }], "the link and its target are as they were");
 
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small");
@@ -4891,9 +4898,9 @@ test("T95: a write of the sage root keeps the old file's mode: config.json stays
   const file = join(s.home, "config.json");
   writeFileSync(file, "{}\n");
   chmodSync(file, 0o600);
-  s.ok("config", "max_agents=3");
+  s.ok("config", "max_rounds=4");
   assert.equal(lstatSync(file).mode & 0o777, 0o600);
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).max_agents, 3);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).max_rounds, 4);
   assert.deepEqual(temps(s.home), []);
 });
 

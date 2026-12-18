@@ -66,7 +66,7 @@ function installed(t, { trust = [], cliVersion, threads = "[agents]\nmax_concurr
     trust.map((key) => `\n[hooks.state."${join(home, "hooks.json")}:${key}"]\ntrusted_hash = "sha256:00"\n`).join(""));
   const transcript = join(home, "rollout.jsonl");
   if (cliVersion) writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload: { cli_version: cliVersion } }) + "\n");
-  const { SAGE_HOME, ...inherited } = process.env;
+  const { SAGE_HOME, SAGE_SHARED_HOME, ...inherited } = process.env;
   const env = { ...inherited, HOME: home, CODEX_HOME: home, ...more };
   const install = spawnSync(process.execPath, [join(root, "skills/sage/sage.mjs"), "hooks", "install"], { encoding: "utf8", env });
   assert.equal(install.status, 0, install.stderr);
@@ -153,7 +153,7 @@ test("on resume of a session over Node's string limit, the SessionStart hook sti
 });
 
 test("T952, T1454: the SessionStart hook estimates capacity from config and names the setting to change", (t) => {
-  const warning = (threads, files = { "sage/config.json": JSON.stringify({ max_agents: 10 }) }, folder = "") => {
+  const warning = (threads, files = { ".sage/config.json": JSON.stringify({ max_agents: 10 }) }, folder = "") => {
     const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads });
     for (const [path, text] of Object.entries(typeof files === "function" ? files(basename(home).toLowerCase().replace(/[^a-z0-9]+/g, "-")) : files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return [run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, join(home, "config.toml"), home];
@@ -174,8 +174,8 @@ test("T952, T1454: the SessionStart hook estimates capacity from config and name
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 10\n", "[agents]\nmax_concurrent_threads_per_session = 2\n[features.multi_agent_v2]\nenabled = true\nmax_concurrent_threads_per_session = 11\n", "[features]\nmulti_agent_v2 = true\n[agents]\nmax_concurrent_threads_per_session = 12\n"]) {
     assert.equal(warning(threads)[0], undefined, threads);
   }
-  assert.equal(warning("", { "sage/config.json": JSON.stringify({ max_agents: 3 }) })[0], undefined, "3 agents fit in Codex's default");
-  assert.match(warning("[agents]\nmax_concurrent_threads_per_session = 4\n", { "sage/config.json": JSON.stringify({ max_agents: 5 }) })[0] ?? "", /config estimate: 4 agents .* agent cap is 5/);
+  assert.equal(warning("", { ".sage/config.json": JSON.stringify({ max_agents: 3 }) })[0], undefined, "3 agents fit in Codex's default");
+  assert.match(warning("[agents]\nmax_concurrent_threads_per_session = 4\n", { ".sage/config.json": JSON.stringify({ max_agents: 5 }) })[0] ?? "", /config estimate: 4 agents .* agent cap is 5/);
   assert.match(warning("")[0] ?? "", /config estimate: 3 agents .*agent cap is 10/, "the owner's max_agents");
   assert.match(warning("", {})[0] ?? "", /config estimate: 3 agents .*agent cap is 40/, "the default of 40");
 
@@ -211,7 +211,7 @@ test("T1056, T1515: the thread warning reads the agent limit of a shared project
 test("T1468: Codex normalises aliases in each layer before merging and shows estimates conditional on project trust", (t) => {
   const warning = (threads, files, folder = "") => {
     const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads });
-    for (const [path, text] of Object.entries({ "sage/config.json": JSON.stringify({ max_agents: 10 }), ...files })) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
+    for (const [path, text] of Object.entries({ ".sage/config.json": JSON.stringify({ max_agents: 10 }), ...files })) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return { said: run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, home };
   };
   const TEN = "[agents]\nmax_concurrent_threads_per_session = 10\n", FOUR = "[agents]\nmax_concurrent_threads_per_session = 4\n";
