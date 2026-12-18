@@ -342,7 +342,7 @@ test("T1217: task, gate, milestone, chief and PR ids show only on the Ref line, 
   const text = digest();
   assert.ok(text.includes("\n- ▶ Free hook slots: in the build, 1 agent at work, 20 min.\n"), text);
   assert.ok(!text.includes(LONG_TITLE.slice(0, 30)));
-  assert.match(text, /▶ The board answers while…: built, in review/);
+  assert.match(text, /▶ The board answers while…: built, in review, 0 of 1 cycle clean, /, "a known 0 clean cycles shows as a count; the task in the build has none");
   const lines = text.split("\n"), ref = lines.at(-1);
   const id = /\b(?:[TGMRC][1-9]\d*|PR \d+)\b|c0ffee1/;
   assert.deepEqual(lines.slice(0, -1).filter(line => id.test(line)), [], "no id above the Ref line");
@@ -355,6 +355,7 @@ test("T1217: project headings appear only for multiple active projects, with the
   const two = digest(sources);
   assert.match(two, /Quiet: 1 other project/);
   assert.match(partOf(two, "Needs you"), /^sage-stack\n- [\s\S]+\n\nsedalina\n- Checkout layout\./);
+  assert.equal(partOf(two, "Moving now").split("\n").filter(line => !line.startsWith("- ")).join("|"), "sage-stack||sedalina", "Moving now names each project too");
   projects[1].tables = { tasks: [] };
   const one = digest(sources);
   for (const label of ["Needs you", "Moving now", "Done since yesterday", "Milestones"]) assert.ok(partOf(one, label).split("\n").every(line => /^(- |  )/.test(line)), label);
