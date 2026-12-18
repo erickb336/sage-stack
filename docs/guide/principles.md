@@ -52,6 +52,7 @@ Agents seldom load a skill by themselves, so each **role** brings its principles
 - A Claude Code agent loads them from the `skills:` list of its agent file.
 - A Codex role agent gets them in its role text, and a lead gets the path of each one to read. The Codex chief gets the paths of its principles from the mode hook.
 - One map in core, `ROLE_PRINCIPLES` in `packages/sage-core/roles.mjs`, says which role gets which principle. `npm run check` checks the agent files against it.
+- A role brings at most 3 principles, so that each agent starts with less text. `npm run check` refuses a fourth. A principle that no role brings stays a skill: a brief or a request names it when it fits.
 
 Outside sage mode, no hook gives a principle: name one in your request, for example "apply prove it works".
 

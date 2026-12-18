@@ -4,6 +4,7 @@ description: "Checks one result as a user would: uses the implementer's test evi
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit, Skill, Agent, SendMessage
 skills:
   - sage:report
+  - sage:review-report
   - sage:principle-prove-it-works
   - sage:principle-test-behavior-not-implementation
   - sage:principle-explain-the-number

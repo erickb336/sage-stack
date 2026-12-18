@@ -4,6 +4,7 @@ description: "Reviews an investigation independently: checks each claim against 
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit, Skill, Agent, SendMessage, mcp__*
 skills:
   - sage:report
+  - sage:review-report
   - sage:principle-explain-the-number
 ---
 

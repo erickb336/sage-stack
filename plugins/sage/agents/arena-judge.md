@@ -7,8 +7,6 @@ skills:
   - sage:report
   - sage:principle-exhaust-the-design-space
   - sage:principle-experience-first
-  - sage:principle-delusion-protocol
-  - sage:principle-laziness-protocol
   - sage:principle-prove-it-works
 ---
 
