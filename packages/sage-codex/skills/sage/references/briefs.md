@@ -9,7 +9,7 @@ CONTEXT     file pointers and complete earlier reports needed for this work
 DECISIONS   the owner's decisions and current mode, known capacity and ownership limits, the scope of any earlier stop and the later decision
 ACCEPTANCE  observable pass conditions and required independent review cycles
 VERIFY      exact checks, app commands and evidence to retain
-BUDGET      agreed time/turn limits; stop and report when exhausted; in the trial arm of T1433, also the files, the test and a line budget (the chief's role text)
+BUDGET      the agent time as a range, and the clock time to stop by (read the clock with `date`); at that time, stop and report; in the trial arm of T1433, also the files, the test and a line budget (the chief's role text)
 FORBIDDEN   no out-of-scope edits, logbook writes, merge, force-push or publication
 REPORT      the report below; define RESULT for this assignment
 STANDING    The standing orders apply in full: read them with sage standing --project <absolute project path> --role <the agent's role> before you start.

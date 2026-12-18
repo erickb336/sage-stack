@@ -2,7 +2,7 @@
 id: dictionary
 name: The sage dictionary
 applyWhen: any text an agent writes for a person in sage mode: briefs, reports, findings, pages and the README.
-source: sage's own words, from the design of task T9 (run R40) and the rename of task T995, approved by the owner
+source: sage's own words, approved by the owner
 ---
 
 These are sage's approved words: one word for one thing, and one meaning for each word. Every brief, report, page and the README uses them. When a text needs one of these things, use the word in the first column, and do not use the words in the last column.

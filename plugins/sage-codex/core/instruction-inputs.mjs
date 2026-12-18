@@ -288,7 +288,7 @@ function snapshot(git, files, cache, importable) {
         const chief = row.binding === "chief-of-staff", bindingPath = chief ? codex.chiefBindings : codex.roleBindings;
         try {
           const binding = JSON.parse(get(bindingPath));
-          const values = chief ? binding : { ...(row.binding === "report" ? {} : binding.common), ...binding[row.binding] };
+          const values = chief ? binding : { ...(["report", "review-report"].includes(row.binding) ? {} : binding.common), ...binding[row.binding] };
           const template = raw;
           raw = fillRoleText(template,values);
           sourceLines = template.split("\n").flatMap((line,i) => line.replace(/\{\{([A-Z_]+)\}\}/g, (_,key) => values[key]).split("\n").map(() => i + 1));
