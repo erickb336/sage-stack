@@ -277,7 +277,7 @@ test("F-T624-1: a slot joins the run of its own source when a legacy project run
 
 const replaceFolder = dir => { renameSync(dir, `${dir}.gone`); mkdirSync(dir); for (const name of readdirSync(`${dir}.gone`)) writeFileSync(join(dir, name), readFileSync(join(`${dir}.gone`, name))); rmSync(`${dir}.gone`, { recursive: true }); };
 
-test("F-T624-2: when the third read lost its data, the changing note says what does not show", t => {
+test("F-T624-2, F-T624-11: when the third read lost its data, the changing note says what does not show, by its real file name", t => {
   const w = world(t), dir = join(w.claudeRoot, HARBOR), sources = [w.sources[0]];
   const read = readBoardSources(sources, { now: NOW, duringRead: key => key.endsWith(HARBOR) && replaceFolder(dir) });
   const harbor = read[0].projects.find(project => project.name === HARBOR);
@@ -288,6 +288,14 @@ test("F-T624-2: when the third read lost its data, the changing note says what d
   const calm = buildBoardModel(readBoardSources(sources, { now: NOW, duringRead: key => key.endsWith(HARBOR) && rewrite(dir, "Busy") }), { now: iso() });
   assert.deepEqual(calm.changing, [{ project: "harbor", at: iso() }]);
   assert.doesNotMatch(renderBoardText(calm), /without what changed/);
+  const observations = join(dir, "observations.json"), { readSync } = fs;
+  writeFileSync(observations, '{"version":1,"records":[]}');
+  fs.readSync = (fd, ...rest) => { const count = readSync(fd, ...rest); if (count && fs.fstatSync(fd).ino === fs.statSync(observations).ino) fs.appendFileSync(observations, " "); return count; };
+  syncBuiltinESMExports();
+  let grown;
+  try { grown = buildBoardModel(readBoardSources(sources, { now: NOW }), { now: iso() }); } finally { fs.readSync = readSync; syncBuiltinESMExports(); }
+  assert.deepEqual(grown.changing, [{ project: "harbor", at: iso(), dropped: ["observations.json"] }], "F-T624-11: the note names the file by its real name");
+  assert.match(renderBoardText(grown), /without what changed during it \(observations\.json\)/);
 });
 
 test("F-T624-3: the in-session board reads its provider's hook notes for a shared run, as the server does", t => {
