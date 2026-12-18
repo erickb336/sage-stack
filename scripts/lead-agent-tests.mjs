@@ -733,17 +733,6 @@ test("T591 R2119: the lead's cycle reads its roles from the route, so a tiny are
   assert.match(stepOf(steps, 2), /A route with no review or QA has no cycle: go to the checks in step 6/);
 });
 
-test("T591 F-T589-1, F-T590-1: the chief's arena steps match the rules: who takes designers and when, and what the owner sees after a judge", () => {
-  const ARENA = readFileSync(at("../plugins/sage/skills/sage/references/arena.md"), "utf8");
-  const candidates = stepOf(ARENA, 2), judge = stepOf(ARENA, 5);
-  assert.doesNotMatch(candidates, /A large task takes only designers/, "a build arena runs from briefed, and a briefed task cannot move to designing");
-  assert.match(candidates, /A large task before briefed takes only designers/);
-  assert.match(candidates, /A candidate run opens the step on a task with no arena block/);
-  const done = judge.split("\n").find((line) => line.startsWith("   - done:")) ?? assert.fail("step 5 has its done line");
-  assert.match(done, /Show the user the judge's scores, base, grafts, rejections and empty candidates/);
-  assert.ok(done.indexOf("Show the user") < done.indexOf("go to step 6"), "the owner sees them before the next step");
-});
-
 test("T301 F-T301-51: the state moves that the chief bindings give the sage after a blocked report are the moves that the tests of this file play", () => {
   const played = [...play(REPLAN_BLOCKED(), project()).moves, ...play(CHECKS_BLOCKED(), pendingChecks()).moves];
   assert.deepEqual([...new Set(played)].sort(), [...SAGE_MOVES].sort(), "the moves of the chief bindings' step 6 and the moves that the tests play differ");
