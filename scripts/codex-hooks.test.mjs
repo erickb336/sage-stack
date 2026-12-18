@@ -49,8 +49,11 @@ function marker(s, name) {
 
 const USER = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo mine" }] }], Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }] }, other: { kept: true } };
 
-test("T1069: the scratch launcher starts and activates with a 190 MB history; a partial startup line saves no mark (T1343)", (t) => {
+const CLOCK_THAT_NEVER_REACHES_THE_SCAN_DEADLINE = "--import=data:text/javascript,performance.now=()=>0";
+
+test("T1069, F-T1534-2: the scratch launcher starts and activates with a 190 MB history; a partial startup line saves no mark (T1343)", (t) => {
   const s = installed(t, "0.1.0");
+  s.env.NODE_OPTIONS = CLOCK_THAT_NEVER_REACHES_THE_SCAN_DEADLINE;
   const session = "019a0000-0000-7000-8000-00000000beef";
   const transcript = join(s.dir, `rollout-${session}.jsonl`);
   writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload: { id: session, cli_version: "0.167.0", source: "cli" } }) + "\n");
