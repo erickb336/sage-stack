@@ -124,6 +124,7 @@ function keep(meta, name, text, env, input) {
     const outputs = child.role === "qa" && text.includes("Instruction {") ? caseOutputs(transcript, child.thread) : [];
     tool.keepRunActor(project, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);
     tool.keepReport(project, { role: child.role, task: child.task, run: child.run, sha, text }, env);
+    tool.recordReport(project, { run: child.run }, env);
     return proof.warning;
   } catch (error) {
     if (child.role === "lead" && error?.code === "ENOENT") return;

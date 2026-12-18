@@ -147,9 +147,9 @@ test("a push that replaces a reviewed head keeps one row with the head's verdict
   const p = built(t), base = p.git("rev-parse", "main");
   const first = p.commit("work", base);
   p.sage("verdict", "T1", "--sha", first, "--kind", "review-clean", "--run", p.reviewed(first, reportFor("review-clean")));
-  p.sage("finding", "add", "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a label is long", "--run", "R1", "--class", "copy");
+  p.sage("finding", "add", "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the form loses a row", "--run", "R1", "--class", "other");
   p.sage("finding", "triage", "T1", "F-T1-1", "fix");
-  const second = p.commit("fix the label", first);
+  const second = p.commit("fix the form", first);
   p.sage("observe", "T1", "files");
   p.sage("observe", "T1", "files");
   p.sage("verdict", "T1", "--sha", second, "--kind", "review-clean", "--run", p.reviewed(second, reportFor("review-clean")));
@@ -160,9 +160,9 @@ test("a push that replaces a reviewed head keeps one row with the head's verdict
   p.sage("verdict", "T1", "--sha", third, "--kind", "review-clean", "--run", p.reviewed(third, reportFor("review-clean")));
   const fourth = p.commit("start again", base);
   p.sage("observe", "T1", "files");
-  const fixing = (low) => ({ high: 0, medium: 0, low });
+  const fixing = (medium) => ({ high: 0, medium, low: 0 });
   assert.deepEqual(p.heads(), [
-    { task: "T1", pr: "", from: first, to: second, cause: "fix of low findings only", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(1), merges: 0, ancestor: true },
+    { task: "T1", pr: "", from: first, to: second, cause: "fix of medium or high findings", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(1), merges: 0, ancestor: true },
     { task: "T1", pr: "", from: second, to: third, cause: "main merge", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(0), merges: 1, ancestor: true },
     { task: "T1", pr: "", from: third, to: fourth, cause: "rewrite", verdicts: ["review-clean"], round: "0", state: "briefed", fixing: fixing(0), merges: 0, ancestor: false },
   ]);

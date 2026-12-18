@@ -14,7 +14,7 @@ A queued run starts after its admission: run `wait --slot R<n>`, which returns w
 
 ## An example that ends blocked
 
-The same task, briefed, in a project whose agent cap is 2 (`max_agents=2`): the lead and one helper. So QA waits in the queue until the review ends. The cycle is clean, but QA's low finding needs its own follow-up task and no round comes. The lead ends blocked; the sage moves the finding, sets no state, and starts a fresh lead (`! start lead-T1`). The fresh lead reads the logbook, finds T1 at reviewing after its clean cycle, and goes on to step 6.
+The same task, briefed, in a project whose agent cap is 2 (`max_agents=2`): the lead and one helper. So QA waits in the queue until the review ends: the state tool ends the review's run at its stop, and that end admits QA. The cycle is clean, but QA's low finding needs its own follow-up task and no round comes. The lead ends blocked; the sage moves the finding, sets no state, and starts a fresh lead (`! start lead-T1`). The fresh lead reads the logbook, finds T1 at reviewing after its clean cycle, and goes on to step 6.
 
 ```text
 $ sage task T1 set state=building branch=sage/t1-example
@@ -31,16 +31,15 @@ $ sage run add T1 --role qa
 → R4 is queued, place 1 · qa on T1
 > R3 sage:code-reviewer
 < R3 CLEAN: none
-$ sage run done R3 --status done --tokens 50000
-$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R3
 $ wait --slot R4
 → R4 (qa on T1) is admitted:
 > R4 sage:qa
 < R4 PASS: - Q1 low src/form.js:8 the name field has no label for screen readers
-$ sage finding add T1 --source qa --severity low --summary=name-field-has-no-label --run R4 --class layout
-→ F-T1-1 open · low · T1
-$ sage run done R4 --status done --tokens 38000
-$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R4
+$ wait T1
+→ R3 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1
+→ R4 stopped · qa · PASS · findings low · sha <sha7> · recorded: F-T1-1 low · verdict qa-pass, cycle 1
+→ The state tool recorded each of these runs from its report: its end, its findings and its verdict. Do not record them again.
+→ No helper of R1 runs.
 < lead-T1 blocked: - F-T1-1 low src/form.js:8 the name field has no label for screen readers
 ! sage run done R1 --status blocked --tokens 90000
 ! sage finding move T1 F-T1-1 --to label-the-name-field

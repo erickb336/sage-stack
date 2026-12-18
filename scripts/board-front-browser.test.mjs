@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { createBoardServer, loadBoardApp } from "../plugins/sage/board/server.mjs";
-import { writeFrontState } from "./fixtures/board-front.mjs";
+import { STOPPED_HOURS, writeFrontState } from "./fixtures/board-front.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { countRowRenders } from "./fixtures/react-renders.mjs";
@@ -138,7 +138,8 @@ test("T1395 stopped agent: an agent that stopped while its chief is quiet takes 
   assert.match(await then(page), /^Then: nothing else needs you · 2 agents work in 2 projects$/);
   const [first] = await table(page);
   assert.equal(first[0], "sample-mobile Claude · quiet 2 h ago", "the problem row comes first, with its quiet chief and the time of its last action (F-T1395-26)");
-  assert.match(first[1], /^Sample shared limits: failed in Review ended \d\d:\d\d$/, "F-T1395-26: with nothing at work, Moves now names the stopped task in red, its stage and its end");
+  const ended = new Date(now.getTime() - STOPPED_HOURS * 3_600_000), otherDay = ended.toDateString() === now.toDateString() ? "" : "[A-Z][a-z]{2} \\d{1,2} ";
+  assert.match(first[1], new RegExp(`^Sample shared limits: failed in Review ended ${otherDay}\\d\\d:\\d\\d$`), "F-T1395-26: with nothing at work, Moves now names the stopped task in red, its stage and its end, with its date when it ended on another day than now");
   assert.equal(await front(page).locator("[data-project-row=sample-mobile-8d3e4f] .mv b.bad").count(), 1);
   await shots(t, origin, "stopped", now);
 });

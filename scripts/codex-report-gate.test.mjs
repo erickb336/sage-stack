@@ -523,6 +523,16 @@ test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other 
   for (const role of ["implementer", "qa", "pe"]) assert.doesNotMatch(renderRole(role), /Your steps in Codex/, role);
 });
 
+test("T553, T947, T1411: a lead's steps run the proof check, then the triage, which records the verdict, then the round; the gate records each report (F-T552-22)", () => {
+  const text = renderRole("lead");
+  const section = text.slice(text.indexOf("**A report with findings.**"), text.indexOf("**The pull request.**"));
+  const steps = ["1. The proof check", "2. `finding_triage`", "3. A low finding never joins a round", "4. `round`"].map((step) => section.indexOf(step));
+  assert.ok(steps.every((at) => at > 0), String(steps));
+  assert.match(text, /the report gate records the run at the helper's stop, from the report that it kept/);
+  assert.deepEqual(steps, [...steps].sort((a, b) => a - b), "the order of the steps");
+  assert.match(text, /`finding_move` stays the chief's tool/);
+});
+
 test("T553: the helper name of a lead's steps is one that keeps the helper's report, and the same name with no run keeps none (F-T552-25)", async () => {
   const { reviewChild } = await import(pathToFileURL(GATE));
   const text = renderRole("lead");
@@ -554,7 +564,8 @@ for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
     const ok = (...args) => { const r = sage(...args); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
     ok("init");
     ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "SAMPLE: role report", "--size", taskNumber === "T85" ? "small" : "investigate");
-    const book = ok("logbook"), ledger = () => readFileSync(join(book, "ledger.tsv"), "utf8"), before = ledger();
+    const book = ok("logbook"), ledger = () => readFileSync(join(book, "ledger.tsv"), "utf8");
+    let before = ledger();
     let threads = 0;
     let writers = 0;
     const run = () => ok("run", "add", "T1", "--role", role, ...(role === "designer" ? ["--branch", `codex/t1-sample-${++writers}`] : [])).split(" ")[0];
@@ -589,7 +600,10 @@ for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
         assert.equal(refused.status, 1);
         assert.match(refused.stderr, /backs no review-clean verdict/);
       }
-      assert.equal(ledger(), before, `${status}: retention and run_done grant no verdict`);
+      if (role === "evidence-review" && status === "done") {
+        assert.match(ledger(), new RegExp(`\tevidence-clean\t[^\n]*\t${id}\t`), "the gate records a clean evidence review from its kept report (T1411)");
+        before = ledger();
+      } else assert.equal(ledger(), before, `${status}: retention and run_done grant no verdict`);
     }
     for (const issue of ["no start", "no run", "no thread", "wrong task", "wrong role", "nested", "ended", "ended after start"]) {
       const id = run(), name = `sage_${role.replaceAll("-", "_")}_t1_${id.toLowerCase()}`;

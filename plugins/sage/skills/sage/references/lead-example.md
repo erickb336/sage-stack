@@ -4,7 +4,7 @@ This page goes with the lead's file (`agents/lead.md`): its words `sage` and `wa
 
 ## A worked example
 
-Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
+Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The state tool records each review and QA run at its stop, so the lead types no `run done`, `finding add` or `verdict` for it. R7's brief names the fix key F-T1-1 of its role, and R7's clean verdict on the repair's commit closes it; the low finding F-T1-2 stays on the polish list. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
 
 ```text
 $ sage status
@@ -38,36 +38,34 @@ $ sage run add T1 --role qa
       proof: node --test test/name.test.mjs
       saw: not ok 2 - a long name is kept
 $ wait T1
-→ R3 stopped · code-reviewer · FINDINGS · findings medium
-$ sage finding add T1 --source code-reviewer --severity medium --summary=empty-name-saves-a-row --run R3 --class state-edge
-→ F-T1-1 open · medium · T1
-$ sage run done R3 --status done --tokens 52000
-$ sage finding add T1 --source qa --severity low --summary=typo-in-error-text --run R4 --class copy
-→ F-T1-2 open · low · T1
-$ sage finding add T1 --source qa --severity medium --summary=long-name-is-cut --run R4 --class state-edge
-→ F-T1-3 open · medium · T1
-$ sage run done R4 --status done --tokens 38000
+→ R3 stopped · code-reviewer · FINDINGS · findings medium · sha <sha7> · recorded: F-T1-1 medium · no verdict yet
+→ R4 stopped · qa · FAIL · findings low,medium · sha <sha7> · recorded: F-T1-2 low, F-T1-3 medium · no verdict yet
+→ The state tool recorded each of these runs from its report: its end, its findings and its verdict. Do not record them again.
+→ No helper of R1 runs.
 $ sage run add T1 --role qa
 → R5 running · qa on T1
 > R5 sage:qa
 < R5 PASS: none
     - F-T1-1 reproduced
     - F-T1-3 not reproduced
-$ sage run done R5 --status done --tokens 21000
+$ wait T1
+→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · no verdict yet
 $ sage finding triage T1 F-T1-3 dismiss --proof R5
-$ sage verdict T1 --sha <sha> --kind findings --cycle 1 --pr 12 --run R3
-$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R4
+→ F-T1-3 dismissed · dismiss · R4's verdict qa-pass on <sha7>, cycle 1
 $ sage finding triage T1 F-T1-1 fix --proof R5
-$ sage finding triage T1 F-T1-2 fix
+→ F-T1-1 open · fix · R3's verdict findings on <sha7>, cycle 1
 $ sage round T1
-→ T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2 · re-run code-reviewer,qa on the repair's diff
+→ T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it
 $ sage run add T1 --role implementer --branch sage/t1-example
 → R6 running · implementer on T1
 > R6 sage:implementer
 < R6 done: none
 $ sage run done R6 --status done --tokens 30000
+$ sage task T1 set state=reviewing
 $ wait T1 --ci
 → CI pass · PR 12 · <sha>
+$ git rev-parse sage/t1-example
+→ <sha>
 $ sage run add T1 --role code-reviewer
 → R7 running · code-reviewer on T1
 $ sage run add T1 --role qa
@@ -75,37 +73,22 @@ $ sage run add T1 --role qa
 > R7 sage:code-reviewer
 > R8 sage:qa
 < R7 CLEAN: none
-< R8 PASS: none
-$ sage run done R7 --status done --tokens 20000
-$ sage run done R8 --status done --tokens 18000
-$ sage finding close T1 F-T1-1
-$ sage finding close T1 F-T1-2
-$ sage task T1 set state=reviewing
-$ git rev-parse sage/t1-example
-→ <sha>
-$ sage run add T1 --role code-reviewer
-→ R9 running · code-reviewer on T1
-$ sage run add T1 --role qa
-→ R10 running · qa on T1
-> R9 sage:code-reviewer
-> R10 sage:qa
-< R9 CLEAN: none
+    - F-T1-1 fixed
     Instruction {"project":"<project>","task":"T1","pr":"12","base":"<base>","main":"<base>","head":"<sha>","duty":"<id>","type":"judgment","claim":"Use the name the customer recognizes.","decision":"Use account credit on this form.","consequence":"The customer can match the amount to the credit on their bill.","reason":"The customer's billing terms determine which name fits."}
-! stop R10
-$ sage run done R9 --status done --tokens 50000
-$ sage verdict T1 --sha <sha> --kind review-clean --cycle 1 --pr 12 --run R9
-$ sage evidence T1 --pr 12 --sha <sha> --duty <id> --type judgment --run R9
+! stop R8
+$ wait T1
+→ R7 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1
+→ R8 stopped · qa · no report · sha none
+$ sage evidence T1 --pr 12 --sha <sha> --duty <id> --type judgment --run R7
 → Instruction judgment recorded for CLAUDE.md:1 on <sha>
-$ sage run done R10 --status failed --why=gone
+$ sage run done R8 --status failed --why=gone
 $ sage run add T1 --role qa
-→ R11 running · qa on T1
-> R11 sage:qa
-< R11 PASS: - Q3 low README.md:40 a sentence of 31 words
-$ sage finding add T1 --source qa --severity low --summary=long-sentence --run R11 --class copy
-→ F-T1-4 open · low · T1
+→ R9 running · qa on T1
+> R9 sage:qa
+< R9 PASS: - Q3 low README.md:40 a sentence of 31 words
+$ wait T1
+→ R9 stopped · qa · PASS · findings low · sha <sha7> · recorded: F-T1-4 low · verdict qa-pass, cycle 1
 $ sage finding triage T1 F-T1-4 dismiss --reason=style-only
-$ sage run done R11 --status done --tokens 36000
-$ sage verdict T1 --sha <sha> --kind qa-pass --cycle 1 --pr 12 --run R11
 $ gh pr checks 12
 → build pass
 $ sage task T1 set state=verifying

@@ -733,7 +733,7 @@ Limits:
   - Codex counts threads in one session. The project's `max_agents` cap counts active runs across all sessions of both providers. If you reach the thread limit, follow the [startup advice](#what-you-need).
   - When a run ends, the state tool admits the oldest queued run. Codex's hooks cannot wake an idle chief, so the chief gets the notice on its next turn. If the agent does not start within 10 minutes of admission, the run fails.
 - The reviewer's limits above hold for a lead too: its shell write is blocked only in the plain forms. A lead sends the branch and opens the pull request from the shell, under the same push and `gh` rules as the chief, and it never merges. It starts no lead, PE, designer or arena judge.
-- A lead records every finding of a helper's report. In Claude and in Codex, the state tool refuses the lead's next run of that role, its run done of that run, its state move and its round while a medium or high finding of a kept report has no row with the run (the gap rule), and it refuses a review or QA verdict that such a report backs.
+- The report gate records each review and QA run of a lead at the helper's stop, from the kept report: the run's end with its token count, each finding and the verdict, as the Claude hook does. When it could not record a report, the lead records it. In Claude and in Codex, the state tool refuses the lead's next run of that role, its run done of that run, its state move and its round while a medium or high finding of a kept report has no row with the run (the gap rule), and it refuses a review or QA verdict that such a report does not back.
 - The chief's own `resume_agent` is not blocked. The chief's text says to start a fresh agent.
 
 ## Inactive trigger observation

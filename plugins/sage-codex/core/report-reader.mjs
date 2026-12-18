@@ -40,7 +40,7 @@ function trimEnd(text) {
   return text.slice(0, end);
 }
 export const FINDING_FORM = "- <key> <severity> <summary>";
-const RESULT_WORDS = ["CLEAN", "PASS", "FINDINGS", "FAIL"];
+export const RESULT_WORDS = ["CLEAN", "PASS", "FINDINGS", "FAIL"];
 const SEVERE = /^(?:high|medium|low|critical|severe|blocker)(?![a-z])/i;
 const LABEL = /\b(?:high|medium|low|critical|severe|blocker)[*_)\]]*:/i;
 const MARKS = /^(?:[^\p{L}\p{N}\s]+[ \t]*|(?:\p{L}|\p{N}+)[.)][ \t]+)+/u;
@@ -145,17 +145,21 @@ export function stopReason(text, cwd, { who, proof = true }) {
   return [problem && `sage: ${who} cannot read your report: ${problem}. ${READ_RULE}`, unproved && `sage: ${unproved}. ${PROOF_RULE}`].filter(Boolean).join(" ") || undefined;
 }
 const PROOF_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run)(?![\p{L}\p{N}])/iu;
-export function proofResults(text) {
+const FIX_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+fixed|fixed)(?![\p{L}\p{N}])/iu;
+function outcomes(text, form, strict) {
   const results = new Map();
   let malformed;
   for (const line of fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines])) {
-    const [, key, outcome] = PROOF_LINE.exec(line.slice(0, LINE_MAX)) ?? [];
-    if (/\d/.test(key)) results.set(key, results.has(key) ? undefined : outcome.toLowerCase().replace(/[ \t]+/g, " "));
-    else malformed ??= /^(?:[-*+]\s+)?(F-T\d+-\d+)\b/.exec(line)?.[1];
+    const [, key, outcome] = form.exec(line.slice(0, LINE_MAX)) ?? [];
+    if (!/\d/.test(key)) { if (strict) malformed ??= /^(?:[-*+]\s+)?(F-T\d+-\d+)\b/.exec(line)?.[1]; }
+    else if (!results.has(key)) results.set(key, outcome.toLowerCase().replace(/[ \t]+/g, " "));
+    else if (strict) results.set(key, undefined);
   }
   if (malformed && results.size) results.set(malformed, undefined);
   return results;
 }
+export const proofResults = (text) => outcomes(text, PROOF_LINE, true);
+export const fixResults = (text) => outcomes(text, FIX_LINE, false);
 
 export function branchCommits(text) {
   const branch = fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "BRANCH").flatMap((f) => [f.rest, ...f.lines]).join("\n");
