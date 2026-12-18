@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { agentCommandProblem, agentGh, agentGhWhy, createPushPolicy, ghRuns, programsRun } from "../packages/sage-core/index.mjs";
+import { SlowRead } from "../packages/sage-core/host-limits.mjs";
 
 const IDENTITY = { email: "12345+someone@users.noreply.github.com", name: "Some One" };
 const MACHINE = "someone@build-host.local";
 const fakeGh = (args) => (args.at(-1) === ".default_branch" ? "main\n" : undefined);
 const policy = createPushPolicy({ readGh: fakeGh });
+const FORCE = "sage mode never force-pushes. Push a new commit instead.";
 const identity = () => IDENTITY;
 
 function repository(t) {
@@ -395,11 +397,71 @@ test("T1498: a push that rewrites the remote branch is refused (git's dry run ma
   r.commit("b.txt", IDENTITY.email);
   const before = r.remoteRefs(), says = (words) => policy.pushProblem(`git -C ${r.repo} ${words}`, r.repo, { identity }) ?? "passed";
   for (const words of ["push --force origin sage/t9-push", "push origin +sage/t9-push", "push --force-with-lease origin sage/t9-push", "push -f origin HEAD:sage/t9-push"]) assert.equal(says(words), "sage mode never force-pushes. Push a new commit instead.", words);
-  assert.match(says("push origin sage/t9-push"), /^git's dry run of this push failed, .*/, "git rejected the push");
   assert.equal(r.remoteRefs(), before);
   r.git(["push", "-q", "--force", "origin", "sage/t9-push"]);
   r.commit("c.txt", IDENTITY.email);
   assert.equal(says("push origin sage/t9-push"), "passed");
+});
+
+test("T1530 F-T1530-3: a force option is refused also when the push only adds commits, because the real push runs after the dry run", (t) => {
+  const r = repository(t);
+  r.commit("a.txt", IDENTITY.email);
+  r.git(["push", "-q", "origin", "sage/t9-push"]);
+  r.commit("b.txt", IDENTITY.email);
+  const says = (words) => policy.pushProblem(`git -C ${r.repo} ${words}`, r.repo, { identity }) ?? "passed";
+  const forced = ["push --force origin sage/t9-push", "push -f origin sage/t9-push", "push -uf origin sage/t9-push", "push --force-with-lease origin sage/t9-push",
+    "push --force-with-lease=sage/t9-push origin sage/t9-push", "push --force-if-includes --force-with-lease origin sage/t9-push", "push origin +sage/t9-push",
+    "push origin +HEAD:sage/t9-push", "push origin -- +sage/t9-push", "push --mirror origin"];
+  assert.deepEqual(forced.filter((words) => says(words) !== FORCE), []);
+  assert.equal(says("push origin sage/t9-push"), "passed", "the same push without force");
+  r.git(["config", "remote.origin.push", "+refs/heads/sage/t9-push:refs/heads/sage/t9-push"]);
+  assert.equal(says("push origin"), FORCE, "a forced push refspec of the remote");
+  assert.equal(says("push origin sage/t9-push"), "passed", "a refspec on the command replaces the remote's push refspec");
+  r.git(["config", "--unset", "remote.origin.push"]);
+  r.git(["config", "remote.origin.mirror", "true"]);
+  assert.equal(says("push origin"), FORCE, "a mirror remote");
+});
+
+test("T1530 F-T1530-5: a push onto a remote branch that has commits this branch does not have says that the two diverged, and how to merge them", (t) => {
+  const r = repository(t);
+  r.commit("a.txt", IDENTITY.email);
+  r.git(["push", "-q", "origin", "sage/t9-push"]);
+  r.git(["reset", "-q", "--hard", "HEAD~1"]);
+  r.commit("b.txt", IDENTITY.email);
+  const said = policy.pushProblem(`git -C ${r.repo} push origin sage/t9-push`, r.repo, { identity });
+  assert.equal(said, `sage/t9-push on origin has commits that this branch does not have: the two diverged, so git's dry run of this push failed, and the hook refuses the push. Nothing was sent. Run git -C ${r.repo} pull --no-rebase origin sage/t9-push to merge them, then push again. Never force-push.`);
+  const pulled = spawnSync("git", ["-C", r.repo, "-c", "user.name=t", `-c`, `user.email=${IDENTITY.email}`, "pull", "-q", "--no-rebase", "--no-edit", "origin", "sage/t9-push"], { encoding: "utf8", env: r.env });
+  assert.equal(pulled.status, 0, pulled.stderr);
+  assert.equal(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-push`, r.repo, { identity }), undefined, "the line in the message lets the push pass");
+});
+
+test("T1530 F-T1530-1: when GitHub does not answer, a push of a task's branch goes on; main, master and the remote's HEAD that the checkout knows stay refused", (t) => {
+  const r = repository(t);
+  r.commit("a.txt", IDENTITY.email);
+  const slow = () => { throw new SlowRead("the read of the default branch from GitHub did not answer in 3 seconds"); };
+  for (const readGh of [slow, () => undefined]) {
+    const p = createPushPolicy({ readGh }), says = (words) => p.pushProblem(`git -C ${r.repo} ${words}`, r.repo, { identity }) ?? "passed";
+    assert.equal(says("push origin sage/t9-push"), "passed", "no local HEAD of origin: only main and master are refused by name");
+    assert.equal(says("push origin HEAD:trunk"), "passed");
+    for (const words of ["push origin HEAD:main", "push origin HEAD:Master"]) assert.match(says(words), TO_MAIN, words);
+    r.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]);
+    assert.match(says("push origin HEAD:trunk"), /^trunk is the default branch of origin: work reaches main only through a pull request\./);
+    assert.equal(says("push origin sage/t9-push"), "passed");
+    r.git(["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
+  }
+  r.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]);
+  assert.equal(policy.pushProblem(`git -C ${r.repo} push origin HEAD:trunk`, r.repo), undefined, "GitHub's answer (main) wins over the local HEAD when GitHub answers");
+});
+
+test("T1530 F-T1530-4: a push that git rewrites to a local path passes like a GitHub URL; a rewrite to another GitHub repository is refused", (t) => {
+  const r = repository(t);
+  r.commit("a.txt", IDENTITY.email);
+  const allowed = process.env.GIT_ALLOW_PROTOCOL;
+  delete process.env.GIT_ALLOW_PROTOCOL;
+  t.after(() => { process.env.GIT_ALLOW_PROTOCOL = allowed; });
+  assert.equal(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-push`, r.repo), undefined, "the insteadOf path of the test repository, with no test setting");
+  r.git(["config", "url.https://github.com/acme/other.git.pushInsteadOf", "https://github.com/acme/project.git"]);
+  assert.match(policy.pushProblem(`git -C ${r.repo} push origin sage/t9-push`, r.repo) ?? "passed", /^the hook cannot verify this destination before the dry run/);
 });
 
 test("T1498: the owner check gets each branch that the push writes on the remote, also through HEAD:<name> and a delete", (t) => {

@@ -614,7 +614,11 @@ test("T1498: a push that rewrites the remote branch is refused in every form; gi
   ];
   git("branch", "--set-upstream-to=origin/claude/t1");
   assert.deepEqual(wrongRefusals(s, force, FORCE, dir), []);
-  assert.match(denied(s.send(bash("git push origin claude/t1", dir))) ?? "allowed", /^sage: git's dry run of this push failed, so the hook refuses the push\. Nothing was sent\./, "without force, git refuses it itself");
+  assert.match(denied(s.send(bash("git push origin claude/t1", dir))) ?? "allowed", /^sage: claude\/t1 on origin has commits that this branch does not have: the two diverged, .* Never force-push\./, "without force, git refuses it itself (F-T1530-5)");
+  git("reset", "-q", "--hard", "origin/claude/t1");
+  git("commit", "-q", "--allow-empty", "-m", "next");
+  assert.equal(denied(s.send(bash("git push origin claude/t1", dir))), undefined, "the push only adds commits");
+  assert.deepEqual(wrongRefusals(s, force, FORCE, dir), [], "a force option is refused also when the dry run shows a fast-forward (F-T1530-3)");
 });
 
 test("T1429: with the project's setting stable=yes, a push to stable is refused in every form; with the setting off, the hook leaves stable alone", () => {
@@ -694,7 +698,12 @@ test("T536: no push reaches the default branch through a remote with another nam
   assert.equal(trunkSays("git push github claude/t1"), "allowed");
   const unread = session({ FAKE_DEFAULT_BRANCH: "fail" });
   unread.send(prompt("sage mode"));
-  assert.match(denied(unread.send(bash("git push github claude/t1", dir))) ?? "allowed", /^sage: the hook cannot read the default branch of acme\/project from GitHub/);
+  const unreadSays = (command) => denied(unread.send(bash(command, dir))) ?? "allowed";
+  assert.equal(unreadSays("git push github claude/t1"), "allowed", "GitHub gives no answer: the push of the task's branch goes on (T1530)");
+  assert.equal(unreadSays("git push github trunk"), "allowed", "the checkout knows main as github's HEAD");
+  assert.match(unreadSays("git push github HEAD:main"), TO_MAIN);
+  git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/trunk");
+  assert.match(unreadSays("git push github trunk"), /^sage: trunk is the default branch of github: work reaches main only through a pull request/, "the default branch that the checkout knows");
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(dir, ".git/info/exclude"), content: "x" }, { cwd: dir }), ...AGENT })), undefined);
 });
 
