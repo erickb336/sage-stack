@@ -58,7 +58,7 @@ console.log("build\\t" + (state ?? "pass") + "\\t1m\\thttps://github.com/o/r/act
 `;
 const DEFAULT_CAP = (() => {
   const root = mkdtempSync(join(tmpdir(), "sage-lead-config-"));
-  const out = spawnSync("node", [TOOL, "config"], { env: { ...process.env, HOME: join(root, "home"), SAGE_HOME: join(root, "sage") } }).stdout;
+  const out = spawnSync("node", [TOOL, "config"], { env: { ...process.env, HOME: join(root, "home"), SAGE_HOME: join(root, "sage"), SAGE_SHARED_HOME: join(root, "shared") } }).stdout;
   return Number(/(?:^|\s)max_agents=(\d+)(?:\s|$)/.exec(out)?.[1] ?? assert.fail(`sage config prints no max_agents: ${out}`));
 })();
 const LEAD_RESULTS = [.../\*\*RESULT\*\*: first line ((?:`\w+`(?:, | or )?)+)/.exec(TEXT)?.[1].matchAll(/`(\w+)`/g) ?? assert.fail("agents/lead.md lists the RESULT words")].map((m) => m[1]);
@@ -105,7 +105,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), FAKE_GH, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, ...more };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_SHARED_HOME: join(dir, "shared-root"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, ...more };
   const git = (...args) => spawnSync("git", ["-C", folder, ...args]).stdout.trim();
   spawnSync("git", ["init", "-q", "-b", "main", folder]);
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");
@@ -637,7 +637,7 @@ test("T301, T1411: the state tool records from each review or QA report the one 
   assert.deepEqual(wrong, [], "the recorded kinds and the reports differ");
 });
 
-test("T301: the lead file's helper cap is the hook's, and with the default agent cap one lead and its helpers fill the project", () => {
+test("T301: the lead file's helper cap is the hook's, its default agent cap is the state tool's, and with a cap of 10 one lead and its helpers fill this Mac", () => {
   const cap = Number(/At most (\d) helpers run at once/.exec(TEXT)?.[1] ?? assert.fail("the file states its helper cap"));
   const stated = Number(/\(`max_agents`, (\d+) by default\)/.exec(TEXT)?.[1] ?? assert.fail("the file states the default agent cap"));
   assert.equal(stated, DEFAULT_CAP, "the file's default agent cap is the state tool's");
@@ -654,22 +654,22 @@ test("T301: the lead file's helper cap is the hook's, and with the default agent
   const raised = project({ size: "large", config: [`max_agents=${cap + 2}`] });
   play(BUILD, raised);
   assert.match(fill(raised, cap), new RegExp(`already has ${cap} children`), `helper ${cap + 1} waits for the lead's cap`);
-  const p = project({ size: "large" });
+  const FULL = cap + 1, p = project({ size: "large", config: [`max_agents=${FULL}`] });
   play(BUILD, p);
-  play(Array.from({ length: DEFAULT_CAP - 1 }, (_, i) => [`$ sage run add T1 --role ${ROLES[i % ROLES.length]}`, `> R${i + 3} sage:${ROLES[i % ROLES.length]}`]).flat(), p);
-  const id = `R${DEFAULT_CAP + 2}`, command = `node ${TOOL} run add T1 --role qa`;
+  play(Array.from({ length: FULL - 1 }, (_, i) => [`$ sage run add T1 --role ${ROLES[i % ROLES.length]}`, `> R${i + 3} sage:${ROLES[i % ROLES.length]}`]).flat(), p);
+  const id = `R${FULL + 2}`, command = `node ${TOOL} run add T1 --role qa`;
   assert.equal(p.ask(command), undefined);
   const added = p.run("sage", ["run", "add", "T1", "--role", "qa"]), out = added.stdout.toString();
   assert.equal(added.status, 0, added.stderr.toString());
-  assert.match(out, new RegExp(`^${id} is queued, place 1 · qa on T1 · .*the project runs ${DEFAULT_CAP} of its ${DEFAULT_CAP} agents\\.`), "the lead's next run waits in the queue under the default cap");
+  assert.match(out, new RegExp(`^${id} is queued, place 1 · qa on T1 · .*this Mac runs ${FULL} of its ${FULL} sage agents \\(max_agents, for all projects\\)\\.`), "the lead's next run waits in the queue under the cap");
   assert.ok(TEXT.includes("`R<n> is queued, place <k> · <role> on <T>`"), "the lead file names the queue line");
   p.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, tool_response: { stdout: out, stderr: "", interrupted: false }, ...p.lead });
   const spawn = () => denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "sage:qa", name: id, description: `${id} qa`, prompt: BRIEF, run_in_background: true }, tool_use_id: `spawn-${id}`, ...p.lead }));
-  assert.match(spawn() ?? "", new RegExp(`^sage: ${id} is queued, place 1 of 1: the project runs ${DEFAULT_CAP} of its ${DEFAULT_CAP} agents, .* Run node \\S+wait\\.mjs --slot ${id} .*Then start this helper again\\.$`));
+  assert.match(spawn() ?? "", new RegExp(`^sage: ${id} is queued, place 1 of 1: this Mac runs ${FULL} of its ${FULL} sage agents \\(max_agents, for all projects\\), .* Run node \\S+wait\\.mjs --slot ${id} .*Then start this helper again\\.$`));
   p.chief("task", "add", "--name", tname(), "--priority", "P2", "--title", "second", "--size", "small");
   p.chief("task", "T2", "set", "state=briefed");
   const second = p.chief("run", "add", "T2", "--role", "lead");
-  assert.match(second, new RegExp(`^R${DEFAULT_CAP + 3} is queued, place 2 · lead on T2`), "a second lead waits behind it");
+  assert.match(second, new RegExp(`^R${FULL + 3} is queued, place 2 · lead on T2`), "a second lead waits behind it");
   p.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} run add T2 --role lead` }, tool_response: { stdout: second, stderr: "", interrupted: false } });
   const done = `node ${TOOL} run done R3 --status failed --why stopped`, ended = p.run("sage", ["run", "done", "R3", "--status", "failed", "--why", "stopped"]);
   assert.match(ended.stdout.toString(), new RegExp(`^R3 failed\\n${id} admitted · qa on T1: `), "the chief's end of a helper run admits the lead's queued run");

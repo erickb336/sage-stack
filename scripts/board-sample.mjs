@@ -242,7 +242,7 @@ function hookNotes(root, at) {
   ]);
   slot(["project-order-chaser", "role-sage_pe", "run-R31", `bound-${sha256("R31")}`], 41);
   slot(["project-recipes-app", "role-sage_designer", `bound-${sha256("old designer")}`], 6);
-  writeFileSync(join(root, "config.json"), `${JSON.stringify({ max_agents: 3, "cap.sage": 5 })}\n`);
+  writeFileSync(join(root, "config.json"), `${JSON.stringify({ max_agents: 3 })}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -28,7 +28,7 @@ async function open(t, options = {}, { path = "/app/#overview", theme = "dark", 
     const row = { id, task, role, chief, round: "0", status: "failed", started: at(started), ended: at(ended) };
     return `${columns.map(column => row[column] ?? "").join("\t")}\n`;
   }).join(""));
-  if (limits) writeFileSync(join(logbook, "config.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(logbook, "config.json"), "utf8")), ...limits }));
+  if (existsSync(join(logbook, "config.json"))) writeFileSync(join(logbook, "..", "config.json"), JSON.stringify({ max_agents: JSON.parse(readFileSync(join(logbook, "config.json"), "utf8")).max_agents, ...limits }));
   if (twin) {
     const other = join(dir, "logbooks", "other-app-def456");
     cpSync(writeTasksLogbook(join(dir, "other"), join(dir, "worktrees2"), new Date(now).toISOString(), { agents: true, chiefCases: true }), other, { recursive: true });
@@ -59,12 +59,12 @@ const box = (page, chief) => page.locator(`section.chief-box[data-chief="${KEY(c
 test("T1062: J4 is one click from the Overview: the top bar counts open the Agents page, with each chief, its leads and helpers, and the queue", async t => {
   const { page, base, requests, problems } = await open(t);
   const counts = page.locator("header.top a.limit");
-  assert.deepEqual(await counts.allTextContents(), ["Agents 7 of 20 · C1 4 · C2 3 · 3 waiting", "Leads 4 of 5"], "running agents of both chiefs against the logbook's limit");
+  assert.deepEqual(await counts.allTextContents(), ["Agents 7 of 20 · C1 4 · C2 3 · 3 waiting"], "running agents of both chiefs against the one limit");
   let clicks = 0;
   await counts.first().click(); clicks++;
   await page.locator("main h1", { hasText: "Agents" }).waitFor();
   assert.equal(clicks, 1, "J4: one click from the Overview");
-  assert.deepEqual(await page.locator(".agents-kpis .kpi").allTextContents(), ["agents in progress7 of 20", "leads4 of 5", "waiting3", "! with a problem flag2"], "T1224: the 2 failed runs; the Codex runs R30 and R6 say Codex: activity unknown, which is not a problem");
+  assert.deepEqual(await page.locator(".agents-kpis .kpi").allTextContents(), ["agents in progress on this Mac7 of 20", "waiting3", "! with a problem flag2"], "T1224: the 2 failed runs; the Codex runs R30 and R6 say Codex: activity unknown, which is not a problem");
   assert.deepEqual(await page.locator("section.chief-box h2").allTextContents(), ["Claude · C1", "Codex · C2", "Claude · C3"], "every chief, Claude and Codex alike");
   assert.deepEqual(await box(page, "C1").locator(".acard-h .sub .mono").allTextContents(), ["lead · R25", "lead · R20"], "the oldest lead first");
   const r20 = box(page, "C1").locator("section.acard", { has: page.locator('[data-run="R20"]') });
@@ -101,19 +101,19 @@ test("T1083: a click on an agent opens its task's page, and Back returns to the 
 });
 
 test("T1099 (F-T1099-27): a count over its limit says over the limit, not at the limit", async t => {
-  const { page, problems } = await open(t, {}, { path: "/app/#agents", limits: { max_agents: 5, max_leads: 3 } });
-  assert.deepEqual(await page.locator(".agents-kpis .kpi.full .l").allTextContents(), ["agents in progress · over the limit", "leads · over the limit", "waiting"]);
+  const { page, problems } = await open(t, {}, { path: "/app/#agents", limits: { max_agents: 5 } });
+  assert.deepEqual(await page.locator(".agents-kpis .kpi.full .l").allTextContents(), ["agents in progress on this Mac · over the limit", "waiting"]);
   assert.deepEqual(problems, []);
 });
 
 test("T1062: at the limit the counts turn amber, and the chief filter hides other chiefs' agents but keeps the counts whole", async t => {
   const { page, problems } = await open(t, { atLimit: true }, { path: "/app/#agents" });
-  assert.deepEqual(await page.locator("header.top a.limit.full").allTextContents(), ["Agents 7 of 7 · C1 4 · C2 3 · 3 waiting", "Leads 4 of 4"]);
-  assert.deepEqual(await page.locator(".agents-kpis .kpi.full .l").allTextContents(), ["agents in progress · at the limit", "leads · at the limit", "waiting"]);
+  assert.deepEqual(await page.locator("header.top a.limit.full").allTextContents(), ["Agents 7 of 7 · C1 4 · C2 3 · 3 waiting"]);
+  assert.deepEqual(await page.locator(".agents-kpis .kpi.full .l").allTextContents(), ["agents in progress on this Mac · at the limit", "waiting"]);
   await shoot(page, "agents-at-limit-dark.png");
   await page.locator('button.chip[data-chief="shared/sample-app-abc123/C2"]').click();
   assert.deepEqual(await page.locator("section.chief-box h2").allTextContents(), ["Codex · C2"]);
-  assert.equal(await page.locator(".agents-kpis .kpi").first().textContent(), "agents in progress · at the limit7 of 7", "the limit is shared, so the counts stay whole");
+  assert.equal(await page.locator(".agents-kpis .kpi").first().textContent(), "agents in progress on this Mac · at the limit7 of 7", "the limit is shared, so the counts stay whole");
   assert.deepEqual(problems, []);
 });
 

@@ -89,7 +89,7 @@ Limits of the writes. Each one needs a program on this Mac that acts on purpose:
 
 **Request size.** The board accepts up to 64 KiB of request headers. A browser sends the cookies of `127.0.0.1` to every port of it, so the cookies of other apps on `127.0.0.1` come to the board too. Ordinary cookie sets are far below 64 KiB: a cookie has at most 4 KiB, and most servers, Node's too, refuse more than 8 to 16 KiB of headers. When the cookies for `127.0.0.1` are more than 64 KiB in all, the board answers HTTP 431 to every request, reads and writes, until those cookies end. Nothing is written and nothing leaks. To recover, clear the browser's site data for `127.0.0.1` (F-T1076-9). This also removes the board's pairing token and your last visit from that browser, so the browser reads only until you pair it again.
 
-The pages Tasks, Agents and Pull requests sit beside the Overview. The top bar of each page shows the agent and lead counts against the project's limits, from the logbook's `config.json` (`max_agents`, `max_leads`), and links to the Agents page. The board loads only its own files from the board server, under a content security policy with no inline code and no outside source. Its data comes from one stream, `/app/events`.
+The pages Tasks, Agents and Pull requests sit beside the Overview. The top bar of each page shows the running sage agents of all projects on this Mac against the one limit (`max_agents`, from the root's `config.json`), and links to the Agents page. The board loads only its own files from the board server, under a content security policy with no inline code and no outside source. Its data comes from one stream, `/app/events`.
 
 ### The reader for agent documents (T1064)
 

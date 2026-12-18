@@ -176,7 +176,7 @@ function agentsOf(model, recent, agents, chiefs) {
     }).sort((a, b) => (time(a.started) ?? 0) - (time(b.started) ?? 0) || number(a.id) - number(b.id));
     const byChief = new Map();
     for (const run of runs) if (run.status === "running") byChief.set(run.chief, (byChief.get(run.chief) ?? 0) + 1);
-    return { key: book.key, project: book.group, running: book.running, limit: book.limit, leads: book.leads, leadLimit: book.leadLimit, queued: book.queued.length,
+    return { key: book.key, project: book.group, running: book.running, mac: book.mac, limit: book.limit, queued: book.queued.length,
       look: all.filter(item => item.look).length, failedMore, byChief: [...byChief].map(([chief, n]) => ({ chief, count: n })).sort((a, b) => number(a.chief) - number(b.chief)), runs };
   });
   return { books, look };

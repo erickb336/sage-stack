@@ -44,7 +44,6 @@ export { TEMP } from "./agent-rules.mjs";
 export { VERDICT_ROLES } from "./roles.mjs";
 export { WIDTH } from "./message.mjs";
 export { WORDS_MAX } from "./state-words.mjs";
-export { agentCaps } from "./logbook-fields.mjs";
 export { agentCommandProblem } from "./agent-rules.mjs";
 export { agentFlag } from "./agent-flag.mjs";
 export { agentGh } from "./command-runs.mjs";

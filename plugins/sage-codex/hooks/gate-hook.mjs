@@ -328,7 +328,7 @@ function capacityProof(f, env, pid) {
   const { project, settings } = f.input, keys = Object.keys(settings ?? {});
   if (!tool.capacityWrite(["config", ...keys.map(k => k + "=")])) return;
   const target = settings[keys[0]];
-  if (keys.length !== 1 || !["max_agents", `cap.${tool.projectName(f.cwd)}`].includes(keys[0])) throw Error(LIMIT_REQUEST);
+  if (keys.length !== 1 || keys[0] !== "max_agents") throw Error(LIMIT_REQUEST);
   const { identity } = tool.capacityPlace(f.cwd, project, env);
   const request = { identity, target, pid, session: f.session, cwd: f.cwd, turn: f.turn, callId: f.toolUseId, transcript: f.transcript };
   if (!verifyCapacity(request, env)) throw Error(LIMIT_REQUEST);

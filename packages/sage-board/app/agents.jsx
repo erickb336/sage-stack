@@ -27,13 +27,12 @@ const runningIn = books => books.reduce((n, book) => n + book.running, 0);
 export function LimitCounts({ agents, all }) {
   const everywhere = runningIn(all), others = all.length > agents.length && <span className="limit" title="Running agents of every project on this Mac">{everywhere} {RUN} in all projects</span>;
   if (agents.length !== 1) return <>{agents.length > 1 && <a className="limit" href="#agents">Agents <b>{runningIn(agents)} {RUN}</b>{agents.some(book => book.queued) && ` · ${agents.reduce((n, book) => n + book.queued, 0)} ${WAIT}`}</a>}{others}</>;
-  const [book] = agents, full = book.running >= book.limit, leads = book.leads >= book.leadLimit;
+  const [book] = agents, full = book.mac >= book.limit;
   return (
     <>
-      <a className={`limit${full ? " full" : ""}`} href="#agents" title="Running agents of every chief, against the project's one limit">
-        Agents <b>{book.running} of {book.limit}</b>{book.byChief.map(item => <span key={chiefKey(item.chief)}> · {item.chief ?? "no chief"} {item.count}</span>)}{book.queued > 0 && <b> · {book.queued} {WAIT}</b>}
+      <a className={`limit${full ? " full" : ""}`} href="#agents" title="Running sage agents of all projects on this Mac, against the one limit (max_agents); then this project's agents of each chief">
+        Agents <b>{book.mac} of {book.limit}</b>{book.byChief.map(item => <span key={chiefKey(item.chief)}> · {item.chief ?? "no chief"} {item.count}</span>)}{book.queued > 0 && <b> · {book.queued} {WAIT}</b>}
       </a>
-      <a className={`limit${leads ? " full" : ""}`} href="#agents" title="Lead runs that run or wait in the queue, against the project's lead limit">Leads <b>{book.leads} of {book.leadLimit}</b></a>
       {others}
     </>
   );
@@ -181,12 +180,12 @@ function ChiefBox({ chief, runs, failedMore, tasks, now }) {
 }
 
 function Seats({ book }) {
-  const free = Math.max(0, book.limit - book.running), over = book.running + book.queued > SEATS_MAX || book.limit > SEATS_MAX;
-  const groups = [...book.byChief.map(item => ({ key: chiefKey(item.chief), label: item.chief ?? "no chief", count: item.count, kind: "used" })), { key: "free", label: "free", count: free, kind: "free" }];
+  const free = Math.max(0, book.limit - book.mac), over = book.mac + book.queued > SEATS_MAX || book.limit > SEATS_MAX;
+  const groups = [...book.byChief.map(item => ({ key: chiefKey(item.chief), label: item.chief ?? "no chief", count: item.count, kind: "used" })), { key: "other", label: "other projects", count: Math.max(0, book.mac - book.running), kind: "used" }, { key: "free", label: "free", count: free, kind: "free" }];
   return (
     <div className="seats" aria-label="Seats against the limit">
-      <p className="seats-h"><b>Seats</b> <span className="faint">One limit for the whole project, shared by every chief in Claude and Codex. Each running agent takes a seat; a chief does not. A lead counts while it runs or waits in the queue.</span></p>
-      {over ? <p className="seat-bar" role="img" aria-label={`${book.running} of ${book.limit} seats used, ${book.queued} ${WAIT}`}><span style={{ width: `${Math.min(100, (100 * book.running) / Math.max(1, book.limit))}%` }} /><b>{book.running} of {book.limit}</b>{book.queued > 0 && ` · ${book.queued} queued`}</p> : (
+      <p className="seats-h"><b>Seats</b> <span className="faint">One limit for all projects on this Mac, shared by every chief in Claude and Codex. Each running agent takes a seat; a chief does not.</span></p>
+      {over ? <p className="seat-bar" role="img" aria-label={`${book.mac} of ${book.limit} seats used, ${book.queued} ${WAIT}`}><span style={{ width: `${Math.min(100, (100 * book.mac) / Math.max(1, book.limit))}%` }} /><b>{book.mac} of {book.limit}</b>{book.queued > 0 && ` · ${book.queued} queued`}</p> : (
         <div className="seat-row" role="img" aria-label={`${groups.map(group => `${group.label} ${group.count}`).join(", ")}, limit ${book.limit}${book.queued ? `, ${book.queued} ${WAIT}` : ""}`}>
           {groups.filter(group => group.count).map(group => <span className={`sg ${group.kind}`} key={group.key}><span className="sq">{Array.from({ length: group.count }, (_, i) => <i key={i} />)}</span><span className="sl">{group.label} <b>{group.count}</b></span></span>)}
           <span className="sg limitmark"><span className="sq"><i /></span><span className="sl">limit <b>{book.limit}</b></span></span>
@@ -249,15 +248,14 @@ function Book({ book, model, chief, now, many }) {
   const boxes = [...chiefs, ...(book.runs.some(run => !run.chief) ? [{ key: `${book.key}/none`, id: null, name: "No chief recorded", provider: null, stopped: null, autopilot: null }] : [])]
     .filter(item => !chief || item.key === chief.key)
     .map(item => ({ chief: { ...item, waits: !!item.id && model.tasks.some(task => task.needsYou && !task.ended && task.chief?.id === item.id && task.key.startsWith(`${book.key}/`)) }, runs: book.runs.filter(run => run.chief === item.id) }));
-  const full = book.running >= book.limit, leads = book.leads >= book.leadLimit;
+  const full = book.mac >= book.limit;
   return (
     <div className="book" data-book={book.key}>
       {many && <h2 className="book-h">{book.key}</h2>}
       <div className="card seat-card">
         <Seats book={book} />
         <div className="kpis agents-kpis" aria-label="Counts against the limits">
-          <div className={`kpi${full ? " full" : ""}`} data-count="agents"><div className="l">agents {RUN}{limitNote(book.running, book.limit)}</div><div className="n">{book.running} <span>of {book.limit}</span></div></div>
-          <div className={`kpi${leads ? " full" : ""}`} data-count="leads"><div className="l">leads{limitNote(book.leads, book.leadLimit)}</div><div className="n">{book.leads} <span>of {book.leadLimit}</span></div></div>
+          <div className={`kpi${full ? " full" : ""}`} data-count="agents"><div className="l">agents {RUN} on this Mac{limitNote(book.mac, book.limit)}</div><div className="n">{book.mac} <span>of {book.limit}</span></div></div>
           <div className={`kpi${book.queued ? " full" : ""}`} data-count="queued"><div className="l">{WAIT}</div><div className="n">{book.queued}</div></div>
           <div className={`kpi${book.look ? " look" : ""}`} data-count="look"><div className="l">{MARKS.problem} {FLAGGED}</div><div className="n">{book.look}</div></div>
         </div>
@@ -275,7 +273,7 @@ export function Agents({ model, chief = null }) {
     <>
       <div className="page-h">
         <h1>Agents</h1>
-        <p>Each chief, its leads, and each lead's helpers, against the project's limits. A moving outline marks an agent that runs now. Open a card's title, "About" or an agent to see its task.</p>
+        <p>Each chief, its leads, and each lead's helpers, against the one limit for all projects on this Mac. A moving outline marks an agent that runs now. Open a card's title, "About" or an agent to see its task.</p>
       </div>
       {model.agents.length
         ? model.agents.map(book => <Book key={book.key} book={book} model={model} chief={chief} now={now} many={model.agents.length > 1} />)

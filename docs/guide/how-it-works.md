@@ -62,7 +62,7 @@ Which agents write, and where:
 
 Only one agent writes on a branch at a time. Reviewers start fresh, so they don't share the builder's blind spots.
 
-A lead runs up to 9 helpers at once. A project runs at most 10 agents at once by default (`max_agents`), in Claude Code and Codex together, so one lead and its 9 helpers fit, a project at most 5 leads (`max_leads`), and in Claude Code all projects 20 (`cap_total`). The project's two limits live in its logbook, so every chief of the project shares them.
+A lead runs up to 9 helpers at once. This Mac runs at most 40 sage agents at once by default (`max_agents`), for all projects, in Claude Code and Codex together, and a lead counts as an agent. When the Mac is full, `run add` queues the next run until a place frees.
 
 How the lead, its wait and the models work: see [Using sage](using-sage.md#the-lead-and-the-models).
 
