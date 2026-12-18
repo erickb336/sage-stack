@@ -204,12 +204,10 @@ test("each board picture of the README says SAMPLE DATA in its alt text, and the
   assert.match(board, /\[full tour of the board\]\(docs\/assets\/board-tour\.mp4\) \(MP4, \d+ seconds, sample data\)/);
 });
 
-test("the lead and agent caps of the README and How sage works are the ones that the hook and the state tool hold (T521, T1084)", async () => {
-  const { AGENT_CAPS } = await import("../packages/sage-core/logbook-fields.mjs");
+test("the lead's helpers and the agent cap of the README and How sage works are the ones that the hook and the state tool hold (T521, T1084, T1515)", async () => {
+  const { MAX_AGENTS } = await import("../packages/sage-core/logbook-fields.mjs");
   const helpers = readFileSync(join(ROOT, "packages/sage-claude/hooks/sage-hook.mjs"), "utf8").match(/^const LEAD_HELPERS = (\d+);$/m)[1];
   const readme = realReadme().replace(/\s+/g, " "), guide = readFileSync(join(ROOT, "docs/guide/how-it-works.md"), "utf8").replace(/\s+/g, " ");
   assert.ok(readme.includes(`with up to ${helpers} helpers at once`), "the lead's helpers");
-  assert.ok(guide.includes(`A lead runs up to ${helpers} helpers at once. A project runs at most ${AGENT_CAPS.max_agents} agents at once by default (\`max_agents\`)`), "the project's cap");
-  assert.ok(guide.includes(`so one lead and its ${helpers} helpers fit`), "a lead and its helpers fit the cap");
-  assert.ok(guide.includes(`all projects ${AGENT_CAPS.cap_total} (\`cap_total\`)`), "the total cap");
+  assert.ok(guide.includes(`A lead runs up to ${helpers} helpers at once. This Mac runs at most ${MAX_AGENTS} sage agents at once by default (\`max_agents\`), for all projects`), "the one agent cap");
 });

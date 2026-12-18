@@ -406,17 +406,16 @@ The lead does these things:
 - It leaves the task at verifying and gives the chief one report. So the chat shows a few lines for each pull request, not every report.
 - It reports ready only when the merge check's ready form passes (`merge-check --sha <head> --pr <n> --ready`): every gap left is the chief's step, checks-pass. The merge check lists every gap at once and marks that step "chief's step".
 
-The lead and each helper take a place of the project's agent cap (`max_agents`, 10 by default). One lead with its 9 helpers fills the default cap of a project. In Claude Code, all agents together also take slots of the total cap (`cap_total`, 20 by default).
+The lead and each helper take a place of the agent cap (`max_agents`, 40 by default). The cap is one count for all projects on this Mac.
 
-- The project's agent cap and lead limit (`max_agents` and `max_leads`) are one pair for each project, in its logbook's `config.json`. Every chief of the project, in Claude Code and in Codex, reads the same pair, and a chief does not count toward it.
-- When the project has as many running runs as its cap, `run add` records the next run as `queued` and prints its place: `R12 is queued, place 2`. The hook refuses the agent of a queued run, with its place.
+- `max_agents` is in the `config.json` of the shared root (`~/.sage`). Every chief of every project, in Claude Code and in Codex, reads the same value, and a chief does not count toward it.
+- When this Mac runs as many sage agents as the cap, `run add` records the next run as `queued` and prints its place: `R12 is queued, place 2`. The hook refuses the agent of a queued run, with its place.
+- Older configs can still hold `max_leads`, `cap_total` or a `cap.<project>` key. sage ignores them.
 - A run that ends admits the oldest queued run, under the logbook's lock, so two chiefs at the limit never pass it. The chief that owns the run gets a notice: in Claude Code at the hook's next event, and in Codex at the chief's next turn. In Claude Code, a chief that stops while its run waits is told once to start `wait.mjs --slot <R>` in the background; its end wakes the chief.
 - An admitted run keeps its place for 10 minutes. When its agent does not start in that time, the next `run add`, `run done` or `wait.mjs --slot` ends it as failed, from 1 minute after those 10 minutes, and the next queued run takes the place.
 - To free a place, the chief ends a run that is stuck.
 - A run that ends as failed keeps its reason, which the board shows: the chief gives it with `sage run done <R> --status failed --why "<one line>"`, and the command refuses a failed end without it. A run whose admission lapsed, and a run that a takeover ended, get their reason from sage. A failed run of an older logbook may add its reason once.
 - In Codex, set Codex's thread limit to the cap too ([What you need](codex.md#what-you-need)).
-
-At most 5 leads run for a project by default. To change this, ask the chief in the chat, and it runs `sage config max_leads=<n>` with a whole number from 1.
 
 The value goes into the project's logbook, so it holds for every chief of the project. A value below the running count ends no lead: it only refuses the next lead.
 
@@ -1373,9 +1372,9 @@ This check prevents mistakes. It does not stop an agent that gives another chief
 
 **Cycle counts.**
 
-- A shared project reads `cycles.*` and `max_rounds` from the `config.json` of the shared root, and `sage config` writes them there.
+- A shared project reads `cycles.*`, `max_rounds` and `max_agents` from the `config.json` of the shared root, and `sage config` writes them there.
 - The first shared write takes the largest value of both provider roots for each count, so a project never needs fewer cycles than you wrote. A later link leaves the shared counts.
-- Model keys, `arena`, the agent caps and the hook state stay in each provider root.
+- Model keys, `arena` and the hook state stay in each provider root.
 
 **The board.** The board shows a shared project as one project, in Claude and in Codex, in the chat and in the browser. It only reads, and an existing project looks as before ([board guide](board.md#a-shared-project-on-the-board)).
 

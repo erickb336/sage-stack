@@ -2,13 +2,12 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
-import { slotsFor } from "../plugins/sage/hooks/sage-hook.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { markFile, modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 import { readBoardSources } from "../plugins/sage/core/board-reader.mjs";
@@ -133,14 +132,14 @@ function verified(w, provider) {
   act("task", "T1", "set", "state=verified");
 }
 for (const provider of ["claude", "codex"]) {
-  test(`T1462 ${provider}: a designer can start while another chief holds the last lead slot`, t => {
+  test(`T1462 ${provider}: a designer can start while another chief runs a lead`, t => {
     const w = waiting(t, provider, { question: false });
     const act = (...args) => w.as(provider, ...args);
     act("task", "add", "--title", "new screen", "--name", tname(), "--size", "large", "--priority", "P2");
     act("task", "T1", "set", "state=designing");
     w.ready(other(provider));
     w.as(other(provider), "run", "add", "T2", "--role", "lead");
-    act("config", "max_agents=4", "max_leads=1");
+    act("config", "max_agents=4");
     const card = () => claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision;
     const design = w.stop();
     const choice = provider === "claude" && card();
@@ -153,10 +152,10 @@ for (const provider of ["claude", "codex"]) {
     assert.equal(w.stop()?.decision, undefined, "the PE needs an agent slot");
     if (provider === "claude") assert.equal(card(), undefined);
     act("config", "max_agents=4");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "the PE needs no lead slot");
+    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "the PE has a place again");
     assert.match(act("run", "add", "T1", "--role", "pe"), /running · pe on T1/);
   });
-  test(`T1462 ${provider}: the approved pilot can start its PE but must wait for a lead to build`, t => {
+  test(`T1462 ${provider}: the approved pilot can start its PE, and its lead waits for a place`, t => {
     const w = waiting(t, provider, { question: false });
     const act = (...args) => w.as(provider, ...args);
     w.add(provider, "--add", "pe", "--why", "check the new rule before the build");
@@ -165,14 +164,15 @@ for (const provider of ["claude", "codex"]) {
     act("gate", "answer", "G1", "--option", "1");
     w.ready(other(provider));
     w.as(other(provider), "run", "add", "T3", "--role", "lead");
-    act("config", "max_agents=4", "max_leads=1");
+    act("config", "max_agents=4");
     assert.match(w.stop()?.reason ?? "", /\bT1\b/);
     act("task", "T1", "set", "state=briefed");
     assert.match(w.stop()?.reason ?? "", /\bT1\b/, "the direct PE is still due");
     act("run", "add", "T1", "--role", "pe");
     act("run", "done", "R2", "--status", "done", "--tokens", "100");
-    assert.equal(w.stop()?.decision, undefined);
-    act("config", "max_leads=2");
+    act("config", "max_agents=1");
+    assert.equal(w.stop()?.decision, undefined, "the other chief's lead fills the one place");
+    act("config", "max_agents=2");
     assert.match(w.stop()?.reason ?? "", /\bT1\b/);
   });
   test(`T1462 ${provider}: a new brief replaces the old lead but never retries a refusal`, t => {
@@ -217,13 +217,11 @@ for (const provider of ["claude", "codex"]) {
     w.ready();
     w.ready(other(provider));
     w.as(other(provider), "run", "add", "T3", "--role", "lead");
-    for (const agents of [1, 4]) {
-      w.as(provider, "config", "max_agents=" + agents, "max_leads=1");
-      const out = w.stop();
-      assert.match(out?.reason ?? "", /\bT1\b/);
-      assert.doesNotMatch(out.reason, /\bT[23]\b/);
-      assert.equal(w.task("T1").state, "verified");
-    }
+    w.as(provider, "config", "max_agents=1");
+    const out = w.stop();
+    assert.match(out?.reason ?? "", /\bT1\b/);
+    assert.doesNotMatch(out.reason, /\bT[23]\b/, "the other chief's lead fills the one place");
+    assert.equal(w.task("T1").state, "verified");
     w.as(provider, "task", "T1", "set", "state=pr-ready");
     assert.match(w.stop()?.reason ?? "", /\bT1\b/);
     w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--question", "Which name?", "--options", "short|long", "--recommend", "short");
@@ -318,10 +316,8 @@ for (const provider of ["claude", "codex"]) {
     w.ready(other(provider));
     w.as(other(provider), "run", "add", "T3", "--role", "lead");
     w.as(provider, "config", "max_agents=1");
-    assert.equal(stop()?.decision, undefined, "the project is full");
-    w.as(provider, "config", "max_agents=4", "max_leads=1");
-    assert.equal(stop()?.decision, undefined, "no place for a lead");
-    w.as(provider, "config", "max_leads=2");
+    assert.equal(stop()?.decision, undefined, "this Mac's agents fill the cap");
+    w.as(provider, "config", "max_agents=4");
     assert.match(stop().reason, /\bT2\b/);
     HOOKS[provider].say(w, "autopilot off");
     assert.equal(stop()?.decision, undefined);
@@ -362,116 +358,6 @@ test("T1462 Claude: a conditional wait leaves the normal wait available after in
   assert.match(idle.reason, /--gates C1/);
   assert.doesNotMatch(idle.reason, /\bT2\b/);
   assert.equal(w.stop()?.decision, undefined, "no second wait");
-});
-
-test("T1462 Claude: a chief can check a verified PR while another project holds the last slot", t => {
-  const w = waiting(t, "claude", { question: false });
-  verified(w, "claude");
-  w.ready();
-  w.as("claude", "config", "cap_total=1");
-  const slots = slotsFor(join(w.env.SAGE_HOOKS_STATE, "slots"), "other");
-  assert.ok(slots.take("other", 1, "elsewhere", { role: "sage:qa" }).ok);
-  const out = w.stop();
-  assert.match(out?.reason ?? "", /\bT1\b/);
-  assert.doesNotMatch(out.reason, /\bT2\b/);
-  assert.equal(claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision, "deny");
-});
-
-test("T1462 Claude: another project can fill the last slot for Stop and the choice card", t => {
-  const w = waiting(t, "claude");
-  w.ready();
-  w.as("claude", "config", "cap_total=1");
-  const cwd = join(w.base, "second");
-  mkdirSync(cwd);
-  const elsewhere = { cwd, session_id: "another-chief", tool_name: "Agent", tool_use_id: "other-run",
-    tool_input: { subagent_type: "sage:investigate", prompt: brief("R1", "T1") } };
-  claudeEvent(w, { cwd, session_id: elsewhere.session_id, hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
-  const start = id => claudeEvent(w, { ...elsewhere, hook_event_name: "PreToolUse", tool_use_id: id })?.hookSpecificOutput;
-  assert.notEqual(start("other-run")?.permissionDecision, "deny");
-  assert.match(start("next-run")?.permissionDecisionReason ?? "", /total cap is 1/);
-  const stop = () => w.stop({ background_tasks: [{ status: "running" }] });
-  assert.equal(stop()?.decision, undefined);
-  assert.equal(claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision, undefined);
-  claudeEvent(w, { ...elsewhere, hook_event_name: "PostToolUseFailure" });
-  assert.match(stop()?.reason ?? "", /\bT2\b/);
-});
-
-for (const current of [false, true]) {
-  test(`T1462 Claude: a stopped ${current ? "current" : "other"} session with a fresh slot at Stop, card and admission`, t => {
-    const w = waiting(t, "claude");
-    w.ready();
-    w.as("claude", "config", "cap_total=1");
-    const session_id = current ? "claude-1" : "claude-3";
-    if (!current) claudeEvent(w, { session_id, hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
-    const slots = slotsFor(join(w.env.SAGE_HOOKS_STATE, "slots"), session_id);
-    assert.ok(slots.take("app", 1, "first", { role: "sage:qa" }).ok);
-    slots.result("first", undefined, { status: "async_launched", agentId: "qa" });
-    const decision = () => [
-      /\bT2\b/.test(w.stop({ background_tasks: [{ id: "qa", status: "running" }] })?.reason ?? ""),
-      claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision,
-    ];
-    assert.deepEqual(decision(), [false, undefined]);
-    claudeEvent(w, { session_id, hook_event_name: "SessionEnd", reason: "logout" });
-    assert.ok(claude.stoppedSessions(w.project, w.env).includes(session_id));
-    const after = decision();
-    assert.ok(slots.holds("qa"), "neither check reclaims a slot");
-    assert.equal(w.gate("G1").answer, "");
-    assert.deepEqual(claude.read(w.dir, "runs"), []);
-    const start = claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: "next",
-      tool_input: { subagent_type: "sage:investigate", prompt: brief("R1", "T2") } });
-    assert.equal(start?.hookSpecificOutput?.permissionDecision, current ? "deny" : undefined);
-    assert.equal(slots.holds("qa"), current, "only admission drops the other session's slot");
-    assert.deepEqual(after, current ? [false, undefined] : [true, "deny"]);
-  });
-}
-
-for (const bound of [false, true]) {
-  test(`T1462 Claude: Stop and card see an expired ${bound ? "agent" : "pending"} slot without releasing it`, t => {
-    const w = waiting(t, "claude");
-    w.ready();
-    w.as("claude", "config", "cap_total=1");
-    const dir = join(w.env.SAGE_HOOKS_STATE, "slots"), slot = join(dir, "slot-1");
-    const slots = slotsFor(dir, "other");
-    assert.ok(slots.take("other", 1, "elsewhere", { role: "sage:qa" }).ok);
-    if (bound) slots.result("elsewhere", undefined, { status: "async_launched", agentId: "qa" });
-    const age = minutes => {
-      const when = new Date(Date.now() - minutes * 60_000);
-      utimesSync(slot, when, when);
-    };
-    const decision = () => [
-      /\bT2\b/.test(w.stop()?.reason ?? ""),
-      claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision,
-    ];
-    age(bound ? 45 : 5);
-    assert.deepEqual(decision(), [false, undefined]);
-    age(bound ? 75 : 15);
-    assert.deepEqual(decision(), [true, "deny"]);
-    assert.ok(existsSync(slot), "only admission reclaims the slot");
-    assert.ok(slotsFor(dir, "claude-1").take("here", 1, "next").ok);
-  });
-}
-
-test("T1462 Claude: a live helper protects its stale parent at Stop and admission", t => {
-  const w = waiting(t, "claude");
-  w.ready();
-  w.as("claude", "config", "cap_total=2");
-  const dir = join(w.env.SAGE_HOOKS_STATE, "slots"), slots = slotsFor(dir, "other");
-  assert.ok(slots.take("other", 2, "parent").ok);
-  slots.result("parent", undefined, { status: "async_launched", agentId: "agent" });
-  assert.ok(slots.take("other", 2, "child", { caller: "agent", role: "sage:qa" }).ok);
-  const stale = new Date(Date.now() - 75 * 60_000);
-  utimesSync(join(dir, "slot-1"), stale, stale);
-  assert.doesNotMatch(w.stop().reason, /\bT2\b/);
-  assert.equal(slotsFor(dir, "claude-1").take("here", 2, "next").refused, "total");
-});
-
-test("T1462 Codex: a Claude total of one does not cap Codex", t => {
-  const w = waiting(t, "codex");
-  w.as("codex", "config", "cap_total=1", "max_agents=3", "max_leads=2");
-  w.ready();
-  w.ready();
-  w.as("codex", "run", "add", "T3", "--role", "lead");
-  assert.match(w.stop()?.reason ?? "", /\bT2\b/);
 });
 
 test("T1462 Codex: only the active turn can continue work", t => {

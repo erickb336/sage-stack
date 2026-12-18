@@ -74,7 +74,7 @@ test("T1468: only one direct current owner message authorizes an exact cap chang
   assert.match(denied(await run(request())), /direct message/, "no shared logbook");
   codexTool.sage(["link", "--separate", "--project", project], env);
   const { takeProof } = await import(HOOK), meta = { callId: "call_raise", sessionId: base.session_id };
-  const file = join(codexTool.storeDir(project, env), "config.json"), old = readFileSync(file, "utf8");
+  const file = join(env.SAGE_SHARED_HOME, "config.json"), old = readFileSync(file, "utf8");
   const extra = (type, turn_id = "t1") => [{ type: "event_msg", payload: { type, turn_id } }];
   for (const bad of [
     { text: "Raise this project's Sage agent limit to 13" }, { text: "Raise the limit" }, { text: "Quote: Raise this project's Sage agent limit to 12" },
@@ -83,19 +83,16 @@ test("T1468: only one direct current owner message authorizes an exact cap chang
     { more: [{ type: "input_text", text: "" }] }, { extra: extra("turn_aborted") }, { extra: extra("task_started", "t2") },
     { extra: [{ type: "event_msg", payload: { type: "user_message", message: "cancel" } }] },
     { extra: [{ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "cancel" }] } }] },
-    { settings: { max_agents: "12", max_leads: "5" } }, { settings: { max_agents: "12", "cap.project": "12" } },
-    { settings: { "cap.other": "12" } }, { settings: { max_agents: "51" }, text: "Raise this project's Sage agent limit to 51" },
+    { settings: { max_agents: "12", "cycles.large": "3" } }, { settings: { max_agents: "51" }, text: "Raise this project's Sage agent limit to 51" },
   ]) {
     const input = request(bad);
     assert.match(denied(await run(input)), /direct message/, JSON.stringify(bad));
     assert.equal(takeProof(meta, "config", env, input.tool_input), null);
   }
   assert.equal(denied(await run({ ...request(), ...CHILD })), LOGBOOK);
-  for (const key of ["max_agents", "cap.project"]) {
-    assert.match(denied(await run(pre("Bash", `node ${TOOL} config ${key}=12 --project ${project}`, { cwd: project }))), /direct message/);
-  }
+  assert.match(denied(await run(pre("Bash", `node ${TOOL} config max_agents=12 --project ${project}`, { cwd: project }))), /direct message/);
   const input = request({ trigger: "composer" });
-  for (const change of [{ project: SCRATCH_HOME }, { settings: { max_agents: "13" } }, { settings: { max_leads: "4" } }]) {
+  for (const change of [{ project: SCRATCH_HOME }, { settings: { max_agents: "13" } }, { settings: { "cycles.large": "4" } }]) {
     assert.equal(await run(input), undefined);
     assert.equal(takeProof(meta, "config", env, { ...input.tool_input, ...change }), null);
   }

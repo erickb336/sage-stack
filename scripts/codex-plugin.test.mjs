@@ -56,7 +56,7 @@ test("the sage marketplace and the Codex manifest match the documented formats",
   assert.equal(marketplace.safeParse({ ...market, plugins: [{ ...market.plugins[0], policy: { installation: "AVAILABLE" } }] }).success, false);
 });
 
-function installed(t, { trust = [], cliVersion, threads = "[agents]\nmax_concurrent_threads_per_session = 10\n", more = {} } = {}) {
+function installed(t, { trust = [], cliVersion, threads = "[agents]\nmax_concurrent_threads_per_session = 40\n", more = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), "sage-codex-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = join(home, "plugins/cache/sage/sage/0.1.0");
@@ -153,30 +153,31 @@ test("on resume of a session over Node's string limit, the SessionStart hook sti
 });
 
 test("T952, T1454: the SessionStart hook estimates capacity from config and names the setting to change", (t) => {
-  const warning = (threads, files = {}, folder = "") => {
+  const warning = (threads, files = { "sage/config.json": JSON.stringify({ max_agents: 10 }) }, folder = "") => {
     const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads });
     for (const [path, text] of Object.entries(typeof files === "function" ? files(basename(home).toLowerCase().replace(/[^a-z0-9]+/g, "-")) : files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return [run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, join(home, "config.toml"), home];
   };
   const [none, , folder] = warning("");
   assert.equal(none.split("\n").length, 1, none);
-  assert.match(none, /Codex config estimate: 3 agents .*default of 4 threads.*project cap is 10/);
+  assert.match(none, /Codex config estimate: 3 agents .*default of 4 threads.*agent cap is 10/);
   assert.doesNotMatch(none, /runs at most|in this session|fails to start/);
   assert.ok(none.includes(`set max_concurrent_threads_per_session = 10 under [agents] in ${join(folder, ".codex/config.toml")}, then start a new session.`), none);
   assert.match(none, /If you reach the thread limit/);
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 6\n", "[agents]\nmax_threads = 6 # an alias\n", "agents.max_concurrent_threads_per_session = 6\n", "agents = { max_concurrent_threads_per_session = 6 }\n"]) {
-    assert.match(warning(threads)[0], /config estimate: 6 agents .*project cap is 10.* set max_concurrent_threads_per_session = 10 under \[agents\] in /, threads);
+    assert.match(warning(threads)[0], /config estimate: 6 agents .*agent cap is 10.* set max_concurrent_threads_per_session = 10 under \[agents\] in /, threads);
   }
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 20\n[features.multi_agent_v2]\nenabled = true\nmax_concurrent_threads_per_session = 10\n", "[agents]\nmax_concurrent_threads_per_session = 20\n[features]\nmulti_agent_v2 = { enabled = true, max_concurrent_threads_per_session = 10 }\n",
     "agents = { max_concurrent_threads_per_session = 20 }\nfeatures = { multi_agent_v2 = { enabled = true, max_concurrent_threads_per_session = 10 } }\n"]) {
-    assert.match(warning(threads)[0], /config estimate: 9 agents .*counts the chief's own thread.*project cap is 10.* set max_concurrent_threads_per_session = 11 under \[features\.multi_agent_v2\] in /, threads);
+    assert.match(warning(threads)[0], /config estimate: 9 agents .*counts the chief's own thread.*agent cap is 10.* set max_concurrent_threads_per_session = 11 under \[features\.multi_agent_v2\] in /, threads);
   }
   for (const threads of ["[agents]\nmax_concurrent_threads_per_session = 10\n", "[agents]\nmax_concurrent_threads_per_session = 2\n[features.multi_agent_v2]\nenabled = true\nmax_concurrent_threads_per_session = 11\n", "[features]\nmulti_agent_v2 = true\n[agents]\nmax_concurrent_threads_per_session = 12\n"]) {
     assert.equal(warning(threads)[0], undefined, threads);
   }
   assert.equal(warning("", { "sage/config.json": JSON.stringify({ max_agents: 3 }) })[0], undefined, "3 agents fit in Codex's default");
-  const project = (name) => ({ "sage/config.json": JSON.stringify({ max_agents: 3, [`cap.${name}`]: 5 }) });
-  assert.match(warning("[agents]\nmax_concurrent_threads_per_session = 4\n", project)[0] ?? "", /config estimate: 4 agents .* project cap is 5/);
+  assert.match(warning("[agents]\nmax_concurrent_threads_per_session = 4\n", { "sage/config.json": JSON.stringify({ max_agents: 5 }) })[0] ?? "", /config estimate: 4 agents .* agent cap is 5/);
+  assert.match(warning("")[0] ?? "", /config estimate: 3 agents .*agent cap is 10/, "the owner's max_agents");
+  assert.match(warning("", {})[0] ?? "", /config estimate: 3 agents .*agent cap is 40/, "the default of 40");
 
   for (const value of ["1_0", "+10", "+1_0"]) assert.equal(warning(`[agents]\nmax_concurrent_threads_per_session = ${value}\n`)[0], undefined, value);
   for (const value of ["1__0", "10_", "_10", "0_6"]) assert.match(warning(`[agents]\nmax_concurrent_threads_per_session = ${value}\n`)[0] ?? "", /config estimate: 3 agents /, `${value} is not a TOML integer`);
@@ -189,24 +190,28 @@ test("T952, T1454: the SessionStart hook estimates capacity from config and name
   for (const on of ["[features.multi_agent_v2]\nenabled = true\nmax_concurrent_threads_per_session = 11\n", "[features]\nmulti_agent_v2 = { enabled = true, max_concurrent_threads_per_session = 11 }\n"]) assert.equal(warning(on)[0], undefined, on);
 });
 
-test("T1056: the thread warning reads the agent limit of a shared project from its logbook, not from the Codex root", (t) => {
-  const { run, home, env } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads: "[agents]\nmax_concurrent_threads_per_session = 6\n", more: { SAGE_TEST_PIDS: "{}" } });
+test("T1056, T1515: the thread warning reads the agent limit of a shared project from the shared root, not from its logbook or the Codex root", (t) => {
+  const shared = mkdtempSync(join(tmpdir(), "sage-shared-"));
+  t.after(() => rmSync(shared, { recursive: true, force: true }));
+  const { run, home, env } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads: "[agents]\nmax_concurrent_threads_per_session = 6\n", more: { SAGE_TEST_PIDS: "{}", SAGE_SHARED_HOME: shared } });
   const repo = join(home, "repo");
   mkdirSync(repo);
   for (const args of [["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"]]) spawnSync("git", args, { cwd: repo, env });
   const sage = (...args) => tool.sage([...args, "--project", repo, ...tool.actorOptions(repo, args, { native: "test-chief" }, env)], env);
-  sage("config", "max_agents=3");
   sage("link", "--separate");
+  sage("config", "max_agents=3");
   const warning = () => run({ hook_event_name: "SessionStart", source: "startup", cwd: repo }).systemMessage;
   assert.equal(warning(), undefined, "3 agents fit in 6");
-  writeFileSync(join(tool.storeDir(repo, env), "config.json"), JSON.stringify({ max_agents: 8, max_leads: 5 }));
-  assert.match(warning() ?? "", /config estimate: 6 agents .* project cap is 8/);
+  writeFileSync(join(tool.storeDir(repo, env), "config.json"), JSON.stringify({ max_agents: 2, max_leads: 5 }));
+  assert.equal(warning(), undefined, "a logbook's own old max_agents is ignored");
+  writeFileSync(join(shared, "config.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(shared, "config.json"), "utf8")), max_agents: 8 }));
+  assert.match(warning() ?? "", /config estimate: 6 agents .* agent cap is 8/);
 });
 
 test("T1468: Codex normalises aliases in each layer before merging and shows estimates conditional on project trust", (t) => {
   const warning = (threads, files, folder = "") => {
     const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads });
-    for (const [path, text] of Object.entries(files)) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
+    for (const [path, text] of Object.entries({ "sage/config.json": JSON.stringify({ max_agents: 10 }), ...files })) { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); }
     return { said: run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage, home };
   };
   const TEN = "[agents]\nmax_concurrent_threads_per_session = 10\n", FOUR = "[agents]\nmax_concurrent_threads_per_session = 4\n";
@@ -264,7 +269,7 @@ for (const kind of ["file", "hard link", "dangling", "folder", "ancestor", "user
       symlinkSync(file, join(home, "config.toml"));
     }
     const said = capacityEstimate(cwd, kind === "user alias" ? home : outside, 12);
-    assert.match(said, /project cap is 12/);
+    assert.match(said, /agent cap is 12/);
     assert.doesNotMatch(said, /set max_concurrent_threads_per_session|config\.toml/);
     assert.match(said, /[Cc]heck .*new session/);
     assert.equal(readFileSync(user, "utf8"), "[agents]\nmax_threads = 4\n");
@@ -280,7 +285,7 @@ test("T1468: the user settings folder is shared even when its name differs in ca
   for (const create of [false, true]) {
     if (create) writeFileSync(join(home, "config.toml"), "[agents]\nmax_threads = 4\n");
     const said = capacityEstimate(cwd, home, 12);
-    assert.match(said, /project cap is 12/);
+    assert.match(said, /agent cap is 12/);
     assert.doesNotMatch(said, /set max_concurrent_threads_per_session|config\.toml/);
   }
 });

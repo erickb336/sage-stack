@@ -11,7 +11,7 @@ import { hostname, platform, tmpdir, uptime } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, agentCaps, capNames, projectLimits, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -21,7 +21,7 @@ import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
-import { AGENT_CAPS, BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
+import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
@@ -105,15 +105,14 @@ function pathOf(task, to) {
   while (path[0] !== from) path.unshift(prev.get(path[0]));
   return path;
 }
-const DEFAULTS = { max_agents: AGENT_CAPS.max_agents, max_leads: AGENT_CAPS.max_leads, "cycles.small": 1, "cycles.large": 2, "cycles.risk": 2, max_rounds: 3, arena: 3, arena_models: "inherit,inherit,inherit", cap_total: AGENT_CAPS.cap_total, ...modelDefaults };
+const DEFAULTS = { max_agents: MAX_AGENTS, "cycles.small": 1, "cycles.large": 2, "cycles.risk": 2, max_rounds: 3, arena: 3, arena_models: "inherit,inherit,inherit", ...modelDefaults };
 const FLOOR = { "cycles.large": 2, "cycles.risk": 2 };
 const floor = (key) => FLOOR[key] ?? 1;
 const LIMIT = { "cycles.small": 10, "cycles.large": 10, "cycles.risk": 10, max_rounds: 10 };
 const limit = (key) => LIMIT[key] ?? 50;
-const COUNTS = { max_agents: "no sage agent could start", max_leads: "no lead could start", "cycles.small": "a tiny or small task would merge with no review", "cycles.large": "a large task would merge with no review", "cycles.risk": "a task with a risk flag would merge with no review", max_rounds: "no repair round could start", arena: "an arena would have no candidates", cap_total: "no sage agent could start" };
-const CAP = /^cap\.[a-z0-9][a-z0-9-]*$/;
+const COUNTS = { max_agents: "no sage agent could start", "cycles.small": "a tiny or small task would merge with no review", "cycles.large": "a large task would merge with no review", "cycles.risk": "a task with a risk flag would merge with no review", max_rounds: "no repair round could start", arena: "an arena would have no candidates" };
 const MODEL = new RegExp(`^model\\.(${MODEL_ROLES.join("|")})(\\.(tiny|small|large|investigate|risk))?$`);
-const KEYS = "max_agents, max_leads, cycles.small, cycles.large, cycles.risk, max_rounds, arena and cap_total as key=number, cap.<project>=number for one project's cap, model.<role>.<size>=<model>, model.<role>.risk=<model> or model.<role>=<model> for an agent role's model";
+const KEYS = "max_agents, cycles.small, cycles.large, cycles.risk, max_rounds and arena as key=number, model.<role>.<size>=<model>, model.<role>.risk=<model> or model.<role>=<model> for an agent role's model";
 const FILLED = { runs: ["model", ...USAGE_FIELDS], tasks: ["hold", "extra", "priority", "kind", "waits", "milestone", "adoption", "approvals"], findings: ["run", "class"] };
 const CHIEF_COLUMN = "chief";
 const CHECKOUT_COLUMN = "checkout";
@@ -297,7 +296,7 @@ function valid(key, value) {
     return models.length && models.every((m) => MODELS.includes(m)) ? models.join(",") : undefined;
   }
   if (MODEL.test(key)) return MODELS.includes(value) ? value : undefined;
-  if (!(Object.hasOwn(COUNTS, key) || CAP.test(key))) return undefined;
+  if (!Object.hasOwn(COUNTS, key)) return undefined;
   const cycles = key.startsWith("cycles.");
   return countOf(value, { floor: floor(key), limit: cycles ? Infinity : limit(key), up: cycles });
 }
@@ -337,28 +336,13 @@ function readRegular(path, { link = true, max = Infinity, encoding = "utf8" } = 
 function savedIn(root) {
   return jsonObject(join(root, "config.json")) ?? {};
 }
-const SHARED_KEYS = ["cycles.small", "cycles.large", "cycles.risk", "max_rounds"];
-const LIMIT_KEYS = ["max_agents", "max_leads"];
+const SHARED_KEYS = ["max_agents", "cycles.small", "cycles.large", "cycles.risk", "max_rounds"];
 const pick = (object, keys) => Object.fromEntries(Object.entries(object).filter(([k]) => keys.includes(k)));
 function saved(env, dir) {
   const own = savedIn(sageRoot(env));
   if (!isShared(dir, env)) return own;
-  const rest = Object.fromEntries(Object.entries(own).filter(([k]) => ![...SHARED_KEYS, ...LIMIT_KEYS, "autopilot_cycles"].includes(k) && !CAP.test(k)));
-  return { ...rest, ...pick(savedIn(sharedRoot(env)), SHARED_KEYS), ...limitsOf(dir, env).values };
-}
-
-function limitsOf(dir, env) {
-  const held = pick(savedIn(dir), LIMIT_KEYS);
-  if (LIMIT_KEYS.every((k) => Object.hasOwn(held, k))) return { values: held, moved: true };
-  const roots = [...new Set([sageRoot(env), ...legacyRoots(env)])].map(savedIn);
-  return { values: { ...projectLimits({}, roots, capNames(basename(dir), bindings(dirname(dir)))), ...held }, moved: false };
-}
-
-function moveLimits(dir, env, fresh = false) {
-  const { values, moved } = limitsOf(dir, env), old = !moved && jsonObject(join(dir, "config.json"));
-  if (!old) return;
-  swap(join(dir, "config.json"), JSON.stringify({ ...old, ...values }, null, 2) + "\n");
-  if (!fresh) write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: "", decision: `limits max_agents=${values.max_agents} max_leads=${values.max_leads}`, why: "one limit for each project: the largest value of the provider roots moved into the logbook's config" }]);
+  const rest = Object.fromEntries(Object.entries(own).filter(([k]) => ![...SHARED_KEYS, "autopilot_cycles"].includes(k)));
+  return { ...rest, ...pick(savedIn(sharedRoot(env)), SHARED_KEYS) };
 }
 
 function config(env = process.env, dir) {
@@ -366,7 +350,7 @@ function config(env = process.env, dir) {
   try {
     const s = saved(env, dir);
     if (!Object.hasOwn(s, "cycles.large") && Object.hasOwn(s, "autopilot_cycles")) s["cycles.large"] = s.autopilot_cycles;
-    const extra = Object.keys(s).filter((k) => (CAP.test(k) || MODEL.test(k)) && !Object.hasOwn(DEFAULTS, k)).map((k) => [k, valid(k, s[k])]).filter(([, v]) => v !== undefined);
+    const extra = Object.keys(s).filter((k) => MODEL.test(k) && !Object.hasOwn(DEFAULTS, k)).map((k) => [k, valid(k, s[k])]).filter(([, v]) => v !== undefined);
     c = Object.fromEntries([...Object.entries(DEFAULTS).map(([k, d]) => [k, valid(k, s[k]) ?? (k.startsWith("cycles.") && Object.hasOwn(s, k) ? "invalid" : d)]), ...extra]);
   } catch {}
   return c;
@@ -551,11 +535,6 @@ function savedWriteColumns(tables, deny) {
   }));
 }
 
-function leadCapacity(runs, limits) {
-  const leads = runs.filter(r => r.role === "lead" && LIVE.includes(r.status));
-  return { leads, allows: role => role !== "lead" || leads.length < limits.max_leads };
-}
-
 function runFrame(dir, project, task, role, branch, candidate, env) {
   if (!RUN_ROLES.includes(role)) refuse(`${JSON.stringify(role)} is not a role of a run. Roles: ${RUN_ROLES.join(", ")}.`);
   if (WAIT_ROLES.includes(role)) waitsMet(task, graphOf(dir), `${role} run`);
@@ -564,10 +543,8 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
   if (role === "lead") {
     if (["merged", "abandoned", "concluded"].includes(task.state)) refuse(`${task.id} is ${task.state}, so it takes no lead run: the task has ended.`);
     if (!builds(task)) refuse(`${task.id} is an investigation: it has no build and no pull request, so it takes no lead run. The chief runs its steps.`);
-    const { leads, allows } = leadCapacity(read(dir, "runs"), config(env, dir));
-    const same = leads.find((r) => r.task === task.id);
+    const same = read(dir, "runs").find((r) => r.task === task.id && r.role === "lead" && LIVE.includes(r.status));
     if (same) refuse(`${same.id} is the ${same.status} lead run of ${task.id}, and a task has one running lead. Finish ${same.id} first (sage run done ${same.id} --status done, blocked, question or failed).`);
-    if (!allows(role)) refuse(`the project has ${leads.length} running${leads.some((r) => r.status === "queued") ? " or queued" : ""} lead runs, the most it holds: ${leads.map((r) => `${r.id} on ${r.task}`).join(", ")}. Finish one of them first (sage run done <R> --status done, blocked, question or failed).`);
   }
   const pagesOnly = role === "designer" && !branch && !candidate && !arenaOpen(task, read(dir, "runs"));
   if (WRITERS.includes(role) && !pagesOnly) {
@@ -590,7 +567,14 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
 
 const LIVE = ["running", "queued"];
 const runningOf = (runs) => runs.filter((r) => r.status === "running");
-const projectCap = (dir, project, env) => agentCaps(config(env, dir)).cap(projectName(project));
+const agentCap = (dir, env) => (archivedIn(dir) ? 0 : config(env, dir).max_agents);
+function macRunning(dir, env, runs) {
+  let n = runningOf(runs).length;
+  for (const book of folders(sharedRoot(env))) {
+    try { if (book !== dir && lstatSync(join(book, "runs.tsv"), { throwIfNoEntry: false })) n += runningOf(read(book, "runs")).length; } catch {}
+  }
+  return n;
+}
 const startMark = (dir, id) => join(dir, "kept", `${id}.start.json`);
 const started = (dir, run) => !!lstatSync(startMark(dir, run.id), { throwIfNoEntry: false });
 const awaiting = (dir, run) => run.status === "running" && !!run.admitted && !started(dir, run);
@@ -604,15 +588,15 @@ const RESTORE = "If this is new work that the owner asked for in this chat after
 const archivedBar = (what, then) => `this project is archived, so it takes no ${what}: an archived project starts no agent and merges nothing. ${RESTORE}, then ${then}. A lead does not restore a project: report blocked to your chief. Nothing changed.`;
 const ARCHIVED_OWNER = "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed.";
 const shutByArchive = (dir, cmd, pos) => writerClass(cmd, pos).kind === "owner" && cmd !== "config" && cmd !== "logbook" && archivedIn(dir);
-function admit(dir, project, env, runs) {
+function admit(dir, env, runs) {
   const stamp = now(), notes = [], lapsed = lapsedOf(dir, runs, Date.parse(stamp));
   for (const r of lapsed) {
     Object.assign(r, { status: "failed", ended: stamp, failure: `its agent did not start within ${ADMIT_LEASE_MS / 60_000} minutes` });
     notes.push(`${r.id} failed: admitted at ${utc(r.admitted)}, its agent did not start within ${ADMIT_LEASE_MS / 60_000} minutes`);
   }
   if (lapsed.length) write(dir, "decisions", [...read(dir, "decisions"), ...lapsed.map((r) => ({ at: stamp, task: r.task, decision: `${r.id} failed: ${LAPSED}`, why: "an admitted run keeps its place for 10 minutes; the next queued run takes it" }))]);
-  let count = runningOf(runs).length;
-  const cap = archivedIn(dir) ? 0 : projectCap(dir, project, env);
+  let count = macRunning(dir, env, runs);
+  const cap = agentCap(dir, env);
   for (const r of queueOrder(runs)) {
     if (count++ >= cap) break;
     Object.assign(r, { status: "running", admitted: stamp, started: stamp });
@@ -625,7 +609,7 @@ function queueOf(project, env = process.env) {
   const runs = ["tasks", "runs"].some((t) => lstatSync(join(dir, `${t}.tsv`), { throwIfNoEntry: false })) ? read(dir, "runs") : [];
   const lead = (r) => (TEAM.has(r.role) && runs.find((l) => l.task === r.task && l.role === "lead" && l.status === "running")?.id) || "";
   const brief = (r) => ({ id: r.id, task: r.task, role: r.role, chief: r.chief ?? "", lead: lead(r) });
-  return { dir, running: runningOf(runs).length, limit: projectCap(dir, project, env),
+  return { dir, running: macRunning(dir, env, runs), limit: agentCap(dir, env),
     queued: queueOrder(runs).map((r, i) => ({ ...brief(r), place: i + 1 })),
     admitted: runs.filter((r) => awaiting(dir, r) && leaseEnd(r) > at).map((r) => ({ ...brief(r), admitted: r.admitted, until: utc(new Date(leaseEnd(r)).toISOString()) })),
     lapsed: runs.filter((r) => r.admitted && !started(dir, r) && (r.status === "failed" || (r.status === "running" && leaseEnd(r) <= at))).map((r) => ({ ...brief(r), admitted: r.admitted, ended: r.status === "failed" })) };
@@ -638,16 +622,16 @@ function sessionsHere(project, native, env = process.env) {
   const waits = read(dir, "gates").filter((g) => !g.answer).map((g) => gateChief(dir, g, tasks)).filter(Boolean);
   const owners = tasks.filter((t) => !ENDED.includes(t.state) && t.chief).map((t) => t.chief);
   const others = boardChiefs({ rows, live, runs, waits, owners, now: Date.now() }).filter((c) => c.id !== me && c.session === "live");
-  return { me, others, running: runningOf(runs).length, limit: projectCap(dir, project, env) };
+  return { me, others, running: macRunning(dir, env, runs), limit: agentCap(dir, env) };
 }
 function sweepQueue(project, env = process.env) {
   const dir = storeDir(project, env);
   if (!lstatSync(join(dir, "runs.tsv"), { throwIfNoEntry: false })) return [];
-  const runs = read(dir, "runs"), sweepDue = lapsedOf(dir, runs, Date.now()).length || (queueOrder(runs).length && runningOf(runs).length < projectCap(dir, project, env));
+  const runs = read(dir, "runs"), sweepDue = lapsedOf(dir, runs, Date.now()).length || (queueOrder(runs).length && macRunning(dir, env, runs) < agentCap(dir, env));
   if (!sweepDue) return [];
   return withLock(dir, () => {
     ready(dir, env);
-    const runs = read(dir, "runs"), notes = admit(dir, project, env, runs);
+    const runs = read(dir, "runs"), notes = admit(dir, env, runs);
     if (notes.length) {
       write(dir, "runs", runs);
       status(dir, true);
@@ -663,7 +647,7 @@ function chiefQueue(project, native, env = process.env) {
 function queueProblem(project, id, env = process.env) {
   const q = queueOf(project, env), waiting = q.queued.find((r) => r.id === id), lapsed = q.lapsed.find((r) => r.id === id);
   if (archivedIn(q.dir)) return `this project is archived, so no agent starts, also not for ${id}. ${RESTORE}, then add a new run.`;
-  if (waiting) return `${id} is queued, place ${waiting.place} of ${q.queued.length}: the project runs ${q.running} of its ${q.limit} agents, so its agent does not start yet. A run that ends admits the oldest queued run.`;
+  if (waiting) return `${id} is queued, place ${waiting.place} of ${q.queued.length}: this Mac runs ${q.running} of its ${q.limit} sage agents (max_agents, for all projects), so its agent does not start yet. A run that ends admits the oldest queued run.`;
   if (lapsed) return `${id} (${lapsed.role} on ${lapsed.task}) was admitted at ${utc(lapsed.admitted)}, and no agent started within ${ADMIT_LEASE_MS / 60_000} minutes, so it ${lapsed.ended ? "ended as failed and lost its place" : "lost its place and ends as failed"}. Add a new run for this agent.`;
   return undefined;
 }
@@ -1349,7 +1333,7 @@ function recordStop(dir, project, env, id) {
   const report = readReport(text, { requireComplete: true }), proof = proofCheck(dir, run, text);
   if (report.unreadable || !saysDone(text)) return "";
   Object.assign(run, keptUsage(dir, run) ?? {}, { status: "done", report: run.report || recordedRef(run.id), ended: now() }, keptResult(dir, run.id));
-  const admitted = admit(dir, project, env, runs);
+  const admitted = admit(dir, env, runs);
   write(dir, "runs", runs);
   if (proof.size) return [`${run.id} done · a proof check: ${[...proof].map(([k, v]) => `${k} ${v}`).join(", ")}`, ...admitted].join("\n");
   const findings = read(dir, "findings"), prefix = `F-${task.id}-`, added = [], again = [], reopened = [];
@@ -3191,7 +3175,7 @@ function logbookJson(dir) {
   return jsonObject(file) ?? refuse(`${file} is not a JSON object, so config writes nothing. Ask the user to fix or remove it.`);
 }
 
-const capacityWrite = ([cmd, ...args]) => cmd === "config" && args.some(word => /^(?:max_agents|cap\.[^=]+)=/.test(word));
+const capacityWrite = ([cmd, ...args]) => cmd === "config" && args.some(word => /^max_agents=/.test(word));
 
 function capacityPlace(cwd, project, env) {
   const { dir, checkout, shared, row } = locate(cwd, env);
@@ -3209,8 +3193,7 @@ function raiseCapacity(argv, { project, native, capacity, verifyCapacity, leadTa
   const { cwd, session, turn, target, identity } = capacity ?? {};
   const { pos, opt } = parse("config", argv.slice(1));
   if (argv[0] !== "config" || !session || session !== native || !turn || leadTask || !identity || !verifyCapacity
-    || opt.project !== project || pos.length !== 1 || !typed("max_agents", target)
-    || ![`max_agents=${target}`, `cap.${projectName(project)}=${target}`].includes(pos[0])) {
+    || opt.project !== project || pos.length !== 1 || !typed("max_agents", target) || pos[0] !== `max_agents=${target}`) {
     refuse("A raise needs one verified owner request for this project's exact agent limit.");
   }
   const { dir, identity: current } = capacityPlace(cwd, project, env);
@@ -3219,32 +3202,32 @@ function raiseCapacity(argv, { project, native, capacity, verifyCapacity, leadTa
     if (!verifyCapacity()) refuse("The direct owner request is no longer current. Nothing changed.");
     if (capacityPlace(cwd, project, env).identity !== identity) refuse("The checkout or shared logbook changed.");
     ready(dir, env);
-    const file = join(dir, "config.json"), held = logbookJson(dir), before = held.max_agents;
-    const receipts = held.capacity_requests === undefined ? [] : held.capacity_requests;
-    const validLimit = n => Number.isInteger(n) && typed("max_agents", n) === n;
-    if ((held.archived !== undefined && held.archived !== false) || !validLimit(before) || !validLimit(held.max_leads)
-      || Object.keys(held).some(k => CAP.test(k)) || !Array.isArray(receipts)
-      || !receipts.every(r => typeof r?.id === "string" && /^[a-f0-9]{64}$/.test(r.id)
-        && validLimit(r.before) && validLimit(r.after) && r.before < r.after && Number.isFinite(Date.parse(r.at)))) {
-      refuse("This project is archived or its saved limits are invalid. Nothing changed.");
-    }
-    const runs = read(dir, "runs"), decisions = read(dir, "decisions");
-    const id = createHash("sha256").update(JSON.stringify([provider, session, turn])).digest("hex");
-    const previous = receipts.find(r => r.id === id);
-    if (previous && previous.after !== Number(target)) refuse("The owner already used this turn for another limit.");
-    if (!previous) {
+    const root = sharedRoot(env), file = join(root, "config.json");
+    const receipt = withLock(root, () => {
+      const held = logbookJson(root), before = held.max_agents ?? MAX_AGENTS;
+      const receipts = held.capacity_requests === undefined ? [] : held.capacity_requests;
+      const validLimit = n => Number.isInteger(n) && typed("max_agents", n) === n;
+      if (archivedIn(dir) || !validLimit(before) || !Array.isArray(receipts)
+        || !receipts.every(r => typeof r?.id === "string" && /^[a-f0-9]{64}$/.test(r.id)
+          && validLimit(r.before) && validLimit(r.after) && r.before < r.after && Number.isFinite(Date.parse(r.at)))) {
+        refuse("This project is archived or the saved agent limit is invalid. Nothing changed.");
+      }
+      const id = createHash("sha256").update(JSON.stringify([provider, session, turn])).digest("hex");
+      const previous = receipts.find(r => r.id === id);
+      if (previous && previous.after !== Number(target)) refuse("The owner already used this turn for another limit.");
+      if (previous) return { ...previous, saved: before, again: true };
       if (Number(target) <= before) refuse(`The requested limit ${target} must exceed the saved limit ${before}. Nothing changed.`);
-      receipts.push({ id, at: now(), before, after: Number(target) });
-      const next = JSON.stringify({ ...held, max_agents: Number(target), capacity_requests: receipts }, null, 2) + "\n";
+      const fresh = { id, at: now(), before, after: Number(target) };
+      const next = JSON.stringify({ ...held, max_agents: fresh.after, capacity_requests: [...receipts, fresh] }, null, 2) + "\n";
       if (Buffer.byteLength(next) > 64 * 1024) refuse("This change would exceed the logbook settings size limit.");
       swap(file, next);
-    }
-    const missing = receipts.filter(r => !decisions.some(d => d.why === `owner request ${r.id}`));
-    if (missing.length) write(dir, "decisions", [...decisions, ...missing.map(r => ({
-      at: r.at, task: "", decision: `raised max_agents from ${r.before} to ${r.after}`, why: `owner request ${r.id}`,
-    }))]);
-    const saved = previous ? before : Number(target);
-    return { code: 0, saved, text: `${previous ? "Already applied. " : ""}Requested ${target}. Saved max_agents=${saved}. ${runningOf(runs).length} running, ${queueOrder(runs).length} queued. Chiefs do not count. The next admission check takes the oldest run first.` };
+      return { ...fresh, saved: fresh.after };
+    });
+    const runs = read(dir, "runs"), decisions = read(dir, "decisions");
+    if (!decisions.some(d => d.why === `owner request ${receipt.id}`)) write(dir, "decisions", [...decisions, {
+      at: receipt.at, task: "", decision: `raised max_agents from ${receipt.before} to ${receipt.after}`, why: `owner request ${receipt.id}`,
+    }]);
+    return { code: 0, saved: receipt.saved, text: `${receipt.again ? "Already applied. " : ""}Requested ${target}. Saved max_agents=${receipt.saved} for all projects on this Mac. ${macRunning(dir, env, runs)} running, ${queueOrder(runs).length} queued here. Chiefs do not count. The next admission check takes the oldest run first.` };
   });
 }
 
@@ -3370,23 +3353,17 @@ function sageCommand(argv, env) {
     for (const kv of pos) {
       const [k, v = "", ...more] = kv.split("=");
       if (more.length) refuse(`${JSON.stringify(k)} has more than one "=": write key=value`);
-      const count = Object.hasOwn(COUNTS, k) || CAP.test(k);
+      const count = Object.hasOwn(COUNTS, k);
       if (count && /^[1-9]\d*$/.test(v) && Number(v) > limit(k)) refuse(`${k} must be ${limit(k)} or less: ${v} is above the limit, which keeps a typo from blocking every merge or starting too many agents`);
       if (count && typed(k, v) === undefined) refuse(`${k} must be a whole number of ${floor(k)} or more${/^0+$/.test(v) ? `: with 0, ${COUNTS[k] ?? "no sage agent could start for that project"}` : /^[1-9]\d*$/.test(v) ? `: ${v} is below the floor of ${floor(k)}, which only a code change lowers` : `, not ${JSON.stringify(v)}`}`);
       if (MODEL.test(k) && valid(k, v) === undefined) refuse(`${k} is ${MODELS.length < 2 ? MODELS[0] : `${MODELS.slice(0, -1).join(", ")}, or ${MODELS.at(-1)}`} for the agent's own model; not ${JSON.stringify(v)}`);
       set[k] = (count ? typed(k, v) : valid(k, v)) ?? refuse(`config takes ${KEYS}, and arena_models as a list of ${MODELS.join(", ")}`);
     }
     if (pos.length) {
-      const shared = isShared(home, env), mine = `cap.${projectName(project)}`, limit = (k) => shared && (LIMIT_KEYS.includes(k) || k === mine);
+      const shared = isShared(home, env);
       if (shared) guard(home, cmd, pos, opt, project, env);
       notePlugin(env);
-      const common = shared ? pick(set, SHARED_KEYS) : {}, own = Object.fromEntries(Object.entries(set).filter(([k]) => !Object.hasOwn(common, k) && !limit(k)));
-      const limits = Object.fromEntries(Object.entries(set).filter(([k]) => limit(k)).map(([k, v]) => [k === mine ? "max_agents" : k, v]));
-      if (Object.keys(limits).length) withLock(home, () => {
-        ready(home, env);
-        moveLimits(home, env);
-        swap(join(home, "config.json"), JSON.stringify({ ...logbookJson(home), ...limits }, null, 2) + "\n");
-      });
+      const common = shared ? pick(set, SHARED_KEYS) : {}, own = Object.fromEntries(Object.entries(set).filter(([k]) => !Object.hasOwn(common, k)));
       if (Object.keys(common).length) writeConfig(sharedRoot(env), common);
       if (Object.keys(own).length) writeConfig(sageRoot(env), own);
     }
@@ -3483,7 +3460,6 @@ function change(cmd, pos, opt, dir, env, skip, project, guarded) {
     try {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
       if (shutByArchive(dir, cmd, pos)) refuse(ARCHIVED_OWNER);
-      if (!changeLoss && !skip.length && isShared(dir, env)) moveLimits(dir, env, cmd === "init");
       const out = picked && cmd === "pickup" ? picked : act(cmd, pos, opt, dir, env, skip, project);
       checkout(dir, project, env);
       if (!changeLoss) status(dir, true);
@@ -3653,7 +3629,7 @@ function nextSlot(task, peDone) {
   return "lead";
 }
 
-function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } = {}) {
+function workBeforeWait(input, state, env = process.env, { holdsTurn } = {}) {
   if (!state.sage || !state.autopilot || input.stop_hook_active || !input.session_id || !input.cwd) return "";
   try {
     const project = realpathSync.native(input.cwd);
@@ -3661,10 +3637,9 @@ function workBeforeWait(input, state, env = process.env, { holdsTurn, hasSlot } 
     if (!me || archivedIn(dir)) return "";
     const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
     if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
-    const { allows } = leadCapacity(live, config(env, dir));
     const peDone = new Set(runs.filter(r => r.role === "pe" && r.status === "done").map(r => r.task));
-    const room = live.length < projectCap(dir, project, env) && (!hasSlot || hasSlot());
-    const canStart = role => role === "chief" || (room && allows(role));
+    const room = macRunning(dir, env, runs) + queueOrder(runs).length < agentCap(dir, env);
+    const canStart = role => role === "chief" || room;
     const tasks = read(dir, "tasks"), gates = read(dir, "gates");
     const decisions = read(dir, "decisions");
     const graph = waitGraph(tasks, read(dir, "milestones"), gates, decisions);
@@ -4353,8 +4328,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           if (!entry) refuse("Unknown usage interface. Nothing changed.");
           Object.assign(run, usageSnapshot(entry));
         }
-        const admitted = admit(dir, project, env, runs);
-        if (runningOf(runs).length >= projectCap(dir, project, env) || queueOrder(runs).length) Object.assign(run, { status: "queued", admitted: "" });
+        const admitted = admit(dir, env, runs);
+        if (macRunning(dir, env, runs) >= agentCap(dir, env) || queueOrder(runs).length) Object.assign(run, { status: "queued", admitted: "" });
         write(dir, "runs", [...runs, run]);
         const upstream = role !== "lead" ? [] : waitsWithState(task, graphOf(dir)).filter((w) => w.id).map(({ id: up }) => {
           const last = runs.filter((r) => r.task === up && ["lead", "investigate"].includes(r.role)).at(-1);
@@ -4363,7 +4338,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const line = `${role} on ${task.id}${branch ? ` · ${branch}` : ""}${candidate ? ` · candidate ${candidate}` : ""}${Object.entries(fields).map(([k, v]) => ` · ${k} ${v}`).join("")}${upstream.length ? ` · upstream reports: ${upstream.join(", ")}` : ""}`;
         if (run.status === "running") return [`${run.id} running · ${line}`, ...admitted].join("\n");
         const q = queueOf(project, env);
-        return [`${run.id} is queued, place ${q.queued.length} · ${line} · the project runs ${q.running} of its ${q.limit} agents. Start its agent only after its admission: a run that ends admits the oldest queued run, and its agent must then start within ${ADMIT_LEASE_MS / 60_000} minutes.${queueWait(run.id) ? ` ${queueWait(run.id)}` : ""}`, ...admitted].join("\n");
+        return [`${run.id} is queued, place ${q.queued.length} · ${line} · this Mac runs ${q.running} of its ${q.limit} sage agents (max_agents, for all projects). Start its agent only after its admission: a run that ends admits the oldest queued run, and its agent must then start within ${ADMIT_LEASE_MS / 60_000} minutes.${queueWait(run.id) ? ` ${queueWait(run.id)}` : ""}`, ...admitted].join("\n");
       }
       if (sub === "usage") return enrichUsage(dir, id, opt);
       if (sub === "done") {
@@ -4413,7 +4388,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         else if (opt.tokens !== undefined) Object.assign(run, { usage_status: "measured", usage_source: opt["usage-source"] ?? "", usage_evidence: opt["usage-evidence"] ?? "" });
         Object.assign(run, { status: st, tokens: opt.tokens ?? run.tokens, report: opt.report ?? run.report, ended: now(), ...(opt.why !== undefined && { failure: opt.why }) });
         if (CHECKERS.includes(run.role)) Object.assign(run, keptResult(dir, run.id));
-        const admitted = admit(dir, project, env, runs);
+        const admitted = admit(dir, env, runs);
         write(dir, "runs", runs);
         return [`${run.id} ${st}`, ...admitted].join("\n");
       }

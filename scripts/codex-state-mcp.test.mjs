@@ -127,10 +127,11 @@ async function admitRaise(s, value, options) {
 }
 
 test("T1468: MCP rechecks owner and logbook before saving only the requested limit even with a lower host estimate", async t => {
-  const s = await connect(t);
+  const s = await connectShared(t);
   await s.call("link", { separate: true });
   const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
-  const dir = tool.storeDir(s.project, s.env), file = join(dir, "config.json");
+  const dir = tool.storeDir(s.project, s.env), file = join(s.env.SAGE_SHARED_HOME, "config.json");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), max_agents: 10 }));
   const old = readFileSync(file, "utf8"), held = JSON.parse(old);
   const stale = await admitRaise(s, "12"), moved = join(s.dir, "old-logbook");
   renameSync(dir, moved);
@@ -141,7 +142,7 @@ test("T1468: MCP rechecks owner and logbook before saving only the requested lim
   writeFileSync(cancel.event.transcript_path, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "t1" } }) + "\n", { flag: "a" });
   assert.match((await cancel.apply()).error, /no longer current/);
   assert.equal(readFileSync(file, "utf8"), old);
-  for (const invalid of ["{", "[]", ...[{ archived: true }, { max_agents: 0 }, { max_leads: 99 }, { "cap.project": 9 }, { capacity_requests: {} }]
+  for (const invalid of ["{", "[]", ...[{ max_agents: 0 }, { capacity_requests: {} }]
     .map(values => JSON.stringify({ ...held, ...values }))]) {
     const pending = await admitRaise(s, "12");
     writeFileSync(file, invalid);
@@ -149,6 +150,11 @@ test("T1468: MCP rechecks owner and logbook before saving only the requested lim
     assert.equal(readFileSync(file, "utf8"), invalid);
     writeFileSync(file, old);
   }
+  const archived = await admitRaise(s, "12"), own = join(dir, "config.json");
+  writeFileSync(own, JSON.stringify({ archived: true }));
+  assert.match((await archived.apply()).error, /archived/, "an archived project raises nothing");
+  assert.equal(readFileSync(file, "utf8"), old);
+  rmSync(own);
   const projectFile = join(s.project, ".codex/config.toml"), userFile = join(s.env.CODEX_HOME, "config.toml");
   mkdirSync(join(s.project, ".codex"));
   writeFileSync(projectFile, "[agents]\nmax_threads = 6\n");
@@ -1667,7 +1673,7 @@ test("T1255: task_add takes the name, and task_set name= and task_names give the
   assert.equal(await both("task_names", { file }, ["task", "names", "--file", file]), `nothing changed: each of the 2 tasks in ${file} has that name already.`);
 });
 
-test("T930: config sets the board name, the archive, the cycle counts and max_leads through the Codex server, with the Claude state tool's lines", async (t) => {
+test("T930: config sets the board name, the archive and the cycle counts through the Codex server, with the Claude state tool's lines", async (t) => {
   const s = await milestoneWorld(t), { both } = s;
   assert.equal(await both("config", { settings: { name: "Council Record" } }, ["config", "name=Council Record"]), "name=Council Record archived=no start=normal");
   assert.equal(await both("config", { settings: { archived: "yes" } }, ["config", "archived=yes"]), "name=Council Record archived=yes start=normal\nArchived: the project starts no agent and merges nothing; agents that run now finish, and their reports, findings and verdicts still record. To restore it: sage config archived=no.");
@@ -1677,15 +1683,15 @@ test("T930: config sets the board name, the archive, the cycle counts and max_le
   assert.equal(await both("config", { settings: { name: "", archived: "no" } }, ["config", "name=", "archived=no"]), "name= archived=no start=normal\nRestored: the project takes new tasks and runs, and the merge check judges its commits again.");
   assert.equal(await both("config", { settings: { archived: "no" } }, ["config", "archived=no"]), "name= archived=no start=normal\nThe project is not archived, so archived=no changes nothing.", "T1136: a restore of a project that is not archived says so");
   assert.match(await both("task_add", { name: tname(), title: "later", size: "small", priority: "P2" }, ["task", "add", "--name", tname(), "--title", "later", "--size", "small", "--priority", "P2"]), /^T4 framed/, "a restored project takes new work");
-  assert.match((await both("config", { settings: { name: "x", max_leads: "4" } }, ["config", "name=x", "max_leads=4"])).error, /^sage: "max_leads" is a key for all projects/);
+  assert.match((await both("config", { settings: { name: "x", "cycles.small": "2" } }, ["config", "name=x", "cycles.small=2"])).error, /^sage: "cycles\.small" is a key for all projects/);
   assert.match((await both("config", { settings: { "cycles.large": "1" } }, ["config", "cycles.large=1"])).error, /^sage: cycles\.large must be a whole number of 2 or more: 1 is below the floor of 2/);
   const counts = (text) => text.replace(/ arena_models=\S+/, "").replace(/ model\..*$/, "");
-  const set = await s.call("config", { settings: { "cycles.small": "2", "cycles.large": "3", "cycles.risk": "4", max_leads: "4" } });
-  assert.equal(counts(set), counts(s.claude("config", "cycles.small=2", "cycles.large=3", "cycles.risk=4", "max_leads=4")));
-  assert.match(set, /^max_agents=10 max_leads=4 cycles\.small=2 cycles\.large=3 cycles\.risk=4 max_rounds=3 /);
+  const set = await s.call("config", { settings: { "cycles.small": "2", "cycles.large": "3", "cycles.risk": "4" } });
+  assert.equal(counts(set), counts(s.claude("config", "cycles.small=2", "cycles.large=3", "cycles.risk=4")));
+  assert.match(set, /^max_agents=40 cycles\.small=2 cycles\.large=3 cycles\.risk=4 max_rounds=3 /);
   const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
   assert.equal(tool.command(["config", "--project", s.project], s.env).text, set);
-  assert.deepEqual(JSON.parse(readFileSync(join(s.env.CODEX_HOME, "sage", "config.json"), "utf8")), { "cycles.small": 2, "cycles.large": 3, "cycles.risk": 4, max_leads: 4 });
+  assert.deepEqual(JSON.parse(readFileSync(join(s.env.CODEX_HOME, "sage", "config.json"), "utf8")), { "cycles.small": 2, "cycles.large": 3, "cycles.risk": 4 });
 });
 
 test("F-T950-1: after the brief tool's check, the gate starts the chief's sage spawn from a session outside the project, in that session only", async (t) => {
@@ -1702,23 +1708,26 @@ test("F-T950-1: after the brief tool's check, the gate starts the chief's sage s
   assert.match(await spawn("019a0000-0000-7000-8000-0000000000cc") ?? "", /^sage: sage_qa_t1_r2 does not start/, "another session");
 });
 
-test("T952, T1057: run_add holds the project's agent cap in Codex as in Claude: the 11th run waits in the queue with the same line, and an ended run admits it", async (t) => {
+test("T952, T1057: run_add holds the agent cap in Codex as in Claude: the 11th run waits in the queue with the same line, and an ended run admits it", async (t) => {
   const s = await milestoneWorld(t), { both } = s;
+  s.claude("config", "max_agents=10");
+  mkdirSync(s.env.SAGE_HOME, { recursive: true });
+  writeFileSync(join(s.env.SAGE_HOME, "config.json"), JSON.stringify({ max_agents: 10 }));
   for (let n = 1; n <= 10; n++) {
     const task = `T${(n % 3) + 1}`;
     assert.match(await s.call("run_add", { task, role: "qa" }), new RegExp(`^R${n} running · qa on ${task}`));
     assert.match(s.claude("run", "add", task, "--role", "qa"), new RegExp(`^R${n} running · qa on ${task}`));
   }
   const queued = await s.call("run_add", { task: "T1", role: "code-reviewer" });
-  assert.match(queued, /^R11 is queued, place 1 · code-reviewer on T1 · reasoning_effort high · the project runs 10 of its 10 agents\. Start its agent only after its admission/);
-  assert.match(s.claude("run", "add", "T1", "--role", "code-reviewer"), /^R11 is queued, place 1 · code-reviewer on T1 · model opus · the project runs 10 of its 10 agents\./);
+  assert.match(queued, /^R11 is queued, place 1 · code-reviewer on T1 · reasoning_effort high · this Mac runs 10 of its 10 sage agents \(max_agents, for all projects\)\. Start its agent only after its admission/);
+  assert.match(s.claude("run", "add", "T1", "--role", "code-reviewer"), /^R11 is queued, place 1 · code-reviewer on T1 · model opus · this Mac runs 10 of its 10 sage agents \(max_agents, for all projects\)\./);
   assert.equal(await both("run_done", { run: "R4", status: "failed", why: "stopped" }, ["run", "done", "R4", "--status", "failed", "--why", "stopped"]), "R4 failed\nR11 admitted · code-reviewer on T1: start its agent within 10 minutes, or the run ends as failed");
   assert.match(await s.call("run_add", { task: "T1", role: "qa" }), /^R12 is queued, place 1 · qa on T1/);
 });
 
 test("T930: only the chief calls milestone_propose and config, and a lead sets no milestone=, at the gate and at the server", async (t) => {
   const w = await leadWorld(t), { lead } = w;
-  const calls = [["milestone_propose", { name: "n", goal: "g", pilot: "T1", tasks: "T2" }], ["config", { settings: { max_leads: "9" } }], ["config", { settings: { name: "Mine" } }],
+  const calls = [["milestone_propose", { name: "n", goal: "g", pilot: "T1", tasks: "T2" }], ["config", { settings: { "cycles.large": "9" } }], ["config", { settings: { name: "Mine" } }],
     ["release_add", { name: "1.0" }], ["milestone_set", { milestone: "M1", release: "1.0" }]];
   const LOGBOOK = "sage: role agents report; only the chief records the logbook. Put this in your report";
   const before = readFileSync(join(w.env.CODEX_HOME, "sage", readdirSync(join(w.env.CODEX_HOME, "sage")).find((name) => name.startsWith("project-")), "tasks.tsv"), "utf8");
@@ -1735,7 +1744,7 @@ test("T930: only the chief calls milestone_propose and config, and a lead sets n
   assert.match((await lead("task_set", { task: "T1", fields: { release: "1.0" } })).denied, /^sage: a lead sets only state, branch, pr of its task, not release/);
   assert.equal(readFileSync(join(w.env.CODEX_HOME, "sage", readdirSync(join(w.env.CODEX_HOME, "sage")).find((name) => name.startsWith("project-")), "tasks.tsv"), "utf8"), before, "nothing changed");
   assert.equal(existsSync(join(w.env.CODEX_HOME, "sage", "config.json")), false, "no config written");
-  assert.match(await w.call("config", { settings: { max_leads: "9" } }), /^max_agents=10 max_leads=9 /, "the chief sets it");
+  assert.match(await w.call("config", { settings: { "cycles.large": "9" } }), /^max_agents=40 cycles\.small=1 cycles\.large=9 /, "the chief sets it");
 });
 
 test("T506: the chief saves a report with pages, and each run_done example ends a Codex run on the first try", async (t) => {

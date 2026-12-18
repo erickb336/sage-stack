@@ -190,7 +190,7 @@ test("T1054: the keyboard reaches each page link and the theme switch in order, 
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["All projects", "sample-app2 need you", "Overview2", "Tasks6", "Agents1", "Pull requests1", "Stats", "sample-app ▾", "Agents 1 of 10 · no chief 1", "Leads 0 of 5", "? Keys", "Switch to the light theme"]);
+  assert.deepEqual(reached.map(item => item.name), ["All projects", "sample-app2 need you", "Overview2", "Tasks6", "Agents1", "Pull requests1", "Stats", "sample-app ▾", "Agents 1 of 40 · no chief 1", "? Keys", "Switch to the light theme"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light", "Enter on the theme switch flips it");
@@ -275,7 +275,7 @@ test("T1135: the link's project opens first; each page shows that project only; 
   const { page, problems } = await open(t, { edit: fourProjects, path: "/app/#overview?project=garden-log-aaaaaa" });
   await until(() => picker(page).textContent(), "garden-log ▾");
   await until(() => hash(page), "#overview?project=garden-log-aaaaaa");
-  assert.match(await page.locator("header.top").textContent(), /Leads 0 of 53 in progress in all projects/, "R8: this project's agents against its own limit, and the running agents of every project");
+  assert.match(await page.locator("header.top").textContent(), /Agents 1 of 40 · no chief 13 in progress in all projects/, "R8: this project's agents against the limit, and the running agents of every project");
   assert.equal(await page.locator("button.signal").textContent(), "1 other project needs you", "sample-app asks too; the archived and the older project never count");
   await page.locator("a[href='#tasks']").click();
   await until(() => hash(page), "#tasks?project=garden-log-aaaaaa");

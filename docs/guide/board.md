@@ -364,8 +364,8 @@ What the archive writes:
 
 The Overview is under More (`/app/#overview`). It shows one project. From the top:
 
-- **The top bar:** the [picker and the signal](#one-project-at-a-time), then the counts of agents and leads against this project's limits, for example "Agents 8 of 10 · C1 4 · C2 4 · 3 waiting" and "Leads 4 of 5". A count turns amber at its limit, and a click opens the Agents page.
-- **All projects:** with more than one project, "12 in progress in all projects" counts the running agents of every project. The board does not read Claude's total cap of agents for all projects, so it shows no limit for that count.
+- **The top bar:** the [picker and the signal](#one-project-at-a-time), then the running sage agents of all projects on this Mac against the one limit (`max_agents`), with this project's agents of each chief, for example "Agents 8 of 40 · C1 4 · C2 4 · 3 waiting". The count turns amber at its limit, and a click opens the Agents page.
+- **All projects:** with more than one project, "12 in progress in all projects" counts the running agents of every project that the board reads, also the old logbooks that the limit does not count.
 - **The time and the theme:** "Live · read 10:56" gives the time of the last read. On each change the board reads only the files that changed, and it builds the whole board again at least once a minute, so a time on the page, such as "no note for 40 min", is at most about 1 minute old. The board is dark until you choose the light theme with the switch, and it keeps your choice in this browser.
 - **The chief chips:** one chip for each chief, Claude and Codex alike, with a green dot for a live chief, a yellow dot for a quiet chief or a chief that waits for your answer, a ring for a stopped chief, and "autopilot on" or "autopilot off". A click on a chip shows only that chief's work, on each page; "All chiefs" shows all again. In a window narrower than 760 px, the chips fold into one chip with each chief's id and dot; a tap shows them all.
 - **Sessions:** one row for each sage session (chief) of the project, Claude and Codex alike, with its dot and its state word:
@@ -436,7 +436,7 @@ A part with no data shows "unknown" and the reason, for example "The logbook kee
 
 The Agents page (`/app/#agents`) shows every agent of the project that runs now, for Claude and Codex. It only reads. The page shows:
 
-- the seats: one square for each running agent, grouped by chief, then the free seats, the limit mark and the queued runs as dashed squares;
+- the seats: one square for each running agent, grouped by chief, then the agents of other projects on this Mac, the free seats, the limit mark and the queued runs as dashed squares;
 - each chief under its C1 or C2 tile, Claude and Codex alike, and a stopped chief as stopped, with the open tasks that it owns;
 - each running lead as a card with its helpers. Each agent is a tile with its role's line glyph and its role word. The outline round the tile shows its state; only a running outline moves, and the system's reduced-motion setting stops it. Ended helpers fold under "Show n ended helpers";
 - an arena as one card: its candidates, then the judge;

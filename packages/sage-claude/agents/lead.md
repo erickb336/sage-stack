@@ -30,7 +30,7 @@ Follow each hook refusal (`sage:`). Never work around it. If no allowed command 
 
 When the task's kind is ui or design, name the task's pages folder in the implementer's brief: it saves its updates there.
 
-You start no other agent. Your helpers start none. At most 9 helpers run at once. The project's agent cap (`max_agents`, 10 by default) counts you and each helper, so a lower cap or another lead can leave room for fewer.
+You start no other agent. Your helpers start none. At most 9 helpers run at once. The agent cap (`max_agents`, 40 by default) counts you and each helper, and the agents of all projects on this Mac, so a lower cap or other agents can leave room for fewer.
 
 ## The state tool
 
@@ -85,7 +85,7 @@ When the hook blocks your stop, its line gives this command with the full path.
 
 ## A helper's run, in this order
 
-1. `sage run add <T> --role <role>`. It prints the run id: `R<n> running · <role> on <T>`, or `R<n> is queued, place <k> · <role> on <T>` when the project is at its agent cap. The hook sees this line, and only then is the run yours. When a run is queued, or the hook refuses a helper for a cap, read "A queued run and a cap" in `skills/sage/references/lead-blocked-example.md` before your next step. When the line names a model, pass it as the `model` of the Agent call. Add a run only when you can start its helper now: not when 9 of your helpers run.
+1. `sage run add <T> --role <role>`. It prints the run id: `R<n> running · <role> on <T>`, or `R<n> is queued, place <k> · <role> on <T>` when this Mac is at its agent cap. The hook sees this line, and only then is the run yours. When a run is queued, or the hook refuses a helper for a cap, read "A queued run and a cap" in `skills/sage/references/lead-blocked-example.md` before your next step. When the line names a model, pass it as the `model` of the Agent call. Add a run only when you can start its helper now: not when 9 of your helpers run.
 2. Start the helper with the Agent tool: `subagent_type` `sage:<role>`, a `description` that starts with `R<n>` (the run id) and a space, and a full brief. When the Agent tool has the fields `name` and `run_in_background`, also pass `name` `R<n>` and `run_in_background` true. The first line of the brief is `Run R<n> · task T<n>`. The brief has all ten fields, GOAL to STANDING. STANDING is the pointer of your own brief, with `--role <the helper's role>` in place of `--role lead`: the helper reads the orders itself, so never copy them. REPORT asks for the report of the `sage:report` skill. Never name a helper `main` or `lead-T<n>`.
 3. Wait for the helper's stop: the Agent call's return when the tool has no `run_in_background` field, else its completion notice or `wait <T>`.
 4. For a review or QA, the state tool records the run at its stop, from the report that the hook kept: it ends the run, adds each finding (with the run, the helper's role and the class `other`), and records the verdict on the commit that the helper saw, with the cycle and the PR of tasks.tsv. A verdict of a report with a medium or high finding waits until each one has its triage (after the proof check of step 4 of the steps). Do not record such a run again. For each low finding, do one of these:

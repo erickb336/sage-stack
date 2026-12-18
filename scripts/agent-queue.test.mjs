@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -60,14 +60,12 @@ const shared = (w) => {
   w.codex("task", "add", "--name", tname(), "--title", "codex task", "--size", "tiny", "--priority", "P2");
 };
 
-test("T1468: a chief's generic config call has no authority to raise a project cap", (t) => {
+test("T1468: a chief's generic config call has no authority to raise the agent cap", (t) => {
   const w = world(t);
   shared(w);
-  for (const key of ["max_agents", "cap.project"]) {
-    const reply = tool.command(["config", key + "=12", "--project", w.project], w.env, { project: w.project, native: CODEX });
-    assert.equal(reply.code, 1, reply.text);
-    assert.equal(queueOf(w.project, w.env).limit, 3);
-  }
+  const reply = tool.command(["config", "max_agents=12", "--project", w.project], w.env, { project: w.project, native: CODEX });
+  assert.equal(reply.code, 1, reply.text);
+  assert.equal(queueOf(w.project, w.env).limit, 3);
 });
 
 test("T1468: linked worktrees share the result but cannot substitute a different checkout", async t => {
@@ -85,7 +83,7 @@ test("T1468: linked worktrees share the result but cannot substitute a different
     { project: linked, native: CODEX, capacity, verifyCapacity: () => verifyCapacity(capacity, env) });
   assert.equal(reply.code, 0, reply.text);
   assert.equal(queueOf(project, env).limit, 12);
-  assert.equal(queueOf(other, env).limit, 10);
+  assert.equal(queueOf(other, env).limit, 12, "T1515: the limit is one for all projects on this Mac");
 });
 
 test("T1468: a raise preserves other limits and admits queued runs in order on the next check", async t => {
@@ -94,15 +92,15 @@ test("T1468: a raise preserves other limits and admits queued runs in order on t
   for (let n = 0; n < 5; n++) (n % 2 ? w.codex : w.claude)("run", "add", n % 2 ? "T2" : "T1", "--role", "qa");
   const { env, project } = w;
   const raise = async (target, turn_id, native = CODEX) => {
-    const input = capacityRequest(w, native, target, { turn_id, settings: { "cap.project": target } });
+    const input = capacityRequest(w, native, target, { turn_id });
     assert.equal(await gate(input, { env }), undefined);
     const { capacity } = takeProof({ sessionId: native, callId: input.tool_use_id }, "config", env, input.tool_input);
-    return tool.command(["config", "cap.project=" + target, "--project", project], env,
+    return tool.command(["config", "max_agents=" + target, "--project", project], env,
       { project, native, capacity, verifyCapacity: () => verifyCapacity(capacity, env) });
   };
-  const dir = storeDir(project, env), config = join(dir, "config.json"), decisions = join(dir, "decisions.tsv");
+  const dir = storeDir(project, env), config = join(env.SAGE_SHARED_HOME, "config.json"), decisions = join(dir, "decisions.tsv");
   const old = readFileSync(decisions, "utf8");
-  assert.match((await raise("4", "t1")).text, /Saved max_agents=4.*3 running, 2 queued/);
+  assert.match((await raise("4", "t1")).text, /Saved max_agents=4 for all projects on this Mac\. 3 running, 2 queued here/);
   assert.equal(queueOf(project, env).limit, 4);
   assert.equal(status(w, "R4"), "queued");
   tool.sweepQueue(project, env);
@@ -115,7 +113,7 @@ test("T1468: a raise preserves other limits and admits queued runs in order on t
   w.claude("config", "max_agents=2");
   assert.match((await raise("4", "t1")).text, /Already applied.*Saved max_agents=2/);
   assert.equal(queueOf(project, env).limit, 2);
-  assert.equal(JSON.parse(readFileSync(config, "utf8")).max_leads, 5);
+  assert.equal(JSON.parse(readFileSync(config, "utf8"))["cycles.large"], 2, "the raise keeps the other keys of the shared config");
   assert.equal(readFileSync(decisions, "utf8").match(/raised max_agents/g).length, 2);
 });
 
@@ -125,13 +123,13 @@ test("T1057: a Claude chief and a Codex chief at the project's limit queue their
   assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R1 running · qa on T1/);
   assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R2 running · qa on T2/);
   assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R3 running · qa on T1/);
-  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R4 is queued, place 1 · qa on T2 · reasoning_effort medium · the project runs 3 of its 3 agents\. Start its agent only after its admission.* Codex has no wait for a place: after a run ends, call spawn_agent again with the same task name\. The gate names the run's place again, or lets it start\.$/, "the Codex line says how to wait");
-  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R5 is queued, place 2 · qa on T1 · model sonnet · the project runs 3 of its 3 agents\..* To wait, run node \S+\/hooks\/wait\.mjs --slot R5 in the project's folder, as a Bash command of its own \(a chief in the background, a lead with the timeout 600000\)\. It ends when R5 is admitted\.$/, "the Claude line names the wait");
+  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R4 is queued, place 1 · qa on T2 · reasoning_effort medium · this Mac runs 3 of its 3 sage agents \(max_agents, for all projects\)\. Start its agent only after its admission.* Codex has no wait for a place: after a run ends, call spawn_agent again with the same task name\. The gate names the run's place again, or lets it start\.$/, "the Codex line says how to wait");
+  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R5 is queued, place 2 · qa on T1 · model sonnet · this Mac runs 3 of its 3 sage agents \(max_agents, for all projects\)\..* To wait, run node \S+\/hooks\/wait\.mjs --slot R5 in the project's folder, as a Bash command of its own \(a chief in the background, a lead with the timeout 600000\)\. It ends when R5 is admitted\.$/, "the Claude line names the wait");
   assert.deepEqual(w.runs().rows.map((r) => [r.id, r.status, r.chief]), [["R1", "running", "C1"], ["R2", "running", "C2"], ["R3", "running", "C1"], ["R4", "queued", "C2"], ["R5", "queued", "C1"]]);
 
-  assert.equal(denied(await w.spawnCodex("sage_qa_t2_r4")), "sage: R4 is queued, place 1 of 2: the project runs 3 of its 3 agents, so its agent does not start yet. A run that ends admits the oldest queued run. Codex has no wake for a waiting thread: after a run ends, call spawn_agent again with the same task name. The gate names the run's place again, or lets it start. A chief's hook names the admission at the chief's next turn", "Codex's deny drops the last full stop");
+  assert.equal(denied(await w.spawnCodex("sage_qa_t2_r4")), "sage: R4 is queued, place 1 of 2: this Mac runs 3 of its 3 sage agents (max_agents, for all projects), so its agent does not start yet. A run that ends admits the oldest queued run. Codex has no wake for a waiting thread: after a run ends, call spawn_agent again with the same task name. The gate names the run's place again, or lets it start. A chief's hook names the admission at the chief's next turn", "Codex's deny drops the last full stop");
   w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
-  assert.match(denied(w.hook(claudeSpawn("R5", "T1"))) ?? "", /^sage: R5 is queued, place 2 of 2: the project runs 3 of its 3 agents, so its agent does not start yet\. A run that ends admits the oldest queued run\. The hook tells you when it is admitted\. To wait, run node \S+\/hooks\/wait\.mjs --slot R5 in the project's folder, as a Bash command of its own in the background \(run_in_background true\)\. It ends when R5 is admitted\.$/);
+  assert.match(denied(w.hook(claudeSpawn("R5", "T1"))) ?? "", /^sage: R5 is queued, place 2 of 2: this Mac runs 3 of its 3 sage agents \(max_agents, for all projects\), so its agent does not start yet\. A run that ends admits the oldest queued run\. The hook tells you when it is admitted\. To wait, run node \S+\/hooks\/wait\.mjs --slot R5 in the project's folder, as a Bash command of its own in the background \(run_in_background true\)\. It ends when R5 is admitted\.$/);
 
   assert.equal(w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped"), "R1 failed\nR4 admitted · qa on T2 · chief C2: start its agent within 10 minutes, or the run ends as failed", "the oldest queued run takes the place, also when it is the other chief's");
   assert.deepEqual([status(w, "R4"), status(w, "R5")], ["running", "queued"]);
@@ -278,7 +276,7 @@ test("T1057: the board model shows each project's running count against its limi
   const { queues } = buildBoardModel(readBoardSources(roots)).agents;
   assert.equal(queues.length, 1);
   assert.deepEqual({ ...queues[0], key: undefined, group: undefined, queued: queues[0].queued.map(({ since, ...q }) => q) }, {
-    key: undefined, group: undefined, shared: true, running: 3, limit: 3, leads: 0, leadLimit: 5, text: "3 of 3 agents · 2 queued",
+    key: undefined, group: undefined, shared: true, running: 3, mac: 3, limit: 3, text: "3 of 3 agents on this Mac · 2 queued",
     queued: [{ run: "R4", task: "T2", role: "qa", chief: "C2", chiefProvider: "codex", place: 1 }, { run: "R5", task: "T1", role: "qa", chief: "C1", chiefProvider: "claude", place: 2 }],
   });
 });
@@ -336,7 +334,7 @@ test("T1057 F-T1057-7: a helper started in the foreground keeps its run past the
   assert.equal(spawn.tool_input.run_in_background, undefined, "a foreground spawn: its PostToolUse comes only when the helper ends");
   assert.equal(denied(w.hook(spawn)), undefined);
   backdate(w, "R4", 11 * 60_000);
-  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R5 is queued, place 1 · qa on T2 · .*the project runs 3 of its 3 agents\./);
+  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R5 is queued, place 1 · qa on T2 · .*this Mac runs 3 of its 3 sage agents \(max_agents, for all projects\)\./);
   assert.deepEqual(w.runs().rows.map((r) => [r.id, r.status]), [["R1", "failed"], ["R2", "running"], ["R3", "running"], ["R4", "running"], ["R5", "queued"]]);
   assert.match(w.claude("run", "done", "R4", "--status", "done", "--tokens", "1000"), /^R4 done\nR5 admitted · qa on T2 · chief C2: /, "the working run ends normally");
 });
@@ -364,23 +362,46 @@ test("T1057 F-T1057-5: a queued lead run is not an ended lead run", (t) => {
   assert.deepEqual(logbookView(w.project, w.env).endedLeadRuns().map((r) => r.id), ["R4"]);
 });
 
-test("T1057 F-T1057-6: the board takes a project's limit as the state tool does, also before its logbook holds the limits: the largest cap.<project> or max_agents of the provider roots", (t) => {
+test("T1515: configs that still hold max_leads, cap_total, cap.<project> or a logbook's own max_agents keep working, and the one max_agents of the shared root holds for the state tool and the board", (t) => {
   const w = world(t);
   shared(w);
   w.claude("run", "add", "T1", "--role", "qa");
-  const json = (file, change) => {
-    let held = {};
-    try { held = JSON.parse(readFileSync(file, "utf8")); } catch {}
+  const json = (file, value) => {
     mkdirSync(join(file, ".."), { recursive: true });
-    writeFileSync(file, JSON.stringify(change(held)));
+    writeFileSync(file, JSON.stringify(value));
   };
-  json(join(storeDir(w.project, w.env), "config.json"), ({ max_agents, max_leads, ...rest }) => rest);
-  json(join(w.env.CLAUDE_CONFIG_DIR, "sage", "config.json"), (held) => ({ ...held, "cap.project": 2, max_agents: 9 }));
-  json(join(w.env.CODEX_HOME, "sage", "config.json"), (held) => ({ ...held, max_agents: 4 }));
-  assert.equal(queueOf(w.project, w.env).limit, 4, "the state tool: Claude's cap.project (2) is the project's own value there, below Codex's max_agents (4)");
+  json(join(storeDir(w.project, w.env), "config.json"), { max_agents: 20, max_leads: 1 });
+  json(join(w.env.CLAUDE_CONFIG_DIR, "sage", "config.json"), { "cap.project": 1, max_agents: 1, max_leads: 1, cap_total: 1 });
+  json(join(w.env.CODEX_HOME, "sage", "config.json"), { "cap.project": 1, max_leads: 1 });
+  for (const chief of ["claude", "codex"]) assert.match(w[chief]("config"), /^max_agents=3 cycles\.small=1 /, `${chief}: the old keys are not read and not printed`);
+  assert.equal(queueOf(w.project, w.env).limit, 3, "the state tool reads only the shared root's max_agents");
+  assert.match(w.claude("run", "add", "T1", "--role", "lead"), /^R2 running · lead on T1/);
+  assert.match(w.codex("run", "add", "T2", "--role", "lead"), /^R3 running · lead on T2/, "max_leads=1 is not read: a second lead starts");
+  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R4 is queued, place 1 /, "the one cap holds");
   const roots = [{ id: "shared", path: w.env.SAGE_SHARED_HOME }, { id: "claude", path: join(w.env.CLAUDE_CONFIG_DIR, "sage"), provider: "claude" }, { id: "codex", path: join(w.env.CODEX_HOME, "sage"), provider: "codex" }];
   const [queue] = buildBoardModel(readBoardSources(roots)).agents.queues;
-  assert.deepEqual([queue.limit, queue.text], [4, "1 of 4 agents"], "the board shows the same limit");
+  assert.deepEqual([queue.limit, queue.text], [3, "3 of 3 agents on this Mac · 1 queued"], "the board shows the same limit");
+  assert.throws(() => w.claude("config", "max_leads=4"), /config takes max_agents, cycles\.small, /, "a removed key takes no new write");
+});
+
+test("T1515: run add counts the running agents of every shared project on this Mac, an old provider-root logbook adds none, and a sweep in the other project admits its queued run when a place frees", (t) => {
+  const w = world(t);
+  shared(w);
+  const other = join(w.base, "other");
+  execFileSync("git", ["init", "-q", "-b", "main", other]);
+  const run = (...args) => tool.sage([...args, "--project", other, ...tool.actorOptions(other, args, { native: CODEX }, w.env)], w.env);
+  run("link", "--separate");
+  run("task", "add", "--name", tname(), "--title", "other task", "--size", "tiny", "--priority", "P2");
+  const stale = join(w.env.CLAUDE_CONFIG_DIR, "sage", "old-0a0a0a"), cols = [...TABLES.runs];
+  mkdirSync(stale, { recursive: true });
+  writeFileSync(join(stale, "runs.tsv"), [cols, ...[1, 2, 3].map((n) => cols.map((c) => ({ id: `R${n}`, task: "T1", role: "qa", round: "0", status: "running" })[c] ?? ""))].map((cells) => cells.join("\t")).join("\n") + "\n");
+  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R1 running /);
+  assert.match(w.codex("run", "add", "T2", "--role", "lead"), /^R2 running /, "3 stale running runs of an old logbook take no place");
+  assert.match(run("run", "add", "T1", "--role", "qa"), /^R1 running /);
+  assert.match(run("run", "add", "T1", "--role", "qa"), /^R2 is queued, place 1 · qa on T1 · .*this Mac runs 3 of its 3 sage agents/, "the other project queues: 2 agents run in this project and 1 in the other");
+  assert.equal(queueOf(other, w.env).running, 3);
+  w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped");
+  assert.deepEqual(tool.sweepQueue(other, w.env).map((line) => line.split(" · ")[0]), ["R2 admitted"], "a place that frees in one project admits the oldest queued run of the other at its next sweep");
 });
 
 test("T1057 F-T1057-32: waiters with nothing to change take no lock, so they do not wake each other in a loop", async (t) => {
@@ -433,13 +454,13 @@ test("T1057 F-T1057-53, F-T1057-48, F-T1057-54: a lead started as the chief's fi
   leadTask(w);
   assert.match(w.claude("run", "add", "T3", "--role", "lead"), /^R4 is queued, place 1 · lead on T3/);
   const lead = chiefSpawn("lead", "lead-T3", "lead-T3 build the form");
-  assert.match(denied(w.hook(lead)) ?? "", /^sage: R4 is queued, place 1 of 1: the project runs 3 of its 3 agents, so its agent does not start yet\. A run that ends admits the oldest queued run\. The hook tells you when it is admitted\. To wait, run node \S+\/hooks\/wait\.mjs --slot R4 in the project's folder, as a Bash command of its own in the background \(run_in_background true\)\. It ends when R4 is admitted\.$/, "the queued refusal with its place, not a refusal that says to record the lead run (F-T1057-54)");
+  assert.match(denied(w.hook(lead)) ?? "", /^sage: R4 is queued, place 1 of 1: this Mac runs 3 of its 3 sage agents \(max_agents, for all projects\), so its agent does not start yet\. A run that ends admits the oldest queued run\. The hook tells you when it is admitted\. To wait, run node \S+\/hooks\/wait\.mjs --slot R4 in the project's folder, as a Bash command of its own in the background \(run_in_background true\)\. It ends when R4 is admitted\.$/, "the queued refusal with its place, not a refusal that says to record the lead run (F-T1057-54)");
   assert.match(w.codex("run", "done", "R2", "--status", "failed", "--why", "stopped"), /\nR4 admitted · lead on T3 · chief C1: /);
   assert.equal(denied(w.hook(lead)), undefined, "the admitted lead starts");
   assert.ok(readFileSync(join(storeDir(w.project, w.env), "kept", "R4.start.json"), "utf8").includes('"run":"R4"'), "its allow wrote the start mark");
   assert.deepEqual(queueOf(w.project, w.env).admitted, []);
   backdate(w, "R4", 12 * 60_000);
-  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R5 is queued, place 1 · qa on T2 · .*the project runs 3 of its 3 agents\./, "the working lead still holds its place");
+  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R5 is queued, place 1 · qa on T2 · .*this Mac runs 3 of its 3 sage agents \(max_agents, for all projects\)\./, "the working lead still holds its place");
   assert.deepEqual(w.runs().rows.map((r) => [r.id, r.status]), [["R1", "running"], ["R2", "failed"], ["R3", "running"], ["R4", "running"], ["R5", "queued"]]);
 });
 
@@ -506,23 +527,6 @@ test("T1062 F-T1062-4, F-T1062-7: an admitted run's clock starts at its admissio
   assert.equal(card.runClocks.R4.text, "0 min", "the board's clock counts from the admission");
 });
 
-test("T1062 F-T1062-3: the board takes cap.<name> from every checkout bound to the logbook, as the state tool does", (t) => {
-  const w = world(t);
-  shared(w);
-  w.claude("run", "add", "T1", "--role", "qa");
-  const folder = storeDir(w.project, w.env).split("/").at(-1), clone = join(w.base, "Other Name");
-  execFileSync("git", ["clone", "-q", w.project, clone], { stdio: "ignore" });
-  claudeRun(["link", "--to", folder, "--project", clone], w.env);
-  const config = join(storeDir(w.project, w.env), "config.json"), { max_agents, max_leads, ...rest } = JSON.parse(readFileSync(config, "utf8"));
-  writeFileSync(config, JSON.stringify(rest));
-  mkdirSync(join(w.env.CLAUDE_CONFIG_DIR, "sage"), { recursive: true });
-  writeFileSync(join(w.env.CLAUDE_CONFIG_DIR, "sage", "config.json"), JSON.stringify({ max_agents: 2, "cap.other-name": 7, max_leads: 4 }));
-  assert.equal(queueOf(w.project, w.env).limit, 7, "the state tool: the bound checkout's cap.other-name");
-  const [queue] = buildBoardModel(readBoardSources(boardRoots(w))).agents.queues;
-  assert.equal(queue.limit, 7, "the board shows the same agent limit");
-  assert.equal(queue.leadLimit, 4, "and the lead limit of the provider roots");
-});
-
 const decisionRows = (w) => readFileSync(join(storeDir(w.project, w.env), "decisions.tsv"), "utf8").trim().split("\n").slice(1).map((line) => line.split("\t"));
 const asOwner = (w, setting) => tool.sage(["config", setting, "--project", w.project], w.env);
 
@@ -569,7 +573,7 @@ test("T1136 G200: a logbook archived before its runs ended (an older sage) admit
   for (const task of ["T1", "T1", "T1", "T1", "T1"]) w.claude("run", "add", task, "--role", "qa");
   assert.match(w.claude("run", "done", "R1", "--status", "failed", "--why", "stopped"), /\nR4 admitted/);
   const file = join(storeDir(w.project, w.env), "config.json");
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), archived: true }));
+  writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}), archived: true }));
   assert.equal(markStart(w.project, "R4", w.env), false, "the admitted run's agent does not start");
   assert.equal(w.claude("run", "done", "R2", "--status", "failed", "--why", "stopped"), "R2 failed", "a run that ends admits nothing");
   assert.equal(status(w, "R5"), "queued");

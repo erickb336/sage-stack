@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, isAbsolute } from "node:path";
 import { githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
-import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, optionsOf, projectLimits, proposalOf, queueOrder } from "./logbook-fields.mjs";
+import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
 import { MOVED_COPY, chiefName, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
@@ -42,7 +42,6 @@ const NONE = [];
 const rows = (project, name, task) => byTask(project.tables[name] ?? NONE).get(task.id) ?? NONE;
 const queueOf = memo(list => queueOrder(list.filter(run => /^R[1-9]\d*$/.test(run.id))));
 const queuePlaces = memo(list => new Map(queueOf(list).map((run, i) => [run.id, i + 1])));
-const runCounts = memo(list => ({ running: list.filter(run => run.status === "running").length, leads: list.filter(run => run.role === "lead" && ["running", "queued"].includes(run.status)).length }));
 const runningIn = memo(list => list.filter(run => run.status === "running"));
 const placesOf = memo(list => { const places = queuePlaces(list), index = new Map(); for (const run of list) if (places.has(run.id)) (index.get(run.task) ?? index.set(run.task, []).get(run.task)).push(run.id, places.get(run.id)); return index; });
 const runRecords = memo(records => new Map(records.filter(record => record.kind === "run").map(record => [record.data.run, record])));
@@ -611,7 +610,7 @@ function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs, flags) {
   const order = agent => flagRank(agent.flag) * 2 + (agent.state === "wait" ? 0 : 1);
   const sort = list => list.sort((a, b) => order(a) - order(b) || (b.running ?? 0) - (a.running ?? 0));
   for (const agent of rows) sort(agent.children);
-  const byGroup = new Map(), limits = limitsOf(sources, groups);
+  const byGroup = new Map(), limits = limitsOf(groups);
   for (const agent of rows) byGroup.set(agent.group, [...(byGroup.get(agent.group) ?? []), agent]);
   const projects = [...byGroup.entries()].map(([key, list]) => {
     const name = list[0].groupName, group = groups.find(item => item.key === key);
@@ -629,15 +628,15 @@ const durationsOf = memo(runs => {
   return byRole;
 });
 
-function limitsOf(sources, groups) {
-  const roots = sources.filter(source => !source.shared).map(source => source.config);
-  return groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(({ source, project }) => {
-    const runs = project.tables.runs ?? NONE, { running, leads } = runCounts(runs);
+function limitsOf(groups) {
+  const books = groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(book => ({ ...book, group: group.key })));
+  const shared = books.filter(({ project }) => project.shared).reduce((n, { project }) => n + runningIn(project.tables.runs ?? NONE).length, 0);
+  return books.map(({ group, source, project }) => {
+    const runs = project.tables.runs ?? NONE, running = runningIn(runs).length, mac = project.shared ? shared : shared + running, limit = maxAgents(source.config);
     const chiefOf = run => (project.chiefs ?? NONE).find(chief => chief.id === run.chief);
     const queued = queueOf(runs).map((run, i) => ({ run: run.id, task: run.task, role: run.role, chief: run.chief || null, chiefProvider: chiefOf(run)?.provider ?? null, place: i + 1, since: run.started || null }));
-    const limits = project.shared ? projectLimits(project.limits, roots, project.capNames ?? [project.name.replace(/-[0-9a-f]{6}$/, "")]) : projectLimits({}, [source.config], [project.name.replace(/-[0-9a-f]{6}$/, "")]);
-    return { key: project.key, group: group.key, shared: !!project.shared, running, limit: limits.max_agents, leads, leadLimit: limits.max_leads, queued, text: `${running} of ${limits.max_agents} agents${queued.length ? ` · ${queued.length} queued` : ""}` };
-  }));
+    return { key: project.key, group, shared: !!project.shared, running, mac, limit, queued, text: `${mac} of ${limit} agents on this Mac${queued.length ? ` · ${queued.length} queued` : ""}` };
+  });
 }
 
 function milestoneOrder(milestone, own) {
