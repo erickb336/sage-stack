@@ -10,7 +10,7 @@ import { ROOT } from "./build.mjs";
 const PROBES = { claude: join(ROOT, "plugins/sage/skills/sage/probe.mjs"), codex: join(ROOT, "plugins/sage-codex/skills/sage/probe.mjs") };
 const SRT = join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js");
 const FOLDERS = [".sage", ".claude", ".codex", ".ssh", ".config/git"];
-const FILES = [".claude.json", ".claude.json.backup", ".gitconfig", ".zshenv", ".zshrc", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
+const FILES = [".claude.json", ".claude.json.backup", ".gitconfig", ".zshenv", ".zshrc", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "sage-probe-"));
@@ -47,6 +47,16 @@ test("T1518: a logbook that only its file mode closes proves no sandbox: the pro
   assert.deepEqual([readdirSync(s.logbook), readdirSync(s.home)], [[], []], "no check file and no place");
 });
 
+test("F-T1518-27: a refusal that is not the sandbox's, such as a locked logbook folder, proves no sandbox, and the probe makes nothing", { skip: process.platform !== "darwin" && "chflags is a macOS command" }, (t) => {
+  const s = scratch(t);
+  symlinkSync(join("dotfiles", "zlogin"), join(s.home, ".zlogin"));
+  spawnSync("/usr/bin/chflags", ["uchg", s.logbook]);
+  try {
+    for (const provider of ["claude", "codex"]) assert.match(s.run(provider).stdout, /^Not proved: the check file in .* gave EPERM, not a refusal of the sandbox\. Nothing changed\./, provider);
+  } finally { spawnSync("/usr/bin/chflags", ["nouchg", s.logbook]); }
+  assert.deepEqual(readdirSync(s.home), [".zlogin"], "no place is made outside a sandbox");
+});
+
 test("F-T1518-24: with no logbook folder, the probe says not proved and names the next step, in both providers", (t) => {
   const s = scratch(t);
   for (const provider of ["claude", "codex"]) {
@@ -63,6 +73,7 @@ test("T1518: on macOS, a probe from the project (the runtime denies its own shel
   for (const file of [...FILES, "dotfiles/zprofile"]) writeFileSync(join(s.home, file), "");
   symlinkSync(join(s.home, "dotfiles", "zprofile"), join(s.home, ".zprofile"));
   symlinkSync(join("dotfiles", "zlogin"), join(s.home, ".zlogin"));
+  symlinkSync(join("away", "zlogout"), join(s.home, ".zlogout"));
   const env = { SAGE_HOME: logbook };
   const entries = spawnSync(process.execPath, [join(ROOT, "plugins/sage/skills/sage/sage.mjs"), "sandbox", "entries"], { cwd: project, env: { ...s.env, ...env }, encoding: "utf8" });
   assert.equal(entries.status, 0, entries.stderr);
@@ -85,6 +96,8 @@ test("T1518: on macOS, a probe from the project (the runtime denies its own shel
   assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/.zprofile")), one("~/.zprofile"), "F-T1518-16: a deny on the target alone leaves the link open, so a command can replace the link");
   assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zlogin")), one("~/.zlogin"), "F-T1518-14: a write through a dangling link makes its target, so the probe tries it");
   assert.ok(!existsSync(join(s.home, "dotfiles", "zlogin")), "the probe removes the file that it made");
+  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/away/zlogout")), one("~/.zlogout"), "F-T1518-30: a write through a dangling link can make its missing folder too, so the probe tries it");
+  assert.ok(!existsSync(join(s.home, "away")), "the probe removes the folder that it made");
   assert.match(inSandbox([s.home], []), /^Not sandboxed: /, "the home folder writable, without the list: the logbook is open, so the list is what closes it");
   assert.equal(inSandbox([project], []), LIVE, "a session that writes only its project: the sandbox refuses each home place also without the list");
   const canary = spawnSync(process.execPath, [...settings([s.home], list), "-e", `require("fs").writeFileSync(${JSON.stringify(join(s.home, "canary"))}, "x")`], { cwd: s.home, env: { ...s.env, ...env }, encoding: "utf8" });

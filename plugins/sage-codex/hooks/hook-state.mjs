@@ -3,7 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFi
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-export const modeDirectory = (env) => resolve(env.SAGE_HOME ?? join(env.CODEX_HOME ?? join(env.HOME ?? homedir(), ".codex"), "sage"), ".hooks", "codex");
+export const modeDirectory = (env) => resolve(env.SAGE_HOME || join(env.CODEX_HOME || join(env.HOME || homedir(), ".codex"), "sage"), ".hooks", "codex");
 
 export const projectNote = (session, task, env) => join(modeDirectory(env), "briefs", `${createHash("sha256").update(JSON.stringify([session, task])).digest("hex")}.json`);
 

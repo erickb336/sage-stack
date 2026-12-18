@@ -186,7 +186,7 @@ const refuse = (message) => {
 };
 
 function sageRoot(env = process.env) {
-  return env.SAGE_HOME ?? defaultRoot(env);
+  return env.SAGE_HOME || defaultRoot(env);
 }
 
 const GIT_OUTPUT_MIB = 256;
@@ -3311,8 +3311,8 @@ function sage(argv, env = process.env) {
   return old.length ? `${out}\nnote: ${old.join("; ")}. The old words work for one more version.` : out;
 }
 const sandboxRows = (env) => {
-  const set = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "")), { claude, codex } = sandboxPlaces(set);
-  return protectedPlaces([sageRoot(set), sharedRoot(set)], set, { claude: dirname(claude.user), codex: dirname(codex.user) });
+  const { claude, codex } = sandboxPlaces(env);
+  return protectedPlaces([sageRoot(env), sharedRoot(env)], env, { claude: dirname(claude.user), codex: dirname(codex.user) });
 };
 function sageCommand(argv, env) {
   const [cmd, ...rest] = argv;

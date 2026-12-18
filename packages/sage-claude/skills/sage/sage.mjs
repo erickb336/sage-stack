@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { balancedModels, createStateTool } from "sage-core";
 
 const legacyRoots = (env) => (env.SAGE_HOME ? [env.SAGE_HOME] : [
-  { provider: "claude", path: join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude"), "sage") },
-  { provider: "codex", path: join(env.CODEX_HOME ?? join(env.HOME ?? homedir(), ".codex"), "sage") },
+  { provider: "claude", path: join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"), "sage") },
+  { provider: "codex", path: join(env.CODEX_HOME || join(env.HOME || homedir(), ".codex"), "sage") },
 ]);
-const defaultRoot = (env) => join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude"), "sage");
+const defaultRoot = (env) => join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"), "sage");
 function autopilot(session, env) {
-  const file = join(env.SAGE_HOOKS_STATE ?? join(env.SAGE_HOME ?? defaultRoot(env), ".hooks"), `${String(session).replace(/[^\w.-]/g, "_").slice(0, 128)}.json`);
+  const file = join(env.SAGE_HOOKS_STATE || join(env.SAGE_HOME || defaultRoot(env), ".hooks"), `${String(session).replace(/[^\w.-]/g, "_").slice(0, 128)}.json`);
   let fd;
   try {
     fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));

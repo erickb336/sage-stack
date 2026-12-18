@@ -9,8 +9,9 @@ import { test } from "node:test";
 import { ROOT } from "./build.mjs";
 import { sandboxLine, sandboxState, sandboxStatus } from "../packages/sage-core/index.mjs";
 import { parseToml } from "../packages/sage-core/toml.mjs";
-import { sandboxPlaces, sandboxRows } from "../plugins/sage/skills/sage/sage.mjs";
-import { sandboxPlaces as codexPlaces } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { sageRoot, sandboxPlaces, sandboxRows } from "../plugins/sage/skills/sage/sage.mjs";
+import { sandboxPlaces as codexPlaces, tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 
 const CLAUDE_TOOL = join(ROOT, "plugins/sage/skills/sage/sage.mjs"), CODEX_TOOL = join(ROOT, "plugins/sage-codex/skills/sage/sage.mjs");
 const GUIDE = { claude: readFileSync(join(ROOT, "docs/guide/using-sage.md"), "utf8"), codex: readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8") };
@@ -351,10 +352,10 @@ test("Codex: the guide's sage profile reads as on but may run unsandboxed, becau
   assert.equal(found.state, "may-run-unsandboxed");
   assert.deepEqual(found.missing, []);
   assert.equal(found.network, true);
-  assert.deepEqual(found.writes, [s.project, "$TMPDIR", "/tmp", join(s.home, "sage-worktrees"), join(s.project, ".git")]);
-  assert.equal(s.line("codex"), "Codex: on, but may run unsandboxed · writes: the project, $TMPDIR, /tmp, ~/sage-worktrees, the project's .git · network: on · known gap: git metadata, which git can run later outside the sandbox · may run outside the sandbox: you can approve a command outside the sandbox (approval_policy is on-request by default) · missing: none");
+  assert.deepEqual(found.writes, [s.project, join(s.project, ".git"), "$TMPDIR", "/tmp", join(s.home, "sage-worktrees")]);
+  assert.equal(s.line("codex"), "Codex: on, but may run unsandboxed · writes: the project, the project's .git, $TMPDIR, /tmp, ~/sage-worktrees · network: on · known gap: git metadata, which git can run later outside the sandbox · may run outside the sandbox: you can approve a command outside the sandbox (approval_policy is on-request by default) · missing: none");
   s.codex(`${NEVER}${CODEX_BLOCK}`);
-  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, $TMPDIR, /tmp, ~/sage-worktrees, the project's .git · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
+  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, the project's .git, $TMPDIR, /tmp, ~/sage-worktrees · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
   s.codex(CODEX_BLOCK.replace("enabled = true", "enabled = false"));
   assert.deepEqual(s.state("codex").missing, ["enabled = true in [permissions.sage.network]"]);
   s.codex(CODEX_BLOCK.replace('default_permissions = "sage"\n', 'default_permissions = "sage"\nsandbox_mode = "danger-full-access"\n'));
@@ -664,7 +665,7 @@ test("F-T1241-36: an open Unix socket of Codex, in the profile, a profile that i
 test("F-T1241-39: the guide's Codex profile closes the board's config folder, and a profile without the deny names it as missing", (t) => {
   const s = scratch(t);
   s.codex(`${NEVER}${CODEX_BLOCK}`);
-  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, $TMPDIR, /tmp, ~/sage-worktrees, the project's .git · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
+  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, the project's .git, $TMPDIR, /tmp, ~/sage-worktrees · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
   const line = '"~/.config/sage-board" = "deny"\n', item = '"~/.config/sage-board" = "deny" in [permissions.sage.filesystem]';
   for (const text of [CODEX_BLOCK.replace(line, ""), CODEX_BLOCK.replace(line, '"~/.config/sage-board" = "read"\n')]) {
     s.codex(`${NEVER}${text}`);
@@ -868,6 +869,8 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
     assert.match(s.line("codex"), new RegExp(`writes: [^·]*~/\\.ssh`), `the writes part names it too, ${why}`);
   }
   rmSync(s.systemConfig);
+  s.codex(`${rows(all).replace('extends = ":workspace"', 'extends = "base"').replace(read, `${JSON.stringify(join(s.home, ".ssh"))} = "read"\n`)}[permissions.base]\nextends = ":workspace"\n[permissions.base.filesystem]\n"~/.ssh" = "write"\n`);
+  assert.equal(s.count("codex"), "16 of 17 closed by your list, open: ~/.ssh", "F-T1518-26: a write row of the profile that it extends wins over a read row of the same path, spelt another way");
   s.codex(rows([]).replace("[permissions.sage.filesystem]\n", '[permissions.sage.filesystem]\n":root" = "read"\n'));
   assert.equal(s.count("codex"), "0 of 17 closed by your list (add the lines of sage sandbox entries)", "Codex: a row above a place does not count, because a workspace root under that row is writable");
   s.codex("");
@@ -892,7 +895,25 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
   assert.equal(claude([...all, "~/dotfiles/zprofile", "~/dotfiles/zlogin", "~/shared/zlogin"]), "17 of 17 closed by your list");
 });
 
+test("F-T1518-25, F-T1518-29: a link under a linked folder counts at its real folder too, and a .. after a linked folder goes as the OS goes", (t) => {
+  const s = scratch(t), all = [s.env.SAGE_HOME, ...DEFAULT_LINES.slice(1)];
+  const claude = (list) => { const json = s.guide(); json.sandbox.filesystem.denyWrite = list; s.claude(json); return s.count("claude"); };
+  mkdirSync(join(s.home, "real-config"));
+  symlinkSync("real-config", join(s.home, ".config"));
+  symlinkSync("gitreal", join(s.home, "real-config", "git"));
+  mkdirSync(join(s.home, "repo", "dots"), { recursive: true });
+  symlinkSync("repo/dots", join(s.home, "dots"));
+  symlinkSync("dots/../zshrc_real", join(s.home, ".zshrc"));
+  const more = denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout)).filter((line) => /config\/git|zshrc/.test(line));
+  const full = [...all, ...more];
+  assert.equal(claude(full.filter((line) => line !== "~/real-config/git")), "16 of 17 closed by your list, open: ~/real-config/git", "F-T1518-25: a command can replace the link at its real folder");
+  assert.deepEqual(more, ["~/.config/git", "~/real-config/git", "~/real-config/gitreal", "~/.zshrc", "~/repo/zshrc_real"], "F-T1518-25, F-T1518-29: each link of a chain at its real folder, and a .. after a linked folder as the OS goes");
+  assert.equal(claude(full), "17 of 17 closed by your list");
+});
+
 test("F-T1518-20: with no SAGE_HOME, an empty CLAUDE_CONFIG_DIR or CODEX_HOME counts as unset for the logbook line too, in both plugins", (t) => {
   const s = scratch(t), env = { HOME: s.home, TMPDIR: s.env.TMPDIR, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" };
   for (const file of [CLAUDE_TOOL, CODEX_TOOL]) assert.deepEqual(denyWrite(blocks(tool(file, s.project, env, "entries").stdout)), DEFAULT_LINES, file);
+  const empty = { ...env, SAGE_HOME: "" };
+  assert.deepEqual([sageRoot(empty), codexTool.sageRoot(empty), modeDirectory(empty)], [join(s.home, ".claude", "sage"), join(s.home, ".codex", "sage"), join(s.home, ".codex", "sage", ".hooks", "codex")], "F-T1518-28: the logbook roots and the Codex hook state too, never a relative sage folder");
 });

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, lstatSync, lutimesSync, openSync, readlinkSync, realpathSync, unlinkSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, lutimesSync, mkdirSync, openSync, readlinkSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const HOME_FILES = [".ssh", ".gitconfig", ".config/git", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
 export function protectedPlaces(roots, env = process.env, folders = {}) {
@@ -17,11 +17,11 @@ export function protectedPlaces(roots, env = process.env, folders = {}) {
 }
 
 export const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
-const realOf = (path) => { try { return realpathSync(path); } catch { return dirname(path) === path ? path : join(realOf(dirname(path)), basename(path)); } };
+const realOf = (path) => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(realOf(dirname(path)), basename(path)); } };
 const linesOf = (row) => {
   const chain = [row.path];
-  for (let link; chain.length <= 40; chain.push(resolve(realOf(dirname(chain.at(-1))), link))) try { link = readlinkSync(chain.at(-1)); } catch { break; }
-  return [...new Set([...chain, realOf(chain.at(-1))])];
+  for (let link; chain.length <= 40; chain.push(isAbsolute(link) ? link : `${dirname(chain.at(-1))}${sep}${link}`)) try { link = readlinkSync(chain.at(-1)); } catch { break; }
+  return [...new Set([row.path, ...chain.map((path) => join(realOf(dirname(path)), basename(path)))])];
 };
 const outermost = (lines) => [...new Set(lines)].filter((line, _, all) => !all.some((other) => other !== line && within(line, other)));
 export const placeLines = (rows) => outermost(rows.flatMap(linesOf));
@@ -41,17 +41,19 @@ const tryPlace = (path) => {
 };
 const makeFile = (path) => closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
 const tryMissing = (path) => {
-  try { makeFile(path); } catch (error) { return error.code === "ENOENT" ? "not present" : REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
-  try { unlinkSync(path); return "open"; } catch (error) { return `open, and the probe could not remove the file that it made (${error.code})`; }
+  let made, state;
+  try { made = mkdirSync(dirname(path), { recursive: true }); makeFile(path); state = "open"; unlinkSync(path); } catch (error) { state = state ? `open, and the probe could not remove the file that it made (${error.code})` : REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
+  if (made) rmSync(made, { recursive: true, force: true });
+  return state;
 };
-export function sandboxProbe(rows, env = process.env) {
+export function sandboxProbe(rows, env = process.env, markers = []) {
   const show = showHome(env), logbook = rows.findLast((row) => row.place === "the logbook" && existsSync(row.path))?.path;
   if (!logbook) return "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed. Run sage init in the project first, then run the probe again.";
   const check = join(logbook, `.sage-probe-${randomBytes(8).toString("hex")}`);
   try {
     makeFile(check);
   } catch (error) {
-    if (!REFUSED.has(error.code)) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed. Fix that error, such as a folder that your user cannot write, then run the probe again.`;
+    if (!REFUSED.has(error.code) || !markers.some((name) => env[name])) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed. Fix that error, such as a folder that your user cannot write, then run the probe again.`;
     const states = new Map();
     for (const row of rows) {
       const lines = linesOf(row), found = lines.map(tryPlace);

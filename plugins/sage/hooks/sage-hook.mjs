@@ -1642,7 +1642,7 @@ function keepSageMode(native) {
   } catch {} finally { rmSync(temp, { force: true }); }
 }
 
-const stateDir = () => process.env.SAGE_HOOKS_STATE ?? join(process.env.SAGE_HOME ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sage"), ".hooks");
+const stateDir = () => process.env.SAGE_HOOKS_STATE || join(process.env.SAGE_HOME || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sage"), ".hooks");
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) && process.env.SAGE_HOOKS !== "off") {
   let input;

@@ -76,8 +76,8 @@ export function createBoardConfig(path, { sources, port = BOARD_PORT } = {}) {
 }
 const existingConfig = path => `the board config ${path} exists, and setup does not change it. To move the board to another port, run ${boardCommand("--port <port>", path, {}, true)}. To change another setting, first run ${boardCommand("--stop", path, {}, true)}, then edit that file, then ask for the board again. To set the board up again, remove the file first.`;
 export const standardSources = (env = process.env) => [...(env.SAGE_HOME ? [{ id: "sage", label: "Sage", path: resolve(env.SAGE_HOME) }] : [
-  { id: "claude", label: "Claude", provider: "claude", path: resolve(env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude"), "sage") },
-  { id: "codex", label: "Codex", provider: "codex", path: resolve(env.CODEX_HOME ?? join(env.HOME ?? homedir(), ".codex"), "sage") },
+  { id: "claude", label: "Claude", provider: "claude", path: resolve(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"), "sage") },
+  { id: "codex", label: "Codex", provider: "codex", path: resolve(env.CODEX_HOME || join(env.HOME || homedir(), ".codex"), "sage") },
 ]), SHARED_SOURCE(env)];
 export const providerRoots = (env = process.env) => standardSources(env).filter(source => source.id !== "shared").map(source => ({ path: source.path, provider: source.provider ?? null }));
 const SHARED_SOURCE = env => ({ id: "shared", label: "Shared", path: sharedRoot(env) });
