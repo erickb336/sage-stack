@@ -277,7 +277,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     post({ type: "activity", changes, refresh });
   }
 
-  const handlers = { outside: ({ values }) => { outside.known = new Map(values); }, build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; } };
+  const handlers = { outside: ({ values }) => { outside.known = new Map(values); }, build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; }, close: () => port.close() };
   port.on("message", message => handlers[message.type](message));
   return { model: () => built, cards };
 }

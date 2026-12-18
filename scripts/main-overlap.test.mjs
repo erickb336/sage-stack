@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { mainOverlap } from "../packages/sage-core/pull-request.mjs";
+import { mainOverlap, pullRequestHead } from "../packages/sage-core/pull-request.mjs";
 
 const PR_632 = { number: 632, merged: "2026-11-21T02:50:50Z", files: ["README.md", "docs/assets/board-walkthrough-dark.gif", "docs/assets/board-walkthrough-light.gif", "docs/assets/shared-dark.svg", "docs/assets/shared-light.svg", "docs/guide/using-sage.md", "scripts/board-walkthrough.mjs", "scripts/graphics.mjs"] };
 const PR_634 = { number: 634, head: "a6ce6e4b85616802df00a7d0393dae7d6cbc0fd4", committed: "2026-11-21T02:28:15Z", files: ["README.md", "docs/assets/board-tour.mp4", "scripts/board-walkthrough-browser.test.mjs", "scripts/board-walkthrough.mjs", "scripts/board-walkthrough.test.mjs"] };
@@ -193,4 +193,13 @@ test("T1214 F-T1214-24 F-T1214-27: a GitHub read of the merge check that runs ou
   const { ok, reason } = tool.mergeAnswer("a".repeat(40), env, { pr: "41", project: dir, session: "s1" });
   assert.equal(ok, false);
   assert.match(reason, slow("gh pr view 41"), "the read of the PR's head");
+});
+
+test("F-T1534-3: a SAGE_GH_READ_MS that is not a positive whole number keeps the default gh limit, so a gh read times out with its own message and never throws a range error", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sage-gh-limit-")), answers = join(dir, "gh.json");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(answers, JSON.stringify({ view: { headRefName: "sage/t1", isCrossRepository: false }, sleep: 60_000 }));
+  for (const limit of ["1.5", "Infinity", String(2 ** 53)]) {
+    assert.throws(() => pullRequestHead(41, dir, { ...process.env, SAGE_TEST_GH: answers, SAGE_GH_READ_MS: limit }), { message: "gh pr view 41 did not answer in 3 seconds" }, limit);
+  }
 });

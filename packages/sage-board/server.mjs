@@ -456,9 +456,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       const worker = new Worker(new URL("./thread.mjs", import.meta.url), { workerData: { board: threadOptions } });
       worker.on("message", message => receive(thread, message));
       worker.on("error", error => console.error(error));
+      const exited = new Promise(end => worker.once("exit", end));
       worker.once("exit", () => stopped(thread));
       thread.post = (message, transfer) => worker.postMessage(message, transfer);
-      thread.stop = () => worker.terminate();
+      thread.stop = () => { worker.postMessage({ type: "close" }); return exited; };
     }
     if (outside.known.size) thread.post({ type: "outside", values: outsideValues() });
     return thread;

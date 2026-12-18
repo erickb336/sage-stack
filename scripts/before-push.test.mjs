@@ -12,7 +12,7 @@ const FILES = {
   "scripts/build.mjs": "",
   "scripts/check.mjs": "import { statSync } from \"node:fs\";\nif (statSync(\"docs/guide.md\").size > 200) { console.error(\"✗ docs/guide.md is over its limit of 200 bytes\"); process.exit(1); }\n",
   "scripts/browser-prerequisite.mjs": "process.exit(1);\n",
-  "scripts/file-events.mjs": "process.exit(1);\n",
+  "scripts/file-events.mjs": "process.exit(11);\n",
   "scripts/fixtures/quiet-board.mjs": "export const quietBoard = () => {};\n",
   "lib/board.mjs": "export const board = () => \"board\";\n",
   "scripts/board-words.test.mjs": "import { test } from \"node:test\";\nimport { board } from \"../lib/board.mjs\";\ntest(\"a test that only names the fixture\", () => board(\"./fixtures/quiet-board.mjs\"));\n",
@@ -135,6 +135,40 @@ test("F-T1434-3: where native file events arrive, a test that watches real folde
   assert.equal(status, 0, out);
   assert.match(out, /^✔ scripts\/board-watch\.test\.mjs \([\d.]+ s\): names lib\/board\.mjs$/m);
   assert.doesNotMatch(out, /file events are off/);
+});
+
+test("F-T1534-4, F-T1534-6: a probe that gives no answer (its 30 s limit or an error, such as a throw) does not count as events off: the test files that watch real folders run, and one line says why", (t) => {
+  const p = project(t, { "scripts/file-events.mjs": "import { mkdtempSync } from \"node:fs\";\nmkdtempSync(\"/no-such-folder/file-events-\");\n" });
+  p.commit({ "lib/board.mjs": "export const board = () => \"bo\" + \"ard\";\n" });
+  const { status, out } = p.run();
+  assert.equal(status, 0, out);
+  assert.match(out, /^- the file event probe \(scripts\/file-events\.mjs\) gave no answer \(its 30 s limit or an error\), so this run runs the test files that watch real folders: scripts\/board-watch\.test\.mjs$/m);
+  assert.match(out, /^✔ scripts\/board-watch\.test\.mjs \(/m);
+  assert.doesNotMatch(out, /file events are off/);
+});
+
+test("F-T1534-3: only a test that imports the board's quiet-board fixture watches real folders; a test that imports another file of that name runs where events are off", (t) => {
+  const p = project(t, {
+    "lib/quiet-board.mjs": "export const quiet = () => \"quiet\";\n",
+    "scripts/quiet-words.test.mjs": "import { test } from \"node:test\";\nimport { board } from \"../lib/board.mjs\";\nimport { quiet } from \"../lib/quiet-board.mjs\";\ntest(\"a test that imports a library file named quiet-board.mjs\", () => [board(), quiet()]);\n",
+  });
+  p.commit({ "lib/board.mjs": "export const board = () => \"bo\" + \"ard\";\n" });
+  const { status, out } = p.run();
+  assert.equal(status, 0, out);
+  assert.match(out, /^- native file events are off here: this run skips the test files that watch real folders, and CI runs them: scripts\/board-watch\.test\.mjs$/m);
+  assert.match(out, /^✔ scripts\/quiet-words\.test\.mjs \(/m);
+});
+
+const WATCH_THAT_HEARS_NOTHING_AND_BLOCKS_ON_CLOSE = `data:text/javascript,${encodeURIComponent([
+  "import fs from \"node:fs\"; import { EventEmitter } from \"node:events\"; import { syncBuiltinESMExports } from \"node:module\";",
+  "fs.watch = () => Object.assign(new EventEmitter(), { close() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000); } });",
+  "syncBuiltinESMExports();",
+].join("\n"))}`;
+
+test("F-T1534-1: where no file event arrives and closing a watcher blocks (an agent's sandbox), the probe says so after its 5 s wait and ends", () => {
+  const nineTimesTheWaitAndBelowTheBlock = 45_000;
+  const r = spawnSync(process.execPath, ["--import", WATCH_THAT_HEARS_NOTHING_AND_BLOCKS_ON_CLOSE, join(import.meta.dirname, "file-events.mjs")], { encoding: "utf8", timeout: nineTimesTheWaitAndBelowTheBlock });
+  assert.deepEqual([r.status, r.signal, r.stdout], [11, null, "no native file event in 5 s\n"], r.stderr);
 });
 
 test("F-T1409-1: a test file that the branch changed runs, also when it names no changed file, and a changed part file runs whole", (t) => {

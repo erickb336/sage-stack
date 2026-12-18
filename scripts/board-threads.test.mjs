@@ -54,7 +54,7 @@ async function board(t, { ready = true, root, logbook, probe, ...options } = {})
   root ??= join(dir, "source");
   const project = writeLogbook(root, logbook);
   const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options }, { probe });
-  t.after(async () => { if (options.holds) { Atomics.store(options.holds, 0, 0); Atomics.notify(options.holds, 0); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { for (const slot of options.holds?.keys() ?? []) { Atomics.store(options.holds, slot, 0); Atomics.notify(options.holds, slot); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   if (ready) await within(server.ready(), "the first read");
   return { dir, root, project, port, server };
@@ -429,6 +429,21 @@ test("T1215 (F-T1215-12): after 3 stops in 5 minutes the stream gets the banner,
   const banner = await events.find(frame => frame.event === "notice");
   assert.equal(typeof banner.data.text, "string");
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample first task", "the other thread read, and it answers while the stopped one waits 30 s");
+});
+
+test("T1534 (F-T1534-5): close() never ends a thread in the middle of a read: the thread reads on, and close() ends only after the read and the thread's own exit", async t => {
+  const holds = newHolds();
+  Atomics.store(holds, 0, 1);
+  const f = await board(t, { holds, ready: false });
+  await readHeld(holds);
+  let closed = false;
+  const closing = f.server.close().then(() => { closed = true; });
+  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title that changed during the read"));
+  await until(() => Atomics.notify(holds, 0) === 1, "the held read wakes with its hold still set");
+  await readHeld(holds, 2);
+  assert.equal(closed, false, "the logbook changed during the read, so the thread read it again after close() and reached the hold a second time");
+  release(holds);
+  await within(closing, "close()");
 });
 
 test("T1215 (C5): close() stops the threads, so a process whose board closed ends by itself", t => {
