@@ -1408,6 +1408,9 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.equal(await call("standing_add", { order: "Run the checks." }), "standing order 5 added");
   assert.match(readFileSync(join(logbook, "standing.md"), "utf8"), /\n5\. Run the checks\.\n$/);
   assert.equal((await call("standing_add", { order: "" })).error, "sage: missing the order's text");
+  assert.equal(await call("standing_add", { order: "Only QA reads this.", for: "qa" }), "standing order 6 added for qa");
+  assert.match(await call("standing", { role: "qa" }), /\n6\. \[for: qa\] Only QA reads this\./, "F-T1488-23: the role's own order");
+  assert.doesNotMatch(await call("standing", { role: "code-reviewer" }), /Only QA reads this/, "F-T1488-23: no order of another role");
 
   const pages = await call("pages", { task: "T1" });
   assert.match(pages, new RegExp(`^${s.env.SAGE_WORKTREES}/project-[0-9a-f]{6}/pages/T1$`));

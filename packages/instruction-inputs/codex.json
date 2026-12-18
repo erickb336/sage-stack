@@ -31,13 +31,6 @@
     "arena-judge",
     "lead"
   ],
-  "reviewReport": [
-    "code-reviewer",
-    "security-reviewer",
-    "ux-reviewer",
-    "qa",
-    "evidence-review"
-  ],
   "requires": {
     "core/lint/README.md": ["core/references/fragile-patterns.md"],
     "core/references/design-format.md": ["core/references/prior-art.md"],
