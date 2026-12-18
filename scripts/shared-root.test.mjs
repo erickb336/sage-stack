@@ -346,7 +346,7 @@ function fakeGh(w, answers) {
 require("node:fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
 setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(`${log}.slept`)}, ""), 30000);
 ` : `#!/bin/sh
-printf '%s\\n' "$*" >> "$(dirname "$0")/calls.log"
+printf '%s\\n' "$*" >> "\${0%/*}/calls.log"
 for a; do case "$a" in repos/*) name="\${a#repos/}" ;; esac; done
 case "$1 $name" in
 ${Object.entries(answers).map(([name, answer]) => `  'api ${name}') printf '%s' '${JSON.stringify({ ...answer, private: false })}' ;;`).join("\n")}
