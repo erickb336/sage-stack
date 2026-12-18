@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createStateTool } from "../packages/sage-core/index.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
@@ -12,8 +11,7 @@ import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { boardProjectKey, landingRule } from "../packages/sage-core/board-view.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-view-", t), root = join(dir, "logbooks");
   const tool = createStateTool({ defaultRoot: () => root });
   const env = { ...process.env, SAGE_HOME: root };
   const run = (...args) => tool.sage([...args, "--project", dir], env);
@@ -61,8 +59,7 @@ test("one checkout shows both sources; task lookup refuses duplicate IDs and acc
 });
 
 test("T314 R1043-1: a board scope takes the name that the board shows, the display name or the upstream's repository, in any letter case; a shared name stays ambiguous", t => {
-  const home = mkdtempSync(join(tmpdir(), "sage-board-view-names-")), root = join(home, "logbooks");
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir("sage-board-view-names-", t), root = join(home, "logbooks");
   const tool = createStateTool({ defaultRoot: () => root });
   const env = { ...process.env, SAGE_HOME: root };
   const project = (folder, title, ...config) => {
@@ -165,8 +162,7 @@ for (const autopilot of [false, true]) for (const globalState of ["unavailable",
 }
 
 test("F-T846-5: this project is the logbook of this checkout only; another checkout with the same folder name never shows as this one, in the chat board or the board link", t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks"), mine = join(dir, "a", "app"), other = join(dir, "b", "app");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-view-", t), root = join(dir, "logbooks"), mine = join(dir, "a", "app"), other = join(dir, "b", "app");
   const tool = createStateTool({ defaultRoot: () => root }), env = { ...process.env, SAGE_HOME: root }, sources = [{ id: "current", path: root }];
   const add = (project, title) => tool.sage(["task", "add", "--name", title, "--priority", "P2", "--title", title, "--size", "small", "--project", project], env);
   const board = project => tool.sage(["board", "this", "--view", "chat", "--project", project], env);
@@ -183,12 +179,11 @@ test("F-T846-5: this project is the logbook of this checkout only; another check
 });
 
 const caseBlind = (() => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-case-"));
+  const dir = tempDir("sage-board-case-");
   try { mkdirSync(join(dir, "Probe")); return fs.realpathSync.native(join(dir, "probe")) === fs.realpathSync.native(join(dir, "Probe")); } catch { return false; } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 test("F-T846-15: a path in another letter case still finds this checkout's legacy logbook, in the chat board and the board link", { skip: !caseBlind && "the temp folder is on a case-sensitive volume, where a path in another case is another folder" }, t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-view-")), root = join(dir, "logbooks"), real = join(dir, "MyApp"), typed = join(dir, "myapp");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-view-", t), root = join(dir, "logbooks"), real = join(dir, "MyApp"), typed = join(dir, "myapp");
   const tool = createStateTool({ defaultRoot: () => root }), env = { ...process.env, SAGE_HOME: root }, sources = [{ id: "current", path: root }];
   mkdirSync(real); execFileSync("git", ["init", "-q", real]);
   tool.sage(["init", "--project", real], env);

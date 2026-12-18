@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
@@ -47,7 +46,7 @@ const PROVIDERS = {
 };
 
 function world(t, name) {
-  const p = PROVIDERS[name], base = mkdtempSync(join(tmpdir(), "sage-plugin-update-"));
+  const p = PROVIDERS[name], base = tempDir("sage-plugin-update-");
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const bin = join(base, "bin"), calls = join(base, "update-calls");
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), PATH: `${bin}:${process.env.PATH}` };

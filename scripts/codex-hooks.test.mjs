@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import { appendSyntheticHistory } from "./fixtures/codex-history-padding.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
@@ -18,8 +17,7 @@ const PLUGIN = join(ROOT, "plugins/sage-codex");
 const MERGE = `gh pr merge 41 --squash --match-head-commit ${"a".repeat(40)}`;
 
 function scratch(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-codex-hooks-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-codex-hooks-", t);
   const codex = join(dir, ".codex");
   mkdirSync(codex);
   const { SAGE_HOME, CODEX_HOME, ...inherited } = process.env;
@@ -192,8 +190,7 @@ test("hooks uninstall, and the launcher's --uninstall, remove only sage's entrie
 
 const BEFORE_T1429 = "815c3c024addf255c091c018e7d0991637a436e5";
 function oldCopy(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-old-copy-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-old-copy-", t);
   const archive = spawnSync("git", ["-C", ROOT, "archive", BEFORE_T1429, "plugins/sage-codex"], { maxBuffer: 1 << 30 });
   assert.equal(archive.status, 0, `git archive ${BEFORE_T1429} needs the full history: ${archive.stderr}`);
   assert.equal(spawnSync("tar", ["-x", "-C", dir], { input: archive.stdout }).status, 0);

@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -31,8 +30,7 @@ const FILES = {
 };
 
 function project(t, base = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-before-push-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-before-push-", t);
   const root = join(dir, "project");
   const put = (files) => {
     for (const [name, text] of Object.entries(files)) {

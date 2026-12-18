@@ -1,9 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import { installMergeHead } from "./fixtures/merge-head.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -19,8 +19,7 @@ import { capacityRequest } from "./fixtures/capacity-request.mjs";
 const SHA = "1".repeat(40);
 
 async function connect(t, overrides = {}, { providerRoots = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-state-mcp-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-state-mcp-", t);
   cpSync(join(ROOT, "plugins/sage-codex"), join(dir, "plugin"), { recursive: true });
   if (providerRoots) {
     const adapter = join(dir, "plugin/runtime/logbook-env.mjs");
@@ -192,8 +191,7 @@ test("the state server serves only a call that sage's gate saw: with no hook run
 });
 
 function connectShared(t) {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
+  const shared = tempDir("sage-state-mcp-shared-", t);
   return connect(t, { SAGE_SHARED_HOME: shared });
 }
 
@@ -221,8 +219,7 @@ test("a shared logbook through the server: the root's session is one chief, a le
 });
 
 test("T1110: child pages reject another shared project before creating its directory, also at the server", async t => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-pages-project-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
+  const shared = tempDir("sage-pages-project-", t);
   const a = await connect(t, { SAGE_SHARED_HOME: shared }), b = await connect(t, { SAGE_SHARED_HOME: shared });
   for (const s of [a, b]) {
     await s.call("link", { separate: true });
@@ -1136,8 +1133,7 @@ test("T108: page preflight preserves admission, damaged capture and missing-capt
 });
 
 test("T48: task_adopt and approved repair reach the shared rule through Codex MCP", async t => {
-  const bin = mkdtempSync(join(tmpdir(), 'sage-adoption-mcp-'));
-  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  const bin = tempDir('sage-adoption-mcp-', t);
   const fake = join(bin, 'gh');
   writeFileSync(fake, `#!${process.execPath}\nif (process.argv[2] === '--fake-proof') console.log('FAKE_mcp_adoption'); else if (process.argv.slice(2).join(' ') === 'pr view 362 --json headRefName,isCrossRepository') console.log(JSON.stringify({ headRefName: 'sage/t536-adopt', isCrossRepository: false })); else process.exit(1);\n`);
   chmodSync(fake, 0o755);
@@ -1247,8 +1243,7 @@ test("T594 with T552: a lead's rules read the shared logbook, and only the chief
 });
 
 async function moveWorld(t, { claudeRow = true } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-state-mcp-move-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-state-mcp-move-", t);
   const shared = join(base, "shared"), claudeRoot = join(base, "claude-config", "sage");
   const s = await connect(t, { SAGE_SHARED_HOME: shared, CLAUDE_CONFIG_DIR: join(base, "claude-config"), SAGE_TEST_PIDS: "{}" }, { providerRoots: true });
   const codexRoot = join(s.env.CODEX_HOME, "sage");

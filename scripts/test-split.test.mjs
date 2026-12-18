@@ -1,15 +1,14 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { testFiles } from "./test-commands.mjs";
 
 const SCRIPTS = import.meta.dirname;
-const scratch = mkdtempSync(join(tmpdir(), "test-split-"));
+const scratch = tempDir("test-split-");
 const env = { ...process.env, HOME: join(scratch, "home"), SAGE_HOME: join(scratch, "sage") };
 let lists = 0;
 function registered(file) {

@@ -1,7 +1,6 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { appendFileSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -17,7 +16,7 @@ const PLUGINS = ["plugins/sage", "plugins/sage-codex"];
 
 const board = (t, options) => controlledWatches(watch => start(t, { ...options, ...watch }));
 async function start(t, { app = loadBoardApp(join(ROOT, "plugins/sage/board/app")), now = new Date().toISOString(), probe }) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-app-")), root = join(dir, "logbooks");
+  const dir = tempDir("sage-board-app-"), root = join(dir, "logbooks");
   const project = writeAppLogbook(root, now);
   const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app }, { probe });
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -134,8 +133,7 @@ test("T1054, T770: a copy with no built app says so at /app/, and the board's ad
 });
 
 test("F-T1065-4, -12: a manifest that names a missing file leaves /app/ off, with the way to fix it", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-app-copy-")), plugin = join(ROOT, "plugins/sage/board/app");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-app-copy-", t), plugin = join(ROOT, "plugins/sage/board/app");
   const manifest = JSON.parse(readFileSync(join(plugin, "manifest.json"), "utf8"));
   mkdirSync(join(dir, "app"));
   for (const name of ["manifest.json", manifest.script, manifest.style, manifest.vendor]) copyFileSync(join(plugin, name), join(dir, "app", name));
@@ -179,8 +177,7 @@ test("F-T1065-14, F-T1076-14: the server reads again when a merge leaves the 24-
 });
 
 test("F-T1065-15, -16: a package that npm puts inside another package's folder gets its own pin check and its own licence", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-licences-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("sage-board-licences-", t);
   const add = (path, version, licence) => { mkdirSync(join(root, path), { recursive: true }); writeFileSync(join(root, path, "package.json"), JSON.stringify({ version })); writeFileSync(join(root, path, "LICENSE"), licence); };
   writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { "react-dom": "1.0.0", scheduler: "2.0.0" } }));
   add("node_modules/react-dom", "1.0.0", "react-dom licence");
@@ -193,8 +190,7 @@ test("F-T1065-15, -16: a package that npm puts inside another package's folder g
 });
 
 test("F-T1310-2: the build refuses a core file that is not the page's, also when only the graph file, which loads on demand, imports it", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-graph-core-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("sage-board-graph-core-", t);
   for (const dir of [APP_SOURCE, "packages/sage-core"]) cpSync(join(ROOT, dir), join(root, dir), { recursive: true });
   copyFileSync(join(ROOT, "package.json"), join(root, "package.json"));
   symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"));

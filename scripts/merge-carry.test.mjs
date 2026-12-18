@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,8 +13,7 @@ const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", impor
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 
 function world(t, name = "project") {
-  const dir = mkdtempSync(join(tmpdir(), "sage-carry-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-carry-", t);
   const project = join(dir, name);
   execFileSync("git", ["init", "-q", "-b", "main", project]);
   const git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();

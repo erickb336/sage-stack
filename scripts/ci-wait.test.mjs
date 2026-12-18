@@ -1,15 +1,14 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { waitForChecks, waitForCi } from "../packages/sage-core/ci-wait.mjs";
 
 const SHA = "c".repeat(40);
 function checkout(origin) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-ci-wait-"));
+  const dir = tempDir("sage-ci-wait-");
   spawnSync("git", ["init", "-q", dir]);
   if (origin) spawnSync("git", ["-C", dir, "remote", "add", "origin", origin]);
   return dir;

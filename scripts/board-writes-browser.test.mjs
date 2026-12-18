@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { gitEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -20,7 +19,6 @@ import { quietBoard } from "./fixtures/quiet-board.mjs";
 const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/#overview", import.meta.url).pathname);
 const SHOTS = process.env.BOARD_SHOTS ?? null;
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
@@ -33,7 +31,7 @@ const MESSAGE = { kind: "question", title: "Can a viewer copy a shared list into
   { t: "field", label: "Default", text: "The task waits." }, { t: "field", label: "Due", text: "Sample: 20:00 today." }, { t: "field", label: "Next", text: "The chief builds the task." }] };
 
 async function openBoard(t, { write, copy = false } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-writes-browser-"));
+  const base = tempDir("sage-board-writes-browser-");
   const saved = { ...process.env };
   const fakes = join(base, "fakes");
   mkdirSync(fakes);

@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
@@ -10,7 +9,7 @@ import { ROOT } from "./build.mjs";
 const SCRIPT = join(ROOT, "plugins/sage/skills/remote-control/remote-control.mjs");
 
 function configDir() {
-  const dir = mkdtempSync(join(tmpdir(), "agent-kit-config-"));
+  const dir = tempDir("agent-kit-config-");
   const run = (...args) => spawnSync("node", [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: dir } });
   const file = join(dir, "settings.json");
   return { file, run, read: () => JSON.parse(readFileSync(file, "utf8")) };
@@ -70,7 +69,7 @@ esac
 `;
 
 function mac() {
-  const home = mkdtempSync(join(tmpdir(), "agent-kit-home-"));
+  const home = tempDir("agent-kit-home-");
   const bin = join(home, "bin");
   mkdirSync(bin);
   mkdirSync(join(home, "workspace"));

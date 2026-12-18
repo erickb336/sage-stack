@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { gitEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -52,8 +51,7 @@ test("T1429: a revert that is itself reverted puts the change back, so the chang
 });
 
 function world(t, { on = true } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-stable-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-stable-", t);
   const answers = join(base, "gh.json"), said = { repo: "acme/widget", pulls: {}, checks: {} };
   const gh = (more = {}) => writeFileSync(answers, JSON.stringify(Object.assign(said, more)));
   gh();

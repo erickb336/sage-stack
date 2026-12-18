@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs, { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import * as reader from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel, cardCache } from "../packages/sage-core/board-model.mjs";
@@ -45,7 +44,7 @@ function logbook(dir, rows, files = {}) {
 }
 
 function world({ more = false } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-cache-"));
+  const base = tempDir("sage-board-cache-");
   const shared = join(base, "shared"), claude = join(base, "claude", "sage"), checkout = join(base, "lantern");
   mkdirSync(join(checkout, ".git"), { recursive: true });
   writeFileSync(join(checkout, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:sample-owner/lantern.git\n`);
@@ -289,8 +288,7 @@ test("T1295 (F-T1295-2): a chief's heartbeat reads one small file again, and the
 });
 
 test("T1295: with no file change, the board builds again at least once a minute (here every 0.3 s), so a limit of time shows", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-cache-time-")), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-cache-time-", t), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
   logbook(join(root, "quiet-abcdef"), { tasks: [task("T1", "Sample quiet task", "framed")], decisions: [{ at: iso(start - 14 * DAY + 10 * MIN), task: "T1", decision: "state framed", why: "sample" }] });
   let now = start;
   const board = quietBoard({ sources: [{ id: "sample", path: root }], port: await boardCommandPort(), clock: () => iso(now), timeEvery: 300, app }, { probe: null });

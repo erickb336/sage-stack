@@ -1,4 +1,4 @@
-import './test-env.mjs';
+import { tempDir } from './test-env.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tool } from '../plugins/sage-codex/skills/sage/sage.mjs';
 function fixture(t) {
-  const base = mkdtempSync(join(tmpdir(), 'sage-usage-'));
+  const base = tempDir('sage-usage-');
   t.after(() => rmSync(base, {recursive:true, force:true}));
   const env = {...process.env, SAGE_HOME: join(base, 'home'), SAGE_TEST_PIDS:'{}'};
   const project = join(base, 'project');

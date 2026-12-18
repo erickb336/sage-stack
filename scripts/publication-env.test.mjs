@@ -1,14 +1,12 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 
 test("two synthetic homes prove test isolation hides Git markers without changing the invoking context", t => {
-  const root = mkdtempSync(join(tmpdir(), "publication-context-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("publication-context-", t);
   const publication = join(root, "publication"), isolated = join(root, "test");
   for (const [home, marker] of [[publication, "publication-marker"], [isolated, "test-marker"]]) {
     mkdirSync(home); writeFileSync(join(home, ".gitconfig"), `[sageFixture]\n\tmarker = ${marker}\n`);

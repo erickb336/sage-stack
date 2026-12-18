@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import fs from "node:fs";
@@ -22,8 +21,7 @@ const json = (path) => JSON.parse(source(path));
 
 const reportDigest = text => createHash("sha256").update(text, "utf8").digest("hex");
 function comparisonFixture(t) {
-  const home = mkdtempSync(join(tmpdir(), "sage-report-compare-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir("sage-report-compare-", t);
   const project = join(home, "project"); mkdirSync(project);
   const env = { ...process.env, SAGE_HOME: join(home, "store"), SAGE_TEST_PIDS: "{}" };
   const tool = createStateTool({ defaultRoot: () => env.SAGE_HOME });
@@ -412,8 +410,7 @@ test("T44: value-taking options and alternate output spellings preserve the writ
 });
 
 function isolated(t, provider) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-provider-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-provider-", t);
   const plugin = join(dir, "plugin");
   cpSync(join(ROOT, provider === "claude" ? "plugins/sage" : "plugins/sage-codex"), plugin, { recursive: true });
   return { dir, plugin };
@@ -498,8 +495,7 @@ test("T216, T1054, T1063, T1064: each plugin's board is a cross-provider reader:
 });
 
 test("core instances isolate provider defaults and validation without changing process environment", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-core-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-core-", t);
   const a = createStateTool({ defaultRoot: () => join(dir, "a"), models: ["a", "inherit"], modelDefaults: { arena_models: "a" } });
   const b = createStateTool({ defaultRoot: () => join(dir, "b") });
   const env = { HOME: join(dir, "home") };
@@ -1532,8 +1528,7 @@ test("native spawn error waits for closure before releasing its owner", async t 
 });
 
 for (const scenario of ['success', 'exit-error', 'bad-manifest']) test(`Codex package check: ${scenario} closes its child without signals`, async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'sage-package-check-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir('sage-package-check-', t);
   const signalLog = join(dir, 'signals'), closed = join(dir, 'closed');
   const preload = join(dir, 'no-signals.mjs'), binary = join(dir, 'codex');
   writeFileSync(preload, `import {ChildProcess} from 'node:child_process';\nimport {appendFileSync} from 'node:fs';\nChildProcess.prototype.kill = function(signal) { appendFileSync(${JSON.stringify(signalLog)}, String(signal)+'\\n'); this.stdin?.end(); return true; };\n`);

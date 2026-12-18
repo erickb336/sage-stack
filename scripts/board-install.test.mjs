@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -10,7 +9,7 @@ import { test } from "node:test";
 const INSTALLER = new URL("../packages/sage-board/install.mjs", import.meta.url);
 const xmlText = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 async function fixture() {
-  const temp = mkdtempSync(join(tmpdir(), "sage-board-install-"));
+  const temp = tempDir("sage-board-install-");
   const source = join(temp, "source"), packages = join(source, "packages"), board = join(packages, "sage-board"), core = join(packages, "sage-core");
   mkdirSync(board, { recursive: true }); mkdirSync(core);
   mkdirSync(join(packages,"instruction-inputs"));
@@ -42,7 +41,7 @@ test("board install: stable copy runs after its source is gone and excludes othe
 });
 
 test("F-T1065-13: a stable copy of the plugin's board carries the licences of the packages that its bundles hold", async () => {
-  const temp = mkdtempSync(join(tmpdir(), "sage-board-install-plugin-"));
+  const temp = tempDir("sage-board-install-plugin-");
   const plugin = join(temp, "plugin"), board = join(plugin, "board");
   for (const folder of ["board", "core", "instruction-inputs", "licenses", "skills"]) mkdirSync(join(plugin, folder), { recursive: true });
   writeFileSync(join(board, "install.mjs"), readFileSync(INSTALLER));

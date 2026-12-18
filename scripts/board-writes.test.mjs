@@ -1,10 +1,10 @@
-import "./test-env.mjs";
+import { gitEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { hostname, tmpdir, uptime } from "node:os";
+import { hostname, uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -19,7 +19,6 @@ import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
 const CLI = new URL("../plugins/sage/board/cli.mjs", import.meta.url).pathname, TEST_CHILD = new URL("./board-test-child.mjs", import.meta.url).pathname;
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 
 function call(port, path, { method = "POST", headers = {}, body } = {}) {
   return new Promise((accept, reject) => {
@@ -40,7 +39,7 @@ function call(port, path, { method = "POST", headers = {}, body } = {}) {
 }
 
 function sample(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-writes-"));
+  const base = tempDir("sage-board-writes-");
   const saved = { ...process.env };
   t.after(async () => {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
@@ -686,8 +685,7 @@ test("F-T1076-2: closing the board waits for a write that the board stopped wait
 });
 
 test("F-T1077-5: a write to a logbook that is not shared says that the board writes only a shared logbook, and changes nothing", async t => {
-  const own = mkdtempSync(join(tmpdir(), "sage-board-own-"));
-  t.after(() => rmSync(own, { recursive: true, force: true }));
+  const own = tempDir("sage-board-own-", t);
   const w = await board(t, { more: [{ id: "claude", label: "Claude", provider: "claude", path: own }] }), p = await pair(w);
   const before = w.gates();
   const sent = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: "claude/sample-app-abc123", gate: "G1", option: 1, digest: "0123456789abcdef" } });

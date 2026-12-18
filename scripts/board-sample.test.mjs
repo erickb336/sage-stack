@@ -1,15 +1,13 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { writeSampleLogbooks } from "./board-sample.mjs";
 
 const NOW = "2026-10-18T12:00:00Z";
 function scratch(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-sample-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-sample-", t);
   return dir;
 }
 

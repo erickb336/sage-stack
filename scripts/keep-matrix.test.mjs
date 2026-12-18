@@ -1,4 +1,4 @@
-import "./test-env.mjs";
+import { gitEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -16,9 +16,8 @@ const CLAUDE_HOOK = at("../plugins/sage/hooks/sage-hook.mjs"), CODEX_HOOK = at("
 const TOOL = at("../plugins/sage/skills/sage/sage.mjs");
 const SHA = "a".repeat(40);
 const FORM = `gh pr merge 12 --squash --delete-branch --match-head-commit ${SHA}`;
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 
-const BASE = mkdtempSync(join(tmpdir(), "sage-keep-matrix-"));
+const BASE = tempDir("sage-keep-matrix-");
 const FAKES = realpathSync(mkdtempSync(join(at(".."), ".keep-matrix-fakes-")));
 process.on("exit", () => { for (const dir of [BASE, FAKES]) rmSync(dir, { recursive: true, force: true }); });
 const CALLS = join(FAKES, "gh-calls.log");

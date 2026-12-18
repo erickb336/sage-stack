@@ -54,3 +54,24 @@ process.on("exit", () => {
   console.error(`A test reached the real home folder (T944, T969). Give each env a scratch HOME:\n${reached.join("\n")}`);
   process.exitCode = 1;
 });
+
+// The shared test setup: one temp folder, scratch homes and a git project, so that no test file copies them.
+const temps = [];
+process.on("exit", () => { for (const dir of temps) rmSync(dir, { recursive: true, force: true }); });
+export function tempDir(prefix, t) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  if (t) t.after(() => rmSync(dir, { recursive: true, force: true }));
+  else temps.push(dir);
+  return dir;
+}
+export const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+export function gitRepo(path, { commit = true } = {}) {
+  childProcess.execFileSync("git", ["init", "-q", "-b", "main", path]);
+  if (commit) childProcess.execFileSync("git", ["-C", path, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  return path;
+}
+export function homeEnv(base, more = {}) {
+  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
+  delete env.SAGE_HOME;
+  return Object.assign(env, more);
+}

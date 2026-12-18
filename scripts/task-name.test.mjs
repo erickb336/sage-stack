@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -21,7 +20,7 @@ const tables = (dir) => ["tasks", "decisions"].map((t) => readFileSync(join(dir,
 const renames = (dir) => rowsOf(dir, "decisions").filter((d) => d.decision.startsWith("name ")).map((d) => [d.task, d.decision, d.why]);
 
 function logbook() {
-  const home = mkdtempSync(join(tmpdir(), "sage-name-")), project = mkdtempSync(join(tmpdir(), "sage-name-project-"));
+  const home = tempDir("sage-name-"), project = tempDir("sage-name-project-");
   const env = { ...process.env, HOME: home, SAGE_HOME: home, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(SPY)}`.trim(), SAGE_TEST_KILLS: join(home, "kills"), SAGE_TEST_PIDS: "{}" };
   const run = (args, cwd) => spawnSync(process.execPath, [TOOL, ...args, "--project", project], { encoding: "utf8", env, cwd, timeout: 60_000 });
   const ok = (...args) => { const r = run(args); assert.equal(r.status, 0, `sage ${args.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };

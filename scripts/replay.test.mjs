@@ -1,14 +1,14 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { briefFor, loadManifest, parseArgs, replay, score, scoreFolder, scoreLines, wilson } from "./replay.mjs";
 
-const scratch = () => mkdtempSync(join(tmpdir(), "sage-replay-"));
+const scratch = () => tempDir("sage-replay-");
 const SHA_A = "a".repeat(40), SHA_B = "b".repeat(40), SHA_C = "c".repeat(40);
 const KNOWN = {
   id: "K1", kind: "known", task: "T1", pr: 1, head: SHA_A, base: SHA_C, goal: "Read the rows file", acceptance: "1. Every row of the file is read.", reason: "a reviewer found it",

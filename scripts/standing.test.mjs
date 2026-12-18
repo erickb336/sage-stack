@@ -1,16 +1,14 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 
 function scratch(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-standing-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-standing-", t);
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}" };
   const project = join(base, "project");
   mkdirSync(project);

@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,8 +13,7 @@ const TOOLS = { claude: at("../plugins/sage/skills/sage/sage.mjs"), codex: at(".
 const MARK = "ZQX-MARKER";
 
 function world(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-misses-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-misses-", t);
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage") };
   delete env.SAGE_HOOKS_STATE;
   mkdirSync(env.HOME, { recursive: true });

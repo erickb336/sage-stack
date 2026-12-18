@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -32,8 +31,7 @@ const WRITE_SAMPLES = [
 ];
 
 function world(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-forms-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-forms-", t);
   const bin = join(base, "bin");
   mkdirSync(bin);
   for (const name of ["ps", "pgrep", "kill"]) writeFileSync(join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });

@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { WATCH_ERROR } from "../packages/sage-board/server.mjs";
@@ -213,7 +212,7 @@ function matrixLogbook(dir, tables, files = {}) {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
 }
 function matrixBoard(state, kind, session, copy = "own", liveState = "building") {
-  const { ledger = [], runs = [], gates = [], decisions = [], landing, lead, stopped, repair } = ITEMS[kind] ?? kind, base = realpathSync(mkdtempSync(join(tmpdir(), "sage-board-matrix-")));
+  const { ledger = [], runs = [], gates = [], decisions = [], landing, lead, stopped, repair } = ITEMS[kind] ?? kind, base = tempDir("sage-board-matrix-");
   try {
     const claude = join(base, "claude"), shared = join(base, "shared"), checkout = join(base, "sample-app"), own = join(shared, MATRIX_FOLDER), old = join(claude, MATRIX_FOLDER), items = copy !== "own" ? old : own;
     const task = (id, title, taskState) => ({ id, title, size: "small", risk: "", route: "build,code-review,qa", state: taskState, branch: "", pr: id === "T1" ? "30" : "", round: "0", keys: "", chief: "C1" });

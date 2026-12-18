@@ -1,7 +1,6 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { requireBrowser } from "./browser-prerequisite.mjs";
@@ -20,7 +19,7 @@ before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
 async function board(t, state, { writes = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-front-")), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date();
+  const dir = tempDir("sage-board-front-"), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const books = writeFrontState(logbooks, now.toISOString(), state);
   const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, ...writes && { stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" } }, { create: createBoardServer });

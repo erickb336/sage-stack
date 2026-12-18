@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import child_process, { execFileSync } from "node:child_process";
 import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { instructionExposure, instructionTestCommands } from "../plugins/sage/core/instruction-inputs.mjs";
@@ -21,8 +20,7 @@ import { tname } from "./task-names.mjs";
 const placesOf = exposure => exposure.duties.flatMap(duty => duty.places.map(place => ({ ...place, text: duty.text })));
 
 function harbor(t, name = "Harbor") {
-  const folder = mkdtempSync(join(tmpdir(), "harbor-"));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const folder = tempDir("harbor-", t);
   const project = join(folder, name), bin = join(folder, "bin");
   mkdirSync(bin);
   const fake = join(bin, "gh");

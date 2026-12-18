@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { gitEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -19,7 +18,6 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/#overview", import.meta.url).pathname);
 const SHOTS = process.env.BOARD_SHOTS ?? null;
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const PROJECTS = ["harbor", "orchard", "quarry", "summit", "tundra", "valley", "willow"];
 let browser;
 before(async () => { browser = await chromium.launch(); });
@@ -34,7 +32,7 @@ function repository(base, name) {
 }
 
 async function openBoard(t, { viewport = { width: 1440, height: 1000 }, duringRead = null } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-archive-browser-"));
+  const base = tempDir("sage-board-archive-browser-");
   const saved = { ...process.env };
   const fakes = join(base, "fakes");
   mkdirSync(fakes);

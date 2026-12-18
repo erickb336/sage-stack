@@ -1,8 +1,6 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -26,8 +24,7 @@ const phrases = [
 ];
 
 function hook(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-intent-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-intent-", t);
   const env = { ...process.env, HOME: join(dir, "user"), SAGE_HOME: join(dir, "book"), SAGE_HOOKS_STATE: join(dir, "hook"), GH_CONFIG_DIR: join(dir, "gh") };
   return (prompt, extra = {}) => {
     const result = spawnSync(process.execPath, [HOOK], {

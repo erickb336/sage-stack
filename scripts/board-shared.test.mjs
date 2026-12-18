@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { syncBuiltinESMExports } from "node:module";
@@ -44,8 +43,7 @@ const task = (id, title, state, fields = {}) => ({ id, title, size: "small", rou
 const run = (id, taskId, role, status, started, fields = {}) => ({ id, task: taskId, role, round: "0", status, started, ...fields });
 
 function world(t, { bindings } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-shared-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-board-shared-", t);
   const claudeRoot = join(base, "claude", "sage"), codexRoot = join(base, "codex", "sage"), shared = join(base, "shared");
   const checkout = join(base, "lantern"), harbor = join(base, "harbor");
   for (const [dir, repo] of [[checkout, "lantern"], [harbor, "harbor"]]) { mkdirSync(join(dir, ".git"), { recursive: true }); writeFileSync(join(dir, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:sample-owner/${repo}.git\n`); }
@@ -261,8 +259,7 @@ test("T1289: the server stays live while one logbook is over its read limit: the
 });
 
 test("F-T624-1: a slot joins the run of its own source when a legacy project runs the same run id in Claude and Codex", t => {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-shared-twin-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-board-shared-twin-", t);
   const claudeRoot = join(base, "claude"), codexRoot = join(base, "codex");
   for (const root of [claudeRoot, codexRoot]) logbook(join(root, "app-aaaaaa"), { tasks: [task("T1", "Twin", "building")], runs: [run("R3", "T1", "code-reviewer", "running", iso(-5 * MIN))] }, LEGACY);
   const dir = join(claudeRoot, ".hooks", "slots", "slot-1");
@@ -465,8 +462,7 @@ test("T633 (Q3): the in-session board of an unlinked clone does not show a share
 });
 
 test("T633: one project with two linked clones: the board of this project from either clone, the owner when one is gone, one Agents group", t => {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-clones-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-board-clones-", t);
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
   delete env.SAGE_HOME;
   const a = join(base, "lantern"), b = join(base, "lantern-b");

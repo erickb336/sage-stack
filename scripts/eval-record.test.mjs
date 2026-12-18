@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync as rawSpawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -22,8 +21,7 @@ const denied = (out) => out?.hookSpecificOutput?.permissionDecision === "deny";
 const rows = (dir, name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)) : []);
 
 function project(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-eval-record-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-eval-record-", t);
   const folder = join(dir, "project");
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "hooks"), CODEX_HOME: join(dir, "codex") };
   mkdirSync(env.HOME);

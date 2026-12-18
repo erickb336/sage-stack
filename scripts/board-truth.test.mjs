@@ -1,7 +1,6 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { boardOverview, buildBoardModel, readBoardSources, taskPanel } from "../packages/sage-core/index.mjs";
@@ -9,8 +8,7 @@ import { writeSampleLogbooks } from "./board-sample.mjs";
 
 const NOW = new Date(Date.parse("2026-11-15T12:00:00Z")).toISOString();
 function sample(t, change = null) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-truth-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-truth-", t);
   const sources = writeSampleLogbooks(join(dir, "sample"), { now: NOW });
   change?.(sources);
   const model = buildBoardModel(readBoardSources(sources, { now: Date.parse(NOW) }), { now: NOW }), overview = boardOverview(model);

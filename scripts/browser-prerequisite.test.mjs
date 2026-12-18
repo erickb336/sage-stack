@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
@@ -12,8 +11,7 @@ import { testFiles } from "./test-commands.mjs";
 const helper = () => import("./browser-prerequisite.mjs");
 const browserFiles = () => testFiles(join(import.meta.dirname, "..")).browser.filter(file => file.endsWith("-browser.test.mjs"));
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), "browser-prerequisite-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("browser-prerequisite-", t);
   const directory = join(root, "chromium_headless_shell-1193"), executable = join(directory, "chrome-headless-shell"), marker = join(directory, "INSTALLATION_COMPLETE");
   const calls = [];
   const data = { pin: "1.55.1", version: "1.55.1", coreVersion: "1.55.1", coreDependency: "1.55.1", directory, executable, marker, cli: join(root, "cli.js"), chromium: { launch: async options => { calls.push(options); return { close: async () => calls.push("closed") }; } } };

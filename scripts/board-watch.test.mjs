@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs, { mkdtempSync, mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
@@ -37,7 +36,7 @@ function logbook(path, { now }) {
 }
 
 test("T1293: a change to each file that the board reader reads starts a refresh; lock, temporary, status.md and other files beside the roots do not", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-watch-")), now = new Date().toISOString();
+  const dir = tempDir("sage-board-watch-"), now = new Date().toISOString();
   const root = join(dir, "source"), book = join(root, "project-abcdef"), shared = join(dir, "shared"), sharedBook = join(shared, "shared-abcdef");
   logbook(book, { now }); logbook(sharedBook, { now });
   writeFileSync(join(root, "config.json"), "{}"); mkdirSync(join(shared, "moves"));
@@ -88,7 +87,7 @@ test("T1293: a change to each file that the board reader reads starts a refresh;
 });
 
 test("T1322: a hook note, an action line or a slot renewal walks no folder; a folder that comes, goes, moves or is replaced is watched, also when the new folder has the old inode number (Linux reuses it at once); the 60 s build heals a missed event, also of a folder that kept its inode number", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-walk-")), now = new Date().toISOString();
+  const dir = tempDir("sage-board-walk-"), now = new Date().toISOString();
   const root = join(dir, "source"), book = join(root, "project-abcdef"), actions = join(book, "actions"), slots = join(root, ".hooks", "slots");
   logbook(book, { now });
   mkdirSync(actions); writeFileSync(join(actions, "R1.jsonl"), "");

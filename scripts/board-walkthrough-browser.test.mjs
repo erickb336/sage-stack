@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -29,7 +28,7 @@ function addRows(dir, table, rows) {
 }
 
 async function board(t, { empty = false, noTasks = false, judge = null } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-walkthrough-")), saved = process.env.SAGE_WORKTREES, now = new Date().toISOString();
+  const dir = tempDir("sage-board-walkthrough-"), saved = process.env.SAGE_WORKTREES, now = new Date().toISOString();
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   mkdirSync(join(dir, "logbooks"), { recursive: true });
@@ -336,7 +335,7 @@ test("T1159 F-T1159-41, F-T1159-43: Back to the Overview from a page that a link
 });
 
 test("F-T1084-1: the walkthrough recorder stops at a frame with local text and writes no GIF; a clean run writes the GIF where it is told", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-walk-record-")), fake = join(dir, "ffmpeg"), calls = join(dir, "ffmpeg.log");
+  const dir = tempDir("sage-walk-record-"), fake = join(dir, "ffmpeg"), calls = join(dir, "ffmpeg.log");
   writeFileSync(fake, `#!/usr/bin/env node\nconst fs = require("fs"), a = process.argv.slice(2);\nif (a.includes("-version")) { console.log("ffmpeg version 7.1 sample"); process.exit(0); }\nfs.appendFileSync(${JSON.stringify(calls)}, a.join(" ") + "\\n");\nfs.writeFileSync(a[a.length - 1], "GIF89a sample");\n`, { mode: 0o755 });
   const saved = Object.fromEntries(["FFMPEG", "HOME", "USER", "LOGNAME"].map(name => [name, process.env[name]]));
   t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; rmSync(dir, { recursive: true, force: true }); });
@@ -360,7 +359,7 @@ test("F-T1084-1: the walkthrough recorder stops at a frame with local text and w
 });
 
 test("T1185: the tour shows every board page under its own caption, with sample data, and writes the video where it is told (at 2 fps, so CI stays fast)", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-walk-tour-")), fake = join(dir, "ffmpeg"), calls = join(dir, "ffmpeg.log");
+  const dir = tempDir("sage-walk-tour-"), fake = join(dir, "ffmpeg"), calls = join(dir, "ffmpeg.log");
   writeFileSync(fake, `#!/usr/bin/env node\nconst fs = require("fs"), a = process.argv.slice(2);\nif (a.includes("-version")) { console.log("ffmpeg version 7.1 sample"); process.exit(0); }\nfs.appendFileSync(${JSON.stringify(calls)}, a.join(" ") + "\\n");\nfs.writeFileSync(a[a.length - 1], "sample video");\n`, { mode: 0o755 });
   const saved = Object.fromEntries(["FFMPEG", "HOME", "USER", "LOGNAME"].map(name => [name, process.env[name]]));
   t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; rmSync(dir, { recursive: true, force: true }); });

@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -17,7 +16,7 @@ const READS = /^(?:pulls\/\d+\/reviews|activity\?|collaborators\/)/;
 let w;
 
 before(() => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-approval-"));
+  const dir = tempDir("sage-approval-");
   const project = join(dir, "project"), answers = join(dir, "gh.json"), log = join(dir, "gh.log");
   execFileSync("git", ["init", "-q", "-b", "main", project]);
   const git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).trim();

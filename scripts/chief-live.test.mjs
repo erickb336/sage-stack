@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { gitEnv, tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,12 +16,10 @@ import { renderBoardText } from "../plugins/sage/core/board-render.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const CLAUDE_HOOK = at("../plugins/sage/hooks/sage-hook.mjs"), DISPATCH = pathToFileURL(at("../plugins/sage-codex/hooks/dispatch.mjs")).href;
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const MINUTE = 60_000;
 
 function scratch(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-chief-live-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-chief-live-", t);
   const fakes = join(base, "fakes");
   mkdirSync(fakes);
   writeFileSync(join(fakes, "gh"), "#!/bin/sh\necho fake-gh >&2\nexit 1\n");
@@ -380,8 +377,7 @@ test("the board model lists each chief with provider, name, sage mode, autopilot
 
 const HOUR = 60 * MINUTE, T0 = Date.parse("2026-11-17T10:00:00.000Z"), STARTED = Date.parse("2026-11-17T08:00:00.000Z");
 function fakeWorld(t, probe) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-session-record-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-session-record-", t);
   const tool = { locate: () => ({ dir, shared: true, row: { root: "/work/app" } }), chiefFor: () => "C1", sessionProbe: () => probe.current };
   const beat = (last, now, pid, mode = { sageMode: true, autopilot: false }) => chiefBeat({ last, mode, now, project: "/work/app", native: "s1", provider: "claude", tool, env: {}, pid });
   return { dir, tool, beat, record: () => liveRecord(json(join(dir, "live", "C1.json"))) };
@@ -640,8 +636,7 @@ test("F-T1172-9: a Codex beat records the start mark's pid only while it is stil
 
 test("F-T1172-6: a slot's sweep drops the Claude slots of a stopped session, and keeps the slots of a live one", async (t) => {
   const { slotsFor } = await import(pathToFileURL(CLAUDE_HOOK).href);
-  const dir = mkdtempSync(join(tmpdir(), "sage-slots-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-slots-", t);
   const theirs = slotsFor(join(dir, "slots"), "claude-b", Date.now(), "claude-b"), mine = slotsFor(join(dir, "slots"), "claude-a", Date.now(), "claude-a");
   const count = () => readdirSync(join(dir, "slots")).filter((name) => name.startsWith("slot-")).length;
   for (let k = 0; k < 3; k++) assert.deepEqual(theirs.take("app", `call-${k}`, { role: "sage:implementer" }), { ok: true });

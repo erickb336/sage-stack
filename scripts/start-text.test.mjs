@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, cpSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
@@ -14,8 +13,7 @@ const copyPlugin = (folder) => {
 };
 
 test("T1109: the start text sizes are the same at a short and a very long checkout path", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-start-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-start-", t);
   const short = copyPlugin(join(dir, "s"));
   const long = copyPlugin(join(dir, ...Array.from({ length: 12 }, (_, i) => `a-very-long-checkout-folder-${i}`), "plugins", "sage"));
   assert.ok(long.length > 200, `the long path has ${long.length} characters`);

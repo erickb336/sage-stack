@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -11,8 +10,7 @@ import { fileURLToPath } from "node:url";
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 
 function world(t, { remote = "https://github.com/example/sample.git" } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-t1442-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-t1442-", t);
   const fakes = join(base, "fakes"), calls = join(base, "gh-calls"), pulls = join(base, "pulls");
   mkdirSync(fakes);
   mkdirSync(pulls);

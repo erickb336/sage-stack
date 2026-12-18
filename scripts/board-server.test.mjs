@@ -1,11 +1,10 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs, { appendFileSync, chmodSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
@@ -39,7 +38,7 @@ const has = (model, text) => JSON.stringify(model).includes(text);
 const BOARD_POLICY = "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
 
 async function fixture(t, { missing = false, before, quiet = false, probe, ...options } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-server-")), root = join(dir, "source");
+  const dir = tempDir("sage-board-server-"), root = join(dir, "source");
   if (!missing) populate(root);
   const project = join(root, "project-abcdef");
   before?.(project, root);
@@ -372,8 +371,7 @@ test("T314 R1042-2: a bad name or archived value in a logbook's config.json is a
 });
 
 test("F-T216-19: a root that appears while the board starts does not stop the start, and close ends", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-server-")), root = join(dir, "source");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-server-", t), root = join(dir, "source");
   const server = createBoardServer({ sources: [{ id: "sample", path: root, label: "Sample source" }], port: await boardCommandPort() });
   const within = (promise, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} did not finish`)), 10_000).unref())]);
   const started = server.start();
@@ -623,8 +621,7 @@ test("F-T1158-3: while the board shows its last good copy, a read that changes t
 });
 
 test("F-T1498-16: a watcher that coalesces probe events can report readiness, then the board must go idle", async t => {
-  const probe = mkdtempSync(join(tmpdir(), "sage-board-probe-"));
-  t.after(() => rmSync(probe, { recursive: true, force: true }));
+  const probe = tempDir("sage-board-probe-", t);
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const idle = Promise.withResolvers(), turn = () => new Promise(done => setImmediate(done));
   let report, waiting = false, ready = false;

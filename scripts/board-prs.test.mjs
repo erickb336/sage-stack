@@ -1,7 +1,6 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
@@ -16,7 +15,7 @@ const KEY = id => `shared/sample-app-abc123/${id}`;
 const REPOSITORY = "https://github.com/sample-owner/sample-app";
 
 function rows(t, change = null) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-prs-")), before = process.env.SAGE_WORKTREES;
+  const dir = tempDir("sage-board-prs-"), before = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   t.after(() => { if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; rmSync(dir, { recursive: true, force: true }); });
   const logbook = writePrLogbook(dir, NOW);

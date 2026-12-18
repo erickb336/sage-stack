@@ -1,7 +1,6 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { requireBrowser } from "./browser-prerequisite.mjs";
@@ -49,7 +48,7 @@ async function openPage(t, origin, now, { renders = false, hash = "" } = {}) {
 }
 
 async function sampleBoard(t, { port = 0, app = APP } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-delta-browser-")), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date();
+  const dir = tempDir("sage-board-delta-browser-"), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   mkdirSync(logbooks, { recursive: true });
   writeTasksLogbook(logbooks, join(dir, "worktrees"), now.toISOString(), { agents: true, about: true });
@@ -66,8 +65,7 @@ const shownProjects = page => page.locator("main [data-level=all] [data-rung]").
 
 test("F-T1310-3: a page that is open across a board update, with an app build that is not the board's, loads the board's page again and shows the board", async t => {
   const first = await sampleBoard(t), page = await openPage(t, first.origin, first.now);
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-newer-app-")), newer = "app-SAMPLE01.js";
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-newer-app-", t), newer = "app-SAMPLE01.js";
   const built = new URL("../plugins/sage/board/app/", import.meta.url).pathname, manifest = JSON.parse(readFileSync(join(built, "manifest.json"), "utf8"));
   cpSync(built, dir, { recursive: true });
   renameSync(join(dir, manifest.script), join(dir, newer));

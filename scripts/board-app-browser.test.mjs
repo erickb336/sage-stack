@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -21,7 +20,7 @@ before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
 async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false, edit, path = "/app/#overview", boardClock, init } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-app-browser-")), root = join(dir, "logbooks");
+  const dir = tempDir("sage-board-app-browser-"), root = join(dir, "logbooks");
   const project = writeAppLogbook(root, new Date().toISOString());
   edit?.(project, root);
   const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...(boardClock && { clock: boardClock }) });
@@ -104,7 +103,7 @@ const watchPage = () => {
 };
 
 async function restarted(t, { saved = true, clock = false, path } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-app-saved-")), root = join(dir, "logbooks");
+  const dir = tempDir("sage-board-app-saved-"), root = join(dir, "logbooks");
   writeAppLogbook(root, new Date().toISOString());
   const options = { sources: [{ id: "sample", path: root, label: "Sample" }], app: APP, stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" };
   if (saved) {
@@ -439,8 +438,7 @@ test("F-T1168-8: a board that only reads says so once on the Overview, and gives
 });
 
 test("F-T1186-3, F-T1186-5, F-T1186-4: the Overview renders its Pick-ups list; the stopped chief's card and Sessions row say where its work went, with a date for an older pick-up", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-app-pickups-")), shared = join(dir, "shared"), checkout = join(dir, "app"), now = Date.now(), at = h => new Date(now - h * 3_600_000).toISOString();
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-app-pickups-", t), shared = join(dir, "shared"), checkout = join(dir, "app"), now = Date.now(), at = h => new Date(now - h * 3_600_000).toISOString();
   mkdirSync(join(checkout, ".git"), { recursive: true });
   const project = writeAppLogbook(shared, new Date(now).toISOString()), picked = at(13);
   writeFileSync(join(shared, "bindings.tsv"), `root\tfolder\tcommits\tat\n${checkout}\tsample-app-abc123\t${"a".repeat(40)}\t2026-10-01T00:00:00Z\n`);

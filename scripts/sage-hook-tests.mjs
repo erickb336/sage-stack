@@ -1,10 +1,10 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync as rawExecFileSync, spawn, spawnSync as rawSpawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { hostname, tmpdir } from "node:os";
@@ -42,7 +42,7 @@ const keptBy = (owner, place, how = {}) => {
 const LAUNCHER = [fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url)), "sage-hook.mjs"];
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const { slotsFor, handle: hookHandle } = await import(HOOK);
-const SIDE_DIR = mkdtempSync(join(tmpdir(), "sage-side-"));
+const SIDE_DIR = tempDir("sage-side-");
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 function appendRows(dir, table, rows) {
   const file = join(dir, `${table}.tsv`);
@@ -56,7 +56,7 @@ const BRIEF = ["GOAL fix it", "SCOPE src/", "CONTEXT none", "DECISIONS none", "A
 const PARTS = 20;
 const test = splitTest(PARTS, globalThis.SAGE_HOOK_PART, { timeout: 300_000 });
 function session(env = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-hook-"));
+  const dir = tempDir("sage-hook-");
   const vars = { ...process.env, PATH: `${FAKE_GH}:${process.env.PATH}`, HOME: join(dir, "fake-home"), SAGE_HOOKS_STATE: join(dir, "state"), SAGE_HOME: join(dir, "home"), SAGE_SHARED_HOME: join(dir, "shared-root"), ...env };
   const bound = new Set();
   const fixtureLeads = new Map(), fixtureRuns = new Map();
@@ -135,7 +135,7 @@ const edit = (extra) => tool("Edit", { file_path: "/x/a.js" }, extra);
 const fileToolsOf = (extra) => [edit(extra), tool("Write", { file_path: "/x/a.js", content: "x" }, extra),
   tool("MultiEdit", { file_path: "/x/a.js", edits: [] }, extra), tool("NotebookEdit", { notebook_path: "/x/a.ipynb", new_source: "x" }, extra)];
 const checkout = (branch) => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-checkout-"));
+  const dir = tempDir("sage-checkout-");
   spawnSync("git", ["init", "-q", "-b", branch, dir]);
   spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]);
   spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/acme/project.git"]);
@@ -219,7 +219,7 @@ test("T398 F-R1517-1: when the hook cannot read or save its state, it refuses th
   const refusedAll = (s, why, ms) => {
     for (const call of fileToolsOf(chief)) assert.match(denied(s.sendRaw(call, ms)) ?? "", /could not check|the chief does not change files outside its scratch places/, `${why}: ${call.tool_name}`);
   };
-  const file = join(mkdtempSync(join(tmpdir(), "sage-file-")), "not-a-folder");
+  const file = join(tempDir("sage-file-"), "not-a-folder");
   writeFileSync(file, "");
   refusedAll(session({ SAGE_HOOKS_STATE: join(file, "state") }), "the state folder is under a file");
   for (const text of ["null", '"x"', "5", "true", "[]"]) {
@@ -240,7 +240,7 @@ test("T398 F-R1517-1: when the hook cannot read or save its state, it refuses th
 });
 
 test("T398 F-R1515-1: a chief subagent never uses the file tools, in any mode; memory notes stay allowed", () => {
-  const root = mkdtempSync(join(tmpdir(), "sage-memory-"));
+  const root = tempDir("sage-memory-");
   mkdirSync(join(root, "config", "projects"), { recursive: true });
   const s = session({ CLAUDE_CONFIG_DIR: join(root, "config") });
   const chief = { agent_id: "c1", agent_type: "sage:chief-of-staff", cwd: root };
@@ -292,7 +292,7 @@ test("T398 R1532-3: the hook refuses a state over 1 MB, and does not crash", () 
 
 test("T398 R1532-2: the hook never writes through a link at its temporary name, and replaces a stale one of its own", () => {
   const chief = CHIEF_AGENT;
-  const preload = join(mkdtempSync(join(tmpdir(), "sage-pid-")), "pid.mjs");
+  const preload = join(tempDir("sage-pid-"), "pid.mjs");
   writeFileSync(preload, 'Object.defineProperty(process, "pid", { value: 4242 });\n');
   const s = session({ NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` });
   mkdirSync(join(s.dir, "state"));
@@ -311,7 +311,7 @@ test("T398 R1532-2: the hook never writes through a link at its temporary name, 
 });
 
 test("T347: in sage mode the chief writes only Markdown files of its own memory folder", () => {
-  const root = mkdtempSync(join(tmpdir(), "sage-memory-"));
+  const root = tempDir("sage-memory-");
   const config = join(root, "config"), memory = join(config, "projects", "-x-workspace-app", "memory"), outside = join(root, "outside");
   mkdirSync(memory, { recursive: true });
   mkdirSync(join(memory, "sub.md"));
@@ -675,7 +675,7 @@ test("T536: no push reaches the default branch through a remote with another nam
 });
 
 const FAKE_GH = (() => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-fake-gh-"));
+  const dir = tempDir("sage-fake-gh-");
   writeFileSync(
     join(dir, "other.cjs"),
     `#!/usr/bin/env node
@@ -756,7 +756,7 @@ test("the first creation of main on GitHub, in the one gh api form, asks the use
   const off = session();
   assert.equal(off.send(bash(CREATE)), undefined, "outside sage mode the hook judges nothing");
   assert.equal(asked(s.send(bash(CREATE))), ASKED, "GH_HOST and GH_REPO in the session do not change where the hook looks");
-  const bare = mkdtempSync(join(tmpdir(), "sage-no-repo-"));
+  const bare = tempDir("sage-no-repo-");
   assert.equal(asked(s.send(bash(CREATE, bare))), ASKED, "the folder is not read: the same answer from a folder that is not a git repo (DASH-C-SHELL-EXPANSION)");
   for (const command of [
     `gh api repos/o/r/git/refs -f sha=${ROOT_SHA} -f ref=refs/heads/main --method POST --hostname github.com`,
@@ -1484,7 +1484,7 @@ test("the merge rule refuses a merge after a long command (F-R79-2); the 1 MB pa
 
 test("the merge check refuses a merge when it cannot run, the hook refuses a merge or a push when it fails, and it still answers nothing to other commands", () => {
   const s = autopilotSession();
-  const plugin = mkdtempSync(join(tmpdir(), "sage-plugin-"));
+  const plugin = tempDir("sage-plugin-");
   cpSync(dirname(dirname(HOOK)), plugin, { recursive: true });
   writeFileSync(join(plugin, "skills/sage/sage.mjs"), 'throw new Error("a broken state tool");\n');
   const send = (event, env = s.vars) => spawnSync("node", [join(plugin, "hooks/sage-hook.mjs")], { input: JSON.stringify({ session_id: "s1", ...event }), encoding: "utf8", env });
@@ -1493,7 +1493,7 @@ test("the merge check refuses a merge when it cannot run, the hook refuses a mer
   assert.match(denied(JSON.parse(broken.stdout || "{}")) ?? "", /the merge check refuses: it could not run \(a broken state tool\)/);
   const other = send(bash("git status"));
   assert.deepEqual([other.stdout, other.status], ["", 0]);
-  const file = join(mkdtempSync(join(tmpdir(), "sage-file-")), "not-a-folder");
+  const file = join(tempDir("sage-file-"), "not-a-folder");
   writeFileSync(file, "");
   const r = spawnSync("node", LAUNCHER, { input: JSON.stringify({ session_id: "s2", agent_type: "sage:chief-of-staff", ...bash(MERGE) }), encoding: "utf8", env: { ...s.vars, SAGE_HOOKS_STATE: join(file, "state") } });
   assert.equal(r.status, 0, r.stderr);
@@ -1505,14 +1505,14 @@ test("the merge check refuses a merge when it cannot run, the hook refuses a mer
 test("the hook runs also when its path goes through a symbolic link", () => {
   const s = session();
   s.send(prompt("sage mode"));
-  const link = join(mkdtempSync(join(tmpdir(), "sage-link-")), "sage");
+  const link = join(tempDir("sage-link-"), "sage");
   symlinkSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), link);
   const r = spawnSync("node", [join(link, "hooks/launcher.mjs"), "sage-hook.mjs"], { input: JSON.stringify({ session_id: "s1", ...bash(MERGE) }), encoding: "utf8", env: s.vars });
   assert.match(denied(JSON.parse(r.stdout || "{}")) ?? "", /autopilot is off/);
 });
 
 test("a refusal says merge check, and escapes the control characters of its reason", () => {
-  const home = join(mkdtempSync(join(tmpdir(), "sage-esc-")), "home\u001b[31m");
+  const home = join(tempDir("sage-esc-"), "home\u001b[31m");
   writeFileSync(home, "");
   const s = session({ SAGE_HOME: home });
   s.send(prompt("sage mode"));
@@ -1688,7 +1688,7 @@ test("an agent never runs a command outside the sandbox; the chief may (T83)", (
 });
 
 test("when the rule cannot run, every command and file change of an agent is refused (fail closed); the chief is unchanged (T83 F2)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-loop-"));
+  const dir = tempDir("sage-loop-");
   const loop = join(dir, "loop");
   symlinkSync(loop, loop);
   const s = session({ SAGE_HOME: loop });
@@ -1764,7 +1764,7 @@ test("K2 (T336), T337, T815: a logbook file's name outside the roots is no logbo
   const names = [...Object.keys(TABLES).map((t) => `${t}.tsv`), "config.json", "standing.md", "status.md", "observations.json"];
   const s = session();
   s.send(prompt("sage mode"));
-  const work = mkdtempSync(join(tmpdir(), "sage-k2-"));
+  const work = tempDir("sage-k2-");
   for (const name of names) {
     assert.match(denied(s.send(bash(`echo x >> ${name}`, work))) ?? "", CHIEF_SHELL, `outside the roots: ${name} meets the chief's write rule (T960), not the logbook rule`);
     assert.match(denied(s.send(bash(`echo x >> ${join(s.vars.SAGE_HOME, "p", name)}`, work))) ?? "", ONLY_TOOL, `in the sage root: ${name}`);
@@ -1833,7 +1833,7 @@ test("S-CASE: a file tool's path under the sage root in another case or Unicode 
     assert.match(denied(s.send(write)) ?? "", /the chief never writes under the sage root/, `chief: ${file}`);
   }
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(s.dir, "HOME-notes.md") }, { cwd: s.dir }), ...AGENT })), undefined, "a file next to the root");
-  const accent = session({ SAGE_HOME: join(mkdtempSync(join(tmpdir(), "sage-")), "caf\u00e9") });
+  const accent = session({ SAGE_HOME: join(tempDir("sage-"), "caf\u00e9") });
   mkdirSync(accent.vars.SAGE_HOME, { recursive: true });
   const nfd = join(accent.vars.SAGE_HOME.normalize("NFD"), "p", "ledger.tsv");
   assert.notEqual(nfd, join(accent.vars.SAGE_HOME, "p", "ledger.tsv"));
@@ -1949,7 +1949,7 @@ test("S-WTLINK: an agent's link to the sage root is refused; a write through a l
 });
 
 test("S-FOLD: a long s (ſ) or the st ligature (ﬆ), which APFS folds to s and st, still names the sage root or a logbook file (T83)", () => {
-  const s = project({ SAGE_HOME: join(mkdtempSync(join(tmpdir(), "sage-")), "st-home") });
+  const s = project({ SAGE_HOME: join(tempDir("sage-"), "st-home") });
   mkdirSync(s.vars.SAGE_HOME, { recursive: true });
   const st = s.vars.SAGE_HOME.replace(/st-home$/, "ﬆ-home");
   for (const command of [`printf x > ${st}/proj-x/new.md`, `printf x > ${st}/proj-x/ﬆatus.md`]) {
@@ -1959,7 +1959,7 @@ test("S-FOLD: a long s (ſ) or the st ligature (ﬆ), which APFS folds to s and 
 });
 
 test("S-DOTDOT: a file tool's path with .. after a link is resolved through the link, so a Write into the sage root is refused (T83)", () => {
-  const base = mkdtempSync(join(tmpdir(), "sage-"));
+  const base = tempDir("sage-");
   const s = project({ SAGE_HOME: join(base, "sage") });
   mkdirSync(join(base, "x"));
   symlinkSync(join(base, "x"), join(s.w1, "l"));
@@ -2035,7 +2035,7 @@ test("T386: the chief's harmless command passes with a logbook name or an apostr
 
 test("C3, T815: a SAGE_HOME or CLAUDE_CONFIG_DIR set to a folder passes, for an agent and the chief; a literal write into the sage root is refused", () => {
   const s = session();
-  const scratch = mkdtempSync(join(tmpdir(), "sage-scratch-"));
+  const scratch = tempDir("sage-scratch-");
   const allowed = [
     `SAGE_HOME=${scratch} npm test > ${scratch}/log.txt`,
     `SAGE_HOME=${scratch} npm test > ${scratch}/log.txt 2>&1`,
@@ -2054,7 +2054,7 @@ test("C3, T815: a SAGE_HOME or CLAUDE_CONFIG_DIR set to a folder passes, for an 
 });
 
 test("C4: a file tool's path to a sage root that does not exist yet is compared in any case and compatibility form (T83)", () => {
-  const s = session({ SAGE_HOME: join(mkdtempSync(join(tmpdir(), "sage-")), "case-st") });
+  const s = session({ SAGE_HOME: join(tempDir("sage-"), "case-st") });
   const at = dirname(s.vars.SAGE_HOME);
   for (const file of [join(at, "CASE-ST", "ledger.tsv"), join(at, "ca\u017Fe-\uFB06", "p", "tasks.tsv")]) {
     const write = tool("Write", { file_path: file, content: "x" }, { cwd: s.dir });
@@ -2065,7 +2065,7 @@ test("C4: a file tool's path to a sage root that does not exist yet is compared 
 });
 
 const READ_ONLY_ROLES = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "pe", "lead"];
-const SCRATCH = mkdtempSync(join(tmpdir(), "sage-scratch-"));
+const SCRATCH = tempDir("sage-scratch-");
 const CHIEF_SHELL = /^sage: sage mode is on, so the chief does not change files, also not from the shell: /;
 const expectPass = (answer, chiefWrite, message) => (chiefWrite ? assert.match(denied(answer) ?? "", CHIEF_SHELL, message) : assert.equal(denied(answer), undefined, message));
 const SHELL_WRITES = ["sed -i '' 's/a/b/' README.md", "sed -i.bak s/a/b/ src/app.js", "echo x > README.md", "printf x >> notes.txt",
@@ -2455,7 +2455,7 @@ test("T931: in sage mode a lead's state-tool command and a reviewer's reads pass
 const SYSTEM_PATH = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
 const STASHES = ["git stash", "git stash push -m wip", "git stash save wip", "git stash pop", "git stash apply stash@{0}", "git stash drop", "git stash clear", "git stash list", "git stash show -p", "git -C /x/repo stash", "git --git-dir=/x/repo/.git stash pop", "git --git-dir /x/repo/.git stash", "cd /x && git stash", "sh -c 'git stash'"];
 const FAKES = (() => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-fakes-"));
+  const dir = tempDir("sage-fakes-");
   writeFileSync(join(dir, "ps"), "#!/bin/sh\necho 'Sat Jan  1 00:00:00 2000'\n");
   for (const name of ["kill", "pgrep", "pkill", "launchctl"]) writeFileSync(join(dir, name), "#!/bin/sh\nexit 0\n");
   for (const name of ["ps", "kill", "pgrep", "pkill", "launchctl"]) chmodSync(join(dir, name), 0o755);
@@ -2467,7 +2467,7 @@ const FAKES = (() => {
 
 test("T1446: an agent runs a claude or codex plugin command only with a scratch HOME and config folder in the same command (the R7185 replay)", () => {
   const s = session({ PATH: `${FAKES}:${FAKE_GH}:${process.env.PATH}` });
-  const home = s.vars.HOME, scratch = join(mkdtempSync(join(tmpdir(), "sage-r7185-")), "home");
+  const home = s.vars.HOME, scratch = join(tempDir("sage-r7185-"), "home");
   const R7185 = [`claude plugin marketplace add ${FEATURE}`, "claude plugin marketplace add erickb336/sage-stack", "claude plugin install sage@sage", "claude plugin list"];
   const FIX = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: .*With the real home, it changes the owner's installed plugins and marketplace clones\. Set the homes in the same command.*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin .*HOME=<scratch> CODEX_HOME=<scratch>\/\.codex codex plugin /;
   const refused = (command, why) => assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "passed", why ?? FIX, command);
@@ -3180,7 +3180,7 @@ test("T229, T1059: the board config rule refuses the ordinary shapes, the board'
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
   const BOARD = fileURLToPath(new URL("../plugins/sage/board/cli.mjs", import.meta.url));
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-rule-")), home = join(dir, "home"), folder = join(home, ".config", "sage-board"), config = join(folder, "board.json");
+  const dir = tempDir("sage-board-rule-"), home = join(dir, "home"), folder = join(home, ".config", "sage-board"), config = join(folder, "board.json");
   mkdirSync(folder, { recursive: true }); writeFileSync(config, "{}\n"); writeFileSync(join(folder, "board.log"), "log\n");
   mkdirSync(join(dir, "other", "sage-board"), { recursive: true }); writeFileSync(join(dir, "other", "sage-board", "board.json"), "{}\n");
   symlinkSync(config, join(dir, "plain-name.txt"));
@@ -3467,7 +3467,7 @@ test("T94: the chief's text and the state tool's skill spell the state tool unqu
 });
 
 test("T94-Q-SPACEPATH: with the plugin in a folder with a space, the chief text gives a note, then a quoted command", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage space-"));
+  const dir = tempDir("sage space-");
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "my plugins", "sage"), { recursive: true });
   const tool = join(dir, "my plugins", "sage", "skills", "sage", "sage.mjs");
   const note = "The plugin path has a space: when the sandbox is on, it needs a plugin path without spaces.";
@@ -3481,7 +3481,7 @@ test("T94-Q-SPACEPATH: with the plugin in a folder with a space, the chief text 
 });
 
 test("T72-C5-STATECMD: with the plugin in a folder with a space, the read-only board note quotes the plugin path and preserves source-qualified gates", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage space-"));
+  const dir = tempDir("sage space-");
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "my plugins", "sage"), { recursive: true });
   const tool = join(dir, "my plugins", "sage", "skills", "sage", "sage.mjs");
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "root"), SAGE_HOOKS_STATE: undefined };
@@ -3515,7 +3515,7 @@ test("T72-C6-OTHER: in sage mode, the chief's gate answer commands pass the hook
 });
 
 test("T94: the hook keeps the mode and autopilot state under the sage root, never in the temp folder", () => {
-  const temp = mkdtempSync(join(tmpdir(), "sage-temp-"));
+  const temp = tempDir("sage-temp-");
   const s = session({ SAGE_HOOKS_STATE: undefined, TMPDIR: temp });
   s.send(prompt("sage mode"));
   s.send(prompt("autopilot on"));
@@ -3526,7 +3526,7 @@ test("T94: the hook keeps the mode and autopilot state under the sage root, neve
 });
 
 test("T94: when the state tool does not load, the hook still keeps its state under the sage root, and still refuses merges and pushes to main", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-broken-"));
+  const dir = tempDir("sage-broken-");
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "sage"), { recursive: true });
   writeFileSync(join(dir, "sage", "skills", "sage", "sage.mjs"), 'throw new Error("the state tool is broken");\n');
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "root"), SAGE_HOOKS_STATE: undefined };
@@ -3548,7 +3548,7 @@ test("T94: when the state tool does not load, or it throws, the hook refuses a n
     ['throw new Error("the state tool is broken");\n', "the state tool is broken"],
     ['export const projectName = () => { throw new Error("the project name cannot be read"); };\n', "the project name cannot be read"],
   ]) {
-    const dir = mkdtempSync(join(tmpdir(), "sage-broken-"));
+    const dir = tempDir("sage-broken-");
     cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "sage"), { recursive: true });
     writeFileSync(join(dir, "sage", "skills", "sage", "sage.mjs"), body);
     const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "root"), SAGE_HOOKS_STATE: undefined };
@@ -3565,7 +3565,7 @@ test("T94: when the state tool does not load, or it throws, the hook refuses a n
 });
 
 test("T94: an old hook state file in the temp folder is ignored, not trusted", () => {
-  const temp = mkdtempSync(join(tmpdir(), "sage-temp-"));
+  const temp = tempDir("sage-temp-");
   mkdirSync(join(temp, "sage-hooks"));
   writeFileSync(join(temp, "sage-hooks", "s1.json"), JSON.stringify({ sage: true, autopilot: true }));
   const s = session({ SAGE_HOOKS_STATE: undefined, TMPDIR: temp });
@@ -3658,7 +3658,7 @@ test("T670-SLICE: a jq slice (.headSha[0:8]) or a Python slice (s[i:j], sha[:8])
 test("T670-ROOTVAR, T815, F-T1210-17: SAGE_HOME set from a variable or to a scratch path passes: an assignment is no write, and the chief's write through a variable set to the scratch folder passes", () => {
   const s = session();
   s.send(prompt("sage mode"));
-  const scratch = mkdtempSync(join(tmpdir(), "sage-scratch-"));
+  const scratch = tempDir("sage-scratch-");
   for (const command of [`S=${scratch}; SAGE_HOME=$S/home/sage node --test a.test.mjs > $S/out.txt 2>&1`, `SAGE_HOME=${scratch}/home/sage node --test a.test.mjs > ${scratch}/out.txt 2>&1`]) {
     assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `agent: ${command}`);
     expectPass(s.send(bash(command)), false, `chief: ${command}`);
@@ -3668,7 +3668,7 @@ test("T670-ROOTVAR, T815, F-T1210-17: SAGE_HOME set from a variable or to a scra
 
 test("R5-DOLLARQUOTE, T815: a test log with echo exit=$? passes; a pattern that names the sage root is a limit, but its literal part still counts", () => {
   const s = session();
-  const scratch = mkdtempSync(join(tmpdir(), "sage-scratch-"));
+  const scratch = tempDir("sage-scratch-");
   assert.equal(denied(s.send(bash(`npm test > ${scratch}/test.log 2>&1; echo exit=$?`, FEATURE, AGENT))), undefined, "$? is no path");
   const root = s.vars.SAGE_HOME;
   assert.match(denied(s.send(bash(`rm -rf ${root}/p/*.tsv`, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, "the literal part before the pattern");
@@ -3713,7 +3713,7 @@ test("F-T815-17, F-T815-6: command -v and -V run nothing; gh api with a bundled 
 });
 
 function scratchSession(extra = () => ({})) {
-  const temp = mkdtempSync(join(tmpdir(), "sage-claude-tmp-"));
+  const temp = tempDir("sage-claude-tmp-");
   const s = session({ CLAUDE_CODE_TMPDIR: temp, ...extra(temp) });
   s.sage("config", "max_agents=20");
   s.send(prompt("sage mode"));
@@ -3728,9 +3728,9 @@ function scratchSession(extra = () => ({})) {
 }
 
 test("T594, T815: the shared root is the sage root's equal: no agent and no chief changes it by its literal path, a link or a file tool", () => {
-  const root = join(mkdtempSync(join(tmpdir(), "sage-shared-")), "shared");
+  const root = join(tempDir("sage-shared-"), "shared");
   const s = session({ SAGE_SHARED_HOME: root });
-  const scratch = mkdtempSync(join(tmpdir(), "sage-scratch-"));
+  const scratch = tempDir("sage-scratch-");
   for (const command of [`cp x ${join(root, "bindings.tsv")}`, `echo x >> ${join(root, "proj-abc123", "ledger.tsv")}`, `ln -s ${root} ${scratch}/link`, `rm -rf ${root}`]) {
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
     assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
@@ -3745,7 +3745,7 @@ test("T594, T815: the shared root is the sage root's equal: no agent and no chie
 });
 
 test("T594, T815: a project's own .sage folder is free; the home's .sage, when it is the shared root, is refused by its path, from ~ and after a cd", () => {
-  const home = mkdtempSync(join(tmpdir(), "sage-home-"));
+  const home = tempDir("sage-home-");
   const s = session({ HOME: home, SAGE_SHARED_HOME: join(home, ".sage") });
   for (const command of ["echo x > .sage/x", "rm -rf .sage/cache", "cp a sub/.sage/b"]) {
     assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `agent: ${command}`);
@@ -3867,7 +3867,7 @@ test("Q4-CASE, T815: the named word keeps the command's own capitals", () => {
 
 test("missing command modules refuse command tools before protected API writes", () => {
   for (const missing of ["hooks/command-reader.mjs", "hooks/command-policy.mjs", "core/command-reader.mjs", "core/command-policy.mjs"]) {
-    const plugin = mkdtempSync(join(tmpdir(), "sage-missing-command-"));
+    const plugin = tempDir("sage-missing-command-");
     cpSync(dirname(dirname(HOOK)), plugin, { recursive: true });
     rmSync(join(plugin, missing), { force: true });
     for (const on of [false, true]) {
@@ -3930,7 +3930,7 @@ test("T196: a first-upload prompt cannot approve another field's target", () => 
 });
 
 function ghAgentSession() {
-  const dir = mkdtempSync(join(tmpdir(), "sage-t197-"));
+  const dir = tempDir("sage-t197-");
   const gh = join(dir, "gh"), linked = join(dir, "linked"), hard = join(dir, "hard");
   writeFileSync(gh, "#!/usr/bin/env node\nthrow Error('fake gh must never execute');\n", { mode: 0o755 });
   symlinkSync(gh, linked); linkSync(gh, hard);
@@ -4059,7 +4059,7 @@ const nested = (role = "sage:qa", id = "child-call", extra = {}) => spawnAgent(r
 const namedQa = (s, id) => tool("Agent", { subagent_type: "sage:qa", prompt: BRIEF, name: leadAdd(s, "qa") }, { tool_use_id: id, ...LEAD });
 const resultOf = (id, agentId, extra = {}, status = "async_launched") => ({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: id, tool_response: { status, agentId }, ...extra });
 const ended = (agent_id, agent_type = "sage:qa", extra = {}) => ({ hook_event_name: "SubagentStop", agent_id, agent_type, stop_hook_active: true, ...extra });
-const LEAD_DIR = mkdtempSync(join(tmpdir(), "sage-leads-"));
+const LEAD_DIR = tempDir("sage-leads-");
 const leadSpawn = (id, n = 1, extra = {}) => tool("Agent", { subagent_type: "sage:lead", prompt: BRIEF, name: `lead-T${n}`, description: `lead-T${n}`, run_in_background: true }, { tool_use_id: id, cwd: LEAD_DIR, ...extra });
 const desktopLead = (id, description, extra = {}) => tool("Agent", { subagent_type: "sage:lead", prompt: BRIEF, description }, { tool_use_id: id, cwd: LEAD_DIR, ...extra });
 function leadRuns(s) {
@@ -4309,7 +4309,7 @@ test("Stale slot lock: a live holder keeps the lock, and a holder that outlives 
 });
 
 test("Stale slot lock: an agent that ends while a live holder keeps the lock frees its slot at the next transaction", () => {
-  const dir = join(mkdtempSync(join(tmpdir(), "sage-busy-end-")), "slots"), lock = join(dir, "..", "slots.lock");
+  const dir = join(tempDir("sage-busy-end-"), "slots"), lock = join(dir, "..", "slots.lock");
   const slots = slotsFor(dir, "s", Date.now(), "s", () => true);
   const lead = (run) => ({ role: "sage:lead", input: {}, lead: { task: "T86", logbook: sha256("logbook"), run, folder: dir } });
   assert.deepEqual(slots.take("p", "first-lead", lead("R1")), { ok: true });
@@ -4354,7 +4354,7 @@ test("T1211 (1): hooks that find the same stale lock take it over, and only one 
 });
 
 test("T1211 (1) F-T1221-1: a hook that saw a stale lock never removes or moves the lock of a hook that took the lock in the meantime", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-lock-")), lock = join(dir, "slots.lock"), old = new Date(Date.now() - LOCK_AGE_MS - 30_000);
+  const dir = tempDir("sage-lock-"), lock = join(dir, "slots.lock"), old = new Date(Date.now() - LOCK_AGE_MS - 30_000);
   mkdirSync(lock);
   utimesSync(lock, old, old);
   const slots = slotsFor(join(dir, "slots"), "s", Date.now(), "s"), real = { statSync: fs.statSync, lstatSync: fs.lstatSync, renameSync: fs.renameSync };
@@ -4482,7 +4482,7 @@ test("F-T1221-3 F-T1221-5: an agent that ends while the lock is busy frees its s
 });
 
 test("F-T1221-6: a holder ends its transaction with no error when its lock is no longer there", () => {
-  const dir = join(mkdtempSync(join(tmpdir(), "sage-gone-lock-")), "slots"), lock = join(dir, "..", "slots.lock");
+  const dir = join(tempDir("sage-gone-lock-"), "slots"), lock = join(dir, "..", "slots.lock");
   const slots = slotsFor(dir, "s", Date.now(), "s");
   assert.doesNotThrow(() => slots.reconcile({ filter: () => { rmSync(lock, { recursive: true }); return []; } }), "another hook took the lock over while this hook held it");
   assert.deepEqual(readdirSync(join(dir, "..")).filter((name) => name.startsWith("slots.lock")), []);
@@ -4524,7 +4524,7 @@ test("T181: unbound child reservations keep a one-hour lease and duplicate Pre d
 
 test("T181: ambiguous starts protect legacy and nested leases until an exact result supplies ownership", async () => {
   const { slotsFor, handle: hookHandle } = await import(HOOK);
-  const dir = mkdtempSync(join(tmpdir(), "sage-mixed-slots-")), at = Date.now();
+  const dir = tempDir("sage-mixed-slots-"), at = Date.now();
   const slots = minute => slotsFor(join(dir, "slots"), "s", at + minute * 60_000);
   const direct = { role: "sage:qa" }, child = { role: "sage:qa", caller: "lead", input: { prompt: BRIEF } };
   assert.deepEqual(slots(0).take("p", "direct", direct), { ok: true });
@@ -4626,7 +4626,7 @@ test("T181: terminal child events cannot consume and release a fresh legacy rese
   assert.deepEqual(failures, [], "old child events cannot release a fresh hook reservation");
   const { slotsFor, handle: hookHandle } = await import(HOOK);
   for (const event of ["bind", "touch"]) {
-    const dir = mkdtempSync(join(tmpdir(), "sage-observed-slots-")), at = Date.now();
+    const dir = tempDir("sage-observed-slots-"), at = Date.now();
     const options = { role: "sage:qa", caller: "lead", input: { prompt: BRIEF } };
     const before = slotsFor(join(dir, "slots"), "s", at);
     assert.deepEqual(before.take("p", "old", options), { ok: true });
@@ -5287,7 +5287,7 @@ test("F-T273-8: a failed, slow or fork read of the head branch refuses the merge
 });
 
 test("T1214 F-T1214-1: a slow GitHub stops the merge check at the hook's 8 s deadline, before Claude's 10 s limit, and the merge is refused with the deadline named", () => {
-  const answers = join(mkdtempSync(join(tmpdir(), "sage-slow-gh-")), "github.json");
+  const answers = join(tempDir("sage-slow-gh-"), "github.json");
   writeFileSync(answers, JSON.stringify({ sleep: 60_000, sleepOn: "pulls/41/files", dates: { [SHA]: "2026-11-21T02:00:00Z" }, merged: [{ number: 50, merged: "2026-11-21T03:00:00Z", files: ["a.txt"] }] }));
   const s = autopilotSession({ SAGE_TEST_GH: answers });
   const reason = denied(s.send(bash(MERGE)));
@@ -5463,7 +5463,7 @@ test("F-T273-14: a lead that the main session stopped starts no child, by its ag
 
 test("F-T273-16: a session holds one lead of a name lead-T<n> in any logbook, and TaskStop by that name stops only it", () => {
   const s = leadSession();
-  const b = mkdtempSync(join(tmpdir(), "sage-project-b-"));
+  const b = tempDir("sage-project-b-");
   const inB = (...args) => spawnSync("node", [TOOL, ...args, "--project", b], { encoding: "utf8", env: s.vars });
   inB("init");
   inB("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small");
@@ -7100,7 +7100,7 @@ test("T621: the move is refused when GitHub does not show a nearly empty reposit
 
 const P = "~/.claude/sage/p", TABLE = `${P}/tasks.tsv`;
 const NEAR = /never writes, moves or removes|cannot read/;
-const rootSession = () => session({ SAGE_HOME: join(mkdtempSync(join(tmpdir(), "sage-t621-")), "lnk") });
+const rootSession = () => session({ SAGE_HOME: join(tempDir("sage-t621-"), "lnk") });
 const linkedProject = (s) => {
   mkdirSync(join(s.vars.SAGE_HOME, "p"), { recursive: true });
   return dirname(s.vars.SAGE_HOME);

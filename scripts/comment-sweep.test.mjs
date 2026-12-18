@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { Lang, parse } from "@ast-grep/napi";
@@ -22,7 +21,7 @@ import { stripComments } from "./strip-comments.mjs";
 const PROJECT = { ".gitattributes": readFileSync(join(ROOT, ".gitattributes"), "utf8") };
 
 function folder(files) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-strip-"));
+  const dir = tempDir("sage-strip-");
   for (const [name, text] of Object.entries({ ...PROJECT, ...files })) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), text);
@@ -164,7 +163,7 @@ test("control: the page reader finds a comment in a page's HTML, its style and i
 });
 
 function pagesIndex() {
-  const root = mkdtempSync(join(tmpdir(), "sage-pages-")), logbook = "sample-abcdef", saved = process.env.SAGE_WORKTREES;
+  const root = tempDir("sage-pages-"), logbook = "sample-abcdef", saved = process.env.SAGE_WORKTREES;
   mkdirSync(join(root, logbook, "pages", "T1"), { recursive: true });
   writeFileSync(join(root, logbook, "pages", "T1", "scripted.html"), "<!DOCTYPE html><p>SAMPLE</p><script>f()</script>");
   writeFileSync(join(root, logbook, "pages", "T1", "notes.txt"), "SAMPLE");

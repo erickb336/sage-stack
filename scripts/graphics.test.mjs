@@ -1,15 +1,13 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
 
 function drawWithEditedRoutes(t, edit) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-graphics-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-graphics-", t);
   mkdirSync(join(dir, "scripts"));
   mkdirSync(join(dir, "packages/sage-core"), { recursive: true });
   for (const file of ["graphics.mjs", "is-main.mjs"]) cpSync(join(ROOT, "scripts", file), join(dir, "scripts", file));

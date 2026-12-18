@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { checkReplyStops } from "./fixtures/reply-stops.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,7 +18,7 @@ const OLD_QUESTION = Object.entries(OLD).reduce((text, [now, before]) => text.re
 const SHORT = ["Where", "Approve", "Choice", "Default", "Due", "Next"];
 
 function session(plugin = PLUGIN) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-shape-"));
+  const dir = tempDir("sage-shape-");
   mkdirSync(join(dir, "project"));
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "state") };
   const send = (event) => {
@@ -111,7 +110,7 @@ test("out of sage mode, a message that misses its shape is not stopped: only the
 });
 
 test("an error in the check stops nothing", () => {
-  const plugin = mkdtempSync(join(tmpdir(), "sage-plugin-"));
+  const plugin = tempDir("sage-plugin-");
   cpSync(PLUGIN, plugin, { recursive: true });
   const checks = join(plugin, "core/message-checks.mjs"), text = readFileSync(checks, "utf8");
   assert.ok(text.includes("export function messageMiss(text) {"));

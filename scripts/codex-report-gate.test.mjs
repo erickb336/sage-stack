@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { tname } from "./task-names.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,8 +26,7 @@ test("missingFields reads a field as a table heading, and no prefixed word and n
   assert.deepEqual(missingFields(REPORT_FIELDS, "\u00a0STATUS done\nRESULT PASS"), all.filter((field) => field !== "RESULT"));
 });
 
-const dir = mkdtempSync(join(tmpdir(), "sage-report-gate-"));
-test.after(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("sage-report-gate-", test);
 function transcript(agentPath) {
   const file = join(dir, `${agentPath.replaceAll("/", "_")}.jsonl`);
   writeFileSync(file, [{ timestamp: "2026-10-25T09:39:59.000Z", type: "session_meta", payload: { id: "01a1726e-61b6-7a01-a9bb-7a01f6164881", agent_path: agentPath, agent_nickname: "Lorentz", source: { subagent: { thread_spawn: { depth: 1, agent_path: agentPath, agent_role: null } } } } },
@@ -556,8 +554,7 @@ test("T83 public role allowlist rejects aliases and file paths without reading t
 for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
   const taskNumber = ["pe", "designer"].includes(role) ? "T85" : "T83";
   test(`${taskNumber} ${role}: exact hook retention without SHA, identity refusals and honest outcomes`, t => {
-    const project = mkdtempSync(join(tmpdir(), "sage-investigation-"));
-    t.after(() => rmSync(project, { recursive: true, force: true }));
+    const project = tempDir("sage-investigation-", t);
     const fixtureEnv = { ...ENV, SAGE_HOME: join(project, "sample-logbook") };
     assert.equal(spawnSync("git", ["init", "-q", project]).status, 0);
     const sage = (...args) => spawnSync(process.execPath, [TOOL, ...args, "--project", project], { encoding: "utf8", env: fixtureEnv });

@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "./build.mjs";
 import { npxAstGrepProblems, npxPinProblems, pinnedVersion } from "./npx-pin.mjs";
@@ -29,7 +28,7 @@ test("another version of the package or the tool fails", () => {
 });
 
 test("a copy with the old README lines fails, and names the file and line", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-npx-pin-"));
+  const dir = tempDir("sage-npx-pin-");
   try {
     mkdirSync(join(dir, "packages/sage-core/lint"), { recursive: true });
     writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies: { "@ast-grep/cli": PIN } }));

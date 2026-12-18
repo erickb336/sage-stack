@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync as rawSpawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
@@ -57,7 +56,7 @@ if (state) fs.writeFileSync(path, rest.join("\\n"));
 console.log("build\\t" + (state ?? "pass") + "\\t1m\\thttps://github.com/o/r/actions/runs/1/job/7\\t");
 `;
 const DEFAULT_CAP = (() => {
-  const root = mkdtempSync(join(tmpdir(), "sage-lead-config-"));
+  const root = tempDir("sage-lead-config-");
   const out = spawnSync("node", [TOOL, "config"], { env: { ...process.env, HOME: join(root, "home"), SAGE_HOME: join(root, "sage"), SAGE_SHARED_HOME: join(root, "shared") } }).stdout;
   return Number(/(?:^|\s)max_agents=(\d+)(?:\s|$)/.exec(out)?.[1] ?? assert.fail(`sage config prints no max_agents: ${out}`));
 })();
@@ -101,7 +100,7 @@ function table(first) {
 
 const GH_LIMIT_THAT_NO_LOAD_REACHES = { SAGE_GH_READ_MS: String(60_000) };
 function project({ size = "small", config = [], framed = false, add = [], file, contents = "changed\n", checks = [], origin, env: more = {} } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-lead-agent-"));
+  const dir = tempDir("sage-lead-agent-");
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), FAKE_GH, { mode: 0o755 });

@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,7 +13,7 @@ const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", impor
 const HOOK = fileURLToPath(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
 
 function world() {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-"));
+  const dir = tempDir("sage-board-");
   const home = join(dir, "home");
   cpSync(FIXTURE, home, { recursive: true });
   const sage = join(dir, "sage");
@@ -63,7 +62,7 @@ test("T174 R650: the read-only merge check takes no lock and writes nothing, als
 });
 
 function note(prompt, cwd = "/work/sage") {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-hook-"));
+  const dir = tempDir("sage-board-hook-");
   const env = { ...process.env, SAGE_HOOKS_STATE: join(dir, "state"), SAGE_HOME: join(dir, "home") };
   const r = spawnSync("node", [HOOK], { input: JSON.stringify({ session_id: "s1", hook_event_name: "UserPromptSubmit", prompt, cwd }), encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
@@ -95,7 +94,7 @@ test("G68: the hook's command holds only ASCII, and the CLI decodes the name to 
 });
 
 function twoProjects() {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-ab-"));
+  const dir = tempDir("sage-board-ab-");
   const env = { ...process.env, SAGE_HOME: join(dir, "home"), SAGE_HOOKS_STATE: join(dir, "state") };
   const sage = (project, ...args) => execFileSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env });
   const [alpha, beta] = ["alpha", "beta"].map((name) => {
@@ -152,7 +151,7 @@ test("T72-S6-OPTIONSHELL: an option with $(…) or a quote never goes into the n
 });
 
 test("T72-C6-LOWS: when the state tool cannot load, the board phrase says so and the hook still answers", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-broken-"));
+  const dir = tempDir("sage-board-broken-");
   cpSync(fileURLToPath(new URL("../plugins/sage", import.meta.url)), join(dir, "sage"), { recursive: true });
   writeFileSync(join(dir, "sage", "skills", "sage", "sage.mjs"), "this is not javascript (\n");
   const env = { ...process.env, SAGE_HOOKS_STATE: join(dir, "state"), SAGE_HOME: join(dir, "home") };
