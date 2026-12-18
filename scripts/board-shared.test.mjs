@@ -18,7 +18,7 @@ import { providerRoots, readSources, standardSources } from "../packages/sage-bo
 import * as view from "../packages/sage-core/board-view.mjs";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const NOW = Date.now(), iso = (ms = 0) => new Date(NOW + ms).toISOString(), MIN = 60_000, DAY = 86_400_000;
@@ -265,45 +265,44 @@ test("a table that changes during a read gives a retry; after two more differenc
   assert.match(renderBoardText(model), /\nThe logbook of harbor is changing: the board shows its read at \d\d:\d\d\. Ask for the board again for a newer read\.\n/);
 });
 
+async function changingBoard(t, sources, duringRead) {
+  const { server, port, notify } = await controlledWatches(async options => {
+    const server = quietBoard({ sources, port: await boardCommandPort(), app: APP, duringRead }, options);
+    t.after(() => server.close());
+    const { port } = await server.start();
+    await server.ready();
+    return { server, port };
+  });
+  return { port, async afterRename(dir, name) {
+    notify(dir, "rename", name);
+    await server.idle();
+    return boardModel(port);
+  } };
+}
+
 test("the server keeps its last good read, not stale, while the logbook changes, and the next read with no change shows it", async t => {
   const w = world(t), dir = join(w.claudeRoot, HARBOR);
   let churn = false, n = 0;
-  const server = quietBoard({ sources: [w.sources[0]], port: await boardCommandPort(), app: APP, duringRead: key => { if (churn && key.endsWith(HARBOR)) rewrite(dir, `Busy write ${++n}`); } });
-  t.after(() => server.close());
-  const { port } = await server.start();
-  await server.ready();
+  const { port, afterRename } = await changingBoard(t, [w.sources[0]], key => { if (churn && key.endsWith(HARBOR)) rewrite(dir, `Busy write ${++n}`); });
   assert.match(JSON.stringify(await boardModel(port)), /Legacy task at work/);
   churn = true;
   rewrite(dir, "Trigger title");
-  for (const end = Date.now() + 30_000; n < 3 && Date.now() < end;) await new Promise(done => setTimeout(done, 50));
+  const busy = await afterRename(dir, "tasks.tsv"), text = JSON.stringify(busy);
   assert.ok(n >= 3, "the logbook changed during three reads");
-  const busy = await boardModel(port), text = JSON.stringify(busy);
   assert.match(text, /Legacy task at work/, "the last good read stays");
   assert.doesNotMatch(text, /Busy write|Trigger title/);
   assert.deepEqual([busy.stale, busy.problems], [false, []], "changing is not a diagnostic");
   churn = false;
   rewrite(dir, "Calm title");
-  await until(port, text => text.includes("Calm title"));
+  assert.match(JSON.stringify(await afterRename(dir, "tasks.tsv")), /Calm title/);
 });
-
-async function until(port, ok) {
-  for (const hangGuardEnd = Date.now() + 30_000; Date.now() < hangGuardEnd;) {
-    const model = await boardModel(port);
-    if (ok(JSON.stringify(model), model)) return model;
-    await new Promise(done => setTimeout(done, 100));
-  }
-  throw new Error("the board page never matched");
-}
 
 test("T1289: the server stays live while one logbook is over its read limit: the red note and Needs you name it, and a change of another project shows", async t => {
   const w = world(t), harbor = join(w.claudeRoot, HARBOR), body = "sample proof\n".repeat(22000), sha256 = createHash("sha256").update(body).digest("hex"), at = iso(-MIN);
   mkdirSync(join(harbor, "artifacts"));
   writeFileSync(join(harbor, "artifacts", "proof.txt"), body);
   writeFileSync(join(harbor, "observations.json"), JSON.stringify({ version: 1, records: Array.from({ length: 80 }, (_, i) => ({ id: `O${i + 1}`, task: "T41", kind: "artifact", source: "fixture", basis: "observed", observedAt: at, recordedAt: at, data: { type: "proof", label: `Proof ${i + 1}`, path: "artifacts/proof.txt", sha256 } })) }));
-  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: APP });
-  t.after(() => server.close());
-  const { port } = await server.start();
-  await server.ready();
+  const { port, afterRename } = await changingBoard(t, w.sources);
   const first = await boardModel(port), group = first.projects.find(project => project.books.includes(`claude/${HARBOR}`));
   assert.deepEqual([first.stale, first.problems], [false, []], "a logbook over its limit does not hold the board at its last good read");
   assert.deepEqual(group.unread.map(book => book.overLimit), ["its Claude logbook is larger than the board's read limit of 16 MiB for one logbook, so the board shows only the part that fits. Ask the chief to open a task that raises the limit."]);
@@ -312,7 +311,7 @@ test("T1289: the server stays live while one logbook is over its read limit: the
   const tasks = join(w.shared, FOLDER, "tasks.tsv");
   writeFileSync(`${tasks}.next`, sheet(COLS.tasks, [task("T322", "A change after the limit", "framed")]));
   renameSync(`${tasks}.next`, tasks);
-  await until(port, text => text.includes("A change after the limit"));
+  assert.match(JSON.stringify(await afterRename(join(w.shared, FOLDER), "tasks.tsv")), /A change after the limit/);
 });
 
 test("a legacy project's board is the same with the shared root missing, empty or holding another project", t => {
@@ -653,15 +652,16 @@ test("F-T624-16: a source of another id at the shared root's path reads as the s
 
 test("F-T624-20: a sources.tsv row that stays refused is a note: the server stays live for every project", async t => {
   const w = world(t), dir = join(w.claudeRoot, HARBOR);
-  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: APP });
-  t.after(() => server.close());
-  const { port } = await server.start();
-  await server.ready();
-  assert.match(JSON.stringify(await boardModel(port)), /Legacy task at work/);
+  const { port, afterRename } = await changingBoard(t, w.sources);
+  const first = await boardModel(port);
+  assert.match(JSON.stringify(first), /Legacy task at work/);
+  assert.ok(first.tasks.some(item => item.key.startsWith("codex/")));
   rmSync(join(w.codexRoot, FOLDER), { recursive: true, force: true });
-  await until(port, (text, model) => !model.tasks.some(item => item.key.startsWith("codex/")));
+  const removed = await afterRename(w.codexRoot, FOLDER);
+  assert.ok(!removed.tasks.some(item => item.key.startsWith("codex/")));
   rewrite(dir, "A change after the refused row");
-  const model = await until(port, text => text.includes("A change after the refused row"));
+  const model = await afterRename(dir, "tasks.tsv");
+  assert.match(JSON.stringify(model), /A change after the refused row/);
   assert.deepEqual([model.stale, model.problems], [false, []], "a refused row is a note, not a problem");
 });
 

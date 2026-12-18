@@ -129,11 +129,25 @@ test("T91: a manual report page and legacy project listing never create retentio
   assert.deepEqual(f.snapshot(), before);
 });
 
-const fakeGit = (branch, { head = "main", settings = "remote.origin.url\nhttps://github.com/acme/project.git\0" } = {}) => (dir, args) =>
-  args[1] === "--symbolic-full-name" ? `refs/heads/${args[2].replace(/^(?:refs\/)?(?:heads\/)?/, "")}\n`
-    : args[0] === "rev-parse" ? (typeof branch === "function" ? branch(dir) : branch)
-      : args[0] === "config" ? settings
-        : head === undefined ? undefined : `refs/remotes/origin/${head}\n`;
+function pushProject(root, branch = "topic") {
+  const project = join(root, "project"), bare = join(root, "origin.git");
+  const git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+  mkdirSync(join(project, "nested"), { recursive: true });
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", "https://github.com/acme/project.git");
+  git("config", `url.${bare}.insteadOf`, "https://github.com/acme/project.git");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("push", "-q", "origin", "main", "main:rewritten");
+  git("checkout", "-q", "-b", "rewritten");
+  git("commit", "-q", "--allow-empty", "--amend", "-m", "rewritten");
+  git("checkout", "-q", "main");
+  git("commit", "-q", "--allow-empty", "-m", "not on origin yet");
+  git("checkout", "-q", "-b", branch);
+  git("commit", "-q", "--allow-empty", "-m", "work");
+  git("tag", "-a", "-m", "release", "v1");
+  return project;
+}
 const fakeGh = (args) => (args.at(-1) === ".default_branch" ? "main\n" : undefined);
 
 test("T51: external command operands do not become executable evidence", async t => {
@@ -179,7 +193,7 @@ test("T51: Bash builtin spellings do not hide external executable identity", asy
   assert.ok(api.programsRun("eval 'git stash'", f.dir, bin).some(run => run.word === "git"));
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   assert.equal(hook.agentProblem("COMMAND pr create", f.dir, bin), undefined, "gh under another name");
-  assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /an agent runs only these gh commands/);
+  assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /"gh repo delete" is outside that list\.$/);
 });
 
 test("T51: built hook normalizes agent stash, process, reader and writer executable names", async t => {
@@ -741,54 +755,50 @@ test("shared merge and push extraction classifies merges in both isolated bundle
   assert.deepEqual(hook.mergeRun(candidate, f.dir), { pr: "12", sha });
 });
 
-test("shared merge and push extraction applies push rules and injected branch evidence in both isolated bundles", async t => {
+test("shared merge and push extraction applies the core push rules through the Claude adapter", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   const tool = join(f.plugin, "skills/sage/sage.mjs");
-  mkdirSync(join(f.dir, "project/nested"), { recursive: true });
-  const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(dir => dir === join(f.dir, "project/nested") ? "main" : "topic") });
-  for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push --delete origin topic",
+  const adapter = await import(pathToFileURL(join(f.plugin, "hooks/command-policy.mjs")));
+  const policy = adapter.createPushPolicy({ readGh: fakeGh }), cwd = pushProject(f.dir);
+  for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push origin HEAD", "git push origin HEAD:topic", "git push --delete origin rewritten",
     "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
     "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
-    "sh -c 'git push origin topic'", "eval git push origin topic", "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
-    assert.equal(policy.pushProblem(text, f.dir), undefined, text);
+    "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
+    assert.equal(policy.pushProblem(text, cwd), undefined, text);
   }
-  for (const text of ["git push origin main", "git push origin refs/heads/master", "git push origin topic:main",
-    "git push -f origin topic", "git push --force-with-lease origin topic", "git push --forc origin topic",
-    "git push --mirror origin", "git push origin HEAD", "git push origin", "git push upstream topic", "git push -u --follow-tags origin topic",
-    "git push origin '$BRANCH'", "sudo git push origin main", "sh -c 'git push -f origin topic'",
-    "eval git push origin main", "echo $(git push origin HEAD)", "git push 'origin"]) {
-    assert.equal(typeof policy.pushProblem(text, f.dir), "string", text);
+  assert.equal(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), undefined, "a cd and a -C");
+  const refused = { main: /^work reaches main only through a pull request\./, force: /^sage mode never force-pushes\./, other: /\S/ };
+  for (const [text, why] of [["git push origin main", "main"], ["git push origin HEAD:refs/heads/master", "main"], ["git push origin topic:main", "main"], ["sudo git push origin main", "main"],
+    ["eval git push origin main", "other"], ["git push --all origin", "other"], ["git push -f origin rewritten", "force"], ["git push --force-with-lease origin rewritten", "force"],
+    ["sh -c 'git push -f origin rewritten'", "other"], ["git push origin +rewritten", "force"], ["git push --mirror origin", "other"], ["git push upstream topic", "other"],
+    ["git push -u --follow-tags origin topic", "other"], ["git push origin '$BRANCH'", "other"], ["git push 'origin", "other"], ["echo $(git push origin HEAD:main)", "main"]]) {
+    assert.match(policy.pushProblem(text, cwd), refused[why], text);
   }
-  for (const text of ["git push origin stable", "git push origin refs/heads/stable", "git push origin topic:stable", "git push origin HEAD:refs/heads/stable",
-    "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "git push origin Stable", "sudo git push origin stable"]) {
-    assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
-    assert.doesNotMatch(policy.pushProblem(text, f.dir, { stable: () => false }) ?? "passed", /stable is the branch that users install/, `${text}: the project's setting is off`);
+  for (const text of ["sh -c 'git push origin topic'", "eval git push origin topic", "git switch main && git push origin HEAD"]) {
+    assert.match(policy.pushProblem(text, cwd), /command of its own/, text);
   }
-  assert.equal(policy.pushProblem("git push origin stable", f.dir, { stable: () => false }), undefined, "with the setting off, stable is a branch like any other");
-  assert.match(policy.pushProblem("git push origin stable", f.dir, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
-  for (const text of ["git push origin +stable", "git push --force origin topic:stable", "git push origin +topic:refs/heads/stable"]) assert.match(policy.pushProblem(text, f.dir, { stable: () => true }) ?? "passed", /never force-pushes/, text);
-  assert.equal(policy.pushProblem("git push origin stable-notes", f.dir, { stable: () => true }), undefined, "a branch whose name starts with stable");
-  assert.match(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), /checkout is on main/);
-  assert.equal(policy.pushProblem("cd project; git -C nested push --delete origin topic", f.dir), undefined);
-  assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("topic"), mainReason: "Use a reviewed pull request." }).pushProblem("git push origin main", f.dir), /^Use a reviewed pull request\./);
-  assert.equal(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(undefined) }).pushProblem("git push origin topic", f.dir), undefined);
-  const adapter = await import(pathToFileURL(join(f.plugin, "hooks/command-policy.mjs")));
-  assert.match(adapter.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("main") }).pushProblem("git push origin topic", f.dir), /checkout is on main/);
+  for (const text of ["git push origin topic:stable", "git push origin HEAD:refs/heads/stable", "git push origin topic:Stable", "sudo git push origin HEAD:stable"]) {
+    assert.match(policy.pushProblem(text, cwd, { stable: () => true }), /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
+    assert.equal(policy.pushProblem(text, cwd, { stable: () => false }), undefined, `${text}: the project's setting is off`);
+  }
+  assert.match(policy.pushProblem("git push origin HEAD:stable", cwd, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
+  assert.equal(policy.pushProblem("git push origin HEAD:stable-notes", cwd, { stable: () => true }), undefined, "a branch whose name starts with stable");
+  assert.match(api.createPushPolicy({ readGh: fakeGh, mainReason: "Use a reviewed pull request." }).pushProblem("git push origin main", cwd), /^Use a reviewed pull request\./);
+  assert.equal(api.gitSubcommand(["-C", "folder", "-c", "x=y", "stash", "list"], 0), "stash");
 });
 
 test("T42: shared push policy recognizes executable spelling in both bundles", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  const policy = api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("Topic") });
+  const policy = api.createPushPolicy({ readGh: fakeGh }), cwd = pushProject(f.dir, "Topic");
   for (const executable of ["GIT", "Git", "git.exe", "GIT.EXE", "/usr/bin/Git", "'C:\\Tools\\Git.EXE'"]) {
-    assert.match(policy.pushProblem(`${executable} push origin main`, f.dir), /work reaches main only through a pull request/, executable);
-    assert.match(policy.pushProblem(`${executable} push --force origin Topic`, f.dir), /never force-pushes/, executable);
-    assert.equal(policy.pushProblem(`${executable} push origin Topic`, f.dir), undefined, executable);
-    assert.equal(policy.pushProblem(`${executable} status`, f.dir), undefined, executable);
+    assert.match(policy.pushProblem(`${executable} push origin main`, cwd), /work reaches main only through a pull request/, executable);
+    assert.match(policy.pushProblem(`${executable} push --force origin rewritten`, cwd), /never force-pushes/, executable);
+    assert.equal(policy.pushProblem(`${executable} push origin Topic`, cwd), undefined, executable);
+    assert.equal(policy.pushProblem(`${executable} status`, cwd), undefined, executable);
   }
-  assert.equal(policy.pushProblem("echo 'GIT push origin main'", f.dir), undefined);
-  assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("main") }).pushProblem("GIT -C nested push origin Topic", f.dir), /checkout is on main/);
+  assert.equal(policy.pushProblem("echo 'GIT push origin main'", cwd), undefined);
   for (const executable of ["GH", "Gh.exe", "/usr/bin/GH", "'C:\\Tools\\GH.EXE'"]) {
     assert.match(policy.pushProblem(`${executable} repo sync`, f.dir), /gh repo sync writes a branch on GitHub/);
   }
@@ -1254,15 +1264,14 @@ test("shared command policy failures deny recognized Claude command tools before
   }
 });
 
-test("shared push policy validates and snapshots trusted branch readers and messages", async t => {
+test("shared push policy validates its GitHub reader and message, and reads a GitHub repository only from a GitHub URL", async t => {
   const f = isolated(t, "codex");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof api.createPushPolicy, "function");
+  const cwd = pushProject(f.dir);
   assert.equal(typeof api.createPushPolicy().pushProblem, "function");
-  assert.throws(() => api.createPushPolicy({ readGit: 7 }), /readGit/);
-  assert.throws(() => api.createPushPolicy({ readGit: fakeGit("topic"), readGh: "gh" }), /readGh/);
+  assert.throws(() => api.createPushPolicy({ readGh: "gh" }), /readGh/);
   for (const value of [null, 7, Promise.resolve("main")]) {
-    assert.throws(() => api.createPushPolicy({ readGit: fakeGit("topic"), readGh: () => value }).pushProblem("git push origin topic", f.dir), /readGh/);
+    assert.throws(() => api.createPushPolicy({ readGh: () => value }).pushProblem("git push origin topic", cwd), /readGh/);
   }
   assert.deepEqual(["https://github.com/acme/site.git", "git@github.com:acme/site", "ssh://git@github.com/acme/site.git", "https://gitlab.com/acme/site", "https://github.com/acme/../x", "../site.git",
     "https://someone@GitHub.com/acme/site", "ssh://git@ssh.github.com:443/acme/site.git", "git@GITHUB.COM:acme/site.git", "github-work:acme/site", "https://github.com.evil.test/acme/site"].map(api.gitHubRepository),
@@ -1270,24 +1279,13 @@ test("shared push policy validates and snapshots trusted branch readers and mess
   assert.deepEqual(["https://evil.example?@github.com/acme/site", "https://evil.example#@github.com/acme/site", "https://evil%2eexample@github.com/acme/site",
     "ssh://evil.example?@github.com/acme/site", "evil?x@github.com:acme/site"].map(api.gitHubRepository), [undefined, undefined, undefined, undefined, undefined]);
   for (const mainReason of [null, "", " ", "bad\nmessage", "x".repeat(2049)]) {
-    assert.throws(() => api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit("topic"), mainReason }), /mainReason/);
+    assert.throws(() => api.createPushPolicy({ readGh: fakeGh, mainReason }), /mainReason/);
   }
-  const options = { readGh: fakeGh, readGit: fakeGit("main"), mainReason: "Use a reviewed pull request." };
+  const options = { readGh: fakeGh, mainReason: "Use a reviewed pull request." };
   const policy = api.createPushPolicy(options);
-  options.readGit = fakeGit("topic"); options.mainReason = "changed";
-  assert.match(policy.pushProblem("git push origin topic", f.dir), /checkout is on main/);
-  assert.match(policy.pushProblem("git push origin main", f.dir), /Use a reviewed pull request/);
-  for (const value of [null, "", " ", "topic\tname", "topic\0name", true, Promise.resolve("topic")]) {
-    assert.throws(() => api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(value) }).pushProblem("git push origin topic", f.dir), /readGit/);
-  }
-  for (const value of ["main\n", "master\r\n"]) assert.match(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(value) }).pushProblem("git push origin topic", f.dir), /checkout is on ma/);
-  for (const value of ["topic\u00a0name", "topic\u2003name"]) {
-    assert.equal(execFileSync("git", ["check-ref-format", "--branch", value], { encoding: "utf8" }).trimEnd(), value);
-    assert.equal(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(value) }).pushProblem(`git push origin '${value}'`, f.dir), undefined);
-  }
-  const broken = api.createPushPolicy({ readGh: fakeGh, readGit: () => { throw new Error("fixture read failure"); } });
-  assert.throws(() => broken.pushProblem("git push origin topic", f.dir), /fixture read failure/);
-  assert.equal(api.createPushPolicy({ readGh: fakeGh, readGit: fakeGit(undefined) }).pushProblem("git push origin topic", f.dir), undefined);
+  options.mainReason = "changed";
+  assert.match(policy.pushProblem("git push origin main", cwd), /Use a reviewed pull request/);
+  assert.match(api.createPushPolicy({ readGh: () => undefined }).pushProblem("git push origin topic", cwd), /^the hook cannot read the default branch of acme\/project from GitHub/);
 });
 
 test("Codex hook state refuses linked or public state directories and cannot overwrite a linked target", async t => {

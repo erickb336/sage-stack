@@ -1621,7 +1621,13 @@ function pushWorld(t) {
   assert.equal(spawnSync("gh", ["api", "--hostname", "github.com", "repos/acme/project", "--jq", ".default_branch"], { env, encoding: "utf8" }).stdout, "main\n");
   assert.equal(readFileSync(calls, "utf8"), "api --hostname github.com repos/acme/project --jq .default_branch\n");
   execFileSync("git", ["-C", w.project, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  const bare = join(w.base, "origin.git"), git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  git("config", `url.${bare}.insteadOf`, "https://github.com/acme/project.git");
+  git("push", "-q", "origin", "HEAD:sage/t1-a", "HEAD:rewritten");
+  git("branch", "rewritten", git("commit-tree", "HEAD^{tree}", "-m", "rewritten"));
   execFileSync("git", ["-C", w.project, "worktree", "add", "-q", "-b", "sage/t1-a", tree]);
+  execFileSync("git", ["-C", tree, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "work"]);
   for (const name of ["sage/t1-r", "sage/t9-free"]) execFileSync("git", ["-C", w.project, "branch", name]);
   const answer = (r) => {
     assert.equal(r.status, 0, r.stderr);
@@ -1678,7 +1684,7 @@ for (const [name, own, other] of pairs) {
     legacy.sage(own, "task", "T1", "set", "branch=sage/t1-a");
     for (const tool of [own, other]) for (const agent of [false, true]) {
       assert.equal(legacy.push(tool, `git -C ${legacy.tree} push -u origin sage/t1-a`, agent), undefined, "a legacy logbook");
-      assert.match(legacy.push(tool, `git -C ${legacy.tree} push --force origin sage/t1-a`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
+      assert.match(legacy.push(tool, `git -C ${legacy.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
     }
   });
 }
@@ -1692,7 +1698,7 @@ for (const [name, tool] of [["Claude", claude]]) {
     writeFileSync(join(tool.storeDir(w.project, w.env), "findings.tsv"), "");
     for (const hook of [claude, codex]) for (const agent of [false, true]) {
       assert.equal(w.push(hook, `git -C ${w.tree} push -u origin sage/t1-a`, agent), undefined, `${providerOf(hook)}${agent ? "'s agent" : ""}: a legacy logbook`);
-      assert.match(w.push(hook, `git -C ${w.tree} push --force origin sage/t1-a`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
+      assert.match(w.push(hook, `git -C ${w.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
     }
   });
 }

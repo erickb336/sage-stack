@@ -22,7 +22,7 @@ import { COLUMN_WORDS, NEEDS, needRow, taskWord } from "../packages/sage-core/st
 import { appTables } from "./fixtures/board-app.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 
 const NOW = "2026-11-13T12:00:00.000Z", LOGBOOK = "claude/sample-app-abc123";
 const at = hours => new Date(Date.parse(NOW) - hours * 3_600_000).toISOString();
@@ -660,13 +660,18 @@ test("F-T1374-23: on the real board, a table that turns unreadable after a good 
   tables.runs = tables.runs.map(run => run.id === "R1" ? { ...run, status: "done" } : run);
   writeTables(folder, tables);
   const app = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url)));
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app });
-  t.after(() => server.close());
-  const { port } = await server.start();
-  await server.ready();
+  const { port, notify } = await controlledWatches(async options => {
+    const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app }, options);
+    t.after(() => server.close());
+    const { port } = await server.start();
+    await server.ready();
+    return { port };
+  });
   const models = await modelsUntil(`http://127.0.0.1:${port}/app/events`, model => model.stale, () => {
     appendFileSync(join(folder, "runs.tsv"), "R99\tbroken\n");
     writeTables(folder, { gates: [...tables.gates, { id: "G20", task: "T4", question: "Ship the new sample plan now?", options: "A: yes|B: no", recommendation: "A: yes", default: "", answer: "", at: now }] });
+    notify(folder, "change", "runs.tsv");
+    notify(folder, "rename", "gates.tsv");
   });
   const [first, last] = [models[0], models.at(-1)].map(model => ({ ...model, ...pageLists(model) }));
   assert.equal(headlineOf(first).rung, "moving", "the good read is all is well");

@@ -15,7 +15,7 @@ import { createBoardServer, loadBoardApp, withoutPaths } from "../plugins/sage/b
 import { writeInWorker } from "../plugins/sage/board/writes.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { QUESTION, pageQuestion } from "./fixtures/question-message.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
 const CLI = new URL("../plugins/sage/board/cli.mjs", import.meta.url).pathname, TEST_CHILD = new URL("./board-test-child.mjs", import.meta.url).pathname;
@@ -39,7 +39,7 @@ function call(port, path, { method = "POST", headers = {}, body } = {}) {
   });
 }
 
-async function board(t, { ready = true, more = [], ...options } = {}) {
+function sample(t) {
   const base = mkdtempSync(join(tmpdir(), "sage-board-writes-"));
   const saved = { ...process.env };
   t.after(async () => {
@@ -63,19 +63,24 @@ async function board(t, { ready = true, more = [], ...options } = {}) {
   const as = (...args) => claude.sage([...args, "--project", project, "--chief", "C1"], env);
   as("task", "add", "--name", tname(), "--title", "Sample share sheet", "--size", "small", "--priority", "P1");
   as("gate", "add", "--message", QUESTION, "T1", "--question", "Can a viewer copy a shared list?", "--options", "yes|no", "--recommend", "yes");
+  return { base, env, project, dir, as, own: { "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" } };
+}
+
+async function board(t, { ready = true, more = [], probe, ...options } = {}) {
+  const w = sample(t), { base, env, dir } = w;
   const config = join(base, "home", ".config", "sage-board", "board.json");
   const stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { create: createBoardServer });
+  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }, ...more], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair", ...options }, { probe: probe === undefined ? dir : probe, create: createBoardServer });
   t.after(() => server.close());
   const { port } = await server.start();
   if (ready) await server.ready();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: env.SAGE_SHARED_HOME }])], { output: () => {}, env });
   const origin = `http://127.0.0.1:${port}`;
-  const own = { Origin: origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" };
+  const own = { ...w.own, Origin: origin };
   const logbook = `shared/${dir.split("/").at(-1)}`;
   const gates = () => readFileSync(join(dir, "gates.tsv"), "utf8");
   const gate = id => claude.read(dir, "gates").find(row => row.id === id);
-  return { base, env, project, dir, config, stateDir, port, origin, own, logbook, gates, gate, as, server };
+  return { ...w, config, stateDir, port, origin, own, logbook, gates, gate, server };
 }
 
 async function pair(w) {
@@ -91,6 +96,11 @@ async function pair(w) {
 async function waitFor(check, what) {
   for (const end = Date.now() + 10_000; Date.now() < end; await new Promise(wake => setTimeout(wake, 50))) if (await check()) return;
   assert.fail(`timed out: ${what}`);
+}
+const controlledBoard = (t, extra) => controlledWatches(options => board(t, { ...options, ...extra }));
+async function changed(w, file = "gates.tsv") {
+  w.notify(w.dir, "rename", file);
+  await w.server.idle();
 }
 async function needs(w) {
   const shell = await call(w.port, "/app/", { method: "GET" });
@@ -141,13 +151,12 @@ test("board --pair refuses input that is not a terminal, prints a one-time code 
 });
 
 test("F-T1119-1, F-T1119-2: the pairing command on the page quotes a path with !, quotes, $, a backtick, a backslash and a space for an interactive shell, and names a config that is not the default with --config", async t => {
-  const w = await board(t), odd = "it's $HOME `x` \"q\" !! copy";
+  const w = sample(t), odd = "it's $HOME `x` \"q\" !! copy";
   cpSync(new URL("../plugins/sage/", import.meta.url), join(w.base, odd), { recursive: true });
   const config = join(w.base, "config \\ folder", "board.json"), port = await boardCommandPort();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])], { output: () => {}, env: w.env });
   const server = await (await import(pathToFileURL(join(w.base, odd, "board", "cli.mjs")).href)).runBoardCli(["board", "--serve", "--config", config], { output: () => {}, env: w.env });
-  t.after(() => server.close());
-  const shell = await call(port, "/app/", { method: "GET" });
+  const shell = await call(port, "/app/", { method: "GET" }).finally(() => server.close());
   const shown = /<meta name="sage-pair" content="([^"]*)">/.exec(shell.text)[1].replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code));
   assert.equal(shown, `node '${w.base}/it'\\''s $HOME \`x\` "q" !! copy/board/cli.mjs' board --pair --config '${w.base}/config \\ folder/board.json'`);
 });
@@ -199,7 +208,7 @@ test("every forged write is refused before it reaches the logbook: a plain curl,
 });
 
 test("the owner answers, undoes and answers again from the board; a changed question and an earlier chat answer are refused, and each refusal names why", async t => {
-  const w = await board(t), p = await pair(w);
+  const w = await controlledBoard(t), p = await pair(w);
   const open = await needs(w);
   assert.match(open.tasks.find(task => task.id === "T1").addedAt, /^\d{4}-\d\d-\d\dT/, "task add keeps the time when the task was added");
   const need = open.needs.find(item => item.gate === "G1");
@@ -215,10 +224,10 @@ test("the owner answers, undoes and answers again from the board; a changed ques
   assert.match(sent.json.text, /^G1 recorded · no · from the board, at .*sage gate undo G1 takes it back\.$/);
   assert.equal(JSON.parse(w.gate("G1").answered).via, "board");
   assert.equal(w.gate("G1").answer, "", "a board answer only records: the chief applies it at pickup");
-  await waitFor(async () => (await needs(w)).answered.some(item => item.gateId === "G1"), "the model lists the pending answer");
+  await changed(w);
   const after = await needs(w);
+  assert.equal(after.answered.find(item => item.gateId === "G1")?.answer, "no", "the model lists the pending answer");
   assert.equal(after.needs.some(item => item.gate === "G1"), false, "F-T1059-9: a pending board answer is not a question that needs you");
-  assert.equal(after.answered.find(item => item.gateId === "G1").answer, "no");
   assert.match(claude.sage(["status", "--project", w.project], w.env), /gates {3}0 open · 1 answered on the board, not picked up yet · G1 .* \(board answer: no\)/);
 
   const undo = await call(w.port, "/api/undo", { headers: p.headers, body: { logbook: w.logbook, gate: "G1" } });
@@ -230,19 +239,20 @@ test("the owner answers, undoes and answers again from the board; a changed ques
   const late = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest } });
   assert.equal(late.status, 409);
   assert.match(late.json.text, /^G1 has the answer "yes" already, from the chat at .*: the first answer wins, so this answer is not recorded\./);
+  await changed(w);
   const detail = await call(w.port, `/app/gate/${Buffer.from(`${w.logbook}/G1`).toString("base64url")}`, { method: "GET" });
-  await waitFor(async () => (await call(w.port, `/app/gate/${Buffer.from(`${w.logbook}/G1`).toString("base64url")}`, { method: "GET" })).json?.answer === "yes", "the gate detail shows the chat answer");
   assert.equal(detail.status, 200);
+  assert.equal(detail.json.answer, "yes", "the gate detail shows the chat answer");
 });
 
 test("T1222: a board answer to a design question sends the owner's words with choice 2 as hex, and the state tool keeps them as one answer", async t => {
-  const w = await board(t), p = await pair(w);
+  const w = await controlledBoard(t), p = await pair(w);
   const pages = w.as("pages", "T1");
   mkdirSync(join(pages, "designs", "final"), { recursive: true });
   writeFileSync(join(pages, "designs", "final", "index.html"), "<p>SAMPLE receipt mail</p>");
   w.as("gate", "add", "T1", "--design", "designs/final", "--question", "Approve design v1 of the receipt mail?", "--recommend", "1", "--message", pageQuestion("T1", "designs/final/index.html"));
-  let need;
-  await waitFor(async () => (need = (await needs(w)).needs.find(item => item.gate === "G2")), "the model lists the design question");
+  await changed(w);
+  const need = (await needs(w)).needs.find(item => item.gate === "G2");
   assert.deepEqual(need.options, ["Approve", "Approve with your words", "New version"]);
   const body = extra => ({ logbook: w.logbook, gate: "G2", option: 2, digest: need.digest, ...extra });
   const bare = await call(w.port, "/api/answer", { headers: p.headers, body: body({}) });
@@ -260,7 +270,7 @@ test("T1222: a board answer to a design question sends the owner's words with ch
 test("T1219: each owner write that reaches the state tool after an archive, while the board's read still shows the project as not archived, is refused by the state tool with one text and writes nothing", async t => {
   let w, during = false;
   const archive = word => claude.sage(["config", `archived=${word}`, "--project", w.project], w.env);
-  w = await board(t, { write: async job => {
+  w = await controlledBoard(t, { write: async job => {
     if (!during) return writeInWorker(job);
     archive("yes");
     try { return await writeInWorker(job); } finally { archive("no"); }
@@ -269,7 +279,7 @@ test("T1219: each owner write that reaches the state tool after an archive, whil
   const send = (job, body) => call(w.port, `/api/${job}`, { headers: p.headers, body });
   const answer = { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest }, shut = "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed.";
   const tables = () => ["gates", "tasks"].map(table => readFileSync(join(w.dir, `${table}.tsv`), "utf8")).join("\n");
-  const open = () => waitFor(async () => (({ projects = [] }) => projects.length === 1 && !projects[0].archived)(await needs(w)), "the board reads the project as not archived");
+  const open = async () => assert.deepEqual((await needs(w)).projects.map(project => !!project.archived), [false], "the board reads the project as not archived");
   const refusedDuringArchive = async (job, body) => {
     await open();
     const before = tables();
@@ -277,6 +287,7 @@ test("T1219: each owner write that reaches the state tool after an archive, whil
     const got = await send(job, body).finally(() => { during = false; });
     assert.deepEqual([got.status, got.json.text], [409, shut], `${job}: the state tool refuses it, not the board's own check`);
     assert.equal(tables(), before, `${job}: a refused write writes nothing`);
+    await changed(w, "config.json");
   };
 
   await refusedDuringArchive("answer", answer);
@@ -340,15 +351,17 @@ test("T1299: while the board shows its last saved read after a restart, a write 
 test("T1215 (C1): a write sent during the read that follows an archive gets the state tool's refusal; after that read ends, the board refuses it itself", async t => {
   const holds = new Int32Array(new SharedArrayBuffer(16));
   t.after(() => release(holds));
-  const w = await board(t, { holds }), p = await pair(w), need = (await needs(w)).needs.find(item => item.gate === "G1");
+  const w = await controlledBoard(t, { holds }), p = await pair(w), need = (await needs(w)).needs.find(item => item.gate === "G1");
   const answer = { logbook: w.logbook, gate: "G1", option: 1, digest: need.digest }, before = w.gates();
   Atomics.store(holds, 0, 1);
   claude.sage(["config", "archived=yes", "--project", w.project], w.env);
+  w.notify(w.dir, "rename", "config.json");
   await readHeld(holds);
   const during = await call(w.port, "/api/answer", { headers: p.headers, body: answer });
   assert.deepEqual([during.status, during.json.text], [409, "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed."], "the board still shows the last read, so the state tool refuses it");
   release(holds);
-  await waitFor(async () => (await needs(w)).projects[0]?.archived, "the board reads the archive");
+  await w.server.idle();
+  assert.ok((await needs(w)).projects[0]?.archived, "the board reads the archive");
   const after = await call(w.port, "/api/answer", { headers: p.headers, body: answer });
   assert.deepEqual([after.status, after.json.text], [409, "project is archived, so the board records no answer or other write for it. Restore it first, then try again. Nothing changed."]);
   assert.equal(w.gates(), before, "no answer reached the logbook");
@@ -470,7 +483,7 @@ test("the state tool's lock never runs on the server's event thread: a read answ
 });
 
 test("F-T1059-52, F-T1059-28: the real board process answers a clear 500 and stays up when its state folder cannot be written or paired.json is a symlink", async t => {
-  const w = await board(t);
+  const w = sample(t);
   const config = join(w.base, "serve", "board.json"), stateDir = join(w.base, "serve", "state"), port = await boardCommandPort();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])], { output: () => {}, env: w.env });
   const child = spawn(process.execPath, [TEST_CHILD, CLI, "board", "--serve", "--config", config], { env: w.env, stdio: ["ignore", "ignore", "pipe", "ipc"] });
@@ -508,7 +521,7 @@ test("F-T1059-52, F-T1059-28: the real board process answers a clear 500 and sta
 });
 
 test("T1126, F-T1159-40: Stop from a paired browser closes the real board process: its port is free, its board.pid is gone and the process ends; a browser that is not paired and a page on another port cannot stop it", async t => {
-  const w = await board(t);
+  const w = sample(t);
   const config = join(w.base, "serve", "board.json"), port = await boardCommandPort();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])], { output: () => {}, env: w.env });
   const child = spawn(process.execPath, [TEST_CHILD, CLI, "board", "--serve", "--config", config], { env: w.env, stdio: ["ignore", "ignore", "pipe", "ipc"] });
@@ -570,13 +583,14 @@ function holdLock(w) {
 }
 
 test("F-T1076-7: a question whose message file cannot be read opens without the message, and the board stays up", async t => {
-  const w = await board(t);
+  const w = await controlledBoard(t);
   const fields = ["Where", "Approve", "Choice", "Default", "Due", "Next"].map(label => ({ t: "field", label, text: `Sample: ${label}.` }));
   const table = { t: "table", head: ["Answer", "Next", "Cost"], rows: [["yes", "The chief ships it.", "None."], ["no", "The chief waits.", "None."]], pick: 0 };
   writeFileSync(join(w.base, "message.json"), JSON.stringify({ kind: "question", title: "Ship the share sheet?", blocks: [...fields.slice(0, 3), table, ...fields.slice(3)] }));
   w.as("gate", "add", "T1", "--question", "Ship the share sheet?", "--options", "yes|no", "--recommend", "yes", "--message", join(w.base, "message.json"));
   const url = `/app/gate/${Buffer.from(`${w.logbook}/G2`).toString("base64url")}`;
-  await waitFor(async () => (await call(w.port, url, { method: "GET" })).json?.message?.title === "Ship the share sheet?", "the question view has its message");
+  await changed(w);
+  assert.equal((await call(w.port, url, { method: "GET" })).json?.message?.title, "Ship the share sheet?", "the question view has its message");
   renameSync(join(w.dir, "gates", "G2.json"), join(w.dir, "gates", "kept.json"));
   symlinkSync("kept.json", join(w.dir, "gates", "G2.json"));
   const linked = await call(w.port, url, { method: "GET" });
@@ -683,13 +697,15 @@ test("F-T1077-5: a write to a logbook that is not shared says that the board wri
 });
 
 test("F-T1077-4: a chief that is silent for 9 h and waits for the owner still waits after the owner answers on the board, until it picks the answer up", async t => {
-  const w = await board(t);
+  const w = await controlledBoard(t);
   mkdirSync(join(w.dir, "live"), { recursive: true });
   writeFileSync(join(w.dir, "live", "C1.json"), JSON.stringify({ provider: "claude", checkout: w.project, sageMode: true, autopilot: false, at: new Date(Date.now() - 9 * 3600_000).toISOString() }));
+  await changed(w, "live");
   const c1 = async () => (await needs(w)).chiefs.find(chief => chief.id === "C1");
-  await waitFor(async () => (await c1())?.waitsForOwner === true, "C1 waits for the owner's answer to G1");
+  assert.equal((await c1())?.waitsForOwner, true, "C1 waits for the owner's answer to G1");
   claude.sage(["gate", "answer", "G1", "--option", "1", "--via", "board", "--project", w.project], w.env);
-  await waitFor(async () => (await needs(w)).answered.some(item => item.gateId === "G1"), "the board answer shows");
+  await changed(w);
+  assert.ok((await needs(w)).answered.some(item => item.gateId === "G1"), "the board answer shows");
   assert.deepEqual((({ waitsForOwner, stopped }) => ({ waitsForOwner, stopped }))(await c1()), { waitsForOwner: true, stopped: false }, "not stopped: its tasks do not pass on before it picks the answer up");
 });
 

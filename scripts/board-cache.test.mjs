@@ -13,7 +13,7 @@ import { boardStats } from "../packages/sage-core/board-stats.mjs";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { serve } from "../packages/sage-board/thread.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
 
@@ -269,16 +269,20 @@ test("T1295 (F-T1295-2): a chief's heartbeat reads one small file again, and the
   fs.openSync = (path, ...rest) => { const fd = real.openSync(path, ...rest); paths.set(fd, String(path)); return fd; };
   fs.readSync = (fd, ...rest) => { read.push(paths.get(fd)); return real.readSync(fd, ...rest); };
   syncBuiltinESMExports();
-  const board = quietBoard({ sources: w.sources, providerRoots: w.providerRoots, port: await boardCommandPort(), clock: () => iso(w.now), duringRead: () => {}, app });
-  t.after(async () => { await board.close(); Object.assign(fs, real); syncBuiltinESMExports(); rmSync(w.base, { recursive: true, force: true }); });
-  const { port } = await board.start();
-  await board.ready();
+  const { board, port, notify } = await controlledWatches(async options => {
+    const board = quietBoard({ sources: w.sources, providerRoots: w.providerRoots, port: await boardCommandPort(), clock: () => iso(w.now), duringRead: () => {}, app }, options);
+    t.after(async () => { await board.close(); Object.assign(fs, real); syncBuiltinESMExports(); rmSync(w.base, { recursive: true, force: true }); });
+    const { port } = await board.start();
+    await board.ready();
+    return { board, port };
+  });
   const stream = models(port); t.after(() => stream.close());
   await stream.until(model => model.chiefs.some(chief => chief.id === "C1"), "the first model");
   read.length = 0;
   w.now = T0 + 2 * MIN;
-  const file = join(w.book, "live", "C1.json"), beat = iso(T0 + 2 * MIN);
+  const folder = join(w.book, "live"), file = join(folder, "C1.json"), beat = iso(T0 + 2 * MIN);
   writeFileSync(`${file}.tmp`, live(T0 + 2 * MIN)); renameSync(`${file}.tmp`, file);
+  notify(folder, "rename", "C1.json");
   await stream.until(model => model.chiefs.find(chief => chief.id === "C1")?.heartbeat === beat, "the model with the new heartbeat");
   await board.idle();
   assert.deepEqual([...new Set(read)].map(path => relative(w.base, path)), [`shared/${SHARED}/live/C1.json`], "the board read only the changed live record again");
@@ -289,7 +293,7 @@ test("T1295: with no file change, the board builds again at least once a minute 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   logbook(join(root, "quiet-abcdef"), { tasks: [task("T1", "Sample quiet task", "framed")], decisions: [{ at: iso(start - 14 * DAY + 10 * MIN), task: "T1", decision: "state framed", why: "sample" }] });
   let now = start;
-  const board = quietBoard({ sources: [{ id: "sample", path: root }], port: await boardCommandPort(), clock: () => iso(now), timeEvery: 300, app });
+  const board = quietBoard({ sources: [{ id: "sample", path: root }], port: await boardCommandPort(), clock: () => iso(now), timeEvery: 300, app }, { probe: null });
   t.after(() => board.close());
   const { port } = await board.start();
   await board.ready();
