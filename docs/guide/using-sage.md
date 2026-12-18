@@ -679,7 +679,7 @@ Git then lists what it would send with `--dry-run --porcelain --no-quiet`, even 
 | writes `stable`, when the project has `stable=yes` | Only the chief's stable move moves it. |
 | fails in git's dry run, gives an incomplete list or times out | The hook cannot check every change. It keeps the remote's error text out of the report. When the remote branch has commits that the pushed branch does not have, the refusal says that the two diverged and gives the `git pull --no-rebase` line that merges them. |
 
-The dry run talks to the remote, and it has 5 seconds within the hook's time limit; a dry run that does not answer in time refuses the push.
+The dry run talks to the remote, and it has 5 seconds within the hook's time limit; a dry run that does not answer in time refuses the push. The dry run sends no push option (`-o`, or the git setting `push.pushOption`): the remote reads none in a dry run, and git failed now and then when it wrote them after the remote had stopped reading.
 
 The hook asks GitHub for the default branch last, with `gh`, within `SAGE_GH_READ_MS` (3 seconds when it is not set). When `gh` does not answer in time or fails, the push goes on with the default branch that the checkout knows: the remote's `HEAD` (`git symbolic-ref refs/remotes/origin/HEAD`), which git sets at a clone. So a busy Mac or a slow GitHub does not stop the push of a task's branch, and main and master stay refused by name.
 

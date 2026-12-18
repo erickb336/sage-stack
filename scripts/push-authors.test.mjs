@@ -138,6 +138,18 @@ test("T1498: a push that git's dry run refuses is refused without quoting remote
   assert.equal(r.remoteRefs(), before);
 });
 
+test("F-T1518-40: a push with push options passes, from the command line and from push.pushOption: the dry run sends none, because receive-pack stops reading at its empty command list and git died of SIGPIPE when it wrote them later (options larger than a pipe make that certain)", (t) => {
+  const r = repository(t);
+  assert.equal(spawnSync("git", ["-C", r.bare, "config", "receive.advertisePushOptions", "true"], { env: r.env }).status, 0);
+  r.commit("a.txt", IDENTITY.email);
+  const big = ["a", "b", "c", "d"].map((letter) => letter.repeat(60_000));
+  const says = (words) => policy.pushProblem(`git -C ${r.repo} ${words}`, r.repo, { identity }) ?? "passed";
+  assert.equal(says(`push --no-follow-tags ${big.map((option) => `-o ${option}`).join(" ")} origin sage/t9-push`), "passed", "-o");
+  assert.equal(says(`push --push-option=${big[0]} --push-option ${big[1]} origin sage/t9-push`), "passed", "--push-option");
+  for (const option of big) r.git(["config", "--add", "push.pushOption", option]);
+  assert.equal(says("push origin sage/t9-push"), "passed", "the git setting push.pushOption");
+});
+
 test("T1214 F-T1214-3: a commit with the project's author email and a machine-name committer email is refused, and the refusal names the committer", (t) => {
   const r = repository(t);
   writeFileSync(join(r.repo, "a.txt"), "a\n");
