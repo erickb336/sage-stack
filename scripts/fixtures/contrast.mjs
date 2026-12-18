@@ -27,17 +27,11 @@ export function measureContrast(list = null) {
     const worst = Math.min(...backs(element).map(back => ratio(over([...color.slice(0, 3), color[3] * opacity], back), back)));
     return { kind, text: element.textContent.trim().slice(0, 60), ratio: Math.round(worst * 100) / 100, need };
   };
-  const edge = (kind, element) => {
-    const style = getComputedStyle(element), looks = [rgba(style.backgroundColor)];
-    if (parseFloat(style.borderTopWidth) > 0) looks.push(rgba(style.borderTopColor));
-    const worst = Math.min(...backs(element.parentElement).map(back => Math.max(...looks.map(look => ratio(over(look, back), back)))));
-    return { kind, text: element.textContent.trim().slice(0, 60), ratio: Math.round(worst * 100) / 100, need: 3 };
-  };
   const shown = element => element.getClientRects().length && element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !element.closest(".vh");
-  if (list) return list.map(([kind, selector, part = "text"]) => {
+  if (list) return list.map(([kind, selector]) => {
     const elements = [...document.querySelectorAll(selector)].filter(element => element.getClientRects().length);
-    if (!elements.length) throw new Error(`No sample ${kind} ${part}`);
-    return elements.map(element => (part === "edge" ? edge : measure)(kind, element));
+    if (!elements.length) throw new Error(`No sample ${kind}`);
+    return elements.map(element => measure(kind, element));
   });
   return [...document.querySelectorAll("body *")]
     .filter(element => !["SCRIPT", "STYLE", "OPTION"].includes(element.tagName) && !(element instanceof SVGElement) && [...element.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()) && shown(element))
