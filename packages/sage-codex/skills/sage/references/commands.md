@@ -40,7 +40,7 @@ The JSON output gives the reference commit, tracked and matched counts, and rela
 
 ## The sandbox
 
-When the owner asks about the sandbox, run the read forms `sandbox` and `sandbox entries` of the CLI. `sandbox` prints one line for Claude Code and one for Codex, each with `protected places: N of 17 closed by your list`. `sandbox entries` prints the rows that the owner pastes; give them, then run `sandbox` again for the count. Never edit the owner's config. To prove the sandbox, run `/absolute/node /absolute/installed-plugin/skills/sage/probe.mjs` as a shell command of its own, inside Codex's sandbox: escalated, it proves nothing. Show its result, then record it with the `log` tool: task `-`, decision `sandbox probe (Codex): <its first line>`, why: the Codex line of `sandbox`.
+When the owner asks about the sandbox, run the read forms `sandbox` and `sandbox entries` of the CLI. `sandbox` prints one line for Claude Code and one for Codex. `sandbox entries` prints the rows that the owner pastes; give them. Never edit the owner's config. To prove the sandbox, run `/absolute/node /absolute/installed-plugin/skills/sage/probe.mjs` as a shell command of its own, inside Codex's sandbox: escalated, it proves nothing. Show its result, then record it with the `log` tool: task `-`, decision `sandbox probe (Codex): <its first line>`, why: the Codex line of `sandbox`.
 
 ## sage's hook entries
 

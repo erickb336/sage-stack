@@ -1,7 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-import { closedPlaces, within } from "./protected-places.mjs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parseToml } from "./toml.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
 
@@ -31,6 +30,7 @@ class Strict extends Error {}
 const strict = (why) => { throw new Strict(why); };
 const isTable = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const homeOf = (env) => resolve(env.HOME || homedir());
+const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
 function shower(env, project, named = []) {
   const roots = [...[...named, ...NAMED].filter((name) => env[name] && isAbsolute(env[name])).map((name) => [resolve(env[name]), `$${name}`]), ...(project ? [[project, ""]] : []), [homeOf(env), "~"]]
@@ -157,8 +157,7 @@ function claude({ env, cwd, places, plugin }) {
     !denied && '"~/.config/sage-board" in sandbox.filesystem.denyRead',
     !network && '"WebFetch(domain:*)" in permissions.allow',
   ].filter(Boolean);
-  const listed = layers.filter((l) => l.kind === "user" || l.kind === "managed").flatMap((l) => (at(l, ["sandbox", "filesystem", "denyWrite"], "list") ?? []).filter((p) => p && !p.includes("$")).map((p) => sandboxPath(p, home, base(l))));
-  return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing, closes: (line) => listed.some((path) => within(line, path)) };
+  return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing };
 }
 
 const unique = (list) => [...new Set(list)];
@@ -243,10 +242,7 @@ function codex({ env, cwd, places }) {
   ] : [`default_permissions = "sage", with the [permissions.sage] tables of the guide`, mode !== undefined && `no sandbox_mode line (Codex reads default_permissions only without it)`];
   if (autoReview) missing.push(`approvals_reviewer = "user"`);
   const state = found.state === "on" && loose.length ? "may-run-unsandboxed" : found.state;
-  let own = [];
-  try { if (custom) own = profile(chosen, merge(layers[1], layers[2]).permissions, { home, project }).closed; } catch (error) { if (!(error instanceof Strict)) throw error; }
-  const closes = (line) => own.includes(line) && !found.writes.some((path) => within(path, line));
-  return { state, writes: found.state === "off" ? [] : unique(found.writes), network: found.network, loose: found.state === "off" ? [] : loose, missing: missing.filter(Boolean), closes };
+  return { state, writes: found.state === "off" ? [] : unique(found.writes), network: found.network, loose: found.state === "off" ? [] : loose, missing: missing.filter(Boolean) };
 }
 
 function socketsOpen(network, where) {
@@ -279,7 +275,7 @@ function legacy(mode, options = {}, { home, project }) {
 function profile(chosen, all = {}, { home, project }) {
   if (chosen === ":danger-full-access") return { state: "off", writes: [], network: true, git: true };
   const rules = new Map(), roots = [project], chain = [];
-  let name = chosen, net = {}, fs = {};
+  let name = chosen, net = {};
   while (!name.startsWith(":")) {
     const table = isTable(all) ? all[name] : undefined;
     if (!isTable(table)) strict(`the permission profile "${printable(name)}" has no [permissions.${printable(name)}] table`);
@@ -289,38 +285,35 @@ function profile(chosen, all = {}, { home, project }) {
     if (typeof table.extends !== "string" || ![":read-only", ":workspace"].includes(table.extends) && table.extends.startsWith(":")) strict(`[permissions.${printable(name)}] extends "${printable(table.extends)}", which Codex refuses`);
     name = table.extends;
   }
-  if (name === ":workspace") fs = { ":workspace_roots": { ".": "write" }, ":tmpdir": "write", ":slash_tmp": "write" };
+  if (name === ":workspace") for (const key of [":workspace_roots/.", TMPDIR, "/tmp"]) rules.set(key, "write");
   else if (name !== undefined && name !== ":read-only") strict(`default_permissions = "${printable(chosen)}" is not a profile that sage knows`);
   for (const table of chain) {
     for (const [path, on] of Object.entries(table.workspace_roots ?? {})) {
       if (typeof on !== "boolean") strict(`workspace_roots."${printable(path)}" is not true or false`);
       if (on) roots.push(fromHome(path, home, project));
     }
-    fs = merge(fs, table.filesystem ?? {});
-    if (isTable(table.network)) net = merge(net, table.network);
-  }
-  const set = (key, access) => ACCESS.indexOf(access) > ACCESS.indexOf(rules.get(key)) && rules.set(key, access);
-  for (const [path, value] of Object.entries(fs)) {
-    if (path === "glob_scan_max_depth") continue;
-    for (const [sub, access] of isTable(value) ? Object.entries(value) : [[".", value]]) {
-      if (!ACCESS.includes(access)) strict(`filesystem."${printable(path)}" has an access that is not read, write or deny`);
-      if (path === ":workspace_roots") set(`:workspace_roots/${sub}`, access);
-      else if (path.startsWith(":") && sub !== ".") strict(`filesystem."${printable(path)}" takes only "."`);
-      else set(join({ ":root": "/", ":tmpdir": TMPDIR, ":slash_tmp": "/tmp", ":minimal": ":minimal" }[path] ?? (path.startsWith("/") || path.startsWith("~") ? fromHome(path, home, project) : strict(`filesystem."${printable(path)}" is not a path that sage knows`)), sub), access);
+    for (const [path, value] of Object.entries(table.filesystem ?? {})) {
+      if (path === "glob_scan_max_depth") continue;
+      for (const [sub, access] of isTable(value) ? Object.entries(value) : [[".", value]]) {
+        if (!ACCESS.includes(access)) strict(`filesystem."${printable(path)}" has an access that is not read, write or deny`);
+        if (path === ":workspace_roots") rules.set(`:workspace_roots/${sub}`, access);
+        else if (path.startsWith(":") && sub !== ".") strict(`filesystem."${printable(path)}" takes only "."`);
+        else rules.set(join({ ":root": "/", ":tmpdir": TMPDIR, ":slash_tmp": "/tmp", ":minimal": ":minimal" }[path] ?? (path.startsWith("/") || path.startsWith("~") ? fromHome(path, home, project) : strict(`filesystem."${printable(path)}" is not a path that sage knows`)), sub), access);
+      }
     }
+    if (isTable(table.network)) net = merge(net, table.network);
   }
   if (net.enabled !== undefined && typeof net.enabled !== "boolean") strict("network.enabled is not true or false");
   const access = (want) => [...rules].filter(([, a]) => a === want).flatMap(([key]) => key.startsWith(":workspace_roots/") ? roots.map((root) => join(root, key.slice(17))) : [key]);
   const gitGuard = GIT_GUARD.every((path) => ["read", "deny"].includes(rules.get(`:workspace_roots/${path}`)));
-  return { state: "on", writes: access("write"), denied: access("deny"), closed: [...access("read"), ...access("deny")], network: net.enabled ?? false, sockets: socketsOpen(net, `permissions.${printable(chosen)}.network`), git: rules.get(":workspace_roots/.git") === "write", gitGuard, base: name };
+  return { state: "on", writes: access("write"), denied: access("deny"), network: net.enabled ?? false, sockets: socketsOpen(net, `permissions.${printable(chosen)}.network`), git: rules.get(":workspace_roots/.git") === "write", gitGuard, base: name };
 }
 
-export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin, rows }) {
+export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin }) {
   const read = { claude, codex }[provider];
   if (!read || !places) throw new TypeError(`sandboxState needs a provider (claude or codex) and the places of its settings files, not ${provider}`);
   try {
-    const found = read({ env, cwd, places, plugin });
-    return { provider, named: places.named ?? [], ...found, ...(rows && { closed: closedPlaces(rows, found.state === "off" ? () => false : found.closes) }) };
+    return { provider, named: places.named ?? [], ...read({ env, cwd, places, plugin }) };
   } catch (error) {
     if (!(error instanceof Strict)) throw error;
     return { provider, named: places.named ?? [], state: "strict", reason: error.message, writes: [], loose: [], missing: [] };
@@ -337,8 +330,6 @@ export function sandboxLine(found, { env = process.env, cwd = process.cwd() } = 
     if (found.writes.length) parts.push("known gap: git metadata, which git can run later outside the sandbox");
     if (found.loose?.length) parts.push(`may run outside the sandbox: ${found.loose.join("; ")}`);
   }
-  const { closed, total, open } = found.closed ?? {};
-  if (found.closed) parts.push(found.state === "off" ? `protected places: 0 of ${total} closed, because the sandbox is off` : `protected places: ${closed} of ${total} closed by your list${!open.length ? "" : closed ? `, open: ${open.map(show).join(", ")}` : " (add the lines of sage sandbox entries)"}`);
   if (found.state !== "strict") parts.push(`missing: ${found.missing.length ? found.missing.join("; ") : "none"}`);
   return parts.join(" · ");
 }

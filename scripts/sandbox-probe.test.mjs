@@ -93,7 +93,7 @@ test("T1518: on macOS, a probe from the project (the runtime denies its own shel
   };
   const LIVE = "Sandbox live: the OS refused the check file in ~/.sage and each of the 17 places that exist; 0 do not exist. The probe changed nothing.";
   assert.equal(inSandbox([s.home], list), LIVE, "the home folder writable, with the list: each place is closed again");
-  const one = (place) => `Sandbox live, but 1 of the 17 places that exist is not refused: ${place}. Run sage sandbox: its count names the lines that your list misses.`;
+  const one = (place) => `Sandbox live, but 1 of the 17 places that exist is not refused: ${place}. Add the lines of sage sandbox entries to your list, then run the probe again.`;
   assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zprofile")), one("~/.zprofile"), "a deny on a link alone leaves its target open");
   assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/.zprofile")), one("~/.zprofile"), "F-T1518-16: a deny on the target alone leaves the link open, so a command can replace the link");
   assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zlogin")), one("~/.zlogin"), "F-T1518-14: a write through a dangling link makes its target, so the probe tries it");

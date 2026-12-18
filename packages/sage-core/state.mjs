@@ -3330,12 +3330,11 @@ function sageCommand(argv, env) {
     return visibleJSON(preview(opt.json, { root: worktreeRoot(env), dir, checkout, project, chief, withLock, readRegular, refuse }));
   }
   if (cmd === "sandbox") {
-    if (pos.length > 1 || (pos.length && pos[0] !== "entries")) refuse("sandbox takes no words, or the word entries. sandbox prints one line for Claude Code and one for Codex: the sandbox state, the folders that a command may write, the network, how many protected places your list closes and what is missing. sandbox entries prints the lines to paste for this machine: Claude Code's excludedCommands and denyWrite lists, and Codex's [permissions.sage.filesystem] rows. Both read only and change nothing.");
+    if (pos.length > 1 || (pos.length && pos[0] !== "entries")) refuse("sandbox takes no words, or the word entries. sandbox prints one line for Claude Code and one for Codex: the sandbox state, the folders that a command may write, the network and what is missing. sandbox entries prints the lines to paste for this machine: Claude Code's excludedCommands and denyWrite lists, and Codex's [permissions.sage.filesystem] rows. Both read only and change nothing.");
     if (!sandboxPlaces) refuse("this plugin names no settings files for the sandbox, so sandbox cannot read them. Update the sage plugin.");
-    const rows = sandboxRows(env);
-    if (!pos.length) return sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin, rows });
+    if (!pos.length) return sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin });
     if (sandboxPlugin && /[\s*?[\]]/.test(sandboxPlugin)) refuse("the plugin's folder has a space or a wildcard character, so no excludedCommands entry can name it exactly. Nothing changed.");
-    const lines = placeLines(rows).map(showHome(env)), json = (list) => list.map((line) => `  ${JSON.stringify(line)}`).join(",\n");
+    const lines = placeLines(sandboxRows(env)).map(showHome(env)), json = (list) => list.map((line) => `  ${JSON.stringify(line)}`).join(",\n");
     return [...(sandboxPlugin ? ["Claude Code, sandbox.excludedCommands:", json(["gh *", `node ${join(sandboxPlugin, "skills/sage/sage.mjs")} *`, `node ${join(sandboxPlugin, "board/cli.mjs")} board *`]), ""] : []),
       `Claude Code, sandbox.filesystem (${lines.length} lines):`, `"denyWrite": [\n${json(lines)}\n]`, "", "Codex, [permissions.sage.filesystem]:", ...lines.map((line) => `${JSON.stringify(line)} = "read"`)].join("\n");
   }

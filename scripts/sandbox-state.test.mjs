@@ -10,7 +10,7 @@ import { ROOT } from "./build.mjs";
 import { LINK_SHAPES, makeShape } from "./fixtures/link-shapes.mjs";
 import { sandboxLine, sandboxState, sandboxStatus } from "../packages/sage-core/index.mjs";
 import { parseToml } from "../packages/sage-core/toml.mjs";
-import { sageRoot, sandboxPlaces, sandboxRows } from "../plugins/sage/skills/sage/sage.mjs";
+import { sageRoot, sandboxPlaces } from "../plugins/sage/skills/sage/sage.mjs";
 import { sandboxPlaces as codexPlaces, tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 
@@ -25,7 +25,6 @@ function guideSection(provider) {
 const block = (provider, lang) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```").exec(guideSection(provider))[1];
 const CLAUDE_BLOCK = block("claude", "json"), CODEX_BLOCK = block("codex", "toml");
 const NEVER = 'approval_policy = "never"\n';
-const codexRows = (lines) => `${NEVER}${CODEX_BLOCK}`.replace(/(\[permissions\.sage\.filesystem\]\n)(?:"[^"\n]*" = "read"\n)*/, (_, head) => head + lines.map((line) => `${JSON.stringify(line)} = "read"\n`).join(""));
 
 const TEMP = tmpdir();
 const BASE = ["/tmp", "/private/tmp"].some((root) => TEMP === root || TEMP.startsWith(`${root}/`)) ? realpathSync("/var/tmp") : TEMP;
@@ -50,17 +49,13 @@ function scratch(t) {
   const state = (provider, more = {}, cwd = project, plugin = pluginOf(more)) => sandboxState(provider, { env: { ...env, ...more }, cwd, places: places(sandboxPlaces({ ...env, ...more }))[provider], plugin });
   const line = (provider, more = {}, plugin = pluginOf(more)) => sandboxLine(state(provider, more, project, plugin), { env: { ...env, ...more }, cwd: project });
   const plugin = pluginOf({});
-  const count = (provider, more = {}) => {
-    const all = { ...env, ...more }, rows = sandboxRows(all);
-    return / · protected places: (.*?) · missing: /.exec(sandboxLine(sandboxState(provider, { env: all, cwd: project, places: places(sandboxPlaces(all))[provider], plugin, rows }), { env: all, cwd: project }))?.[1];
-  };
   const status = () => sandboxStatus({ env, cwd: project, places: places(sandboxPlaces(env)), plugin });
   const guide = () => {
     const json = JSON.parse(CLAUDE_BLOCK);
     json.sandbox.excludedCommands = entryLines(plugin);
     return json;
   };
-  return { dir, home, project, system, managed, systemConfig, managedConfig, env, write, claude, codex, state, line, count, plugin, guide, status };
+  return { dir, home, project, system, managed, systemConfig, managedConfig, env, write, claude, codex, state, line, plugin, guide, status };
 }
 
 const tool = (file, cwd, env, ...words) => spawnSync(process.execPath, [file, "sandbox", ...words], { cwd, env: { ...env, PATH: process.env.PATH }, encoding: "utf8" });
@@ -355,15 +350,15 @@ test("Codex: the guide's sage profile reads as on but may run unsandboxed, becau
   assert.equal(found.state, "may-run-unsandboxed");
   assert.deepEqual(found.missing, []);
   assert.equal(found.network, true);
-  assert.deepEqual(found.writes, [s.project, join(s.project, ".git"), "$TMPDIR", "/tmp", join(s.home, "sage-worktrees")]);
-  assert.equal(s.line("codex"), "Codex: on, but may run unsandboxed · writes: the project, the project's .git, $TMPDIR, /tmp, ~/sage-worktrees · network: on · known gap: git metadata, which git can run later outside the sandbox · may run outside the sandbox: you can approve a command outside the sandbox (approval_policy is on-request by default) · missing: none");
+  assert.deepEqual(found.writes, [s.project, "$TMPDIR", "/tmp", join(s.home, "sage-worktrees"), join(s.project, ".git")]);
+  assert.equal(s.line("codex"), "Codex: on, but may run unsandboxed · writes: the project, $TMPDIR, /tmp, ~/sage-worktrees, the project's .git · network: on · known gap: git metadata, which git can run later outside the sandbox · may run outside the sandbox: you can approve a command outside the sandbox (approval_policy is on-request by default) · missing: none");
   s.codex(`${NEVER}${CODEX_BLOCK}`);
-  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, the project's .git, $TMPDIR, /tmp, ~/sage-worktrees · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
+  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, $TMPDIR, /tmp, ~/sage-worktrees, the project's .git · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
   s.codex(CODEX_BLOCK.replace("enabled = true", "enabled = false"));
   assert.deepEqual(s.state("codex").missing, ["enabled = true in [permissions.sage.network]"]);
   s.codex(CODEX_BLOCK.replace('default_permissions = "sage"\n', 'default_permissions = "sage"\nsandbox_mode = "danger-full-access"\n'));
   assert.equal(s.state("codex").state, "off", "while sandbox_mode is set, Codex ignores default_permissions");
-  assert.match(guideSection("codex"), /The Codex line must say `protected places: 17 of 17 closed by your list` and end with `missing: none`, and its state depends on your choice in step 4:\n- With no `approval_policy` line: `on, but may run unsandboxed`, with `you can approve a command outside the sandbox`\. The next part tells why\.\n- With `approval_policy = "never"`: `on, fails closed`\./);
+  assert.match(guideSection("codex"), /The Codex line must end with `missing: none`, and its state depends on your choice in step 4:\n- With no `approval_policy` line: `on, but may run unsandboxed`, with `you can approve a command outside the sandbox`\. The next part tells why\.\n- With `approval_policy = "never"`: `on, fails closed`\./);
 });
 
 test("F-T1241-9: the guide keeps .git/hooks and .git/config read-only under a writable .git, and the line names them when they are gone", (t) => {
@@ -668,7 +663,7 @@ test("F-T1241-36: an open Unix socket of Codex, in the profile, a profile that i
 test("F-T1241-39: the guide's Codex profile closes the board's config folder, and a profile without the deny names it as missing", (t) => {
   const s = scratch(t);
   s.codex(`${NEVER}${CODEX_BLOCK}`);
-  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, the project's .git, $TMPDIR, /tmp, ~/sage-worktrees · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
+  assert.equal(s.line("codex"), "Codex: on, fails closed · writes: the project, $TMPDIR, /tmp, ~/sage-worktrees, the project's .git · network: on · known gap: git metadata, which git can run later outside the sandbox · missing: none");
   const line = '"~/.config/sage-board" = "deny"\n', item = '"~/.config/sage-board" = "deny" in [permissions.sage.filesystem]';
   for (const text of [CODEX_BLOCK.replace(line, ""), CODEX_BLOCK.replace(line, '"~/.config/sage-board" = "read"\n')]) {
     s.codex(`${NEVER}${text}`);
@@ -791,7 +786,7 @@ test("F-T1241-8: sage sandbox in each plugin prints the reader's lines for the m
   assert.equal(claude.status, 0, claude.stderr);
   assert.equal(codex.status, 0, codex.stderr);
   assert.equal(claude.stdout, codex.stdout, "both plugins read the same files");
-  assert.equal(claude.stdout.trimEnd(), sandboxStatus({ env: s.env, cwd: s.project, places: sandboxPlaces(s.env), rows: sandboxRows(s.env) }));
+  assert.equal(claude.stdout.trimEnd(), sandboxStatus({ env: s.env, cwd: s.project, places: sandboxPlaces(s.env) }));
   assert.equal(claude.stdout.trimEnd().split("\n").length, 2);
   for (const value of [s.home, s.env.TMPDIR, s.env.SAGE_HOME, s.dir]) assert.ok(!claude.stdout.includes(value), "no value of the environment");
   assert.deepEqual(files(s.dir), before, "no file changed or added");
@@ -844,82 +839,13 @@ test("T1518: sage sandbox entries prints the 18 lines of the 17 protected places
     ...DEFAULT_LINES.slice(at("~/.codex"), at("~/.zshrc")), "~/dotfiles/zprofile", ...DEFAULT_LINES.slice(at("~/.zshrc"))], "a moved folder prints as its literal path, and a link's target follows the link");
 });
 
-test("T1518: the sandbox line counts the protected places that the owner's own list closes: a parent folder counts, a link needs its target too, and only the user and managed files count", (t) => {
-  const s = scratch(t), all = [s.env.SAGE_HOME, ...DEFAULT_LINES.slice(1)];
-  const claude = (list, change = (x) => x) => { const json = s.guide(); json.sandbox.filesystem.denyWrite = list; s.claude(change(json)); return s.count("claude"); };
-  assert.equal(claude(all), "17 of 17 closed by your list");
-  assert.equal(claude(all.filter((line) => line !== "~/.zlogin")), "16 of 17 closed by your list, open: ~/.zlogin");
-  assert.equal(claude(DEFAULT_LINES), "16 of 17 closed by your list, open: $SAGE_HOME", "the guide's default lines miss a logbook that SAGE_HOME moves");
-  assert.equal(claude([s.dir]), "17 of 17 closed by your list", "a parent folder closes each place under it");
-  assert.equal(claude([]), "0 of 17 closed by your list (add the lines of sage sandbox entries)");
-  assert.equal(claude(all, (json) => ({ ...json, sandbox: { ...json.sandbox, enabled: false } })), "0 of 17 closed, because the sandbox is off", "an off sandbox is reported, never counted as closed");
-  for (const file of [join(s.project, ".claude", "settings.json"), join(s.project, ".claude", "settings.local.json")]) {
-    s.write(file, JSON.stringify(settings({ filesystem: { denyWrite: all } })));
-    assert.equal(claude([]), "0 of 17 closed by your list (add the lines of sage sandbox entries)", `a project file does not count: ${file}`);
-    rmSync(file);
-  }
-  s.write(join(s.managed, "managed-settings.json"), JSON.stringify(settings({ filesystem: { denyWrite: all } })));
-  assert.equal(claude([]), "17 of 17 closed by your list", "the managed file counts");
-  rmSync(join(s.managed, "managed-settings.json"));
-  const rows = codexRows;
-  s.codex(rows(all));
-  assert.equal(s.count("codex"), "17 of 17 closed by your list");
-  s.write(s.systemConfig, '[permissions.sage.filesystem]\n"~/.ssh/keys" = "write"\n');
-  assert.equal(s.count("codex"), "16 of 17 closed by your list, open: ~/.ssh", "Codex: a more specific write row wins, from any config file, so it opens the place");
-  rmSync(s.systemConfig);
-  const write = `${JSON.stringify(join(s.home, ".ssh"))} = "write"\n`, read = '"~/.ssh" = "read"\n';
-  for (const [user, system, why] of [[rows(all).replace(read, write + read), "", "before the read row"], [rows(all).replace(read, read + write), "", "after the read row"], [rows(all), `[permissions.sage.filesystem]\n${write}`, "in the system file, with the read row in the user file"]]) {
-    s.codex(user);
-    s.write(s.systemConfig, system);
-    assert.equal(s.count("codex"), "16 of 17 closed by your list, open: ~/.ssh", `F-T1518-13: Codex lets a write row of the same path win, ${why}`);
-    assert.match(s.line("codex"), new RegExp(`writes: [^·]*~/\\.ssh`), `the writes part names it too, ${why}`);
-  }
-  rmSync(s.systemConfig);
-  s.codex(`${rows(all).replace('extends = ":workspace"', 'extends = "base"').replace(read, `${JSON.stringify(join(s.home, ".ssh"))} = "read"\n`)}[permissions.base]\nextends = ":workspace"\n[permissions.base.filesystem]\n"~/.ssh" = "write"\n`);
-  assert.equal(s.count("codex"), "16 of 17 closed by your list, open: ~/.ssh", "F-T1518-26: a write row of the profile that it extends wins over a read row of the same path, spelt another way");
-  s.codex(rows([]).replace("[permissions.sage.filesystem]\n", '[permissions.sage.filesystem]\n":root" = "read"\n'));
-  assert.equal(s.count("codex"), "0 of 17 closed by your list (add the lines of sage sandbox entries)", "Codex: a row above a place does not count, because a workspace root under that row is writable");
-  s.codex("");
-  s.write(s.systemConfig, rows(all));
-  assert.equal(s.count("codex"), "0 of 17 closed by your list (add the lines of sage sandbox entries)", "Codex: only the user and managed files count");
-  s.write(s.managedConfig, rows(all));
-  assert.equal(s.count("codex"), "17 of 17 closed by your list");
-  s.codex('sandbox_mode = "danger-full-access"\n');
-  rmSync(s.managedConfig);
-  assert.equal(s.count("codex"), "0 of 17 closed, because the sandbox is off");
-  mkdirSync(join(s.home, "dotfiles"));
-  writeFileSync(join(s.home, "dotfiles", "zprofile"), "");
-  symlinkSync(join(s.home, "dotfiles", "zprofile"), join(s.home, ".zprofile"));
-  assert.equal(claude(all), "16 of 17 closed by your list, open: ~/dotfiles/zprofile", "the OS judges a write at the link's target");
-  assert.equal(claude([...all, "~/dotfiles/zprofile"]), "17 of 17 closed by your list");
-  assert.equal(claude(["~/dotfiles/zprofile", s.env.SAGE_HOME, ...DEFAULT_LINES.slice(1).filter((line) => line !== "~/.zprofile")]), "16 of 17 closed by your list, open: ~/.zprofile", "the target alone leaves the link open");
-  symlinkSync("dotfiles/zlogin", join(s.home, ".zlogin"));
-  symlinkSync("../shared/zlogin", join(s.home, "dotfiles", "zlogin"));
-  const lines = denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout));
-  assert.deepEqual(lines.filter((line) => /zlogin|shared/.test(line)), ["~/.zlogin", "~/dotfiles/zlogin", "~/shared"], "F-T1518-14: a dangling link prints each link of its chain and the first missing part of its end");
-  assert.equal(claude([...all, "~/dotfiles/zprofile"]), "16 of 17 closed by your list, open: ~/dotfiles/zlogin, ~/shared", "the count needs the targets of a dangling link");
-  assert.equal(claude([...all, "~/dotfiles/zprofile", "~/dotfiles/zlogin", "~/shared"]), "17 of 17 closed by your list");
-});
-
-test("F-T1518-14, -25, -29, -30, -33, -35: for each link shape, the entries name each link on the OS's way and the first part that is no folder, and each provider's count opens the place when the list misses one of them", (t) => {
+test("F-T1518-14, -25, -29, -30, -33, -35: for each link shape, the entries name each link on the OS's way and the first part that is no folder", (t) => {
   for (const [name, shape] of Object.entries(LINK_SHAPES)) {
     const s = scratch(t), printed = () => denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout));
     const plain = printed();
     if (shape.links[".config"]) rmSync(join(s.home, ".config"), { recursive: true });
     makeShape(s.home, shape);
-    const full = printed();
-    assert.deepEqual(full.filter((line) => !plain.includes(line)), shape.lines, name);
-    for (const line of [undefined, ...shape.lines]) {
-      const list = full.filter((other) => other !== line), json = s.guide();
-      json.sandbox.filesystem.denyWrite = list;
-      s.claude(json);
-      s.codex(codexRows(list));
-      for (const provider of ["claude", "codex"]) {
-        const count = s.count(provider);
-        if (line) assert.ok(count.startsWith("16 of 17 closed by your list, open: ") && count.split(", open: ")[1].split(", ").includes(line), `${name}, ${provider}, without ${line}: ${count}`);
-        else assert.equal(count, "17 of 17 closed by your list", `${name}, ${provider}`);
-      }
-    }
+    assert.deepEqual(printed().filter((line) => !plain.includes(line)), shape.lines, name);
   }
 });
 

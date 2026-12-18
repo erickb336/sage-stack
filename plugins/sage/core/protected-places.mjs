@@ -16,7 +16,7 @@ export function protectedPlaces(roots, env = process.env, folders = {}) {
   ];
 }
 
-export const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
+const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 const othersOnly = (folder) => { const { uid, mode } = statSync(folder); return uid !== process.getuid?.() && !(mode & 0o022); };
 const linesOf = (row) => {
   const lines = [row.path], parts = row.path.split(sep);
@@ -36,12 +36,6 @@ const linesOf = (row) => {
 const outermost = (lines) => [...new Set(lines)].filter((line, _, all) => !all.some((other) => other !== line && within(line, other)));
 export const placeLines = (rows) => outermost(rows.flatMap(linesOf));
 export const showHome = (env, home = resolve(env.HOME || homedir())) => (path) => (within(path, home) ? join("~", relative(home, path)) : path);
-
-export function closedPlaces(rows, closes) {
-  const lines = placeLines(rows), shut = lines.filter(closes), places = new Map();
-  for (const row of rows) places.set(row.place, (places.get(row.place) ?? true) && linesOf(row).every((line) => shut.some((top) => within(line, top))));
-  return { closed: [...places.values()].filter(Boolean).length, total: places.size, open: lines.filter((line) => !shut.includes(line)) };
-}
 
 const REFUSED = new Set(["EPERM", "EROFS"]);
 const tryPlace = (path) => {
@@ -71,7 +65,7 @@ export function sandboxProbe(rows, env = process.env, places = {}) {
     const all = [...states].map(([place, list]) => [place, list.find((state) => state !== "not present" && state !== "refused") ?? (list.includes("refused") ? "refused" : "not present")]);
     const present = all.filter(([, state]) => state !== "not present"), open = present.filter(([, state]) => state !== "refused");
     const head = open.length
-      ? `Sandbox live, but ${open.length} of the ${present.length} places that exist ${open.length === 1 ? "is" : "are"} not refused: ${open.map(([place]) => place).join(", ")}. Run sage sandbox: its count names the lines that your list misses.`
+      ? `Sandbox live, but ${open.length} of the ${present.length} places that exist ${open.length === 1 ? "is" : "are"} not refused: ${open.map(([place]) => place).join(", ")}. Add the lines of sage sandbox entries to your list, then run the probe again.`
       : `Sandbox live: the OS refused the check file in ${show(logbook)} and each of the ${present.length} places that exist; ${all.length - present.length} ${all.length - present.length === 1 ? "does" : "do"} not exist. The probe changed nothing.`;
     return [head, ...all.map(([place, state]) => `${place}: ${state}`)].join("\n");
   }
