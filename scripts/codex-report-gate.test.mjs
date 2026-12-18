@@ -509,7 +509,7 @@ test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other 
   const ciRepair = join(ROOT, "plugins/sage-codex/core/references/ci-repair.md");
   assert.ok(lead.includes("give `checks-fail` with `task`, `sha` (that head), `cycle` and `pr`, and no `run` " +
     `(see [the CI repair](<${ciRepair}>)). The \`checks-pass\` verdict is the chief's.`));
-  assert.match(lead, /record every finding of the report, before you end its run/);
+  assert.match(lead, /the findings with `finding_add` [^\n]*, then `run_done`, then the `verdict` after the proof check and the triage/, "F-T1488-4: the order of helper-gaps");
   assert.match(lead, /the gate refuses your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
   assert.match(lead, /`collab spawn failed: agent thread limit reached` means that no thread is free/);
   assert.doesNotMatch(lead, /\{\{|<role\.mjs>/);
