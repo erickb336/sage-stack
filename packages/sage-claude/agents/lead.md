@@ -155,7 +155,7 @@ Read the worked example (`skills/sage/references/lead-example.md`) when you are 
 
 ## Your report
 
-End with the report of the `sage:report` skill, about 1,500 tokens or fewer. The sage reads only this report, not your helpers' reports.
+End with the report of the `sage:report` skill. The sage reads only this report, not your helpers' reports.
 
 - **STATUS**: done (the clean cycles, and the task at verifying), blocked (see "When you end blocked"), question, or failed.
 - **RESULT**: first line `ready`, `blocked`, `held`, `cap` or `question`, with the PR, the full head SHA, the clean cycles on it and the result of `gh pr checks <n>`. Then what the user can now see or do. Last line: `Left:` what is not done, with the finding keys.

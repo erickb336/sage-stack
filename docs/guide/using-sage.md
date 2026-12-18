@@ -613,14 +613,14 @@ A release is a version that you ship, such as 1.0. It holds milestones and singl
 
 The standing orders are short rules for a project that every agent reads before it starts. Each order has a number that never changes.
 
-To make the agents read less, the chief retires an order that is replaced or done, and marks an order that only the chief needs. Ask the chief in your own words, for example "retire order 12, order 40 replaces it".
+To make the agents read less, the chief retires an order that is replaced or done, marks an order that only the chief needs, and adds an order for the roles that need it. Each order states the rule alone, with no story, run ids or dates. Ask the chief in your own words, for example "retire order 12, order 40 replaces it".
 
 | Command | Who runs it | What happens |
 | --- | --- | --- |
-| `sage standing` | Each agent, before it starts: its brief points to this command. | Prints the orders in force for agents. Retired orders and orders for the chief only stay out, and the last line counts them. |
+| `sage standing --role <role>` | Each agent, before it starts: its brief points to this command, with the agent's role. | Prints the orders for every agent and the orders for that role. Retired orders, orders for the chief only and orders for other roles stay out, and the last line counts them. Without `--role`, it prints the orders of every role. |
 | `sage standing --chief C<n>` | The chief. | Also prints the orders for the chief only, each marked `[chief only]`. Retired orders stay out. |
 | `sage standing --all` | Anyone. | Prints every order, also each retired one, marked `[retired <date>: <reason>]`. |
-| `sage standing add "<order>"` | The chief. | Adds an order with the next new number. A retired number is never used again. |
+| `sage standing add "<order>" [--for <role>,<role>]` | The chief. | Adds an order with the next new number. A retired number is never used again. With `--for`, only those roles read it (`chief`, `lead`, `implementer`, `pe`, `designer`, `arena-judge`, `code-reviewer`, `security-reviewer`, `ux-reviewer`, `qa`, `investigate` or `evidence-review`), marked `[for: <roles>]`. |
 | `sage standing retire <n> --why "<reason>"` | The chief. | Retires the order. Its text, the reason and the date stay in the file. A missing or retired number is refused. |
 | `sage standing chief <n>` | The chief. | Marks the order for the chief only. A missing or retired number is refused. |
 
