@@ -187,6 +187,7 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
       add(codex.provider, role, ".", posix.join(codex.roles, role + ".md"), { binding: role });
       if (role === "chief-of-staff") continue;
       add(codex.provider, role, ".", posix.join(codex.roles, "report.md"), { binding: "report" });
+      if (codex.reviewReport?.includes(role)) add(codex.provider, role, ".", posix.join(codex.roles, "review-report.md"), { binding: "review-report" });
       const reference = name => add(codex.provider, role, ".", posix.join(codex.references, name));
       reference(codex.approvals.includes(role) ? "approvals.md" : "sandbox-refusal.md");
       if (role === "lead") reference("lead-steps.md");
