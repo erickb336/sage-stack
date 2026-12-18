@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { closedPlaces } from "./protected-places.mjs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { closedPlaces, within } from "./protected-places.mjs";
 import { parseToml } from "./toml.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
 
@@ -31,7 +31,6 @@ class Strict extends Error {}
 const strict = (why) => { throw new Strict(why); };
 const isTable = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const homeOf = (env) => resolve(env.HOME || homedir());
-const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
 function shower(env, project, named = []) {
   const roots = [...[...named, ...NAMED].filter((name) => env[name] && isAbsolute(env[name])).map((name) => [resolve(env[name]), `$${name}`]), ...(project ? [[project, ""]] : []), [homeOf(env), "~"]]
@@ -159,7 +158,7 @@ function claude({ env, cwd, places, plugin }) {
     !network && '"WebFetch(domain:*)" in permissions.allow',
   ].filter(Boolean);
   const listed = layers.filter((l) => l.kind === "user" || l.kind === "managed").flatMap((l) => (at(l, ["sandbox", "filesystem", "denyWrite"], "list") ?? []).filter((p) => p && !p.includes("$")).map((p) => sandboxPath(p, home, base(l))));
-  return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing, listed };
+  return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing, closes: (line) => listed.some((path) => within(line, path)) };
 }
 
 const unique = (list) => [...new Set(list)];
@@ -244,9 +243,10 @@ function codex({ env, cwd, places }) {
   ] : [`default_permissions = "sage", with the [permissions.sage] tables of the guide`, mode !== undefined && `no sandbox_mode line (Codex reads default_permissions only without it)`];
   if (autoReview) missing.push(`approvals_reviewer = "user"`);
   const state = found.state === "on" && loose.length ? "may-run-unsandboxed" : found.state;
-  let listed = [];
-  try { if (custom) listed = profile(chosen, merge(layers[1], layers[2]).permissions, { home, project }).closed; } catch (error) { if (!(error instanceof Strict)) throw error; }
-  return { state, writes: found.state === "off" ? [] : unique(found.writes), network: found.network, loose: found.state === "off" ? [] : loose, missing: missing.filter(Boolean), listed };
+  let own = [];
+  try { if (custom) own = profile(chosen, merge(layers[1], layers[2]).permissions, { home, project }).closed; } catch (error) { if (!(error instanceof Strict)) throw error; }
+  const closes = (line) => own.includes(line) && !found.writes.some((path) => within(path, line));
+  return { state, writes: found.state === "off" ? [] : unique(found.writes), network: found.network, loose: found.state === "off" ? [] : loose, missing: missing.filter(Boolean), closes };
 }
 
 function socketsOpen(network, where) {
@@ -318,7 +318,7 @@ export function sandboxState(provider, { env = process.env, cwd = process.cwd(),
   if (!read || !places) throw new TypeError(`sandboxState needs a provider (claude or codex) and the places of its settings files, not ${provider}`);
   try {
     const found = read({ env, cwd, places, plugin });
-    return { provider, named: places.named ?? [], ...found, ...(rows && { closed: closedPlaces(rows, found.state === "off" ? [] : found.listed) }) };
+    return { provider, named: places.named ?? [], ...found, ...(rows && { closed: closedPlaces(rows, found.state === "off" ? () => false : found.closes) }) };
   } catch (error) {
     if (!(error instanceof Strict)) throw error;
     return { provider, named: places.named ?? [], state: "strict", reason: error.message, writes: [], loose: [], missing: [] };

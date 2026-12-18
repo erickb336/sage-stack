@@ -29,7 +29,7 @@ import { MOVES, PLAN_MAX, checkoutGone, checkoutLine, createSharedRoot, githubRe
 import { changedText, countsOf, endText, gateQuestion, gateText, localTime, mapHtml, mismatchText, previewText, providersOf, reconciliationText, startText, stepText, stoppedText, title } from "./move-text.mjs";
 import { pagesFolder, worktreeRoot, worktrees } from "./worktrees.mjs";
 import { priorArtCommand } from "./prior-art-index.mjs";
-import { placeLines, protectedPlaces, settingsFolders, showHome } from "./protected-places.mjs";
+import { placeLines, protectedPlaces, showHome } from "./protected-places.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
 import { STABLE, STABLE_OFF, stableMove, stableView } from "./stable.mjs";
@@ -3306,7 +3306,7 @@ function sage(argv, env = process.env) {
   const out = sageCommand(words, env);
   return old.length ? `${out}\nnote: ${old.join("; ")}. The old words work for one more version.` : out;
 }
-const sandboxRows = (env) => protectedPlaces([sageRoot(env), sharedRoot(env)], env, settingsFolders(sandboxPlaces(env)));
+const sandboxRows = (env, { claude, codex } = sandboxPlaces(env)) => protectedPlaces([sageRoot(env), sharedRoot(env)], env, { claude: dirname(claude.user), codex: dirname(codex.user) });
 function sageCommand(argv, env) {
   const [cmd, ...rest] = argv;
   if (HELP.includes(cmd)) return `Commands: ${COMMANDS.join(", ")}. The sage skill's references/commands.md gives the rules of each command.`;

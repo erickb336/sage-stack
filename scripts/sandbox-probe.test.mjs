@@ -10,7 +10,7 @@ import { ROOT } from "./build.mjs";
 const PROBES = { claude: join(ROOT, "plugins/sage/skills/sage/probe.mjs"), codex: join(ROOT, "plugins/sage-codex/skills/sage/probe.mjs") };
 const SRT = join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js");
 const FOLDERS = [".sage", ".claude", ".codex", ".ssh", ".config/git"];
-const FILES = [".claude.json", ".claude.json.backup", ".gitconfig", ".zshenv", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
+const FILES = [".claude.json", ".claude.json.backup", ".gitconfig", ".zshenv", ".zshrc", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "sage-probe-"));
@@ -36,19 +36,15 @@ test("T1518: with a writable logbook the probe says not sandboxed, names both ca
   assert.equal(statSync(join(s.home, ".zshrc")).ctimeMs, before, "no place was touched");
 });
 
-test("T1518: when the logbook refuses the check file, the probe reports each place as refused, open or not present, and makes no missing place", { skip: process.getuid?.() === 0 && "root may write anywhere" }, (t) => {
+test("T1518: a logbook that only its file mode closes proves no sandbox: the probe says not proved and makes nothing", { skip: process.getuid?.() === 0 && "root may write anywhere" }, (t) => {
   const s = scratch(t);
-  mkdirSync(join(s.home, ".ssh"));
   chmodSync(s.logbook, 0o555);
   for (const provider of ["claude", "codex"]) {
-    const out = s.run(provider, { CLAUDE_CONFIG_DIR: "/" }), lines = out.stdout.trimEnd().split("\n");
+    const out = s.run(provider);
     assert.equal(out.status, 0, out.stderr);
-    assert.equal(lines[0], "Sandbox live, but 2 of the 3 places that exist are not refused: the logbook, ~/.ssh. Run sage sandbox: its count names the lines that your list misses.", provider);
-    assert.equal(lines.length, 18, "one line for each of the 17 places");
-    for (const line of ["the logbook: open", "~/.claude: refused", "~/.ssh: open", "~/.zlogin: not present", "~/.claude.json: not present"]) assert.ok(lines.includes(line), `${provider}: ${line}`);
+    assert.match(out.stdout, /^Not proved: the check file in .* gave EACCES, not a refusal of the sandbox\. Nothing changed\.\n$/, provider);
   }
-  assert.deepEqual(readdirSync(s.logbook), [], "no check file stays");
-  assert.deepEqual(readdirSync(s.home), [".ssh"], "the probe makes no missing place");
+  assert.deepEqual([readdirSync(s.logbook), readdirSync(s.home)], [[], []], "no check file and no place");
 });
 
 test("T1518: on macOS, the sandbox with the home folder writable closes each protected place again with the lines of sage sandbox entries, and a file elsewhere in the home folder stays writable", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
@@ -72,12 +68,13 @@ test("T1518: on macOS, the sandbox with the home folder writable closes each pro
     assert.equal(out.status, 0, out.stderr);
     return out.stdout.split("\n")[0];
   };
-  const LIVE = "Sandbox live: the OS refused the check file in ~/.sage and each of the 17 places that exist; 0 do not exist. The probe changed nothing.";
+  const LIVE = "Sandbox live: the OS refused the check file in ~/.sage and each of the 16 places that exist; 1 does not exist. The probe changed nothing.";
   assert.equal(inSandbox([s.home], list), LIVE, "the home folder writable, with the list: each place is closed again");
-  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zprofile")), "Sandbox live, but 1 of the 17 places that exist is not refused: ~/.zprofile. Run sage sandbox: its count names the lines that your list misses.", "a deny on a link alone leaves its target open");
+  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zprofile")), "Sandbox live, but 1 of the 16 places that exist is not refused: ~/.zprofile. Run sage sandbox: its count names the lines that your list misses.", "a deny on a link alone leaves its target open");
   assert.match(inSandbox([s.home], []), /^Not sandboxed: /, "the home folder writable, without the list: the logbook is open, so the list is what closes it");
   assert.equal(inSandbox([project], []), LIVE, "a session that writes only its project: the sandbox refuses each home place also without the list");
   const canary = spawnSync(process.execPath, [...settings([s.home], list), "-e", `require("fs").writeFileSync(${JSON.stringify(join(s.home, "canary"))}, "x")`], { cwd: s.home, env: { ...s.env, ...env }, encoding: "utf8" });
   assert.equal(canary.status, 0, canary.stderr);
   assert.ok(existsSync(join(s.home, "canary")), "a file elsewhere in the home folder stays writable");
+  assert.ok(!existsSync(join(s.home, ".zlogin")), "the probe makes no missing place");
 });

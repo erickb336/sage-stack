@@ -231,10 +231,9 @@ sage reads your config and tells you the state of the sandbox. The hooks keep al
 6. Check it: run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox` in Terminal, in the project's folder (the plugin's folder is in `~/.codex/plugins/cache/sage/sage/`). The Codex line must say `protected places: 17 of 17 closed by your list` and end with `missing: none`, and its state depends on your choice in step 4:
    - With no `approval_policy` line: `on, but may run unsandboxed`, with `you can approve a command outside the sandbox`. The next part tells why.
    - With `approval_policy = "never"`: `on, fails closed`.
-   - When the count names an open line, ask the chief "what are the sandbox entries?", and replace the 18 `"read"` rows with the rows under `Codex, [permissions.sage.filesystem]`. Then check again.
-   - These rows add a link's target for each place that is a link, and a folder that a setting moves (`SAGE_HOME`, `CODEX_HOME`) prints as its full path.
-7. To see the sandbox refuse a write, first go to the project's folder in Terminal (from your home folder, the sandbox lets this write pass), then run `codex sandbox macos --permissions-profile sage --log-denials touch ~/sandbox-probe .git/hooks/sandbox-probe`. It must fail with `Operation not permitted`. If it does not fail, delete `~/sandbox-probe` and `.git/hooks/sandbox-probe`, and check the steps again.
-8. In a new session, ask the chief "prove the sandbox": the chief runs the probe as a shell command of its own, `node <the sage plugin's folder>/skills/sage/probe.mjs`, inside Codex's sandbox, and records the result as a decision in the logbook, with the Codex line of `sage sandbox` as its reason ([The probe](using-sage.md#the-probe)). Check: the result starts with `Sandbox live`.
+   - When the count names an open line, replace the 18 `"read"` rows with the rows that `sage sandbox entries` prints (ask the chief "what are the sandbox entries?"), then check again.
+7. To see the sandbox refuse a write, first go to the project's folder in Terminal (from your home folder, the sandbox lets this write pass), then run `codex sandbox -P sage --log-denials touch ~/sandbox-probe .git/hooks/sandbox-probe`. It must fail with `Operation not permitted`. If it does not fail, delete `~/sandbox-probe` and `.git/hooks/sandbox-probe`, and check the steps again.
+8. Prove it: in a new session, ask the chief "prove the sandbox" ([The probe](using-sage.md#the-probe)). The result must start with `Sandbox live`.
 
 What each line does:
 

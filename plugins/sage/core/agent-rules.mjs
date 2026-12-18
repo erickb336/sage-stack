@@ -57,7 +57,7 @@ export function chiefFileProblem(path, cwd, env = process.env) {
 }
 export function readOnlyPlace(roots, env = process.env, folders = {}) {
   const home = env.HOME || homedir(), rows = protectedPlaces(roots, env, folders).map(({ place, path, name = place, prefix }) => ({ path, name, prefix }));
-  const protect = [...rows.filter((row) => row.name === "the logbook"), { path: worktreeRoot(env), name: "the sage worktrees folder" }, ...rows.filter((row) => row.name !== "the logbook")];
+  const protect = [...rows, { path: worktreeRoot(env), name: "the sage worktrees folder" }];
   return { readOnly: true, protect, home, known: { ...knownNames(env), HOME: home } };
 }
 const knownNames = (env) => ({ TMPDIR: env.TMPDIR });

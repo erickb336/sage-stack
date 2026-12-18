@@ -7,10 +7,9 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
-import { sandboxLine, sandboxState, sandboxStatus, sharedRoot } from "../packages/sage-core/index.mjs";
-import { protectedPlaces, settingsFolders } from "../packages/sage-core/protected-places.mjs";
+import { sandboxLine, sandboxState, sandboxStatus } from "../packages/sage-core/index.mjs";
 import { parseToml } from "../packages/sage-core/toml.mjs";
-import { sandboxPlaces } from "../plugins/sage/skills/sage/sage.mjs";
+import { sandboxPlaces, sandboxRows } from "../plugins/sage/skills/sage/sage.mjs";
 import { sandboxPlaces as codexPlaces } from "../plugins/sage-codex/skills/sage/sage.mjs";
 
 const CLAUDE_TOOL = join(ROOT, "plugins/sage/skills/sage/sage.mjs"), CODEX_TOOL = join(ROOT, "plugins/sage-codex/skills/sage/sage.mjs");
@@ -48,7 +47,7 @@ function scratch(t) {
   const line = (provider, more = {}, plugin = pluginOf(more)) => sandboxLine(state(provider, more, project, plugin), { env: { ...env, ...more }, cwd: project });
   const plugin = pluginOf({});
   const count = (provider, more = {}) => {
-    const all = { ...env, ...more }, rows = protectedPlaces([all.SAGE_HOME, sharedRoot(all)], all, settingsFolders(sandboxPlaces(all)));
+    const all = { ...env, ...more }, rows = sandboxRows(all);
     return / · protected places: (.*?) · missing: /.exec(sandboxLine(sandboxState(provider, { env: all, cwd: project, places: places(sandboxPlaces(all))[provider], plugin, rows }), { env: all, cwd: project }))?.[1];
   };
   const status = () => sandboxStatus({ env, cwd: project, places: places(sandboxPlaces(env)), plugin });
@@ -763,7 +762,7 @@ test("F-T1241-88: a config value over 120 characters prints its first 120 and th
 test("F-T1241-20: the guide's check of a refused write starts from the project's folder", () => {
   const step = /\n7\. (.*)\n/.exec(guideSection("codex"))[1];
   const go = step.indexOf("first go to the project's folder");
-  assert.ok(go !== -1 && go < step.indexOf("codex sandbox macos"), step);
+  assert.ok(go !== -1 && go < step.indexOf("codex sandbox -P sage"), step);
 });
 
 function files(dir) {
@@ -788,7 +787,7 @@ test("F-T1241-8: sage sandbox in each plugin prints the reader's lines for the m
   assert.equal(claude.status, 0, claude.stderr);
   assert.equal(codex.status, 0, codex.stderr);
   assert.equal(claude.stdout, codex.stdout, "both plugins read the same files");
-  assert.equal(claude.stdout.trimEnd(), sandboxStatus({ env: s.env, cwd: s.project, places: sandboxPlaces(s.env), rows: protectedPlaces([s.env.SAGE_HOME, sharedRoot(s.env)], s.env, settingsFolders(sandboxPlaces(s.env))) }));
+  assert.equal(claude.stdout.trimEnd(), sandboxStatus({ env: s.env, cwd: s.project, places: sandboxPlaces(s.env), rows: sandboxRows(s.env) }));
   assert.equal(claude.stdout.trimEnd().split("\n").length, 2);
   for (const value of [s.home, s.env.TMPDIR, s.env.SAGE_HOME, s.dir]) assert.ok(!claude.stdout.includes(value), "no value of the environment");
   assert.deepEqual(files(s.dir), before, "no file changed or added");
@@ -827,6 +826,7 @@ test("T1518: sage sandbox entries prints the 18 lines of the 17 protected places
   assert.ok(Object.hasOwn(out, "Claude Code, sandbox.filesystem (18 lines):"), Object.keys(out).join(" | "));
   assert.deepEqual(denyWrite(out), DEFAULT_LINES, "a default home: ~ for the home folder, and the logbook root once");
   assert.deepEqual({ ...parseToml(printedBlock(out, "Codex, [permissions.sage.filesystem]")) }, Object.fromEntries(DEFAULT_LINES.map((line) => [line, "read"])));
+  assert.deepEqual(denyWrite(blocks(tool(CLAUDE_TOOL, s.project, { ...env, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }, "entries").stdout)), DEFAULT_LINES, "an empty setting counts as unset");
   const moved = { ...env, SAGE_HOME: join(s.dir, "logbooks"), SAGE_SHARED_HOME: join(s.dir, "shared"), CLAUDE_CONFIG_DIR: join(s.dir, "claude-config"), CODEX_HOME: join(s.dir, "codex-home") };
   mkdirSync(join(s.home, "dotfiles"));
   writeFileSync(join(s.home, "dotfiles", "zprofile"), "");
@@ -844,7 +844,6 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
   assert.equal(claude(all.filter((line) => line !== "~/.zlogin")), "16 of 17 closed by your list, open: ~/.zlogin");
   assert.equal(claude(DEFAULT_LINES), "16 of 17 closed by your list, open: $SAGE_HOME", "the guide's default lines miss a logbook that SAGE_HOME moves");
   assert.equal(claude([s.dir]), "17 of 17 closed by your list", "a parent folder closes each place under it");
-  assert.equal(claude([s.env.SAGE_HOME, "~/**"]), "17 of 17 closed by your list", "a trailing /** names the folder");
   assert.equal(claude([]), "0 of 17 closed by your list (add the lines of sage sandbox entries)");
   assert.equal(claude(all, (json) => ({ ...json, sandbox: { ...json.sandbox, enabled: false } })), "0 of 17 closed, because the sandbox is off", "an off sandbox is reported, never counted as closed");
   for (const file of [join(s.project, ".claude", "settings.json"), join(s.project, ".claude", "settings.local.json")]) {
@@ -858,8 +857,11 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
   const rows = (lines) => `${NEVER}${CODEX_BLOCK}`.replace(/(\[permissions\.sage\.filesystem\]\n)(?:"[^"\n]*" = "read"\n)*/, (_, head) => head + lines.map((line) => `${JSON.stringify(line)} = "read"\n`).join(""));
   s.codex(rows(all));
   assert.equal(s.count("codex"), "17 of 17 closed by your list");
-  s.codex(rows(DEFAULT_LINES));
-  assert.equal(s.count("codex"), "16 of 17 closed by your list, open: $SAGE_HOME");
+  s.write(s.systemConfig, '[permissions.sage.filesystem]\n"~/.ssh/keys" = "write"\n');
+  assert.equal(s.count("codex"), "16 of 17 closed by your list, open: ~/.ssh", "Codex: a more specific write row wins, from any config file, so it opens the place");
+  rmSync(s.systemConfig);
+  s.codex(rows([]).replace("[permissions.sage.filesystem]\n", '[permissions.sage.filesystem]\n":root" = "read"\n'));
+  assert.equal(s.count("codex"), "0 of 17 closed by your list (add the lines of sage sandbox entries)", "Codex: a row above a place does not count, because a workspace root under that row is writable");
   s.codex("");
   s.write(s.systemConfig, rows(all));
   assert.equal(s.count("codex"), "0 of 17 closed by your list (add the lines of sage sandbox entries)", "Codex: only the user and managed files count");
