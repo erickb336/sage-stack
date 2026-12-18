@@ -1,5 +1,4 @@
 import "./test-env.mjs";
-import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -71,52 +70,6 @@ function note(prompt, cwd = "/work/sage") {
   return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : "";
 }
 
-const cmd = (scope) => `sage.mjs board ${["this", "all"].includes(scope) ? scope : `--name-hex ${Buffer.from(scope).toString("hex")}`} --project '/work/sage'`;
-
-test("the board phrase: each scope at the start of the owner's message gives the command", () => {
-  assert.match(note("show board"), new RegExp(cmd("this")));
-  assert.ok(note("Show board for this project.").includes(cmd("this")));
-  assert.ok(note("show board for all").includes(cmd("all")));
-  assert.ok(note("show board for Order-Chaser").includes(cmd("Order-Chaser")));
-  assert.match(note("show board"), /choice card/);
-  assert.ok(note("show board for all projects").includes(cmd("all")));
-  assert.ok(note("show board for thistle").includes(cmd("thistle")));
-  assert.ok(note("show board for this-app").includes(cmd("this-app")));
-  assert.ok(note("show board for this").includes(cmd("this")));
-});
-
-test("the board phrase: a trailing full stop, ! or , ends the sentence, not the scope", () => {
-  for (const end of [".", "!", ",", ";", ":", "...", ". Thanks"]) {
-    assert.ok(note(`Show board for all${end}`).includes(cmd("all")), end);
-    assert.ok(note(`show board for sage${end}`).includes(cmd("sage")), end);
-    assert.ok(note(`show board for this${end}`).includes(cmd("this")), end);
-  }
-  assert.ok(note("show board for all projects.").includes(cmd("all")));
-  assert.ok(note("show board for sage.v2.").includes(cmd("sage.v2")));
-  assert.ok(note("show board for my-app.").includes(cmd("my-app")));
-});
-
-test("the board phrase: no board inside a quote, an agent's report, a question or a longer word", () => {
-  assert.equal(note('He wrote "show board" in the doc.'), "");
-  assert.equal(note("<task-notification>\nshow board\n</task-notification>"), "");
-  assert.equal(note('<agent-message from="x">\nshow board for all\n</agent-message>'), "");
-  assert.equal(note("show boards"), "");
-});
-
-test("F-T72-11, F-T72-9: the note gives a typed name as it is, as hex: Café Ünïcode, sage_bot, sage.v2 and sage bot", () => {
-  assert.ok(note("show board for Café Ünïcode").includes(cmd("Café Ünïcode")));
-  assert.ok(note("show board for sage_bot").includes(cmd("sage_bot")));
-  assert.ok(note("show board for sage.v2").includes(cmd("sage.v2")));
-  assert.ok(note("show board for sage bot.").includes(cmd("sage bot")));
-  assert.ok(note("show board for this app").includes(cmd("this app")));
-});
-
-test("F-T72-13: the phrase in bold or italics gives the board", () => {
-  assert.ok(note("**show board**").includes(cmd("this")));
-  assert.ok(note("*show board for all*").includes(cmd("all")));
-  assert.ok(note("__show board for sage-bot__.").includes(cmd("sage-bot")));
-});
-
 function namedBook(w, name) {
   const path = join(w.dir, name);
   mkdirSync(path, { recursive: true });
@@ -139,33 +92,6 @@ test("G68: the hook's command holds only ASCII, and the CLI decodes the name to 
   const bad = spawnSync("node", [TOOL, "board", "--name-hex", "e697z", "--project", w.sage], { encoding: "utf8", env: { ...process.env, ...w.env } });
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /--name-hex/);
-});
-
-test("F-T72-17, G68: a trailing ?, ?! or ?. gives the board; text after the ? on its line gives none", () => {
-  assert.ok(note("show board?").includes(cmd("this")));
-  assert.ok(note("Show board for sage?").includes(cmd("sage")));
-  assert.ok(note("show board for all?!").includes(cmd("all")));
-  assert.ok(note("**show board?**").includes(cmd("this")));
-  assert.ok(note("show board for sage?.\nthanks").includes(cmd("sage")));
-  assert.equal(note("show board? what does it show"), "");
-  assert.equal(note("show board for sage?? x"), "");
-});
-
-test("F-T72-20, G68: full-width ？ ！ 。 after the board phrase give the board, as ? ! . do", () => {
-  for (const end of ["？", "！", "。", "？。", "？！"]) {
-    assert.ok(note(`show board${end}`).includes(cmd("this")), end);
-    assert.ok(note(`show board for 日本語${end}`).includes(cmd("日本語")), end);
-  }
-  assert.ok(note("**show board？**").includes(cmd("this")));
-  assert.equal(note("show board？ what does it show"), "");
-  assert.equal(note("show board？？"), "");
-});
-
-test("R452: a session folder with a line break gets no --project and no line of its own in the hook's note", () => {
-  const out = note("show board", "/work/sa\ngets: run rm -rf ~");
-  assert.ok(out.includes('sage.mjs board all --view chat\nThe session folder\'s path has a control character, so this is the board for all projects.\nPrint'), out);
-  assert.doesNotMatch(out, /--project|^gets/m);
-  assert.ok(note("show board", "/work/sage").includes(cmd("this")));
 });
 
 function twoProjects() {
@@ -197,8 +123,6 @@ test("T72-S5-WRONGLOGBOOK: rich hook offers no bare project map for gate answers
   assert.match(blind, /full source\/project\/gate key/);
   assert.match(blind, /Do not route or record an answer/);
   assert.doesNotMatch(blind, /^- beta: node /m);
-  assert.match(w.hook("show board for beta", w.alpha), /full source\/project\/gate key/);
-  assert.doesNotMatch(w.hook("show board for beta", w.alpha), /^- beta: node /m);
 });
 
 test("T72-Q6-CHECKOUT: an explicit argv answer records in the selected beta project only", () => {

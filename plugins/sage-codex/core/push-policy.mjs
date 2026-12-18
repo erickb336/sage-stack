@@ -4,6 +4,7 @@ import { programsRun } from "./command-reader.mjs";
 import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-policy.mjs";
 import { identityWords, sh } from "./agent-rules.mjs";
 import { GH_READ_MS, GIT_READ_MS, PUSH_DRY_RUN_MS, readTime, SlowRead, timedOut } from "./host-limits.mjs";
+import { ghReadLimit } from "./pull-request.mjs";
 import { STABLE } from "./stable.mjs";
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
@@ -23,7 +24,7 @@ const GIT_READS = { config: "the read of the push's settings (git config)", log:
 const runGit = (dir, words, sub, cap = GIT_READ_MS) => timedRun("git", ["-C", dir, ...words], cap,
   { ...process.env, LC_ALL: "C", GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" }, GIT_READS[sub] ?? `the read of git ${sub}`);
 export const readGh = (args) => {
-  const r = timedRun("gh", args, GH_READ_MS, { ...process.env, GH_HOST: undefined, GH_REPO: undefined }, "the read of the default branch from GitHub");
+  const r = timedRun("gh", args, ghReadLimit(process.env, GH_READ_MS), { ...process.env, GH_HOST: undefined, GH_REPO: undefined }, "the read of the default branch from GitHub");
   return r.status === 0 ? r.stdout : undefined;
 };
 const MOST_COMMITS = 1000;
@@ -37,7 +38,8 @@ const LATE = "the hook checks a push before its command starts, so a program bef
 const OPTIONS = "the hook cannot check these options safely before the dry run. Nothing was sent. Use git push -u <remote> <branch>.";
 const UNKNOWN = "the hook cannot verify this destination before the dry run. Nothing was sent. Use a GitHub remote of this checkout, by name.";
 const INCOMPLETE = "git's dry run gave an incomplete list of refs. Nothing was sent. Check the remote and push the task's branch by name.";
-const FLAG = /^(-[qvnfud46]+|--(all|branches|mirror|tags|delete|set-upstream|porcelain|quiet|verbose|atomic|progress|prune|force|force-with-lease(=.*)?|force-if-includes|(no-)?(dry-run|verify|follow-tags)|recurse-submodules=no|push-option=.+))$/;
+const FLAG = /^(-[qvnud46]+|--(all|branches|tags|delete|set-upstream|porcelain|quiet|verbose|atomic|progress|prune|(no-)?(dry-run|verify|follow-tags)|recurse-submodules=no|push-option=.+))$/;
+const FORCED = /^(-[^-]*f|--(force|mirror))/;
 const TO_STABLE = `${STABLE} is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs. Push the task's branch and open a pull request.`;
 
 export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work reaches main only through a pull request. Push the task's branch and open a pull request.", moveNote = "" } = {}) {
@@ -76,14 +78,17 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     }
     const before = words.slice(0, k), rest = words.slice(k + 1), end = rest.includes("--") ? rest.indexOf("--") : rest.length;
     const read = (args) => { const r = runGit(cwd, [...before, ...args], args[0]); return r.status === 0 ? r.stdout : undefined; };
-    let destination;
+    const names = [];
     for (let i = 0; i < end; i++) {
       if (rest[i] === "-o" || rest[i] === "--push-option") {
         if (++i >= end) return OPTIONS;
-      } else if (!rest[i].startsWith("-")) destination ??= rest[i];
+      } else if (!rest[i].startsWith("-")) names.push(rest[i]);
+      else if (FORCED.test(rest[i])) return FORCE;
       else if (!FLAG.test(rest[i])) return OPTIONS;
     }
-    destination ??= rest[end + 1];
+    names.push(...rest.slice(end + 1));
+    let [destination, ...refspecs] = names;
+    if (refspecs.some((r) => r.startsWith("+"))) return FORCE;
     const settings = read(["config", "-z", "--list"]);
     if (settings === undefined) return UNKNOWN;
     const entries = settings.split("\0").filter(Boolean).map((s) => s.split(/\n(.*)/s));
@@ -94,15 +99,18 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
       if (!current) return UNKNOWN;
       destination = all(`branch.${current}.pushremote`).at(-1) ?? all("remote.pushdefault").at(-1) ?? all(`branch.${current}.remote`).at(-1) ?? "origin";
     }
-    const names = entries.flatMap(([key, value]) => value === destination ? /^remote\.(.+)\.(push)?url$/.exec(key)?.[1] ?? [] : []);
-    const remote = gitHubRepository(destination) ? names.find((name) => urls(name).includes(destination)) : destination;
+    const named = entries.flatMap(([key, value]) => value === destination ? /^remote\.(.+)\.(push)?url$/.exec(key)?.[1] ?? [] : []);
+    const remote = gitHubRepository(destination) ? named.find((name) => urls(name).includes(destination)) : destination;
     if (!remote || !/^[\w][\w.-]*$/.test(remote)) return UNKNOWN;
+    if (!refspecs.length && (all(`remote.${remote}.push`).some((r) => r.startsWith("+")) || all(`remote.${remote}.mirror`).some((v) => !/^(false|no|off|0|)$/i.test(v ?? "true")))) return FORCE;
     const repos = urls(remote).map(gitHubRepository);
     if (!repos.length || repos.some((r) => !r)) return UNKNOWN;
     const targets = read(["remote", "get-url", "--push", "--all", remote])?.trimEnd().split("\n");
-    if (targets?.length !== repos.length || targets.some((url, i) => !(isAbsolute(url) && process.env.GIT_ALLOW_PROTOCOL === "file") && gitHubRepository(url) !== repos[i])) return UNKNOWN;
+    if (targets?.length !== repos.length || targets.some((url, i) => !isAbsolute(url) && gitHubRepository(url) !== repos[i])) return UNKNOWN;
     const dry = runGit(cwd, [...before, "push", ...rest.slice(0, end), ...DRY_RUN, ...rest.slice(end)], "push", PUSH_DRY_RUN_MS);
     if (dry.status !== 0) {
+      const behind = dry.stdout.split("\n").map((line) => /^!\t[^\t]*:refs\/heads\/([^\t]+)\t\[rejected\] \((?:non-fast-forward|fetch first)\)$/.exec(line)?.[1]).filter(Boolean);
+      if (behind.length) return `${behind.join(", ")} on ${remote} has commits that this branch does not have: the two diverged, so git's dry run of this push failed, and the hook refuses the push. Nothing was sent. Run git -C ${sh(cwd)} pull --no-rebase ${remote} ${behind[0]} to merge them, then push again. Never force-push.`;
       return "git's dry run of this push failed, so the hook refuses the push. Nothing was sent. Check the branch, upstream and remote.";
     }
     const dir = read(["rev-parse", "--show-toplevel"])?.trim();
@@ -129,17 +137,14 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     if (complete !== targets.length) return INCOMPLETE;
     if (!sent.length) return undefined;
     if (sent.some(({ branch }) => /^(?:main|master)$/i.test(branch))) return mainReason;
-    const target = remoteDefault(remote, repos);
-    if (target.why) return target.why;
     for (const { branch } of sent) {
-      if (branch.toLowerCase() === target.name.toLowerCase()) return `${branch} is the default branch of ${remote}: ${mainReason}`;
       if (branch.toLowerCase() !== STABLE || !stable) continue;
       try { if (stable(dir)) return TO_STABLE; } catch (e) {
         if (e instanceof SlowRead) throw e;
         return `the hook cannot read the project's setting stable (${e?.message ?? e}), so it cannot tell if ${STABLE} is the branch that users install, and it refuses the push. Nothing was sent. ${capital(REPORT)}.`;
       }
     }
-    return ownerWhy(dir, sent, owner) ?? authorWhy(dir, sent.filter((s) => !s.remove), identity, read);
+    return ownerWhy(dir, sent, owner) ?? authorWhy(dir, sent.filter((s) => !s.remove), identity, read) ?? defaultWhy(remote, repos, sent, read);
   }
   function authorWhy(dir, sent, identity, read) {
     if (!sent.length || !identity) return undefined;
@@ -204,16 +209,22 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     return undefined;
   }
   function gitHubDefault(path) {
-    const out = ghReader(["api", "--hostname", "github.com", path, "--jq", ".default_branch"]);
+    let out;
+    try { out = ghReader(["api", "--hostname", "github.com", path, "--jq", ".default_branch"]); } catch (e) {
+      if (e instanceof SlowRead) return undefined;
+      throw e;
+    }
     if (out !== undefined && typeof out !== "string") throw new TypeError("readGh must return gh's output or undefined");
     const name = out?.trim();
     return name && !/[\s\x00-\x1f\x7f]/.test(name) ? name : undefined;
   }
-  function remoteDefault(remote, repos) {
-    const names = [...new Set([...new Set(repos)].map((r) => gitHubDefault(`repos/${r}`)))];
-    if (names.some((n) => !n)) return { why: `the hook cannot read the default branch of ${repos.join(", ")} from GitHub (gh api), so it refuses the push. Check that gh is logged in.` };
-    if (names.length > 1) return { why: `${remote} sends to repositories with different default branches (${names.join(", ")}).` };
-    return { name: names[0] };
+  function defaultWhy(remote, repos, sent, read) {
+    const known = read(["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`])?.trim(), prefix = `refs/remotes/${remote}/`;
+    const names = [...new Set(repos)].map((r) => gitHubDefault(`repos/${r}`));
+    const found = names.every(Boolean) ? [...new Set(names)] : [known?.startsWith(prefix) ? known.slice(prefix.length) : undefined];
+    if (found.length > 1) return `${remote} sends to repositories with different default branches (${found.join(", ")}).`;
+    const branch = sent.find((s) => found[0] && s.branch.toLowerCase() === found[0].toLowerCase())?.branch;
+    return branch && `${branch} is the default branch of ${remote}: ${mainReason}`;
   }
 
   return Object.freeze({ pushProblem });

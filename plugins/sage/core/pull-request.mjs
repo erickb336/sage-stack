@@ -168,3 +168,5 @@ export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, en
   if (!hits.length) return "";
   return `PR ${pr} changes files that ${hits.length === 1 ? "a merge" : "merges"} into ${base} after its last CI also changed: ${hits.map((m) => `PR ${m.n} (${m.files.join(", ")})`).join("; ")}. CI never ran on a head that holds both changes. Merge ${base} into the branch, wait for CI to pass on the new head, record checks-pass on it, then check again.`;
 }
+
+export { ghReadLimit };

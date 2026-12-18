@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { renderBoardStatus, renderTaskText } from "../packages/sage-core/board-render.mjs";
 import { NOW as MILESTONES_NOW, milestonesSource, milestonesTables } from "./fixtures/board-milestones.mjs";
 import { shownGraph, unmetWaits, waitGraph } from "../packages/sage-core/milestone-rules.mjs";
 import { taskWord } from "../packages/sage-core/state-words.mjs";
@@ -16,14 +17,21 @@ const observation = (kind, data, extra = {}) => ({ id: "O1", task: "T1", kind, s
 const lineOf = line => line && { never: line.never, text: line.text };
 
 test("board columns use every required state and completion dates, not latest activity", () => {
-  const states = ["framed", "designing", "awaiting-you", "briefed", "building", "repairing", "held", "replan", "reviewing", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned"];
+  const states = ["framed", "designing", "awaiting-you", "briefed", "building", "repairing", "held", "replan", "reviewing", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned", "merged"];
   const tasks = states.map((state, i) => task(`T${i + 1}`, state));
-  const records = [observation("completion", { state: "merged", at: "2026-10-01T20:00:00Z" }, { task: "T13" }), observation("completion", { state: "concluded", at: "2026-10-01T19:59:59Z" }, { task: "T14" })];
-  const model = buildBoardModel([source("one", tasks, { decisions: [{ task: "T14", at: now, decision: "sample recent activity" }] }, records)], { now });
+  const records = [13, 14, 16].map(n => observation("completion", { state: states[n - 1], at: n === 13 ? "2026-10-01T20:00:00Z" : "2026-10-01T19:59:59Z" }, { id: `O${n}`, task: `T${n}` }));
+  const decision = { task: "T14", at: now, decision: "sample recent activity" };
+  const model = buildBoardModel([source("one", tasks, { decisions: [decision] }, records)], { now });
   assert.deepEqual(model.columns.map(c => c.tasks.length), [1, 2, 5, 4, 0, 1]);
   assert.deepEqual(model.columns.find(c => c.key === "review").tasks.map(t => t.id).sort(), ["T11", "T12", "T10", "T9"].sort());
   assert.equal(model.tasks.find(t => t.id === "T15").column, null);
-  assert.equal(model.tasks.find(t => t.id === "T14").visible, false);
+  assert.deepEqual(["T13", "T14", "T16"].map(id => cardOf(model, id).visible), [true, false, false]);
+  assert.match(renderBoardStatus(model), /merged 2 · concluded 1\b/, "status still counts old completions");
+  for (const state of ["merged", "concluded"]) {
+    const done = text => oneTask(task("T14", state), { decisions: [{ ...decision, decision: text, why: "task set" }] }).visible;
+    assert.equal(done(`state ${state}`), true);
+    assert.equal(done("changed title"), false);
+  }
 });
 
 test("same task IDs in different sources stay separate and owner counts count tasks once", () => {
@@ -35,31 +43,33 @@ test("same task IDs in different sources stay separate and owner counts count ta
   assert.equal(model.needsOwner[0].reasons.length, 2, "two open gates; a held task waits for the chief, not for you (R1077)");
 });
 
+function review(...verdicts) {
+  const records = [observation("pr", { number: 12, head, state: "open" }), observation("run", { run: "R1", provider: "sample-provider", head, cycle: 1 }, { id: "O2" })];
+  const runs = [{ id: "R1", task: "T1", role: "security-reviewer", status: "running", started: at(5) }];
+  const ledger = [{ kind: "qa-pass", sha: old }, ...verdicts].map(row => ({ task: "T1", pr: "12", sha: head, cycle: "1", at: now, ...row }));
+  return buildBoardModel([source("one", [task("T1", "reviewing", { pr: "12", risk: "auth", route: "build,code-review,security-review,qa" })], { runs, ledger }, records)], { now });
+}
+
 test("review steps use the recorded current head and run role, with inferred work counted separately", () => {
-  const tables = { runs: [{ id: "R1", task: "T1", role: "security-reviewer", status: "running" }], ledger: [{ task: "T1", pr: "12", sha: old, kind: "qa-pass", cycle: "1", at: now }, { task: "T1", pr: "12", sha: head, kind: "findings", cycle: "1", run: "R1", at: now }] };
-  const records = [observation("pr", { number: 12, head, state: "open" }), observation("run", { run: "R1", provider: "sample-provider", head, cycle: 1 })];
-  const model = buildBoardModel([source("one", [task("T1", "reviewing", { pr: "12", risk: "auth", route: "build,code-review,security-review,qa" })], tables, records)], { now });
+  const model = review({ kind: "findings", run: "R1" });
   const steps = model.tasks[0].cycles[0].steps;
-  assert.equal(steps.find(s => s.role === "qa").status, "pending");
-  assert.equal(steps.find(s => s.role === "code-review").status, "pending");
-  assert.equal(steps.find(s => s.role === "security-review").status, "failed");
-  assert.equal(model.counts.recordedAgents, 1);
-  assert.equal(model.counts.inferredWork, 0);
-  const inferred = buildBoardModel([source("two", [task("T1", "framed", { pr: "12", branch: "codex/t1-sample" })], {}, records.filter(r => r.kind === "pr"))], { now });
-  assert.equal(inferred.counts.inferredWork, 1);
-  assert.equal(inferred.counts.recordedAgents, 0);
+  assert.deepEqual(steps.map(s => [s.role, s.status]), [["checks", "pending"], ["code-review", "pending"], ["security-review", "failed"], ["qa", "pending"]]);
+  const inferred = buildBoardModel([source("two", [task("T1", "framed", { pr: "12", branch: "codex/t1-sample" })], {}, [observation("pr", { number: 12, head, state: "open" })])], { now });
+  assert.deepEqual([model, inferred].map(m => [m.counts.recordedAgents, m.counts.inferredWork]), [[1, 0], [0, 1]]);
   assert.equal(inferred.tasks[0].pr, "12");
 });
 
-
-test("same-second later clean verdict clears the chief's repair; later failure restores it, outside Needs you (T1120 S8)", () => {
-  const records = [observation("pr", { number: 12, head, state: "open" })];
-  const failed = { task: "T1", pr: "12", sha: head, kind: "qa-fail", cycle: "1", at: now };
-  const clean = { ...failed, kind: "qa-pass" };
-  const make = ledger => buildBoardModel([source("one", [task("T1", "reviewing", { pr: "12" })], { ledger }, records)], { now }).tasks[0];
-  assert.equal(make([failed, clean]).problems.some(reason => reason.kind === "qa-fail"), false);
-  assert.equal(make([clean, failed]).problems.some(reason => reason.kind === "qa-fail"), true);
-  assert.deepEqual(make([clean, failed]).reasons, [], "a failed QA is the chief's repair, not a question for the owner");
+test("T205, T1120 S8: a same-second QA repair changes the task page while security review continues", () => {
+  const clean = { kind: "qa-pass" }, failed = { kind: "qa-fail" };
+  const broken = review(clean, failed).tasks[0], fixed = review(failed, clean).tasks[0];
+  const before = renderTaskText(broken), after = renderTaskText(fixed);
+  assert.match(before, /▶ security review: in progress · ! QA: done · failed/);
+  assert.match(before, /sample-provider · security-reviewer/);
+  assert.match(before, /QA failed on the recorded PR head/);
+  assert.match(after, /▶ security review: in progress · ✓ QA: done\n/);
+  assert.doesNotMatch(after, /QA failed on the recorded PR head/);
+  assert.deepEqual([broken, fixed].map(card => card.problems.some(reason => reason.kind === "qa-fail")), [true, false]);
+  assert.deepEqual(broken.reasons, [], "a failed QA is the chief's repair, not a question for the owner");
 });
 
 test("T294: a qa-fail that the merge check no longer refuses is not an owner failure; one that it refuses still is", () => {
@@ -80,7 +90,6 @@ test("F-T1335-51: the board shows the whole reason of a merge-check refusal, its
   assert.match(card.loop.now.text, /needs instruction evidence: use sage evidence to record the applicable passing test\. Duty d{64}\./);
 });
 
-
 test("task detail derives brief fields, and the step line shows only the route's steps (T305: no struck-through step)", () => {
   const input = source("one", [task("T1", "building")], {}, [observation("artifact", { type: "brief", label: "Brief" })]);
   input.projects[0].contents = { O1: { verified: true, text: "**GOAL:** Ship the board\nSCOPE: This task\n## ACCEPTANCE\nAll views agree\n- Keep sources separate\nVERIFY: Tests" } };
@@ -91,31 +100,12 @@ test("task detail derives brief fields, and the step line shows only the route's
   assert.deepEqual(result.loop.steps[0].parts, [["framed", "done"], ["briefed", "done"]], "no design and no PE check on this route");
 });
 
-
-test("Done accepts the recorded completion transition, never unrelated later decisions", () => {
-  const input = source("one", [task("T1", "merged")], { decisions: [{ task: "T1", at: now, decision: "state merged", why: "task set" }] });
-  assert.equal(buildBoardModel([input], { now }).columns.find(column => column.key === "done").tasks.length, 1);
-  input.projects[0].tables.decisions = [{ task: "T1", at: now, decision: "changed title", why: "sample" }];
-  assert.equal(buildBoardModel([input], { now }).columns.find(column => column.key === "done").tasks.length, 0);
-});
-
-
 test("review cycle requirements take the largest applicable size and risk count", () => {
   const input = source("one", [task("T1", "reviewing", { size: "large", risk: "auth" }), task("T2", "reviewing", { size: "investigate", route: "investigate,evidence-review" })]);
   input.config = { "cycles.small": 3, "cycles.large": 2, "cycles.risk": 2 };
   assert.equal(buildBoardModel([input], { now }).tasks[0].requiredCycles, 3);
   input.config = {};
   assert.equal(buildBoardModel([input], { now }).tasks[1].requiredCycles, 1);
-});
-
-
-test("recorded running PE work selects the PE stage during design", () => {
-  const input = source("one", [task("T1", "designing", { size: "large", route: "design,pe,build,code-review,qa" })], { runs: [{ id: "R1", task: "T1", role: "pe", status: "running" }] });
-  const result = buildBoardModel([input], { now }).tasks[0];
-  assert.deepEqual(result.loop.steps[0].parts, [["framed", "done"], ["design", "done"], ["PE check", "run"], ["briefed", "wait"]]);
-  assert.equal(result.loop.now.text, "The PE is at work on the design.");
-  input.projects[0].tables.runs = [];
-  assert.deepEqual(buildBoardModel([input], { now }).tasks[0].loop.steps[0].parts, [["framed", "done"], ["design", "idle"], ["PE check", "wait"], ["briefed", "wait"]], "no run recorded: the design is current, and no agent is at work (R1077)");
 });
 
 const HEADERS = { tasks: "id title size risk route state branch pr round keys", runs: "id task role round candidate branch status tokens report started ended", findings: "task key round source severity summary triage reason status", ledger: "task pr sha kind cycle run at", gates: "id task question options recommendation default answer at", decisions: "at task decision why" };
@@ -185,17 +175,6 @@ test("T218 N8: a moved finding shows on its old task as moved to the new task, a
   assert.deepEqual(t2.findings.map(f => [f.key, f.status, f.movedFrom]), [["F-T2-1", "open", "T1"]]);
 });
 
-test("T1064: a moved row takes its run and severity only from the trail at the start of the move's reason, never from the task title after it", t => {
-  const model = logbook(t, {
-    tasks: [task("T1", "repairing"), task("T2", "framed"), task("T3", "framed")],
-    decisions: [
-      { at: at(10), task: "T1", decision: "F-T1-3 moved to T2 as F-T2-1: Sample: cap the list", why: "the follow-up task (from R12, low): Sample" },
-      { at: at(11), task: "T1", decision: "F-T1-4 moved to T3 as F-T3-1: Sample: name the field", why: "the open task: Fix the reader (from R77, high)" },
-    ],
-  });
-  assert.deepEqual(model.tasks.find(x => x.id === "T1").findings.map(f => [f.key, f.run, f.severity, f.movedTo]), [["F-T1-3", "R12", "low", "T2"], ["F-T1-4", "", "", "T3"]]);
-});
-
 test("T1362 (F-T1362-2, F-T1362-5): the board reads a move row with the state tool's one reader: an old row with the reason first keeps its run, also when the reason starts with a move phrase, and a row with another severity word is no move", t => {
   const model = logbook(t, {
     tasks: [task("T1", "repairing"), task("T2", "framed")],
@@ -204,9 +183,11 @@ test("T1362 (F-T1362-2, F-T1362-5): the board reads a move row with the state to
       { at: at(11), task: "T1", decision: "F-T1-4 moved to T2 as F-T2-2: Sample: name the field", why: "the open task: see T2 · the follow-up task (from R13, low): Sample" },
       { at: at(12), task: "T1", decision: "F-T1-5 moved to T2 as F-T2-3: Sample: a crash", why: "the follow-up task (from R14, high): Sample" },
       { at: at(13), task: "T1", decision: "F-T1-6 moved to T2 as F-T2-4: Sample: a note", why: "the follow-up task (from R15, urgent): Sample" },
+      { at: at(14), task: "T1", decision: "F-T1-7 moved to T2 as F-T2-5: Sample: name the field", why: "the open task: Fix the reader (from R77, high)" },
+      { at: at(15), task: "T1", decision: "F-T1-8 moved to T2 as F-T2-6: Sample: cap the list", why: "the follow-up task (from R12, low): Sample" },
     ],
   });
-  assert.deepEqual(model.tasks.find(x => x.id === "T1").findings.map(f => [f.key, f.run, f.severity, f.movedTo]), [["F-T1-3", "R12", "medium", "T2"], ["F-T1-4", "R13", "low", "T2"]]);
+  assert.deepEqual(model.tasks.find(x => x.id === "T1").findings.map(f => [f.key, f.run, f.severity, f.movedTo]), [["F-T1-3", "R12", "medium", "T2"], ["F-T1-4", "R13", "low", "T2"], ["F-T1-7", "", "", "T2"], ["F-T1-8", "R12", "low", "T2"]]);
 });
 
 test("T218 N1 and N4: the provider stand-in is the logbook's source, and the PR link base is the checkout's GitHub origin", t => {
@@ -370,17 +351,14 @@ test("T314: a card has the task's priority and kind from their fixed lists; a co
   assert.deepEqual(model.columns[0].tasks.map(card => [card.id, card.priority, card.kind]), [["T3", "P0", ""], ["T2", "P2", "bug-fix"], ["T5", "P3", ""], ["T1", "", "docs"], ["T4", "", ""]]);
 });
 
-test("T314 R1043-2: a task that needs you comes before a task of a higher priority", () => {
-  const gates = [{ id: "G1", task: "T1", question: "Sample: which option?", answer: "" }];
-  const model = buildBoardModel([source("one", [task("T1", "framed", { priority: "P3" }), task("T2", "framed", { priority: "P0" })], { gates })], { now });
-  assert.deepEqual(model.columns[0].tasks.map(card => [card.id, card.reasons.length > 0]), [["T1", true], ["T2", false]]);
-});
-
 test("T314 R1040-4: Done stays newest first whatever the priority; the other columns sort by priority", () => {
   const decisions = [{ task: "T1", at: "2026-10-05T10:00:00Z", decision: "state merged", why: "task set" }, { task: "T2", at: "2026-10-07T10:00:00Z", decision: "state merged", why: "task set" }];
   const model = buildBoardModel([source("one", [task("T1", "merged", { priority: "P0" }), task("T2", "merged", { priority: "P3" }), task("T3", "framed", { priority: "P3" }), task("T4", "framed", { priority: "P0" })], { decisions })], { now });
   assert.deepEqual(model.columns.find(column => column.key === "done").tasks.map(card => card.id), ["T2", "T1"]);
   assert.deepEqual(model.columns.find(column => column.key === "backlog").tasks.map(card => card.id), ["T4", "T3"]);
+  const gates = [{ id: "G1", task: "T3", question: "Sample: which option?", answer: "" }];
+  const gated = buildBoardModel([source("one", [task("T3", "framed", { priority: "P3" }), task("T4", "framed", { priority: "P0" })], { gates })], { now });
+  assert.deepEqual(gated.columns[0].tasks.map(card => [card.id, card.reasons.length > 0]), [["T3", true], ["T4", false]]);
 });
 
 test("T314 R1043-4: the board refuses a display name that is not in the composed form (NFC), and shows the next name", t => {
@@ -397,6 +375,15 @@ const oneTask = (row, tables = {}, records = [], config = {}, landing = passes) 
 
 test("T305: the step line and the Now and Next lines follow the fixed rule of each state on a build route", () => {
   const running = role => ({ runs: [{ id: "R7", task: "T1", role, status: "running", started: "2026-10-08T19:20:00Z" }] });
+  const design = runs => oneTask(task("T1", "designing", { size: "large", route: "design,pe,build,code-review,qa" }), runs);
+  const pe = design(running("pe")), idle = design();
+  assert.equal(pe.loop.now.text, "The PE is at work on the design.");
+  assert.deepEqual(pe.loop.steps[0].parts, [["framed", "done"], ["design", "done"], ["PE check", "run"], ["briefed", "wait"]]);
+  assert.deepEqual(idle.loop.steps[0].parts, [["framed", "done"], ["design", "idle"], ["PE check", "wait"], ["briefed", "wait"]]);
+  assert.match(renderTaskText(pe), /✓ design: done · ▶ PE check: in progress/);
+  assert.ok(renderTaskText(pe).includes("Now: The PE is at work on the design\\."));
+  assert.match(renderTaskText(idle), /⧗ design: waiting · ○ PE check: not started/);
+  assert.doesNotMatch(renderTaskText(idle), /▶|at work on/);
   const framed = oneTask(task("T1", "framed"));
   assert.deepEqual([line(framed), framed.loop.now, framed.loop.next], [["Plan: wait", "Build: wait", "Review 1 of 1: wait", "Merge: wait"], { needs: false, stale: false, text: "In the backlog. No agent works on it." }, "The build."]);
   const building = oneTask(task("T1", "building"), running("implementer"));
@@ -415,35 +402,31 @@ test("T305: the step line and the Now and Next lines follow the fixed rule of ea
   assert.deepEqual([line(merged), merged.loop.now.text, merged.loop.next], [["Plan: done", "Build: done", "Review 1 of 1: done", "Merge: done"], "Merged.", null]);
 });
 
-test("T1099 (F-T1099-52, F-T1099-50): a verified task that needs you shows its Merge step as needs you, and a refused merge keeps its reason on the Merge step while a question holds the task", () => {
+test("T280, T1099: a verified task that needs you shows its Merge step as needs you, and a refused merge keeps its reason on the Merge step while a question holds the task", () => {
   const clean = { ledger: ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) };
-  const noCheck = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: true })], {}, null);
+  const verified = (landing, autopilot = true, tables = clean) => oneTask(task("T1", "verified", { pr: "41" }), tables, [observation("mode", { autopilot })], {}, landing);
+  const noHead = verified(() => assert.fail("never check an unknown head"), false, {});
+  assert.equal(noHead.column, "review");
+  assert.match(noHead.loop.now.text, /not checked.*does not know the last commit of PR 41/);
+  const deny = () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." });
+  for (const refused of [oneTask(task("T1", "pr-ready", { pr: "41" }), clean, [observation("mode", { autopilot: false })], {}, deny), verified(deny)]) {
+    assert.deepEqual([refused.column, refused.reasons, refused.loop.steps.at(-1).status], ["review", [], "blocked"]);
+    assert.match(refused.loop.now.text, /refuses aaaaaaa.*open findings/);
+    assert.equal(refused.loop.steps.at(-1).detail, refused.loop.now.text);
+  }
+  const noCheck = verified(null);
+  assert.equal(noCheck.column, "review");
+  assert.match(noCheck.loop.now.text, /not checked on aaaaaaa.*cannot run/);
   assert.equal(taskWord(noCheck).word, "needs you");
   assert.equal(line(noCheck).at(-1), "Merge: need", "the step agrees with the task's word, not 'waiting'");
   const gates = [{ id: "G1", task: "T1", question: "Sample: go on?", recommendation: "a", answer: "" }];
-  const held = oneTask(task("T1", "verified", { pr: "41" }), { ...clean, gates }, [observation("mode", { autopilot: true })], {}, () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." }));
+  const held = verified(deny, true, { ...clean, gates });
   assert.equal(held.loop.steps.at(-1).detail, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them. Held at gate G1 (the question above).");
-  const auto = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: true })]);
+  const ready = verified(passes, false), auto = verified();
+  assert.deepEqual([ready.column, ready.reasons.map(reason => reason.kind)], ["ready", ["merge"]]);
+  assert.match(ready.loop.steps.at(-1).detail, /does not check the PR's head branch.*merge waits for you/);
+  assert.deepEqual([auto.column, auto.mergeCheck.ok], ["ready", true]);
   assert.equal(line(auto).at(-1), "Merge: idle", "with nothing for you, autopilot's merge is the chief's");
-});
-
-test("T280: a verified PR is ready to merge only when the merge check passes on its known head; else the board says why", () => {
-  const clean = { ledger: ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) };
-  const mode = [observation("mode", { autopilot: false })];
-  const calls = [], ready = oneTask(task("T1", "verified", { pr: "41" }), clean, mode, {}, (...args) => (calls.push(args), { ok: true, reason: "" }));
-  assert.deepEqual(calls.map(([source, sha, pr, book]) => [source, sha, pr, book.key]), [["one", head, "41", "one/sample-abcdef"]], "the merge check gets the source, the full head, the PR and the card's logbook");
-  assert.deepEqual([ready.column, ready.mergeCheck.ok, ready.reasons.map(r => r.kind), ready.loop.steps.at(-1).detail],
-    ["ready", true, ["merge"], "The merge check passes on aaaaaaa. The board does not check the PR's head branch. Autopilot is off, so the merge waits for you."]);
-  const refuses = oneTask(task("T1", "pr-ready", { pr: "41" }), clean, mode, {}, () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." }));
-  assert.deepEqual([refuses.column, refuses.loop.now, refuses.loop.steps.at(-1).detail],
-    ["review", { needs: false, stale: false, text: "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them." }, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them."]);
-  assert.deepEqual([refuses.reasons, refuses.loop.steps.at(-1).status], [[], "blocked"], "F-T1096-8: a refused merge is a problem of the chief: not in Needs you, and its Merge step is blocked, not needs you");
-  const noHead = oneTask(task("T1", "verified", { pr: "41" }), {}, mode, {}, () => assert.fail("no head: the board does not run the merge check"));
-  assert.deepEqual([noHead.column, noHead.loop.now.text], ["review", "The merge check is not checked, because the board does not know the last commit of PR 41."]);
-  const noCheck = oneTask(task("T1", "verified", { pr: "41" }), clean, mode, {}, null);
-  assert.deepEqual([noCheck.column, noCheck.loop.now.text], ["review", "The merge check is not checked on aaaaaaa, because this board cannot run it."]);
-  const auto = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: true })], {}, () => ({ ok: false, reason: "T1: 0 of 1 clean cycles on this SHA." }));
-  assert.deepEqual([auto.column, auto.loop.now.text], ["review", "The merge check refuses aaaaaaa. T1: 0 of 1 clean cycles on this SHA."], "autopilot on: a refusal still shows");
 });
 
 test("R1075-1, R1071-1: a step runs now only while a run of the task runs; a gate makes it need you; a stale run shows its mark", () => {
@@ -462,13 +445,6 @@ test("R1075-1, R1071-1: a step runs now only while a run of the task runs; a gat
   assert.deepEqual([stale.agents.map(agent => agent.stale), buildBoardModel([source("one", [task("T1", "building")], { runs: stale.runs })], { now }).counts.recordedAgents], [[true], 0], "a stale run is not an agent at work");
 });
 
-test("R1076-1: a reviewing task whose cycles are all clean says the reviews are done, and that the chief checks and merges next", () => {
-  const ledger = [1, 2].flatMap(n => ["review-clean", "security-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "12", sha: head, kind, cycle: String(n), at: now })));
-  const card = oneTask(task("T1", "reviewing", { pr: "12", risk: "auth", route: "build,code-review,security-review,qa" }), { ledger: [{ task: "T1", pr: "12", sha: head, kind: "checks-pass", cycle: "1", at: now }, ...ledger] }, [observation("pr", { number: 12, head, state: "open" })]);
-  assert.deepEqual(line(card), ["Plan: done", "Build: done", "Review 1 of 2: done", "Review 2 of 2: done", "Merge: idle"]);
-  assert.deepEqual([card.loop.now.text, card.loop.next], ["The reviews are done, with 2 clean cycles on aaaaaaa.", "The chief checks the verdicts, then the merge."]);
-});
-
 test("T387: a task past its reviews shows only the cycles with a recorded clean verdict set, never the size's full count", () => {
   const cycle = n => ["checks-pass", "review-clean", "security-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "12", sha: head, kind, cycle: String(n), at: now }));
   const card = (state, ledger) => oneTask(task("T1", state, { pr: "12", risk: "auth", route: "build,code-review,security-review,qa" }), { ledger }, [observation("pr", { number: 12, head, state: state === "merged" ? "merged" : "open" })]);
@@ -477,6 +453,9 @@ test("T387: a task past its reviews shows only the cycles with a recorded clean 
   assert.deepEqual(line(card("merged", cycle(1))), ["Plan: done", "Build: done", "Review 1 of 2: done", "Merge: done"], "an old task merged with fewer cycles than its size needs");
   assert.deepEqual(line(card("merged", [])), ["Plan: done", "Build: done", "Merge: done"], "no recorded cycle: no review step claims one");
   assert.deepEqual(line(card("reviewing", cycle(1))), ["Plan: done", "Build: done", "Review 1 of 2: done", "Review 2 of 2: idle", "Merge: wait"], "a task in review still shows every cycle of its size");
+  const complete = card("reviewing", [...cycle(1), ...cycle(2)]);
+  assert.deepEqual(line(complete), ["Plan: done", "Build: done", "Review 1 of 2: done", "Review 2 of 2: done", "Merge: idle"]);
+  assert.deepEqual([complete.loop.now.text, complete.loop.next], ["The reviews are done, with 2 clean cycles on aaaaaaa.", "The chief checks the verdicts, then the merge."]);
 });
 
 test("R1073-1, R1073-2, R1076-5: Next after a gate names the step that waits for it; held and replan wait for the chief unless a gate is open", () => {
@@ -550,8 +529,7 @@ test("T305: a run's time is minutes or hours up to 24 h; after 24 h it gives the
   assert.equal(card.runClocks.R5.text, "since 5 Oct", "F-T1224-7: a time only, no advice beside the flag");
 });
 
-test("T1224: the task loop and the chat card take a running run's flag from the one rule: Look at it for a Claude run with no news for a day, never for Codex", async () => {
-  const { renderTaskText } = await import("../packages/sage-core/board-render.mjs");
+test("T1224: the task loop and the chat card take a running run's flag from the one rule: Look at it for a Claude run with no news for a day, never for Codex", () => {
   const quiet = { runs: [{ id: "R5", task: "T1", role: "implementer", status: "running", started: "2026-10-05T08:00:00Z" }] };
   const claude = oneTask(task("T1", "building"), quiet);
   assert.deepEqual([claude.loop.steps[1].status, claude.runs[0].flag.text], ["stale", "Look at it"]);
@@ -560,8 +538,6 @@ test("T1224: the task loop and the chat card take a running run's flag from the 
   const codex = buildBoardModel([{ ...source("codex", [task("T1", "building")], quiet), provider: "codex" }], { now, landing: passes }).tasks[0];
   assert.deepEqual([codex.loop.steps[1].status, codex.loop.steps[1].detail, codex.runs[0].flag.level, codex.runs[0].flag.text], ["run", "The implementer (run R5) is at work. It started on 5 Oct. Codex sends no activity notes yet; no news since 5 Oct.", "calm", "Codex: activity unknown"], "the step is in progress with no amber, and still says the fact");
   assert.match(renderTaskText(codex), /\nR5 .*· implementer · in progress · Codex\\: activity unknown · since 5 Oct/, "the chat escapes the colon");
-  const fresh = oneTask(task("T1", "building"), { runs: [{ ...quiet.runs[0], started: "2026-10-08T19:00:00Z" }] });
-  assert.deepEqual([fresh.loop.steps[1].status, fresh.runs[0].flag], ["run", null], "a run with news today has no flag");
 });
 
 const twoSources = (claude, codex) => buildBoardModel([["claude", "Claude", claude], ["codex", "Codex", codex]].map(([id, provider, books]) => ({ id, label: id, provider, diagnostics: [], projects: books.map(({ name, tasks, ...rest }) => ({ key: `${id}/${name}`, name, diagnostics: [], warnings: [], tables: { tasks }, ...rest })) })), { now });

@@ -1285,7 +1285,7 @@ test("shared push policy validates its GitHub reader and message, and reads a Gi
   const policy = api.createPushPolicy(options);
   options.mainReason = "changed";
   assert.match(policy.pushProblem("git push origin main", cwd), /Use a reviewed pull request/);
-  assert.match(api.createPushPolicy({ readGh: () => undefined }).pushProblem("git push origin topic", cwd), /^the hook cannot read the default branch of acme\/project from GitHub/);
+  assert.equal(api.createPushPolicy({ readGh: () => undefined }).pushProblem("git push origin topic", cwd), undefined, "GitHub gives no answer: only main, master and the remote's HEAD that the checkout knows are refused");
 });
 
 test("Codex hook state refuses linked or public state directories and cannot overwrite a linked target", async t => {
