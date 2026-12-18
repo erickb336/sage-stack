@@ -105,7 +105,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), FAKE_GH, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_SHARED_HOME: join(dir, "shared"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, ...more };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_SHARED_HOME: join(dir, "shared-root"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, ...more };
   const git = (...args) => spawnSync("git", ["-C", folder, ...args]).stdout.trim();
   spawnSync("git", ["init", "-q", "-b", "main", folder]);
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");

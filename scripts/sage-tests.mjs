@@ -37,7 +37,7 @@ const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 const KILLS = join(mkdtempSync(join(tmpdir(), "sage-kills-")), "kills");
 
 function testEnv(vars = {}) {
-  const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(SPY)}`.trim(), SAGE_TEST_KILLS: KILLS, SAGE_TEST_PIDS: "{}", ...(vars.SAGE_HOME && { SAGE_SHARED_HOME: undefined }), ...vars };
+  const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(SPY)}`.trim(), SAGE_TEST_KILLS: KILLS, SAGE_TEST_PIDS: "{}", ...(vars.SAGE_HOME && { SAGE_SHARED_HOME: `${vars.SAGE_HOME}-shared` }), ...vars };
   for (const name of Object.keys(env)) if (env[name] === undefined) delete env[name];
   return env;
 }
@@ -933,7 +933,7 @@ test("the merge check needs no open findings, checks-pass, and the route's verdi
 
 test("T42-HUGE-COUNT and F-T47-QA-1: a count has a limit, and a file count never eases a merge or starts more agents than written", () => {
   const s = store();
-  const f = join(s.home, "config.json"), mac = join(s.home, "shared", "config.json");
+  const f = join(s.home, "config.json"), mac = join(`${s.home}-shared`, "config.json");
   for (const [key, limit] of Object.entries({ "cycles.small": 10, "cycles.large": 10, "cycles.risk": 10, max_rounds: 10, max_agents: 50, arena: 50 })) {
     assert.equal(s.no("config", `${key}=${limit + 1}`), `sage: ${key} must be ${limit} or less: ${limit + 1} is above the limit, which keeps a typo from blocking every merge or starting too many agents`);
   }
@@ -959,7 +959,7 @@ test("T42-HUGE-COUNT and F-T47-QA-1: a count has a limit, and a file count never
 
 test("T54: one rule reads every count in config.json: cycles round up, other counts round down, and a cycles key with no number refuses every merge", () => {
   const s = store();
-  const f = join(s.home, "config.json"), mac = join(s.home, "shared", "config.json");
+  const f = join(s.home, "config.json"), mac = join(`${s.home}-shared`, "config.json");
   mkdirSync(join(mac, ".."), { recursive: true });
   const all = (o = {}) => Object.entries({ max_agents: 40, "cycles.small": 1, "cycles.large": 2, "cycles.risk": 2, max_rounds: 3, arena: 3, arena_models: "opus,sonnet,sonnet", ...o }).map(([k, v]) => `${k}=${v}`).join(" ") + " " + MODEL_DEFAULTS;
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");

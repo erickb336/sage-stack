@@ -57,7 +57,7 @@ const PARTS = 20;
 const test = splitTest(PARTS, globalThis.SAGE_HOOK_PART, { timeout: 300_000 });
 function session(env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-hook-"));
-  const vars = { ...process.env, PATH: `${FAKE_GH}:${process.env.PATH}`, HOME: join(dir, "fake-home"), SAGE_HOOKS_STATE: join(dir, "state"), SAGE_HOME: join(dir, "home"), SAGE_SHARED_HOME: join(dir, "shared"), ...env };
+  const vars = { ...process.env, PATH: `${FAKE_GH}:${process.env.PATH}`, HOME: join(dir, "fake-home"), SAGE_HOOKS_STATE: join(dir, "state"), SAGE_HOME: join(dir, "home"), SAGE_SHARED_HOME: join(dir, "shared-root"), ...env };
   const bound = new Set();
   const fixtureLeads = new Map(), fixtureRuns = new Map();
   let side;
