@@ -72,7 +72,7 @@ export function chiefShellProblem(command, cwd, env = process.env) {
   if (write.error) return unreadable(write.error);
   return commandWritePart(command, cwd, places, options) ? CHIEF_SHELL : CHIEF_WORKTREE;
 }
-export const READ_ONLY_SHELL_WAY = "The allowed form: redirect it into your scratch folder in the temp folder, with a literal path (for example > /tmp/<run>/out.txt). Run no git command that changes the checkout; to check out a head, run git worktree add --detach /tmp/<run>/head <sha>, and work there.";
+export const READ_ONLY_SHELL_WAY = "A write into your scratch folder in the temp folder passes: give it a literal path (for example > /tmp/<run>/out.txt). Run no git command that changes the checkout of the project: to check out a head, run git worktree add --detach /tmp/<run>/head <sha>, and run git there.";
 export const READ_ONLY_PAGE_NOTE = "The investigate agent writes only its pages, in the task's pages folder that its brief names, and files in its scratch folder.";
 const quotedPart = (text) => `"${[...String(text).replace(/\\\n/g, "").replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`\u2018-\u201f\uff02\\]/gu, "")].slice(0, 60).join("")}"`;
 export const readOnlyShell = (role, { part, place, error } = {}) => error ? unreadable(error) : `in sage mode, the ${role} agent changes no file in a protected place, also not from the shell, so ${quotedPart(part)} is refused: ${place ? `it writes into ${place}` : "it has a write form outside your scratch folder, or one whose target the hook cannot tell"}. ${role === "investigate" ? `${READ_ONLY_PAGE_NOTE} Redirect a page into its pages folder, with a literal path.` : "Report the finding instead."} ${READ_ONLY_SHELL_WAY}`;

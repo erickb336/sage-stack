@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import { readFileSync } from "node:fs";
 import { defaultBranch, mergedTree, NO_BASE_BRANCH, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 import { parseToml } from "./toml.mjs";
-import { fillRoleText } from "./roles.mjs";
+import { fillRoleText, VERDICT_ROLES } from "./roles.mjs";
 import { createRequire } from "node:module";
 
 const FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
@@ -187,7 +187,7 @@ function bindings(files, get, roots, rootByteLimit, { codex, claude }, problem, 
       add(codex.provider, role, ".", posix.join(codex.roles, role + ".md"), { binding: role });
       if (role === "chief-of-staff") continue;
       add(codex.provider, role, ".", posix.join(codex.roles, "report.md"), { binding: "report" });
-      if (codex.reviewReport?.includes(role)) add(codex.provider, role, ".", posix.join(codex.roles, "review-report.md"), { binding: "review-report" });
+      if (VERDICT_ROLES.includes(role)) add(codex.provider, role, ".", posix.join(codex.roles, "review-report.md"), { binding: "review-report" });
       const reference = name => add(codex.provider, role, ".", posix.join(codex.references, name));
       reference(codex.approvals.includes(role) ? "approvals.md" : "sandbox-refusal.md");
       if (role === "lead") reference("lead-steps.md");

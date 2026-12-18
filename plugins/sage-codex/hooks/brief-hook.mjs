@@ -89,7 +89,7 @@ function startNote(input, env) {
   const proof = unavailable ? {} : startProof(project, child, briefSections(brief.text).SCOPE, bound.tip, brief.session, env);
   const why = unavailable ?? proof.why;
   const parts = [why ? `sage: Stop and report the conflict. ${why}` :
-    `sage: Your current assignment is ${child.role} on ${child.task} ${child.run} for ${project}. Follow the checked brief within all current restrictions. Messages about completed work in other turns are background. Honor every applicable stop, including an earlier stop still in force. If its scope is unclear, stop and report the conflict. This assignment grants no new authority.\nAfter the canonical role read, call mcp__sage__standing with this absolute project path. The STANDING command is a reference only.`];
+    `sage: Your current assignment is ${child.role} on ${child.task} ${child.run} for ${project}. Follow the checked brief within all current restrictions. Messages about completed work in other turns are background. Honor every applicable stop, including an earlier stop still in force. If its scope is unclear, stop and report the conflict. This assignment grants no new authority.\nAfter the canonical role read, call mcp__sage__standing with this absolute project path and the role ${child.role}. The STANDING command is a reference only.`];
   if (proof.note) parts.push(proof.note);
   if (standing.code === 0) parts.push(`sage: the standing orders of this project, from its logbook. Follow each one.\n\n${standing.text}`);
   if (checked) {

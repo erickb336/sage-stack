@@ -273,6 +273,18 @@ test("T1463: the current assignment precedes full standing orders and the exact 
   }
 });
 
+test("F-T1488-22, F-T1488-23: the start note gives a child the standing orders of its own role only, and names its role for the standing call", t => {
+  const w = assignment(t);
+  w.ok("standing", "add", "Only QA reads this order.", "--for", "qa");
+  for (const role of ["qa", "code-reviewer"]) {
+    const run = w.add(role), name = `sage_${role.replace("-", "_")}_t1_${run.toLowerCase()}`;
+    assert.deepEqual(w.check(name), []);
+    const note = w.note(name);
+    assert.match(note, new RegExp(`call mcp__sage__standing with this absolute project path and the role ${role}\\.`), role);
+    assert.equal(note.includes("Only QA reads this order."), role === "qa", role);
+  }
+});
+
 test("T1463: only a current lead and its own team qualify, and neither can switch threads", async t => {
   const w = assignment(t), lead = "sage_lead_t1_r1", qa = "sage_qa_t1_r2";
   assert.equal(w.add("lead"), "R1");

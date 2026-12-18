@@ -1128,6 +1128,7 @@ function compareRetainedReport(input, env = process.env) {
 }
 
 const blockingOf = (findings, id) => findings.filter((f) => f.task === id && f.status === "open" && f.severity !== "low");
+const fixOrPolish = (f) => (f.severity === "low" ? "" : "fix");
 const joinsBrief = (task, source) => builds(task) && earlier(task.state, "building") && TEAM.has(source) && Object.hasOwn(BACKS, source);
 const briefItem = (task, f) => `${f.key} (${f.severity}, ${f.source}${list(task.route).some((b) => VERDICT[b] === BACKS[f.source]?.[0]) ? "" : ", not on the route: add it to the first cycle"})`;
 const briefText = (findings, task, head = " · in the brief:") => ((items) => (items.length ? `${head} ${items.map((f) => briefItem(task, f)).join(", ")}` : ""))(findings.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief"));
@@ -1299,9 +1300,9 @@ function addVerdict(dir, tasks, task, { kind, sha, cycle, run }, decided) {
   const role = run ? read(dir, "runs").find((r) => r.id === run)?.role : undefined, all = read(dir, "findings"), found = FOUND.includes(kind);
   const checked = all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief" && f.source === role && BACKS[role]?.includes(kind));
   for (const f of checked) {
-    if (found) f.triage = "fix";
+    if (found) f.triage = fixOrPolish(f);
     else f.status = "closed";
-    decided.push({ at: now(), task: task.id, decision: `${f.key} ${found ? "brief → fix" : "closed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7)}, the first ${role} verdict after the build, ${found ? "did not confirm" : "confirmed"} the moved-in fix` });
+    decided.push({ at: now(), task: task.id, decision: `${f.key} ${found ? `brief → ${f.triage || "polish list"}` : "closed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7)}, the first ${role} verdict after the build, ${found ? "did not confirm" : "confirmed"} the moved-in fix` });
   }
   const fixes = confirmFixes(dir, task, all, { kind, sha, run, role }, decided), linked = run && BACKS[role]?.includes(kind) ? linkReported(dir, task, run, all) : [];
   if (checked.length || fixes.length || linked.length) write(dir, "findings", all);
@@ -1309,7 +1310,10 @@ function addVerdict(dir, tasks, task, { kind, sha, cycle, run }, decided) {
   write(dir, "tasks", tasks);
   write(dir, "ledger", [...read(dir, "ledger"), { task: task.id, pr: task.pr, sha, kind, cycle, run, at: now() }]);
   const closed = fixes.filter((f) => f.status === "closed"), kept = fixes.filter((f) => f.status !== "closed"), keys = (rows) => rows.map((f) => f.key).join(", ");
-  return `${back ? " · reviewing" : ""}${checked.length ? ` · ${keys(checked)} ${found ? `moved in before the build and ${checked.length === 1 ? "is" : "are"} not confirmed: a fix now, for a round (sage round ${task.id})` : "moved in before the build: closed, confirmed fixed"}` : ""}`
+  const brief = (rows, end) => (rows.length ? ` · ${keys(rows)} moved in before the build${end(rows.length === 1)}` : "");
+  return `${back ? " · reviewing" : ""}${!found ? brief(checked, () => ": closed, confirmed fixed")
+    : brief(checked.filter((f) => f.triage === "fix"), (one) => ` and ${one ? "is" : "are"} not confirmed: a fix now, for a round (sage round ${task.id})`)
+      + brief(checked.filter((f) => f.triage !== "fix"), (one) => ` and ${one ? "is" : "are"} not confirmed: low, so ${one ? "it stays" : "they stay"} on the polish list`)}`
     + `${closed.length ? ` · fixed: ${keys(closed)} closed` : ""}${kept.length ? ` · not confirmed: ${keys(kept)}, for the next round (sage round ${task.id})` : ""}`;
 }
 
@@ -4473,7 +4477,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (by) Object.assign(f, { triage: t, by });
         else delete Object.assign(f, { triage: t }).by;
       } else if (sub === "close") {
-        if (f.triage === "brief") refuse(`${f.key} is in the brief of ${id}: the first ${f.source} verdict on its build closes it when clean, or makes it a fix. Nothing changed.`);
+        if (f.triage === "brief") refuse(`${f.key} is in the brief of ${id}: the first ${f.source} verdict on its build closes it when clean, or makes it ${f.severity === "low" ? "a polish item" : "a fix"}. Nothing changed.`);
         if (f.triage !== "fix" && f.triage !== "ask") refuse(`${f.key} is not triaged as fix or ask`);
         f.status = "closed";
         write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} closed`, why: `finding close of a ${f.triage} finding` }]);
@@ -4503,7 +4507,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           if (bar) throw Object.assign(new Refusal(bar), { code: "other-chief" });
         }
         const was = f.key, from = reportersOf(f);
-        delete Object.assign(f, { task: to.id, key: nextId(dir, `F-${to.id}-`), round: to.round, triage: joinsBrief(to, f.source) ? "brief" : "fix", reason: `moved from ${was}`, run: "" }).again;
+        delete Object.assign(f, { task: to.id, key: nextId(dir, `F-${to.id}-`), round: to.round, triage: joinsBrief(to, f.source) ? "brief" : fixOrPolish(f), reason: `moved from ${was}`, run: "" }).again;
         write(dir, "findings", findings);
         const reopened = into !== undefined && ["verified", "pr-ready"].includes(to.state) ? to.state : "";
         write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${was} moved to ${to.id} as ${f.key}: ${f.summary}`, why: `${into === undefined ? "the follow-up task" : "the open task"}${from.length ? ` (from ${from.join(",")}, ${f.severity})` : ""}: ${to.title}${reason ? ` · ${reason}` : ""}`, ...(opt.gate !== undefined && { by: opt.gate }) }, ...(reopened ? [{ at: now(), task: to.id, decision: `${reopened} → reviewing`, why: `${f.key} moved in from ${id}` }] : [])]);

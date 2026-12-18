@@ -553,10 +553,10 @@ A cycle is **cleared** when you moved or dismissed each of its findings above lo
 - The implementer gets it in the brief, and no repair round comes first.
 - The first cycle after the build checks it. The reviewer of the finding's kind joins that cycle, also when the task's route has no such review, for example a security review on a task with only a code review and QA.
 - A clean verdict of that reviewer closes the finding, with no round.
-- A `findings` or `qa-fail` verdict of that reviewer makes it a normal fix, and the normal round rules apply.
+- A `findings` or `qa-fail` verdict of that reviewer makes a medium one a normal fix, and the normal round rules apply. A low one stays on the polish list.
 - Until then, the finding stays open, and a medium one holds the merge.
 
-A finding that moves into a task at building or later is a normal fix, as before. Moving a finding in clears nothing on the task that it comes from: that still needs your answer, as the list above says.
+A finding that moves into a task at building or later is a normal fix, or goes on the polish list when it is low. Moving a finding in clears nothing on the task that it comes from: that still needs your answer, as the list above says.
 
 The chief keeps what only it does: your questions, the checks verdict after `gh pr checks`, the move to verified, the follow-up tasks, and the merge.
 
