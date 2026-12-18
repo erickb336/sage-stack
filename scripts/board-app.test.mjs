@@ -195,6 +195,7 @@ test("F-T1310-2: the build refuses a core file that is not the page's, also when
   copyFileSync(join(ROOT, "package.json"), join(root, "package.json"));
   symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"));
   assert.doesNotThrow(() => buildBoardApp(root), "the copy builds as it is");
-  appendFileSync(join(root, APP_SOURCE, "graph.jsx"), 'import { REPORT_FIELDS } from "../../sage-core/report.mjs";\nexport const sampleFields = REPORT_FIELDS.length;\n');
-  assert.throws(() => buildBoardApp(root), { message: /^the board app imports packages\/sage-core\/report\.mjs; the page may import only / });
+  writeFileSync(join(root, "packages/sage-core/sample-not-the-page.mjs"), "export const SAMPLE_FIELDS = [];\n");
+  appendFileSync(join(root, APP_SOURCE, "graph.jsx"), 'import { SAMPLE_FIELDS } from "../../sage-core/sample-not-the-page.mjs";\nexport const sampleFields = SAMPLE_FIELDS.length;\n');
+  assert.throws(() => buildBoardApp(root), { message: /^the board app imports packages\/sage-core\/sample-not-the-page\.mjs; the page may import only / });
 });

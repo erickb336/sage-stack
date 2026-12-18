@@ -317,7 +317,7 @@ test("T933: a redirection into a scratch folder outside the project is no write;
   assert.equal(commandWrites(`echo x > ${scratch}/other/a.txt`, join(scratch, "inner"), [scratch]), false);
 });
 
-test("T44: output-file dispatches count as writes in both packaged cores", async t => {
+test("T44: output-file dispatches count as writes in the bundled core", async t => {
   const f = isolated(t, "claude");
   const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   for (const command of [
@@ -331,7 +331,7 @@ test("T44: output-file dispatches count as writes in both packaged cores", async
   ]) assert.equal(commandWrites(command, f.dir), true, command);
 });
 
-test("T1164: both bundles expose every literal Git output and keep uncertainty", async t => {
+test("T1164: the bundled core exposes every literal Git output and keeps uncertainty", async t => {
   const f = isolated(t, "claude");
   const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   const checkout = "/work/home/.codex/worktrees/sample/project", safe = "/work/exports/result.patch";
@@ -692,7 +692,7 @@ test("F-T114-3: shared write classification keeps executable stdin out of known 
   });
 });
 
-test("F-T114-2: shared write evidence preserves redirect expansion in both isolated bundles", async t => {
+test("F-T114-2: shared write evidence preserves redirect expansion in the isolated bundled core", async t => {
   const f = isolated(t, "claude");
   const { shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   for (const target of ["~/.codex/sessions/private.jsonl", "$HOME/.codex/sage/private.json",
@@ -711,7 +711,7 @@ test("F-T114-2: shared write evidence preserves redirect expansion in both isola
   });
 });
 
-test("shared command extraction parses executable text in both isolated bundles", async t => {
+test("shared command extraction parses executable text in the isolated bundled core", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   assert.equal(typeof api.shellCommands, "function");
@@ -730,7 +730,7 @@ test("shared command extraction parses executable text in both isolated bundles"
   assert.deepEqual(hook.programsRun(command, f.dir, ""), runs);
 });
 
-test("shared merge and push extraction classifies merges in both isolated bundles", async t => {
+test("shared merge and push extraction classifies merges in the isolated bundled core", async t => {
   const sha = "a".repeat(40);
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
@@ -788,7 +788,7 @@ test("shared merge and push extraction applies the core push rules through the C
   assert.equal(api.gitSubcommand(["-C", "folder", "-c", "x=y", "stash", "list"], 0), "stash");
 });
 
-test("T42: shared push policy recognizes executable spelling in both bundles", async t => {
+test("T42: shared push policy recognizes executable spelling in the bundled core", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   const policy = api.createPushPolicy({ readGh: fakeGh }), cwd = pushProject(f.dir, "Topic");
@@ -820,7 +820,7 @@ test("T42: the shared merge rule recognizes executable spelling without changing
   assert.deepEqual(policy.mergeRun(`gh pr merge 12 --squash --delete-branch --match-head-commit ${"a".repeat(40)}`, f.dir), { pr: "12", sha: "a".repeat(40) });
 });
 
-test("T815 repair: core's readers in both bundles (F-T815-4, -6, -9, -16, -27; F-T903-7, F-T903-10)", async t => {
+test("T815 repair: core's readers in the bundled core (F-T815-4, -6, -9, -16, -27; F-T903-7, F-T903-10)", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   const home = join(f.dir, "home"), root = join(home, ".claude", "sage"), shared = join(home, ".sage"), work = join(f.dir, "work"), link = join(f.dir, "link");
@@ -872,7 +872,7 @@ test("shared merge and push extraction keeps transitive module failures closed a
   assert.match(output.hookSpecificOutput.permissionDecisionReason, /the merge check refuses: it could not run \(fixture broken state tool\)/);
 });
 
-test("shared file and mode extraction applies the chief edit rule in both isolated bundles", async t => {
+test("shared file and mode extraction applies the chief edit rule in the isolated bundled core", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   assert.equal(api.chiefEditDenied({ sage: true, chief: true }), true);
@@ -898,7 +898,7 @@ test("shared file and mode extraction applies the chief edit rule in both isolat
   }
 });
 
-test("shared mode phrases match only a whole message, the same in both isolated bundles (T240)", async t => {
+test("shared mode phrases match only a whole message, in the isolated bundled core (T240)", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   const cases = [
@@ -1236,7 +1236,7 @@ test("package public imports package both quote styles and dynamic imports outsi
 });
 
 
-test("shared command reader preserves substitutions pipelines and heredoc structure in both bundles", async t => {
+test("shared command reader preserves substitutions pipelines and heredoc structure in the bundled core", async t => {
   const f = isolated(t, "claude");
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   assert.equal(typeof api.shellCommands, "function");
@@ -1395,7 +1395,9 @@ test("shared protected paths refuse hard links, loops and invalid path context",
   assert.equal(fileWriteOutsideRoots({ paths: ["alias"], cwd, roots: [root] }), false);
   assert.throws(() => fileWriteOutsideRoots({ paths: ["loop-a"], cwd, roots: [root] }));
   for (const input of [{ paths: ["x"], cwd, roots: [] }, { paths: ["x\0"], cwd, roots: [root] },
-    { paths: ["x"], cwd: "relative", roots: [root] }, { paths: [null], cwd, roots: [root] }])
+    { paths: ["x"], cwd: "relative", roots: [root] }, { paths: [null], cwd, roots: [root] },
+    { paths: "x", cwd, roots: [root] }, { paths: Array(4097).fill("x"), cwd, roots: [root] },
+    { paths: Object.defineProperty([], 0, { get: () => "x", enumerable: true }), cwd, roots: [root] }])
     assert.throws(() => fileWriteOutsideRoots(input));
   assert.equal(readFileSync(join(root, "ledger.tsv"), "utf8"), "fixed");
 });
@@ -1694,7 +1696,7 @@ test("shared write classification preserves numeric and device-like redirection 
 });
 
 
-test('role edit policy matches the shared writer and independent review roles in both bundles', async t => {
+test('role edit policy matches the shared writer and independent review roles in the bundled core', async t => {
   const f = { api: await import(pathToFileURL(join(isolated(t, "claude").plugin, "core/index.mjs"))) };
   for (const role of ['chief-of-staff', 'lead', 'pe', 'code-reviewer', 'security-reviewer', 'ux-reviewer', 'qa'])
     assert.equal(f.api.roleEditDenied({ sage: true, role }), true, role);
