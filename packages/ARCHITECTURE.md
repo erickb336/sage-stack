@@ -72,6 +72,14 @@ configuration path: each provider passes the places of the files
 (`sandboxPlaces`), and both providers pass the same places, so that the status
 command shows both providers from either plugin. It never writes those files.
 
+The protected places (`protected-places.mjs`, T1518) are one table of the 17
+places that no agent command may write. The hook's read-only rule, `sage sandbox
+entries` and the probe all read it. The probe
+(`skills/sage/probe.mjs` in each plugin) runs inside the sandbox, because the
+state tool is an excluded command. The lines of a place follow the kernel's
+walk: each link on the way, in its real folder, and the end or its first missing
+part. The probe touches each line, a link itself too.
+
 The shared command policy takes a trusted state-tool path from each provider.
 A recognized merge is only a candidate; mode, role and ledger checks still decide
 whether it can run. An omitted path grants no state-tool text exception.

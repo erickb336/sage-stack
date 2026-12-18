@@ -39,7 +39,7 @@ function current() {
   return hook;
 }
 
-const env = process.env, hooksState = env.SAGE_HOOKS_STATE ?? join(env.SAGE_HOME ?? join(env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sage"), ".hooks");
+const env = process.env, hooksState = env.SAGE_HOOKS_STATE || join(env.SAGE_HOME || join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sage"), ".hooks");
 try { module.enableCompileCache?.(join(hooksState, "cache", "compile")); } catch {}
 
 const run = (hook) => {

@@ -47,6 +47,8 @@ In sage mode, the hook checks each `git push` of the chief and of the agents, in
 - sends a commit whose email is not the project's `commit_email` (see below);
 - goes to a place that is not a GitHub remote of the checkout, or fails in git's dry run.
 
+The dry run sends no push option (`-o`, or the git setting `push.pushOption`): the remote reads none in a dry run.
+
 No agent merges: only the chief, with the merge check, or you.
 
 ## The commit identity of agents

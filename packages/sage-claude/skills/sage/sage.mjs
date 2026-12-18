@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { balancedModels, createStateTool } from "sage-core";
 
 const legacyRoots = (env) => (env.SAGE_HOME ? [env.SAGE_HOME] : [
-  { provider: "claude", path: join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude"), "sage") },
-  { provider: "codex", path: join(env.CODEX_HOME ?? join(env.HOME ?? homedir(), ".codex"), "sage") },
+  { provider: "claude", path: join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"), "sage") },
+  { provider: "codex", path: join(env.CODEX_HOME || join(env.HOME || homedir(), ".codex"), "sage") },
 ]);
-const defaultRoot = (env) => join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude"), "sage");
+const defaultRoot = (env) => join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"), "sage");
 function autopilot(session, env) {
-  const file = join(env.SAGE_HOOKS_STATE ?? join(env.SAGE_HOME ?? defaultRoot(env), ".hooks"), `${String(session).replace(/[^\w.-]/g, "_").slice(0, 128)}.json`);
+  const file = join(env.SAGE_HOOKS_STATE || join(env.SAGE_HOME || defaultRoot(env), ".hooks"), `${String(session).replace(/[^\w.-]/g, "_").slice(0, 128)}.json`);
   let fd;
   try {
     fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
@@ -24,10 +24,10 @@ function autopilot(session, env) {
   }
 }
 export const sandboxPlaces = (env) => {
-  const home = env.HOME || homedir(), claude = env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"), codex = env.CODEX_HOME ?? join(home, ".codex");
+  const home = env.HOME || homedir(), claude = env.CLAUDE_CONFIG_DIR || join(home, ".claude"), codex = env.CODEX_HOME || join(home, ".codex");
   return {
-    claude: { user: join(claude, "settings.json"), userShown: env.CLAUDE_CONFIG_DIR ? "$CLAUDE_CONFIG_DIR/settings.json" : "~/.claude/settings.json", project: ".claude/settings.json", local: ".claude/settings.local.json", named: ["CLAUDE_CONFIG_DIR", "CODEX_HOME"], managed: process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code" },
-    codex: { user: join(codex, "config.toml"), userShown: env.CODEX_HOME ? "$CODEX_HOME/config.toml" : "~/.codex/config.toml", project: ".codex/config.toml", named: ["CLAUDE_CONFIG_DIR", "CODEX_HOME"], system: "/etc/codex/config.toml", managed: "/etc/codex/managed_config.toml" },
+    claude: { marker: "SANDBOX_RUNTIME", user: join(claude, "settings.json"), userShown: env.CLAUDE_CONFIG_DIR ? "$CLAUDE_CONFIG_DIR/settings.json" : "~/.claude/settings.json", project: ".claude/settings.json", local: ".claude/settings.local.json", named: ["CLAUDE_CONFIG_DIR", "CODEX_HOME"], managed: process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code" },
+    codex: { marker: "CODEX_SANDBOX", user: join(codex, "config.toml"), userShown: env.CODEX_HOME ? "$CODEX_HOME/config.toml" : "~/.codex/config.toml", project: ".codex/config.toml", named: ["CLAUDE_CONFIG_DIR", "CODEX_HOME"], system: "/etc/codex/config.toml", managed: "/etc/codex/managed_config.toml" },
   };
 };
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -56,4 +56,4 @@ const tool = createStateTool({
 });
 export const { SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, logbookView, sage, withLock, keepRunActor, keepReport, recordReport, observePush, keepRunText, keepSpend, keepRefusal, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue } = tool;
 if (process.argv[1] === fileURLToPath(import.meta.url)) tool.runCli();
-export const { leadProblem, leadRequest, readsOnly, workBeforeWait } = tool;
+export const { leadProblem, leadRequest, readsOnly, sandboxRows, workBeforeWait } = tool;

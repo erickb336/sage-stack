@@ -1033,7 +1033,7 @@ export function readOnlyWrite(agentType, commands, cwd) {
   const { role, denied, known } = readOnlyRole(agentType);
   if (!denied) return undefined;
   let place = { readOnly: true };
-  try { if (known && role !== "lead") place = core.readOnlyPlace(rootsOf(true), process.env, { "the Claude config folder": process.env.CLAUDE_CONFIG_DIR, "the Codex config folder": process.env.CODEX_HOME }); } catch {}
+  try { if (known && role !== "lead") place = core.readOnlyPlace(rootsOf(true), process.env, { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }); } catch {}
   const scratch = scratchOf(role, cwd);
   for (const command of commands) {
     let write;
@@ -1625,7 +1625,7 @@ function keepSageMode(native) {
   } catch {} finally { rmSync(temp, { force: true }); }
 }
 
-const stateDir = () => process.env.SAGE_HOOKS_STATE ?? join(process.env.SAGE_HOME ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "sage"), ".hooks");
+const stateDir = () => process.env.SAGE_HOOKS_STATE || join(process.env.SAGE_HOME || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sage"), ".hooks");
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) && process.env.SAGE_HOOKS !== "off") {
   let input;

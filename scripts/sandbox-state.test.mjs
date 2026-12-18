@@ -1,16 +1,18 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
+import { LINK_SHAPES, makeShape } from "./fixtures/link-shapes.mjs";
 import { sandboxLine, sandboxState, sandboxStatus } from "../packages/sage-core/index.mjs";
 import { parseToml } from "../packages/sage-core/toml.mjs";
-import { sandboxPlaces } from "../plugins/sage/skills/sage/sage.mjs";
-import { sandboxPlaces as codexPlaces } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { sageRoot, sandboxPlaces } from "../plugins/sage/skills/sage/sage.mjs";
+import { sandboxPlaces as codexPlaces, tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 
 const CLAUDE_TOOL = join(ROOT, "plugins/sage/skills/sage/sage.mjs"), CODEX_TOOL = join(ROOT, "plugins/sage-codex/skills/sage/sage.mjs");
 const GUIDE = readFileSync(join(ROOT, "docs/guide/sandbox.md"), "utf8"), HEADINGS = { claude: "Claude Code", codex: "Codex" };
@@ -31,6 +33,7 @@ function scratch(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, "home"), project = join(home, "work", "app"), system = join(dir, "system");
   mkdirSync(join(project, ".git"), { recursive: true });
+  mkdirSync(join(home, ".config"));
   mkdirSync(system);
   const env = { HOME: home, SAGE_HOME: join(dir, "sage"), TMPDIR: join(dir, "private-temp-value") };
   const write = (file, text) => {
@@ -58,12 +61,17 @@ function scratch(t) {
 const tool = (file, cwd, env, ...words) => spawnSync(process.execPath, [file, "sandbox", ...words], { cwd, env: { ...env, PATH: process.env.PATH }, encoding: "utf8" });
 const entryLines = (plugin) => ["gh *", `node ${plugin}/skills/sage/sage.mjs *`, `node ${plugin}/board/cli.mjs board *`];
 let printed;
+const DEFAULT_LINES = ["~/.sage", "~/.claude", "~/.claude.json", "~/.claude.json.backup", "~/.codex", "~/.ssh", "~/.gitconfig", "~/.config/git",
+  "~/.zshenv", "~/.zprofile", "~/.zshrc", "~/.zlogin", "~/.zlogout", "~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.bash_logout", "~/.profile"];
+const printedBlock = (out, start) => Object.entries(out).find(([heading]) => heading.startsWith(start))?.[1];
+const denyWrite = (out) => JSON.parse(`{${printedBlock(out, "Claude Code, sandbox.filesystem")}}`).denyWrite;
+const blocks = (stdout) => Object.fromEntries(stdout.trimEnd().split("\n\n").map((block) => [block.split("\n")[0], block.split("\n").slice(1).join("\n")]));
 const entries = () => printed ??= (() => {
   const dir = mkdtempSync(join(tmpdir(), "sage-entries-"));
   try {
     const run = tool(CLAUDE_TOOL, dir, { HOME: dir, SAGE_HOME: join(dir, "sage") }, "entries");
     assert.equal(run.status, 0, run.stderr);
-    return JSON.parse(`[${run.stdout}]`);
+    return JSON.parse(`[${blocks(run.stdout)["Claude Code, sandbox.excludedCommands:"]}]`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 
@@ -753,7 +761,7 @@ test("F-T1241-88: a config value over 120 characters prints its first 120 and th
 test("F-T1241-20: the guide's check of a refused write starts from the project's folder", () => {
   const step = /\n7\. (.*)\n/.exec(guideSection("codex"))[1];
   const go = step.indexOf("first go to the project's folder");
-  assert.ok(go !== -1 && go < step.indexOf("codex sandbox macos"), step);
+  assert.ok(go !== -1 && go < step.indexOf("codex sandbox -P sage"), step);
 });
 
 function files(dir) {
@@ -785,9 +793,12 @@ test("F-T1241-8: sage sandbox in each plugin prints the reader's lines for the m
   const words = tool(CLAUDE_TOOL, s.project, s.env, "now");
   assert.equal(words.status, 1);
   assert.match(words.stderr, /^sage: sandbox takes no words/);
-  const entries = tool(CODEX_TOOL, s.project, s.env, "entries");
-  assert.equal(entries.status, 1, "only the Claude Code plugin knows its own folder");
-  assert.match(entries.stderr, /run it with the Claude Code plugin's sage\.mjs/);
+  const both = [CLAUDE_TOOL, CODEX_TOOL].map((file) => blocks(tool(file, s.project, s.env, "entries").stdout));
+  assert.ok(!Object.hasOwn(both[1], "Claude Code, sandbox.excludedCommands:"), "only the Claude Code plugin knows its own folder for the excludedCommands lines");
+  const { "Claude Code, sandbox.excludedCommands:": excluded, ...places } = both[0];
+  assert.equal(excluded.split("\n").length, 3);
+  assert.deepEqual(both[1], places, "both plugins print the same protected places");
+  assert.deepEqual(files(s.dir), before, "sandbox entries changes no file either");
 });
 
 test("the guide's blocks parse: the JSON block as JSON, the TOML block with core's reader", () => {
@@ -796,7 +807,8 @@ test("the guide's blocks parse: the JSON block as JSON, the TOML block with core
   assert.equal(json.sandbox.excludedCommands.length, entries().length, "the block has a line for each line of sage sandbox entries");
   const toml = JSON.parse(JSON.stringify(parseToml(CODEX_BLOCK)));
   assert.equal(toml.default_permissions, "sage", "the top line is a top-level key, not a key of a table");
-  assert.deepEqual(toml.permissions.sage.filesystem, { "~/sage-worktrees": "write", "~/.config/sage-board": "deny", ":workspace_roots": { ".git": "write", ".git/hooks": "read", ".git/config": "read" } });
+  assert.deepEqual(toml.permissions.sage.filesystem, { ...Object.fromEntries(DEFAULT_LINES.map((line) => [line, "read"])), "~/sage-worktrees": "write", "~/.config/sage-board": "deny", ":workspace_roots": { ".git": "write", ".git/hooks": "read", ".git/config": "read" } });
+  assert.deepEqual(json.sandbox.filesystem.denyWrite, DEFAULT_LINES, "the guide's lists are the lines of sage sandbox entries for a default home");
 });
 
 test("a copy of core's TOML reader and parser with no node_modules loads, and a parse names the fix", async (t) => {
@@ -805,4 +817,42 @@ test("a copy of core's TOML reader and parser with no node_modules loads, and a 
   for (const name of ["toml.mjs", "toml-parser.mjs"]) copyFileSync(join(ROOT, "packages/sage-core", name), join(dir, name));
   const copy = await import(pathToFileURL(join(dir, "toml.mjs")).href);
   assert.throws(() => copy.parseToml("a = 1\n"), /install the pinned smol-toml package \(npm ci\), or use the built plugin/);
+});
+
+test("T1518: sage sandbox entries prints the 18 lines of the 17 protected places, as Claude Code's denyWrite list (JSON) and Codex's sage profile rows (TOML)", (t) => {
+  const s = scratch(t), env = { ...s.env, SAGE_HOME: join(s.home, ".sage") };
+  const out = blocks(tool(CLAUDE_TOOL, s.project, env, "entries").stdout);
+  assert.ok(Object.hasOwn(out, "Claude Code, sandbox.filesystem (18 lines):"), Object.keys(out).join(" | "));
+  assert.deepEqual(denyWrite(out), DEFAULT_LINES, "a default home: ~ for the home folder, and the logbook root once");
+  assert.deepEqual({ ...parseToml(printedBlock(out, "Codex, [permissions.sage.filesystem]")) }, Object.fromEntries(DEFAULT_LINES.map((line) => [line, "read"])));
+  assert.deepEqual(denyWrite(blocks(tool(CLAUDE_TOOL, s.project, { ...env, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }, "entries").stdout)), DEFAULT_LINES, "an empty setting counts as unset");
+  rmSync(join(s.home, ".config"), { recursive: true });
+  assert.deepEqual(denyWrite(blocks(tool(CLAUDE_TOOL, s.project, env, "entries").stdout)), DEFAULT_LINES.map((line) => (line === "~/.config/git" ? "~/.config" : line)), "with no ~/.config, the line is ~/.config: a command could make it as a link to elsewhere");
+  mkdirSync(join(s.home, ".config"));
+  const moved = { ...env, SAGE_HOME: join(s.dir, "logbooks"), SAGE_SHARED_HOME: join(s.dir, "shared"), CLAUDE_CONFIG_DIR: join(s.dir, "claude-config"), CODEX_HOME: join(s.dir, "codex-home") };
+  mkdirSync(join(s.home, "dotfiles"));
+  writeFileSync(join(s.home, "dotfiles", "zprofile"), "");
+  symlinkSync(join(s.home, "dotfiles", "zprofile"), join(s.home, ".zprofile"));
+  const lines = denyWrite(blocks(tool(CODEX_TOOL, s.project, moved, "entries").stdout));
+  const at = (line) => DEFAULT_LINES.indexOf(line);
+  assert.deepEqual(lines, [moved.SAGE_HOME, moved.SAGE_SHARED_HOME, moved.CLAUDE_CONFIG_DIR, ...DEFAULT_LINES.slice(1, at("~/.codex")), moved.CODEX_HOME,
+    ...DEFAULT_LINES.slice(at("~/.codex"), at("~/.zshrc")), "~/dotfiles/zprofile", ...DEFAULT_LINES.slice(at("~/.zshrc"))], "a moved folder prints as its literal path, and a link's target follows the link");
+});
+
+test("F-T1518-14, -25, -29, -30, -33, -35: for each link shape, the entries name each link on the OS's way and the first part that is no folder", (t) => {
+  for (const [name, shape] of Object.entries(LINK_SHAPES)) {
+    const s = scratch(t), printed = () => denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout));
+    const plain = printed();
+    if (shape.links[".config"]) rmSync(join(s.home, ".config"), { recursive: true });
+    makeShape(s.home, shape);
+    assert.deepEqual(printed().filter((line) => !plain.includes(line)), shape.lines, name);
+  }
+});
+
+test("F-T1518-20: with no SAGE_HOME, an empty CLAUDE_CONFIG_DIR or CODEX_HOME counts as unset for the logbook line too, in both plugins", (t) => {
+  const s = scratch(t), env = { HOME: s.home, TMPDIR: s.env.TMPDIR, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" };
+  for (const folder of [".claude", ".codex"]) mkdirSync(join(s.home, folder));
+  for (const file of [CLAUDE_TOOL, CODEX_TOOL]) assert.deepEqual(denyWrite(blocks(tool(file, s.project, env, "entries").stdout)), DEFAULT_LINES, file);
+  const empty = { ...env, SAGE_HOME: "" };
+  assert.deepEqual([sageRoot(empty), codexTool.sageRoot(empty), modeDirectory(empty)], [join(s.home, ".claude", "sage"), join(s.home, ".codex", "sage"), join(s.home, ".codex", "sage", ".hooks", "codex")], "F-T1518-28: the logbook roots and the Codex hook state too, never a relative sage folder");
 });

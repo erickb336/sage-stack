@@ -34,9 +34,21 @@ jobs:
       - run: npm test
         env:
           TEST_SHARD: ${{ matrix.shard }}/10
+  macos-sandbox:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: mkdir -p "$HOME" && node --test scripts/sandbox-probe.test.mjs
+        env:
+          HOME: ${{ runner.temp }}/home
+          SAGE_HOME: ${{ runner.temp }}/home/.sage
   check:
     if: always()
-    needs: [static, test]
+    needs: [static, test, macos-sandbox]
     runs-on: ubuntu-24.04
     steps:
       - env:

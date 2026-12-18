@@ -78,11 +78,14 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     }
     const before = words.slice(0, k), rest = words.slice(k + 1), end = rest.includes("--") ? rest.indexOf("--") : rest.length;
     const read = (args) => { const r = runGit(cwd, [...before, ...args], args[0]); return r.status === 0 ? r.stdout : undefined; };
-    const names = [];
+    const names = [], kept = [];
     for (let i = 0; i < end; i++) {
       if (rest[i] === "-o" || rest[i] === "--push-option") {
         if (++i >= end) return OPTIONS;
-      } else if (!rest[i].startsWith("-")) names.push(rest[i]);
+        continue;
+      }
+      if (!rest[i].startsWith("--push-option=")) kept.push(rest[i]);
+      if (!rest[i].startsWith("-")) names.push(rest[i]);
       else if (FORCED.test(rest[i])) return FORCE;
       else if (!FLAG.test(rest[i])) return OPTIONS;
     }
@@ -107,7 +110,7 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     if (!repos.length || repos.some((r) => !r)) return UNKNOWN;
     const targets = read(["remote", "get-url", "--push", "--all", remote])?.trimEnd().split("\n");
     if (targets?.length !== repos.length || targets.some((url, i) => !isAbsolute(url) && gitHubRepository(url) !== repos[i])) return UNKNOWN;
-    const dry = runGit(cwd, [...before, "push", ...rest.slice(0, end), ...DRY_RUN, ...rest.slice(end)], "push", PUSH_DRY_RUN_MS);
+    const dry = runGit(cwd, [...before, "-c", "push.pushOption=", "push", ...kept, ...DRY_RUN, ...rest.slice(end)], "push", PUSH_DRY_RUN_MS);
     if (dry.status !== 0) {
       const behind = dry.stdout.split("\n").map((line) => /^!\t[^\t]*:refs\/heads\/([^\t]+)\t\[rejected\] \((?:non-fast-forward|fetch first)\)$/.exec(line)?.[1]).filter(Boolean);
       if (behind.length) return `${behind.join(", ")} on ${remote} has commits that this branch does not have: the two diverged, so git's dry run of this push failed, and the hook refuses the push. Nothing was sent. Run git -C ${sh(cwd)} pull --no-rebase ${remote} ${behind[0]} to merge them, then push again. Never force-push.`;

@@ -34,16 +34,21 @@ You need Claude Code v2.1.285 or later. Before v2.1.285, a project's `"allowUnsa
        ],
        "filesystem": {
          "allowWrite": ["~/sage-worktrees", "/tmp", "/private/tmp"],
-         "denyRead": ["~/.config/sage-board"]
+         "denyRead": ["~/.config/sage-board"],
+         "denyWrite": [
+           "~/.sage", "~/.claude", "~/.claude.json", "~/.claude.json.backup", "~/.codex", "~/.ssh", "~/.gitconfig", "~/.config/git",
+           "~/.zshenv", "~/.zprofile", "~/.zshrc", "~/.zlogin", "~/.zlogout", "~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.bash_logout", "~/.profile"
+         ]
        }
      }
    }
    ```
 
-3. Replace the 3 lines of `excludedCommands` with the 3 lines that `sage sandbox entries` prints: ask the chief "what are the sandbox entries?". The two `node` lines name the sage plugin's folder in full, with its version, because Claude Code compares the text of a command as written.
+3. Replace the 3 lines of `excludedCommands` and the `denyWrite` list with the lines that `sage sandbox entries` prints: ask the chief "what are the sandbox entries?". The two `node` lines name the sage plugin's folder in full, with its version, because Claude Code compares the text of a command as written. For a place that is a link, or under a linked folder such as `~/.config`, the `denyWrite` list also names each link on the way and the end (or its first missing part), each in its real folder, because the operating system checks a write there.
 4. Start a new session.
 5. Check it: ask the chief "is the sandbox on?", and the chief runs `sage sandbox`. In Terminal, in the project's folder, you can also run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox`. The Claude Code line must say `on, fails closed` and `missing: none`.
-6. After each sage update, do step 3 again: the plugin's folder name changes with the version. Until you do, the Claude Code line says `on, but may run unsandboxed` and names the two `node` lines as missing, with `run sage sandbox entries again`.
+6. Prove it: ask the chief "prove the sandbox" ([The probe](#the-probe)). The result must start with `Sandbox live`.
+7. After each sage update, do step 3 again: the plugin's folder name changes with the version. Until you do, the Claude Code line says `on, but may run unsandboxed` and names the two `node` lines as missing, with `run sage sandbox entries again`.
 
 What each line does:
 
@@ -57,6 +62,7 @@ What each line does:
 | `"excludedCommands"` | These commands run outside the sandbox, with your full access: `gh` (it needs your login and the network), the state tool (it writes the logbook, which the sandbox keeps closed) and the board start (it reads its own config). They still go through your permission rules. |
 | `"allowWrite"` | Lets commands write in the sage worktrees folder (the task worktrees and the pages) and in `/tmp`. On macOS, `/tmp` is a link to `/private/tmp`, so the list names both. The project's folder and Claude's own temp folder are writable without a line. |
 | `"denyRead"` | Keeps sandboxed commands out of the board's config folder, which holds the board's pairing data. |
+| `"denyWrite"` | Closes the 17 protected places to sandboxed commands, also inside a folder that `allowWrite` or `--add-dir` opens: the logbook, `~/.claude`, `~/.claude.json` and its backup, `~/.codex`, `~/.ssh`, the git settings (`~/.gitconfig`, `~/.config/git`) and the 10 shell start files. Exact paths only: Linux takes no pattern in a write list ([Claude Code: settings](https://code.claude.com/docs/en/settings-reference.md)). A command such as `git config --global` then fails in the sandbox. |
 
 **Excluded commands are not a boundary.** Claude Code says so itself: "Exclusion is a convenience, not a security boundary" ([Claude Code: settings](https://code.claude.com/docs/en/settings-reference.md#sandbox-excludedcommands)).
 
@@ -91,7 +97,7 @@ The line also gives the folders that a command may write, the network, the count
 | Command | Does |
 | --- | --- |
 | `sage sandbox` | Prints one line for Claude Code and one for Codex: the state of the sandbox, the folders that a command may write, the network, the known gap of git metadata and what is missing. It reads the settings files only and changes nothing. The chief runs it when you ask, and you can run it in Terminal. |
-| `sage sandbox entries` | Prints the 3 lines of `excludedCommands` for this machine: `gh *`, and the state tool and the board start with the full path of the installed sage plugin. Only the Claude Code plugin prints them. It changes nothing. |
+| `sage sandbox entries` | Prints the lines to paste for this machine: the 3 lines of `excludedCommands` (`gh *`, and the state tool and the board start with the full path of the installed sage plugin; only the Claude Code plugin prints them), Claude Code's `denyWrite` list and Codex's `[permissions.sage.filesystem]` rows for the protected places. It changes nothing. |
 
 ## Codex
 
@@ -109,10 +115,28 @@ sage reads your config and tells you the state of the sandbox. The hooks keep al
    default_permissions = "sage"
 
    [permissions.sage]
-   description = "sage: the workspace, its .git folder (not its hooks and config) and ~/sage-worktrees are writable; the board config is closed; the network is on"
+   description = "sage: the workspace, its .git folder (not its hooks and config) and ~/sage-worktrees are writable; the protected places and the board config are closed; the network is on"
    extends = ":workspace"
 
    [permissions.sage.filesystem]
+   "~/.sage" = "read"
+   "~/.claude" = "read"
+   "~/.claude.json" = "read"
+   "~/.claude.json.backup" = "read"
+   "~/.codex" = "read"
+   "~/.ssh" = "read"
+   "~/.gitconfig" = "read"
+   "~/.config/git" = "read"
+   "~/.zshenv" = "read"
+   "~/.zprofile" = "read"
+   "~/.zshrc" = "read"
+   "~/.zlogin" = "read"
+   "~/.zlogout" = "read"
+   "~/.bashrc" = "read"
+   "~/.bash_profile" = "read"
+   "~/.bash_login" = "read"
+   "~/.bash_logout" = "read"
+   "~/.profile" = "read"
    "~/sage-worktrees" = "write"
    "~/.config/sage-board" = "deny"
 
@@ -132,7 +156,8 @@ sage reads your config and tells you the state of the sandbox. The hooks keep al
 6. Check it: run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox` in Terminal, in the project's folder (the plugin's folder is in `~/.codex/plugins/cache/sage/sage/`). The Codex line must end with `missing: none`, and its state depends on your choice in step 4:
    - With no `approval_policy` line: `on, but may run unsandboxed`, with `you can approve a command outside the sandbox`. The next part tells why.
    - With `approval_policy = "never"`: `on, fails closed`.
-7. To see the sandbox refuse a write, first go to the project's folder in Terminal (from your home folder, the sandbox lets this write pass), then run `codex sandbox macos --permissions-profile sage --log-denials touch ~/sandbox-probe .git/hooks/sandbox-probe`. It must fail with `Operation not permitted`. If it does not fail, delete `~/sandbox-probe` and `.git/hooks/sandbox-probe`, and check the steps again.
+7. To see the sandbox refuse a write, first go to the project's folder in Terminal (from your home folder, the sandbox lets this write pass), then run `codex sandbox -P sage --log-denials touch ~/sandbox-probe .git/hooks/sandbox-probe`. It must fail with `Operation not permitted`. If it does not fail, delete `~/sandbox-probe` and `.git/hooks/sandbox-probe`, and check the steps again.
+8. Prove it: in a new session, ask the chief "prove the sandbox" ([The probe](#the-probe)). The result must start with `Sandbox live`.
 
 What each line does:
 
@@ -140,6 +165,7 @@ What each line does:
 | --- | --- |
 | `default_permissions = "sage"` | Makes the `sage` profile the permissions of each new session. |
 | `extends = ":workspace"` | Starts from Codex's `:workspace` profile: commands write in the session's workspace and the temp folders, and the workspace's `.git`, `.agents`, `.codex` and `.aws` folders stay read-only. |
+| The 18 `"read"` rows | Close the 17 protected places to commands: the logbook, `~/.claude`, `~/.claude.json` and its backup, `~/.codex`, `~/.ssh`, the git settings and the 10 shell start files. `read`: "Commands cannot create, modify, rename, or delete files there" ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)). Exact paths only, because Codex takes no pattern for `read` or `write`; when a setting moves a folder (`SAGE_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) or a place is a link, use the rows that `sage sandbox entries` prints (ask the chief "what are the sandbox entries?"). |
 | `"~/sage-worktrees" = "write"` | Lets commands write in the sage worktrees folder: the task worktrees and the pages. |
 | `".git" = "write"` under `":workspace_roots"` | Lets commands write the workspace's `.git` folder, so that `git commit` and `git worktree add` can work in the sandbox. It also opens a known gap: see below. |
 | `".git/hooks" = "read"` and `".git/config" = "read"` | Keep these two read-only: git runs what they name later, outside the sandbox (a hook, or a program in a setting such as `core.fsmonitor` or `core.hooksPath`). The more specific line wins over `".git" = "write"` ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)). The cost: a command that writes the git config fails in the sandbox, such as `git push -u` (it records the upstream branch), `git remote add` or `git config`, and Codex asks you to run it outside. |
@@ -173,6 +199,15 @@ The `sage sandbox` line has the same states as in [Claude Code](#claude-code). I
 - **What sage cannot see:** a `--sandbox`, `--profile`, `-c` or `--yolo` option, a profile file such as `~/.codex/<name>.config.toml` (only `--profile` loads it), a change with `/permissions`, the permission mode under the composer, and the settings that your organization sends by a device profile. Codex's hook input has no field for the sandbox, so sage reads the files only.
 - **In a worktree:** a worktree's `.git` file points into the main checkout's `.git` folder. When the main checkout is not in the session's workspace, that folder stays read-only, so `git commit` in such a worktree may still need your approval, and the pilot counts these cases.
 - **To undo it:** remove the `default_permissions` line, the `approval_policy` line if you added it in step 4, and the 4 `[permissions.sage...]` tables, and put back the line that you removed in step 2 (for example `sandbox_mode = "danger-full-access"`). Then start a new session.
+
+## The probe
+
+The probe proves that the sandbox is live in this session, in Claude Code and in Codex. It is a script of its own, `skills/sage/probe.mjs` in the sage plugin's folder, so that it runs inside the sandbox (the state tool runs outside). When you ask "prove the sandbox", the chief runs it as a command of its own and records its result in the logbook, with the line of `sage sandbox` as the reason. The probe always ends with exit code 0, it writes no content, and it removes at once each file that it makes (when the operating system refuses the removal, the line of that place names the file that stays):
+
+1. It tries to make a check file, `.sage-probe-<random>`, in the logbook. When the file opens, it removes the file, tries no place, and prints `Not sandboxed`, with the two causes: the sandbox is off, or this session can write the logbook (it started in the home folder, or with `--add-dir`). When the file's mode refuses it, or a refusal comes with no sandbox's mark in the environment (`SANDBOX_RUNTIME` or `CODEX_SANDBOX`), such as a locked folder, the probe prints `Not proved` and tries no place.
+2. When the sandbox refuses the check file, the probe sets the times of each protected place that exists again: `refused` when the operating system refuses that, `open` when it does not (an open place gets a new change time). It also touches each link on the way itself, and when a link's end is missing, it makes an empty file at the first missing part, with an exclusive create, and removes it at once. A place that does not exist is `not present`.
+
+In a session that starts in a project, the sandbox refuses each home place also without your list, so the probe proves the sandbox, not your list. A test on a Mac in CI shows what the list adds: with the home folder writable, the list closes each place again, and a file elsewhere in the home folder stays writable.
 
 ## What the hook does not stop
 
