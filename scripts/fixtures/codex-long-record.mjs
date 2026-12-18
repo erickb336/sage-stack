@@ -18,6 +18,7 @@ const owner = (turn, text) => ({ type: "response_item", payload: { type: "messag
 const call = (id) => ({ type: "response_item", payload: { type: "function_call", call_id: id } });
 let files = 0;
 const fileOf = (...entries) => { const file = join(scratch, `${++files}.jsonl`); writeFileSync(file, entries.map(line).join("")); return file; };
+const clockThatNeverReachesTheScanDeadline = () => 0;
 
 test("T1069: a complete history beyond 64 MiB retains the final call", () => {
   const file = join(scratch, "large.jsonl");
@@ -26,7 +27,7 @@ test("T1069: a complete history beyond 64 MiB retains the final call", () => {
   for (let i = 0; i < 70; i++) appendFileSync(file, filler);
   appendFileSync(file, line({ type: "response_item", payload: { type: "function_call", call_id: "last-call", arguments: "{}" } }));
   const start = performance.now();
-  const record = readRecord(file);
+  const record = readRecord(file, { now: clockThatNeverReachesTheScanDeadline });
   assert.equal(record.refused, undefined);
   assert.equal(record.lines, 72);
   assert.equal(callInRecord(record, "last-call", 71), true);
@@ -141,10 +142,10 @@ test("T1069: dense retained facts succeed below the budget and never silently ev
     for (let j = 0; j < 5000; j++) batch += line(started(`turn-${i * 5000 + j}`));
     appendFileSync(file, batch);
   }
-  const start = performance.now(), record = readRecord(file);
+  const start = performance.now(), record = readRecord(file, { now: clockThatNeverReachesTheScanDeadline });
   assert.equal(record.refused, undefined);
   assert.deepEqual(hookOn(record, "turn-99999", { lines: 0 }), { key: { turn: "turn-99999", from: record.lines } });
   assert.equal(callInRecord(record, "first", 0), true);
-  assert.match(readRecord(file, { budget: { facts: 100_000 } }).refused, /projection exceeds 100000 facts/);
+  assert.match(readRecord(file, { now: clockThatNeverReachesTheScanDeadline, budget: { facts: 100_000 } }).refused, /projection exceeds 100000 facts/);
   console.log(JSON.stringify({ denseBytes: statSync(file).size, facts: 100001, elapsedMs: performance.now() - start, peakRssKiB: process.resourceUsage().maxRSS }));
 });
