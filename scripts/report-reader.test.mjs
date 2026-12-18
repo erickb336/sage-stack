@@ -105,10 +105,12 @@ const UNREADABLE = [
     .map((tail) => [`F-T289-63 ${JSON.stringify(tail)}`, underLow(tail)]),
   ["F-T289-63 U+2028 before a fence", `STATUS done\nRESULT CLEAN\nEVIDENCE ran it\nmore x${ch(0x2028)}\`\`\`\nFINDINGS - K1 high x\nmore${ch(0x2028)}\`\`\`\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH b`, TWICE],
   ["F-T298-1 each line compares with its own severity", found(lines("", "- K1 high a crash", "- K2 low a slow page (raise to medium)")), ABOVE("- K2 low a slow page (raise to medium)", "medium")],
-  ...["    K3 high a crash", "    High load drops rows", "    - K3 critical a crash", "    see K3 high: a crash", "    note: blocker: the save fails", `    K3 ${ch(0xff48, 0xff49, 0xff47, 0xff48)} a crash`, `    K3 hi${ch(0x200b)}gh a crash`, `    ${ch(0x2022)} K3 severe a crash`, "    a) K3 medium a crash"]
-    .map((tail) => [`T1363 a hidden head ${JSON.stringify(tail)}`, found(`${R6578}\n${tail}`), tail === "    K3 high a crash" ? NOT_FORM("K3 high a crash") : undefined]),
-  ...["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks"]
-    .map((tail) => [`T1364 ${tail}`, underLow(tail), tail === "  - K2 [security] high SQL injection in login" ? NOT_FORM("- K2 [security] high SQL injection in login") : undefined]),
+  ["T1363 a hidden head \"    K3 high a crash\"", found(`${R6578}\n    K3 high a crash`), NOT_FORM("K3 high a crash")],
+  ...["    High load drops rows", "    - K3 critical a crash", "    see K3 high: a crash", "    note: blocker: the save fails", `    K3 ${ch(0xff48, 0xff49, 0xff47, 0xff48)} a crash`, `    K3 hi${ch(0x200b)}gh a crash`, `    ${ch(0x2022)} K3 severe a crash`, "    a) K3 medium a crash"]
+    .map((tail) => [`T1363 a hidden head ${JSON.stringify(tail)}`, found(`${R6578}\n${tail}`)]),
+  ["T1364   - K2 [security] high SQL injection in login", underLow("  - K2 [security] high SQL injection in login"), NOT_FORM("- K2 [security] high SQL injection in login")],
+  ...["  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks"]
+    .map((tail) => [`T1364 ${tail}`, underLow(tail)]),
   ...["    K3 → high a crash", "    K3 [security] high a crash", "  > - K2 → high a crash", "  -K2 → high a crash", "  → K2 high a crash", "  > K2 critical a crash", "  a) K2 the token leaks, a high risk"].map((tail) => [`T1362 ${tail}`, underLow(tail)]),
   ["T964 R3084", found(`\n${LOST.R3084}`), ABOVE(LOST.R3084, "medium")],
   ...[["- K1 low the log is noisy; also save drops rows, a high severity bug", "high"], ["- K1 low the log is noisy; separately, the save path has a critical data loss on empty input", "critical"], ["- K1 low the log is noisy; this is a blocker for the release", "blocker"], ["- K1 low the save drops rows; the crash is severe and loses data", "severe"], ["- K1 low the save drops rows, which is a medium problem", "medium"]]

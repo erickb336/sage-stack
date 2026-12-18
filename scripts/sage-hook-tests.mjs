@@ -722,10 +722,9 @@ if (args[0] === "pr" && args[1] === "view") {
   else process.stdout.write(JSON.stringify({ headRefName: head, isCrossRepository: process.env.FAKE_PR_FORK === "1" }));
   return;
 }
-if (args[0] !== "sleep" && args[0] !== "stubborn") process.exit(1);
-const stubborn = args[0] === "stubborn";
-if (stubborn) process.on("SIGTERM", () => {});
-setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), stubborn ? 15000 : 30000);
+if (args[0] !== "stubborn") process.exit(1);
+process.on("SIGTERM", () => {});
+setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), 15000);
 `,
     { mode: 0o755 },
   );
@@ -741,9 +740,7 @@ fi
 [ "$#" = 5 ] && [ "$4" = --include ] && [ -n "$FAKE_GH_ANSWERS" ] || exit 1
 while read -r endpoint index result; do
   [ "$endpoint" = "$5" ] || continue
-  case "$result" in
-    sleep|stubborn) exec "$other" "$result" ;;
-  esac
+  [ "$result" != stubborn ] || exec "$other" stubborn
   cat "$FAKE_GH_ANSWERS.$index" || exit 1
   exit "$result"
 done < "$FAKE_GH_ANSWERS"
@@ -769,7 +766,7 @@ const firstSession = (env = {}) => {
   s.vars.FAKE_GH_ANSWERS = answers;
   s.github = (more = {}) => {
     const rows = Object.entries({ ...BLANK, ...more }).map(([path, a], index) => {
-      if (a.sleep || a.stubborn) return `${path} ${index} ${a.stubborn ? "stubborn" : "sleep"}\n`;
+      if (a.stubborn) return `${path} ${index} stubborn\n`;
       const body = typeof a.body === "string" ? a.body : JSON.stringify(a.body, null, 2);
       writeFileSync(`${answers}.${index}`, a.fail ? "" : `HTTP/2.0 ${a.status} X\nContent-Type: application/json\r\n\r\n${body}`);
       return `${path} ${index} ${a.status < 400 ? 0 : 1}\n`;
