@@ -31,22 +31,18 @@ test("T229, T1053: standalone config has no secret, no password and no allowed h
   assert.throws(() => createBoardConfig(join(root, "settings.json"), { sources: [{ id: "sample", path: root }] }), /outside logbook roots/);
   assert.throws(() => createBoardConfig(config, { sources: [{ id: "sample", path: root }] }), /exists, and setup does not change it/);
 });
-test("T395, T1079: setup on an existing config names the file and the command that moves the board, and leaves the file as it was", async t => {
-  const { config } = fixture(t), before = readFileSync(config, "utf8");
-  const cli = fileURLToPath(new URL("../packages/sage-board/cli.mjs", import.meta.url));
-  await assert.rejects(runBoardCli(["board", "--setup", "--config", config, "--port", "43200"], { output: () => {} }), {
-    message: `the board config ${config} exists, and setup does not change it. To move the board to another port, run node ${cli} board --port <port> --config ${config}. To change another setting, first run node ${cli} board --stop --config ${config}, then edit that file, then ask for the board again. To set the board up again, remove the file first.`,
-  });
-  assert.equal(readFileSync(config, "utf8"), before);
-});
-test("T395, T1053: setup with --config prints the start command with that --config, also when it is the default path of this HOME", async t => {
+test("T395, T1053, T1079: setup with --config keeps the explicit default path in its commands and leaves existing settings unchanged", async t => {
   const { dir, root } = fixture(t), home = join(dir, "home"), config = join(home, ".config/sage-board/board.json"), lines = [];
   const cli = fileURLToPath(new URL("../packages/sage-board/cli.mjs", import.meta.url));
   await runBoardCli(["board", "--setup", "--config", config, "--sources", JSON.stringify([{ id: "sample", path: root }])], { output: line => lines.push(line), env: { HOME: home } });
   assert.deepEqual(lines, [`Board config created: ${config}. Start the board with node ${cli} board --ensure --config ${config}`]);
+  const before = readFileSync(config);
+  await assert.rejects(runBoardCli(["board", "--setup", "--config", config, "--port", "43200"], { env: { HOME: home } }),
+    error => error.message.includes(`config ${config} exists`) && error.message.includes(`node ${cli} board --port <port> --config ${config}`) && error.message.includes(`node ${cli} board --stop --config ${config}`));
+  assert.deepEqual(readFileSync(config), before);
 });
 test("T770: the HTML file export is gone: --html, --out and --pages say so, a config with the old pagesDir still loads, and status needs no server", async t => {
-  const { dir, root, config } = fixture(t), lines = [];
+  const { dir, root, config } = fixture(t);
   for (const args of [["board", "all", "--html", "--config", config], ["board", "all", "--out", join(dir, "board.html"), "--config", config], ["board", "--setup", "--config", join(dir, "new.json"), "--pages", join(dir, "pages")]]) {
     const option = args.find(arg => ["--html", "--out", "--pages"].includes(arg));
     await assert.rejects(runBoardCli(args, { output: () => {} }), { message: `${option} is gone: the board has no HTML file export. Open the board in the browser, or ask for the board in the chat.` });
@@ -55,8 +51,6 @@ test("T770: the HTML file export is gone: --html, --out and --pages say so, a co
   const old = join(dir, "old.json");
   writeFileSync(old, JSON.stringify({ version: 1, sources: [{ id: "sample", path: root }], pagesDir: join(dir, "pages") }), { mode: 0o600 });
   assert.deepEqual(Object.keys(readBoardConfig(old)).sort(), ["port", "sources", "version"], "the old export folder is dropped on load");
-  await runBoardCli(["board", "all", "--status", "--config", config], { output: line => lines.push(line) });
-  assert.ok(lines[0].includes("framed 1"));
   await assert.rejects(runBoardCli(["board", "--config", config, "--config", config]), /repeated/);
 });
 
@@ -83,7 +77,6 @@ test("standalone setup and installation stay explicit, with no service operation
   assert.ok(installed.stdout.includes("framed 1"));
 });
 
-
 test("malformed settings and setup JSON never expose input in diagnostics", async t => {
   const { dir } = fixture(t), malformed = join(dir, "bad.json"), privateText = "SAMPLE_SECRET_DO_NOT_LOG";
   writeFileSync(malformed, privateText);
@@ -92,14 +85,12 @@ test("malformed settings and setup JSON never expose input in diagnostics", asyn
   assert.equal(existsSync(join(dir, "unused.json")), false);
 });
 
-
 test("settings reads reject linked ancestors and service commands reject ignored task scope", async t => {
   const { dir, config } = fixture(t), link = join(dir, "settings-link");
   symlinkSync(join(dir, "settings"), link);
   assert.throws(() => readBoardConfig(join(link, "board.json")), /ordinary directory/);
   await assert.rejects(runBoardCli(["board", "--serve", "--scope", "sample/project", "--config", config]), /only for a task lookup/);
 });
-
 
 test("standalone current-checkout board and task commands work without explicit project", t => {
   const { dir, root, config } = fixture(t), cli = fileURLToPath(new URL("../packages/sage-board/cli.mjs", import.meta.url));

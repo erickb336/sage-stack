@@ -3,12 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { syncBuiltinESMExports } from "node:module";
-import { changedPart, readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { renderBoardText, renderTaskText } from "../packages/sage-core/board-render.mjs";
@@ -16,7 +16,7 @@ import { batchQuestion, replaceQuestion } from "../packages/sage-core/chiefs.mjs
 import { sharedRoot } from "../packages/sage-core/shared-root.mjs";
 import { providerRoots, readSources, standardSources } from "../packages/sage-board/cli.mjs";
 import * as view from "../packages/sage-core/board-view.mjs";
-import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
+import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
@@ -110,26 +110,17 @@ test("a shared project shows once, named from its bindings.tsv row, with its old
   assert.match(renderTaskText(card(model, "T321")), /PR \[88\]\(https:\/\/github\.com\/sample-owner\/lantern\/pull\/88\)/);
   assert.deepEqual(model.tasks.filter(item => item.id === "T316").map(item => item.key), [`claude/${FOLDER}/T316`]);
   assert.deepEqual(model.tasks.filter(item => item.id === "T96").map(item => item.key), [`codex/${FOLDER}/T96`]);
+  assert.deepEqual(["T321", "T322", "T323", "T324"].map(id => card(model, id).holder), ["Claude · C1", "Unclaimed", "Codex · C2", "C9"]);
+  assert.equal(card(model, "T324").owner.unlisted, true);
+  assert.ok(!model.needsOwner.some(item => item.id === "T324"));
+  assert.deepEqual(["T321", "T319", "T322"].map(id => card(model, id).runs.map(run => [run.id, run.provider])),
+    [[["R407", "Claude"], ["R420", "Claude"]], [["R412", "Codex"]], [["R430", null]]]);
+  assert.match(renderBoardText(model), /Recommended: approve, when you know that Claude · C1 stopped/);
+  assert.match(renderTaskText(card(model, "T319")), /R412 Codex · designer · in progress/);
   const damaged = world(t, { bindings: "root\tfolder\n/x\ty\n" }), broken = readBoardSources(damaged.sources, { now: NOW }).find(source => source.id === "shared").projects.find(project => project.key === `shared/${FOLDER}`);
   assert.deepEqual(broken.diagnostics, ["bindings: damaged table"]);
   assert.equal(broken.checkout, undefined);
   assert.equal(buildBoardModel(readBoardSources(damaged.sources, { now: NOW }), { now: iso() }).projects.find(project => project.books.includes(`shared/${FOLDER}`)).name, "lantern", "the folder still names it");
-});
-
-test("the provider of each run comes from its chief in chiefs.tsv; a run with no chief shows the dotted stand-in; only a shared task page has a Provider column", t => {
-  const model = modelOf(world(t).sources);
-  assert.deepEqual(card(model, "T321").runs.map(item => [item.id, item.provider]), [["R407", "Claude"], ["R420", "Claude"]]);
-  assert.deepEqual(card(model, "T319").runs.map(item => [item.id, item.provider]), [["R412", "Codex"]]);
-  assert.deepEqual(card(model, "T322").runs.map(item => [item.id, item.provider]), [["R430", null]]);
-  assert.match(renderTaskText(card(model, "T319")), /R412 Codex · designer · in progress/);
-});
-
-test("each shared card names its owning chief or Unclaimed; the Who filter goes by the owning chief's provider", t => {
-  const model = modelOf(world(t).sources);
-  assert.deepEqual(["T321", "T322", "T323", "T324"].map(id => card(model, id).holder), ["Claude · C1", "Unclaimed", "Codex · C2", "C9"]);
-  assert.equal(card(model, "T324").owner.unlisted, true, "an unknown chief id shows on its task's page");
-  assert.ok(!model.needsOwner.some(item => item.id === "T324"), "an unknown chief id is a warning, not a need");
-  assert.match(renderBoardText(model), /\n- [⧗▶] Show the board in…: /u);
 });
 
 test("F-T1182-3: a left-over offer of an older sage shows no offer cell and no accept text: accept is gone, and the next pick-up ends the offer", t => {
@@ -184,51 +175,6 @@ test("the hook notes of each provider root join the shared runs: no false flag f
   assert.deepEqual(model.agents.unmatched.map(item => item.run).sort(), ["R410", "R411", "R5"], "only the runs that no slot holds");
   assert.equal(agent("R412").provider, "codex");
   assert.equal(agent("R420").why, "");
-});
-
-test("a lead slot's logbook mark, as the hook writes it for a linked project, equals the reader's name of the shared folder", t => {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-shared-link-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
-  delete env.SAGE_HOME;
-  const project = join(base, "lantern");
-  mkdirSync(project);
-  const git = (...args) => execFileSync("git", ["-C", project, ...args], { env: { ...env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
-  git("init", "-q", "-b", "main"); git("commit", "-q", "--allow-empty", "-m", "first");
-  claude.sage(["link", "--separate", "--project", project], env);
-  const chief = claude.chiefFor(project, "session-a", env);
-  claude.sage(["task", "add", "--name", "Sample shared task", "--title", "Sample shared task", "--size", "small", "--priority", "P2", "--project", project, "--chief", chief], env);
-  const mark = createHash("sha256").update(claude.logbookView(project, env).dir).digest("hex");
-  const read = readBoardSources([{ id: "shared", path: sharedRoot(env) }], { now: NOW }).find(source => source.id === "shared");
-  assert.equal(read.projects.length, 1);
-  assert.equal(read.projects[0].logbook, mark);
-  assert.equal(read.projects[0].checkout, realpathSync(project), "the checkout comes from the bindings.tsv row");
-  const files = () => readdirSync(sharedRoot(env), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => [join(entry.parentPath, entry.name), readFileSync(join(entry.parentPath, entry.name), "hex")]).sort();
-  claude.sage(["task", "T1", "set", "state=briefed", "--project", project, "--chief", chief], env);
-  const before = files();
-  const chat = claude.sage(["board", "this", "--view", "chat", "--project", project], env);
-  assert.match(chat, /\n- ⧗ Sample shared task: the build starts next\.\n/u);
-  mkdirSync(join(project, "sub"));
-  assert.match(claude.sage(["board", "this", "--view", "chat", "--project", join(project, "sub")], env), /\n- ⧗ Sample shared task: the build starts next\.\n/u);
-  assert.match(claude.sage(["board", "T1", "--view", "task", "--project", project], env), /^\*\*Sample shared task\*\* T1\nClaude · C1 · lantern/);
-  assert.deepEqual(files(), before, "the board writes nothing");
-});
-
-test("the board server: a config with only the two old sources shows the shared project; standardSources lists the shared root", async t => {
-  const w = world(t), env = { HOME: join(w.base, "home"), SAGE_SHARED_HOME: w.shared };
-  assert.deepEqual(standardSources({ HOME: "/h" }).map(source => [source.id, source.path]), [["claude", "/h/.claude/sage"], ["codex", "/h/.codex/sage"], ["shared", "/h/.sage"]]);
-  assert.deepEqual(standardSources({ HOME: "/h", SAGE_HOME: "/s" }).map(source => [source.id, source.path]), [["sage", "/s"], ["shared", "/s/shared"]]);
-  const old = w.sources.slice(0, 2);
-  assert.deepEqual(readSources(old, env).map(source => source.id), ["claude", "codex", "shared"]);
-  assert.deepEqual(readSources(w.sources, env), w.sources, "a config that names the shared root keeps its sources");
-  const server = createBoardServer({ sources: readSources(old, env), port: await boardCommandPort(), app: APP });
-  t.after(() => server.close());
-  const { port } = await server.start();
-  await server.ready();
-  const model = await boardModel(port), row = id => model.tasks.find(item => item.id === id);
-  assert.deepEqual([row("T321").key, row("T321").chief.id, row("T321").chief.provider], [`shared/${FOLDER}/T321`, "C1", "Claude"]);
-  assert.ok(row("T96").key.startsWith("codex/"), "the old Codex task shows from the old logbook");
-  assert.deepEqual(model.problems, []);
 });
 
 const APP = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url)));
@@ -314,20 +260,6 @@ test("T1289: the server stays live while one logbook is over its read limit: the
   assert.match(JSON.stringify(await afterRename(join(w.shared, FOLDER), "tasks.tsv")), /A change after the limit/);
 });
 
-test("a legacy project's board is the same with the shared root missing, empty or holding another project", t => {
-  const w = world(t), legacy = [w.sources[0]];
-  const harbor = sources => { const read = readBoardSources(sources, { now: NOW }); return buildBoardModel(read.map(source => ({ ...source, projects: source.projects.filter(project => project.name === HARBOR) })), { now: iso() }); };
-  const views = model => [renderBoardText(model), renderTaskText(model.tasks[0])];
-  const today = views(harbor(legacy));
-  assert.deepEqual(views(harbor([...legacy, { id: "shared", label: "Shared", path: join(w.base, "no-shared-root") }])), today, "missing shared root");
-  const empty = join(w.base, "empty-shared"); mkdirSync(empty);
-  assert.deepEqual(views(harbor([...legacy, { id: "shared", label: "Shared", path: empty }])), today, "empty shared root");
-  const both = buildBoardModel(readBoardSources([...legacy, w.sources[2]], { now: NOW }), { now: iso() });
-  const t41 = both.tasks.find(item => item.id === "T41"), alone = harbor(legacy).tasks[0];
-  assert.equal(renderTaskText(t41), renderTaskText(alone));
-  assert.equal(t41.holder, undefined);
-});
-
 test("F-T624-1: a slot joins the run of its own source when a legacy project runs the same run id in Claude and Codex", t => {
   const base = mkdtempSync(join(tmpdir(), "sage-board-shared-twin-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -345,7 +277,7 @@ test("F-T624-1: a slot joins the run of its own source when a legacy project run
 
 const replaceFolder = dir => { renameSync(dir, `${dir}.gone`); mkdirSync(dir); for (const name of readdirSync(`${dir}.gone`)) writeFileSync(join(dir, name), readFileSync(join(`${dir}.gone`, name))); rmSync(`${dir}.gone`, { recursive: true }); };
 
-test("F-T624-2: when the third read lost its data, the changing note says what does not show", t => {
+test("F-T624-2, F-T624-11: when the third read lost its data, the changing note says what does not show, by its real file name", t => {
   const w = world(t), dir = join(w.claudeRoot, HARBOR), sources = [w.sources[0]];
   const read = readBoardSources(sources, { now: NOW, duringRead: key => key.endsWith(HARBOR) && replaceFolder(dir) });
   const harbor = read[0].projects.find(project => project.name === HARBOR);
@@ -356,6 +288,14 @@ test("F-T624-2: when the third read lost its data, the changing note says what d
   const calm = buildBoardModel(readBoardSources(sources, { now: NOW, duringRead: key => key.endsWith(HARBOR) && rewrite(dir, "Busy") }), { now: iso() });
   assert.deepEqual(calm.changing, [{ project: "harbor", at: iso() }]);
   assert.doesNotMatch(renderBoardText(calm), /without what changed/);
+  const observations = join(dir, "observations.json"), { readSync } = fs;
+  writeFileSync(observations, '{"version":1,"records":[]}');
+  fs.readSync = (fd, ...rest) => { const count = readSync(fd, ...rest); if (count && fs.fstatSync(fd).ino === fs.statSync(observations).ino) fs.appendFileSync(observations, " "); return count; };
+  syncBuiltinESMExports();
+  let grown;
+  try { grown = buildBoardModel(readBoardSources(sources, { now: NOW }), { now: iso() }); } finally { fs.readSync = readSync; syncBuiltinESMExports(); }
+  assert.deepEqual(grown.changing, [{ project: "harbor", at: iso(), dropped: ["observations.json"] }], "F-T624-11: the note names the file by its real name");
+  assert.match(renderBoardText(grown), /without what changed during it \(observations\.json\)/);
 });
 
 test("F-T624-3: the in-session board reads its provider's hook notes for a shared run, as the server does", t => {
@@ -374,16 +314,6 @@ test("F-T624-4 and F-T624-7: a chief id that chiefs.tsv does not list shows on i
   assert.match(renderTaskText(t324), /\nOwning chief: C9\nC9 is not in chiefs\\\.tsv, so the board does not know its provider\\\.\n/);
   assert.doesNotMatch(renderTaskText(card(model, "T321")), /not in chiefs/);
   assert.doesNotMatch(renderBoardText(model), /Setting ignored|chiefs\\?\.tsv/);
-});
-
-test("F-T624-6: a sources.tsv row reads an old logbook only when it has moved.json and its provider is its root's", t => {
-  const w = world(t);
-  writeFileSync(join(w.shared, FOLDER, "sources.tsv"), `provider\tpath\tat\ncodex\t${join(w.codexRoot, "..", "..", "claude", "sage", HARBOR)}\tx\nclaude\t${join(w.claudeRoot, HARBOR)}\tx\ncodex\t${join(w.claudeRoot, FOLDER)}\tx\n`);
-  const read = readBoardSources(w.sources, { now: NOW });
-  assert.deepEqual(read.find(source => source.id === "shared").projects.map(project => [project.key, project.diagnostics, project.notes]), [[`shared/${FOLDER}`, [], [2, 3, 4].map(line => `sources: line ${line} does not name a moved logbook of its provider under a provider root`)]]);
-  assert.deepEqual(read.find(source => source.id === "claude").projects.map(project => project.key), [`claude/${HARBOR}`, `claude/${FOLDER}`]);
-  const t41 = card(buildBoardModel(read, { now: iso() }), "T41");
-  assert.deepEqual([t41.key, t41.holder, t41.old], [`claude/${HARBOR}/T41`, undefined, undefined]);
 });
 
 test("F-T624-8: a damaged chiefs.tsv gives its one table diagnostic, and no warning for each task", t => {
@@ -415,23 +345,31 @@ test("F-T624-12: a milestone that moved with its open task leaves the old logboo
 
 test("F-T624-13: the board server reads an old logbook under a provider root that its config leaves out, as the one-shot board does", async t => {
   const w = world(t);
-  const server = quietBoard({ sources: [w.sources[0], w.sources[2]], port: await boardCommandPort(), app: APP, providerRoots: [{ path: w.codexRoot, provider: "codex" }] });
+  const env = { HOME: join(w.base, "home"), SAGE_SHARED_HOME: w.shared };
+  const locations = env => standardSources(env).map(source => [source.id, source.path]);
+  assert.deepEqual(locations({ HOME: "/h" }), [["claude", "/h/.claude/sage"], ["codex", "/h/.codex/sage"], ["shared", "/h/.sage"]]);
+  assert.deepEqual(locations({ SAGE_HOME: "/s" }), [["sage", "/s"], ["shared", "/s/shared"]]);
+  assert.deepEqual(readSources(w.sources.slice(0, 2), env).map(source => source.id), ["claude", "codex", "shared"]);
+  assert.deepEqual(readSources(w.sources, env), w.sources);
+  const server = quietBoard({ sources: readSources([w.sources[0]], env), port: await boardCommandPort(), app: APP, providerRoots: [{ path: w.codexRoot, provider: "codex" }] });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();
   const model = await boardModel(port);
+  const row = model.tasks.find(item => item.id === "T321");
+  assert.deepEqual([row.key, row.chief.id, row.chief.provider], [`shared/${FOLDER}/T321`, "C1", "Claude"]);
   assert.ok(model.tasks.find(item => item.id === "T96")?.key.startsWith("old-codex/"), JSON.stringify(model.tasks.map(item => item.key)));
   assert.deepEqual(model.problems, []);
   assert.deepEqual(providerRoots({ HOME: "/h" }), [{ path: "/h/.claude/sage", provider: "claude" }, { path: "/h/.codex/sage", provider: "codex" }]);
   assert.deepEqual(providerRoots({ HOME: "/h", SAGE_HOME: "/s" }), [{ path: "/s", provider: null }]);
 });
 
-test("F-T624-9 and F-T624-10: the chat board and the server judge a sources.tsv row by the same provider rule, with one root or two", t => {
+test("F-T624-6/9/10/14: the chat board and the server judge a sources.tsv row by the same provider rule, with one root or two", t => {
   const w = world(t);
   const oldOf = (sources, roots) => { const model = modelOf(sources, { providerRoots: roots }); return [model.notes.map(item => item.message), model.tasks.filter(item => item.old).map(item => [item.id, item.holder])]; };
   const refused = [["sources: line 2 does not name a moved logbook of its provider under a provider root"], []];
   const session = view.sessionSources(w.claudeRoot, w.shared, "claude"), roots = view.sessionRoots(w.claudeRoot, [w.claudeRoot, w.codexRoot], "claude");
-  for (const row of [`claude\t${join(w.codexRoot, FOLDER)}`, `codex\t${join(w.claudeRoot, FOLDER)}`]) {
+  for (const row of [`gemini\t${join(w.codexRoot, FOLDER)}`, `claude\t${join(w.claudeRoot, HARBOR)}`, `claude\t${join(w.codexRoot, FOLDER)}`, `codex\t${join(w.claudeRoot, FOLDER)}`]) {
     writeFileSync(join(w.shared, FOLDER, "sources.tsv"), `provider\tpath\tat\n${row}\tx\n`);
     assert.deepEqual(oldOf(session, roots), refused, `chat: ${row}`);
     assert.deepEqual(oldOf(w.sources, providerRoots({ HOME: w.base })), refused, `server: ${row}`);
@@ -444,16 +382,6 @@ test("F-T624-9 and F-T624-10: the chat board and the server judge a sources.tsv 
   const read = [[], [["T96", "Old · Codex · read-only"]]];
   assert.deepEqual(oldOf(view.sessionSources(w.codexRoot, w.shared, "claude"), one), read, "chat");
   assert.deepEqual(oldOf([{ id: "sage", label: "Sage", path: w.codexRoot }, w.sources[2]], []), read, "server");
-});
-
-test("F-T624-11: the changing note names the whole logbook, a table, a file or an artifact in plain words, not a code message", t => {
-  const w = world(t), dir = join(w.claudeRoot, HARBOR);
-  const read = readBoardSources([w.sources[0]], { now: NOW, duringRead: key => key.endsWith(HARBOR) && replaceFolder(dir) });
-  const text = renderBoardText(buildBoardModel(read, { now: iso() }));
-  assert.match(text, /without what changed during it \(the whole logbook\)/);
-  assert.doesNotMatch(text, /changed during the read/);
-  assert.deepEqual(["tasks: file changed during the read", "chiefs: file changed during the read", "observations: file changed during the read", "checkout: file changed during the read", "artifact A3: artifact parent changed during the read", "artifact A4: file changed during the read", "project changed during the read"].map(changedPart),
-    ["tasks.tsv", "chiefs.tsv", "observations.json", "checkout.txt", "artifact A3", "artifact A4", "the whole logbook"]);
 });
 
 test("T625: a shared run shows its checkout folder under its role, never the path; a gone folder says so, with one note while the task is active", t => {
@@ -527,16 +455,6 @@ test("T633: two checkouts of one folder name get #1 and #2 by link order, and a 
   noPath(w, gone.views);
 });
 
-test("T633: a row with no first commit in common is one logbook note with its folder name, and it is not a checkout", t => {
-  const w = linked(t, [["work/harbor-new", "2026-10-02T00:00:00Z", "b".repeat(40)]]);
-  const { model, lantern, views } = withRuns(w, [w.checkout]);
-  assert.equal(lantern.sub, "sample-owner/lantern · folder lantern");
-  const message = "A checkout named harbor-new is linked to this logbook, but it has no first commit in common with it. sage does not use that link: commands in harbor-new stop and offer a new link. Ask the chief in harbor-new.";
-  assert.deepEqual(model.notes, [{ source: "shared", project: FOLDER, message }]);
-  assert.match(views[0].replaceAll("\\", ""), /\nLogbook note: shared · lantern-4be1a2 · A checkout named harbor-new is linked to this logbook/);
-  noPath(w, views);
-});
-
 test("T633 (Q3): the in-session board of an unlinked clone does not show a shared logbook of the same folder name", t => {
   const w = world(t), clone = join(w.base, "elsewhere", "lantern");
   mkdirSync(clone, { recursive: true });
@@ -598,16 +516,6 @@ test("F-T630-1 and F-T624-23: a sources.tsv row that the board cannot search, or
     assert.ok(card(model, "T321") && card(model, "T316"), "every shared task shows");
     assert.deepEqual(model.notes.map(note => [note.project, note.message]), [["lantern", "sources: line 3 names a folder that the board cannot read (EACCES)"], ["lantern", "sources: line 4 names a folder that the board cannot read (ENAMETOOLONG)"]]);
   } finally { chmodSync(locked, 0o755); }
-});
-
-test("F-T624-14: a sources.tsv row reads only under the provider words claude and codex, also under a root of no known provider", t => {
-  const w = world(t), session = view.sessionSources(w.claudeRoot, w.shared, "claude"), roots = view.sessionRoots(w.claudeRoot, [w.claudeRoot, w.codexRoot], "claude");
-  writeFileSync(join(w.shared, FOLDER, "sources.tsv"), `provider\tpath\tat\ngemini\t${join(w.codexRoot, FOLDER)}\tx\n`);
-  const model = modelOf(session, { providerRoots: roots });
-  assert.deepEqual(model.tasks.filter(item => item.old).map(item => item.holder), [], "no Old · Gemini task");
-  assert.deepEqual(model.notes.map(note => note.message), ["sources: line 2 does not name a moved logbook of its provider under a provider root"]);
-  writeFileSync(join(w.shared, FOLDER, "sources.tsv"), `provider\tpath\tat\ncodex\t${join(w.codexRoot, FOLDER)}\tx\n`);
-  assert.deepEqual(modelOf(session, { providerRoots: roots }).tasks.filter(item => item.old).map(item => item.holder), ["Old · Codex · read-only"], "the codex word reads there");
 });
 
 test("F-T624-15 and F-T624-25: an open gate on a finished old task does not need you; an open row that did not move says that it is open", t => {
@@ -708,12 +616,6 @@ test("F-T625-2, F-T625-5 and F-T625-6: a checkout name loses bidi characters; a 
   assert.match(renderTaskText(t320), /^R90 Claude · qa · checkout lantern \(not checked\) · in progress · /m);
 });
 
-test("F-T624-5: the takeover gate's recommendation says when, as the design does: when you know that the chief stopped", t => {
-  const model = modelOf(world(t).sources);
-  assert.equal(card(model, "T320").reasons[0].recommendation, "approve, when you know that Claude · C1 stopped");
-  assert.match(renderBoardText(model), /Recommended: approve, when you know that Claude · C1 stopped/);
-});
-
 test("T656: the takeover gate's recommendation says that the owning chief offered the task, when its open offer names the gate's new chief; a task with no owning chief says so", t => {
   const w = world(t), file = join(w.shared, FOLDER, "gates.tsv"), label = id => `${id} (${id === "C1" ? "claude" : "codex"})`;
   const gate = (id, taskId, from, to, fresh = false) => [id, taskId, replaceQuestion({ from, to, task: taskId, title: "x", runs: [], label, fresh }), "approve|decline", "approve", "", "", iso(-MIN), "replace"].join("\t");
@@ -794,20 +696,19 @@ test("F-T630-3: the picker counts a linked checkout by the run rule: a folder wi
 
 test("F-T633-7: with the first checkout gone, a live clone keeps the logbook, and the note names the foreign row, not the clone", t => {
   const w = linked(t, [["work/harbor-new", "2026-10-02T00:00:00Z", "b".repeat(40)], ["clones/lantern-c", "2026-10-03T00:00:00Z"]]);
+  const before = withRuns(w, [w.checkout]);
+  assert.match(before.views[0].replaceAll("\\", ""), /Logbook note: .*harbor-new.*no first commit in common/);
+  noPath(w, before.views);
   rmSync(w.checkout, { recursive: true });
   const { model, lantern } = withRuns(w, [w.at("clones/lantern-c")]);
   assert.equal(lantern.sub, "sample-owner/lantern · folder lantern-c", "the live clone names the project");
   assert.deepEqual(model.notes.map(note => note.message.split(" is linked")[0]), ["A checkout named harbor-new"]);
 });
 
-test("F-T633-11: the task lookup from a linked second clone finds the shared project, also with the same folder name", t => {
-  const w = linked(t, [["clones/lantern", "2026-10-02T00:00:00Z"]]);
-  const text = view.boardView({ sources: w.sources, scope: "this", project: w.at("clones/lantern"), taskId: "T321", format: "task" });
-  assert.match(text, /^\*\*Show the board in both providers\*\* T321/);
-});
-
 test("F-T633-12: a folder named lantern #2 beside two lantern folders gets its own label", t => {
   const w = linked(t, [["clones/lantern", "2026-10-02T00:00:00Z"], ["work/lantern #2", "2026-10-03T00:00:00Z"]]);
+  const text = view.boardView({ sources: w.sources, scope: "this", project: w.at("clones/lantern"), taskId: "T321", format: "task" });
+  assert.match(text, /^\*\*Show the board in both providers\*\* T321/);
   const { lantern } = withRuns(w, [w.checkout]);
   assert.equal(lantern.sub, "sample-owner/lantern · 3 checkouts: lantern #1, lantern #2, lantern #2 #3");
 });

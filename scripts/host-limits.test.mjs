@@ -68,20 +68,23 @@ test("T1214: a deadline at zero refuses the push before any read starts; with ti
   assert.ok(reads.length > 0 && reads.every((line) => !line.startsWith("git ") || line.startsWith("git lazy-fetch=1 ")), reads.join("\n"));
 });
 
-test("T1214 F-T1214-12: with time left on the deadline, a GitHub read slower than its own 3 s refuses the push as a slow read, without the gh login text and the push form", async (t) => {
+test("T1530: a GitHub read slower than SAGE_GH_READ_MS lets a push of the task's branch go on; main and the remote's HEAD that the checkout knows stay refused", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "sage-slow-gh-push-"));
   const path = process.env.PATH;
   const { createPushPolicy, endDeadline, startDeadline } = await import("../packages/sage-core/index.mjs");
-  t.after(() => { endDeadline(); process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { endDeadline(); process.env.PATH = path; delete process.env.SAGE_GH_READ_MS; rmSync(dir, { recursive: true, force: true }); });
   const fakes = join(dir, "bin"), repo = join(dir, "repo"), env = { ...process.env, HOME: dir };
   mkdirSync(fakes);
   writeFileSync(join(fakes, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
   const bare = join(dir, "origin.git");
   for (const args of [["init", "-q", "-b", "sage/t9-push", repo], ["init", "-q", "--bare", bare], ["-C", repo, "remote", "add", "origin", "https://github.com/acme/project.git"],
-    ["-C", repo, "config", `url.${bare}.insteadOf`, "https://github.com/acme/project.git"], ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]]) assert.equal(spawnSync("git", args, { env }).status, 0, args.join(" "));
+    ["-C", repo, "config", `url.${bare}.insteadOf`, "https://github.com/acme/project.git"], ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"],
+    ["-C", repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]]) assert.equal(spawnSync("git", args, { env }).status, 0, args.join(" "));
   process.env.PATH = `${fakes}:${path}`;
+  process.env.SAGE_GH_READ_MS = "200";
   startDeadline("codex");
-  const said = createPushPolicy().pushProblem(`git -C ${repo} push -u origin sage/t9-push`, repo);
-  assert.match(said ?? "passed", /^the hook could not check this push in time \(the read of the default branch from GitHub did not answer in 3 seconds\), so it refuses the push\. Nothing was sent\. Push again in a minute\./, "the 24 s deadline has time left; the read's own 3 s cap ends it");
-  assert.doesNotMatch(said, /logged in|Push only with/);
+  const push = (words) => createPushPolicy().pushProblem(`git -C ${repo} ${words}`, repo) ?? "passed";
+  assert.equal(push("push -u origin sage/t9-push"), "passed", "the fake gh waits 60 s; the 200 ms limit ends it, and the push goes on");
+  assert.match(push("push origin HEAD:main"), /^work reaches main only through a pull request\./);
+  assert.match(push("push origin HEAD:trunk"), /^trunk is the default branch of origin: work reaches main only through a pull request\./, "the default branch that the checkout knows");
 });

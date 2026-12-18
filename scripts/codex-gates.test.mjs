@@ -1719,7 +1719,7 @@ test("in sage mode a push meets core's push rule, as in the Claude hook; outside
   assert.equal(w.send(pre("Bash", "git push --force origin rewritten")), undefined, "outside sage mode");
 });
 
-test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh still gets an answer: the push is refused, with the deadline named", (t) => {
+test("T1214, T1530: Codex's dispatch keeps the launcher's deadline, so a stalled gh still gets an answer: the push of the task's branch goes on", (t) => {
   const w = world(t);
   githubOrigin(w.project);
   w.mode({ sage: true, autopilot: false });
@@ -1733,7 +1733,7 @@ test("T1214: Codex's dispatch keeps the launcher's deadline, so a stalled gh sti
   const r = spawnSync(process.execPath, [driver, JSON.stringify(input), "22000"], { encoding: "utf8", env: { ...w.env, PATH: `${stalled}:${w.env.PATH}` }, timeout: 30_000, killSignal: "SIGKILL" });
   assert.equal(r.error, undefined, "the dispatch answered before the gh's 60 s stall ended");
   assert.equal(r.status, 0, r.stderr);
-  assert.match(denied(JSON.parse(r.stdout)) ?? "allowed", /^sage: the hook could not check this push in time \(the hook's 24 s deadline ran out (?:during|before) the read of the default branch from GitHub\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.?$/);
+  assert.equal(denied(JSON.parse(r.stdout)), undefined, "the deadline ended the GitHub read, and the push goes on with the default branch that the checkout knows");
 });
 
 test("T1214: Codex's merge check gets only the pull request and its SHA; the shared merge answer reads the head branch, and a failed read refuses", async (t) => {
@@ -1774,7 +1774,7 @@ test("T536: in sage mode no push reaches the default branch, whatever the remote
   git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/main");
   const MAIN = /^sage: work reaches main only through a pull request/;
   const refused = {
-    "git push github HEAD:main": MAIN, "git push github main": MAIN, "git push github +main": MAIN,
+    "git push github HEAD:main": MAIN, "git push github main": MAIN, "git push github +main": /^sage: sage mode never force-pushes/,
     "git push github refs/heads/main": MAIN, "git push github HEAD:refs/heads/main": MAIN,
     "git push --all github": MAIN, "git push --mirror github": /^sage: /, [`git -C ${w.project} push github HEAD:main`]: MAIN,
     "git push https://github.com/acme/site.git HEAD:main": MAIN,
@@ -1799,7 +1799,10 @@ test("T536: in sage mode no push reaches the default branch, whatever the remote
   check({ "git push github trunk": /^sage: trunk is the default branch of github: work reaches main/, "git push --delete github trunk": /^sage: trunk is the default branch/ },
     ["git push github topic", "git push github sage/t1"], "default trunk from GitHub");
   writeFileSync(join(w.dir, "default-branch"), "fail\n");
-  check({ "git push github sage/t1": /^sage: the hook cannot read the default branch of acme\/site from GitHub/ }, [], "GitHub read fails");
+  check({ "git push github HEAD:main": MAIN }, ["git push github sage/t1", "git push github trunk"], "GitHub read fails: the checkout knows main as github's HEAD (T1530)");
+  git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/trunk");
+  check({ "git push github trunk": /^sage: trunk is the default branch of github: work reaches main/ }, ["git push github sage/t1"], "GitHub read fails: the checkout knows trunk as github's HEAD");
+  git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/main");
   writeFileSync(join(w.dir, "default-branch"), "main\n");
   check({ "git subtree push --prefix=docs github main": /^sage: git subtree push sends commits that the hook cannot check/,
     "git subtree push --prefix=docs github sage/t1": /^sage: git subtree push/ }, ["git status", "git lfs ls-files", "git subtree split --prefix=docs",

@@ -614,7 +614,11 @@ test("T1498: a push that rewrites the remote branch is refused in every form; gi
   ];
   git("branch", "--set-upstream-to=origin/claude/t1");
   assert.deepEqual(wrongRefusals(s, force, FORCE, dir), []);
-  assert.match(denied(s.send(bash("git push origin claude/t1", dir))) ?? "allowed", /^sage: git's dry run of this push failed, so the hook refuses the push\. Nothing was sent\./, "without force, git refuses it itself");
+  assert.match(denied(s.send(bash("git push origin claude/t1", dir))) ?? "allowed", /^sage: claude\/t1 on origin has commits that this branch does not have: the two diverged, .* Never force-push\./, "without force, git refuses it itself (F-T1530-5)");
+  git("reset", "-q", "--hard", "origin/claude/t1");
+  git("commit", "-q", "--allow-empty", "-m", "next");
+  assert.equal(denied(s.send(bash("git push origin claude/t1", dir))), undefined, "the push only adds commits");
+  assert.deepEqual(wrongRefusals(s, force, FORCE, dir), [], "a force option is refused also when the dry run shows a fast-forward (F-T1530-3)");
 });
 
 test("T1429: with the project's setting stable=yes, a push to stable is refused in every form; with the setting off, the hook leaves stable alone", () => {
@@ -631,23 +635,8 @@ test("T1429: with the project's setting stable=yes, a push to stable is refused 
   assert.equal(denied(s.send(bash("git push origin HEAD:stable-notes"))), undefined, "a branch whose name starts with stable");
 });
 
-function fixedPushCheckouts(...dirs) {
-  const reads = {};
-  for (const dir of dirs) {
-    for (const words of [["config", "-z", "--list"], ["rev-parse", "--abbrev-ref", "HEAD"]]) {
-      const args = ["-C", dir, ...words];
-      reads[JSON.stringify(args)] = execFileSync("git", args, { encoding: "utf8" });
-    }
-  }
-  const fixture = new URL("./fixtures/push-checkouts.mjs", import.meta.url);
-  return {
-    SAGE_TEST_PUSH_READS: JSON.stringify(reads),
-    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${fixture.href}`,
-  };
-}
-
 test("a push of the task's branch passes in any form that sends only that branch, also from a checkout of main", () => {
-  const s = session(fixedPushCheckouts(FEATURE, MAIN_CHECKOUT));
+  const s = session();
   s.send(prompt("sage mode"));
   const pass = [
     "git push -u origin claude/t1",
@@ -680,8 +669,7 @@ test("T536: no push reaches the default branch through a remote with another nam
   const git = (...args) => assert.equal(spawnSync("git", ["-C", dir, ...args]).status, 0, args.join(" "));
   git("remote", "rename", "origin", "github");
   git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/main");
-  const checkoutReads = fixedPushCheckouts(dir);
-  const s = session(checkoutReads);
+  const s = session();
   s.send(prompt("sage mode"));
   const refused = (command, why) => assert.match(denied(s.send(bash(command, dir))) ?? "allowed", why, command);
   const passes = (command) => assert.equal(denied(s.send(bash(command, dir))), undefined, command);
@@ -702,15 +690,20 @@ test("T536: no push reaches the default branch through a remote with another nam
   refused("cd ~ && gh repo sync", /^sage: gh repo sync writes a branch on GitHub/);
   passes("op run -- gh repo sync");
   passes("cp /usr/bin/git /tmp/git-copy");
-  const trunk = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "trunk" });
+  const trunk = session({ FAKE_DEFAULT_BRANCH: "trunk" });
   trunk.send(prompt("sage mode"));
   const trunkSays = (command) => denied(trunk.send(bash(command, dir))) ?? "allowed";
   assert.match(trunkSays("git push github trunk"), /^sage: trunk is the default branch of github: work reaches main only through a pull request/);
   assert.equal(trunkSays("git push github topic"), "allowed");
   assert.equal(trunkSays("git push github claude/t1"), "allowed");
-  const unread = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "fail" });
+  const unread = session({ FAKE_DEFAULT_BRANCH: "fail" });
   unread.send(prompt("sage mode"));
-  assert.match(denied(unread.send(bash("git push github claude/t1", dir))) ?? "allowed", /^sage: the hook cannot read the default branch of acme\/project from GitHub/);
+  const unreadSays = (command) => denied(unread.send(bash(command, dir))) ?? "allowed";
+  assert.equal(unreadSays("git push github claude/t1"), "allowed", "GitHub gives no answer: the push of the task's branch goes on (T1530)");
+  assert.equal(unreadSays("git push github trunk"), "allowed", "the checkout knows main as github's HEAD");
+  assert.match(unreadSays("git push github HEAD:main"), TO_MAIN);
+  git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/trunk");
+  assert.match(unreadSays("git push github trunk"), /^sage: trunk is the default branch of github: work reaches main only through a pull request/, "the default branch that the checkout knows");
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(dir, ".git/info/exclude"), content: "x" }, { cwd: dir }), ...AGENT })), undefined);
 });
 
@@ -3191,16 +3184,21 @@ const T909_LIMITS = new Set([
   "command -v git push origin main",
 ]);
 
+const T1530_TASK_BRANCH_PUSHES = new Set([
+  "git push --set-upstream origin HEAD", "git push -u origin HEAD", "git push origin @", "git push origin HEAD",
+  "git push origin HEAD:claude/main-fix", "git push origin HEAD:heads/main",
+]);
+
 const T910_LIMITS = new Set([
   "env -S 'gh pr merge 41 --squash'", "watch -n 1 'gh pr merge 41 --squash'",
   'watch "git push origin main -ax"', 'watch "gh pr merge 1 --admin -ax"',
 ]);
 
-test("R466-REGRESSION, T815: every command that main's reader denies for the main session is still denied, but the documented limits", async () => {
+test("R466-REGRESSION, T815, T1530: every command that main's reader denies for the main session is still denied, but the documented limits and the pushes that send only the task's branch, also when GitHub gives no default branch", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
   const allowed = MAIN_DENIES.filter((command) => !/^sage: (?!sage mode is on, so the chief does not change files, also not from the shell: )/.test(denied(handle(bash(command), { sage: true, autopilot: false }, slots)) ?? ""));
-  assert.deepEqual(allowed, MAIN_DENIES.filter((command) => MAIN_LIMITS.has(command) || T909_LIMITS.has(command) || T910_LIMITS.has(command)));
+  assert.deepEqual(allowed, MAIN_DENIES.filter((command) => MAIN_LIMITS.has(command) || T909_LIMITS.has(command) || T910_LIMITS.has(command) || T1530_TASK_BRANCH_PUSHES.has(command)));
 });
 
 test("T216: the board note's two commands pass the hook for the chief, as the note gives them", async () => {

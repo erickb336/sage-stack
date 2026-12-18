@@ -670,16 +670,20 @@ Git then lists what it would send with `--dry-run --porcelain --no-quiet`, even 
 
 | The hook refuses a push that | Why |
 | --- | --- |
-| writes main, master or the remote's default branch (the hook asks GitHub for it), also through a push setting or an upstream | Work reaches main only through a pull request. |
-| rewrites a branch on the remote (git marks it as a forced update) | sage mode never force-pushes. |
+| writes main, master or the remote's default branch (the hook asks GitHub for it, see below), also through a push setting or an upstream | Work reaches main only through a pull request. |
+| rewrites a branch on the remote (git marks it as a forced update), or has a force option (`--force`, `-f`, `--force-with-lease`, `--mirror`, a `+` refspec), also when the dry run shows a fast-forward | sage mode never force-pushes. The real push runs after the dry run, and the remote branch can move in between. |
 | writes a branch of a live task of another chief | Only the owning chief pushes it ([Shared logbooks](#shared-logbooks)). |
 | sends a commit whose email is not `commit_email` | [The author check](#the-author-check-at-a-push), below. |
 | goes to a place that is not a remote of the checkout | The hook can read the default branch only of a remote. |
 | sends a tag, also a tag that git follows (`--follow-tags`, or the setting `push.followTags`) | sage mode pushes branches only. A release makes its tag with `gh release create`. Push with `--no-follow-tags`. |
 | writes `stable`, when the project has `stable=yes` | Only the chief's stable move moves it. |
-| fails in git's dry run, gives an incomplete list or times out | The hook cannot check every change. It keeps the remote's error text out of the report. |
+| fails in git's dry run, gives an incomplete list or times out | The hook cannot check every change. It keeps the remote's error text out of the report. When the remote branch has commits that the pushed branch does not have, the refusal says that the two diverged and gives the `git pull --no-rebase` line that merges them. |
 
-The dry run talks to the remote, and it has 5 seconds within the hook's time limit; a dry run that does not answer in time refuses the push. `git subtree push`, `gh repo sync` and `gh repo edit --default-branch` are refused too.
+The dry run talks to the remote, and it has 5 seconds within the hook's time limit; a dry run that does not answer in time refuses the push.
+
+The hook asks GitHub for the default branch last, with `gh`, within `SAGE_GH_READ_MS` (3 seconds when it is not set). When `gh` does not answer in time or fails, the push goes on with the default branch that the checkout knows: the remote's `HEAD` (`git symbolic-ref refs/remotes/origin/HEAD`), which git sets at a clone. So a busy Mac or a slow GitHub does not stop the push of a task's branch, and main and master stay refused by name.
+
+`git subtree push`, `gh repo sync` and `gh repo edit --default-branch` are refused too.
 
 ### The author check at a push
 
@@ -1547,7 +1551,7 @@ The harm stop in counts, with the base arm at its base (trial arm minus base arm
 | A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A shell command is blocked, and Claude Code says that a hook failed or timed out | Claude Code v2.1.295 or later blocks a shell command when sage's hook does not answer (the `onFailure` block), so nothing ran. Run the command again in a minute. If it is blocked again, start a new session, and tell the chief if that does not help ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A merge is refused because the checkout does not have a merge into main | The checkout is old. Run `git fetch origin`, then merge again. For a shallow checkout, run `git fetch --unshallow origin` ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
-| A push or a merge is refused | The hook refuses it: a push never writes the default branch, a tag or another chief's branch, never rewrites a remote branch, and an agent never merges ([The push rule](#the-push-rule)). A push also needs a remote URL on `github.com` (not an ssh host alias) and `gh` logged in, because the hook asks GitHub for the default branch. Ask the chief what it needs. |
+| A push or a merge is refused | The hook refuses it: a push never writes the default branch, a tag or another chief's branch, never rewrites a remote branch, and an agent never merges ([The push rule](#the-push-rule)). A push also needs a remote URL on `github.com` (not an ssh host alias); when `gh` cannot answer, the hook uses the default branch that the checkout knows. Ask the chief what it needs. |
 | A second push to a blank repository is refused | The first push made the task's branch the default branch. The chief creates main, then runs `gh repo edit github.com/<owner>/<repo> --default-branch main`. Both commands ask you, and the hook refuses the move past 20 commits on the default branch, 5 branches or 3 open pull requests. |
 | No pull request opens | Check that `gh` is installed and logged in (`gh auth status`), and that the project has a GitHub remote. Without a remote, the work stops at a verified branch. |
 | A task waits and nothing moves | Send `show board`. An open question under "Needs you" holds the task until you answer. A task of a milestone waits for your approval of the breakdown, then for its pilot. |
