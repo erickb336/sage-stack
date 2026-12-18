@@ -296,15 +296,17 @@ function profile(chosen, all = {}, { home, project }) {
       if (typeof on !== "boolean") strict(`workspace_roots."${printable(path)}" is not true or false`);
       if (on) roots.push(fromHome(path, home, project));
     }
+    const own = new Map(), set = (key, access) => own.get(key) === "write" || own.set(key, access);
     for (const [path, value] of Object.entries(table.filesystem ?? {})) {
       if (path === "glob_scan_max_depth") continue;
       for (const [sub, access] of isTable(value) ? Object.entries(value) : [[".", value]]) {
         if (!ACCESS.includes(access)) strict(`filesystem."${printable(path)}" has an access that is not read, write or deny`);
-        if (path === ":workspace_roots") rules.set(`:workspace_roots/${sub}`, access);
+        if (path === ":workspace_roots") set(`:workspace_roots/${sub}`, access);
         else if (path.startsWith(":") && sub !== ".") strict(`filesystem."${printable(path)}" takes only "."`);
-        else rules.set(join({ ":root": "/", ":tmpdir": TMPDIR, ":slash_tmp": "/tmp", ":minimal": ":minimal" }[path] ?? (path.startsWith("/") || path.startsWith("~") ? fromHome(path, home, project) : strict(`filesystem."${printable(path)}" is not a path that sage knows`)), sub), access);
+        else set(join({ ":root": "/", ":tmpdir": TMPDIR, ":slash_tmp": "/tmp", ":minimal": ":minimal" }[path] ?? (path.startsWith("/") || path.startsWith("~") ? fromHome(path, home, project) : strict(`filesystem."${printable(path)}" is not a path that sage knows`)), sub), access);
       }
     }
+    for (const [key, access] of own) rules.set(key, access);
     if (isTable(table.network)) net = merge(net, table.network);
   }
   if (net.enabled !== undefined && typeof net.enabled !== "boolean") strict("network.enabled is not true or false");

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, openSync, realpathSync, statSync, unlinkSync, utimesSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, lutimesSync, openSync, readlinkSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
@@ -18,7 +18,11 @@ export function protectedPlaces(roots, env = process.env, folders = {}) {
 
 export const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 const realOf = (path) => { try { return realpathSync(path); } catch { return dirname(path) === path ? path : join(realOf(dirname(path)), basename(path)); } };
-const linesOf = (row) => [...new Set([row.path, realOf(row.path)])];
+const linesOf = (row) => {
+  const chain = [row.path];
+  for (let link; chain.length <= 40; chain.push(resolve(realOf(dirname(chain.at(-1))), link))) try { link = readlinkSync(chain.at(-1)); } catch { break; }
+  return [...new Set([...chain, realOf(chain.at(-1))])];
+};
 const outermost = (lines) => [...new Set(lines)].filter((line, _, all) => !all.some((other) => other !== line && within(line, other)));
 export const placeLines = (rows) => outermost(rows.flatMap(linesOf));
 export const showHome = (env, home = resolve(env.HOME || homedir())) => (path) => (within(path, home) ? join("~", relative(home, path)) : path);
@@ -32,19 +36,28 @@ export function closedPlaces(rows, closes) {
 const REFUSED = new Set(["EPERM", "EROFS"]);
 const tryPlace = (path) => {
   let stat;
-  try { stat = statSync(path, { bigint: true }); } catch (error) { return error.code === "ENOENT" || error.code === "ENOTDIR" ? "not present" : `not proved (${error.code})`; }
-  try { utimesSync(path, Number(stat.atimeNs) / 1e9, Number(stat.mtimeNs) / 1e9); return "open"; } catch (error) { return REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
+  try { stat = lstatSync(path, { bigint: true }); } catch (error) { return error.code === "ENOENT" || error.code === "ENOTDIR" ? "not present" : `not proved (${error.code})`; }
+  try { lutimesSync(path, Number(stat.atimeNs) / 1e9, Number(stat.mtimeNs) / 1e9); return "open"; } catch (error) { return REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
+};
+const makeFile = (path) => closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
+const tryMissing = (path) => {
+  try { makeFile(path); } catch (error) { return error.code === "ENOENT" ? "not present" : REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
+  try { unlinkSync(path); return "open"; } catch (error) { return `open, and the probe could not remove the file that it made (${error.code})`; }
 };
 export function sandboxProbe(rows, env = process.env) {
   const show = showHome(env), logbook = rows.findLast((row) => row.place === "the logbook" && existsSync(row.path))?.path;
-  if (!logbook) return "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed.";
+  if (!logbook) return "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed. Run sage init in the project first, then run the probe again.";
   const check = join(logbook, `.sage-probe-${randomBytes(8).toString("hex")}`);
   try {
-    closeSync(openSync(check, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
+    makeFile(check);
   } catch (error) {
-    if (!REFUSED.has(error.code)) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed.`;
+    if (!REFUSED.has(error.code)) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed. Fix that error, such as a folder that your user cannot write, then run the probe again.`;
     const states = new Map();
-    for (const row of rows) states.set(row.place, [...(states.get(row.place) ?? []), tryPlace(row.path)]);
+    for (const row of rows) {
+      const lines = linesOf(row), found = lines.map(tryPlace);
+      if (found[0] !== "not present" && found.at(-1) === "not present") found.push(tryMissing(lines.at(-1)));
+      states.set(row.place, [...(states.get(row.place) ?? []), ...found]);
+    }
     const all = [...states].map(([place, list]) => [place, list.find((state) => state !== "not present" && state !== "refused") ?? (list.includes("refused") ? "refused" : "not present")]);
     const present = all.filter(([, state]) => state !== "not present"), open = present.filter(([, state]) => state !== "refused");
     const head = open.length

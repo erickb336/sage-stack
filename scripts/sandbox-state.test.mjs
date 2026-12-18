@@ -860,6 +860,14 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
   s.write(s.systemConfig, '[permissions.sage.filesystem]\n"~/.ssh/keys" = "write"\n');
   assert.equal(s.count("codex"), "16 of 17 closed by your list, open: ~/.ssh", "Codex: a more specific write row wins, from any config file, so it opens the place");
   rmSync(s.systemConfig);
+  const write = `${JSON.stringify(join(s.home, ".ssh"))} = "write"\n`, read = '"~/.ssh" = "read"\n';
+  for (const [user, system, why] of [[rows(all).replace(read, write + read), "", "before the read row"], [rows(all).replace(read, read + write), "", "after the read row"], [rows(all), `[permissions.sage.filesystem]\n${write}`, "in the system file, with the read row in the user file"]]) {
+    s.codex(user);
+    s.write(s.systemConfig, system);
+    assert.equal(s.count("codex"), "16 of 17 closed by your list, open: ~/.ssh", `F-T1518-13: Codex lets a write row of the same path win, ${why}`);
+    assert.match(s.line("codex"), new RegExp(`writes: [^·]*~/\\.ssh`), `the writes part names it too, ${why}`);
+  }
+  rmSync(s.systemConfig);
   s.codex(rows([]).replace("[permissions.sage.filesystem]\n", '[permissions.sage.filesystem]\n":root" = "read"\n'));
   assert.equal(s.count("codex"), "0 of 17 closed by your list (add the lines of sage sandbox entries)", "Codex: a row above a place does not count, because a workspace root under that row is writable");
   s.codex("");
@@ -876,4 +884,15 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
   assert.equal(claude(all), "16 of 17 closed by your list, open: ~/dotfiles/zprofile", "the OS judges a write at the link's target");
   assert.equal(claude([...all, "~/dotfiles/zprofile"]), "17 of 17 closed by your list");
   assert.equal(claude(["~/dotfiles/zprofile", s.env.SAGE_HOME, ...DEFAULT_LINES.slice(1).filter((line) => line !== "~/.zprofile")]), "16 of 17 closed by your list, open: ~/.zprofile", "the target alone leaves the link open");
+  symlinkSync("dotfiles/zlogin", join(s.home, ".zlogin"));
+  symlinkSync("../shared/zlogin", join(s.home, "dotfiles", "zlogin"));
+  const lines = denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout));
+  assert.deepEqual(lines.filter((line) => line.endsWith("zlogin")), ["~/.zlogin", "~/dotfiles/zlogin", "~/shared/zlogin"], "F-T1518-14: a dangling link prints each link of its chain and the file that a write through it makes");
+  assert.equal(claude([...all, "~/dotfiles/zprofile"]), "16 of 17 closed by your list, open: ~/dotfiles/zlogin, ~/shared/zlogin", "the count needs the targets of a dangling link");
+  assert.equal(claude([...all, "~/dotfiles/zprofile", "~/dotfiles/zlogin", "~/shared/zlogin"]), "17 of 17 closed by your list");
+});
+
+test("F-T1518-20: with no SAGE_HOME, an empty CLAUDE_CONFIG_DIR or CODEX_HOME counts as unset for the logbook line too, in both plugins", (t) => {
+  const s = scratch(t), env = { HOME: s.home, TMPDIR: s.env.TMPDIR, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" };
+  for (const file of [CLAUDE_TOOL, CODEX_TOOL]) assert.deepEqual(denyWrite(blocks(tool(file, s.project, env, "entries").stdout)), DEFAULT_LINES, file);
 });

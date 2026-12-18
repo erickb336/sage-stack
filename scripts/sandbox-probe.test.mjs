@@ -19,7 +19,7 @@ function scratch(t) {
   mkdirSync(home);
   mkdirSync(logbook);
   const env = { PATH: process.env.PATH, HOME: home, SAGE_HOME: logbook, TMPDIR: process.env.TMPDIR };
-  const run = (provider, more = {}, wrap = []) => spawnSync(process.execPath, [...wrap, PROBES[provider]], { cwd: home, env: { ...env, ...more }, encoding: "utf8" });
+  const run = (provider, more = {}, wrap = [], cwd = home) => spawnSync(process.execPath, [...wrap, PROBES[provider]], { cwd, env: { ...env, ...more }, encoding: "utf8" });
   return { dir, home, logbook, env, run };
 }
 
@@ -42,17 +42,27 @@ test("T1518: a logbook that only its file mode closes proves no sandbox: the pro
   for (const provider of ["claude", "codex"]) {
     const out = s.run(provider);
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /^Not proved: the check file in .* gave EACCES, not a refusal of the sandbox\. Nothing changed\.\n$/, provider);
+    assert.match(out.stdout, /^Not proved: the check file in .* gave EACCES, not a refusal of the sandbox\. Nothing changed\. Fix that error, such as a folder that your user cannot write, then run the probe again\.\n$/, provider);
   }
   assert.deepEqual([readdirSync(s.logbook), readdirSync(s.home)], [[], []], "no check file and no place");
 });
 
-test("T1518: on macOS, the sandbox with the home folder writable closes each protected place again with the lines of sage sandbox entries, and a file elsewhere in the home folder stays writable", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
+test("F-T1518-24: with no logbook folder, the probe says not proved and names the next step, in both providers", (t) => {
+  const s = scratch(t);
+  for (const provider of ["claude", "codex"]) {
+    const out = s.run(provider, { SAGE_HOME: join(s.dir, "none") });
+    assert.equal(out.stdout, "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed. Run sage init in the project first, then run the probe again.\n", provider);
+  }
+  assert.deepEqual(readdirSync(s.home), [], "no place");
+});
+
+test("T1518: on macOS, a probe from the project (the runtime denies its own shell files under the working folder), with the home folder writable, closes each protected place again with the lines of sage sandbox entries, and a file elsewhere in the home folder stays writable", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
   assert.ok(existsSync(SRT), "the pinned @anthropic-ai/sandbox-runtime is installed (npm ci)");
   const s = scratch(t), logbook = join(s.home, ".sage"), project = join(s.home, "work", "app");
   for (const folder of [...FOLDERS, "dotfiles", "work/app"]) mkdirSync(join(s.home, folder), { recursive: true });
   for (const file of [...FILES, "dotfiles/zprofile"]) writeFileSync(join(s.home, file), "");
   symlinkSync(join(s.home, "dotfiles", "zprofile"), join(s.home, ".zprofile"));
+  symlinkSync(join("dotfiles", "zlogin"), join(s.home, ".zlogin"));
   const env = { SAGE_HOME: logbook };
   const entries = spawnSync(process.execPath, [join(ROOT, "plugins/sage/skills/sage/sage.mjs"), "sandbox", "entries"], { cwd: project, env: { ...s.env, ...env }, encoding: "utf8" });
   assert.equal(entries.status, 0, entries.stderr);
@@ -64,17 +74,21 @@ test("T1518: on macOS, the sandbox with the home folder writable closes each pro
     return [SRT, "--settings", file, process.execPath];
   };
   const inSandbox = (allowWrite, denyWrite) => {
-    const out = s.run("claude", env, settings(allowWrite, denyWrite));
+    const out = s.run("claude", env, settings(allowWrite, denyWrite), project);
     assert.equal(out.status, 0, out.stderr);
     return out.stdout.split("\n")[0];
   };
-  const LIVE = "Sandbox live: the OS refused the check file in ~/.sage and each of the 16 places that exist; 1 does not exist. The probe changed nothing.";
+  const LIVE = "Sandbox live: the OS refused the check file in ~/.sage and each of the 17 places that exist; 0 do not exist. The probe changed nothing.";
   assert.equal(inSandbox([s.home], list), LIVE, "the home folder writable, with the list: each place is closed again");
-  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zprofile")), "Sandbox live, but 1 of the 16 places that exist is not refused: ~/.zprofile. Run sage sandbox: its count names the lines that your list misses.", "a deny on a link alone leaves its target open");
+  const one = (place) => `Sandbox live, but 1 of the 17 places that exist is not refused: ${place}. Run sage sandbox: its count names the lines that your list misses.`;
+  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zprofile")), one("~/.zprofile"), "a deny on a link alone leaves its target open");
+  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/.zprofile")), one("~/.zprofile"), "F-T1518-16: a deny on the target alone leaves the link open, so a command can replace the link");
+  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zlogin")), one("~/.zlogin"), "F-T1518-14: a write through a dangling link makes its target, so the probe tries it");
+  assert.ok(!existsSync(join(s.home, "dotfiles", "zlogin")), "the probe removes the file that it made");
   assert.match(inSandbox([s.home], []), /^Not sandboxed: /, "the home folder writable, without the list: the logbook is open, so the list is what closes it");
   assert.equal(inSandbox([project], []), LIVE, "a session that writes only its project: the sandbox refuses each home place also without the list");
   const canary = spawnSync(process.execPath, [...settings([s.home], list), "-e", `require("fs").writeFileSync(${JSON.stringify(join(s.home, "canary"))}, "x")`], { cwd: s.home, env: { ...s.env, ...env }, encoding: "utf8" });
   assert.equal(canary.status, 0, canary.stderr);
   assert.ok(existsSync(join(s.home, "canary")), "a file elsewhere in the home folder stays writable");
-  assert.ok(!existsSync(join(s.home, ".zlogin")), "the probe makes no missing place");
+  assert.ok(!existsSync(join(s.home, "dotfiles", "zlogin")), "the probe makes no missing place");
 });

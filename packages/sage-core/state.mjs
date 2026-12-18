@@ -3306,7 +3306,10 @@ function sage(argv, env = process.env) {
   const out = sageCommand(words, env);
   return old.length ? `${out}\nnote: ${old.join("; ")}. The old words work for one more version.` : out;
 }
-const sandboxRows = (env, { claude, codex } = sandboxPlaces(env)) => protectedPlaces([sageRoot(env), sharedRoot(env)], env, { claude: dirname(claude.user), codex: dirname(codex.user) });
+const sandboxRows = (env) => {
+  const set = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "")), { claude, codex } = sandboxPlaces(set);
+  return protectedPlaces([sageRoot(set), sharedRoot(set)], set, { claude: dirname(claude.user), codex: dirname(codex.user) });
+};
 function sageCommand(argv, env) {
   const [cmd, ...rest] = argv;
   if (HELP.includes(cmd)) return `Commands: ${COMMANDS.join(", ")}. The sage skill's references/commands.md gives the rules of each command.`;
