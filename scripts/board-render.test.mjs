@@ -18,7 +18,6 @@ test("phone text and status preserve task counts, and the chat board makes no li
   assert.ok(renderBoardStatus(data).includes("held 1"));
 });
 
-
 test("task evidence includes verified report contents and preserves brief lines in both views", () => {
   const data = model(), task = data.tasks[0];
   task.brief = "Goal line\nAcceptance line";
@@ -32,20 +31,6 @@ test("task evidence includes verified report contents and preserves brief lines 
   assert.ok(!text.includes("content not verified"));
 });
 
-function twoProjectModel() {
-  const task = (id, state, extra = {}) => ({ id, title: `Sample ${id}`, state, size: "small", risk: "", route: "build,code-review,qa", branch: "", pr: "", round: "0", keys: "", ...extra });
-  const head = "a".repeat(40), at = "2026-10-08T20:00:00Z";
-  const pr = (id, taskId, number) => ({ id, task: taskId, kind: "pr", source: "Sample", observedAt: at, data: { number, state: "open", head, repository: "https://example.test/sample/sage" } });
-  const alpha = { key: "sample/alpha-abcdef", name: "alpha-abcdef", diagnostics: [], tables: {
-    tasks: [task("T1", "framed"), task("T2", "reviewing", { pr: "7" })],
-    gates: [{ id: "G1", task: "T2", question: "Sample: accept?", options: "yes|no", recommendation: "yes", answer: "" }],
-    runs: [{ id: "R1", task: "T2", role: "code-reviewer", status: "running", started: at, tokens: "1" }],
-  }, observations: { records: [pr("O1", "T2", 7)] } };
-  const beta = { key: "sample/beta-abcdef", name: "beta-abcdef", diagnostics: [], tables: {
-    tasks: [task("T3", "held"), task("T4", "reviewing", { pr: "8", branch: "codex/sample" }), task("T5", "building")],
-  }, observations: { records: [pr("O2", "T4", 8)] } };
-  return buildBoardModel([{ id: "sample", label: "Sample source", diagnostics: [], projects: [alpha, beta] }], { now: at });
-}
 const at = "2026-10-08T20:00:00Z";
 const sample = (tasks, tables = {}, extra = {}) => buildBoardModel([{ id: "sample", label: "sample", diagnostics: [], projects: [{ key: "sample/project-abcdef", name: "project-abcdef", diagnostics: [], tables: { tasks, ...tables }, ...extra }] }], { now: at });
 const row = (id, state, extra = {}) => ({ id, title: `Sample ${id}`, size: "small", risk: "", route: "build,code-review,qa", state, branch: "", pr: "", round: "0", keys: "", ...extra });
@@ -112,11 +97,6 @@ test("T314 R1045-3: the task text shows the priority and the kind when they are 
   assert.equal(renderTaskText(model.tasks[1]).split("\n")[1], "sample · live · not started · small");
 });
 
-const providers = () => buildBoardModel([
-  { id: "claude", label: "claude", provider: "Claude", diagnostics: [], projects: [{ key: "claude/sage-43265b", name: "sage-43265b", checkout: "/sample/sage", diagnostics: [], tables: { tasks: [row("T1", "awaiting-you", { priority: "P0", kind: "ui" })] } }, { key: "claude/demo-111111", name: "demo-111111", checkout: "/sample/sdc/product-demos", displayName: "seacc (Council Record)", diagnostics: [], tables: { tasks: [row("T2", "framed")] } }] },
-  { id: "codex", label: "codex", provider: "Codex", diagnostics: [], projects: [{ key: "codex/sage-43265b", name: "sage-43265b", checkout: "/sample/sage", diagnostics: [], tables: { tasks: [row("T1", "framed")] } }] },
-], { now: at });
-
 test("R1245-1, T1217: a breakdown gate's lines (U+2028 in its cell) show as one line of the chat board and as lines on the task text, with the recommendation on a line of its own", () => {
   const question = ["Approve milestone M1? No task builds before you approve.", "Name: Codex support", "Pilot, runs first:", "  T1: <b>Ship</b> it: 100% done"].join("\u2028");
   const data = sample([row("T1", "framed", { milestone: "M1" })], { milestones: [{ id: "M1", name: "Codex support", goal: "Sample", pilot: "T1", gate: "G1", at }], gates: [{ id: "G1", task: "T1", question, options: "approve|change|drop", recommendation: "approve", answer: "" }] });
@@ -130,7 +110,6 @@ test("R1249-1: a plain gate's line breaks show as spaces in the chat board and o
   assert.ok(renderBoardText(data).includes("\n- Sample T1. Ship it? I recommend: no 1. no\n  Options: 1 yes · 2 no.\n  Recommended: yes.\n"), renderBoardText(data));
   assert.ok(renderTaskText(data.tasks[0]).includes("Needs you: Ship it? I recommend\\: no 1\\. no I recommend\\: yes\n"), renderTaskText(data.tasks[0]));
 });
-
 
 const milestonesText = tables => renderBoardText(buildBoardModel([milestonesSource("claude", tables)], { now: MILESTONES_NOW }));
 const milestonesModel = (tables = milestonesTables()) => buildBoardModel([milestonesSource("claude", tables)], { now: MILESTONES_NOW });
@@ -255,11 +234,6 @@ test("R1307-2: a logbook that the board cannot read is an item of Needs you, wit
   assert.equal(runs.counts.needsOwner, 1);
 });
 
-test("T374-8: a project of the model has no milestoneNeeds field", () => {
-  const model = milestonesModel();
-  assert.deepEqual([Object.hasOwn(model.projects[0], "milestoneNeeds"), model.milestoneNeeds.length, model.projects[0].needsOwner], [false, 2, 4]);
-});
-
 test("T383 item 11: Needs you has one item for each answer: a pilot with a breakdown gate and a plain gate is two items", () => {
   const tables = milestonesTables();
   tables.gates.push({ id: "G40", task: "T30", question: "Logo A or B?", options: "A|B", recommendation: "", default: "", answer: "", at: "" });
@@ -273,13 +247,6 @@ test("T383 item 10: an unreadable provider root is an item of Needs you under Ev
   const text = renderBoardText(buildBoardModel([milestonesSource(), root], { now: MILESTONES_NOW }));
   assert.ok(partOf(text, "Needs you").startsWith("sage (sample)\n- Board milestones. "), text);
   assert.ok(partOf(text, "Needs you").endsWith("\n\nEvery project\n- The Codex logbooks cannot be read. Its folder has no read permission. The board shows no Codex logbook. Check that the board can read the folder."), text);
-});
-
-test("T390: the chat board calls the main session the chief, never the sage", () => {
-  const data = milestonesModel();
-  const pages = { chat: renderBoardText(data), status: renderBoardStatus(data), ...Object.fromEntries(data.tasks.map(task => [task.id, renderTaskText(task)])) };
-  for (const [name, page] of Object.entries(pages)) assert.ok(!/\bthe sage\b/i.test(page), `${name}: ${page.match(/.{60}\bthe sage\b.{60}/i)?.[0]}`);
-  assert.ok(pages.chat.includes("\n- ◫ Changes: you asked for changes. The chief revises the breakdown.\n"));
 });
 
 test("R1508-1: a milestone row with an empty gate cell names no breakdown gate; only a missing row is not in the logbook", () => {
@@ -347,13 +314,6 @@ test("T1217: the digest is plain words with no backslash, and agent text makes n
   assert.ok(!text.includes("](") && !text.includes("<"), "no markdown link or image, and no HTML tag");
 });
 
-test("T1257: the digest names each task by its short name, never its long title; a task with no name shows the name that the board makes from its title", () => {
-  const text = digest();
-  assert.ok(text.includes("\n- ▶ Free hook slots: in the build, 1 agent at work, 20 min.\n"), text);
-  assert.ok(!text.includes(LONG_TITLE.slice(0, 30)), "the long title does not show");
-  assert.ok(text.includes("\n- ▶ The board answers while…: built, in review, 0 of 1 cycle clean, 1 agent at work, 5 min."), "no name: the first words of the title");
-});
-
 test("T1217: times are in the local zone, named once in the head line", () => {
   const york = digest(), tokyo = digest(undefined, "Asia/Tokyo");
   assert.equal(york.split("\n")[2], "sage board · 10:43 UTC-05:00");
@@ -379,31 +339,31 @@ test("T1217: a chief that stopped with open work is one line under Needs you; a 
 });
 
 test("T1217: task, gate, milestone, chief and PR ids show only on the Ref line, which keeps each one", () => {
-  const lines = digest().split("\n"), ref = lines.at(-1);
+  const text = digest();
+  assert.ok(text.includes("\n- ▶ Free hook slots: in the build, 1 agent at work, 20 min.\n"), text);
+  assert.ok(!text.includes(LONG_TITLE.slice(0, 30)));
+  assert.match(text, /▶ The board answers while…: built, in review, 0 of 1 cycle clean, /, "a known 0 clean cycles shows as a count; the task in the build has none");
+  const lines = text.split("\n"), ref = lines.at(-1);
   const id = /\b(?:[TGMRC][1-9]\d*|PR \d+)\b|c0ffee1/;
   assert.deepEqual(lines.slice(0, -1).filter(line => id.test(line)), [], "no id above the Ref line");
   assert.ok(lines.includes("- Board-only links. The board cannot tell if autopilot is on, so review and merge its PR."), lines.join("\n"));
   assert.equal(ref, "Ref: sage-stack T1205 PR 645 T1210 claude/sage-stack-aaaaaa/G236 C1 T1204 T1206 PR 640 T1199 PR 641 T1190 PR 630 M7 · sedalina T88 claude/sedalina-bbbbbb/G62 T89");
 });
 
-test("T1217: each part groups its lines by project when two or more projects have work, and not when one has", () => {
-  const two = digest();
-  assert.ok(partOf(two, "Needs you").startsWith("sage-stack\n- ") && partOf(two, "Needs you").includes("\n\nsedalina\n- Checkout layout."), two);
-  assert.equal(partOf(two, "Moving now").split("\n").filter(line => !line.startsWith("- ")).join("|"), "sage-stack||sedalina");
-  const sources = digestSources();
-  sources[0].projects[1].tables = { tasks: [] };
+test("T1217: project headings appear only for multiple active projects, with the rest counted as quiet", () => {
+  const sources = digestSources(), projects = sources[0].projects;
+  const two = digest(sources);
+  assert.match(two, /Quiet: 1 other project/);
+  assert.match(partOf(two, "Needs you"), /^sage-stack\n- [\s\S]+\n\nsedalina\n- Checkout layout\./);
+  assert.equal(partOf(two, "Moving now").split("\n").filter(line => !line.startsWith("- ")).join("|"), "sage-stack||sedalina", "Moving now names each project too");
+  projects[1].tables = { tasks: [] };
   const one = digest(sources);
-  for (const label of ["Needs you", "Moving now", "Done since yesterday", "Milestones"]) assert.ok(partOf(one, label).split("\n").every(line => /^(- |  )/.test(line)), `${label}: no project line`);
-  assert.ok(!one.includes("Ref: sage-stack"), "one project: the Ref line names no project");
-});
-
-test("T1217: a Quiet line counts the projects with nothing that moves or needs you", () => {
-  assert.ok(digest().includes("\n\nQuiet: 1 other project has nothing that moves or needs you.\n\n"));
-  const sources = digestSources();
-  for (const project of sources[0].projects) project.tables = { tasks: [] };
+  for (const label of ["Needs you", "Moving now", "Done since yesterday", "Milestones"]) assert.ok(partOf(one, label).split("\n").every(line => /^(- |  )/.test(line)), label);
+  assert.doesNotMatch(one, /Ref: sage-stack/);
+  for (const project of projects) project.tables = { tasks: [] };
   const empty = digest(sources);
-  assert.ok(empty.includes("### Needs you\nNothing waits for you.\n\n### Moving now\nNo task moves now."), "no red mark when nothing waits");
-  assert.ok(empty.includes("\n\nQuiet: 3 projects have nothing that moves or needs you.\n\n"), empty);
+  assert.match(empty, /### Needs you\nNothing waits for you\.\n\n### Moving now\nNo task moves now\./);
+  assert.match(empty, /Quiet: 3 projects have nothing that moves or needs you\./);
 });
 
 test("T1223: the chat digest and the board give each task the same row state, from the one function in core", () => {

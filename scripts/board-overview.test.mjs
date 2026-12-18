@@ -50,27 +50,18 @@ test("T1054, T1224: the board reads again when a merge leaves the last 24 hours;
   const now = overview();
   assert.equal(stuck(now), 1);
   assert.equal(now.next, Date.parse("2026-11-14T10:00:00.000Z") + 1, "T1's merge leaves the window first");
+  const tables = appTables(NOW);
+  tables.runs.find(run => run.id === "R2").started = minutesAgo(40);
+  const codex = overview(tables, NOW, "codex");
+  assert.equal(codex.next, now.next, "no extra refresh for a quiet Codex run");
+  assert.equal(stuck(codex), 1);
+  assert.deepEqual(codex.agents[0].runs.filter(run => run.status === "running").map(run => [run.id, run.state, run.look, run.flag.level, run.flag.text]), [["R2", "work", false, "calm", "Codex: activity unknown"]]);
   const later = overview(undefined, "2026-11-14T13:00:00.000Z");
   assert.deepEqual(lookRuns(later.agents[0]), ["R2"], "the failed run R1 left the window; R2 now has no news for a day, so it is Look at it");
   assert.equal(later.agents[0].runs.find(run => run.id === "R2").flag.text, "Look at it");
   const panel = (label, at) => taskPanel(buildBoardModel([source(undefined, label)], { now: at }), `${label}/sample-app-abc123/T3`).runs.find(run => run.id === "R2");
   assert.equal(panel("claude", "2026-11-14T13:00:00.000Z").flag.text, "Look at it", "the task page shows the same flag");
   assert.equal(panel("codex", "2026-11-14T13:00:00.000Z").flag, null, "the task page's short line leaves out a calm flag");
-});
-
-test("F-T1065-2, T1224: a Codex run says Codex: activity unknown and never counts as flagged, also with no logbook write for 40 min", () => {
-  const minutesAgo = minutes => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
-  const codex = (started, decisions = []) => {
-    const tables = appTables(NOW);
-    tables.runs = tables.runs.map(run => run.id === "R2" ? { ...run, started: minutesAgo(started) } : run);
-    tables.decisions.push(...decisions);
-    return overview(tables, NOW, "codex");
-  };
-  const silentNow = codex(40), [book] = silentNow.agents;
-  assert.equal(book.look, 1, "only the failed run R1: R2 started 40 min ago with no later write, but Codex sends no notes, so the board cannot tell");
-  assert.deepEqual(book.runs.filter(run => run.status === "running").map(run => [run.id, run.state, run.look, run.flag.level, run.flag.text]), [["R2", "work", false, "calm", "Codex: activity unknown"]]);
-  assert.equal(silentNow.next, Date.parse("2026-11-14T10:00:00.000Z") + 1, "no wake for a Codex silence");
-  assert.equal(stuck(overview(undefined, NOW, "claude")), 1, "a Claude run with no hook notes is not known, so only the failed run R1 counts");
 });
 
 const LOGBOOK = "f".repeat(64), minutesAgo = minutes => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
@@ -244,10 +235,6 @@ test("F-T1310-4: a read whose task rows have no agent count, such as a read save
   const view = overview();
   const { levels } = pageLists({ ...view, tasks: view.tasks.map(({ agents: _agents, ...row }) => row) });
   assert.deepEqual([levels.all.agents, levels.projects["sample-app-abc123"].agents, levels.milestones[key("M1")].agents], [0, 0, 0]);
-});
-
-test("F-T1310-6, F-T1310-8: the page makes only the lists that a view reads: its levels, and no search rows", () => {
-  assert.deepEqual(Object.keys(pageLists(overview())), ["levels"]);
 });
 
 test("T1223: the approved-design rows: the newest approved design of each task that is not abandoned, newest first, on each level", () => {

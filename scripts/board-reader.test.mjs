@@ -14,6 +14,12 @@ import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { renderMarkdown } from "../packages/sage-board/markdown.mjs";
 import { ARENA_KEY, ARENA_NOW, writeArenaFixture } from "./fixtures/board-arena.mjs";
 
+function readerRoot(t) {
+  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
 function arena(t) {
   const root = mkdtempSync(join(tmpdir(), "sage-arena-reader-")), before = process.env.SAGE_WORKTREES;
   const fixture = writeArenaFixture(root);
@@ -100,8 +106,7 @@ test("arena leaves artifact-free saved versions and unmatched judge evidence not
 });
 
 test("board reader preserves source-qualified duplicate tasks and never initializes missing tables", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const sources = ["one", "two"].map(id => {
     const path = join(root, id), project = join(path, "sample-abcdef");
     mkdirSync(project, { recursive: true });
@@ -121,8 +126,7 @@ test("board reader preserves source-qualified duplicate tasks and never initiali
 });
 
 test("board reader reports unreadable, duplicate and linked sources rather than a complete empty board", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const link = join(root, "link"); symlinkSync(root, link);
   const result = readBoardSources([{ id: "one", path: root }, { id: "two", path: root }, { id: "link", path: link }, { id: "missing", path: join(root, "missing") }]);
   assert.deepEqual(result[0].diagnostics, []);
@@ -133,8 +137,7 @@ test("board reader reports unreadable, duplicate and linked sources rather than 
 });
 
 test("board reader refuses linked, oversized and damaged tables without following their contents", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const project = join(root, "sample-abcdef"); mkdirSync(project);
   const outside = join(root, "outside"); writeFileSync(outside, "private sentinel");
   symlinkSync(outside, join(project, "tasks.tsv"));
@@ -152,27 +155,25 @@ test("board reader refuses linked, oversized and damaged tables without followin
 });
 
 test("reader accepts versioned evidence and rejects future or damaged sidecars", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const project = join(root, "sample-abcdef"); mkdirSync(project);
   const at = "2026-10-08T20:00:00.000Z";
-  const record = { id: "O1", task: "T1", kind: "pr", source: "fixture recorder", basis: "observed", observedAt: at, recordedAt: at, data: { repository: "https://example.test/team/project", number: 12, state: "open", head: "a".repeat(40) } };
+  const record = { id: "O1", task: "T1", kind: "pr", source: "fixture recorder", basis: "observed", data: { repository: "https://example.test/team/project", number: 12, state: "open", head: "a".repeat(40) } };
   const file = join(project, "observations.json");
-  writeFileSync(file, JSON.stringify({ version: 1, records: [record] }));
+  const recordAt = timestamp => JSON.stringify({ version: 1, records: [{ ...record, observedAt: timestamp, recordedAt: timestamp }] });
   const read = () => readBoardSources([{ id: "sample", path: root }], { now: Date.parse(at) })[0].projects[0];
+  writeFileSync(file, recordAt(at));
   assert.equal(read().observations.records[0].data.head, "a".repeat(40));
-  record.observedAt = "2027-10-08T20:00:00.000Z"; record.recordedAt = record.observedAt;
-  writeFileSync(file, JSON.stringify({ version: 1, records: [record] }));
-  assert.equal(read().observations.records.length, 0);
-  assert.ok(read().diagnostics.some(d => d.startsWith("observations:")));
-  writeFileSync(file, "{broken");
-  assert.equal(read().observations.records.length, 0);
-  assert.ok(read().diagnostics.some(d => d.startsWith("observations:")));
+  for (const input of [recordAt("2027-10-08T20:00:00.000Z"), "{broken"]) {
+    writeFileSync(file, input);
+    const { observations, diagnostics } = read();
+    assert.deepEqual(observations.records, []);
+    assert.ok(diagnostics.some(d => d.startsWith("observations:")));
+  }
 });
 
 test("reader exposes a recorded brief only after its content digest matches", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const project = join(root, "sample-abcdef"), briefs = join(project, "briefs"); mkdirSync(briefs, { recursive: true });
   writeFileSync(join(project, "tasks.tsv"), "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\nT1\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\n");
   const body = "Goal: sample brief.\nAcceptance: sample result.\n", file = join(briefs, "T1.md"); writeFileSync(file, body);
@@ -185,10 +186,8 @@ test("reader exposes a recorded brief only after its content digest matches", t 
   assert.ok(read().diagnostics.includes("artifact O1: artifact digest does not match"));
 });
 
-
 test("recorded screenshots embed only digest-verified raster bytes; config errors expose no input", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const project = join(root, "sample-abcdef"), artifacts = join(project, "artifacts"); mkdirSync(artifacts, { recursive: true });
   writeFileSync(join(project, "tasks.tsv"), "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\nT1\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\n");
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6AAAAAElFTkSuQmCC", "base64"), file = join(artifacts, "sample.png"), at = "2026-10-08T20:00:00.000Z";
@@ -203,10 +202,8 @@ test("recorded screenshots embed only digest-verified raster bytes; config error
   assert.equal(read().projects[0].contents.O1, undefined);
 });
 
-
 test("damaged task identities and states are diagnostics, and repeated artifacts share their logbook's read budget", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const project = join(root, "sample-abcdef"), artifacts = join(project, "artifacts"); mkdirSync(artifacts, { recursive: true });
   const header = "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\n", row = "T1\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\n", tasks = join(project, "tasks.tsv"), at = "2026-10-08T20:00:00.000Z";
   const read = () => readBoardSources([{ id: "sample", path: root }], { now: Date.parse(at) })[0].projects[0];
@@ -227,8 +224,7 @@ test("damaged task identities and states are diagnostics, and repeated artifacts
 });
 
 test("T1289: each logbook has its own read limit; a logbook over it names its project and what to do, and the other projects keep their data", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const at = "2026-11-29T10:00:00.000Z", body = "sample proof\n".repeat(22000), digest = createHash("sha256").update(body).digest("hex");
   const book = (folder, count) => {
     const dir = join(root, folder); mkdirSync(join(dir, "artifacts"), { recursive: true });
@@ -255,8 +251,7 @@ test("T1289: each logbook has its own read limit; a logbook over it names its pr
 });
 
 test("T233 C3: the milestones table: missing is no rows while no task names a milestone, else a diagnostic; a damaged header, two rows of one id, or a bad pilot or gate cell make it unreadable; a bad milestone cell shows as ?", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-reader-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = readerRoot(t);
   const HEAD = "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\twaits\tmilestone\n";
   const task = (id, milestone = "", waits = "") => `${id}\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\t${waits}\t${milestone}\n`;
   const EMPTY = { runs: "id\ttask\trole\tround\tcandidate\tbranch\tstatus\ttokens\treport\tstarted\tended\n", findings: "task\tkey\tround\tsource\tseverity\tsummary\ttriage\treason\tstatus\n", ledger: "task\tpr\tsha\tkind\tcycle\trun\tat\n", gates: "id\ttask\tquestion\toptions\trecommendation\tdefault\tanswer\tat\n", decisions: "at\ttask\tdecision\twhy\n" };
