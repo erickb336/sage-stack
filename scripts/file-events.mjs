@@ -6,16 +6,13 @@ const WAIT_MS = 5000, AGAIN_MS = 200;
 const dir = mkdtempSync(join(tmpdir(), "file-events-"));
 let writes = 0;
 const write = () => writeFileSync(join(dir, `probe-${++writes}.txt`), "probe\n");
-const end = (heard) => {
-  clearInterval(again);
-  clearTimeout(guard);
-  watcher.close();
+const exitWithoutClosingTheWatcher = (heard) => {
   rmSync(dir, { recursive: true, force: true });
   if (!heard) console.log(`no native file event in ${WAIT_MS / 1000} s`);
   process.exit(heard ? 0 : 1);
 };
-const watcher = watch(dir, (event, name) => { if (name?.startsWith("probe-")) end(true); });
-watcher.on("error", () => end(false));
-const again = setInterval(write, AGAIN_MS);
-const guard = setTimeout(() => end(false), WAIT_MS);
+const watcher = watch(dir, (event, name) => { if (name?.startsWith("probe-")) exitWithoutClosingTheWatcher(true); });
+watcher.on("error", () => exitWithoutClosingTheWatcher(false));
+setInterval(write, AGAIN_MS);
+setTimeout(() => exitWithoutClosingTheWatcher(false), WAIT_MS);
 write();
