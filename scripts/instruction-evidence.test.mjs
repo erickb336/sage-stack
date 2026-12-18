@@ -8,6 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { instructionExposure, instructionTestCommands } from "../plugins/sage/core/instruction-inputs.mjs";
 import { reportDigest } from "../plugins/sage/core/instruction-proof.mjs";
+import { VERDICT_ROLES } from "../plugins/sage/core/index.mjs";
 import { outsideRound, readOutside } from "../plugins/sage-codex/core/board-reader.mjs";
 import { tool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { checkMerge } from "../plugins/sage-codex/hooks/gate-hook.mjs";
@@ -104,6 +105,16 @@ test("a change in the shipped role map gives a new audience an unchanged princip
   assert.deepEqual(placesOf(enabled).map(d => [d.provider,d.role,d.text]), [["codex","qa","Run the empty case."]]);
   const different = h.commit({[loader]:"A new loader with a different entry point."});
   assert.ok(instructionExposure(h.project,different).unresolved.some(message => message.startsWith(loader)));
+});
+
+test("F-T1488-21: a change of the Codex review report reaches each role whose report backs a verdict, and no other role", t => {
+  const h = harbor(t), rolePath = "plugins/sage-codex/core/roles.mjs", loader = "plugins/sage-codex/skills/sage/role.mjs", report = "plugins/sage-codex/core/roles/review-report.md";
+  const bundled = path => readFileSync(new URL("../" + path,import.meta.url),"utf8");
+  const bindings = "plugins/sage-codex/role-bindings.json";
+  h.base({ [rolePath]:bundled(rolePath), [loader]:bundled(loader), [bindings]:bundled(bindings), [report]:bundled(report) });
+  const head = h.commit({ [report]:bundled(report) + "\nName the line that shows each finding.\n" });
+  const readers = placesOf(instructionExposure(h.project,head)).filter(d => d.path === report).map(d => d.role).sort();
+  assert.deepEqual(readers, [...VERDICT_ROLES].sort());
 });
 
 test("nested rules change audience, imports load their target and an explicit loader has to match its revision", t => {
