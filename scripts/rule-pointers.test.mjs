@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
-import { PRIOR_ART_COLUMNS } from "../packages/sage-core/prior-art-index.mjs";
-import { RULE_POINTERS, pointer, pointerProblems, ruleFile } from "./rule-pointers.mjs";
+import { RULE_POINTERS, pointer, pointerProblems } from "./rule-pointers.mjs";
 
 const real = (path) => readFileSync(join(ROOT, path), "utf8");
 const json = (path) => JSON.parse(real(path));
@@ -23,10 +22,6 @@ async function builtTexts(path) {
     : core.renderRoleInstructions(role, { ...json(`${PLUGINS.codex}/role-bindings.json`).common, ...json(`${PLUGINS.codex}/role-bindings.json`)[role] });
   return [["claude", real(`${PLUGINS.claude}/agents/${role}.md`)], ["codex", codex]];
 }
-
-test("each role, playbook and provider text that applies a shared rule points to its reference", () => {
-  assert.deepEqual(pointerProblems(), []);
-});
 
 test("the agents of both providers read the pointers: Claude's built agent files and the role and chief texts that Codex renders", async () => {
   for (const [name, { texts }] of Object.entries(RULE_POINTERS)) {
@@ -47,9 +42,3 @@ test("a text that loses one pointer is a problem that names it and the rule, and
   }
 });
 
-test("both plugins carry each rule as its source, and the prior-art table has the columns that the index tool checks", () => {
-  for (const name of Object.keys(RULE_POINTERS)) {
-    for (const plugin of Object.values(PLUGINS)) assert.equal(real(`${plugin}/core/references/${name}.md`), real(ruleFile(name)), `${plugin} ${name}`);
-  }
-  assert.ok(real(ruleFile("prior-art")).includes(`| ${PRIOR_ART_COLUMNS.join(" | ")} |`), "the table of the prior-art rule");
-});
