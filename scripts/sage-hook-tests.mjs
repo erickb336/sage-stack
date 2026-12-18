@@ -3184,16 +3184,21 @@ const T909_LIMITS = new Set([
   "command -v git push origin main",
 ]);
 
+const T1530_TASK_BRANCH_PUSHES = new Set([
+  "git push --set-upstream origin HEAD", "git push -u origin HEAD", "git push origin @", "git push origin HEAD",
+  "git push origin HEAD:claude/main-fix", "git push origin HEAD:heads/main",
+]);
+
 const T910_LIMITS = new Set([
   "env -S 'gh pr merge 41 --squash'", "watch -n 1 'gh pr merge 41 --squash'",
   'watch "git push origin main -ax"', 'watch "gh pr merge 1 --admin -ax"',
 ]);
 
-test("R466-REGRESSION, T815: every command that main's reader denies for the main session is still denied, but the documented limits", async () => {
+test("R466-REGRESSION, T815, T1530: every command that main's reader denies for the main session is still denied, but the documented limits and the pushes that send only the task's branch, also when GitHub gives no default branch", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
   const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
   const allowed = MAIN_DENIES.filter((command) => !/^sage: (?!sage mode is on, so the chief does not change files, also not from the shell: )/.test(denied(handle(bash(command), { sage: true, autopilot: false }, slots)) ?? ""));
-  assert.deepEqual(allowed, MAIN_DENIES.filter((command) => MAIN_LIMITS.has(command) || T909_LIMITS.has(command) || T910_LIMITS.has(command)));
+  assert.deepEqual(allowed, MAIN_DENIES.filter((command) => MAIN_LIMITS.has(command) || T909_LIMITS.has(command) || T910_LIMITS.has(command) || T1530_TASK_BRANCH_PUSHES.has(command)));
 });
 
 test("T216: the board note's two commands pass the hook for the chief, as the note gives them", async () => {
