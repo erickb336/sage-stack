@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -30,7 +29,7 @@ for (const [id, show] of [["a", "one"], ["b", "two"]]) document.getElementById(i
 });
 </script>`;
 
-const dir = mkdtempSync(join(tmpdir(), "sage-board-pages-browser-"));
+const dir = tempDir("sage-board-pages-browser-");
 const book = join(dir, "source", LOGBOOK), pages = join(dir, "worktrees", LOGBOOK, "pages", "T1");
 mkdirSync(book, { recursive: true });
 NAMES.forEach((table, i) => writeFileSync(join(book, `${table}.tsv`), `${HEADERS[i].replaceAll(" ", "\t")}\n`));

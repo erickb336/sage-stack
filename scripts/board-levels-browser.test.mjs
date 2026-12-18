@@ -1,10 +1,8 @@
-import "./test-env.mjs";
+import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -22,7 +20,6 @@ const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
 const SHOTS = process.env.BOARD_SHOTS_DIR ?? null;
 const WIDTHS = [1440, 390];
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
@@ -39,16 +36,13 @@ async function newPage(t, width) {
 const shot = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true }); } };
 
 async function answering(t, { crashRecommend = "yes", design = true, more = 0 } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-levels-")), saved = { ...process.env }, fakes = join(base, "fakes");
+  const base = tempDir("sage-board-levels-"), saved = { ...process.env }, fakes = join(base, "fakes");
   mkdirSync(fakes);
   for (const name of ["gh", "ps", "kill"]) { writeFileSync(join(fakes, name), `#!/bin/sh\necho fake-${name} >&2\nexit 1\n`); chmodSync(join(fakes, name), 0o755); }
   const env = { PATH: `${fakes}:/usr/bin:/bin`, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"),
     SAGE_HOOKS_STATE: join(base, "hook-state"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   Object.assign(process.env, env);
-  const project = join(base, "sample-app");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const project = gitRepo(join(base, "sample-app"));
   claude.sage(["link", "--separate", "--project", project], env);
   const dir = claude.storeDir(project, env), chief = claude.chiefFor(project, "s-a", env);
   const as = (...args) => claude.sage([...args, "--project", project, "--chief", chief], env);
@@ -160,7 +154,7 @@ for (const width of WIDTHS) {
 
 
 async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-levels-fx-")), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks");
+  const dir = tempDir("sage-board-levels-fx-"), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks");
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   mkdirSync(logbooks, { recursive: true });
   if (!empty) {
@@ -286,7 +280,7 @@ test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the run
 });
 
 async function sample(t, { archivedGate = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-levels-sample-")), now = new Date().toISOString();
+  const dir = tempDir("sage-board-levels-sample-"), now = new Date().toISOString();
   const sources = writeSampleLogbooks(join(dir, "sample"), { now }).map(({ id, label, path }) => ({ id, label, path }));
   if (archivedGate) {
     const book = join(dir, "sample", "codex", readdirSync(join(dir, "sample", "codex")).find(name => name.startsWith("old-site-")));
@@ -358,7 +352,7 @@ test("F-T1216-18, F-T1395-9: All projects leaves out an archived project's quest
 });
 
 async function named(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-levels-names-")), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks"), book = join(logbooks, "sample-app-abc123");
+  const dir = tempDir("sage-board-levels-names-"), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks"), book = join(logbooks, "sample-app-abc123");
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   writeTasksLogbook(logbooks, join(dir, "worktrees"), new Date().toISOString(), {});
   const row = (table, values) => { const file = join(book, `${table}.tsv`); appendFileSync(file, `${readFileSync(file, "utf8").split("\n")[0].split("\t").map(column => values[column] ?? "").join("\t")}\n`); };

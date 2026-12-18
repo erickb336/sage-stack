@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { mainOverlap, pullRequestHead } from "../packages/sage-core/pull-request.mjs";
@@ -87,8 +86,7 @@ test("F-T1197-6: a merge with no merge time, no number or no file list refuses w
 });
 
 function mainLine(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-main-line-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-main-line-", t);
   const repo = join(dir, "repo"), env = { ...process.env, HOME: join(dir, "home"), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   mkdirSync(repo);
   const git = (...args) => {
@@ -170,8 +168,7 @@ test("T1214 F-T1214-16, T1314 F-T1314-1: when the deadline runs out before the r
     ["gh pr view 41", (env, dir) => tool.mergeAnswer("a".repeat(40), env, { pr: "41", project: dir, session: "s1" })],
     ["git rev-parse", (env, dir) => tool.mergeCheck("a".repeat(40), env, { project: dir })],
   ]) {
-    const dir = mkdtempSync(join(tmpdir(), "sage-late-"));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const dir = tempDir("sage-late-", t);
     core.startDeadline("claude", Date.now() - 9000);
     const { ok, reason } = answer({ ...process.env, HOME: dir, SAGE_HOME: join(dir, "sage") }, dir);
     assert.deepEqual({ ok, reason }, { ok: false, reason: `the hook's 8 s deadline ran out before ${read}. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.` });
@@ -179,8 +176,7 @@ test("T1214 F-T1214-16, T1314 F-T1314-1: when the deadline runs out before the r
 });
 
 test("T1214 F-T1214-24 F-T1214-27: a GitHub read of the merge check that runs out says that nothing merged and to merge again in a minute, not to check the gh login", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-slow-merge-gh-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-slow-merge-gh-", t);
   const fakes = join(dir, "bin");
   mkdirSync(fakes);
   writeFileSync(join(fakes, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
@@ -196,8 +192,7 @@ test("T1214 F-T1214-24 F-T1214-27: a GitHub read of the merge check that runs ou
 });
 
 test("F-T1534-3: a SAGE_GH_READ_MS that is not a positive whole number keeps the default gh limit, so a gh read times out with its own message and never throws a range error", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-gh-limit-")), answers = join(dir, "gh.json");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-gh-limit-", t), answers = join(dir, "gh.json");
   writeFileSync(answers, JSON.stringify({ view: { headRefName: "sage/t1", isCrossRepository: false }, sleep: 60_000 }));
   for (const limit of ["1.5", "Infinity", String(2 ** 53)]) {
     assert.throws(() => pullRequestHead(41, dir, { ...process.env, SAGE_TEST_GH: answers, SAGE_GH_READ_MS: limit }), { message: "gh pr view 41 did not answer in 3 seconds" }, limit);

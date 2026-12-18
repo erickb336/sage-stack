@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -31,7 +30,7 @@ test("T1166: a frame that shows a local path or the login name stops the walkthr
 });
 
 test("F-T1187-2: the tour is dark only: --tour --theme light says so and records nothing", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-walk-theme-"));
+  const dir = tempDir("sage-walk-theme-");
   try {
     const run = spawnSync(process.execPath, [SCRIPT, "--tour", "--theme", "light", "--frames", join(dir, "frames")], { encoding: "utf8", env: { ...process.env, FFMPEG: join(dir, "no-ffmpeg") } });
     assert.equal(run.status, 1);
@@ -41,7 +40,7 @@ test("F-T1187-2: the tour is dark only: --tour --theme light says so and records
 });
 
 test("F-T1187-1 and F-T1187-4: one RGBA frame among RGB frames loses no frame and no caption bar in the video", { skip: !ffmpeg && "needs ffmpeg 6 or later" }, () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-walk-encode-")), count = 120, make = (args) => assert.equal(spawnSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...args]).status, 0);
+  const dir = tempDir("sage-walk-encode-"), count = 120, make = (args) => assert.equal(spawnSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...args]).status, 0);
   try {
     for (const name of ["frames", "captions"]) mkdirSync(join(dir, name));
     make(["-f", "lavfi", "-i", `color=c=0x203040:s=${VIEW.width}x${VIEW.height}:r=20`, "-frames:v", String(count), "-start_number", "0", join(dir, "frames", "%04d.png")]);

@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -81,8 +80,7 @@ test("T1428: a trial that goes on names each bar's state and the next check; fai
 });
 
 function scratchLogbookWithFakeGh(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-scorecard-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-scorecard-", t);
   const project = join(dir, "project"), answers = join(dir, "gh.json"), log = join(dir, "gh.log");
   execFileSync("git", ["init", "-q", "-b", "main", project]);
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_TEST_GH: answers };

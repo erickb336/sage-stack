@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { z } from "zod";
@@ -57,8 +56,7 @@ test("the sage marketplace and the Codex manifest match the documented formats",
 });
 
 function installed(t, { trust = [], cliVersion, threads = "[agents]\nmax_concurrent_threads_per_session = 40\n", more = {} } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "sage-codex-home-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir("sage-codex-home-", t);
   const root = join(home, "plugins/cache/sage/sage/0.1.0");
   mkdirSync(root, { recursive: true });
   cpSync(PLUGIN, root, { recursive: true });
@@ -85,8 +83,7 @@ const START = "To start sage mode, the user sends this message alone: sage mode"
 const RESET = /could not turn autopilot off in the saved mode of this session\. Autopilot still merges nothing until the owner sends "autopilot on" again in this session\./;
 
 test("T677 lifecycle: startup and resume turn autopilot off in the mode file; a failed reset says that merges still wait", async (t) => {
-  const home = mkdtempSync(join(tmpdir(), "sage-t115-reset-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir("sage-t115-reset-", t);
   const env = { HOME: home, CODEX_HOME: home, SAGE_HOME: join(home, "mode-root") };
   const dir = modeDirectory(env);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -191,8 +188,7 @@ test("T952, T1454: the SessionStart hook estimates capacity from config and name
 });
 
 test("T1056, T1515: the thread warning reads the agent limit of a shared project from the shared root, not from its logbook or the Codex root", (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-shared-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
+  const shared = tempDir("sage-shared-", t);
   const { run, home, env } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads: "[agents]\nmax_concurrent_threads_per_session = 6\n", more: { SAGE_TEST_PIDS: "{}", SAGE_SHARED_HOME: shared } });
   const repo = join(home, "repo");
   mkdirSync(repo);
@@ -231,8 +227,7 @@ test("T1468: Codex normalises aliases in each layer before merging and shows est
 });
 
 test("T1468: when the mode is uncertain, each low limit gets the action for its own mode", t => {
-  const home = mkdtempSync(join(tmpdir(), "sage-capacity-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir("sage-capacity-", t);
   const cwd = join(home, "project"), file = join(cwd, ".codex/config.toml");
   mkdirSync(join(cwd, ".codex"), { recursive: true });
   for (const [agents, threads, cap] of [[4, 7, 12], [2, 5, 20], [6, 5, 12], [4, 5, 12], [12, 7, 12], [4, 13, 12]]) {
@@ -251,8 +246,7 @@ test("T1468: when the mode is uncertain, each low limit gets the action for its 
 
 for (const kind of ["file", "hard link", "dangling", "folder", "ancestor", "user alias"]) {
   test(`T1468: give no edit path through a link (${kind})`, t => {
-    const home = mkdtempSync(join(tmpdir(), "sage-link-"));
-    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const home = tempDir("sage-link-", t);
     const cwd = join(home, "project"), folder = join(cwd, ".codex"), file = join(folder, "config.toml");
     const outside = join(home, "outside"), user = join(outside, "config.toml");
     mkdirSync(outside);
@@ -277,8 +271,7 @@ for (const kind of ["file", "hard link", "dangling", "folder", "ancestor", "user
 }
 
 test("T1468: the user settings folder is shared even when its name differs in case", t => {
-  const cwd = mkdtempSync(join(tmpdir(), "sage-case-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = tempDir("sage-case-", t);
   const home = join(cwd, ".CODEX");
   mkdirSync(home);
   if (!existsSync(join(cwd, ".codex"))) return t.skip("case-sensitive volume");

@@ -1,11 +1,10 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardStats } from "../packages/sage-core/board-stats.mjs";
 import { logbookBytes } from "../packages/sage-core/storage.mjs";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
 
@@ -79,8 +78,7 @@ test("T1376: logbook disk use adds the bytes of each project's logbooks, also an
 });
 
 test("T1376: logbookBytes counts every file of a logbook folder, with its kept briefs and reports", t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-disk-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-disk-", t);
   assert.equal(logbookBytes(join(dir, "missing")), 0, "a folder that is not there takes no disk");
   writeFileSync(join(dir, "tasks.tsv"), "id\ttitle\n");
   const tables = logbookBytes(dir);

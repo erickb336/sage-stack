@@ -1,11 +1,11 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { cpSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { reportFor } from "./verdict-backing.mjs";
@@ -18,12 +18,9 @@ const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const OTHER = "0123456789abcdef0123456789abcdef01234567";
 const FINDINGS = reportFor("findings");
-const temps = [];
-const temp = (prefix) => (temps.push(mkdtempSync(join(tmpdir(), prefix))), temps.at(-1));
-after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function logbook() {
-  const home = temp("sage-home-"), project = temp("sage-project-");
+  const home = tempDir("sage-home-"), project = tempDir("sage-project-");
   const env = { ...process.env, SAGE_HOME: home, SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(home, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` };
   const cli = (args, { cwd = project, tool = TOOL } = {}) => spawnSync("node", [tool, ...args], { cwd, env, encoding: "utf8", timeout: 60_000 });
   const ok = (...args) => {
@@ -52,7 +49,7 @@ test("T483: a FINDINGS report never backs review-clean, in every form in which t
   const s = logbook();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   const run = s.reviewed("T1", "code-reviewer", FINDINGS);
-  const copy = join(temp("sage-copy-"), "plugin");
+  const copy = join(tempDir("sage-copy-"), "plugin");
   cpSync(PLUGIN, copy, { recursive: true });
   renameSync(join(copy, "skills"), join(copy, "SKILLS"));
   renameSync(join(copy, "SKILLS/sage"), join(copy, "SKILLS/SAGE"));

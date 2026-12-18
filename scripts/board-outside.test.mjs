@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
@@ -13,7 +12,7 @@ const HOST = fileURLToPath(new URL("./fixtures/slow-checkout-board.mjs", import.
 const SEVERAL_TIMES_THE_NORMAL_START_OF_ABOUT_0_6_S_SO_A_BUSY_MAC_PASSES = 5000, START_MS = SEVERAL_TIMES_THE_NORMAL_START_OF_ABOUT_0_6_S_SO_A_BUSY_MAC_PASSES, UNREAD = "GitHub remote not read yet";
 
 function world(names, slow = names[0]) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-outside-")), root = join(base, "claude", "sage"), gate = join(base, "gate.fifo");
+  const base = tempDir("sage-board-outside-"), root = join(base, "claude", "sage"), gate = join(base, "gate.fifo");
   for (const name of names) {
     const book = join(root, `${name}-abc123`), checkout = join(base, name);
     mkdirSync(book, { recursive: true }); mkdirSync(join(checkout, ".git"), { recursive: true });

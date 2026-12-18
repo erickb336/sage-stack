@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -15,7 +14,7 @@ const pr = { repository: "https://github.com/sample/project", number: 12, state:
 const hex = data => Buffer.from(JSON.stringify(data)).toString("hex");
 
 function fixture() {
-  const temp = mkdtempSync(join(tmpdir(), "sage-observations-"));
+  const temp = tempDir("sage-observations-");
   const home = join(temp, "home"), project = join(temp, "project"), runner = join(temp, "cli.mjs"), kills = join(temp, "kills");
   mkdirSync(project);
   writeFileSync(runner, `import { createStateTool } from ${JSON.stringify(CORE)}; createStateTool({ defaultRoot() { throw Error("missing test home"); } }).runCli();`);

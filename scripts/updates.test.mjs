@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -10,8 +9,7 @@ import { fileURLToPath } from "node:url";
 process.env.SAGE_HOME = join(process.env.HOME, ".sage");
 const PLUGINS = { claude: "../plugins/sage/core/updates.mjs", codex: "../plugins/sage-codex/core/updates.mjs" };
 const pagesOf = (t) => {
-  const root = mkdtempSync(join(tmpdir(), "sage-updates-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("sage-updates-", t);
   return join(root, "sage-worktrees", "sage-abc", "pages", "T1");
 };
 const save = (pages, name, line, seconds) => {
@@ -111,7 +109,7 @@ test("in sage mode, the Codex gate lets the implementer and the designer save an
   const pages = join(process.env.HOME, "sage-worktrees", "sage-abc", "pages", "T1");
   const base = { session_id: "019a0000-0000-7000-8000-000000000001", turn_id: "t1", cwd: CWD, model: "m", permission_mode: "default", hook_event_name: "PreToolUse", tool_use_id: "call_1" };
   const child = (name) => {
-    const file = join(mkdtempSync(join(tmpdir(), "sage-updates-record-")), "rollout.jsonl");
+    const file = join(tempDir("sage-updates-record-"), "rollout.jsonl");
     t.after(() => rmSync(join(file, ".."), { recursive: true, force: true }));
     writeFileSync(file, `${JSON.stringify({ type: "session_meta", payload: { id: "child", session_id: base.session_id, agent_path: `/root/${name}`, source: { subagent: { thread_spawn: { depth: 1 } } } } })}\n`);
     return { agent_id: "agent-1", agent_type: "worker", transcript_path: file };

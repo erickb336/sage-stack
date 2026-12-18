@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import "./fixtures/codex-long-record.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -22,7 +21,7 @@ const { stateKey } = await import(join(PLUGIN, "hooks/hook-state.mjs"));
 const { install: installHooks } = await import(join(PLUGIN, "hooks/entries.mjs"));
 const RECORDS = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/codex-owner-records.json", import.meta.url)), "utf8"));
 
-const SCRATCH = mkdtempSync(join(tmpdir(), "sage-autopilot-record-"));
+const SCRATCH = tempDir("sage-autopilot-record-");
 process.on("exit", () => rmSync(SCRATCH, { recursive: true, force: true }));
 process.env.HOME = SCRATCH;
 process.env.SAGE_HOME = join(SCRATCH, "sage");

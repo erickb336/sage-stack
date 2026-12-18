@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -18,7 +17,6 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/#overview", import.meta.url).pathname);
 const SHOTS = process.env.BOARD_SHOTS ?? null;
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
@@ -46,7 +44,7 @@ show();
 `;
 
 async function openBoard(t, viewport = { width: 1440, height: 1000 }, { refuse, before, setup } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-question-browser-"));
+  const base = tempDir("sage-board-question-browser-");
   const saved = { ...process.env }, fakes = join(base, "fakes");
   mkdirSync(fakes);
   for (const name of ["gh", "ps", "kill"]) { writeFileSync(join(fakes, name), `#!/bin/sh\necho fake-${name} >&2\nexit 1\n`); chmodSync(join(fakes, name), 0o755); }
@@ -54,10 +52,7 @@ async function openBoard(t, viewport = { width: 1440, height: 1000 }, { refuse, 
     SAGE_HOOKS_STATE: join(base, "hook-state"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   Object.assign(process.env, env);
   const addProject = name => {
-    const project = join(base, name);
-    mkdirSync(project);
-    execFileSync("git", ["init", "-q", "-b", "main", project]);
-    execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+    const project = gitRepo(join(base, name));
     claude.sage(["link", "--separate", "--project", project], env);
     const dir = claude.storeDir(project, env), now = Date.now(), iso = ms => new Date(ms).toISOString();
     writeFileSync(join(dir, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\tclaude\tclaude-1\t${iso(now - 3 * 3600_000)}\nC2\tcodex\tcodex-1\t${iso(now - 2 * 3600_000)}\n`);

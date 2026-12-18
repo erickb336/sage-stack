@@ -1,18 +1,16 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { linkSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { linkSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { gate } from "../plugins/sage-codex/hooks/gate-hook.mjs";
 import { checkoutContains, resolveCheckoutPath, verifiedCheckout } from "../plugins/sage-codex/core/index.mjs";
 
 function fixture(t, homeName = ".codex") {
-  const dir = mkdtempSync(join(tmpdir(), "sage-managed-admission-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-managed-admission-", t);
   const main = join(dir, "main"), home = join(dir, homeName);
   const linked = join(home, "worktrees", "id", "project");
   const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { stdio: "pipe" });

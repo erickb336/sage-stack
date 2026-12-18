@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,10 +24,8 @@ const CLAUDE = "claude-chief-session", CODEX = "019a0000-0000-7000-8000-00000000
 const timeout = 60_000;
 
 function world(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-queue-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_HOOKS_STATE: join(base, "hooks"), SAGE_TEST_PIDS: "{}" };
-  delete env.SAGE_HOME;
+  const base = tempDir("sage-queue-", t);
+  const env = homeEnv(base, { SAGE_HOOKS_STATE: join(base, "hooks") });
   const project = join(base, "project");
   mkdirSync(project);
   const git = (...args) => execFileSync("git", args, { cwd: project, env: { ...env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" }, stdio: "ignore" });

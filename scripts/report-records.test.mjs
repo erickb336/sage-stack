@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -23,7 +22,7 @@ const MEDIUM = "\n- K1 medium src/app.js:12 an empty name saves a blank row\n  p
 const LOW = "\n- K2 low src/app.js:30 the label is long";
 
 function setup({ oneSecond = false, add } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-records-"));
+  const base = tempDir("sage-records-");
   temps.push(base);
   const project = join(base, "project");
   mkdirSync(project);

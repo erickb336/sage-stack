@@ -68,8 +68,6 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
    3. Run `node scripts/comment-proof.mjs`. For each file that the strip changed, it checks that the code tokens and the minified code (for YAML, the parsed value) did not change. It must report 0 failed.
    4. Put a reason that a reader needs in a name, a test name or a doc, never in a comment.
 
-   A branch made before the no-comments sweep (PR 540) has comments that main does not have. See [A branch from before the sweep](#a-branch-from-before-the-sweep).
-
 6. Run the tests. CI runs the check and the tests on each pull request. It runs `npm test` in 10 parts at the same time: `node --test` sorts the test files by path and gives each file to exactly one part. CI runs on Ubuntu 24.04, not on `ubuntu-latest`, because Playwright 1.55.1 has no headless shell for Ubuntu 26.04 (`ubuntu-latest` since 2026-10-19). The last job of the workflow, `check`, passes only when every other job passed. The protection of `main` requires that job by its name, so keep the name.
 
    Before each push, run `npm run before-push`. It finds the CI failures that your own change causes, without the full suite:
@@ -128,20 +126,6 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
    The prerequisite checks installation files. Only a successful browser startup and close checks that the browser can run on this host. CI uses a fresh Linux environment, installs with the same `node scripts/browser-prerequisite.mjs setup`, and runs `npm run test:browser` after `npm run check`. CI installs no system packages: the GitHub runner image already has the browser's libraries, and an apt update there depends on every outside package source of the image. Agents use their own scratch home and browser cache; they do not borrow the owner's browser or cache.
 
    Run test commands in their own process and environment. `scripts/test-env.mjs` disables global Git configuration on purpose. Keep publication in the invoking authenticated context, outside that test process and its scratch home. Do not copy credentials or change Git configuration to publish from a test environment.
-
-## A branch from before the sweep
-
-PR 540 removed every comment from the sources. Strip the files that a branch made before it changed, with main's script, so that the merge has only real conflicts. Both scripts work in the git repository of the current folder, so run each command at the root of your worktree:
-
-1. Commit your work.
-2. In a checkout of main that has PR 540, run `npm ci --ignore-scripts`.
-3. Run `git fetch origin`. If `git diff --name-only --diff-filter=d origin/main...HEAD` lists no file, skip to step 5. Else strip the files that your branch changed, and no other file: `node <main checkout>/scripts/strip-comments.mjs $(git diff --name-only --diff-filter=d origin/main...HEAD)`.
-4. Run `node <main checkout>/scripts/comment-proof.mjs HEAD`. It must report 0 failed, except for a YAML file whose `run:` block lost a shell comment: that file always fails, so check its change by hand with `git diff HEAD -- <file>`. Each line that changed must only have lost a `#` comment. A file type with no proof, such as `.json`, is "not proved" and does not fail.
-5. Commit, then run `git merge origin/main`. In a conflict, take main's side of each line that only lost a comment.
-6. Run `npm ci`. The merge brought the tools of the strip and the proof into `package.json`.
-7. If `git diff --name-only --diff-filter=d origin/main...HEAD` lists no file, skip to step 9. Else strip your branch's files again: `node scripts/strip-comments.mjs $(git diff --name-only --diff-filter=d origin/main...HEAD)`. It removes the comments that the merge brought.
-8. Run `node scripts/comment-proof.mjs HEAD`. It must report 0 failed, except for a YAML file whose `run:` block lost a shell comment: check that file by hand, as in step 4.
-9. Run `npm run build` and `npm run check`, then commit.
 
 ## The README and the docs
 

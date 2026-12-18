@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, createStateTool } from "../packages/sage-core/index.mjs";
@@ -34,9 +33,8 @@ function snapshot(directory) {
   }));
 }
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-acceptance-")), project = join(dir, "project"), root = join(dir, "source-sample"), book = join(root, "project-abcdef");
+  const dir = tempDir("sage-board-acceptance-", t), project = join(dir, "project"), root = join(dir, "source-sample"), book = join(root, "project-abcdef");
   mkdirSync(project); mkdirSync(book, { recursive: true });
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of Object.keys(HEADERS)) table(book, name, name === "tasks" ? [task("T1", "framed")] : []);
   writeFileSync(join(book, "checkout.txt"), `${project}\n`);
   const sources = [{ id: "sample", path: root, label: "Source sample" }], tool = createStateTool({ defaultRoot: () => root });

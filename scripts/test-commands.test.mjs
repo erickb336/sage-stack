@@ -1,15 +1,13 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
 import { testFiles, unrunTestFiles } from "./test-commands.mjs";
 
 test("each scripts/*.test.mjs runs with no list to edit, a browser one in test:browser, and a test file in any other folder is reported by its path (T350, T1308)", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "sage-test-commands-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("sage-test-commands-", t);
   const write = (path, text = "") => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
   for (const path of [
     "scripts/a.test.mjs", "scripts/b-browser.test.mjs", "scripts/browser-c.test.mjs", "scripts/publication-env.test.mjs",
@@ -26,8 +24,7 @@ test("each scripts/*.test.mjs runs with no list to edit, a browser one in test:b
 
 const STAND_INS = ["a", "b", "c", "d", "e", "f", "g"].map((name) => `scripts/${name}.test.mjs`);
 function standIns(t) {
-  const root = mkdtempSync(join(tmpdir(), "sage-test-runner-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir("sage-test-runner-", t);
   t.after(() => rmSync(`${root}-link`, { force: true }));
   mkdirSync(join(root, "scripts"));
   copyFileSync(join(import.meta.dirname, "test-commands.mjs"), join(root, "scripts/test-commands.mjs"));

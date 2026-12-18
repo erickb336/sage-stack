@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { gitEnv, homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,14 +18,11 @@ const claudeSage = acting(claudeRun, actorOptions), codexSage = acting(tool.sage
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const FIRST = "1".repeat(40), OTHER = "2".repeat(40);
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
 function world(t, { commit = true } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-shared-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
-  delete env.SAGE_HOME;
+  const base = tempDir("sage-shared-", t);
+  const env = homeEnv(base);
   const claudeRoot = join(env.CLAUDE_CONFIG_DIR, "sage"), codexRoot = join(env.CODEX_HOME, "sage"), shared = env.SAGE_SHARED_HOME;
   const repo = (name, made = commit) => {
     const project = join(base, name);
@@ -90,8 +86,7 @@ test("each default root reads the HOME of the env that the caller gives, and the
 });
 
 test("T944, T1439: in a test, sage code that falls back to the home folder lands in the test's scratch home, and it throws, also when sage code catches it, when a test puts back the home of the test's start", (t) => {
-  const home = mkdtempSync(join(tmpdir(), "sage-guard-home-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir("sage-guard-home-", t);
   const href = (path) => JSON.stringify(pathToFileURL(join(REPO, path)).href);
   const run = (env, before = "") => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${href("scripts/test-env.mjs")};
 import { sharedRoot } from ${href("packages/sage-core/shared-root.mjs")};
@@ -110,8 +105,7 @@ ${before}try { console.log(sharedRoot(${env})); } catch (e) { console.log(e.mess
 });
 
 test("T969: the guard also refuses the account's home after a test deletes HOME, and a child process whose env has no HOME", (t) => {
-  const home = mkdtempSync(join(tmpdir(), "sage-guard-home-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempDir("sage-guard-home-", t);
   const href = (path) => JSON.stringify(pathToFileURL(join(REPO, path)).href);
   const run = (body) => spawnSync(process.execPath, ["--input-type=module", "-e", `import ${href("scripts/test-env.mjs")};
 import { spawnSync } from "node:child_process";
@@ -132,8 +126,7 @@ try { ${body} } catch (e) { console.log(e.message); }`], { encoding: "utf8", env
 });
 
 test("a run with SAGE_HOME removed and HOME in scratch writes under that HOME, and the old fault lands in a scratch decoy, never the real root", (t) => {
-  const base = mkdtempSync(join(tmpdir(), "sage-env-home-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-env-home-", t);
   const decoy = join(base, "decoy");
   mkdirSync(decoy);
   processHome(t, decoy);
@@ -353,7 +346,7 @@ function fakeGh(w, answers) {
 require("node:fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
 setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(`${log}.slept`)}, ""), 30000);
 ` : `#!/bin/sh
-printf '%s\\n' "$*" >> '${log}'
+printf '%s\\n' "$*" >> "\${0%/*}/calls.log"
 for a; do case "$a" in repos/*) name="\${a#repos/}" ;; esac; done
 case "$1 $name" in
 ${Object.entries(answers).map(([name, answer]) => `  'api ${name}') printf '%s' '${JSON.stringify({ ...answer, private: false })}' ;;`).join("\n")}
@@ -1183,8 +1176,7 @@ test("the worktree root follows the HOME of its env, SAGE_WORKTREES comes first,
 
 
 function twoRoots(t, { named = true } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-two-roots-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-two-roots-", t);
   const claudeRoot = join(base, "claude-root"), codexRoot = join(base, "codex-root"), shared = join(base, "shared");
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: claudeRoot, SAGE_SHARED_HOME: shared, SAGE_TEST_PIDS: "{}" }, codexEnv = { ...env, SAGE_HOME: codexRoot };
   const roots = () => (named ? [{ provider: "claude", path: claudeRoot }, { provider: "codex", path: codexRoot }] : [claudeRoot, codexRoot]);
@@ -1246,8 +1238,7 @@ test("the Codex adapter names the Claude and the Codex root, so its waitingPlugi
 });
 
 test("an adapter root with no path refuses with a message that names the entry (T641)", (t) => {
-  const base = mkdtempSync(join(tmpdir(), "sage-bad-root-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-bad-root-", t);
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "root"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
   for (const [entry, shown] of [[null, "null"], [{ provider: "codex" }, '{"provider":"codex"}'], [undefined, "undefined"]]) {
     const bad = createStateTool({ provider: "claude", defaultRoot: () => join(base, "root"), legacyRoots: () => [entry] });
@@ -2265,8 +2256,7 @@ test("a waiting writer whose root is a link to the old root refuses too (F-T648-
   return link;
 }));
 test("a waiting writer whose root differs in letter case refuses too, on a volume that ignores case (F-T648-1)", (t) => {
-  const probe = mkdtempSync(join(tmpdir(), "sage-case-"));
-  t.after(() => rmSync(probe, { recursive: true, force: true }));
+  const probe = tempDir("sage-case-", t);
   if (!existsSync(probe.toUpperCase())) return t.skip("this volume tells letter case apart, so the other case is another folder");
   return waitingWriter(t, (w) => join(w.base, "CODEX-ROOT"));
 });
@@ -2288,8 +2278,7 @@ test("a stopped move finishes from the other provider when its roots are links t
   return link;
 }));
 test("a stopped move finishes from the other provider when its roots differ in letter case, on a volume that ignores case (F-T648-4)", (t) => {
-  const probe = mkdtempSync(join(tmpdir(), "sage-case-"));
-  t.after(() => rmSync(probe, { recursive: true, force: true }));
+  const probe = tempDir("sage-case-", t);
   if (!existsSync(probe.toUpperCase())) return t.skip("this volume tells letter case apart, so the other case is another folder");
   return finishFromAlias(t, (w, root) => join(w.base, basename(root).toUpperCase()));
 });

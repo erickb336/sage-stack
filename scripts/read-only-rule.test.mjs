@@ -1,13 +1,12 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as core from "../packages/sage-core/index.mjs";
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-t1485-")));
+const base = tempDir("sage-t1485-");
 process.on("exit", () => rmSync(base, { recursive: true, force: true }));
 const home = join(base, "home"), worktrees = join(home, "sage-worktrees"), project = join(base, "project"), logbook = join(home, ".sage", "project-1");
 const own = join(worktrees, "project-1", "t1"), other = join(worktrees, "project-1", "t2"), pages = join(worktrees, "project-1", "pages", "T1");
@@ -57,7 +56,7 @@ test("T1485: each destructive git form is refused for a read-only role in the ma
     assert.equal(write(`git ${form}`, own)?.place, "the sage worktrees folder", `own worktree: git ${form}`);
     assert.equal(write(`git -C ${other} ${form}`)?.place, "the sage worktrees folder", `another task's worktree: git ${form}`);
   }
-  const scratch = mkdtempSync(join(tmpdir(), "sage-t1485-head-"));
+  const scratch = tempDir("sage-t1485-head-");
   try {
     git("-C", project, "worktree", "add", "-q", "--detach", join(scratch, "head"), "HEAD");
     for (const form of forms) assert.equal(write(`git -C ${join(scratch, "head")} ${form}`), undefined, `scratch worktree: git ${form}`);

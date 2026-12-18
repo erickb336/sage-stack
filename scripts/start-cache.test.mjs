@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { gitEnv, tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -11,13 +10,11 @@ import { cachedMachine, keepStartAnswers } from "../plugins/sage/core/start-cach
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const LAUNCHER = [at("../plugins/sage/hooks/launcher.mjs"), "sage-hook.mjs"], TOOL = at("../plugins/sage/skills/sage/sage.mjs");
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 const git = (...args) => execFileSync("git", args, { env: gitEnv, stdio: ["ignore", "pipe", "pipe"] }).toString();
 const WRITE = "task add --title a --size small --priority P2";
 
 function world(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-start-cache-")));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-start-cache-", t);
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_HOOKS_STATE: join(base, "hooks"), SAGE_TEST_PIDS: "{}" };
   delete env.SAGE_HOME;
   const repo = (name) => {
@@ -89,7 +86,7 @@ test("T1440: the state tool's project root in one process follows a worktree tha
 });
 
 test("T1440: the machine id is read once for each boot", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-machine-"));
+  const dir = tempDir("sage-machine-");
   t.after(() => { keepStartAnswers(undefined); rmSync(dir, { recursive: true, force: true }); });
   keepStartAnswers(dir);
   let reads = 0;

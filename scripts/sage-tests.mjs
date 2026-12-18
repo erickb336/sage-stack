@@ -1,4 +1,4 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
@@ -34,7 +34,7 @@ const MODEL_DEFAULTS = "model.pe=opus model.designer=opus model.implementer=opus
 const said = [];
 
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
-const KILLS = join(mkdtempSync(join(tmpdir(), "sage-kills-")), "kills");
+const KILLS = join(tempDir("sage-kills-"), "kills");
 
 function testEnv(vars = {}) {
   const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(SPY)}`.trim(), SAGE_TEST_KILLS: KILLS, SAGE_TEST_PIDS: "{}", ...(vars.SAGE_HOME && { SAGE_SHARED_HOME: `${vars.SAGE_HOME}-shared` }), ...vars };
@@ -42,8 +42,8 @@ function testEnv(vars = {}) {
   return env;
 }
 
-function store(home = mkdtempSync(join(tmpdir(), "sage-home-")), name = "sage-project-", extra = {}) {
-  const project = mkdtempSync(join(tmpdir(), name));
+function store(home = tempDir("sage-home-"), name = "sage-project-", extra = {}) {
+  const project = tempDir(name);
   const pids = {};
   let prepared = false;
   const env = () => testEnv({ SAGE_HOME: home, SAGE_TEST_PIDS: JSON.stringify(pids), ...extra });
@@ -101,7 +101,7 @@ function byHand(dir, table, col, id, edit) {
 }
 
 function hold(dir, crash, vars = {}) {
-  const done = join(mkdtempSync(join(tmpdir(), "sage-hold-")), "release");
+  const done = join(tempDir("sage-hold-"), "release");
   const inside = crash ? `process.kill(process.pid, "SIGKILL")` : `for (const end = Date.now() + 60_000; !existsSync(${JSON.stringify(done)}) && Date.now() < end; ) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)`;
   const args = ["--input-type=module", "-e", `import { existsSync } from "node:fs"; import { withLock } from ${JSON.stringify(LIB)}; withLock(${JSON.stringify(dir)}, () => { console.log("holding"); ${inside}; });`];
   const env = testEnv(vars);
@@ -661,7 +661,7 @@ test("T584: a retry on a new branch after a failed candidate: the old run and br
 });
 
 test("T584: a logbook that an older sage wrote still reads and writes: its candidate rows count, and the arena rules add no column", () => {
-  const home = mkdtempSync(join(tmpdir(), "sage-home-")), project = mkdtempSync(join(tmpdir(), "sage-project-"));
+  const home = tempDir("sage-home-"), project = tempDir("sage-project-");
   const env = testEnv({ SAGE_HOME: home, SAGE_TEST_PIDS: "{}" });
   const old = (...args) => {
     const r = spawnSync("node", [OLD_TOOL, ...args, "--project", project], { encoding: "utf8", env, timeout });
@@ -843,7 +843,7 @@ test("#118 point 4: logbookView gives a task's one running lead run, nothing for
   assert.throws(() => leadRunFor("T1", s.project, env, { max: size - 1 }), /\.tsv is over \d+ bytes/);
   s.ok("run", "done", "R3", "--status", "failed", "--why", "stopped");
   assert.equal(leadRunFor("T1", s.project, env), undefined, "an ended lead run");
-  assert.equal(leadRunFor("T1", mkdtempSync(join(tmpdir(), "sage-none-")), env), undefined, "a project without a logbook");
+  assert.equal(leadRunFor("T1", tempDir("sage-none-"), env), undefined, "a project without a logbook");
 });
 
 test("T266-TASK-FOR: logbookView gives the row of a run id or a finding key, and nothing for an unknown id; a damaged or oversized logbook throws (T273)", async () => {
@@ -867,7 +867,7 @@ test("T266-TASK-FOR: logbookView gives the row of a run id or a finding key, and
   s.ok("finding", "move", "T1", "F-T1-1", "--to", "follow-up");
   assert.equal(taskFor("F-T1-1", s.project, env), undefined, "a moved finding's old key names no task");
   assert.equal(taskFor("F-T4-1", s.project, env), "T4", "its new key names the follow-up task");
-  assert.equal(taskFor("R1", mkdtempSync(join(tmpdir(), "sage-none-")), env), undefined, "a project without a logbook");
+  assert.equal(taskFor("R1", tempDir("sage-none-"), env), undefined, "a project without a logbook");
   const runs = join(s.dir, "runs.tsv");
   assert.equal(rowFor("R1", s.project, env).role, "lead", "a run's row has its role");
   assert.equal(rowFor("F-T4-1", s.project, env).severity, "low", "a finding's row has its severity");
@@ -1358,7 +1358,7 @@ test("config, gates, standing orders and status", () => {
 
 test("a command without a logbook tells how to make one", async () => {
   const { mergeCheck } = await import(LIB);
-  const home = mkdtempSync(join(tmpdir(), "sage-home-"));
+  const home = tempDir("sage-home-");
   const r = spawnSync("node", [TOOL, "status", "--project", tmpdir()], { encoding: "utf8", env: testEnv({ SAGE_HOME: home }) });
   said.push(r.stderr);
   assert.equal(r.status, 1);
@@ -1485,7 +1485,7 @@ test("two implementer runs on one branch at once: exactly one is refused, every 
 });
 
 function fakePs() {
-  const fakes = mkdtempSync(join(tmpdir(), "sage-fakes-"));
+  const fakes = tempDir("sage-fakes-");
   writeFileSync(join(fakes, "ps"), `#!/bin/sh\necho "ps $*" >> "${join(fakes, "calls")}"\necho "Sat Jan  1 00:00:00 2000"\n`, { mode: 0o755 });
   return fakes;
 }
@@ -1566,8 +1566,7 @@ test("stable lock identity applies to waiter cleanup", () => {
 
 test("stable machine identity is recorded only inside the test identity gates", async t => {
   const { withLock } = await import(LIB);
-  const dir = mkdtempSync(join(tmpdir(), "sage-machine-lock-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-machine-lock-", t);
   withLock(dir, () => {
     const lock = join(dir, ".lock"), names = readdirSync(lock);
     assert.equal(names.length, 1);
@@ -1576,8 +1575,7 @@ test("stable machine identity is recorded only inside the test identity gates", 
     assert.equal(owner.host, hostname());
   });
   assert.equal(existsSync(join(dir, ".lock")), false);
-  const otherTmp = mkdtempSync(join(tmpdir(), "sage-identity-other-tmp-"));
-  t.after(() => rmSync(otherTmp, { recursive: true, force: true }));
+  const otherTmp = tempDir("sage-identity-other-tmp-", t);
   const queried = join(dir, "hardware-query");
   const guard = `import fs from "node:fs"; import cp from "node:child_process";
     import { syncBuiltinESMExports } from "node:module";
@@ -1609,8 +1607,7 @@ test("stable machine identity is recorded only inside the test identity gates", 
 
 test("unavailable machine identity never downgrades new owners to the legacy host rule", async t => {
   const { withLock } = await import(LIB);
-  const dir = mkdtempSync(join(tmpdir(), "sage-unknown-machine-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-unknown-machine-", t);
   const previous = process.env.SAGE_TEST_MACHINE_ID;
   let owner;
   try {
@@ -1653,8 +1650,7 @@ test("unavailable machine identity never downgrades new owners to the legacy hos
 });
 
 test("stable machine identity reads simulated platform sources and refuses invalid values", t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-platform-identity-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-platform-identity-", t);
   const linuxId = "0123456789ABCDEF0123456789ABCDEF";
   const macId = "01234567-89AB-CDEF-0123-456789ABCDEF";
   const cases = [
@@ -1782,7 +1778,7 @@ test("T91-F1: SAGE_TEST_PIDS weakens no lock outside a node test run or outside 
   const owner = join(lock, readdirSync(lock)[0]);
   const record = JSON.parse(readFileSync(owner, "utf8")); delete record.machineId;
   writeFileSync(owner, JSON.stringify(record));
-  for (const [i, vars] of [{ NODE_TEST_CONTEXT: undefined }, { TMPDIR: mkdtempSync(join(tmpdir(), "sage-other-tmp-")) }].entries()) {
+  for (const [i, vars] of [{ NODE_TEST_CONTEXT: undefined }, { TMPDIR: tempDir("sage-other-tmp-") }].entries()) {
     const kills = join(fakes, `kills-${i}`);
     const r = set({ ...vars, SAGE_TEST_PIDS: JSON.stringify(s.pids), SAGE_TEST_KILLS: kills });
     assert.match(r.stderr, new RegExp(`^sage: the logbook is busy: pid ${holder} on `), JSON.stringify(vars));
@@ -2149,7 +2145,7 @@ test("F4: a finding opened again takes the new summary and source, and the decis
 
 test("F-R44-1: a link in the sage folder is read and written through, so its values and rows stay and it stays a link (T42: a config write refuses a link)", () => {
   const s = store();
-  const elsewhere = mkdtempSync(join(tmpdir(), "sage-dotfiles-"));
+  const elsewhere = tempDir("sage-dotfiles-");
   writeFileSync(join(elsewhere, "config.json"), JSON.stringify({ "cycles.large": 3, max_rounds: 5 }));
   symlinkSync(join(elsewhere, "config.json"), join(s.home, "config.json"));
   assert.equal(s.ok("config"), "max_agents=40 cycles.small=1 cycles.large=3 cycles.risk=2 max_rounds=5 arena=3 arena_models=opus,sonnet,sonnet" + " " + MODEL_DEFAULTS);
@@ -2446,7 +2442,7 @@ test("F-R50-1: a table that is not a regular file refuses with its path, never h
   rmSync(ledger);
   renameSync(`${ledger}.keep`, ledger);
 
-  const elsewhere = mkdtempSync(join(tmpdir(), "sage-elsewhere-"));
+  const elsewhere = tempDir("sage-elsewhere-");
   renameSync(findings, join(elsewhere, "kept.tsv"));
   mkdirSync(join(elsewhere, "fdir"));
   symlinkSync(join(elsewhere, "fdir"), findings);
@@ -2467,7 +2463,7 @@ test("F-R50-2: the merge check reads a logbook that is a link to a folder, as th
   const decoy = store(real.home, "aa-");
   decoy.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "decoy", "--size", "tiny");
   decoy.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
-  const moved = mkdtempSync(join(tmpdir(), "sage-moved-"));
+  const moved = tempDir("sage-moved-");
   renameSync(real.dir, join(moved, "book"));
   symlinkSync(join(moved, "book"), real.dir);
   real.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass", "--pr", "5");
@@ -2492,9 +2488,9 @@ test("F-R50-3: the merge check reads each table once and groups it by task, so i
     enlist(s.home, "zz-many");
     let ms = Infinity;
     for (let i = 0; i < 3; i++) {
-      const t = process.cpuUsage();
+      const cpuStart = process.cpuUsage();
       const { ok, reason } = mergeCheck(SHA, { SAGE_HOME: s.home });
-      const { user, system } = process.cpuUsage(t);
+      const { user, system } = process.cpuUsage(cpuStart);
       assert.deepEqual([ok, reason.slice(0, 50)], [true, `${n} tasks have verdicts on 6f7d487, and each must pass`.slice(0, 50)]);
       ms = Math.min(ms, (user + system) / 1000);
     }
@@ -2522,8 +2518,8 @@ test("F-R50-4: a refusal names the file at fault, and never asks to remove the r
 });
 
 test("F-R56-1: the way to make a logbook quotes the path for a shell, so a pasted line makes the logbook of that folder only", () => {
-  const home = mkdtempSync(join(tmpdir(), "sage-home-"));
-  const project = join(mkdtempSync(join(tmpdir(), "sage-q-")), "My Project $(touch pwned) it's");
+  const home = tempDir("sage-home-");
+  const project = join(tempDir("sage-q-"), "My Project $(touch pwned) it's");
   mkdirSync(project);
   const env = testEnv({ SAGE_HOME: home });
   const r = spawnSync("node", [TOOL, "status", "--project", project], { encoding: "utf8", env });
@@ -2646,7 +2642,7 @@ test("F-R65-3: no control character reaches the terminal: a cell keeps none, a p
   const tasks = join(s.dir, "tasks.tsv");
   writeFileSync(tasks, readFileSync(tasks, "utf8").replace(`${TASK_HEADER}\n`, `${TASK_HEADER}\tnew\x1b[2J\n`));
   assert.equal(s.no("log", "-", "x", "--why", "y"), `sage: ${tasks} has columns that this version of sage does not know (new\\x1b[2J): a newer sage wrote this logbook, and a write of this version would lose them. Update the sage plugin and restart this session. Nothing changed; status, logbook, standing and merge-check still work.`);
-  const project = join(mkdtempSync(join(tmpdir(), "sage-ctl-")), "x\rrm -rf ~ #");
+  const project = join(tempDir("sage-ctl-"), "x\rrm -rf ~ #");
   mkdirSync(project);
   const r = spawnSync("node", [TOOL, "status", "--project", project], { encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }) });
   said.push(r.stderr);
@@ -2670,7 +2666,7 @@ test("T72-S7-HEREDOC: gate answer --other-hex records the owner's own words exac
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "tiny");
   s.ok("gate", "add", "--message", QUESTION, "T1", "--question", "Defaults?", "--options", "accept|review each", "--recommend", "accept");
-  const cwd = mkdtempSync(join(tmpdir(), "sage-words-"));
+  const cwd = tempDir("sage-words-");
   const words = "Keep logs\nSAGE_WORDS\ntouch PWNED\n$(touch X) `touch Y` 'q' \"dq\" ü";
   const hex = Buffer.from(words, "utf8").toString("hex");
   const r = spawnSync("/bin/sh", ["-c", `node '${TOOL}' gate answer G1 --other-hex ${hex} --project '${s.project}'`], { cwd, encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }), timeout });
@@ -2918,7 +2914,7 @@ test("F-R86-3: after an accepted tasks repair, the merge check on an old SHA nam
 });
 
 test("F-T46-1: a task id in a path or a title is not an id, so the next task after a tasks repair is T2, not T10", () => {
-  const home = mkdtempSync(join(tmpdir(), "h-T9-"));
+  const home = tempDir("h-T9-");
   const s = store(home, "p-T9-");
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "fix T7", "--size", "tiny");
   s.ok("run", "add", "T1", "--role", "qa");
@@ -3485,9 +3481,9 @@ test("R1124-2: the merge check of dense waits in one merge is linear: 60 tasks, 
   assert.equal(child.error, undefined, "the merge check ended inside the hook's 10 s");
   assert.match(child.stdout, /^60 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
   const { mergeCheck } = await import(LIB);
-  const t = process.cpuUsage();
+  const cpuStart = process.cpuUsage();
   const { ok } = mergeCheck(SHA, { SAGE_HOME: s.home, HOME: s.home, PATH: process.env.PATH }, { pr: "5", project: s.project });
-  const { user, system } = process.cpuUsage(t);
+  const { user, system } = process.cpuUsage(cpuStart);
   assert.equal(ok, true);
   assert.ok((user + system) / 1000 < 1000, `60 dense tasks: ${((user + system) / 1000).toFixed(1)} ms of CPU time (timing-ok: CPU time, a bound about 100 times the linear check's, and an exponential one takes minutes)`);
   write((id) => (id === "T1" ? "abandoned" : "verified"));
@@ -4322,7 +4318,7 @@ test("F-T42-2: a config write never lands on a link's target, also when a link r
   const { sage } = await import(LIB);
   const env = { SAGE_HOME: s.home };
   const f = join(s.home, "config.json");
-  const victim = join(mkdtempSync(join(tmpdir(), "sage-victim-")), "victim.json");
+  const victim = join(tempDir("sage-victim-"), "victim.json");
   writeFileSync(victim, "victim\n");
   const swap = spawn("node", ["-e", `const fs = require("fs"); const [f, v] = process.argv.slice(1); for (let i = 0; ; i++) { fs.symlinkSync(v, f + ".l"); fs.renameSync(f + ".l", f); fs.writeFileSync(f + ".r", "{}"); fs.renameSync(f + ".r", f); }`, f, victim], { stdio: "ignore", env: testEnv() });
   try {
@@ -4423,7 +4419,7 @@ test("T40: each agent role gets its model by task size; run add prints it and re
 });
 
 function sandboxPrep(extra = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-t94-"));
+  const base = tempDir("sage-t94-");
   const env = testEnv({ HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), SAGE_WORKTREES: undefined, ...extra });
   const repo = (name) => {
     const dir = join(base, name);
@@ -4736,13 +4732,13 @@ test("T95: a folder name with a line break or a hidden character prints on one l
 });
 
 for (const blockRoot of [false, true]) test(`T95: init adds the project's logbook to the known project list, under the root's lock, and keeps every line${blockRoot ? " after a busy refusal" : ""}`, async () => {
-  const home = mkdtempSync(join(tmpdir(), "sage-home-"));
+  const home = tempDir("sage-home-");
   const s = store(home);
   const first = readFileSync(join(home, "projects.tsv"), "utf8");
   assert.match(first, new RegExp(`^logbook\tat\thow\n${basename(s.dir)}\t\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ\tinit\n$`));
   s.ok("init");
   assert.equal(readFileSync(join(home, "projects.tsv"), "utf8"), first, "init again changes nothing");
-  const more = Array.from({ length: 5 }, () => mkdtempSync(join(tmpdir(), "sage-p-")));
+  const more = Array.from({ length: 5 }, () => tempDir("sage-p-"));
   const init = (project) => new Promise((done) => execFile("node", [TOOL, "init", "--project", project], { env: testEnv({ SAGE_HOME: home }), timeout }, (err, stdout, stderr) => done({ status: err ? err.code : 0, stdout, stderr })));
   const held = blockRoot ? await hold(home) : null;
   let done;
@@ -4781,7 +4777,7 @@ for (const blockRoot of [false, true]) test(`T95: init adds the project's logboo
 
 test("T95, T1282: the first write (or the merge check of a merge) with no projects.tsv lists today's logbooks once (how: migration), a ledger-only folder too, and a second run changes nothing", async () => {
   const { mergeCheck } = await import(LIB);
-  const home = mkdtempSync(join(tmpdir(), "sage-home-"));
+  const home = tempDir("sage-home-");
   const [a, b] = [store(home), store(home)];
   a.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "tiny");
   a.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
@@ -4838,7 +4834,7 @@ test("T95: projects.tsv must be a regular file with its header; a link, a folder
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "tiny");
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   const file = join(s.home, "projects.tsv");
-  const copy = join(mkdtempSync(join(tmpdir(), "sage-copy-")), "projects.tsv");
+  const copy = join(tempDir("sage-copy-"), "projects.tsv");
   renameSync(file, copy);
   symlinkSync(copy, file);
   const notRegular = `${file}, the known project list, is not a regular file. Ask the user to remove it, then to run ${REBUILD}, which lists the logbook folders that are there now.`;
@@ -4870,7 +4866,7 @@ test("T95: init that the known project list refuses makes no logbook: a damaged 
   const s = store();
   const file = join(s.home, "projects.tsv");
   writeFileSync(file, "damaged\n");
-  const project = mkdtempSync(join(tmpdir(), "sage-p-"));
+  const project = tempDir("sage-p-");
   const init = () => spawnSync("node", [TOOL, "init", "--project", project], { encoding: "utf8", env: testEnv({ SAGE_HOME: s.home }), timeout });
   const before = readdirSync(s.home).sort();
   let r = init();

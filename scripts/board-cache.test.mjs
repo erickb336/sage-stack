@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import fs, { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import * as reader from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel, cardCache } from "../packages/sage-core/board-model.mjs";
@@ -45,7 +44,7 @@ function logbook(dir, rows, files = {}) {
 }
 
 function world({ more = false } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-board-cache-"));
+  const base = tempDir("sage-board-cache-");
   const shared = join(base, "shared"), claude = join(base, "claude", "sage"), checkout = join(base, "lantern");
   mkdirSync(join(checkout, ".git"), { recursive: true });
   writeFileSync(join(checkout, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:sample-owner/lantern.git\n`);
@@ -190,7 +189,6 @@ function replay(w, list, t) {
 
 test("T1295: the read cache and the kept cards give the same read, model, overview and stats as a full build after each replayed change, and find the right kind of change", t => {
   const w = world({ more: true }); w.now = T0;
-  t.after(() => rmSync(w.base, { recursive: true, force: true }));
   const list = steps(w), counted = [], totals = [];
   const kinds = replay(w, [...list, ...list.filter(step => !step.time)], (step, { cache, change, kept, model }) => {
     if (step.name === "a heartbeat") counted.push({ reads: cache.reads, change, cards: model.tasks.length > 0, kept: model.tasks.length === kept.tasks.length && model.tasks.every((card, i) => card === kept.tasks[i]) });
@@ -212,7 +210,6 @@ test("T1295: the read cache and the kept cards give the same read, model, overvi
 
 test("T1295: the replay in a random order from a fixed seed gives a full build's read, model, overview and stats after each change", t => {
   const w = world({ more: true }); w.now = T0;
-  t.after(() => rmSync(w.base, { recursive: true, force: true }));
   let seed = 1295;
   const random = () => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
   const list = steps(w), order = Array.from({ length: 60 }, () => list[Math.floor(random() * list.length)]);
@@ -289,8 +286,7 @@ test("T1295 (F-T1295-2): a chief's heartbeat reads one small file again, and the
 });
 
 test("T1295: with no file change, the board builds again at least once a minute (here every 0.3 s), so a limit of time shows", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-cache-time-")), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-cache-time-", t), root = join(dir, "source"), start = Date.parse("2030-01-01T10:00:00.000Z");
   logbook(join(root, "quiet-abcdef"), { tasks: [task("T1", "Sample quiet task", "framed")], decisions: [{ at: iso(start - 14 * DAY + 10 * MIN), task: "T1", decision: "state framed", why: "sample" }] });
   let now = start;
   const board = quietBoard({ sources: [{ id: "sample", path: root }], port: await boardCommandPort(), clock: () => iso(now), timeEvery: 300, app }, { probe: null });
@@ -313,7 +309,6 @@ const beat = (w, at) => { const file = join(w.book, "live", "C1.json"); writeFil
 
 test("T1303 (F-T1303-1): on the board's thread, a heartbeat builds no card and keeps each card object, and a change to one task builds that card only", t => {
   const w = world(); w.now = T0;
-  t.after(() => rmSync(w.base, { recursive: true, force: true }));
   const board = boardThread(w);
   board.post({ type: "read", now: iso(T0) });
   const first = board.model(), key = `shared/${SHARED}/T3`;
@@ -378,7 +373,6 @@ test("T1303 (F-T1303-7): the card cache keeps nothing of a logbook that left the
 
 test("T1393 (F-T1393-5): when a task moves to the shared logbook, or its adoption row goes away, the kept cards give a full build's model, and the old copy's word and step line follow the move", t => {
   const w = world(); w.now = T0;
-  t.after(() => rmSync(w.base, { recursive: true, force: true }));
   logbook(w.old, { tasks: [task("T7", "Sample old task", "merged"), task("T12", "Sample moving task", "awaiting-you")], decisions: [{ at: iso(T0 - 2 * DAY), task: "T7", decision: "state merged", why: "sample" }],
     gates: [{ id: "G9", task: "T12", question: "Sample old question?", options: "yes|no", recommendation: "yes", default: "yes", at: iso(T0 - DAY) }] }, { "moved.json": "{}\n" });
   const file = join(w.book, "tasks.tsv"), [head, ...body] = readFileSync(file, "utf8").trimEnd().split("\n");

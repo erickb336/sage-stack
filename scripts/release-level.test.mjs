@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,7 +26,7 @@ function setStates(dir, states) {
 }
 
 function logbook(tasks = 5) {
-  const home = mkdtempSync(join(tmpdir(), "sage-release-")), project = mkdtempSync(join(tmpdir(), "sage-release-project-"));
+  const home = tempDir("sage-release-"), project = tempDir("sage-release-project-");
   const env = { ...process.env, HOME: home, SAGE_HOME: home, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${JSON.stringify(SPY)}`.trim(), SAGE_TEST_KILLS: join(home, "kills"), SAGE_TEST_PIDS: "{}" };
   const run = (tool, args) => spawnSync(process.execPath, [tool, ...args, "--project", project], { encoding: "utf8", env, timeout: 60_000 });
   const ok = (...args) => { const r = run(TOOL, args); assert.equal(r.status, 0, `sage ${args.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
@@ -223,8 +222,7 @@ test("T1003: two rows of one release name (a hand edit) refuse every write, and 
 });
 
 test("T1003: the sage of T995 in an open session reads a logbook with releases, and refuses to write it once a milestone or a task has a release, with nothing lost", (t) => {
-  const old = mkdtempSync(join(tmpdir(), "sage-older-"));
-  t.after(() => rmSync(old, { recursive: true, force: true }));
+  const old = tempDir("sage-older-", t);
   execFileSync("tar", ["-x", "-C", old], { input: execFileSync("git", ["-C", REPO, "archive", OLDER, "plugins/sage/core", "plugins/sage/skills/sage"], { maxBuffer: 64 * 1024 * 1024 }) });
   const s = logbook(2), olderTool = join(old, "plugins/sage/skills/sage/sage.mjs");
   const older = (...args) => s.run(olderTool, args);

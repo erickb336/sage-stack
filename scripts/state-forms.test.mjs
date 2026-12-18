@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { gitRepo, homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -32,18 +31,12 @@ const WRITE_SAMPLES = [
 ];
 
 function world(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-forms-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-forms-", t);
   const bin = join(base, "bin");
   mkdirSync(bin);
   for (const name of ["ps", "pgrep", "kill"]) writeFileSync(join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"),
-    SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_HOOKS_STATE: join(base, "hooks"), SAGE_TEST_PIDS: "{}" };
-  delete env.SAGE_HOME;
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"]);
+  const env = homeEnv(base, { PATH: `${bin}:${process.env.PATH}`, SAGE_WORKTREES: join(base, "worktrees"), SAGE_HOOKS_STATE: join(base, "hooks") });
+  const project = gitRepo(join(base, "project"));
   const sage = (...args) => claude.sage([...args, "--project", project], env);
   sage("link", "--separate");
   const chief = claude.chiefFor(project, "claude-session", env);

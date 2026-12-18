@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { requireBrowser } from "./browser-prerequisite.mjs";
@@ -14,7 +13,7 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 const chromium = requireBrowser();
 
 test("task links reach arena-only, mixed and artifact-free arenas without changing ordinary or empty tasks", async t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-arena-entry-")), fixture = writeArenaFixture(root);
+  const root = tempDir("sage-arena-entry-"), fixture = writeArenaFixture(root);
   const previous = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = fixture.worktrees;
   let board, browser, port;

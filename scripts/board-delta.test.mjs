@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -32,7 +31,7 @@ function writeTables(project, tables, notify) {
 }
 
 function logbook() {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-delta-")), root = join(dir, "logbooks"), project = join(root, "sample-app-abc123");
+  const dir = tempDir("sage-board-delta-"), root = join(dir, "logbooks"), project = join(root, "sample-app-abc123");
   mkdirSync(join(project, "briefs"), { recursive: true });
   const tables = appTables(new Date().toISOString());
   writeTables(project, tables);

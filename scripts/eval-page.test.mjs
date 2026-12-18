@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -11,8 +10,7 @@ import { fileURLToPath } from "node:url";
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 
 function world(t, { remote = "https://github.com/example/sample.git" } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "sage-t1442-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-t1442-", t);
   const fakes = join(base, "fakes"), calls = join(base, "gh-calls"), pulls = join(base, "pulls");
   mkdirSync(fakes);
   mkdirSync(pulls);
@@ -33,10 +31,7 @@ else console.log(JSON.stringify({ state: pull.state, merged: pull.merged ?? null
   writeFileSync(calls, "");
   const env = { PATH: `${fakes}:/usr/bin:/bin`, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}",
     SAGE_TEST_MACHINE_ID: "test-machine", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project], { env });
-  execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"], { env });
+  const project = gitRepo(join(base, "project"));
   if (remote) execFileSync("git", ["-C", project, "remote", "add", "origin", remote], { env });
   const run = (...args) => {
     const r = spawnSync(process.execPath, [TOOL, ...args, "--project", project], { encoding: "utf8", env, timeout: 60_000 });

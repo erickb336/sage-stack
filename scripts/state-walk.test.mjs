@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { gitEnv, gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -12,16 +11,11 @@ import { backedSage } from "./verdict-backing.mjs";
 
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const TABLES = ["tasks", "runs", "decisions"];
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 
 function world(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-state-walk-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-state-walk-", t);
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine" };
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const project = gitRepo(join(base, "project"));
   const as = backedSage(claude, project, env);
   const dir = as("init").replace(/^\S+ /, "");
   const files = () => TABLES.map((name) => (existsSync(join(dir, `${name}.tsv`)) ? readFileSync(join(dir, `${name}.tsv`)) : null));

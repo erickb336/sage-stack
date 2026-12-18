@@ -1,10 +1,9 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,7 +26,7 @@ const RULE_FILES = Object.fromEntries(["rules", "utils"].flatMap((part) => readd
 const rule = (id, severity, kind = "comment") => `id: ${id}\nlanguage: JavaScript\nseverity: ${severity}\nmessage: ${id}\nrule: { kind: ${kind} }\n`;
 
 function project({ config = true, binary = "tools" } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-lint-command-"));
+  const dir = tempDir("sage-lint-command-");
   const folder = join(dir, "project");
   mkdirSync(folder);
   const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage") };

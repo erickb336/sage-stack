@@ -1,11 +1,10 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
@@ -50,7 +49,7 @@ function writeLogbook(root, { title = "Sample first task", running = false } = {
 }
 
 async function board(t, { ready = true, root, logbook, probe, ...options } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-threads-"));
+  const dir = tempDir("sage-board-threads-");
   root ??= join(dir, "source");
   const project = writeLogbook(root, logbook);
   const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options }, { probe });
@@ -162,8 +161,7 @@ test("T1215 (C5): before its first read ends the board listens, its shell answer
 
 const PAIR = "node /sample/board/cli.mjs board --pair", READ_AT = "2026-11-14T12:00:00.000Z", RESTART_AT = "2026-11-14T15:00:00.000Z";
 function savingBoards(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-saved-")), root = join(dir, "source"), stateDir = join(dir, "state");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-saved-", t), root = join(dir, "source"), stateDir = join(dir, "state");
   const saving = { root, stateDir, pairCommand: PAIR, clock: () => READ_AT };
   return {
     root, stateDir,
@@ -336,8 +334,7 @@ test("T1215: when the reading thread stops, the pages still answer from the last
 });
 
 test("T1215 (C8): the threads in one thread and in worker threads give the same answers", async t => {
-  const clock = () => "2026-11-14T12:00:00.000Z", dir = mkdtempSync(join(tmpdir(), "sage-board-threads-same-")), root = join(dir, "source");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clock = () => "2026-11-14T12:00:00.000Z", dir = tempDir("sage-board-threads-same-", t), root = join(dir, "source");
   const paths = [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", "/app/stats?project=project-abcdef", `/api/actions/R1?logbook=${LOGBOOK}`, `/app/task/${Buffer.from(`${LOGBOOK}/T9`).toString("base64url")}`];
   const answers = async options => {
     const f = await board(t, { root, clock, ...options }), events = stream(f);
@@ -447,8 +444,7 @@ test("T1534 (F-T1534-5): close() never ends a thread in the middle of a read: th
 });
 
 test("T1215 (C5): close() stops the threads, so a process whose board closed ends by itself", t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-threads-close-")), root = join(dir, "source");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-board-threads-close-", t), root = join(dir, "source");
   writeLogbook(root);
   const child = spawnSync(process.execPath, [fileURLToPath(new URL("./fixtures/board-close.mjs", import.meta.url)), root], { encoding: "utf8", timeout: 60_000, env: { ...process.env } });
   assert.deepEqual([child.status, child.signal, child.stdout], [0, null, "closed\n"], child.stderr);

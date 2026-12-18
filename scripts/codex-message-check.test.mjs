@@ -1,9 +1,8 @@
-import "./test-env.mjs";
+import { tempDir } from "./test-env.mjs";
 import { checkReplyStops } from "./fixtures/reply-stops.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
@@ -17,8 +16,7 @@ const MISSED = QUESTION.replace(/\n\n### Due\n\n[\s\S]*?(?=\n\n)/, "").replace("
 
 let sessions = 0, turns = 0;
 function setup(t) {
-  const dir = mkdtempSync(join(tmpdir(), "sage-codex-message-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir("sage-codex-message-", t);
   const codex = join(dir, ".codex");
   mkdirSync(join(codex, "plugins/cache/sage/sage"), { recursive: true });
   cpSync(PLUGIN, join(codex, "plugins/cache/sage/sage/0.1.0"), { recursive: true });

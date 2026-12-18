@@ -1,8 +1,7 @@
-import "./test-env.mjs";
+import { gitEnv, gitRepo, tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -11,8 +10,7 @@ import { logbookFolder } from "../packages/sage-core/logbook-fields.mjs";
 import { tname } from "./task-names.mjs";
 
 function world(t) {
-  const base = mkdtempSync(join(tmpdir(), "sage-real-paths-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-real-paths-", t);
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "logbooks"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine" };
   const real = join(base, "real", "app"), via = join(base, "via", "app");
   mkdirSync(real, { recursive: true });
@@ -62,8 +60,7 @@ test("T1362: link through the linked path of a logbook that an older sage keyed 
 });
 
 test("T1362: the move through the linked path takes a logbook that an older sage keyed by that path, also after a stop (F-T1362-12)", (t) => {
-  const base = mkdtempSync(join(tmpdir(), "sage-real-paths-move-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = tempDir("sage-real-paths-move-", t);
   const claudeRoot = join(base, "claude-root"), shared = join(base, "shared");
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: claudeRoot, SAGE_SHARED_HOME: shared, SAGE_TEST_PIDS: "{}" };
   const tool = createStateTool({ provider: "claude", defaultRoot: () => claudeRoot, legacyRoots: () => [{ provider: "claude", path: claudeRoot }, { provider: "codex", path: join(base, "codex-root") }] });
@@ -71,8 +68,7 @@ test("T1362: the move through the linked path takes a logbook that an older sage
   mkdirSync(real, { recursive: true });
   symlinkSync(join(base, "real"), join(base, "via"));
   const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
-  execFileSync("git", ["init", "-q", "-b", "main", real]);
-  execFileSync("git", ["-C", real, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  gitRepo(real);
   const run = (project, extra = {}) => (...args) => {
     const { code, text } = tool.command([...args, "--project", project], { ...env, ...extra }, { project, native: "test-chief" });
     if (code) throw new Error(text);
