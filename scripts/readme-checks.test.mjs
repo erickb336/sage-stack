@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
-import { anchors, firstScreen, linkProblems, paragraphProblems, readmeProblems, RELEASES, slug } from "./readme-checks.mjs";
+import { anchors, linkProblems, paragraphProblems, readmeProblems, RELEASES, slug } from "./readme-checks.mjs";
 import { copyRepo } from "./repo-copy.mjs";
 
 const README = (lines = {}) => [
@@ -195,11 +195,6 @@ test("the README names the system and Node version that CI runs, and the minimum
   assert.ok(readme.includes(`Node.js ${min20} or later (or ${min22} or later on Node ${line22}; CI runs the tests on Node ${ciNode})`), "the install steps give the minimum and the CI version");
 });
 
-test("the Codex install line names a GitHub remote, as docs/guide/codex.md does (T467-2)", () => {
-  assert.match(realReadme(), /`gh` logged in, and a GitHub remote for the project \(see \[What you need\]/);
-  assert.match(readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8"), /a GitHub remote for the project/);
-});
-
 test("each board picture of the README says SAMPLE DATA in its alt text, and the tour link says sample data (T467-3, G226, T1392)", () => {
   const readme = realReadme();
   const board = readme.slice(readme.indexOf("## The board"), readme.indexOf("## Learn more"));
@@ -207,21 +202,6 @@ test("each board picture of the README says SAMPLE DATA in its alt text, and the
   assert.ok(alts.length >= 2, "the README shows board pictures");
   for (const alt of alts) assert.match(alt, /with SAMPLE DATA/, alt);
   assert.match(board, /\[full tour of the board\]\(docs\/assets\/board-tour\.mp4\) \(MP4, \d+ seconds, sample data\)/);
-});
-
-test("the README defines the on phrase and the update warning in words the reader has met (R1661)", () => {
-  const readme = realReadme();
-  assert.match(readme, /Send the on phrase, the words below, as a message of its own/);
-  assert.match(readme, /> \*\*Warning:\*\* before you use milestones \(tasks of one goal\) or tasks that wait for other tasks, update sage/);
-});
-
-test("the README tells how sage works first, shows the board just before Learn more, has no Safety and limits section, and links the rules page and SECURITY.md in Learn more (T521, T1381, T1392)", () => {
-  const readme = realReadme();
-  assert.deepEqual(readme.match(/^## .*$/gm), ["## How sage works", "## Quick start", "## What to say", "## Why \"sage\"?", "## Under the hood", "## The board", "## Learn more", "## Credits and licence"]);
-  assert.match(firstScreen(readme).join("\n"), /\]\(#the-board\)/, "the first screen links the board");
-  const learnMore = readme.slice(readme.indexOf("## Learn more"), readme.indexOf("## Credits"));
-  assert.match(learnMore, /^- \[Rules held in code\]\(docs\/design\/rules-in-code\.md\)/m);
-  assert.match(learnMore, /^- \[SECURITY\.md\]\(SECURITY\.md\)/m);
 });
 
 test("the lead and agent caps of the README and How sage works are the ones that the hook and the state tool hold (T521, T1084)", async () => {

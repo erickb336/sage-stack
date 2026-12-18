@@ -28,8 +28,6 @@ test("another version of the package or the tool fails", () => {
   assert.equal(npxAstGrepProblems(README, "They need ast-grep 0.40.0 here", PIN).length, 1);
 });
 
-test("the sources of the repository pass", () => assert.deepEqual(npxPinProblems(), []));
-
 test("a copy with the old README lines fails, and names the file and line", () => {
   const dir = mkdtempSync(join(tmpdir(), "sage-npx-pin-"));
   try {

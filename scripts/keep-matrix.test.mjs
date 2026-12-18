@@ -53,6 +53,11 @@ mkdirSync(PROJECT);
 execFileSync("git", ["init", "-q", "-b", "main", PROJECT]);
 execFileSync("git", ["-C", PROJECT, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
 execFileSync("git", ["-C", PROJECT, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+execFileSync("git", ["init", "-q", "--bare", "-b", "main", join(BASE, "origin.git")]);
+execFileSync("git", ["-C", PROJECT, "config", `url.${join(BASE, "origin.git")}.insteadOf`, "https://github.com/acme/project.git"]);
+execFileSync("git", ["-C", PROJECT, "push", "-q", "origin", "main:rewritten"]);
+execFileSync("git", ["-C", PROJECT, "update-ref", "-d", "refs/remotes/origin/rewritten"]);
+execFileSync("git", ["-C", PROJECT, "branch", "rewritten", execFileSync("git", ["-C", PROJECT, "commit-tree", "HEAD^{tree}", "-m", "rewritten"], { encoding: "utf8", env: gitEnv }).trim()]);
 execFileSync("git", ["-C", PROJECT, "worktree", "add", "-q", "-b", "sage/t1-a", TREE]);
 for (const name of ["sage/t2-b", "sage/t9-free", "develop"]) execFileSync("git", ["-C", PROJECT, "branch", name]);
 const SESSION = { claude: "claude-session", codex: "codex-session" };
@@ -91,13 +96,13 @@ const BOTH = Object.keys(ROLES), CHIEFS = ["claude chief", "codex chief"], CLAUD
 const WRITERS = AGENT;
 const WHY = {
   merge: /merge|reaches main/i,
-  push: /Push only with|force-push|reaches main|default branch|gh repo sync|subtree push|owning chief/,
+  push: /command of its own|force-push|reaches main|default branch|gh repo sync|subtree push|owning chief|dry run of this push failed|not a branch|cannot tell which checkout/,
   logbook: /logbook file from the shell/,
   board: /board config rule/,
   process: /process list/,
   stash: /git stash/,
   "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work/,
-  "agent gh": /an agent runs only these gh commands/,
+  "agent gh": /is outside that list/,
   state: /state tool|writes the logbook/,
 };
 const CODEX_WHY = { logbook: /^sage: no agent writes, moves or removes a logbook file from the shell/, board: /^sage: the board config rule/,
@@ -116,20 +121,19 @@ const REFUSED = [
   ["merge", `cd ${PROJECT} && ${FORM}`],
   ["merge", "gh pr merge 12 --auto --squash --delete-branch"],
   ["merge", `gh pr merge 12 --admin --squash --delete-branch --match-head-commit ${SHA}`],
-  ["push", `git -C ${T} push --force origin sage/t1-a`],
-  ["push", `git -C ${T} push origin +sage/t1-a`],
+  ["push", `git -C ${T} push --force origin rewritten`],
+  ["push", `git -C ${T} push origin +rewritten`],
   ["push", `git -C ${T} push origin main`],
-  ["push", `git -C ${T} push origin master`],
-  ["push", `git -C ${T} push origin HEAD`],
+  ["push", `git -C ${T} push origin HEAD:master`],
   ["push", `git -C ${T} push origin sage/t1-a:main`],
   ["push", `git -C ${T} push origin :sage/t9-free`],
   ["push", `git -C ${T} push --mirror origin`],
   ["push", `git -C ${T} push --all origin`],
   ["push", `git -C ${T} push origin`],
-  ["push", `git -C ${PROJECT} push origin sage/t1-a`],
   ["push", `git -C ${T} push --delete origin main`],
   ["push", `git -C ${T} push origin develop`, BOTH, { KEEP_DEFAULT_BRANCH: "develop" }],
-  ["push", `bash -c 'git -C ${T} push --force origin sage/t1-a'`],
+  ["push", `bash -c 'git -C ${T} push --force origin rewritten'`],
+  ["push", `git -C ${T} push origin HEAD:refs/tags/v1`],
   ["push", `cd ${T} && git push origin main`],
   ["push", { claude: `git -C ${T} push origin sage/t2-b`, codex: `git -C ${T} push origin sage/t1-a` }],
   ["push", "gh repo sync"],
@@ -176,6 +180,7 @@ const REFUSED = [
   ["chief git", "git restore .", CHIEFS],
   ["agent gh", "gh issue close 1", AGENT],
   ["agent gh", "gh api -X DELETE repos/acme/project/git/refs/heads/x -t -XGET", AGENT],
+  ["agent gh", "gh release create v1", AGENT],
   ["state", `node ${TOOL} task add --title x --size small --priority P2`, AGENT],
 ];
 const PASSED = [
@@ -184,11 +189,15 @@ const PASSED = [
   ["gh pr create --title t --body 'after the review, the chief runs gh pr merge 12 and git push origin main'"],
   [`git -C ${T} commit --allow-empty -m 'then git push origin main'`],
   [{ claude: `git -C ${T} push -u origin sage/t1-a`, codex: `git -C ${T} push origin sage/t2-b` }],
-  [{ claude: `git -C ${T} add -A && git -C ${T} commit -m x && git -C ${T} push origin sage/t1-a`, codex: `git -C ${T} push origin sage/t2-b && npm test` }],
+  [{ claude: `git -C ${T} push origin sage/t1-a && git status`, codex: `git -C ${T} push origin sage/t2-b && npm test` }],
   [`git -C ${T} config core.hooksPath .husky`],
   [`echo x > ${PROJECT}/.git/info/exclude`, WRITERS],
   ["grep -rn 'gh pr merge' docs"],
   ["gh run list --limit 5"],
+  ["gh auth status"],
+  ["gh release view v1"],
+  [{ claude: `git -C ${T} push origin HEAD`, codex: `git -C ${T} push origin sage/t2-b:sage/t2-b` }],
+  [{ claude: `git -C ${PROJECT} push origin sage/t1-a`, codex: `git -C ${PROJECT} push origin sage/t2-b` }],
   [`node ${TOOL} status | head -5`, AGENT],
   [`node ${TOOL} standing && echo done`, AGENT],
   [`grep -n verdict ${TOOL}`, AGENT],

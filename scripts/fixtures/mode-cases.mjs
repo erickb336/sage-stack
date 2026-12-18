@@ -1,7 +1,15 @@
 export const NEAR_NOTE = /^sage: the user's message (?:did not switch, because a switch needs the exact phrase as the whole message\. Ask|names sage mode or autopilot with an on or off word, and did not switch\. Only if the user meant a switch, ask) the user to send (.+) alone, as a message of its own\. Tell the user only if the message was not a question\.$/m;
 export const S = ["sage mode"];
 export const S_ON = ["sage mode", "autopilot on"];
+export const BOTH_ON = "sage mode and autopilot on";
 export const PHRASE_CASES = [
+  ["both from off", [], BOTH_ON, "sage mode on, autopilot on", null],
+  ["both from sage mode", S, "  Sage Mode And Autopilot ON.\n", "sage mode on, autopilot on", null],
+  ["a quoted combined phrase", [], `"${BOTH_ON}"`, "sage mode off, autopilot off", '"sage mode" or "autopilot on"'],
+  ["combined with a request", [], `${BOTH_ON} and continue`, "sage mode off, autopilot off", '"sage mode" or "autopilot on"'],
+  ["near the combined phrase", [], "sage mode and autopilot on!", "sage mode off, autopilot off", '"sage mode" or "autopilot on"'],
+  ["the combined phrase after an explicit off", ["sage mode off"], BOTH_ON, "sage mode on, autopilot on", null],
+  ["off after the combined phrase", [BOTH_ON], "sage mode off", "sage mode off, autopilot off", null],
   ["the on phrase", [], "sage mode", "sage mode on, autopilot off", null],
   ["the on phrase with on", [], "sage mode on", "sage mode on, autopilot off", null],
   ["the on phrase in capitals", [], "SAGE MODE", "sage mode on, autopilot off", null],

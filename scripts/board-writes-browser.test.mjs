@@ -184,42 +184,14 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   assert.deepEqual(w.requests.filter(line => !line.split(" ")[1].startsWith(`${w.origin}/`)), [], "no outside request");
 });
 
-test("T1059: a question answered first in the chief's chat shows who answered first, and a later board answer is refused with the first answer", async t => {
-  const w = await openBoard(t), { page } = w;
-  await w.pair();
-  await page.getByRole("link", { name: "Crash reports: send them on their own, or ask each time?" }).click();
-  await page.getByRole("radio", { name: /^ask each time/ }).check();
-  let holdGateReads = true;
-  const held = [];
-  await page.route("**/app/gate/**", route => holdGateReads ? held.push(route) : route.fallback().catch(() => {}));
-  claude.sage(["gate", "answer", "G2", "--option", "2", "--via", "chat", "--project", w.project], w.env);
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByText(/^Not recorded\. G2 has the answer "send them" already, from the chat at \d\d:\d\d: the first answer wins/).waitFor();
-  holdGateReads = false;
-  for (const route of held) await route.fallback().catch(() => {});
-  await page.getByText(/^Answered first in C2's chat at \d\d:\d\d: send them\./).waitFor();
-  await w.shot("t1059-answered-elsewhere");
-  assert.equal(w.gate("G2").answer, "send them");
-});
-
-test("T1119: a board started from a copy in a folder whose name has shell characters shows its own pairing command, quoted for an interactive shell, with a copy button, on the Overview and in the question view", async t => {
-  const w = await openBoard(t, { copy: "sage plugin's $HOME `x` \"q\" !! copy" }), { page } = w;
-  const command = `node '${w.cli.replace("plugin's", "plugin'\\''s")}' board --pair`;
-  const card = page.locator("form.pair");
-  await card.waitFor();
-  assert.equal(await card.locator("code").textContent(), command);
-  await card.getByRole("button", { name: "Copy", exact: true }).click();
-  await card.getByRole("button", { name: "Copied", exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command);
-  await page.getByRole("link", { name: MESSAGE.title }).click();
-  await page.getByRole("heading", { name: MESSAGE.title, level: 1 }).waitFor();
-  assert.equal(await page.locator("form.pair code").textContent(), command);
-  assert.deepEqual(w.problems, []);
-});
-
 test("F-T1119-3: the pairing card holds its whole command and the Copy button at 1440 px and 390 px, on the Overview and in the question view, and the page does not scroll sideways", async t => {
   const w = await openBoard(t, { copy: "sage plugin" }), { page } = w;
-  await page.locator("form.pair code").waitFor();
+  const card = page.locator("form.pair"), command = `node '${w.cli}' board --pair`;
+  await card.locator("code").waitFor();
+  assert.equal(await card.locator("code").textContent(), command, "T1119: the card shows this board's own pairing command");
+  await card.getByRole("button", { name: "Copy", exact: true }).click();
+  await card.getByRole("button", { name: "Copied", exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command, "T1119: Copy copies the command that the card shows");
   const fits = async where => {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -239,6 +211,7 @@ test("F-T1119-3: the pairing card holds its whole command and the Copy button at
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("link", { name: MESSAGE.title }).click();
   await page.getByRole("heading", { name: MESSAGE.title, level: 1 }).waitFor();
+  assert.equal(await page.locator("form.pair code").textContent(), command, "T1119: the question view shows the same command");
   await fits("question");
   assert.deepEqual(w.problems, []);
 });

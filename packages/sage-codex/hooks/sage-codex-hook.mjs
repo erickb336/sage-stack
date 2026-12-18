@@ -16,6 +16,8 @@ const BOARD = join(ROOT, "board/cli.mjs");
 
 const CODEX_HOST = {
   name: "Codex",
+  confirmSwitch: true,
+  offWarning: "sage: in Codex, a merge that sage admitted before this off can still complete. Say so in the line that confirms the switch.",
   timing: "An on phrase typed while Codex works counts once Codex's record shows it in that turn. With autopilot on, sage merges a pull request by itself after its clean reviews and checks. To stop a merge now, press Esc: a merge whose call to GitHub has started still completes, and autopilot stays on. An off phrase sent with Enter stops merges from Codex's next step, but not a merge that sage already admitted. A phrase queued with Tab waits until the turn ends.",
   update: null,
 };
@@ -34,17 +36,15 @@ const UNKNOWN = `sage: the sage hook did not recognise this Codex event, so it s
 const HOOK_OFF = "sage: the sage hook is off (SAGE_HOOKS=off), so this phrase switched no mode. Start Codex without SAGE_HOOKS=off to use the phrases.";
 const DAMAGED_NOTE = 'sage: the sage mode file of this session was damaged, so sage mode and autopilot are now off. This is a normal session until the user sends "sage mode" alone, also if the history shows the chief role: you may change files yourself. Tell the user this in one line of your reply.';
 const FORK_NOTE = 'sage: this thread is a fork, so sage mode and autopilot are off in it, also if the history shows the chief role: this is a normal session, and you may change files yourself. If the history shows the chief role, tell the user in one line of your reply that sage mode is off in this fork, and that the message "sage mode" alone turns it on.';
-const OFF_IN_CODEX = "sage: in Codex, a merge that sage admitted before this off can still complete. Say so in the line that confirms the switch.";
-const onOff = (value) => (value ? "on" : "off");
 const still = (on) => (on ? "Autopilot is still on, from the user's earlier on phrase." : "Autopilot is still off.");
-const switchedNone = (on, why) => `sage: this request switched no mode, because ${why.cause}. ${still(on)} ${on ? "For a new on phrase to count" : "To turn autopilot on"}, ${onAgain(why.onStep)}.${why.also ? ` ${why.also}.` : ""}`;
+const switchedNone = (on, why, phrase) => `sage: this request switched no mode, because ${why.cause}. ${still(on)} ${on ? "For a new on phrase to count" : "To turn autopilot on"}, ${onAgain(why.onStep, phrase)}.${why.also ? ` ${why.also}.` : ""}`;
 const STEER = "sage: this on phrase joined the running turn. It counts once Codex's record shows it in this turn; until then, sage's merges wait. Say so in one line of your reply.";
-function activation(input, state, env) {
+function activation(input, state, env, phrase) {
   const record = readRecord(input.transcript_path);
   if (record.refused) return { why: record };
   let mark;
   try { mark = readState(markFile(modeDirectory(env), input.session_id)); } catch { mark = undefined; }
-  return hookOn(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid, previous: state.key });
+  return hookOn(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid, previous: state.key, phrase });
 }
 
 export function chiefText() {
@@ -88,10 +88,9 @@ export function handle(input, state, env = process.env) {
     if (input.source === "fork") return context(event, FORK_NOTE);
     return input.source === "compact" && state.sage ? context(event, chiefText()) : undefined;
   }
-  const on = PHRASES[exactPhrase(input.prompt)]?.autopilot === true;
-  const { why, key, steer } = on && state.sage ? activation(input, state, env) : {};
-  if (why) return context(event, switchedNone(state.autopilot, why));
-  const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
+  const phrase = exactPhrase(input.prompt), change = PHRASES[phrase];
+  const { why, key, steer } = change?.autopilot && (state.sage || change.sage) ? activation(input, state, env, phrase) : {};
+  if (why) return context(event, switchedNone(state.autopilot, why, phrase));
   const notes = switchModes({ owner: true, text: input.prompt, all: input.prompt }, state, { autopilotOn: () => AUTOPILOT_ON + protectionNote(state, input.cwd, env), host: CODEX_HOST });
   const asked = parseBoardIntent(input.prompt);
   if (asked) notes.push(boardNote(asked, input.cwd, CODEX_BOARD));
@@ -106,10 +105,6 @@ export function handle(input, state, env = process.env) {
     try { const others = sessionsLine(tool.sessionsHere(input.cwd, input.session_id, env)); if (others) notes.push(others); } catch {}
   }
   if (state.sage) notes.push(...admittedNotes(input, state, env));
-  if (was.autopilot && !state.autopilot) notes.push(OFF_IN_CODEX);
-  if (was.sage !== Boolean(state.sage) || was.autopilot !== Boolean(state.autopilot)) {
-    notes.push(`sage: confirm the switch to the user in one line of your reply: sage mode is ${onOff(state.sage)}, and autopilot is ${onOff(state.autopilot)}.`);
-  }
   return notes.length ? context(event, notes.join("\n\n---\n\n")) : undefined;
 }
 

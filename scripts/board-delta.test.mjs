@@ -14,7 +14,7 @@ import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 
 const APP = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url)));
 const GUARD = 30_000;
@@ -22,11 +22,12 @@ const BRIEF_GOAL = "Sample brief goal that only the task card shows";
 const ARTIFACT = "artifacts/sample-artifact-image-only-on-the-card.png";
 const ID = /^([0-9a-f]{16})\.(\d+)$/;
 
-function writeTables(project, tables) {
+function writeTables(project, tables, notify) {
   for (const [name, rows] of Object.entries(tables)) {
     const columns = TABLES[name], next = join(project, `${name}.next`);
     writeFileSync(next, [columns.join("\t"), ...rows.map(row => columns.map(column => row[column] ?? "").join("\t"))].join("\n") + "\n");
     renameSync(next, join(project, `${name}.tsv`));
+    notify?.(project, "rename", `${name}.tsv`);
   }
 }
 
@@ -40,20 +41,24 @@ function logbook() {
   return { dir, root, project, tables, sources: [{ id: "sample", path: root, label: "Sample" }] };
 }
 
-async function board(t, options = {}) {
+async function start(t, options, probe) {
   const { dir, root, project, tables, sources } = logbook();
-  const server = quietBoard({ sources, port: await boardCommandPort(), app: APP, ...options });
+  const server = quietBoard({ sources, port: await boardCommandPort(), app: APP, ...options }, { probe });
   t.after(async () => { if (options.holds) for (const slot of [0, 6].filter(slot => slot < options.holds.length)) { Atomics.store(options.holds, slot, 0); Atomics.notify(options.holds, slot); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   await server.ready();
-  const f = { dir, root, port, server, project, tables };
+  return { dir, root, port, server, project, tables };
+}
+
+async function board(t, options = {}) {
+  const f = await controlledWatches(({ probe }) => start(t, options, probe));
   const watch = connect(f); t.after(() => watch.close());
   await watch.until(frame => frame.model, "the board's first model");
   f.change = async (edit, seen) => {
     const from = watch.frames.length;
-    edit(tables); writeTables(project, tables);
+    edit(f.tables); writeTables(f.project, f.tables, f.notify);
     if (seen) await watch.until((frame, i) => i >= from && frame.model && seen(frame.model), "the change on a page");
-    await server.idle();
+    await f.server.idle();
   };
   return f;
 }
@@ -367,11 +372,12 @@ test("F-T1310-1: a change that a board thread made from a model that the board r
   const base = Atomics.load(holds, 1);
   Atomics.store(holds, 6, 1);
   const [edit, seen] = titled("Sample title while both threads wait");
-  edit(f.tables); writeTables(f.project, f.tables);
+  edit(f.tables); writeTables(f.project, f.tables, f.notify);
   await held(holds, base + 1);
   const copy = join(f.dir, "second-app-abc124");
   cpSync(f.project, copy, { recursive: true });
   renameSync(copy, join(f.root, "second-app-abc124"));
+  f.notify(f.root, "rename", "second-app-abc124");
   await held(holds, base + 2);
   Atomics.notify(holds, 6, 1);
   await page.until(frame => frame.event === "delta" && seen(frame.model), "the first thread's change");

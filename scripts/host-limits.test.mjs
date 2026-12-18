@@ -76,7 +76,9 @@ test("T1214 F-T1214-12: with time left on the deadline, a GitHub read slower tha
   const fakes = join(dir, "bin"), repo = join(dir, "repo"), env = { ...process.env, HOME: dir };
   mkdirSync(fakes);
   writeFileSync(join(fakes, "gh"), `#!${process.execPath}\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n`, { mode: 0o755 });
-  for (const args of [["init", "-q", "-b", "sage/t9-push", repo], ["-C", repo, "remote", "add", "origin", "https://github.com/acme/project.git"]]) assert.equal(spawnSync("git", args, { env }).status, 0);
+  const bare = join(dir, "origin.git");
+  for (const args of [["init", "-q", "-b", "sage/t9-push", repo], ["init", "-q", "--bare", bare], ["-C", repo, "remote", "add", "origin", "https://github.com/acme/project.git"],
+    ["-C", repo, "config", `url.${bare}.insteadOf`, "https://github.com/acme/project.git"], ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]]) assert.equal(spawnSync("git", args, { env }).status, 0, args.join(" "));
   process.env.PATH = `${fakes}:${path}`;
   startDeadline("codex");
   const said = createPushPolicy().pushProblem(`git -C ${repo} push -u origin sage/t9-push`, repo);

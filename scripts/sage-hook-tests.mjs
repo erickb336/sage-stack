@@ -10,7 +10,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { NEAR_NOTE, PHRASE_CASES, S, S_ON } from "./fixtures/mode-cases.mjs";
+import { BOTH_ON, NEAR_NOTE, PHRASE_CASES, S, S_ON } from "./fixtures/mode-cases.mjs";
 import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { REPORT_FIELDS } from "../packages/sage-core/report.mjs";
@@ -128,7 +128,11 @@ const checkout = (branch) => {
   spawnSync("git", ["init", "-q", "-b", branch, dir]);
   spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]);
   spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/acme/project.git"]);
+  spawnSync("git", ["init", "-q", "--bare", `${dir}.git`]);
+  spawnSync("git", ["-C", `${dir}.git`, "config", "receive.advertisePushOptions", "true"]);
+  spawnSync("git", ["-C", dir, "config", `url.${dir}.git.insteadOf`, "https://github.com/acme/project.git"]);
   installMergeHead(dir);
+  spawnSync("git", ["-C", dir, "branch", "main"]);
   spawnSync("git", ["-C", dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
   return dir;
 };
@@ -522,9 +526,8 @@ test("the total cap counts the agents of all projects, and each refusal is logge
   assert.equal(lines[1].slice(25), "alpha 5 total 20/20");
 });
 
-const FORCE = /^sage: sage mode never force-pushes\. .*Push only with git \[-C <dir>\] push/;
-const TO_MAIN = /^sage: work reaches main only through a pull request\. .*Push only with git \[-C <dir>\] push/;
-const NOT_FORM = /^sage: .*Push only with git \[-C <dir>\] push \[-u\] \[--no-follow-tags\] \[-o <option>\] <remote> <branch>/;
+const FORCE = /^sage: sage mode never force-pushes\. Push a new commit instead\.$/;
+const TO_MAIN = /^sage: work reaches main only through a pull request\. Push the task's branch and open a pull request\./;
 const wrongRefusals = (s, cases, expected, cwd) => cases.flatMap((command) => {
   const reason = denied(s.send(bash(command, cwd))) ?? "allowed";
   return expected.test(reason) ? [] : [`${command} -> ${reason}`];
@@ -535,181 +538,162 @@ test("a push to main is refused in any position: behind a wrapper, a shell keywo
   s.send(prompt("sage mode"));
   const toMain = [
     "git push origin main",
-    "git push -u origin master",
+    "git push -u origin HEAD:master",
     "git push origin 'main'",
-    'git push origin "x:main"',
-    "git push origin HEAD:main",
+    'git push origin "claude/t1:main"',
     "git push origin HEAD:Main",
-    "git push origin HEAD:heads/main",
-    "git push origin x:refs/heads/master",
-    "git push origin HEAD:refs/heads/main",
-    "git push origin :main",
+    "git push origin claude/t1:refs/heads/master",
     "git push origin @:main",
     "git push origin ma\\in",
-    "git push --delete origin main",
-    "git push origin --delete main",
-    "git push origin main --dry-run",
+    "git push origin main --porcelain",
     "git push origin -- main",
     "git push origin HEAD:refs/heads/feat/x HEAD:refs/heads/main",
     "git push --all origin",
-    "git push --mirror",
     "git push --branches origin",
     "git --no-pager push origin main",
-    "git --namespace=x push origin main",
-    'git -c core.sshCommand="ssh -i k" push origin main',
-    "cd /x && git -C /x -c push.default=current push origin main",
+    `cd ${FEATURE} && git -C ${FEATURE} -c push.default=current push origin main`,
     "/usr/bin/git push origin main",
     "GIT_TRACE=1 git push origin main",
-    "env -i git push origin main",
     "env -u X git push origin main",
-    "env -C w git push origin main",
-    "sudo git push origin main",
+    `env -C ${FEATURE} git push origin main`,
     "nice git push origin main",
     "timeout 120 git push origin main",
-    "caffeinate git push origin main",
     "command -p git push origin main",
     "time git push origin main",
-    "eval git push origin HEAD:main",
     "if git push origin main; then echo ok; fi",
     "! git push origin main",
-    "for r in origin up; do git push $r main; done",
     "until git push origin main; do sleep 1; done",
     "while ! git push origin main; do sleep 2; done",
-    "(cd w && git push origin main)",
+    `(cd ${FEATURE} && git push origin main)`,
     "{ git push origin main; }",
     "git push origin main>/dev/null",
     "git push origin main&>/dev/null",
-    "git push origin main >/dev/null",
     "git push origin main 2>&1",
     "git push origin main 2>/dev/null || true",
-    "cd w && git push origin main 2>&1 | tail -5",
+    `cd ${FEATURE} && git push origin main 2>&1 | tail -5`,
     "git push origin main;",
     "git push origin main&& echo ok",
   ];
-  const force = [
-    "git push --force origin claude/t1",
-    "git -C /x push -f",
-    "git push -fu origin claude/t1",
-    "git push -uf origin x",
-    "git push origin feat -f",
-    "git push origin +claude/t1",
-    "git push origin '+x'",
-    'git push origin "+HEAD:main"',
-    "git push origin +main:main",
-    'git push "--force" origin x',
-    "git push --forc origin x",
-    "git push --force-with-lease=feat:abc origin feat",
-    "git -C w push --force-with-lease origin x",
-    "GIT_TRACE=1 git push origin +x",
-    "sudo git push --force origin feat",
-    "timeout 60 git push --force origin x",
-    "env -u X git push -f origin feat",
-  ];
-  const notForm = [
+  const refused = [
+    "eval git push origin HEAD:main",
     "bash -c 'git push origin main'",
+    "git -c core.askPass=true push origin main", "git -c remote.origin.push=HEAD:main push origin",
+    "git -c remote.origin.mirror=true push origin", "git commit -m x && git push -u origin claude/t1",
+    "git log origin/main..HEAD && git push origin claude/t1",
     "bash -lc 'git push origin main'",
-    "bash -e -c 'git push -f origin feat'",
     'sh -c "eval git push origin main"',
-    "xargs git push origin < /dev/null main",
-    "xargs git push origin <<< main",
-    "bash <<'EOF'\ngit push origin main\nEOF",
-    "git push",
-    "git push origin",
-    "git push origin HEAD",
-    "git push -u origin HEAD",
-    "git push --set-upstream origin HEAD",
-    "git push origin @",
     "git push origin $BR",
-    'git push origin "$(echo main)"',
     "git push origin `git branch --show-current`",
-    "git push origin 'refs/heads/*:refs/heads/*'",
-    "git push origin '*:*'",
-    "git push --prune origin 'refs/heads/*:refs/heads/*'",
-    "git push origin HEAD:claude/main-fix",
-    "git push origin feat/x:feat/x",
-    "git push --tags origin",
-    "git push upstream feat",
-    "git push --repo=origin feat/x",
-    "git config remote.origin.push HEAD:main; git push",
-    "git -c remote.origin.push=HEAD:main push",
+    "git push --mirror",
+    "git push --forc origin claude/t1",
+    "git push upstream claude/t1",
+    "for r in origin up; do git push $r main; done",
   ];
-  assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, force, FORCE), ...wrongRefusals(s, notForm, NOT_FORM)], []);
+  assert.deepEqual([...wrongRefusals(s, toMain, TO_MAIN), ...wrongRefusals(s, refused, /^sage: /)], []);
 });
 
-test("T1429: with the project's setting stable=yes, a push to stable, or to a tag named stable, is refused in every form; with the setting off, the hook leaves stable alone", () => {
+test("T1498: a push that rewrites the remote branch is refused in every form; git's dry run marks it", () => {
+  const s = session();
+  s.send(prompt("sage mode"));
+  const dir = checkout("claude/t1");
+  const git = (...args) => assert.equal(spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args]).status, 0, args.join(" "));
+  git("push", "-q", "origin", "claude/t1");
+  git("commit", "-q", "--amend", "--allow-empty", "-m", "rewritten");
+  const force = [
+    "git push --force origin claude/t1",
+    `git -C ${dir} push -f`,
+    "git push -fu origin claude/t1",
+    "git push origin claude/t1 -f",
+    "git push origin +claude/t1",
+    "git push origin '+HEAD:claude/t1'",
+    'git push "--force" origin claude/t1',
+    "git push --force-with-lease origin claude/t1",
+    "GIT_TRACE=1 git push origin +claude/t1",
+    "timeout 60 git push --force origin claude/t1",
+    "env -u X git push -f origin claude/t1",
+  ];
+  git("branch", "--set-upstream-to=origin/claude/t1");
+  assert.deepEqual(wrongRefusals(s, force, FORCE, dir), []);
+  assert.match(denied(s.send(bash("git push origin claude/t1", dir))) ?? "allowed", /^sage: git's dry run of this push failed, so the hook refuses the push\. Nothing was sent\./, "without force, git refuses it itself");
+});
+
+test("T1429: with the project's setting stable=yes, a push to stable is refused in every form; with the setting off, the hook leaves stable alone", () => {
   const s = session();
   s.send(prompt("sage mode"));
   const tool = (...args) => spawnSync("node", [TOOL, ...args, "--project", FEATURE], { encoding: "utf8", env: s.vars });
-  const TO_STABLE = /^sage: stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs, and no tag takes its name\. .*Push only with git \[-C <dir>\] push/;
-  const toStable = ["git push origin stable", "git push origin refs/heads/stable", "git push origin HEAD:stable", "git push origin feat:refs/heads/stable",
-    "git push origin stable:refs/heads/stable", "git push --delete origin stable", "git push origin :stable", "sudo git push origin stable",
-    "git push origin refs/tags/stable", "git push origin stable:refs/tags/stable", "git push origin v1:refs/tags/stable", "git push --delete origin refs/tags/stable"];
+  const TO_STABLE = /^sage: stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs\. Push the task's branch and open a pull request\.$/;
+  const toStable = ["git push origin HEAD:stable", "git push origin claude/t1:refs/heads/stable", "git push origin HEAD:Stable", "sudo git push origin HEAD:stable"];
   assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "no logbook: the setting is off");
   assert.equal(tool("init").status, 0);
   assert.deepEqual(toStable.filter((command) => TO_STABLE.test(denied(s.send(bash(command))) ?? "")), [], "a logbook with the setting off");
   assert.equal(tool("config", "stable=yes").status, 0);
-  assert.deepEqual([...wrongRefusals(s, toStable, TO_STABLE), ...wrongRefusals(s, ["git push origin +stable", "git push -f origin feat:stable"], FORCE)], []);
+  assert.deepEqual(wrongRefusals(s, toStable, TO_STABLE), []);
+  assert.equal(denied(s.send(bash("git push origin HEAD:stable-notes"))), undefined, "a branch whose name starts with stable");
 });
 
-test("a plain push of a feature branch passes: -u, a quoted name, -C, -o, --no-follow-tags, --delete, and a list around it", () => {
-  const s = session();
+function fixedPushCheckouts(...dirs) {
+  const reads = {};
+  for (const dir of dirs) {
+    for (const words of [["config", "-z", "--list"], ["rev-parse", "--abbrev-ref", "HEAD"]]) {
+      const args = ["-C", dir, ...words];
+      reads[JSON.stringify(args)] = execFileSync("git", args, { encoding: "utf8" });
+    }
+  }
+  const fixture = new URL("./fixtures/push-checkouts.mjs", import.meta.url);
+  return {
+    SAGE_TEST_PUSH_READS: JSON.stringify(reads),
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${fixture.href}`,
+  };
+}
+
+test("a push of the task's branch passes in any form that sends only that branch, also from a checkout of main", () => {
+  const s = session(fixedPushCheckouts(FEATURE, MAIN_CHECKOUT));
   s.send(prompt("sage mode"));
   const pass = [
     "git push -u origin claude/t1",
-    "git push origin feat",
-    "git push origin 'feat'",
-    'git push -u origin "claude/t4-step0"',
-    'git push -u origin "feat/t4 step0"',
-    "git push origin feature/main-fix",
-    "git push origin main-fix",
-    "git push --set-upstream origin claude/t4",
-    "git push --no-follow-tags -o ci.skip origin feat",
-    "git push -o ci.skip origin feat/x",
-    "git push --push-option=main origin feat/x",
-    "git push -q --no-verify -u origin feat/x",
-    "git push --delete origin feat/old",
-    "git push origin --delete feat/old",
+    "git push origin 'claude/t1'",
+    'git push -u origin "claude/t1"',
+    "git push origin HEAD",
+    "git push -u origin HEAD",
+    "git push origin HEAD:claude/t1",
+    "git push origin HEAD:feature/main-fix",
+    "git push origin @:main-fix",
+    "git push --set-upstream origin claude/t1",
+    "git push --no-follow-tags -o ci.skip origin claude/t1",
+    "git push --push-option=main origin claude/t1",
+    "git push -q --no-verify -u origin claude/t1",
+    "git push --porcelain origin claude/t1",
     `git -C ${FEATURE} push -u origin claude/t1`,
-    "git push origin feat/x 2>&1 | tail -5",
-    "git commit -m 'never git push origin main' && git push -u origin feat",
-    "git log origin/main..HEAD && git push origin feat",
-    `cd ${FEATURE} && git push -u origin feat/x && gh pr create --title t --body 'never push to main'`,
+    "git push origin claude/t1 2>&1 | tail -5",
+    `cd ${FEATURE} && git push -u origin claude/t1 && gh pr create --title t --body 'never push to main'`,
     "gh pr create --title x --body \"$(cat <<'B'\ngit push origin main is refused.\nB\n)\"",
     "echo 'git push origin main is refused'",
     "git log --oneline --grep push",
   ];
-  for (const command of pass) assert.equal(s.send(bash(command)), undefined, command);
-});
-
-test("a push from a checkout of main or master is refused; a push with -C or after cd into a worktree passes", () => {
-  const s = session();
-  s.send(prompt("sage mode"));
-  const ON_MAIN = /^sage: this checkout is on main\. Push from the task's worktree, on the task's branch\. Push only with/;
-  assert.match(denied(s.send(bash("git push -u origin claude/t1", MAIN_CHECKOUT))) ?? "", ON_MAIN);
-  assert.match(denied(s.send(bash(`git -C ${MAIN_CHECKOUT} push origin claude/t1`))) ?? "", ON_MAIN);
-  assert.match(denied(s.send(bash(`cd ${MAIN_CHECKOUT} && git push origin claude/t1`))) ?? "", ON_MAIN);
-  assert.equal(s.send(bash(`git -C ${FEATURE} push -u origin claude/t1`, MAIN_CHECKOUT)), undefined);
-  assert.equal(s.send(bash(`cd ${FEATURE} && git push -u origin claude/t1`, MAIN_CHECKOUT)), undefined);
-  assert.equal(s.send(bash("git push --delete origin claude/t1", MAIN_CHECKOUT)), undefined, "deleting a feature branch is not a push of the checkout");
+  for (const command of pass) assert.equal(denied(s.send(bash(command))), undefined, command);
+  assert.equal(denied(s.send(bash(`git -C ${FEATURE} push origin claude/t1`, MAIN_CHECKOUT))), undefined, "the checkout of main may push a task's branch");
+  assert.equal(denied(s.send(bash("git push origin HEAD:claude/t9-from-main", MAIN_CHECKOUT))), undefined);
 });
 
 test("T536: no push reaches the default branch through a remote with another name; the task's branch goes to any remote", () => {
-  const s = session();
-  s.send(prompt("sage mode"));
   const dir = checkout("claude/t1");
   const git = (...args) => assert.equal(spawnSync("git", ["-C", dir, ...args]).status, 0, args.join(" "));
   git("remote", "rename", "origin", "github");
   git("symbolic-ref", "refs/remotes/github/HEAD", "refs/remotes/github/main");
+  const checkoutReads = fixedPushCheckouts(dir);
+  const s = session(checkoutReads);
+  s.send(prompt("sage mode"));
   const refused = (command, why) => assert.match(denied(s.send(bash(command, dir))) ?? "allowed", why, command);
   const passes = (command) => assert.equal(denied(s.send(bash(command, dir))), undefined, command);
-  for (const command of ["git push github HEAD:main", "git push github :main", "git push github HEAD:refs/heads/main", "git push --all github"]) refused(command, TO_MAIN);
-  refused("git push https://github.com/acme/project.git claude/t1", /^sage: push to a remote of this checkout/);
+  for (const command of ["git push github HEAD:main", "git push github HEAD:refs/heads/main", "git push --all github"]) refused(command, TO_MAIN);
+  refused(`git push ${MAIN_CHECKOUT}.git claude/t1`, /before the dry run/);
   git("branch", "topic");
   git("branch", "trunk");
   passes("git push -u github claude/t1");
   passes("git push github topic");
-  passes("git config push.default upstream && git push github claude/t1");
-  passes("git fetch --set-upstream github main && git push github claude/t1");
+  refused("git config push.default upstream && git push github claude/t1", /command of its own/);
+  refused("git -c push.default=upstream -c branch.claude/t1.remote=github -c branch.claude/t1.merge=refs/heads/main push", /before the dry run/);
+  refused("git fetch --set-upstream github main && git push github claude/t1", /command of its own/);
   refused("printf x > .git/info/exclude", CHIEF_SHELL);
   passes("git ship");
   assert.equal(denied(s.send(tool("Bash", { command: "git status", description: "git push --force github main" }, { cwd: dir }))), undefined, "a description runs nothing");
@@ -718,13 +702,13 @@ test("T536: no push reaches the default branch through a remote with another nam
   refused("cd ~ && gh repo sync", /^sage: gh repo sync writes a branch on GitHub/);
   passes("op run -- gh repo sync");
   passes("cp /usr/bin/git /tmp/git-copy");
-  const trunk = session({ FAKE_DEFAULT_BRANCH: "trunk" });
+  const trunk = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "trunk" });
   trunk.send(prompt("sage mode"));
   const trunkSays = (command) => denied(trunk.send(bash(command, dir))) ?? "allowed";
   assert.match(trunkSays("git push github trunk"), /^sage: trunk is the default branch of github: work reaches main only through a pull request/);
   assert.equal(trunkSays("git push github topic"), "allowed");
   assert.equal(trunkSays("git push github claude/t1"), "allowed");
-  const unread = session({ FAKE_DEFAULT_BRANCH: "fail" });
+  const unread = session({ ...checkoutReads, FAKE_DEFAULT_BRANCH: "fail" });
   unread.send(prompt("sage mode"));
   assert.match(denied(unread.send(bash("git push github claude/t1", dir))) ?? "allowed", /^sage: the hook cannot read the default branch of acme\/project from GitHub/);
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(dir, ".git/info/exclude"), content: "x" }, { cwd: dir }), ...AGENT })), undefined);
@@ -733,7 +717,7 @@ test("T536: no push reaches the default branch through a remote with another nam
 const FAKE_GH = (() => {
   const dir = mkdtempSync(join(tmpdir(), "sage-fake-gh-"));
   writeFileSync(
-    join(dir, "gh"),
+    join(dir, "other.cjs"),
     `#!/usr/bin/env node
 const fs = require("fs");
 const args = process.argv.slice(2);
@@ -745,12 +729,6 @@ if (args[0] === "pr" && args[1] === "view") {
   else process.stdout.write(JSON.stringify({ headRefName: head, isCrossRepository: process.env.FAKE_PR_FORK === "1" }));
   return;
 }
-if (args[0] === "api" && args.at(-1) === ".default_branch") {
-  const name = process.env.FAKE_DEFAULT_BRANCH ?? "main";
-  if (name === "fail" || process.env.GH_HOST || process.env.GH_REPO) process.exit(1);
-  process.stdout.write(name + "\\n");
-  return;
-}
 if (args[0] !== "sleep" && args[0] !== "stubborn") process.exit(1);
 const stubborn = args[0] === "stubborn";
 if (stubborn) process.on("SIGTERM", () => {});
@@ -758,18 +736,20 @@ setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), s
 `,
     { mode: 0o755 },
   );
-  return dir;
-})();
-const PREPARED_GH = (() => {
-  const dir = join(FAKE_GH, "first");
-  mkdirSync(dir);
   writeFileSync(join(dir, "gh"), `#!/bin/sh
-if [ "$1" != api ] || [ "$4" != --include ]; then exec "$FAKE_GH_OTHER" "$@"; fi
-[ "$#" = 5 ] && [ "$2" = --hostname ] && [ "$3" = github.com ] && [ -z "$GH_HOST$GH_REPO" ] || exit 1
+other="\${0%/*}/other.cjs"
+if [ "$1" != api ] || [ "$2" != --hostname ]; then exec "$other" "$@"; fi
+[ "$3" = github.com ] && [ -z "$GH_HOST$GH_REPO" ] || exit 1
+if [ "$#" = 6 ] && [ "$5" = --jq ] && [ "$6" = .default_branch ]; then
+  [ "$FAKE_DEFAULT_BRANCH" != fail ] || exit 1
+  printf '%s\\n' "\${FAKE_DEFAULT_BRANCH-main}"
+  exit 0
+fi
+[ "$#" = 5 ] && [ "$4" = --include ] && [ -n "$FAKE_GH_ANSWERS" ] || exit 1
 while read -r endpoint index result; do
   [ "$endpoint" = "$5" ] || continue
   case "$result" in
-    sleep|stubborn) exec "$FAKE_GH_OTHER" "$result" ;;
+    sleep|stubborn) exec "$other" "$result" ;;
   esac
   cat "$FAKE_GH_ANSWERS.$index" || exit 1
   exit "$result"
@@ -791,7 +771,7 @@ const BLANK = {
   [`repos/o/r/git/trees/${TREE_SHA}?recursive=1`]: { status: 200, body: { sha: TREE_SHA, truncated: false, tree: blobs(Array.from({ length: 12 }, (_, n) => `f${String(n + 1).padStart(2, "0")}`)) } },
 };
 const firstSession = (env = {}) => {
-  const s = session({ PATH: `${PREPARED_GH}:${process.env.PATH}`, FAKE_GH_OTHER: join(FAKE_GH, "gh"), ...env });
+  const s = session(env);
   const answers = join(s.dir, "answers");
   s.vars.FAKE_GH_ANSWERS = answers;
   s.github = (more = {}) => {
@@ -816,7 +796,7 @@ const NOT_FIRST = (why) => new RegExp(`^sage: this command creates main on githu
 
 test("the first creation of main on GitHub, in the one gh api form, asks the user with the literal destination (T24)", () => {
   const s = firstSession({ GH_HOST: "ghe.example.com", GH_REPO: "evil/repo" });
-  const off = session({ PATH: `${FAKE_GH}:${process.env.PATH}` });
+  const off = session();
   assert.equal(off.send(bash(CREATE)), undefined, "outside sage mode the hook judges nothing");
   assert.equal(asked(s.send(bash(CREATE))), ASKED, "GH_HOST and GH_REPO in the session do not change where the hook looks");
   const bare = mkdtempSync(join(tmpdir(), "sage-no-repo-"));
@@ -928,7 +908,7 @@ test("a commit answer with no list of parents gets its own reason, not that it h
   assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST(`GitHub's answer for commit ${ROOT_SHA} has no list of parents\\. `));
 });
 
-const AGENT_GH = /^sage: an agent runs only these gh commands/;
+const AGENT_GH = /^sage: an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "gh [^"]+" is outside that list\.$/;
 test("only the exact gh api form from the main session can ask; no other form asks (T24 DESTINATION-NOT-BOUND, MULTI-URL-ORIGIN)", () => {
   const s = firstSession();
   const agent = { agent_id: "a1", agent_type: "sage:implementer" };
@@ -1002,7 +982,7 @@ test("the chief's lock step, branch protection and its read-back for main or mas
 
 test("a git upload of main gets the old refusal and names the gh api form (T24)", () => {
   const s = firstSession();
-  for (const command of [`git push origin ${ROOT_SHA}:refs/heads/main`, "git push -u origin main", `git -C ~/proj push origin ${ROOT_SHA}:refs/heads/main`]) {
+  for (const command of ["git push origin HEAD:refs/heads/main", "git push -u origin main", `git -C ${FEATURE} push origin claude/t1:refs/heads/main`]) {
     const reason = denied(s.send(bash(command))) ?? "allowed";
     assert.match(reason, TO_MAIN, command);
     assert.ok(reason.includes(FIRST_FORM), reason);
@@ -1012,7 +992,7 @@ test("a git upload of main gets the old refusal and names the gh api form (T24)"
 test("a push command that the hook cannot read is refused with what to do (F-R90-4)", () => {
   const s = session();
   s.send(prompt("sage mode"));
-  assert.match(denied(s.send(bash("git push origin 'feat"))) ?? "", /^sage: the hook cannot read this command \(an open quote\), so it refuses it\. Close each quote, substitution and heredoc\. Its text names a push\. Push only with git \[-C <dir>\] push/);
+  assert.match(denied(s.send(bash("git push origin 'feat"))) ?? "", /^sage: the hook cannot read this command \(an open quote\), so it refuses it\. Close each quote, substitution and heredoc\. Its text names a push\. Write the push as a plain git push\.$/);
   assert.equal(denied(s.send(bash("echo 'it"))), "sage: the hook cannot read this command (an open quote), so it refuses it. Close each quote, substitution and heredoc.", "a command with no push is not the push rule's: the chief's write rule refuses a line that it cannot read (T960), with its cause and way (F-T1210-14)");
 });
 
@@ -1051,17 +1031,17 @@ test("the merge rule and the push rule hold for every tool that runs a command: 
   s.send(prompt("sage mode"));
   const exact = `gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`;
   const notForm = "gh pr merge 41 --squash --delete-branch";
-  const force = "git push --force origin claude/t1";
+  const force = "git push origin HEAD:main";
   const viaBash = { notForm: denied(s.send(bash(notForm))), exact: denied(s.send(bash(exact))), force: denied(s.send(bash(force))) };
   assert.match(viaBash.notForm, /add --match-head-commit/);
   assert.match(viaBash.exact, /^sage: autopilot is off, so the user merges/);
-  assert.match(viaBash.force, FORCE);
+  assert.match(viaBash.force, TO_MAIN);
   for (const name of ["Monitor", "PowerShell", "mcp__terminal__run_in_terminal"]) {
     const run = (command, extra = {}) => denied(s.send(tool(name, { command, description: "d" }, { cwd: FEATURE, ...extra })));
     assert.equal(run(notForm), viaBash.notForm, `${name}: a merge that is not the form`);
     assert.equal(run(exact), viaBash.exact, `${name}: the chief's exact merge with autopilot off`);
     assert.equal(run(exact, AGENT), "sage: an agent never merges. Report the pull request as ready.", `${name}: an agent's exact merge`);
-    assert.equal(run(force), viaBash.force, `${name}: a force-push`);
+    assert.equal(run(force), viaBash.force, `${name}: a push to main`);
     assert.equal(run("echo hi"), undefined, `${name}: a harmless command`);
   }
 });
@@ -1268,6 +1248,16 @@ const OFF = "autopilot off";
 test("owner: a plain prompt in the captured 7-field input is the owner's, and switches autopilot on", async () => {
   assert.equal(await modesAfter([...IN_SAGE_MODE, CAPTURED(ON)]), "sage mode on, autopilot on");
   assert.equal(await modesAfter([CAPTURED("sage mode")]), "sage mode on, autopilot off");
+  const both = await modesAfter([CAPTURED(BOTH_ON)], { notes: true });
+  assert.equal(both.modes, "sage mode on, autopilot on");
+  assert.equal(both.note.match(/confirm the switch/g)?.length, 1);
+  assert.match(both.note, /sage mode is on, and autopilot is on\./);
+  for (const message of [CAPTURED(QUEUED(BOTH_ON)), CAPTURED(HAND_BACK(BOTH_ON)), { ...CAPTURED(BOTH_ON), agent_id: "worker" }]) {
+    assert.equal(await modesAfter([message]), "sage mode off, autopilot off");
+  }
+  const stopped = await modesAfter([CAPTURED(`${BOTH_ON}\n${QUEUED(OFF)}`)], { notes: true });
+  assert.equal(stopped.modes, "sage mode on, autopilot off");
+  assert.match(stopped.note, /sage mode is on, and autopilot is off\./);
 });
 
 test("owner: an agent's hand-back report or a task notification with a phrase switches nothing; the owner's text after it does", async () => {
@@ -2757,8 +2747,8 @@ test("R466-PROCSUB: a process substitution is read as commands of its own, not a
   s.send(prompt("sage mode"));
   const withGh = session();
   withGh.send(prompt("sage mode"));
-  assert.equal(withGh.send(bash("cat <(git log) <(git status); git push origin t100-x")), undefined);
-  assert.equal(withGh.send(bash("comm <(git branch) <(git branch -r); git push origin t100-x")), undefined);
+  assert.match(denied(withGh.send(bash("cat <(git log) <(git status); git push origin claude/t1"))) ?? "", /command of its own/);
+  assert.match(denied(withGh.send(bash("comm <(git branch) <(git branch -r); git push origin claude/t1"))) ?? "", /command of its own/);
   assert.match(denied(s.send(bash("diff <(git push origin main) x"))) ?? "", TO_MAIN);
   assert.equal(await refusal("diff <(sort a) <(sort b) | grep kill"), undefined);
   for (const command of ["diff <(top) x", "tee >(kill 1) < f", "cat <(echo $(top))"]) assert.match((await refusal(command)) ?? "", /standing order 14/, command);
@@ -2770,11 +2760,11 @@ test("R466-FAILCLOSED: a line the reader cannot read, or text nested past 3 leve
   const unreadable = ["(case x in a) %", "( %", "case x in a) %", "x=$(case x in a) %)", "(case x in a) % )", "case x in (% x) :;; esac"];
   for (const command of unreadable) {
     const lead = /^(?:sage: )?the hook cannot read this command \([^)]+\), so it refuses it\. (?:Close each \( with a \)|End each case with esac, and give each case pattern one word)\. Its text names /;
-    assert.match(denied(s.send(bash(command.replace("%", "git push origin main")))) ?? "", new RegExp(`${lead.source}a push\\. Push only with`), command);
+    assert.match(denied(s.send(bash(command.replace("%", "git push origin main")))) ?? "", new RegExp(`${lead.source}a push\\. Write the push as a plain git push\\.`), command);
     assert.match(denied(s.send(bash(command.replace("%", "gh pr merge 1")))) ?? "", new RegExp(`${lead.source}a merge\\. Merge only with gh pr merge <n>`), command);
     assert.match((await refusal(command.replace("%", "kill 1"))) ?? "", new RegExp(`${lead.source}a process program \\("kill"\\)\\. An agent never signals or controls a real process`), command);
     assert.equal(await refusal(command.replace("%", "ps")), undefined, `a look names nothing that a rule guards (G233): ${command}`);
-    assert.match((await refusal(command.replace("%", "gh pr view 1"))) ?? "", new RegExp(`${lead.source}gh\\. An agent runs only these gh commands`), command);
+    assert.match((await refusal(command.replace("%", "gh pr view 1"))) ?? "", new RegExp(`${lead.source}gh\\. An agent runs gh reads`), command);
     assert.match((await refusal(command.replace("%", "git stash"))) ?? "", new RegExp(`${lead.source}git stash\\. An agent never runs git stash`), command);
     assert.equal(await refusal(command.replace("%", "ls")), undefined, `names nothing that a rule guards: ${command}`);
   }
@@ -3777,9 +3767,9 @@ test("F-T815-14: a long word keeps its start and its end, so the root part shows
 test("F-T815-17, F-T815-6: command -v and -V run nothing; gh api with a bundled -iX reads its method", async () => {
   for (const command of ["command -v gh", "command -V ps", "command -v ps && echo found", "command -pv kill"]) assert.equal(await refusal(command), undefined, command);
   assert.match((await refusal("command kill 1")) ?? "", /standing order 14/, "command <program> runs it");
-  assert.match((await refusal("command gh pr close 1")) ?? "", /"gh pr close" is not one of them/);
+  assert.match((await refusal("command gh pr close 1")) ?? "", /"gh pr close" is outside that list\.$/);
   for (const [command, method] of [["gh api -iXDELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX DELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX POST repos/o/r/issues", "POST"]]) {
-    assert.match((await refusal(command)) ?? "", new RegExp(`"gh api ${method}" is not one of them`), command);
+    assert.match((await refusal(command)) ?? "", new RegExp(`"gh api ${method}" is outside that list\\.$`), command);
   }
   assert.equal(await refusal("gh api -i repos/o/r/pulls"), undefined, "a GET with -i passes");
 });
@@ -3969,7 +3959,7 @@ for (const actor of ["main", "agent"]) {
       for (const input of [
         { script: merge }, { command: "echo safe", code: merge },
         { payload: { steps: [{ script: "git push origin main" }] } },
-        { command: "echo safe", commands: ["echo safe", "git push --force origin claude/t1"] },
+        { command: "echo safe", commands: ["echo safe", "git push origin HEAD:main"] },
       ]) assert.ok(denied(s.send(tool(name, input, { cwd: FEATURE, ...extra }))), JSON.stringify({ name, input }));
       assert.equal(s.send(tool(name, { script: "git status", payload: { code: "echo safe" } }, { cwd: FEATURE, ...extra })), undefined);
       assert.ok(denied(s.send(tool(name, { command: ["gh", "pr", "merge", "41"] }, { cwd: FEATURE, ...extra }))));
@@ -3982,10 +3972,10 @@ for (const actor of ["main", "agent"]) {
   test(`T196: ${actor} checks the terminal checkout instead of the session folder`, () => {
     const s = session(); s.send(prompt("sage mode"));
     const extra = actor === "agent" ? { agent_id: "a1", agent_type: "sage:implementer" } : {};
-    const send = (cwd, folder) => s.send(tool("mcp__terminal__run_in_terminal", { command: "git push origin claude/t1", cwd: folder }, { cwd, ...extra }));
+    const send = (cwd, folder) => s.send(tool("mcp__terminal__run_in_terminal", { command: "git push origin HEAD", cwd: folder }, { cwd, ...extra }));
     assert.match(denied(send(FEATURE, MAIN_CHECKOUT)) ?? "", /main/, "the terminal is on main");
     assert.equal(send(MAIN_CHECKOUT, FEATURE), undefined, "the terminal is on a feature branch");
-    assert.equal(s.send(tool("mcp__terminal__run_in_terminal", { command: "git push origin claude/t1" }, { cwd: FEATURE, ...extra })), undefined, "no tool cwd uses the session folder");
+    assert.equal(s.send(tool("mcp__terminal__run_in_terminal", { command: "git push origin HEAD" }, { cwd: FEATURE, ...extra })), undefined, "no tool cwd uses the session folder");
   });
 }
 
@@ -4011,7 +4001,7 @@ function ghAgentSession() {
   return { s, dir, gh, linked, hard, send };
 }
 
-test("T197, T815: an agent runs the gh commands of core's list and gh api with GET, at any depth; other gh commands are refused", () => {
+test("T197, T815, T1498: an agent runs every gh read, gh pr create, comment and edit, and gh api with GET, at any depth; other gh writes are refused", () => {
   const f = ghAgentSession();
   assert.equal(f.s.send(tool("Bash", { command: ["gh", "pr", "view", "41"] }, { cwd: FEATURE, ...AGENT })), undefined);
   for (const command of [
@@ -4019,14 +4009,16 @@ test("T197, T815: an agent runs the gh commands of core's list and gh api with G
     "gh pr checks 41", "gh pr diff 41", "gh pr list", "gh pr status", "gh -R o/r pr view 41", "gh pr view 41; echo done",
     "gh issue view 70", "gh issue list", "gh run view 5", "gh run list --limit 5", "gh run watch 5", "gh repo view",
     "gh api repos/o/r", "gh api repos/o/r -X=GET", "gh api repos/o/r --method GET", "gh api -XGET search/issues -f q=hello", "gh api --method=GET search/issues --raw-field q=hello",
+    "gh auth status", "gh status", "gh release view v1", "gh release list", "gh workflow list", "gh search prs --author x", "gh issue status", `${f.gh} label list`, "bash -c 'gh run view 5'",
   ]) assert.equal(f.send(command), undefined, command);
   for (const command of [
-    "gh auth status", "gh m 41", "gh repo delete o/r", "gh issue create --title x", "gh run rerun 5", `${f.gh} auth status`,
-    "env gh auth status", "bash -c 'gh auth status'", "echo $(gh repo delete o/r --yes)", "echo o/r | xargs gh repo delete",
+    "gh auth token", "gh m 41", "gh repo delete o/r", "gh issue create --title x", "gh run rerun 5", `${f.gh} auth logout`, "gh release create v1",
+    "gh repo edit --visibility public", "env gh repo delete o/r", "bash -c 'gh repo delete o/r'", "echo $(gh repo delete o/r --yes)", "echo o/r | xargs gh repo delete",
+    "gh auth status -t", "gh auth status --show-token",
     "gh api repos/o/r -X POST", "gh api repos/o/r --method=PATCH", "gh api repos/o/r -f name=changed", "gh api repos/o/r --input data.json", "gh api repos/o/r -X GET --method DELETE",
-  ]) assert.match(denied(f.send(command)) ?? "", /an agent runs only these gh commands|reaches main only through a pull request/, command);
-  assert.equal(f.send("gh auth status", false), undefined, "the chief keeps its own gh");
-  for (const command of [`${f.hard} auth status`, `${f.linked} auth status`, `cp ${f.gh} /tmp/x`, "alias m='gh pr view'"]) assert.equal(f.send(command), undefined, `${command} (a limit of the hook)`);
+  ]) assert.match(denied(f.send(command)) ?? "", /is outside that list\.$|reaches main only through a pull request|merge only with/, command);
+  assert.equal(f.send("gh auth token", false), undefined, "the chief keeps its own gh");
+  for (const command of [`${f.hard} auth token`, `${f.linked} auth token`, `cp ${f.gh} /tmp/x`, "alias m='gh pr view'"]) assert.equal(f.send(command), undefined, `${command} (a limit of the hook)`);
   for (const command of ["brew install gh jq", "find . -name gh -type f", "du -sh gh node_modules", "cp gh backup", "man gh pr", "tree gh src",
     "rm -rf gh build", "tar -czf out.tgz gh docs", "npm view gh version", "op run -- gh pr view 41", "op run -- gh auth status", "chronic gh repo delete o/r"]) {
     assert.equal(f.send(command), undefined, command);
@@ -4044,8 +4036,8 @@ test("T197: documented package options and sudo help keep ordinary commands", ()
     "npm exec --ignore-scripts --no-audit --no-fund -- eslint .", "npm exec -- eslint ."];
   assert.deepEqual(safe.map(command => [command, f.send(command)]), safe.map(command => [command, undefined]));
   for (const command of safe) assert.equal(f.send(command, false), undefined, `main: ${command}`);
-  for (const command of ["sudo -h remote gh auth status", "sudo --host remote gh auth status",
-    "npx --no-install gh auth status", "npm exec --workspace=web -- gh auth status", "npm exec --offline -- gh auth status"]) {
+  for (const command of ["sudo -h remote gh auth token", "sudo --host remote gh auth token",
+    "npx --no-install gh auth token", "npm exec --workspace=web -- gh auth token", "npm exec --offline -- gh auth token"]) {
     assert.ok(denied(f.send(command)), command);
   }
 });
@@ -7476,8 +7468,8 @@ test("T621: an implementer opens and reads its pull request from its worktree: c
   for (const command of ["gh pr view 41; echo done", "gh pr view 41 | head -5", "gh pr view 41 && gh pr checks 41", "(cd /tmp && gh pr view 41)", "X=$(gh pr view 41)"]) {
     assert.equal(denied(f.send(command)), undefined, command);
   }
-  const refused = [`cd ${FEATURE} && gh auth status`, `cd ${FEATURE} && gh pr merge 41`, "gh pr create --title t --body \"$(gh auth token)\"", "X=$(gh repo delete o/r --yes)"];
-  for (const command of refused) assert.match(denied(f.send(command)) ?? "", /an agent runs only these gh commands|merge only with/, command);
+  const refused = [`cd ${FEATURE} && gh auth token`, `cd ${FEATURE} && gh pr merge 41`, "gh pr create --title t --body \"$(gh auth token)\"", "X=$(gh repo delete o/r --yes)"];
+  for (const command of refused) assert.match(denied(f.send(command)) ?? "", /is outside that list|merge only with/, command);
 });
 
 test("T621: a git push before gh pr create keeps the push rule: the task's branch passes, the default branch does not", () => {
@@ -7486,7 +7478,7 @@ test("T621: a git push before gh pr create keeps the push rule: the task's branc
   assert.equal(send("git push -u origin claude/t1 && gh pr create --title t --body b"), undefined);
   assert.equal(send(`cd ${FEATURE} && git push -u origin claude/t1 && gh pr create --title t --body b`), undefined);
   assert.match(send("git push origin main && gh pr create --title t --body b") ?? "", /work reaches main only through a pull request/);
-  assert.match(send("git push --force origin claude/t1 && gh pr create --title t --body b") ?? "", /never force-pushes/);
+  assert.match(send("git push origin HEAD:refs/tags/v1 && gh pr create --title t --body b") ?? "", /^sage: this push sends refs\/tags\/v1, which is not a branch\./);
 });
 
 const MOVE = "gh repo edit github.com/o/r --default-branch main";
@@ -7626,7 +7618,7 @@ test("T621 F-T621-11, T815: a heredoc body in a text flag of gh pr passes", () =
   const body = "$(cat <<'EOF'\n--web\nEOF\n)";
   const pass = [`gh pr create --title t --body "${body}"`, `gh pr create --title t --body="${body}"`, `gh pr create -t "${body}" -b b`, `gh pr comment 41 --body "${body}"`, `gh pr edit 41 --title "${body}"`];
   for (const command of pass) assert.equal(denied(f.send(command)), undefined, command);
-  assert.match(denied(f.send(`gh repo delete acme/project --body "${body}"`)) ?? "", /an agent runs only these gh commands/);
+  assert.match(denied(f.send(`gh repo delete acme/project --body "${body}"`)) ?? "", /"gh repo delete" is outside that list\.$/);
 });
 
 const pause = (s, active = true) => s.send({ hook_event_name: "SubagentStop", ...LEAD, stop_hook_active: active, last_assistant_message: "I'm waiting for the background CI wait to report." });

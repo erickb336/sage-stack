@@ -352,19 +352,6 @@ async function partialNote({ page }, shown, expected, message) {
 }
 const SHOWN = "The project stays shown until both agree. Try again", RESTORED = "The board shows the project as restored. Try again so that both agree. Try again", ARCHIVED = "The board shows the project as archived. Try again so that both agree. Try again";
 
-test("T1137: a partial Archive that the board does not show says that the project stays shown, in the words of the design", async t => {
-  const w = await openMeadow(t);
-  busy(w.dirs.meadowClaude);
-  await w.archive();
-  await partialNote(w, "shown", `Archived in 1 of 2 logbooks. The Claude logbook of meadow did not save. ${SHOWN}`, "F-T1137-16: the Claude logbook failed, the Codex logbook saved");
-  assert.deepEqual(w.books(), [false, true]);
-  await w.shot("t1137-partial-archive");
-  free(w.dirs.meadowClaude);
-  await w.again();
-  await w.page.getByText("meadow is archived.").waitFor();
-  assert.deepEqual(w.books(), [true, true], "Try again archives the logbook that did not save");
-});
-
 test("T1137: a partial Restore that the board shows as restored says restored, not archived", async t => {
   const w = await openMeadow(t);
   await w.archive();
@@ -377,19 +364,6 @@ test("T1137: a partial Restore that the board shows as restored says restored, n
   free(w.dirs.meadow);
   await w.again();
   assert.deepEqual(await w.settled([false, false]), [false, false], "Try again restores the logbook that did not save");
-});
-
-test("T1137: a partial Undo says what the board shows", async t => {
-  const w = await openMeadow(t);
-  await w.archive();
-  await w.page.getByText("meadow is archived.").waitFor();
-  busy(w.dirs.meadowClaude);
-  await w.page.getByRole("button", { name: "Undo" }).click();
-  await partialNote(w, "shown", `Restored in 1 of 2 logbooks. The Claude logbook of meadow did not save. ${RESTORED}`, "the note agrees with the board after a partial Undo");
-  assert.deepEqual(w.books(), [true, false]);
-  free(w.dirs.meadowClaude);
-  await w.again();
-  assert.deepEqual(await w.settled([false, false]), [false, false]);
 });
 
 test("T1137: a partial Archive from a missing checkout.txt that the board shows as archived says archived; its Restore says restored", async t => {

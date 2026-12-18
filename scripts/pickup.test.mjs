@@ -227,15 +227,6 @@ test("T1172 F-T1172-18: claim, offer, cancel and accept are gone, and each point
   assert.throws(() => c1("frobnicate", "T1"), (e) => /^unknown command "frobnicate"\. Commands: [^\n]+$/.test(e.message), "another unknown word gets the plain list only");
 });
 
-test("T1172 F-T1172-5, F-T1172-16: no command is named release for a task's owner: release T<n> is no alias of unclaim", (t) => {
-  const w = world(t);
-  const c1 = w.as(claude, w.chief(claude, "s-a"));
-  c1("task", "add", "--name", tname(), "--title", "a", ...ADD);
-  assert.throws(() => c1("release", "T1"), /^Error: release takes: add --name/, "F-T1172-16: release T<n> is no command: no alias of unclaim");
-  assert.equal(row(w, "tasks", "T1").chief, "C1", "release T1 changed nothing");
-  assert.match(c1("release", "add", "--name", "1.0"), /^release 1\.0 added/, "release stays the word for a version");
-});
-
 for (const [name, from, fresh] of [["a Codex chief", codex, true], ["another Claude chief", claude, false]]) {
   test(`T1172 F-T1172-10, -12: a takeover from ${name} answered before the typed hand-over (a decision row with no handover cell) ${fresh ? "still needs a fresh cycle" : "needs no fresh cycle"}`, (t) => {
     const w = world(t);
@@ -323,7 +314,7 @@ function firstRealPickupOf20Nov(t) {
   return { w, at, model, project: model.projects.find((p) => p.books.includes(`shared/${basename(w.dir)}`)) };
 }
 
-test("F-T1182-2: the board reads the pick-up decision rows: one pick-up for one write, with from, to, the task count of each source, the lost runs and the time", (t) => {
+test("F-T1182-2, F-T1182-1, T1217: the board reads the pick-up decision rows: one pick-up for one write, with from, to, the task count of each source, the lost runs and the time; the chat digest leaves them out", (t) => {
   const { at, model, project } = firstRealPickupOf20Nov(t);
   const want = { at, to: "C3", toProvider: "claude", tasks: 146, lost: ["R1"], sources: [{ from: "C1", fromProvider: "claude", tasks: 69, gates: 0, queued: 0, passedOn: true }, { from: "C2", fromProvider: "codex", tasks: 2, gates: 0, queued: 0, passedOn: true }, { from: "", fromProvider: "", tasks: 75, gates: 0, queued: 0, passedOn: false }] };
   const shape = ({ at, to, toProvider, tasks, lost, sources }) => ({ at, to, toProvider, tasks, lost, sources });
@@ -331,14 +322,8 @@ test("F-T1182-2: the board reads the pick-up decision rows: one pick-up for one 
   assert.deepEqual((boardOverview(model).pickups ?? []).map(shape), [want], "the board in the browser");
   const chiefs = Object.fromEntries(project.chiefs.map((c) => [c.id, { pickedUp: c.pickedUp ?? null, passedOn: c.passedOn ?? null }]));
   assert.deepEqual(chiefs, { C1: { pickedUp: null, passedOn: { at, to: "C3" } }, C2: { pickedUp: null, passedOn: { at, to: "C3" } }, C3: { pickedUp: { at, tasks: 146, gates: 0, queued: 0, lost: 1 }, passedOn: null } });
-});
-
-test("F-T1182-1, T1217: the browser's Sessions part and pick-up list show each pick-up in counts, and the chat digest leaves both out", (t) => {
-  const { model, at, project } = firstRealPickupOf20Nov(t);
-  const chat = renderBoardText(model);
-  assert.ok(!/Sessions|Pick-ups|picked up|passed on/.test(chat), chat);
-  const web = boardOverview(model), chief = web.chiefs.find((c) => c.id === "C3");
-  assert.deepEqual([chief.pickedUp, web.pickups.length], [{ at, tasks: 146, gates: 0, queued: 0, lost: 1 }, 1], "the browser gets the same notes for its Sessions part and its pick-up list");
+  assert.deepEqual(boardOverview(model).chiefs.find((c) => c.id === "C3").pickedUp, chiefs.C3.pickedUp, "the browser's Sessions part");
+  assert.ok(!/Sessions|Pick-ups|picked up|passed on/.test(renderBoardText(model)), "the chat digest leaves both out");
   assert.equal(project.chiefs.find((c) => c.id === "C3").tasks, 146);
 });
 

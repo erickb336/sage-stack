@@ -97,12 +97,13 @@ function table(first) {
   return m[1].trim().split("\n").map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
 }
 
+const GH_LIMIT_THAT_NO_LOAD_REACHES = { SAGE_GH_READ_MS: String(60_000) };
 function project({ size = "small", config = [], framed = false, add = [], file, contents = "changed\n", checks = [], origin, env: more = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-lead-agent-"));
   const folder = join(dir, "project"), bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), FAKE_GH, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...more };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "hooks"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, ...more };
   const git = (...args) => spawnSync("git", ["-C", folder, ...args]).stdout.trim();
   spawnSync("git", ["init", "-q", "-b", "main", folder]);
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start");

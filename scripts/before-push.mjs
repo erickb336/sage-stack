@@ -9,6 +9,7 @@ const PHRASE_WORDS = 5;
 const SHARED_NAME = 3;
 const LIMITS = ["scripts/check.mjs", "scripts/start-text.mjs"];
 const USAGE = "usage: node scripts/before-push.mjs [--base <commit>] [--list]";
+const REAL_WATCHERS = /\bfrom\s+["'][^"']*\/quiet-board\.mjs["']/;
 
 const git = (root, ...args) => {
   const run = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
@@ -171,9 +172,12 @@ export async function beforePush(root, { base, list = false, print = console.log
     for (const { file, why } of picked) print(`  ${file}: ${why}`);
     return { failed, logs, picked };
   }
+  const watching = picked.filter((p) => REAL_WATCHERS.test(helperText(root, p.file, () => undefined)));
+  const eventsOff = watching.length > 0 && spawnSync(process.execPath, ["scripts/file-events.mjs"], { cwd: root, env, stdio: "ignore", timeout: 30_000 }).status !== 0;
+  if (eventsOff) print(`- native file events are off here: this run skips the test files that watch real folders, and CI runs them: ${watching.map((p) => p.file).join(", ")}`);
   let browserReady;
   const noBrowser = (out) => out.includes("Browser prerequisite:") && !(browserReady ??= spawnSync(process.execPath, ["scripts/browser-prerequisite.mjs", "check"], { cwd: root, env, stdio: "ignore" }).status === 0);
-  await pool(picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
+  await pool(eventsOff ? picked.filter((p) => !watching.includes(p)) : picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
     const shard = ciShard(root, p.file);
     const only = (p.only ?? []).flatMap((name) => ["--test-name-pattern", `^${escape(name)}$`]);
     const done = await runOne(root, logs, process.execPath, ["--test", ...only, p.file], shard ? { ...env, TEST_SHARD: shard } : env);
