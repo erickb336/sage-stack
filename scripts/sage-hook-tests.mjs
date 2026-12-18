@@ -6034,11 +6034,11 @@ test("F-T289-25: a line under FINDINGS that starts with a field word does not hi
 
 test("F-T289-24: the stop gate and the reader take the same field forms: colon, bold, table, and FINDINGS: with lines under it", () => {
   const s = leadSession();
-  const STAR = "**";
+  const STAR = "**", value = (f) => ({ STATUS: "done", RESULT: "CLEAN" })[f] ?? "none";
   const FORMS = {
     colon: lines("STATUS: done", "RESULT: CLEAN", "EVIDENCE: npm test", "FINDINGS: none", "QUESTIONS: none", "NOT VERIFIED: none", "BRANCH: claude/t1"),
-    bold: lines(...REPORT_NAMES.map((f) => `${STAR}${f}${STAR} ${f === "RESULT" ? "CLEAN" : "none"}`)),
-    table: lines("| Field | Value |", "| --- | --- |", ...REPORT_NAMES.map((f) => `| ${f} | ${f === "RESULT" ? "CLEAN" : "none"} |`)),
+    bold: lines(...REPORT_NAMES.map((f) => `${STAR}${f}${STAR} ${value(f)}`)),
+    table: lines("| Field | Value |", "| --- | --- |", ...REPORT_NAMES.map((f) => `| ${f} | ${value(f)} |`)),
     "FINDINGS: then lines": lines("STATUS        done", "RESULT        CLEAN", "EVIDENCE      npm test", "FINDINGS:", "- L1 low a typo", "QUESTIONS     none", "NOT VERIFIED  none", "BRANCH        claude/t1"),
   };
   for (const [name, message] of Object.entries(FORMS)) {
