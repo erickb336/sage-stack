@@ -170,7 +170,7 @@ test("T1364 (F-T1364-1): the new key of a move row with a reason first is never 
   assert.match(s.ok("finding", "add", "T2", "--source", "owner", "--severity", "low", "--summary", "a new typo", "--class", "other"), /^F-T2-8\b/);
 });
 
-function movedIn({ source = "code-reviewer", into = "briefed" } = {}) {
+function movedIn({ source = "code-reviewer", into = "briefed", severity = "medium" } = {}) {
   const base = temp("sage-moved-in-"), project = join(base, "project");
   mkdirSync(project);
   installMergeHead(project);
@@ -190,7 +190,7 @@ function movedIn({ source = "code-reviewer", into = "briefed" } = {}) {
   ok("task", "T1", "set", "state=reviewing");
   const found = ok("run", "add", "T1", "--role", source).split(" ")[0];
   ok("run", "done", found, "--status", "done", "--tokens", "1");
-  ok("finding", "add", "T1", "--source", source, "--severity", "medium", "--summary", "a bad value", "--run", found, "--class", "other");
+  ok("finding", "add", "T1", "--source", source, "--severity", severity, "--summary", "a bad value", "--run", found, "--class", "other");
   ok("task", "T2", "set", "state=briefed");
   const lead = ok("run", "add", "T2", "--role", "lead").split(" ")[0];
   const asLead = { ok: (...args) => expect(0)(...args, "--lead", lead), no: (...args) => expect(1)(...args, "--lead", lead) };
@@ -256,4 +256,17 @@ test("T1369 (4): a finding moved into a building task stays a fix as today, and 
       assert.match(s.asLead.ok("round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit, move T2 to reviewing: the next cycle confirms each fix, with code-reviewer in it$/, into);
     } else assert.match(s.asLead.ok(...code.verdict), /closed, confirmed fixed$/, into);
   }
+});
+
+test("F-T1488-2: a moved low finding is never triaged fix: at building or later it arrives on the polish list, and a brief one stays there when its role's first cycle finds problems", () => {
+  const late = movedIn({ into: "building", severity: "low" });
+  assert.equal(late.triage("F-T2-1"), undefined, "moved in at building: no triage, on the polish list");
+  assert.match(late.asLead.ok(...late.review("code-reviewer", "review-clean").verdict), /^T2 review-clean · /, "a low finding asks for no round first");
+  const early = movedIn({ severity: "low" });
+  assert.equal(early.triage("F-T2-1"), "brief");
+  const code = early.review("code-reviewer", "findings", { findings: "\n- K1 medium a.js:1 another bad value", row: "another bad value" });
+  assert.match(early.asLead.ok(...code.verdict), / · F-T2-1 moved in before the build and is not confirmed: low, so it stays on the polish list$/);
+  assert.equal(early.triage("F-T2-1"), undefined, "the low brief item is on the polish list, not a fix");
+  early.ok("finding", "triage", "T2", "F-T2-2", "fix");
+  assert.match(early.ok("round", "T2"), / · fix F-T2-2 · /, "the round takes only the medium finding");
 });
