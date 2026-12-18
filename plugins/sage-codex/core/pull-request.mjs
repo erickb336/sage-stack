@@ -5,7 +5,10 @@ import { GH_READ_MS, GIT_READ_MS, readTime, SlowRead, timedOut } from "./host-li
 import { readLocalGit } from "./local-git.mjs";
 
 export const PR = /^[1-9][0-9]*$/;
-const ghReadLimit = (env, cap) => (Number(env.SAGE_GH_READ_MS) > 0 ? Number(env.SAGE_GH_READ_MS) : cap);
+const ghReadLimit = (env, cap) => {
+  const ms = Number(env.SAGE_GH_READ_MS);
+  return Number.isSafeInteger(ms) && ms > 0 ? ms : cap;
+};
 export const lateMerge = (e) => `${e.message}. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.`;
 
 export function pullRequestHead(pr, cwd, env = process.env) {
