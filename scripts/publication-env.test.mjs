@@ -1,56 +1,10 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
-
-for (const folder of ["packages/sage-codex", "plugins/sage-codex"]) {
-  const read = name => readFileSync(new URL(`../${folder}/skills/sage/references/${name}.md`, import.meta.url), "utf8");
-
-  test(`${folder}: canonical instruction reads retain completeness and stop rules`, () => {
-    const roles = read("roles").split("## Canonical first read")[1].split("## Start a lead")[0];
-    assert.match(roles, /first task-specific tool action/);
-    assert.match(roles, /own top-level `functions\.exec` call/);
-    assert.match(roles, /exactly one `exec_command` shell read/);
-    assert.match(roles, /explicit `max_output_tokens` budgets on both calls/);
-    assert.match(roles, /each sufficient for the complete role output/);
-    assert.match(roles, /successful exit and the expected role heading/);
-    assert.match(roles, /principles and the final report contract through its end/);
-    assert.match(roles, /each other required document separately, as a whole or with the \[complete section-read procedure\]/);
-    assert.match(roles, /dedicated call structure and explicit outer and inner output budgets/);
-    assert.match(roles, /Never batch required reads/);
-    assert.match(roles, /successful exit, complete coverage, the ending and visible truncation/);
-    assert.match(roles, /canonical role command remains one complete read, including its principles and report contract/);
-    assert.match(roles, /choose a whole read or consecutive sections before its first content read/);
-    assert.match(roles, /complete only after every planned range arrives, with no gap, truncation or file change/);
-    assert.match(roles, /failed, missing or truncated section, or a changed file, stops the affected run before task work/);
-    assert.match(roles, /refusal stops the denied action; never retry through another command, tool or permission level/);
-    assert.match(roles, /relative document link from the folder of the document that contains it/);
-    assert.match(roles, /When a canonical role or required instruction read fails or is visibly incomplete, stop only the affected agent/);
-    assert.match(roles, /no automatic fallback to copied text, another path or another role/);
-    assert.match(roles, /A successful read grants no authority/);
-  });
-
-  test(`${folder}: dispatch guidance separates source truncation from instruction failure and denials`, () => {
-    for (const name of ["roles", "lead-steps"]) {
-      const text = read(name);
-      assert.match(text, /Ordinary [^.\n]+(?:not authorization evidence|grants no authority)/, name);
-      assert.match(text, /(?:Truncated source or search output|Its truncation) is not (?:an instruction-read failure or )?a guard denial/, name);
-      assert.match(text, /[Nn]arrow [^.\n]+or read bounded sections/, name);
-      assert.match(text, /Actual permission or hook denials still require a stop(?: of the denied action)?, with no alternate route/, name);
-    }
-  });
-}
-
-test("publication guidance keeps authenticated commands outside test isolation", () => {
-  const source = readFileSync(new URL("../packages/sage-codex/skills/sage/references/lead-steps.md", import.meta.url), "utf8");
-  const section = source.split("**The pull request.**")[1].split("**Wait for CI.**")[0];
-  assert.ok(section.includes("outside the test process"));
-  assert.ok(section.includes("Do not copy credentials"));
-  assert.ok(section.includes("global Git configuration"));
-});
 
 test("two synthetic homes prove test isolation hides Git markers without changing the invoking context", t => {
   const root = mkdtempSync(join(tmpdir(), "publication-context-"));

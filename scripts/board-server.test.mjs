@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createBoardServer, loadBoardApp } from "../packages/sage-board/server.mjs";
 import { logbookBytes } from "../packages/sage-core/storage.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const HEADERS = {
@@ -38,12 +38,12 @@ const APP = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", impo
 const has = (model, text) => JSON.stringify(model).includes(text);
 const BOARD_POLICY = "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
 
-async function fixture(t, { missing = false, id, clock, before, quiet = false, probe, maxModel } = {}) {
+async function fixture(t, { missing = false, id, clock, before, quiet = false, probe, maxModel, duringRead } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-server-")), root = join(dir, "source");
   if (!missing) populate(root);
   before?.(join(root, "project-abcdef"));
   const sources = [{ id: "sample", path: root, label: "Sample source" }];
-  const options = { sources, port: await boardCommandPort(), id, app: APP, ...(clock ? { clock } : {}), ...(maxModel ? { maxModel } : {}) };
+  const options = { sources, port: await boardCommandPort(), id, app: APP, duringRead, ...(clock ? { clock } : {}), ...(maxModel ? { maxModel } : {}) };
   const server = quiet ? quietBoard(options, probe === undefined ? {} : { probe }) : createBoardServer(options);
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
@@ -92,13 +92,13 @@ function events(f, path = "/app/events") {
   });
   req.on("error", stop); req.end();
   return {
-    next(predicate = () => true) {
+    next(predicate = () => true, expected = "matching board event") {
       const index = queue.findIndex(predicate);
       if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0]);
       if (ended) return Promise.reject(new Error("event stream is closed"));
       return new Promise((accept, reject) => {
         const waiter = { accept, reject, predicate, timer: null };
-        waiter.timer = setTimeout(() => { waiters.delete(waiter); reject(new Error("no matching board event")); }, EVENT_GUARD);
+        waiter.timer = setTimeout(() => { waiters.delete(waiter); reject(new Error(`no ${expected}`)); }, EVENT_GUARD);
         waiters.add(waiter);
       });
     },
@@ -293,12 +293,21 @@ test("board event streams deliver initial and atomic file updates and reconnect"
   const snapshot = await reconnect.next(); assert.ok(Number(snapshot.revision) >= Number(updated.revision)); assert.ok(has(snapshot, "Sample replaced title"));
 });
 
-test("T305 R1023-3: a file event that does not change the page sends nothing; the next change sends the new page", async t => {
-  const f = await fixture(t, { clock: () => "2026-10-18T12:00:00Z" }), stream = events(f); t.after(() => stream.close());
-  const first = await stream.next(); assert.ok(has(first, "Sample first task"));
-  writeFileSync(join(f.project, "unrelated.txt"), "sample\n");
-  await new Promise(wake => setTimeout(wake, 1000));
+test("T305 R1023-3, F-T1215-16, F-T1498-17: the stream shows the first task change, skips an unchanged read and shows the rename", async t => {
+  const f = await controlledWatches(options => fixture(t, { ...options, quiet: true, clock: () => "2026-10-18T12:00:00Z" }));
+  const stream = events(f); t.after(() => stream.close());
+  assert.ok(has(await stream.next(undefined, "initial model"), "Sample first task"));
+  writeFileSync(join(f.project, "tasks.tsv"), tasks(row("Sample title after ready")));
+  f.notify(f.project, "change", "tasks.tsv");
+  assert.ok(has(await stream.next(undefined, "model after the task change"), "Sample title after ready"));
+  const bytes = logbookBytes(f.project);
+  utimesSync(join(f.project, "tasks.tsv"), new Date(), new Date());
+  f.notify(f.project, "change", "tasks.tsv");
+  f.notify(f.root, "rename", "project-abcdef");
+  await f.server.idle();
+  assert.equal(logbookBytes(f.project), bytes, "even the disk use stays the same");
   const temporary = join(f.project, "tasks.pending"); writeFileSync(temporary, tasks(row("Sample changed title"))); renameSync(temporary, join(f.project, "tasks.tsv"));
+  f.notify(f.project, "rename", "tasks.tsv");
   const next = await stream.next();
   assert.ok(has(next, "Sample changed title"), "the next event is the change, not a copy of the model");
 });
@@ -314,12 +323,23 @@ test("board event streams keep the last valid content while an incomplete write 
   const repaired = await stream.next(p => !p.stale && has(p, "Sample repaired title")); assert.deepEqual(repaired.problems, []);
 });
 
-test("R1506-F1: a table written in place after an earlier rename onto it still updates the board, on Linux too", async t => {
-  const f = await fixture(t, { quiet: true }), stream = events(f); t.after(() => stream.close());
-  assert.equal((await stream.next()).stale, false);
+test("R1506-F1, T1293: real watchers ignore probes and report a rename and later writes in place, on Linux too", async t => {
+  let reads = 0;
+  const f = await fixture(t, { quiet: true, duringRead: () => { reads++; } });
+  const afterSetup = reads;
+  assert.ok(afterSetup > 0);
+  await f.server.probeAndWait(f.project);
+  assert.equal(reads, afterSetup, "the probe files started no read");
+  const stream = events(f); t.after(() => stream.close());
+  const initial = await stream.next();
+  assert.equal(initial.stale, false);
+  assert.ok(has(initial, "Sample first task"));
   const target = join(f.project, "tasks.tsv"), temporary = join(f.project, "tasks.pending");
   const renamed = () => { writeFileSync(temporary, tasks(row("Sample renamed title"))); renameSync(temporary, target); };
-  await keepWriting(renamed, stream.next(p => !p.stale && has(p, "Sample renamed title")));
+  const next = await keepWriting(renamed, stream.next());
+  assert.equal(next.stale, false);
+  assert.ok(has(next, "Sample renamed title"), "the first update shows the rename, not a probe");
+  assert.ok(reads > afterSetup, "the task write started a read");
   const stale = await keepWriting(() => writeFileSync(target, "Sample invalid table header\nSample incomplete write\n"), stream.next(p => p.stale));
   assert.ok(has(stale, "Sample renamed title")); assert.ok(!has(stale, "Sample incomplete write"));
   await keepWriting(() => writeFileSync(target, tasks(row("Sample written in place"))), stream.next(p => !p.stale && has(p, "Sample written in place")));
@@ -373,19 +393,17 @@ test("board watches a missing root and reattaches after root replacement without
 });
 
 test("board watcher errors publish a stale diagnostic and recover on an observed root change", async t => {
-  const original = fs.watch, captured = [];
-  fs.watch = (...args) => { const watcher = original(...args); captured.push({ path: args[0], watcher }); return watcher; };
-  syncBuiltinESMExports();
-  let f;
-  try { f = await fixture(t); } finally { fs.watch = original; syncBuiltinESMExports(); }
+  const f = await controlledWatches(options => fixture(t, { ...options, quiet: true }));
   const stream = events(f); t.after(() => stream.close()); await stream.next();
-  const root = captured.find(item => item.path === f.root); assert.ok(root);
-  root.watcher.emit("error", new Error("sample watcher failure"));
+  const root = f.watchers.get(f.root); assert.ok(root);
+  root.emit("error", new Error("sample watcher failure"));
   const stale = await stream.next(p => p.stale && p.problems.some(problem => /File watching/.test(problem)));
   assert.ok(has(stale, "Sample first task")); assert.ok(!has(stale, "sample watcher failure"));
   renameSync(f.root, join(f.dir, "old-source"));
+  f.notify(f.dir, "rename", "source");
   await stream.next(p => !p.tasks.length);
   populate(f.root, "Sample watcher restored");
+  f.notify(f.dir, "rename", "source");
   await stream.next(p => !p.stale && has(p, "Sample watcher restored"));
 });
 
@@ -413,25 +431,16 @@ test("a folder that is gone before the board can watch it (a write's short lock)
 
 
 test("a parent rename that names only the destination refreshes the missing board root", async t => {
-  const original = fs.watch, captured = [];
-  fs.watch = (path, callback) => {
-    const watcher = new EventEmitter(); watcher.close = () => { watcher.closed = true; };
-    captured.push({ path, callback, watcher });
-    return watcher;
-  };
-  syncBuiltinESMExports();
-  let f;
-  try { f = await fixture(t, { quiet: true, probe: null }); } finally { fs.watch = original; syncBuiltinESMExports(); }
+  const f = await controlledWatches(options => fixture(t, { ...options, quiet: true }));
   const stream = events(f); t.after(() => stream.close());
   await stream.next(p => !p.stale);
   renameSync(f.root, join(f.dir, "renamed-source"));
-  const parent = captured.find(entry => entry.path === f.dir);
-  assert.ok(parent);
-  parent.callback("rename", "renamed-source");
+  assert.ok(f.watchers.has(f.dir));
+  f.notify(f.dir, "rename", "renamed-source");
   const missing = await stream.next(p => !p.tasks.length);
   assert.equal(missing.stale, false); assert.ok(!has(missing, "Sample first task"));
   populate(f.root, "Sample recreated source");
-  parent.callback("rename", "source");
+  f.notify(f.dir, "rename", "source");
   await stream.next(p => !p.stale && has(p, "Sample recreated source"));
 });
 
@@ -440,17 +449,15 @@ const call = i => i.toString(16).padStart(8, "0");
 const action = (i, run = "R1") => `${JSON.stringify({ v: 1, at: new Date(Date.UTC(2026, 10, 14, 12, 0, i)).toISOString(), run, tool: "Read", kind: "file", target: `src/sample-${i}.mjs`, call: call(i), mark: "ok" })}\n`;
 const R1 = "sample/project-abcdef/R1";
 
-async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hooks = true, slotAge = 0 } = {}) {
+async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hooks = true, probe } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-light-")), root = join(dir, "source"), project = populate(root);
   writeFileSync(join(project, "runs.tsv"), `${HEADERS.runs.replaceAll(" ", "\t")}\nR1\tT1\tqa\t0\t\t\trunning\t\t\t${new Date(Date.now() - 60 * 60_000).toISOString()}\t\nR2\tT1\timplementer\t0\t\t\tdone\t\t\t2026-11-14T10:00:00Z\t2026-11-14T11:00:00Z\n${[11, 12, 13, 14, 15].map(n => `R${n}\tT1\tqa\t0\t\t\tdone\t\t\t2026-11-14T10:00:00Z\t2026-11-14T10:10:00Z\n`).join("")}`);
   if (hooks) slot(root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
   if (slotOnly) slot(root, "slot-2", ["project-project", "role-sage_explore"]);
-  if (slotAge) { const then = new Date(Date.now() - slotAge * 60_000); utimesSync(join(root, ".hooks", "slots", "slot-1"), then, then); }
   if (quiet) { const long = new Date(Date.now() - 40 * 60_000); for (const name of slotOnly ? ["slot-2", "slot-1"] : ["slot-1"]) utimesSync(join(root, ".hooks", "slots", name), long, long); }
   mkdirSync(join(project, "actions"));
   let reads = 0;
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), ...(lightEvery ? { lightEvery } : {}), duringRead: () => { reads++; },
-    app: loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url))) });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), lightEvery, duringRead: () => { reads++; }, app: APP }, { probe });
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   await server.ready();
@@ -475,9 +482,9 @@ function appFrames(f) {
   })().catch(() => {});
   return {
     frames, activity,
-    until(predicate) {
+    until(predicate, expected = "matching app stream frame") {
       if (predicate()) return Promise.resolve();
-      return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error("no matching app stream frame")); }, EVENT_GUARD) }; waiters.add(waiter); });
+      return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error(`no ${expected}`)); }, EVENT_GUARD) }; waiters.add(waiter); });
     },
     close() { controller.abort(); },
   };
@@ -506,32 +513,41 @@ test("T1100: 100 action appends and 100 slot renewals cause at most 1 full read 
 });
 
 test("T1100: a quiet agent that wakes, also one whose slot names no run, and a slot that comes, still get a full read, so the Agents data shows the new state", async t => {
-  const f = await lightBoard(t, { lightEvery: 200, quiet: true, slotOnly: true }), stream = appFrames(f); t.after(() => stream.close());
+  const f = await controlledWatches(options => lightBoard(t, { ...options, lightEvery: 200, quiet: true, slotOnly: true })), stream = appFrames(f); t.after(() => stream.close());
   const runs = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs) ?? [];
   const r1 = () => runs().find(run => run.id === "R1");
   await stream.until(() => r1()?.flag?.text === "Look at it" && /^no note for 40 min, and past 10 min/.test(r1().why));
-  const reads = f.reads(), renew = path => { const now = new Date(); utimesSync(path, now, now); };
-  renew(join(f.root, ".hooks", "slots", "slot-2"));
+  const reads = f.reads(), slots = join(f.root, ".hooks", "slots");
+  const renew = name => { const now = new Date(); utimesSync(join(slots, name), now, now); f.notify(slots, "change", name); };
+  renew("slot-2");
   for (let i = 0; i < 600 && f.reads() === reads; i++) await wait(50);
   assert.ok(f.reads() > reads, "the agent of the slot with no run works again, and that is a full read (F-T1100-1)");
-  renew(f.slot);
+  renew("slot-1");
   await stream.until(() => r1() && !r1().flag);
   writeFileSync(join(f.project, "runs.tsv"), `${readFileSync(join(f.project, "runs.tsv"), "utf8")}R3\tT1\tcode-reviewer\t0\t\t\trunning\t\t\t${new Date().toISOString()}\t\n`);
   slot(f.root, "slot-3", ["project-project", "role-sage_code-reviewer", "run-R3"]);
+  f.notify(f.project, "change", "runs.tsv");
+  f.notify(slots, "rename", "slot-3");
   await stream.until(() => runs().some(run => run.id === "R3" && run.role === "code-reviewer" && run.status === "running"));
 });
 
-test("T1099 (F-T1088-2): a board that starts before the hook's folder exists sees the slots made after it", async t => {
-  const f = await lightBoard(t, { lightEvery: 50, hooks: false }), stream = appFrames(f); t.after(() => stream.close());
-  const r1 = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs).find(run => run.id === "R1");
-  await stream.until(() => r1() !== undefined);
-  assert.doesNotMatch(r1().why ?? "", /no note for 40 min/, "no hook folder yet: the run has no slot");
-  mkdirSync(join(f.root, ".hooks"));
-  await wait(400);
-  slot(f.root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
-  const long = new Date(Date.now() - 40 * 60_000); utimesSync(f.slot, long, long);
-  await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""));
-});
+test("T1099 (F-T1088-2): a board that starts before the hook's folder exists sees the slots made after it", t =>
+  controlledWatches(options => lightBoard(t, { ...options, lightEvery: 50, hooks: false }), async f => {
+    const hooks = join(f.root, ".hooks"), stream = appFrames(f); t.after(() => stream.close());
+    const r1 = () => stream.frames.findLast(frame => frame.model)?.model.agents.flatMap(book => book.runs).find(run => run.id === "R1");
+    await stream.until(() => r1() !== undefined, "initial R1 model");
+    assert.doesNotMatch(r1().why ?? "", /no note for 40 min/, "no hook folder yet: the run has no slot");
+    mkdirSync(hooks);
+    f.notify(f.root, "rename", ".hooks");
+    await f.watching(hooks);
+    appendFileSync(f.file, action(1));
+    f.notify(join(f.project, "actions"), "change", "R1.jsonl");
+    await stream.until(() => stream.activity[R1]?.now?.call === call(1), "R1 activity confirming the first .hooks read ended");
+    slot(f.root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
+    const long = new Date(Date.now() - 40 * 60_000); utimesSync(f.slot, long, long);
+    f.notify(hooks, "rename", "slots");
+    await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""), "R1 slot update");
+  }));
 
 test("T1100: GET /api/actions/R<n> gives a known run's last 20 actions, and refuses path tricks, unknown runs and links", async t => {
   const f = await lightBoard(t), logbook = "sample/project-abcdef", url = (run, query = `logbook=${logbook}`) => `/api/actions/${run}?${query}`;
@@ -609,21 +625,44 @@ test("F-T1215-16, F-T1215-19: every script that starts a board with no settle re
   assert.deepEqual(files.filter(name => theOptionNotNamedInThisFile.test(readFileSync(join(scripts, name), "utf8"))), [], "pass no settle reads to createBoardServer: use quietBoard from scripts/fixtures/quiet-board.mjs, whose ready() waits until the watchers report its probe files and the reads end");
 });
 
-test("F-T1215-16, T1293: a quiet board's probe files start no read, so ready() returns with no read held and a new stream's next model is the test's own write", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-board-quiet-")), root = join(dir, "source"), project = populate(root);
-  const holds = new Int32Array(new SharedArrayBuffer(16)), release = () => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, holds });
-  t.after(async () => { release(); await server.close(); rmSync(dir, { recursive: true, force: true }); });
-  const f = { port: (await server.start()).port }, first = events(f);
-  await first.next(); first.close();
-  Atomics.store(holds, 0, 1);
-  await server.ready();
-  assert.equal(Atomics.load(holds, 1), 0, "no read started for the probe files while ready() waited");
-  release();
-  const stream = events(f); t.after(() => stream.close());
-  await stream.next();
-  writeFileSync(join(project, "tasks.tsv"), tasks(row("Sample title after ready")));
-  assert.ok(has(await stream.next(), "Sample title after ready"), "the model after the current one is the test's write, not a read of a probe file");
+test("F-T1498-16: a watcher that coalesces probe events can report readiness, then the board must go idle", async t => {
+  const probe = mkdtempSync(join(tmpdir(), "sage-board-probe-"));
+  t.after(() => rmSync(probe, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const idle = Promise.withResolvers(), turn = () => new Promise(done => setImmediate(done));
+  let report, waiting = false, ready = false;
+  const board = quietBoard({}, { probe, create({ onWatch }) {
+    report = onWatch;
+    return { ready: async () => {}, idle() { waiting = true; return idle.promise; } };
+  } });
+  const started = board.ready().then(() => { ready = true; });
+  await turn();
+  const [first] = fs.readdirSync(probe);
+  assert.ok(first);
+  t.mock.timers.tick(600);
+  report(probe, "watch-probe-from-another-start.txt");
+  await turn();
+  assert.equal(waiting, false, "only this board's probe counts");
+  report(probe, first);
+  await turn();
+  assert.equal(waiting, true, "a delayed event from this start confirms the watcher is live");
+  assert.equal(ready, false, "a read can still be running");
+  idle.resolve();
+  await turn();
+  assert.ok(ready);
+  await started;
+  const project = join(probe, "project-abcdef");
+  mkdirSync(project);
+  waiting = false;
+  const next = board.probeAndWait(project);
+  const [second] = fs.readdirSync(project);
+  assert.ok(second && second !== first);
+  report(probe, second);
+  await turn();
+  assert.equal(waiting, false, "a source event does not prove that its project watcher is ready");
+  report(project, second);
+  await next;
+  assert.ok(waiting);
 });
 
 function frames(f) {

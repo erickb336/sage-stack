@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
@@ -13,7 +13,7 @@ import { runBoardCli } from "../plugins/sage/board/cli.mjs";
 import { createBoardServer, loadBoardApp } from "../plugins/sage/board/server.mjs";
 import { ownerWrite, writeInWorker } from "../plugins/sage/board/writes.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
@@ -45,7 +45,7 @@ function repository(base, name) {
   return realpathSync(path);
 }
 
-async function world(t) {
+async function world(t, { probe } = {}) {
   const base = mkdtempSync(join(tmpdir(), "sage-board-archive-"));
   const saved = { ...process.env };
   t.after(() => {
@@ -74,13 +74,13 @@ async function world(t) {
   for (const dir of Object.values(dirs)) assert.ok(existsSync(join(dir, "tasks.tsv")), `${dir} is a logbook`);
   const config = join(base, "home", ".config", "sage-board", "board.json");
   const sources = [{ id: "claude", label: "Claude", provider: "claude", path: join(env.CLAUDE_CONFIG_DIR, "sage") }, { id: "codex", label: "Codex", provider: "codex", path: join(env.CODEX_HOME, "sage") }, { id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }];
-  const server = quietBoard({ sources, port: await boardCommandPort(), app: APP, stateDir: join(base, "home", ".config", "sage-board", "state"), pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
+  const server = quietBoard({ sources, port: await boardCommandPort(), app: APP, stateDir: join(base, "home", ".config", "sage-board", "state"), pairCommand: "node /sample/board/cli.mjs board --pair" }, { probe, create: createBoardServer });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify(sources)], { output: () => {}, env });
   const origin = `http://127.0.0.1:${port}`, headers = { Origin: origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" };
-  return { base, env, own, inClaude, port, config, headers, dirs, sources, checkouts: { lantern, harbor, meadow } };
+  return { base, env, own, inClaude, port, config, headers, dirs, sources, server, checkouts: { lantern, harbor, meadow } };
 }
 
 async function pair(w) {
@@ -106,18 +106,23 @@ function model(w) {
     req.end();
   });
 }
-async function until(w, check, what) {
-  let last;
-  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise(wake => setTimeout(wake, 100))) if (check(last = await model(w))) return last;
-  assert.fail(`timed out: ${what}: ${JSON.stringify(last?.projects)}`);
+const withChanges = t => controlledWatches(options => world(t, options));
+async function readModel(w, check, what, changed) {
+  if (changed) {
+    w.notify(dirname(changed), "rename", basename(changed));
+    await w.server.idle();
+  }
+  const all = await model(w);
+  assert.ok(check(all), `${what}: ${JSON.stringify(all.projects)}`);
+  return all;
 }
 const projectOf = (all, name) => all.projects.find(project => project.name === name);
 const configOf = dir => existsSync(join(dir, "config.json")) ? JSON.parse(readFileSync(join(dir, "config.json"), "utf8")) : {};
 const archiveRows = dir => claude.read(dir, "decisions").filter(row => !row.task).map(row => row.decision);
 
 test("T1137: a paired browser archives and restores a shared, a Claude-only and a Codex-only project, and each write lands only in that project's own logbook", async t => {
-  const w = await world(t), headers = await pair(w), names = Object.keys(w.dirs);
-  let all = await until(w, all => names.every(name => projectOf(all, name)), "the board shows the three projects");
+  const w = await withChanges(t), headers = await pair(w), names = Object.keys(w.dirs);
+  let all = await readModel(w, all => names.every(name => projectOf(all, name)), "the board shows the three projects");
   for (const name of names) {
     const key = projectOf(all, name).key, others = names.filter(other => other !== name);
     const archived = await call(w.port, "/api/archive", { headers, body: { project: key } });
@@ -127,7 +132,7 @@ test("T1137: a paired browser archives and restores a shared, a Claude-only and 
     assert.equal(configOf(w.dirs[name]).archived, true, `${name} is archived in its own logbook`);
     assert.deepEqual(archiveRows(w.dirs[name]), ["project archived"]);
     for (const other of others) assert.equal(configOf(w.dirs[other]).archived, undefined, `archiving ${name} leaves ${other} alone`);
-    all = await until(w, all => projectOf(all, name).archived, `${name} shows archived`);
+    all = await readModel(w, all => projectOf(all, name).archived, `${name} shows archived`, join(w.dirs[name], "config.json"));
     assert.equal(projectOf(all, name).list, "archived");
     assert.ok(Date.parse(projectOf(all, name).archivedAt) > 0, "the board reads the archive date from the decisions row");
     assert.equal(projectOf(all, name).welcome, null);
@@ -139,14 +144,14 @@ test("T1137: a paired browser archives and restores a shared, a Claude-only and 
     assert.match(restored.json.text, /^Restored: the project takes new tasks and runs/);
     assert.equal(configOf(w.dirs[name]).archived, undefined);
     assert.deepEqual(archiveRows(w.dirs[name]), ["project archived", "project restored"]);
-    all = await until(w, all => !projectOf(all, name).archived && projectOf(all, name).welcome, `${name} shows restored`);
+    all = await readModel(w, all => !projectOf(all, name).archived && projectOf(all, name).welcome, `${name} shows restored`, join(w.dirs[name], "config.json"));
     assert.ok(Date.parse(projectOf(all, name).welcome) >= Date.parse(projectOf(all, name).archivedAt), "Welcome back names the restore, after the archive");
   }
 });
 
 test("T1137: an unpaired browser, a page without the token and another origin cannot archive; nothing changes", async t => {
   const w = await world(t), headers = await pair(w);
-  const all = await until(w, all => projectOf(all, "harbor"), "the board shows harbor"), body = { project: projectOf(all, "harbor").key };
+  const all = await readModel(w, all => projectOf(all, "harbor"), "the board shows harbor"), body = { project: projectOf(all, "harbor").key };
   const refused = [
     [await call(w.port, "/api/archive", { headers: w.headers, body }), 401],
     [await call(w.port, "/api/archive", { headers: { ...headers, "X-Sage-Token": "0".repeat(43) }, body }), 403],
@@ -160,7 +165,7 @@ test("T1137: an unpaired browser, a page without the token and another origin ca
 
 test("T1137: a write names a project of the board, never a logbook or a path: an unknown project, a logbook key or a path is refused", async t => {
   const w = await world(t), headers = await pair(w);
-  await until(w, all => projectOf(all, "harbor"), "the board shows harbor");
+  await readModel(w, all => projectOf(all, "harbor"), "the board shows harbor");
   for (const project of ["nope", `claude/${basename(w.dirs.harbor)}`, w.checkouts.harbor, "constructor", 7]) {
     const reply = await call(w.port, "/api/archive", { headers, body: { project } });
     assert.equal(reply.status, 400, `${project}: ${reply.text}`);
@@ -208,28 +213,28 @@ test("T1137: a provider write reaches only the logbook that its checkout locates
 });
 
 test("T1137: Welcome back ends when a run starts after the restore", async t => {
-  const w = await world(t), headers = await pair(w);
-  let all = await until(w, all => projectOf(all, "harbor"), "the board shows harbor");
+  const w = await withChanges(t), headers = await pair(w);
+  let all = await readModel(w, all => projectOf(all, "harbor"), "the board shows harbor");
   const key = projectOf(all, "harbor").key;
   assert.equal(projectOf(all, "harbor").welcome, null, "a project that was never archived has no Welcome back");
   assert.equal((await call(w.port, "/api/archive", { headers, body: { project: key } })).status, 200);
   assert.equal((await call(w.port, "/api/restore", { headers, body: { project: key } })).status, 200);
-  all = await until(w, all => projectOf(all, "harbor").welcome, "Welcome back shows");
+  all = await readModel(w, all => projectOf(all, "harbor").welcome, "Welcome back shows", join(w.dirs.harbor, "config.json"));
   claude.sage(["run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-sample", "--project", w.checkouts.harbor], w.inClaude);
-  all = await until(w, all => projectOf(all, "harbor").welcome === null, "Welcome back ends");
+  all = await readModel(w, all => projectOf(all, "harbor").welcome === null, "Welcome back ends", join(w.dirs.harbor, "runs.tsv"));
   assert.ok(projectOf(all, "harbor").archivedAt);
 });
 
 test("T1137: a project with a Claude and a Codex logbook archives in both; when one refuses, the reply names the part that landed", async t => {
-  const w = await world(t), headers = await pair(w);
+  const w = await withChanges(t), headers = await pair(w);
   claude.sage(["init", "--project", w.checkouts.meadow], w.inClaude);
   const twin = claude.storeDir(w.checkouts.meadow, w.inClaude);
-  let all = await until(w, all => projectOf(all, "meadow")?.books.length === 2, "meadow shows two logbooks");
+  let all = await readModel(w, all => projectOf(all, "meadow")?.books.length === 2, "meadow shows two logbooks", twin);
   const key = projectOf(all, "meadow").key;
   const archived = await call(w.port, "/api/archive", { headers, body: { project: key } });
   assert.equal(archived.status, 200, archived.text);
   assert.deepEqual([configOf(twin).archived, configOf(w.dirs.meadow).archived], [true, true]);
-  all = await until(w, all => projectOf(all, "meadow").archived, "meadow shows archived");
+  all = await readModel(w, all => projectOf(all, "meadow").archived, "meadow shows archived", join(w.dirs.meadow, "config.json"));
 
   rmSync(join(w.dirs.meadow, "config.json"));
   mkdirSync(join(w.dirs.meadow, "config.json"));
@@ -245,7 +250,7 @@ test("F-T1137-2: a provider logbook without checkout.txt is refused with its tru
   const w = await world(t), headers = await pair(w), shared = w.env.SAGE_SHARED_HOME, claudeRoot = join(w.env.CLAUDE_CONFIG_DIR, "sage"), harbor = basename(w.dirs.harbor);
   const told = readFileSync(join(w.dirs.harbor, "checkout.txt"), "utf8");
   rmSync(join(w.dirs.harbor, "checkout.txt"));
-  const all = await until(w, all => projectOf(all, "harbor"), "the board shows harbor"), key = projectOf(all, "harbor").key;
+  const all = await readModel(w, all => projectOf(all, "harbor"), "the board shows harbor"), key = projectOf(all, "harbor").key;
   const refused = await call(w.port, "/api/archive", { headers, body: { project: key } });
   assert.equal(refused.status, 409, refused.text);
   assert.equal(refused.json.text, "This logbook does not name its checkout, so the board cannot check that the write reaches this project's own logbook. Ask the chief in this project's own chat to archive it.");
@@ -265,7 +270,7 @@ test("T1152: a Claude or Codex logbook without checkout.txt can be archived on t
   const gate = project => ["gate", "add", "--message", QUESTION, "T1", "--question", "Keep the sample format?", "--options", "keep|drop", "--recommend", "keep", "--project", project];
   for (const [name, sage, env] of [["harbor", claude.sage, w.inClaude], ["meadow", codex.sage, inCodex]]) {
     rmSync(join(w.dirs[name], "checkout.txt"));
-    const key = projectOf(await until(w, all => projectOf(all, name), `the board shows ${name}`), name).key;
+    const key = projectOf(await readModel(w, all => projectOf(all, name), `the board shows ${name}`), name).key;
     assert.equal((await call(w.port, "/api/archive", { headers, body: { project: key } })).status, 409, `${name} without checkout.txt is refused`);
     sage(gate(w.checkouts[name]), env);
     const archived = await call(w.port, "/api/archive", { headers, body: { project: key } });
@@ -275,13 +280,13 @@ test("T1152: a Claude or Codex logbook without checkout.txt can be archived on t
 });
 
 test("F-T1137-12: the server records no answer or other write for an archived project, and records it again after Restore", async t => {
-  const w = await world(t), headers = await pair(w);
+  const w = await withChanges(t), headers = await pair(w);
   claude.sage(["gate", "add", "--message", QUESTION, "T1", "--question", "Keep the sample format?", "--options", "keep|drop", "--recommend", "keep", "--project", w.checkouts.lantern, "--chief", "C1"], w.own);
-  let all = await until(w, all => all.needs?.some(need => need.gate === "G1" && need.digest), "the board shows G1");
+  let all = await readModel(w, all => all.needs?.some(need => need.gate === "G1" && need.digest), "the board shows G1", join(w.dirs.lantern, "gates.tsv"));
   const key = projectOf(all, "lantern").key, need = all.needs.find(item => item.gate === "G1");
   const body = { logbook: need.logbook, gate: "G1", option: 1, digest: need.digest };
   assert.equal((await call(w.port, "/api/archive", { headers, body: { project: key } })).status, 200);
-  await until(w, all => projectOf(all, "lantern").archived, "lantern shows archived");
+  await readModel(w, all => projectOf(all, "lantern").archived, "lantern shows archived", join(w.dirs.lantern, "config.json"));
   const gates = () => readFileSync(join(w.dirs.lantern, "gates.tsv"), "utf8");
   const before = gates();
   for (const [job, write] of [["answer", body], ["undo", { logbook: need.logbook, gate: "G1" }], ["name", { logbook: need.logbook, chief: "C1", name: "Sample" }]]) {
@@ -291,16 +296,16 @@ test("F-T1137-12: the server records no answer or other write for an archived pr
   }
   assert.equal(gates(), before, "the answer did not reach the logbook");
   assert.equal((await call(w.port, "/api/restore", { headers, body: { project: key } })).status, 200);
-  await until(w, all => !projectOf(all, "lantern").archived, "lantern shows restored");
+  await readModel(w, all => !projectOf(all, "lantern").archived, "lantern shows restored", join(w.dirs.lantern, "config.json"));
   const answered = await call(w.port, "/api/answer", { headers, body });
   assert.equal(answered.status, 200, answered.text);
 });
 
 test("F-T1159-35: an Archive and a Restore sent at once, as from two tabs, run one after the other, so both logbooks of the project agree", async t => {
-  const w = await world(t), headers = await pair(w);
+  const w = await withChanges(t), headers = await pair(w);
   claude.sage(["init", "--project", w.checkouts.meadow], w.inClaude);
   const twin = claude.storeDir(w.checkouts.meadow, w.inClaude);
-  const key = projectOf(await until(w, all => projectOf(all, "meadow")?.books.length === 2, "meadow shows two logbooks"), "meadow").key;
+  const key = projectOf(await readModel(w, all => projectOf(all, "meadow")?.books.length === 2, "meadow shows two logbooks", twin), "meadow").key;
   const steps = [];
   const write = async job => {
     steps.push(`${job.argv[1]} starts`);
@@ -313,7 +318,7 @@ test("F-T1159-35: an Archive and a Restore sent at once, as from two tabs, run o
   t.after(() => second.close());
   const { port } = await second.start(), tab = { ...headers, Origin: `http://127.0.0.1:${port}` };
   await second.ready();
-  await until({ port }, all => projectOf(all, "meadow")?.books.length === 2, "the second server shows two logbooks");
+  await readModel({ port }, all => projectOf(all, "meadow")?.books.length === 2, "the second server shows two logbooks");
   const [archived, restored] = await Promise.all([call(port, "/api/archive", { headers: tab, body: { project: key } }), call(port, "/api/restore", { headers: tab, body: { project: key } })]);
   assert.deepEqual([archived.status, restored.status], [200, 200], `${archived.text} ${restored.text}`);
   const first = steps[0].split(" ")[0], last = first === "archived=yes" ? "archived=no" : "archived=yes", group = verb => [`${verb} starts`, `${verb} ends`, `${verb} starts`, `${verb} ends`];

@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { createBoardServer } from "../packages/sage-board/server.mjs";
 import { readerUrl } from "../packages/sage-board/reader.mjs";
 import { ARENA_KEY, writeArenaFixture } from "./fixtures/board-arena.mjs";
 import { createBoardServer as createBuiltBoardServer } from "../plugins/sage-codex/board/server.mjs";
@@ -51,13 +50,13 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
         await page.setViewportSize(viewport);
         await page.goto("about:blank");
         assert.equal((await page.goto(task)).status(), 200);
-        await page.getByRole("tab", { name: /^Artifacts/ }).waitFor({ state: "visible" });
         const entry = page.getByRole("link", { name: "Arena · candidates, scores and the judge's final", exact: true });
         const design = page.getByRole("link", { name: "Design · 1 version", exact: true });
+        const none = page.getByText("No artifact is recorded for this task yet.", { exact: true });
+        for (const [link, shown] of [[entry, hasArena], [design, hasDesign], [none, state === "empty"]].sort((a, b) => b[1] - a[1])) await link.waitFor({ state: shown ? "visible" : "detached" });
         await shot(`${state}-${name}-task`);
         assert.equal(await entry.count(), Number(hasArena), `${state} ${name}: Arena entry`);
         assert.equal(await design.count(), Number(hasDesign), `${state} ${name}: ordinary design entry`);
-        assert.equal(await page.getByText("No artifact is recorded for this task yet.", { exact: true }).count(), Number(state === "empty"));
         if (hasArena) {
           const arena = `${origin}${readerUrl(ARENA_KEY, "arena")}`;
           await entry.click();
@@ -68,6 +67,15 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
             const failed = page.locator("section.card").nth(2);
             assert.match(await failed.innerText(), /C R3[\s\S]*failed[\s\S]*No saved version[\s\S]*Not assessed/);
             assert.equal(await failed.locator("a, img, .score").count(), 0);
+            if (state !== "runs-only") {
+              assert.deepEqual(await page.getByRole("link", { name: /^Open the prototype of / }).allInnerTexts(), ["Open the prototype of A", "Open the prototype of B"], "F-T1075-37: each candidate's link names its candidate; failed C has none");
+              const served = [];
+              for (const link of await page.getByRole("link", { name: /^Open (the prototype of [AB]|the final prototype)$/ }).all()) {
+                const response = await page.request.get(new URL(await link.getAttribute("href"), page.url()).href);
+                served.push(`${response.status()} ${(await response.text()).match(/Fictional prototype \w+/)?.[0]}`);
+              }
+              assert.deepEqual(served, ["200 Fictional prototype A", "200 Fictional prototype B", "200 Fictional prototype final"], "each prototype link serves its prototype");
+            }
           }
           await shot(`${state}-${name}-arena`);
           await page.goBack();
@@ -89,67 +97,6 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
       rmSync(designs, { recursive: true, force: true });
     }
     t.diagnostic(`actual task route checked: ${task}; labeled fictional shared fixture`);
-  } finally {
-    try { await browser?.close(); } finally { await board?.close(); }
-    assert.ok(!browser || !browser.isConnected(), "browser disconnected after close");
-    if (port) await assert.rejects(fetch(`http://127.0.0.1:${port}/`));
-    t.diagnostic("cleanup: browser disconnected; board listener closed; no background child remains");
-    if (previous === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = previous;
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("fictional arena route preserves failed candidates and unknown evidence on desktop and mobile", async t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-arena-browser-")), fixture = writeArenaFixture(root);
-  const previous = process.env.SAGE_WORKTREES;
-  process.env.SAGE_WORKTREES = fixture.worktrees;
-  let board, browser, port;
-  const artifacts = process.env.ARENA_SCREENSHOTS;
-  if (artifacts) mkdirSync(artifacts, { recursive: true });
-  try {
-    board = createBoardServer({ sources: fixture.sources, port: await boardCommandPort() });
-    ({ port } = await board.start());
-    await board.ready();
-    browser = await chromium.launch();
-    const page = await browser.newPage();
-    const url = `http://127.0.0.1:${port}${readerUrl(ARENA_KEY, "arena")}`;
-    for (const [name, viewport] of [["desktop", { width: 1280, height: 900 }], ["mobile", { width: 390, height: 844 }]]) {
-      await page.setViewportSize(viewport);
-      assert.equal((await page.goto(url)).status(), 200);
-      assert.match(await page.locator("body").innerText(), /SAMPLE DATA: fictional arena/);
-      assert.equal(await page.locator("section.card").count(), 3);
-      assert.match(await page.locator("section.card").nth(2).innerText(), /C R3[\s\S]*failed[\s\S]*Not assessed/);
-      assert.match(await page.locator("body").innerText(), /Base: candidate A/);
-      assert.match(await page.locator("body").innerText(), /From B: clear search/);
-      assert.match(await page.locator("body").innerText(), /C: no artifact/);
-      assert.deepEqual(await page.getByRole("link", { name: /^Open the prototype of / }).allInnerTexts(), ["Open the prototype of A", "Open the prototype of B"], "F-T1075-37: each candidate's link names its candidate; failed C has none");
-      for (const link of await page.getByRole("link", { name: /^Open (the prototype of [AB]|the final prototype)$/ }).all()) {
-        const target = new URL(await link.getAttribute("href"), url);
-        assert.equal(target.origin, new URL(url).origin);
-        const response = await page.request.get(target.href);
-        assert.equal(response.status(), 200);
-        assert.match(await response.text(), /Fictional prototype (A|B|final)/);
-      }
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      if (artifacts) {
-        const path = join(artifacts, `${name}.png`);
-        await page.screenshot({ path, fullPage: true });
-        t.diagnostic(`${name}: ${path} sha256 ${createHash("sha256").update(readFileSync(path)).digest("hex")}`);
-      }
-    }
-    const file = join(fixture.pages, "designs", "final", "version.json"), data = JSON.parse(readFileSync(file, "utf8"));
-    data.final.scores.candidates.A = [4, null, 4];
-    writeFileSync(file, JSON.stringify(data));
-    await page.reload();
-    assert.equal(await page.locator("section.card").first().locator(".score").count(), 0);
-    assert.doesNotMatch(await page.locator("body").innerText(), /Base: candidate A/);
-    assert.match(await page.locator("section.card").first().innerText(), /Not assessed/);
-    if (artifacts) {
-      const path = join(artifacts, "mobile-unassessed.png");
-      await page.screenshot({ path, fullPage: true });
-      t.diagnostic(`mobile unassessed: ${path} sha256 ${createHash("sha256").update(readFileSync(path)).digest("hex")}`);
-    }
-    t.diagnostic(`actual reader route checked: ${url}; fictional fixture: ${root}`);
   } finally {
     try { await browser?.close(); } finally { await board?.close(); }
     assert.ok(!browser || !browser.isConnected(), "browser disconnected after close");

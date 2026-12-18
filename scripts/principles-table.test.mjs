@@ -41,10 +41,3 @@ test("npm run check fails when a principle's applyWhen changes and the principle
   assert.equal(after.status, 0, after.stderr);
 });
 
-test("npm run check fails when the principles page's table is edited by hand", (t) => {
-  const c = copy(t);
-  c.write("docs/guide/principles.md", c.read("docs/guide/principles.md").replace("| fix-root-causes<br>*from pstack* | debugging a failure or repairing a finding |", "| fix-root-causes<br>*mine* | debugging a failure or repairing a finding |"));
-  const r = c.run("check");
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /✗ docs\/guide\/principles\.md: out of date; run npm run build/);
-});

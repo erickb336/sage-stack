@@ -30,6 +30,16 @@ function scratch(t) {
   return { dir, codex, env, hooks, version, launch, file: join(codex, "hooks.json") };
 }
 
+function installed(t, version) {
+  const s = scratch(t);
+  const root = version && s.version(version);
+  const result = s.hooks("install");
+  assert.equal(result.status, 0, result.stderr);
+  const start = () => s.launch("SessionStart", { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") });
+  const call = (command, tool_name = "Bash") => s.launch("PreToolUse", { hook_event_name: "PreToolUse", tool_name, tool_input: { command } });
+  return { ...s, root, start, call };
+}
+
 function marker(s, name) {
   const root = join(s.codex, "plugins/cache/sage/sage", name);
   mkdirSync(join(root, "hooks"), { recursive: true });
@@ -40,9 +50,7 @@ function marker(s, name) {
 const USER = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo mine" }] }], Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }] }, other: { kept: true } };
 
 test("T1069: the scratch launcher starts and activates with a 190 MB history; a partial startup line saves no mark (T1343)", (t) => {
-  const s = scratch(t);
-  s.version("0.1.0");
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t, "0.1.0");
   const session = "019a0000-0000-7000-8000-00000000beef";
   const transcript = join(s.dir, `rollout-${session}.jsonl`);
   writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload: { id: session, cli_version: "0.167.0", source: "cli" } }) + "\n");
@@ -190,13 +198,9 @@ function oldCopy(t) {
 }
 
 test("T1429 (F6): an old local copy from before T1429, which Codex uses in place of the installed version, is named by the start status, hooks install and hooks status", (t) => {
-  const s = scratch(t);
-  s.version("0.1.0");
-  const installed = s.hooks("install");
-  assert.equal(installed.status, 0, installed.stderr);
-  const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
+  const s = installed(t, "0.1.0");
   const warned = (text) => text.split("\n").filter((line) => line.includes("local copy"));
-  const started = () => { const run = s.launch("SessionStart", start); assert.equal(run.status, 0, run.stderr); return warned(JSON.parse(run.stdout).systemMessage ?? ""); };
+  const started = () => { const run = s.start(); assert.equal(run.status, 0, run.stderr); return warned(JSON.parse(run.stdout).systemMessage ?? ""); };
   assert.deepEqual(started(), [], "one installed version");
   assert.deepEqual(warned(s.hooks("status").stdout), []);
   const local = s.version("local", oldCopy(t));
@@ -215,8 +219,7 @@ test("T1429 (F6): an old local copy from before T1429, which Codex uses in place
 });
 
 test("the launcher runs the dispatcher of the version that Codex uses: local, else the highest version; it passes CODEX_HOME from its own path", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t);
   for (const name of ["0.9.0", "0.10.0", "0.10.0-alpha.1", "0.2.0"]) marker(s, name);
   writeFileSync(join(s.codex, "plugins/cache/sage/sage/9.9.9"), "a file is no version");
   const run = (event, input = { hook_event_name: event }) => { const r = s.launch(event, input); assert.equal(r.status, 0, r.stderr); return r.stdout ? JSON.parse(r.stdout) : undefined; };
@@ -229,26 +232,22 @@ test("the launcher runs the dispatcher of the version that Codex uses: local, el
 });
 
 test("the launcher does nothing when sage is not installed, when Codex turns the plugin off, and for a version without a dispatcher", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
-  const merge = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: MERGE } };
-  const quiet = (why) => { const r = s.launch("PreToolUse", merge); assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], why); };
+  const s = installed(t);
+  const quiet = (why) => { const r = s.call(MERGE); assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], why); };
   quiet("no install");
   marker(s, "0.1.0");
   writeFileSync(join(s.codex, "config.toml"), '[plugins."sage@sage"] # sage\nenabled = false\n');
   quiet("plugin off");
   writeFileSync(join(s.codex, "config.toml"), '[plugins."sage@sage"]\nenabled = true\n');
-  assert.equal(JSON.parse(s.launch("PreToolUse", merge).stdout).version, "0.1.0", "on again");
+  assert.equal(JSON.parse(s.call(MERGE).stdout).version, "0.1.0", "on again");
   rmSync(join(s.codex, "plugins/cache/sage/sage/0.1.0/hooks/dispatch.mjs"));
   writeFileSync(join(s.codex, "plugins/cache/sage/sage/0.1.0/hooks/hooks.json"), "{}");
   quiet("a version before T957 runs its own plugin hooks (hooks/hooks.json)");
 });
 
 test("the launcher refuses only a Bash merge or push when the dispatcher fails to load or points out of the cache", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t), { call } = s;
   const root = marker(s, "0.1.0");
-  const call = (command, tool_name = "Bash") => s.launch("PreToolUse", { hook_event_name: "PreToolUse", tool_name, tool_input: { command } });
   const refused = (r) => JSON.parse(r.stdout).hookSpecificOutput;
   writeFileSync(join(root, "hooks/dispatch.mjs"), "throw new Error('broken');\n");
   for (const command of [MERGE, "git push origin HEAD"]) {
@@ -272,12 +271,9 @@ test("the launcher refuses only a Bash merge or push when the dispatcher fails t
 });
 
 test("end to end: hooks install, then the installed launcher gives the real start status; a swap of the version folder keeps the entries and runs the new version", (t) => {
-  const s = scratch(t);
-  s.version("0.1.0");
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t, "0.1.0");
   const bytes = readFileSync(s.file);
-  const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
-  const status = () => JSON.parse(s.launch("SessionStart", start).stdout).hookSpecificOutput.additionalContext;
+  const status = () => JSON.parse(s.start().stdout).hookSpecificOutput.additionalContext;
   assert.match(status(), /^sage 0\.1\.0 is installed\. Codex version unknown\. sage hooks: 0 of 8 are trusted \(by their trust records; Codex checks each hash\)\./);
   assert.match(status(), /sage: 8 of the 8 sage hooks are not trusted or turned off, so they do not run\. To trust them or turn them on, type \/hooks in the Codex CLI\./);
   const next = s.version("0.2.0");
@@ -292,13 +288,10 @@ test("end to end: hooks install, then the installed launcher gives the real star
 });
 
 test("the start status names each missing or changed entry, each entry without a trust record and an old launcher, with the command that fixes it", (t) => {
-  const s = scratch(t);
-  const root = s.version("0.1.0");
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t, "0.1.0"), { root } = s;
   const keys = ["session_start", "user_prompt_submit", "pre_tool_use", "permission_request", "post_tool_use", "subagent_start", "subagent_stop", "stop"];
   writeFileSync(join(s.codex, "config.toml"), keys.map((key) => `[hooks.state."${s.file}:${key}:0:0"]\ntrusted_hash = "sha256:00"\n`).join("\n"));
-  const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
-  const warning = () => JSON.parse(s.launch("SessionStart", start).stdout).systemMessage;
+  const warning = () => JSON.parse(s.start().stdout).systemMessage;
   assert.deepEqual(warning().split("\n").filter((line) => /hook entries|not trusted|launcher/.test(line)), [], "all 8 entries match and have a record");
   const install = `node "${join(root, "skills/sage/sage.mjs")}" hooks install`;
   const ask = `the user runs this command in a terminal, or says yes and then the chief runs it (never without that yes): ${install}`;
@@ -331,9 +324,7 @@ test("the start status names each missing or changed entry, each entry without a
 });
 
 test("F-T957-1: through the launcher, a review child's stop keeps its report in the SAGE_HOME logbook, where its start bound it", (t) => {
-  const s = scratch(t);
-  const root = s.version("0.1.0");
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t, "0.1.0"), { root } = s;
   const project = join(s.dir, "project");
   mkdirSync(project);
   const git = (...args) => spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
@@ -367,8 +358,7 @@ test("F-T957-3, F-T957-11: hooks install with no hooks file makes one, and names
 });
 
 test("F-T957-12: hooks uninstall refuses a hooks.json that does not parse, names the file and changes nothing", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t);
   writeFileSync(s.file, "{ not json");
   const r = s.hooks("uninstall");
   assert.equal(r.status, 1);
@@ -380,13 +370,13 @@ test("F-T957-12: hooks uninstall refuses a hooks.json that does not parse, names
   assert.equal(own.stderr, r.stderr, "the launcher's --uninstall says the same");
 });
 
-test("F-T957-9: the launcher does nothing for each TOML form that turns the plugin off, and runs when it is on or when the reader is not sure", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+test("F-T957-9, F-T957-13: the launcher does nothing for each TOML form that turns the plugin off, and runs when it is on or when the reader is not sure", (t) => {
+  const s = installed(t);
   marker(s, "0.1.0");
-  const merge = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: MERGE } };
   const config = join(s.codex, "config.toml");
+  const quotes = ['"""', "'''"];
   const off = [
+    ...quotes.map(mark => `notes = ${mark}one\ntwo${mark}\n[plugins."sage@sage"]\nenabled = false\n`),
     '[plugins."sage@sage"]\nenabled = false\n',
     'model = "x"\nplugins."sage@sage".enabled = false\n',
     '[plugins]\n"sage@sage".enabled = false\n',
@@ -397,11 +387,11 @@ test("F-T957-9: the launcher does nothing for each TOML form that turns the plug
   ];
   for (const text of off) {
     writeFileSync(config, text);
-    const r = s.launch("PreToolUse", merge);
+    const r = s.call(MERGE);
     assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], text);
   }
   const on = [
-    '[plugins."sage@sage"]\nenabled = true\n',
+    ...quotes.map(mark => `notes = ${mark}\n[plugins."sage@sage"]\nenabled = false\n${mark}\n`),
     '[plugins."other@x"]\nenabled = false\n',
     '[plugins."sage@sage".x]\nenabled = false\n',
     '[plugins]\n"sage@sage" = { enabled = true }\n[other]\nenabled = false\n',
@@ -410,13 +400,12 @@ test("F-T957-9: the launcher does nothing for each TOML form that turns the plug
   ];
   for (const text of on) {
     writeFileSync(config, text);
-    assert.equal(JSON.parse(s.launch("PreToolUse", merge).stdout).version, "0.1.0", text);
+    assert.equal(JSON.parse(s.call(MERGE).stdout).version, "0.1.0", text);
   }
 });
 
 test("F-T957-5: the launcher refuses a Bash merge or push when the dispatcher gives no answer before the entry's timeout, then ends; an answer in time ends at once", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t);
   const root = marker(s, "0.1.0");
   const launcher = join(s.codex, "sage-hooks/launch.mjs");
   const call = (command) => spawnSync(process.execPath, [launcher, "PreToolUse"], { cwd: s.dir, env: s.env, encoding: "utf8", timeout: 10000,
@@ -440,12 +429,9 @@ test("F-T957-19: the gate's not-running line and the start status ask the user f
   const { NO_GATE } = await import("../plugins/sage-codex/hooks/gate-hook.mjs");
   const install = `node "${join(PLUGIN, "skills/sage/sage.mjs")}" hooks install`;
   assert.equal(NO_GATE, `sage's gate is not running. If sage's hooks are not installed yet, tell the user. To install them, the user runs this command in a terminal, or says yes and then the chief runs it (never without that yes): ${install}. Then the user trusts them with /hooks in the Codex CLI (or the app's hook review), and you try again.`);
-  const s = scratch(t);
-  const root = s.version("0.1.0");
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t, "0.1.0"), { root } = s;
   rmSync(s.file);
-  const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
-  const out = JSON.parse(s.launch("SessionStart", start).stdout);
+  const out = JSON.parse(s.start().stdout);
   const line = `sage: 8 of the 8 sage hook entries in ${s.file} are missing or changed, so some sage rules do not run. To fix them, the user runs this command in a terminal, or says yes and then the chief runs it (never without that yes): node "${join(root, "skills/sage/sage.mjs")}" hooks install`;
   assert.equal(out.systemMessage.split("\n")[0], line, "the user's line");
   assert.ok(out.hookSpecificOutput.additionalContext.split("\n").includes(line), "the chief's status");
@@ -496,11 +482,9 @@ test("F-T957-2, F-T957-10: install and uninstall keep a handler that the user pu
 });
 
 test("F-T957-14, F-T957-15: a newest version folder without a dispatcher (empty or broken) makes the launcher refuse a merge or a push", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t), { call } = s;
   marker(s, "0.1.0");
   mkdirSync(join(s.codex, "plugins/cache/sage/sage/0.2.0"));
-  const call = (command) => s.launch("PreToolUse", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
   for (const command of [MERGE, "git push origin HEAD"]) assert.deepEqual(JSON.parse(call(command).stdout).hookSpecificOutput, { hookEventName: "PreToolUse", permissionDecision: "deny",
     permissionDecisionReason: "sage: sage's Codex hooks could not load (the sage version 0.2.0 has no hooks/dispatch.mjs). Tell the user. It refuses a merge or a push until sage's hooks load" }, command);
   const other = call("ls");
@@ -527,24 +511,9 @@ test("F-T957-26: the install's next line says 1 hook, not 1 hooks", (t) => {
   assert.match(s.hooks("install").stdout, /\nNext: in the Codex CLI, type \/hooks and trust the 1 sage hook that is not trusted yet \(the hooks of /);
 });
 
-test("F-T957-13: the launcher reads no setting inside a TOML multi-line string", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
-  marker(s, "0.1.0");
-  const merge = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: MERGE } };
-  const config = join(s.codex, "config.toml");
-  for (const mark of ['"""', "'''"]) {
-    writeFileSync(config, `notes = ${mark}\n[plugins."sage@sage"]\nenabled = false\n${mark}\n`);
-    assert.equal(JSON.parse(s.launch("PreToolUse", merge).stdout).version, "0.1.0", mark);
-    writeFileSync(config, `notes = ${mark}one\ntwo${mark}\n[plugins."sage@sage"]\nenabled = false\n`);
-    const r = s.launch("PreToolUse", merge);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], `${mark}: off after the string ends`);
-  }
-});
 
 test("F-T957-17: local wins over a name that sorts after it, and a trust record keyed by the plain ~/.codex path counts", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t);
   marker(s, "zz");
   assert.equal(JSON.parse(s.launch("SubagentStop", { hook_event_name: "SubagentStop" }).stdout).version, "zz", "without local, the highest name");
   marker(s, "local");
@@ -562,11 +531,9 @@ test("F-T957-17: local wins over a name that sorts after it, and a trust record 
 });
 
 test("F-T957-18: when the dispatcher fails, the launcher refuses the gh api forms of a merge or a ref write too", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t), { call } = s;
   const root = marker(s, "0.1.0");
   writeFileSync(join(root, "hooks/dispatch.mjs"), "throw new Error('broken');\n");
-  const call = (command) => s.launch("PreToolUse", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
   for (const command of [
     "gh api -X PUT repos/o/r/pulls/41/merge",
     "gh api repos/o/r/merges -f base=main -f head=topic",
@@ -580,8 +547,7 @@ test("F-T957-18: when the dispatcher fails, the launcher refuses the gh api form
 });
 
 test("F-T957-22: the launcher orders build metadata as Codex does: numeric parts as numbers, and none first", (t) => {
-  const s = scratch(t);
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t);
   const run = () => JSON.parse(s.launch("SubagentStop", { hook_event_name: "SubagentStop" }).stdout).version;
   marker(s, "1.0.0+build.9");
   marker(s, "1.0.0+build.10");
@@ -593,12 +559,9 @@ test("F-T957-22: the launcher orders build metadata as Codex does: numeric parts
 });
 
 test("T1465: only a marketplace copy whose catalog does not take sage from stable gets a warning in the start status and in hooks status, with the steps to stable; a pin never does", (t) => {
-  const s = scratch(t);
-  const root = s.version("0.1.0");
-  assert.equal(s.hooks("install").status, 0);
+  const s = installed(t, "0.1.0"), { root } = s;
   const config = join(s.codex, "config.toml"), copy = join(s.codex, ".tmp/marketplaces/sage"), catalog = join(copy, ".agents/plugins/marketplace.json");
-  const start = { hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: s.dir, transcript_path: join(s.dir, "none.jsonl") };
-  const lines = () => [(JSON.parse(s.launch("SessionStart", start).stdout).systemMessage ?? "").split("\n"), s.hooks("status", root).stdout.trimEnd().split("\n")];
+  const lines = () => [(JSON.parse(s.start().stdout).systemMessage ?? "").split("\n"), s.hooks("status", root).stdout.trimEnd().split("\n")];
   const warned = (step, why) => {
     for (const [i, found] of lines().entries()) {
       const line = found.find((text) => text.includes("does not take sage from the stable branch"));

@@ -65,27 +65,38 @@ test("a task name with a run, or a sage_ name in another letter case, gets the r
   }
 });
 
-test("T483: the chief's review child keeps its report with the head that the gate saw, and only that report backs the run's verdict in the Codex state tool", () => {
+function projectTools(branch) {
   const project = mkdtempSync(join(dir, "project-"));
   const git = (...args) => spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
-  git("init", "-q", "-b", "codex/t12-a");
-  git("commit", "-q", "--allow-empty", "-m", "work");
-  let head = git("rev-parse", "HEAD");
+  git("init", "-q", "-b", branch);
   const sage = (...args) => spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV });
   const ok = (...args) => { const r = sage(...args); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  return { project, git, sage, ok };
+}
+
+function reviewProject(branch) {
+  const { project, git, sage, ok } = projectTools(branch);
+  git("commit", "-q", "--allow-empty", "-m", "work");
+  const head = git("rev-parse", "HEAD");
   ok("init");
-  for (let k = 1; k <= 12; k++) ok("task", "add", "--name", tname(), "--priority", "P2", "--title", `t${k}`, "--size", "small");
-  for (let k = 1; k < 40; k++) ok("run", "done", ok("run", "add", "T1", "--role", "pe").split(" ")[0], "--status", "failed", "--why", "stopped");
-  ok("task", "T12", "set", "branch=codex/t12-a");
-  const clean = "STATUS done\nRESULT CLEAN\nEVIDENCE npm test passed\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH codex/t12-a";
+  const clean = `STATUS done\nRESULT CLEAN\nEVIDENCE npm test passed\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH ${branch}`;
   let threads = 0;
   const child = (path, thread = `01a1726e-0000-7000-8000-${String(++threads).padStart(12, "0")}`) => {
-    const file = join(dir, `child-${threads}-${path.replaceAll("/", "_")}.jsonl`);
+    const file = join(dir, `child-${thread}.jsonl`);
     writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: thread, agent_path: path } }) + "\n");
     return file;
   };
   const begin = (file) => assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
   const end = (file, message = clean) => gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: message }));
+  return { project, git, sage, ok, head, clean, child, begin, end };
+}
+
+test("T483: the chief's review child keeps its report with the head that the gate saw, and only that report backs the run's verdict in the Codex state tool", () => {
+  const { project, git, sage, ok, clean, child, begin, end, head: initial } = reviewProject("codex/t12-a");
+  let head = initial;
+  for (let k = 1; k <= 12; k++) ok("task", "add", "--name", tname(), "--priority", "P2", "--title", `t${k}`, "--size", "small");
+  for (let k = 1; k < 40; k++) ok("run", "done", ok("run", "add", "T1", "--role", "pe").split(" ")[0], "--status", "failed", "--why", "stopped");
+  ok("task", "T12", "set", "branch=codex/t12-a");
   const verdict = (run, sha = head) => sage("verdict", "T12", "--kind", "review-clean", "--sha", sha, "--run", run);
   const run = () => ok("run", "add", "T12", "--role", "code-reviewer").split(" ")[0];
   assert.equal(run(), "R40", "the runs have two-digit ids");
@@ -145,16 +156,12 @@ test("T483: the chief's review child keeps its report with the head that the gat
 
 test("T585: an arena keeps the reports of its candidates and its judge, and a candidate's SHA comes from its own branch", async () => {
   const { tool } = await import(pathToFileURL(TOOL));
-  const project = mkdtempSync(join(dir, "arena-"));
-  const git = (...args) => spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
+  const { project, git, ok } = projectTools("codex/t1");
   const commit = (message) => { git("commit", "-q", "--allow-empty", "-m", message); return git("rev-parse", "HEAD"); };
-  git("init", "-q", "-b", "codex/t1");
   const base = commit("task branch");
   git("checkout", "-q", "-b", "codex/t1-a");
   const headA = commit("candidate a");
   git("checkout", "-q", "-b", "codex/t1-b", "codex/t1");
-  const sage = (...args) => spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV });
-  const ok = (...args) => { const r = sage(...args); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
   ok("init");
   ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "arena", "--size", "small");
   ok("task", "T1", "set", "branch=codex/t1");
@@ -262,25 +269,10 @@ test("T552: a team child of its task's lead names its run; any other path under 
 });
 
 test("T552: a reviewer under a lead has its report bound and kept, so that it backs a verdict; its first unreadable report gets one fix chance", () => {
-  const project = mkdtempSync(join(dir, "lead-project-"));
-  const git = (...args) => spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
-  git("init", "-q", "-b", "sage/t1-a");
-  git("commit", "-q", "--allow-empty", "-m", "work");
-  const head = git("rev-parse", "HEAD");
-  const sage = (...args) => spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV });
-  const ok = (...args) => { const r = sage(...args); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
-  ok("init");
+  const { project, sage, ok, head, clean, child, begin, end } = reviewProject("sage/t1-a");
   ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
   ok("task", "T1", "set", "branch=sage/t1-a");
   assert.match(ok("run", "add", "T1", "--role", "lead"), /^R1 /);
-  const clean = "STATUS done\nRESULT CLEAN\nEVIDENCE npm test passed\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH sage/t1-a";
-  const child = (path, thread) => {
-    const file = join(dir, `lead-child-${thread}.jsonl`);
-    writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: thread, agent_path: path } }) + "\n");
-    return file;
-  };
-  const begin = (file) => assert.equal(spawnSync("node", [BRIEF_HOOK], { input: JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", transcript_path: file, cwd: project }), encoding: "utf8", env: ENV }).status, 0);
-  const end = (file, message) => gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: message }));
   const add = (role) => ok("run", "add", "T1", "--role", role).split(" ")[0];
   const verdict = (run) => sage("verdict", "T1", "--kind", "review-clean", "--sha", head, "--run", run);
 
@@ -444,104 +436,95 @@ test("every tool that a Codex chief or role binding names is a stock Codex tool 
   assert.deepEqual(named("use `sage_prepare_task`, then `spawn_agent` as `sage_qa_t3`"), ["sage_prepare_task", "spawn_agent"], "the reader finds a fork-only tool");
 });
 
-test("role.mjs prints the role text and the sage report, and refuses an unknown role", () => {
-  const r = spawnSync("node", [ROLE, "implementer"], { encoding: "utf8" });
+function renderRole(name) {
+  const r = spawnSync("node", [ROLE, name], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^# Implementer\n\nYou build one task for the chief of staff\./);
-  assert.match(r.stdout, /\n# The sage report\n[\s\S]*\nSTATUS {8}done, blocked or question\n/);
-  const judge = spawnSync("node", [ROLE, "arena-judge"], { encoding: "utf8" });
-  assert.equal(judge.status, 0, judge.stderr);
-  assert.match(judge.stdout, /^# Arena judge\n[\s\S]*End with the report format included below\.[\s\S]*\n# The sage report\n/);
-  assert.doesNotMatch(judge.stdout, /\{\{/);
-  assert.match(judge.stdout, /\n {3}- For a build: leave the pull request to the chief\. Report your branch and head SHA: the chief pushes the branch and opens the pull request\. Do not push, and never run `gh`\.\n/);
-  assert.doesNotMatch(judge.stdout, /push your branch|open a draft pull request|as an implementer does|, the pull request\./);
+  return r.stdout;
+}
+
+test("role.mjs prints the role text and the sage report, and refuses an unknown role", () => {
+  const implementer = renderRole("implementer"), judge = renderRole("arena-judge");
+  assert.match(implementer, /^# Implementer\n\nYou build one task for the chief of staff\./);
+  assert.match(implementer, /\n# The sage report\n[\s\S]*\nSTATUS {8}done, blocked or question\n/);
+  assert.match(judge, /^# Arena judge\n[\s\S]*End with the report format included below\.[\s\S]*\n# The sage report\n/);
+  assert.doesNotMatch(judge, /\{\{/);
+  assert.match(judge, /\n {3}- For a build: leave the pull request to the chief\. Report your branch and head SHA: the chief pushes the branch and opens the pull request\. Do not push, and never run `gh`\.\n/);
+  assert.doesNotMatch(judge, /push your branch|open a draft pull request|as an implementer does|, the pull request\./);
   const bad = spawnSync("node", [ROLE, "chief"], { encoding: "utf8" });
   assert.equal(bad.status, 1);
   assert.equal(bad.stdout, "");
   assert.equal(bad.stderr, "sage: Unknown child role. Give one role from references/roles.md.\n");
 });
 
-test("T925, T946: role.mjs gives each role, and the mode hook gives the chief, the principles of core's role map, and no other principle", async () => {
+test("T925, T946: each role gets its principles, approval guidance and report, and the mode hook gives the chief its principles", async () => {
   const { ROLE_PRINCIPLES } = await import(pathToFileURL(join(ROOT, "plugins/sage-codex/core/index.mjs")).href);
   const { chiefText } = await import(pathToFileURL(join(ROOT, "plugins/sage-codex/hooks/sage-codex-hook.mjs")).href);
   const title = (name) => /^name: (.+)$/m.exec(readFileSync(join(ROOT, "principles", `${name}.md`), "utf8"))[1];
-  const role = (name) => {
-    const r = spawnSync("node", [ROLE, name], { encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-    return r.stdout;
-  };
-  const qa = role("qa");
+  const texts = Object.fromEntries(Object.keys(ROLE_PRINCIPLES).map(name =>
+    [name, name === "chief-of-staff" ? chiefText() : renderRole(name)]));
+  const { qa, lead, "chief-of-staff": chief } = texts;
   const part = qa.slice(qa.indexOf("\n# The principles of your role\n"), qa.indexOf("\n# The sage report\n"));
   assert.deepEqual([...part.matchAll(/^## (.+)$/gm)].map(([, t]) => t), ["Prove it works", "Test behaviour, not implementation", "Explain the number"]);
   assert.match(part, /^\n# The principles of your role\n\n## Prove it works\n\nVerify the result by checking the real thing directly\./);
   const all = [...new Set(Object.values(ROLE_PRINCIPLES).flat())];
+  const approvals = /\n\*\*Approvals in Codex\.\*\* Read the active sandbox and approval policy\.[\s\S]*With approval policy `never`, never request escalated permissions\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
+  const refusals = /\n\*\*Sandbox refusals in Codex\.\*\* Follow the active approval policy\.[\s\S]*A refusal is not a failed check or a finding\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
   for (const [name, principles] of Object.entries(ROLE_PRINCIPLES)) {
-    const text = name === "chief-of-staff" ? chiefText() : role(name);
+    const text = texts[name];
     for (const p of all) {
       const has = ["chief-of-staff", "lead"].includes(name) ? text.includes(`/skills/principle-${p}/SKILL.md\``) : text.includes(`\n## ${title(p)}\n`);
       assert.equal(has, principles.includes(p), `${name} ${p}`);
     }
+    if (name === "chief-of-staff") continue;
+    const needsApproval = ["lead", "implementer", "designer", "arena-judge"].includes(name);
+    assert.match(text, needsApproval ? approvals : refusals, name);
+    assert.doesNotMatch(text, needsApproval ? /Sandbox refusals in Codex/ : /Approvals in Codex/, name);
+  }
+  for (const [name, heading] of [["investigate", "# Investigate"], ["evidence-review", "# Evidence review"]]) {
+    const [instructions, report] = texts[name].split("\n# The sage report\n");
+    assert.ok(instructions.startsWith(heading + "\n"), name);
+    assert.match(instructions, /read-only/, name);
+    for (const field of REPORT_FIELDS) assert.match(report, new RegExp(`^${field} +`, "m"), `${name} ${field}`);
   }
   const paths = (text) => [...text.matchAll(/`(\/[^`]+\/principle-[a-z-]+\/SKILL\.md)`/g)].map(([, path]) => path);
-  assert.equal(paths(chiefText()).length, 6, "the chief's six principles");
-  assert.match(chiefText(), /\n\nThe principles of your role: read `\/[^`]+\/skills\/principle-experience-first\/SKILL\.md` and `/);
-  for (const path of [...paths(chiefText()), ...paths(role("lead"))]) assert.ok(existsSync(path), path);
-  for (const name of ["pe", "designer", "investigate", "ux-reviewer", "arena-judge"]) assert.match(role(name), /\n## Experience first\n\n"Start with the customer/, name);
+  assert.equal(paths(chief).length, 6, "the chief's six principles");
+  assert.match(chief, /\n\nThe principles of your role: read `\/[^`]+\/skills\/principle-experience-first\/SKILL\.md` and `/);
+  for (const path of [...paths(chief), ...paths(lead)]) assert.ok(existsSync(path), path);
+  for (const name of ["pe", "designer", "investigate", "ux-reviewer", "arena-judge"]) assert.match(texts[name], /\n## Experience first\n\n"Start with the customer/, name);
 });
 
 test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other role gets them", () => {
-  const r = spawnSync("node", [ROLE, "lead"], { encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^# Lead\n\nYou coordinate one task[\s\S]*\n## Your steps in Codex\n[\s\S]*\n# The sage report\n/);
-  assert.match(r.stdout, /`task_name`: `sage_<role>_t<n>_r<k>`, with `_` for `-` in the role, for example `sage_code_reviewer_t12_r41`/);
-  assert.match(r.stdout, /`message`: the whole output of step 2, a blank line, then the brief\./);
-  const [, node, script] = /Run `(\S+) (\S+) <role>`/.exec(r.stdout) ?? [];
+  const lead = renderRole("lead");
+  assert.match(lead, /^# Lead\n\nYou coordinate one task[\s\S]*\n## Your steps in Codex\n[\s\S]*\n# The sage report\n/);
+  assert.match(lead, /`task_name`: `sage_<role>_t<n>_r<k>`, with `_` for `-` in the role, for example `sage_code_reviewer_t12_r41`/);
+  assert.match(lead, /`message`: the whole output of step 2, a blank line, then the brief\./);
+  const [, node, script] = /Run `(\S+) (\S+) <role>`/.exec(lead) ?? [];
   assert.equal(node, process.execPath, "the command uses this Node executable");
   assert.equal(script, join(ROOT, "plugins/sage-codex/skills/sage/role.mjs"), "the real path of the script");
   assert.match(spawnSync(node, [script, "qa"], { encoding: "utf8" }).stdout, /^# QA\n/, "the command that the lead runs prints a helper's role text");
-  assert.match(r.stdout, /Call `wait_agent` again until that helper's report comes\./);
-  assert.match(r.stdout, /Save the whole report verbatim with `pages`/);
-  for (const tool of ["run_add", "run_done", "brief", "finding_add", "finding_triage", "finding_close", "round", "verdict", "task_set"]) assert.ok(r.stdout.includes(`\`${tool}\``), tool);
-  assert.match(r.stdout, /The gate refuses `send_message`, `followup_task` and `send_input` from a lead/);
+  assert.match(lead, /Call `wait_agent` again until that helper's report comes\./);
+  assert.match(lead, /Save the whole report verbatim with `pages`/);
+  for (const tool of ["run_add", "run_done", "brief", "finding_add", "finding_triage", "finding_close", "round", "verdict", "task_set"]) assert.ok(lead.includes(`\`${tool}\``), tool);
+  assert.match(lead, /The gate refuses `send_message`, `followup_task` and `send_input` from a lead/);
   const ciRepair = join(ROOT, "plugins/sage-codex/core/references/ci-repair.md");
-  assert.ok(r.stdout.includes("give `checks-fail` with `task`, `sha` (that head), `cycle` and `pr`, and no `run` " +
+  assert.ok(lead.includes("give `checks-fail` with `task`, `sha` (that head), `cycle` and `pr`, and no `run` " +
     `(see [the CI repair](<${ciRepair}>)). The \`checks-pass\` verdict is the chief's.`));
-  assert.match(r.stdout, /record every finding of the report, before you end its run/);
-  assert.match(r.stdout, /the gate refuses your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
-  assert.match(r.stdout, /`collab spawn failed: agent thread limit reached` means that no thread is free/);
-  assert.doesNotMatch(r.stdout, /\{\{|<role\.mjs>/);
-  assert.deepEqual(named(r.stdout).filter((name) => !V2.includes(name) && !MCP.includes(name)), ["send_input", "resume_agent"], "each tool that the steps name exists on v2");
-  assert.match(r.stdout, /stop it with `interrupt_agent`, end its run as failed/);
-  assert.match(r.stdout, /wait for a helper that runs, then call `spawn_agent` again/);
-  assert.match(r.stdout, /For an implementer, also give `branch`, the task's branch\./);
-  assert.match(r.stdout, /`\{"task": "T12", "fields": \{"state": "reviewing"\}\}`/);
-  assert.match(r.stdout, /`finding_triage`: give `task`, `key` and `decision`: `fix`/);
-  assert.match(r.stdout, /`gh pr create --head <branch> --title <title> --body <body>`/);
-  for (const role of ["implementer", "qa", "pe"]) assert.doesNotMatch(spawnSync("node", [ROLE, role], { encoding: "utf8" }).stdout, /Your steps in Codex/, role);
-});
-
-test("T603: the lead's text holds the pilot's rules, each role that writes git or reaches the network gets the approval line, and each other role gets the short line", () => {
-  const text = (role) => spawnSync("node", [ROLE, role], { encoding: "utf8" }).stdout;
-  const lead = text("lead");
-  assert.match(lead, /\*\*No spawn tools\.\*\* sage on Codex needs a multi-agent v2 model for the chief and each child\. When your tools have no `spawn_agent` in the `collaboration` namespace, start nothing, and report STATUS blocked at once with the reason that you have no spawn tools\./);
-  assert.match(lead, /Do not end your turn while a helper runs: a helper's report starts no turn/);
-  assert.match(lead, /Call `wait_agent`\. It takes only `timeout_ms` \(at most 3600000, one hour\), and it has no target\. It wakes on any message or at the time-out, and it returns no report\./);
-  assert.match(lead, /limit depends on the session.*chief, you and 2 helpers/);
-  assert.match(lead, /A finished or interrupted helper frees its thread\./);
-  assert.match(lead, /with the sage tools\. They ask for no approval\./);
-  assert.doesNotMatch(lead, /AgentLimitReached|the chief does the lead's work|Multi-agent v1|wait_agent` for the helper/);
-  const line = /\n\*\*Approvals in Codex\.\*\* Read the active sandbox and approval policy\.[\s\S]*With approval policy `never`, never request escalated permissions\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
-  for (const role of ["lead", "implementer", "designer", "arena-judge"]) assert.match(text(role), line, role);
-  const short = /\n\*\*Sandbox refusals in Codex\.\*\* Follow the active approval policy\.[\s\S]*A refusal is not a failed check or a finding\.[\s\S]*Continue independent allowed work\.[\s\S]*# The sage report\n/;
-  for (const role of ["pe", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "investigate", "evidence-review"]) {
-    assert.match(text(role), short, role);
-    assert.doesNotMatch(text(role), /Approvals in Codex/, role);
-  }
-  for (const role of ["lead", "implementer", "designer", "arena-judge"]) assert.doesNotMatch(text(role), /Sandbox refusals in Codex/, role);
+  assert.match(lead, /record every finding of the report, before you end its run/);
+  assert.match(lead, /the gate refuses your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
+  assert.match(lead, /`collab spawn failed: agent thread limit reached` means that no thread is free/);
+  assert.doesNotMatch(lead, /\{\{|<role\.mjs>/);
+  assert.deepEqual(named(lead).filter((name) => !V2.includes(name) && !MCP.includes(name)), ["send_input", "resume_agent"], "each tool that the steps name exists on v2");
+  assert.match(lead, /stop it with `interrupt_agent`, end its run as failed/);
+  assert.match(lead, /wait for a helper that runs, then call `spawn_agent` again/);
+  assert.match(lead, /For an implementer, also give `branch`, the task's branch\./);
+  assert.match(lead, /`\{"task": "T12", "fields": \{"state": "reviewing"\}\}`/);
+  assert.match(lead, /`finding_triage`: give `task`, `key` and `decision`: `fix`/);
+  assert.match(lead, /`gh pr create --head <branch> --title <title> --body <body>`/);
+  for (const role of ["implementer", "qa", "pe"]) assert.doesNotMatch(renderRole(role), /Your steps in Codex/, role);
 });
 
 test("T553, T947, T1411: a lead's steps run the proof check, then the triage, which records the verdict, then the round; the gate records each report (F-T552-22)", () => {
-  const text = spawnSync("node", [ROLE, "lead"], { encoding: "utf8" }).stdout;
+  const text = renderRole("lead");
   const section = text.slice(text.indexOf("**A report with findings.**"), text.indexOf("**The pull request.**"));
   const steps = ["1. The proof check", "2. `finding_triage`", "3. A low finding never joins a round", "4. `round`"].map((step) => section.indexOf(step));
   assert.ok(steps.every((at) => at > 0), String(steps));
@@ -552,7 +535,7 @@ test("T553, T947, T1411: a lead's steps run the proof check, then the triage, wh
 
 test("T553: the helper name of a lead's steps is one that keeps the helper's report, and the same name with no run keeps none (F-T552-25)", async () => {
   const { reviewChild } = await import(pathToFileURL(GATE));
-  const text = spawnSync("node", [ROLE, "lead"], { encoding: "utf8" }).stdout;
+  const text = renderRole("lead");
   const [, name] = /`task_name`: `sage_<role>_t<n>_r<k>`.*?for example `(sage_[a-z_]+_t\d+_r\d+)`/.exec(text) ?? [];
   assert.equal(name, "sage_code_reviewer_t12_r41");
   const under = (child) => reviewChild({ id: "thread-1", agent_path: `/root/sage_lead_t12_r40/${child}` });
@@ -560,17 +543,6 @@ test("T553: the helper name of a lead's steps is one that keeps the helper's rep
   assert.equal(under(name.replace(/_r\d+$/, "")), undefined, "the warning in the steps: no run, no kept report");
   assert.match(text, /A name with no run still starts, but sage keeps no report for that run, and no verdict can use it/);
 });
-
-for (const [role, heading] of [["investigate", "# Investigate"], ["evidence-review", "# Evidence review"]]) {
-  test(`T83 public role renderer supplies ${role} and the report contract`, () => {
-    const result = spawnSync(process.execPath, [ROLE, role], { encoding: "utf8", env: ENV });
-    assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.stdout.startsWith(`${heading}\n`), result.stdout);
-    assert.match(result.stdout, /read-only/);
-    assert.match(result.stdout, /# The sage report/);
-    for (const field of REPORT_FIELDS) assert.match(result.stdout, new RegExp(`^${field} +`, "m"));
-  });
-}
 
 test("T83 public role allowlist rejects aliases and file paths without reading them", () => {
   for (const role of ["investigator", "evidence_reviewer", "evidence_review", "Investigate", "../references/investigate", "toString", "__proto__"]) {
@@ -662,10 +634,7 @@ for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
 const RECORD = join(ROOT, "scripts/fixtures/codex-token-usage.jsonl");
 const recordLines = () => readFileSync(RECORD, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
 test("T954, T1408: at its stop, a Codex run's own token total from its session record becomes the run's tokens, on the board too, and its split and weighted count are kept beside it; a record with no total leaves the usage unavailable, with the reason", async () => {
-  const project = mkdtempSync(join(dir, "tokens-"));
-  spawnSync("git", ["-C", project, "init", "-q", "-b", "codex/t12-a"]);
-  const sage = (...args) => spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV });
-  const ok = (...args) => { const r = sage(...args); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const { project, ok } = projectTools("codex/t12-a");
   ok("init");
   for (let k = 1; k <= 12; k++) ok("task", "add", "--name", tname(), "--priority", "P2", "--title", `t${k}`, "--size", "small");
   ok("task", "T12", "set", "state=briefed", "branch=codex/t12-a");
@@ -741,9 +710,7 @@ test("T954, T1408: at its stop, a Codex run's own token total from its session r
 });
 
 test("T969: a later stop whose record ends in a half-written line keeps the count of the earlier stop", () => {
-  const project = mkdtempSync(join(dir, "tokens-later-"));
-  spawnSync("git", ["-C", project, "init", "-q", "-b", "codex/t1-a"]);
-  const ok = (...args) => { const r = spawnSync("node", [TOOL, ...args, "--project", project], { encoding: "utf8", env: ENV }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const { project, ok } = projectTools("codex/t1-a");
   ok("init");
   ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t1", "--size", "small");
   ok("task", "T1", "set", "state=briefed", "branch=codex/t1-a");

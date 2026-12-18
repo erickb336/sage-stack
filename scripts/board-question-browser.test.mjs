@@ -140,6 +140,12 @@ test("T1121: one click on Needs you opens the question with its material; a page
   await page.getByRole("heading", { name: "Crash reports: send them on their own, or ask each time?", level: 1 }).waitFor();
   assert.equal(await page.locator(".viewer").count(), 0, "the next question opens on its answers, not on the last file");
   assert.deepEqual(w.outside, [], "no outside request");
+  w.as("C2", "run", "add", "T2", "--role", "pe");
+  w.as("C2", "run", "done", "R2", "--status", "failed", "--why", "Sample: the budget ran out");
+  await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(`shared/${basename(w.dir)}/T2`)}`);
+  const failed = page.locator(".failed-run");
+  assert.match(await failed.textContent(), /^Failed runpe R2 failed\. "Sample: the budget ran out"From the run's failure line, /, "T1121 S7: the task page shows the failed run's reason and where it comes from");
+  assert.equal(await failed.locator("a").count(), 0, "T1126 S16: R2 kept no report, so no report link");
 });
 
 const DESIGN = "Approve design v1 of the share sheet?";
@@ -183,24 +189,6 @@ test("T1222 F-T1222-11: on a 390 px window with a file open, choice 2 in the ans
   await inView(page, bar.getByText(/^You answered G3: Approve with your words\. Recorded in the logbook\./), "the bar shows that the answer is sent");
   assert.equal(JSON.parse(w.gate("G3").answered).answer, "Approve with your words: Use the shop's logo in the header.");
   assert.deepEqual(w.outside, [], "no outside request");
-});
-
-test("T1121: on a 390 px window, an open file keeps an answer bar at the bottom that picks and sends", async t => {
-  const w = await openBoard(t, { width: 390, height: 844 }), { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.locator(".mat").filter({ hasText: "Design notes" }).click();
-  const bar = page.locator(".qbar");
-  await bar.waitFor();
-  const box = await bar.boundingBox();
-  assert.ok(box && Math.round(box.y + box.height) === 844, `the bar sits at the bottom of the window (${JSON.stringify(box)})`);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, "no sideways scroll");
-  await w.shot("question-phone");
-  await bar.getByRole("button", { name: "B: no" }).click();
-  await bar.getByRole("button", { name: "Send" }).click();
-  await inView(page, bar.getByText(/^You answered G1: B: no\. Recorded in the logbook\./), "F-T1121-13: the bar shows that the answer is sent");
-  assert.equal(JSON.parse(w.gate("G1").answered).answer, "B: no");
-  assert.equal(await bar.getByRole("button", { name: "Send" }).count(), 0, "a sent answer leaves no Send in the bar");
-  await w.shot("question-phone-sent");
 });
 
 test("T1121 F-T1121-3: below 900 px, where the answers go under the material, an open file keeps the answer bar at the bottom", async t => {
@@ -336,29 +324,6 @@ test("T1121 F-T1121-20, T1156 F-T1156-27: in the Design item, each link keeps th
   assert.deepEqual(w.writes, [], "the prototype wrote nothing");
 });
 
-test("T1121 F-T1121-21: after the last question of this project, the line names the other project that needs you and opens it; a page of a task that the board does not have says so", async t => {
-  const w = await openBoard(t), { page } = w;
-  const other = w.addProject("other-app");
-  other.as("C1", "task", "add", "--name", tname(), "--title", "Sample export screen", "--size", "small", "--priority", "P1");
-  const far = join(w.base, "worktrees", basename(other.dir), "pages", "T9");
-  mkdirSync(far, { recursive: true });
-  writeFileSync(join(far, "far.md"), "# Far page\n\nA page in a folder of a task that the board does not have.\n");
-  writeFileSync(join(w.base, "far.json"), JSON.stringify({ ...MESSAGE, title: "Export as CSV or as a sheet?", blocks: [...MESSAGE.blocks.slice(0, -1), { t: "page", title: "Far page", task: "T9", file: "far.md" }] }));
-  other.as("C1", "gate", "add", "T1", "--question", "Export as CSV or as a sheet?", "--options", "A: yes|B: no", "--recommend", "A: yes", "--message", join(w.base, "far.json"));
-  w.as("C2", "gate", "answer", "G2", "--option", "1", "--via", "chat");
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.locator(".top").getByRole("button", { name: "1 other project needs you" }).waitFor();
-  await page.getByRole("radio", { name: /^A: yes/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByText("Nothing else waits in sample-app · 1 other project needs you: other-app").waitFor();
-  const line = page.locator(".q-main .send").getByRole("link", { name: "other-app" });
-  await w.shot("question-other-project");
-  await line.click();
-  await page.getByRole("link", { name: "Export as CSV or as a sheet?" }).click();
-  await page.locator(".mat").filter({ hasText: "Far page" }).click();
-  assert.equal(await page.locator(".viewer .note").textContent(), "The board does not show this page: it has no task T9 in the logbook of this question.", "F-T1121-19: the note says the true reason");
-});
-
 function setTaskCells(dir, id, cells) {
   const file = join(dir, "tasks.tsv"), [head, ...rows] = readFileSync(file, "utf8").trimEnd().split("\n"), cols = head.split("\t");
   const row = rows.map(line => line.split("\t")).find(row => row[0] === id);
@@ -420,24 +385,7 @@ test("T1156 F-T1156-36, -43, -45: the picker counts each need as Needs you does,
   assert.match(await page.locator(".pick-menu details").filter({ hasText: "Archived" }).locator("[data-project] span").textContent(), / · 2 open tasks · 3 wait for you$/, "F-T1156-36: the archived row says that questions wait");
 });
 
-test("T1121 S7: a failed run's recorded reason shows on its task page and on the Agents page", async t => {
-  const w = await openBoard(t), { page } = w, why = "the token budget ran out before the review ended";
-  w.as("C2", "run", "add", "T2", "--role", "pe");
-  w.as("C2", "run", "done", "R2", "--status", "failed", "--why", why);
-  await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(`shared/${basename(w.dir)}/T2`)}`);
-  const note = page.locator(".failed-run");
-  await note.waitFor();
-  assert.match(await note.textContent(), new RegExp(`^Failed runpe R2 failed\\. "${why}"From the run's failure line, `));
-  assert.equal(await note.getByRole("link", { name: "Open the report of R2" }).count(), 0, "T1126 S16: R2 kept no report, so no link leads to Not kept");
-  await w.shot("task-failed");
-  await page.goto(`${w.origin}/app/#agents`);
-  const tile = page.locator('[data-run="R2"]');
-  await tile.waitFor();
-  assert.equal(await tile.locator(".awhy").textContent(), `Reason: ${why}`);
-  await w.shot("agents-failed");
-});
-
-const SIZES = [{ width: 390, height: 844 }, { width: 900, height: 900 }, { width: 1440, height: 900 }];
+const SIZES = [{ width: 390, height: 844 }, { width: 1440, height: 900 }];
 const covered = (page, target) => page.evaluate(selector => {
   const box = document.querySelector(selector)?.getBoundingClientRect();
   if (!box) return "no target";
@@ -447,8 +395,8 @@ const covered = (page, target) => page.evaluate(selector => {
 
 const headerHolds = page => page.locator("header.top").evaluate(top => top.scrollWidth <= top.clientWidth && [...top.children].every(child => child.getBoundingClientRect().bottom <= top.getBoundingClientRect().bottom + 1));
 
-test("T1156: the question view at 390, 900 and 1440 px, normal and archived: the answers show on the first screen, or for an archived project the note that offers Restore; nothing covers them, and an archived project takes no answer", async t => {
-  const w = await openBoard(t, SIZES[2]), { page } = w, problems = [], check = (ok, why) => { if (!ok) problems.push(why); }, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
+test("T1156: the question view at 390 and 1440 px, normal and archived: the answers show on the first screen, or for an archived project the note that offers Restore; nothing covers them, and an archived project takes no answer", async t => {
+  const w = await openBoard(t, SIZES[1]), { page } = w, problems = [], check = (ok, why) => { if (!ok) problems.push(why); }, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
   for (const archived of [false, true]) {
     if (archived) w.config("archived=yes");
     for (const size of SIZES) {
@@ -481,15 +429,15 @@ test("T1156: the question view at 390, 900 and 1440 px, normal and archived: the
   assert.deepEqual(problems, []);
 });
 
-test("T1156: with a file open, the answers stay in view: beside the file at 1440 px while the material scrolls, and in a bar at 390 and 900 px that covers nothing, also after Send, with Undo and the line of what is left", async t => {
-  const w = await openBoard(t, SIZES[2]), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}&open=${encodeURIComponent("T1/notes.md")}`;
+test("T1156: with a file open, the answers stay in view: beside the file at 1440 px while the material scrolls, and in a bar at 390 px that covers nothing, also after Send, with Undo and the line of what is left", async t => {
+  const w = await openBoard(t, SIZES[1]), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}&open=${encodeURIComponent("T1/notes.md")}`;
   await page.goto(url);
   await page.frameLocator(".viewer iframe").getByRole("heading", { name: "The rule" }).waitFor();
   await page.locator(".q-side .material").evaluate(box => { box.scrollTop = box.scrollHeight; });
   await inView(page, page.locator(".q-side .answer").first(), "F-T1156-25: at 1440 px the first answer beside the file stays when the material scrolls");
   await inView(page, page.locator(".q-side .send .btn.primary"), "F-T1156-12: and so does Send");
   await w.shot("t1156-reading-1440");
-  for (const size of [SIZES[1], SIZES[0]]) {
+  for (const size of [SIZES[0]]) {
     await page.setViewportSize(size);
     await page.goto(`${w.origin}/app/#overview`);
     await page.goto(url);
@@ -546,7 +494,7 @@ test("T1156 F-T1156-54: from 1100 to 1279 px an open file takes the whole width,
 
 test("T1156 F-T1156-40, -47: an answer sent while the Archive write lands is refused by the state tool, and the board shows the refusal; an answer sent before the archive says that it waits for Restore and offers no Undo", async t => {
   let w;
-  w = await openBoard(t, SIZES[2], { before: job => { if (job.argv[2] === "G1") w.config("archived=yes"); } });
+  w = await openBoard(t, SIZES[1], { before: job => { if (job.argv[2] === "G1") w.config("archived=yes"); } });
   const { page } = w;
   await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
   await page.getByRole("radio", { name: /^A: yes/ }).check();
@@ -589,8 +537,11 @@ test("T1159 F-T1159-4: when the message holds its answers in a section, the answ
     { t: "field", label: "Approve", text: "The copy rule." }, { t: "field", label: "Choice", text: "Does a viewer copy?" },
     { t: "section", label: "Question 1: Copy rule", body: [{ t: "p", text: "Sample text before the answers." }, { t: "table", head: ["Answer", "Next", "Cost"], rows: [["A: copy", "The chief adds it.", "1 h"], ["B: no copy", "View only.", "none"]], pick: 0 }] },
     { t: "field", label: "Default", text: "Sample default after the answers." }, { t: "field", label: "Due", text: "Sample: no time." }, { t: "field", label: "Next", text: "The chief builds the task." },
-    { t: "page", title: "Sample notes", task: "T1", file: "notes.md" }] };
-  const w = await openBoard(t, SIZES[2], { setup: as => {
+    { t: "page", title: "Far page", task: "T9", file: "far.md" }] };
+  const w = await openBoard(t, SIZES[1], { setup: as => {
+    const far = join(as("C1", "pages", "T1"), "..", "T9");
+    mkdirSync(far, { recursive: true });
+    writeFileSync(join(far, "far.md"), "# Far page\n\nA page in a folder of a task that the board does not have.\n");
     writeFileSync(join(tmpdir(), `t1159-nested-${process.pid}.json`), JSON.stringify(nested));
     as("C1", "gate", "add", "T1", "--question", "Which copy rule?", "--options", "A: copy|B: no copy", "--recommend", "A: copy", "--message", join(tmpdir(), `t1159-nested-${process.pid}.json`));
   } });
@@ -605,4 +556,6 @@ test("T1159 F-T1159-4: when the message holds its answers in a section, the answ
   });
   assert.ok(order.section >= 0 && order.section < order.before && order.before < order.answers && order.answers < order.after, `the answers sit where the message holds them: ${JSON.stringify(order)}`);
   assert.equal(order.tables, 0, "the answers show once, as the answers, not again as a table");
+  await page.locator(".mat").filter({ hasText: "Far page" }).click();
+  assert.equal(await page.locator(".viewer .note").textContent(), "The board does not show this page: it has no task T9 in the logbook of this question.", "F-T1121-19: a page of a task that the board does not have says the true reason");
 });

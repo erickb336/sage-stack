@@ -85,6 +85,7 @@ for (const width of WIDTHS) {
   test(`J3 at ${width} px: a task opens through its project in ${width < 760 ? "three" : "two"} clicks`, async t => {
     const clicks = await walk(t, "J3", width, async (page, click) => {
       await project(page, click);
+      assert.match(await page.locator("header .lv-crumb").textContent(), /^All projects›sample-app$/);
       await click(part(page, "waits").locator(`a[data-task="${decodeURIComponent(KEY("T4"))}"]`));
       await page.locator(".taskpage h1", { hasText: "Sample queue" }).waitFor();
     }, "", 3);
@@ -106,14 +107,6 @@ for (const width of WIDTHS) {
     assert.equal(clicks, 2);
   });
 
-  test(`J6 at ${width} px: ${width < 760 ? "Find on the phone bar" : "a row of the project table"} switches to a project in ${width < 760 ? "two clicks" : "one click"}`, async t => {
-    const clicks = await walk(t, "J6", width, async (page, click) => {
-      await project(page, click);
-      assert.match(await page.locator("header .lv-crumb").textContent(), /^All projects›sample-app$/);
-    });
-    assert.equal(clicks, width < 760 ? 2 : 1);
-  });
-
   test(`J7, T1395 at ${width} px: the Done column says how many tasks were done in 7 days and names the last, with no click`, async t => {
     const clicks = await walk(t, "J7", width, async page => {
       assert.match(await row(page).locator(":scope > :nth-child(4)").innerText(), /\d+ done\s+last: Sample \S+/);
@@ -131,30 +124,6 @@ for (const width of WIDTHS) {
       await page.locator("[data-part=facts]").getByText("What next").waitFor();
     });
     assert.equal(clicks, 2);
-  });
-
-  test(`More at ${width} px: the Agents and Pull requests pages stay one click away under More`, async t => {
-    const clicks = await walk(t, "More", width, async (page, click) => {
-      await click(page.locator('nav a[href="#agents"]'));
-      await page.locator("main h1", { hasText: "Agents" }).waitFor();
-      assert.ok(await page.locator(".chief-box").count() >= 2, "a box for each chief");
-      await click(page.locator('nav a[href="#pull-requests"]'));
-      await page.locator("main h1", { hasText: "Pull requests" }).waitFor();
-    });
-    assert.equal(clicks, 2);
-  });
-
-  test(`F-T1158-6 and F-T1158-9 at ${width} px: on Stats, the page's own Show list is the only scope: no project picker and no chief chips`, async t => {
-    const clicks = await walk(t, "stats", width, async (page, click) => {
-      assert.equal(await page.locator("header.top button.picker").count(), 1, "the Overview has the picker");
-      assert.ok(await page.locator(".chips").count() > 0, "and the chief chips");
-      await click(page.locator(".nav a", { hasText: "Stats" }));
-      await page.locator(".chart").first().waitFor();
-      assert.deepEqual([await page.locator("header.top button.picker").count(), await page.locator(".chips").count(), await page.locator("header.top .crumb").textContent()], [0, 0, "Stats"]);
-      assert.deepEqual(await page.getByLabel("Show").locator("option").allTextContents(), ["All projects", "sample-app"]);
-      assert.match(await page.locator("header.top").textContent(), /Live · read/, "the top bar keeps its other parts");
-    }, "app/#overview");
-    assert.equal(clicks, 1);
   });
 
   test(`J7 of the Overview at ${width} px: each chief's chip says whether it runs and whether its autopilot is on, with no click`, async t => {

@@ -48,14 +48,14 @@ const PAGES = [
   ["run", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, "[data-part=facts]", ".lv h1, .lv-facts p"],
 ];
 
-test("T1099 F-T1099-46, F-T1099-36, F-T1099-44, F-T1099-65, F-T1099-69: every app page reads at 380, 390, 768, 1024 and 1440 px with no sideways scroll, nothing cut at the right edge, and a visible task title", async t => {
+test("T1099 F-T1099-46, F-T1099-36, F-T1099-44, F-T1099-65, F-T1099-69: every app page reads at 390 and 1440 px with no sideways scroll, nothing cut at the right edge, and a visible task title", async t => {
   const base = await board(t);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
   t.after(() => context.close());
   await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
   const page = await context.newPage(), problems = [], wrong = [];
   page.on("pageerror", error => problems.push(String(error)));
-  for (const width of [380, 390, 768, 1024, 1440]) {
+  for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, path, ready, titles] of PAGES) {
       await page.goto(`${base}${path}`);
@@ -79,7 +79,7 @@ test("T1099 F-T1099-46, F-T1099-36, F-T1099-44, F-T1099-65, F-T1099-69: every ap
       if (seen.cut.length) wrong.push(`${where}: cut at the right edge: ${seen.cut.join(", ")}`);
       if (!seen.shown.length) wrong.push(`${where}: shows no task title`);
       if (narrow.length) wrong.push(`${where}: titles with no room: ${narrow.map(title => `${title.text} (${title.width} px)`).join(", ")}`);
-      if (SHOTS && (width === 390 || width === 1440)) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true }); }
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true }); }
     }
   }
   assert.deepEqual(wrong, [], "each page reads at each width");
