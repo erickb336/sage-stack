@@ -101,6 +101,31 @@ test("a chief-only order shows, marked, only in the chief's read; the chief's re
   assert.match(all, /^3\. \[chief only\] Three\.$/m);
 });
 
+test("T1482: an order added for some roles shows only in those roles' read, in a read with no role and in the chief's; an order for every agent shows in each read", (t) => {
+  const w = shared(t);
+  assert.equal(w.chief("standing", "add", "Ports for QA.", "--for", "qa,implementer"), "standing order 5 added for qa, implementer");
+  assert.equal(w.chief("standing", "add", "Chief note.", "--for", "chief"), "standing order 6 added for chief");
+  assert.match(w.agent("standing", "--all"), /^5\. \[for: qa, implementer\] Ports for QA\.\n6\. \[chief only\] Chief note\.$/m);
+  const qa = w.agent("standing", "--role", "qa");
+  assert.match(qa, /^5\. \[for: qa, implementer\] Ports for QA\.$/m);
+  assert.match(qa, /^2\. Two\.$/m, "an order for every agent");
+  assert.doesNotMatch(qa, /Chief note/);
+  const lead = w.agent("standing", "--role", "lead");
+  assert.doesNotMatch(lead, /Ports for QA|Chief note/);
+  assert.match(lead, /^1\. One\.$/m);
+  assert.match(lead, /Not shown: 1 for the chief only and 1 for other roles \(sage standing --all prints every order\)\.$/);
+  assert.match(w.agent("standing"), /^5\. \[for: qa, implementer\] Ports for QA\.$/m, "a read with no role shows each role's orders");
+  assert.match(w.chief("standing"), /^5\. \[for: qa, implementer\] Ports for QA\.\n6\. \[chief only\] Chief note\.$/m);
+});
+
+test("T1482: --for and --role take only the chief and the team's roles, and a refused add changes nothing", (t) => {
+  const w = shared(t);
+  const was = w.agent("standing", "--all");
+  for (const roles of ["", "QA", "qa,owner", "../x"]) assert.throws(() => w.chief("standing", "add", "x", "--for", roles), /--for takes the roles that the order is for/, JSON.stringify(roles));
+  assert.throws(() => w.agent("standing", "--role", "owner"), /--role takes one role/);
+  assert.equal(w.agent("standing", "--all"), was);
+});
+
 test("only a chief retires or marks: a command with no chief and a lead are refused, and nothing changes", (t) => {
   const w = shared(t);
   w.chief("task", "add", "--name", tname(), "--title", "a", "--size", "small", "--priority", "P2");

@@ -487,10 +487,10 @@ test("T925, T946: each role gets its principles, approval guidance and report, a
     for (const field of REPORT_FIELDS) assert.match(report, new RegExp(`^${field} +`, "m"), `${name} ${field}`);
   }
   const paths = (text) => [...text.matchAll(/`(\/[^`]+\/principle-[a-z-]+\/SKILL\.md)`/g)].map(([, path]) => path);
-  assert.equal(paths(chief).length, 6, "the chief's six principles");
+  assert.equal(paths(chief).length, ROLE_PRINCIPLES["chief-of-staff"].length, "the chief's principles");
   assert.match(chief, /\n\nThe principles of your role: read `\/[^`]+\/skills\/principle-experience-first\/SKILL\.md` and `/);
   for (const path of [...paths(chief), ...paths(lead)]) assert.ok(existsSync(path), path);
-  for (const name of ["pe", "designer", "investigate", "ux-reviewer", "arena-judge"]) assert.match(texts[name], /\n## Experience first\n\n"Start with the customer/, name);
+  for (const name of ["designer", "ux-reviewer", "arena-judge"]) assert.match(texts[name], /\n## Experience first\n\n"Start with the customer/, name);
 });
 
 test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other role gets them", () => {

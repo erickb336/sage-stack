@@ -188,8 +188,8 @@ export const TOOLS = {
       risk: z.enum(["any", "none"]).optional().describe("any, or none for only the tasks with no risk flag"), why: optional("the reason, with stop") },
     pos: ["action", "task"], argv: (i) => ["trial", i.action, i.task],
   },
-  standing: { describe: "Print the standing orders as written. Every agent reads them before it starts; a brief points to them.", argv: () => ["standing"] },
-  standing_add: { describe: "Add one standing order.", input: { order: word.describe("the order") }, pos: ["order"], argv: (i) => ["standing", "add", i.order] },
+  standing: { describe: "Print the standing orders as written. Every agent reads them before it starts; a brief points to them. With role, only the orders for every agent and those for that role.", input: { role: optional("one role, for example implementer") }, argv: () => ["standing"] },
+  standing_add: { describe: "Add one standing order. With for, only those roles read it.", input: { order: word.describe("the order"), for: optional("the roles that the order is for, comma separated, for example qa,implementer; leave out for every agent") }, pos: ["order"], argv: (i) => ["standing", "add", i.order] },
   pages: {
     describe: "Make and print the folder where agents save the task's pages, or record a page there (its path and sha256) in the decision trail. "
       + "With run and text, it saves that run's exact report in the folder and records it. Known retained text must match before the first save. Give the printed path as run_done's report; reuse the printed sha256 for report_compare.",

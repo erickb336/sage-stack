@@ -4,6 +4,7 @@ description: "Reviews one change for security: input at the boundaries, injectio
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit, Skill, Agent, SendMessage, mcp__*
 skills:
   - sage:report
+  - sage:review-report
   - sage:principle-boundary-discipline
 ---
 

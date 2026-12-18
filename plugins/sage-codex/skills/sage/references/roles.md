@@ -28,7 +28,7 @@ Require these actions in the brief:
 
 1. As the first task-specific tool action, run that exact command in its own top-level `functions.exec` call. Include exactly one `exec_command` shell read. Set explicit `max_output_tokens` budgets on both calls, each sufficient for the complete role output.
 2. Check successful exit and the expected role heading. Check the role's principles and the final report contract through its end.
-3. Call `mcp__sage__standing` with `project` set to the absolute assigned project path. The STANDING command is a reference only. Never run bare `sage`. For a lead, also read the principle and reference files that its role output names before task work.
+3. Call `mcp__sage__standing` with `project` set to the absolute assigned project path and `role` set to your role. The STANDING command is a reference only. Never run bare `sage`. For a lead, also read the principle and reference files that its role output names before task work.
 4. Read each other required document separately, as a whole or with the [complete section-read procedure](#long-required-documents). Keep the dedicated call structure and explicit outer and inner output budgets. Never batch required reads. Check successful exit, complete coverage, the ending and visible truncation.
 5. Use the canonical role wording when the copied role wording differs. Read the project's repository rules.
 6. In the final report, give the command, exit result, expected role and completeness checks for the recorded task and run.

@@ -16,10 +16,9 @@
   ],
   "roleMap": "plugins/sage-codex/core/roles.mjs",
   "roleLoader": "plugins/sage-codex/skills/sage/role.mjs",
-  "loaderDigest": "6fc028523aa4708dae31677f6612134f74754caf25dd38c9ff3ad664c7a211a0",
+  "loaderDigest": "a575c16a97c91fc93df6407f0b78c8246c467f348b8a8c6ae34726b68f88aa3a",
   "rendererDigests": [
-    "7d234452997d0dd783a193e76511a357631d55235b3b6fd87e93d0bf7a92b7b0",
-    "6deb3afed5cea8f99b45df6e382f7ca968c59ce4018f45f625a9b383adf3fb04"
+    "3f949271d49c622fdeef0980844eecee5fc087968a8ce3c1e68891f37348c738"
   ],
   "roleBindings": "plugins/sage-codex/role-bindings.json",
   "chiefBindings": "plugins/sage-codex/chief-bindings.json",
@@ -31,6 +30,13 @@
     "designer",
     "arena-judge",
     "lead"
+  ],
+  "reviewReport": [
+    "code-reviewer",
+    "security-reviewer",
+    "ux-reviewer",
+    "qa",
+    "evidence-review"
   ],
   "requires": {
     "core/lint/README.md": ["core/references/fragile-patterns.md"],

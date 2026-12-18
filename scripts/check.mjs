@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { isMap, parseDocument } from "yaml";
 
 const problems = [];
+const MAX_ROLE_PRINCIPLES = 3;
 const failOnProblems = () => { console.error([...new Set(problems)].map((p) => `✗ ${p}`).join("\n")); process.exit(1); };
 const entry = readFileSync(join(import.meta.dirname, "../packages/sage-core/index.mjs"), "utf8").trimEnd().split("\n");
 entry.forEach((line, k) => {
@@ -14,7 +15,7 @@ if (problems.length) failOnProblems();
 
 const { GENERATED, ROOT, outputs, filesUnder, parseSource } = await import("./build.mjs");
 const { checkWords, flaggedWords } = await import("./dictionary.mjs");
-const { BRIEF_FIELDS: CORE_BRIEF_FIELDS, FINDING_FORM, ROLE_PRINCIPLES } = await import("../packages/sage-core/index.mjs");
+const { BRIEF_FIELDS: CORE_BRIEF_FIELDS, FINDING_FORM, VERDICT_ROLES, ROLE_PRINCIPLES } = await import("../packages/sage-core/index.mjs");
 const { TASK_KINDS } = await import("../packages/sage-core/logbook-fields.mjs");
 const { BRIEF_FIELDS, REPORT_FIELDS } = await import("../plugins/sage/hooks/sage-hook.mjs");
 const { handle: codexModeHook } = await import("../plugins/sage-codex/hooks/sage-codex-hook.mjs");
@@ -88,6 +89,7 @@ for (const f of agents) {
     if (!agents.includes(`${name}.md`) && !existsSync(join(skillsDir, name, "SKILL.md"))) problems.push(`agents/${f}: names sage:${name}, which is neither an agent nor a skill`);
   }
   if (f !== "chief-of-staff.md" && !/^  - sage:report$/m.test(m[1])) problems.push(`agents/${f}: must preload sage:report`);
+  if (VERDICT_ROLES.includes(f.slice(0, -3)) !== /^  - sage:review-report$/m.test(m[1])) problems.push(`agents/${f}: sage:review-report goes to the roles whose report backs a verdict (${VERDICT_ROLES.join(", ")}), and only to them`);
   const preloaded = [...m[1].matchAll(/^  - sage:principle-(\S+)$/gm)].map(([, p]) => p).sort().join(", ");
   const mapped = [...(ROLE_PRINCIPLES[f.slice(0, -3)] ?? [])].sort().join(", ");
   if (preloaded !== mapped) problems.push(`agents/${f}: preloads the principles [${preloaded}], but ROLE_PRINCIPLES in packages/sage-core/roles.mjs gives [${mapped}]`);
@@ -95,7 +97,7 @@ for (const f of agents) {
 for (const role of Object.keys(ROLE_PRINCIPLES)) if (!agents.includes(`${role}.md`)) problems.push(`ROLE_PRINCIPLES names the role ${role}, which has no agent file in packages/sage-claude/agents/`);
 const principleNames = readdirSync(join(ROOT, "principles")).filter((f) => f.endsWith(".md") && f !== "README.md").map((f) => f.slice(0, -3));
 const mappedPrinciples = new Set(Object.values(ROLE_PRINCIPLES).flat());
-for (const p of principleNames) if (!mappedPrinciples.has(p)) problems.push(`principles/${p}.md: no role in ROLE_PRINCIPLES (packages/sage-core/roles.mjs) gets it`);
+for (const [role, names] of Object.entries(ROLE_PRINCIPLES)) if (names.length > MAX_ROLE_PRINCIPLES) problems.push(`ROLE_PRINCIPLES gives ${role} ${names.length} principles: at most ${MAX_ROLE_PRINCIPLES} load at a start (packages/sage-core/roles.mjs); the others stay skills that an agent loads when their "Apply when" fits`);
 for (const p of mappedPrinciples) if (!principleNames.includes(p)) problems.push(`ROLE_PRINCIPLES names ${p}, which is not a file of principles/`);
 const template = /## The brief[\s\S]*?```\n([\s\S]*?)```/.exec(frontmatter(join(PLUGIN, "agents/chief-of-staff.md"))?.[2] ?? "")?.[1] ?? "";
 const briefFields = template.split("\n").map((l) => l.split(/\s+/)[0]).filter(Boolean);

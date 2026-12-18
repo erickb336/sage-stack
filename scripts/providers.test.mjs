@@ -1059,7 +1059,7 @@ async function roleInstructionsFixture(t, provider = "codex") {
   const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   assert.equal(typeof api.renderRoleInstructions, "function", "shared role instructions must ship in core");
   const bindings = JSON.parse(readFileSync(join(f.plugin, "role-bindings.json"), "utf8"));
-  for (const role of Object.keys(bindings).filter(key => !["common", "report"].includes(key))) {
+  for (const role of Object.keys(bindings).filter(key => !["common", "report", "review-report"].includes(key))) {
     bindings[role] = { ...bindings.common, ...bindings[role] };
   }
   return { ...f, api, bindings };
@@ -1073,7 +1073,7 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
   f.api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   rmSync(original, { recursive: true });
   const helper = join(f.plugin, "skills/sage/role.mjs");
-  for (const role of ["lead", ...Object.keys(f.bindings).filter(key => !["lead", "common", "report"].includes(key))]) {
+  for (const role of ["lead", ...Object.keys(f.bindings).filter(key => !["lead", "common", "report", "review-report"].includes(key))]) {
     const result = spawnSync(process.execPath, [helper, role], { encoding: "utf8", cwd: f.dir });
     assert.equal(result.status, 0, result.stderr);
     const instructions = f.api.renderRoleInstructions(role, f.bindings[role]);
@@ -1104,15 +1104,15 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
   }
 });
 
-test("T1338: QA gives no proof form of its own: the shared report that each provider gives QA holds it, and its gate statement gives the stop guarantee", async t => {
+test("T1338, T1482: QA gives no proof form of its own: the review report that each provider gives QA holds it, and its gate statement gives the stop guarantee", async t => {
   const proofForm = /`proof: <one command[^`]*>` and `saw: <[^`]*>`, or for a screen `proof: screenshot <path>` and `steps: <the url and the actions>`/;
   for (const provider of ["claude", "codex"]) {
     const f = await roleInstructionsFixture(t, provider);
     assert.doesNotMatch(f.api.renderRoleInstructions("qa", f.bindings.qa), /`saw:|`steps:/, `${provider}: QA repeats the proof form`);
     let given;
     if (provider === "claude") {
-      assert.match(readFileSync(join(f.plugin, "agents", "qa.md"), "utf8"), /^skills:\n(?: {2}- .*\n)*? {2}- sage:report\n/m, "claude: QA loads the report skill");
-      given = readFileSync(join(f.plugin, "skills/report/SKILL.md"), "utf8");
+      assert.match(readFileSync(join(f.plugin, "agents", "qa.md"), "utf8"), /^skills:\n(?: {2}- .*\n)*? {2}- sage:report\n {2}- sage:review-report\n/m, "claude: QA loads the report and review report skills");
+      given = readFileSync(join(f.plugin, "skills/review-report/SKILL.md"), "utf8");
     } else {
       const result = spawnSync(process.execPath, [join(f.plugin, "skills/sage/role.mjs"), "qa"], { encoding: "utf8", cwd: f.dir });
       assert.equal(result.status, 0, result.stderr);
@@ -1121,6 +1121,28 @@ test("T1338: QA gives no proof form of its own: the shared report that each prov
     assert.match(given, proofForm, `${provider}: the report that QA reads gives the proof form`);
     assert.match(f.api.renderReportInstructions(f.bindings.report), /When a field does not start a line, the (?:sage hook|gate) stops you once and names the field\. Your next stop ends your run with the report as it is\./,
       `${provider}: the gate statement gives the guarantee that the stop tests check: one stop, then the next stop goes through`);
+  }
+});
+
+test("T1482: only the roles whose report backs a verdict read the strict finding rules, fix keys and proof form; every role reads the shared report", async t => {
+  const proofForm = /`proof: <one command/;
+  for (const provider of ["claude", "codex"]) {
+    const f = await roleInstructionsFixture(t, provider);
+    for (const role of ["implementer", "lead", "pe", "designer", "arena-judge", "investigate", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review"]) {
+      let given;
+      if (provider === "claude") {
+        const agent = readFileSync(join(f.plugin, "agents", `${role}.md`), "utf8");
+        given = [...agent.matchAll(/^ {2}- sage:(\S+)$/gm)].map(([, skill]) => readFileSync(join(f.plugin, "skills", skill, "SKILL.md"), "utf8")).join("\n");
+      } else {
+        const result = spawnSync(process.execPath, [join(f.plugin, "skills/sage/role.mjs"), role], { encoding: "utf8", cwd: f.dir });
+        assert.equal(result.status, 0, result.stderr);
+        given = result.stdout;
+      }
+      const verdict = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review"].includes(role);
+      assert.match(given, /^NOT VERIFIED {2}/m, `${provider} ${role}: the shared report`);
+      assert.equal(proofForm.test(given), verdict, `${provider} ${role}: the proof form`);
+      assert.equal(/fix keys of your role/.test(given), verdict, `${provider} ${role}: the fix keys`);
+    }
   }
 });
 

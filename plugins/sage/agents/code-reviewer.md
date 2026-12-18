@@ -4,10 +4,9 @@ description: "Reviews one change independently: correctness, data safety, regres
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit, Skill, Agent, SendMessage, mcp__*
 skills:
   - sage:report
-  - sage:principle-laziness-protocol
+  - sage:review-report
   - sage:principle-test-behavior-not-implementation
-  - sage:principle-migrate-callers-then-delete-legacy-apis
-  - sage:principle-minimize-reader-load
+  - sage:principle-laziness-protocol
   - sage:principle-model-the-domain
 ---
 

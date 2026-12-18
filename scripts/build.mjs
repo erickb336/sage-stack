@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, renameSync, wr
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
-import { renderRoleInstructions, renderReportInstructions, renderChiefInstructions } from "../packages/sage-core/index.mjs";
+import { renderRoleInstructions, renderReportInstructions, renderReviewReportInstructions, renderChiefInstructions } from "../packages/sage-core/index.mjs";
 import { PRINCIPLES_PAGE, WORDS_PAGE, checkWords, withWordTable, wordTable } from "./dictionary.mjs";
 import { principleRows, principlesTable, withPrinciplesTable } from "./principles-table.mjs";
 import { KINDS, partsOf } from "../packages/sage-core/message.mjs";
@@ -105,10 +105,11 @@ function packageOutputs(generated) {
         const bindings = JSON.parse(readFileSync(join(source, "chief-bindings.json"), "utf8"));
         text = text.replaceAll("<!-- sage-core-chief -->", renderChiefInstructions(bindings));
       }
-      if (/<!-- sage-core-(?:role: |report)/.test(text)) {
+      if (/<!-- sage-core-(?:role: |report|review-report)/.test(text)) {
         const bindings = JSON.parse(readFileSync(join(source, "role-bindings.json"), "utf8"));
         text = text.replace(/<!-- sage-core-role: ([a-z-]+) -->/g, (_, role) => renderRoleInstructions(role, { ...bindings.common, ...bindings[role] }))
-          .replace(/<!-- sage-core-report -->/g, () => renderReportInstructions(bindings.report));
+          .replace(/<!-- sage-core-report -->/g, () => renderReportInstructions(bindings.report))
+          .replace(/<!-- sage-core-review-report -->/g, () => renderReviewReportInstructions(bindings["review-report"]));
       }
       if (provider === "codex" && rel === "runtime/mcp-sdk.mjs") {
         const result = buildSync({

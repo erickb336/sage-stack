@@ -1,19 +1,20 @@
 import { readFileSync } from "node:fs";
+import { BACKS } from "./report.mjs";
 
 export const ROLES = new Set(["lead", "implementer", "pe", "designer", "arena-judge", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "investigate", "evidence-review"]);
 
 export const ROLE_PRINCIPLES = Object.freeze({
-  "chief-of-staff": ["experience-first", "delusion-protocol", "never-block-on-the-human", "encode-lessons-in-structure", "contextualize-and-write-for-the-reader", "guard-the-context-window"],
-  lead: ["experience-first", "delusion-protocol", "never-block-on-the-human", "prove-it-works"],
-  implementer: ["laziness-protocol", "subtract-before-you-add", "test-behavior-not-implementation", "migrate-callers-then-delete-legacy-apis", "prove-it-works", "fix-root-causes", "attack-the-premise", "build-the-lever", "sequence-verifiable-units", "model-the-domain"],
-  pe: ["experience-first", "delusion-protocol", "foundational-thinking", "exhaust-the-design-space", "boundary-discipline", "laziness-protocol", "explain-the-number", "make-operations-idempotent", "model-the-domain", "outcome-oriented-execution", "redesign-from-first-principles", "separate-before-serializing-shared-state", "type-system-discipline"],
-  designer: ["experience-first", "delusion-protocol", "exhaust-the-design-space", "contextualize-and-write-for-the-reader"],
-  "arena-judge": ["exhaust-the-design-space", "experience-first", "delusion-protocol", "laziness-protocol", "prove-it-works"],
-  "code-reviewer": ["laziness-protocol", "test-behavior-not-implementation", "migrate-callers-then-delete-legacy-apis", "minimize-reader-load", "model-the-domain"],
+  "chief-of-staff": ["experience-first", "delusion-protocol", "never-block-on-the-human"],
+  lead: ["experience-first", "never-block-on-the-human", "prove-it-works"],
+  implementer: ["laziness-protocol", "fix-root-causes", "prove-it-works"],
+  pe: ["model-the-domain", "laziness-protocol", "explain-the-number"],
+  designer: ["experience-first", "delusion-protocol", "exhaust-the-design-space"],
+  "arena-judge": ["exhaust-the-design-space", "experience-first", "prove-it-works"],
+  "code-reviewer": ["test-behavior-not-implementation", "laziness-protocol", "model-the-domain"],
   "security-reviewer": ["boundary-discipline"],
   "ux-reviewer": ["experience-first"],
   qa: ["prove-it-works", "test-behavior-not-implementation", "explain-the-number"],
-  investigate: ["experience-first", "delusion-protocol", "build-the-lever", "explain-the-number", "guard-the-context-window"],
+  investigate: ["delusion-protocol", "build-the-lever", "explain-the-number"],
   "evidence-review": ["explain-the-number"],
 });
 const render = (name, bindings) => fillRoleText(readFileSync(new URL(`./roles/${name}.md`, import.meta.url), "utf8").trim(), bindings);
@@ -34,6 +35,12 @@ export function renderRoleInstructions(role, bindings = {}) {
 
 export function renderReportInstructions(bindings) {
   return render("report", bindings);
+}
+
+export const VERDICT_ROLES = Object.freeze(Object.keys(BACKS));
+
+export function renderReviewReportInstructions(bindings) {
+  return render("review-report", bindings);
 }
 
 export function renderChiefInstructions(bindings) {

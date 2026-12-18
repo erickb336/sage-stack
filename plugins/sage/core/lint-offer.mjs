@@ -58,10 +58,10 @@ export function adoptBrief({ task, gate, top, main, languages, binary, standing 
     `            - ast-grep scan --config ${LINT_CONFIG} runs on the whole tree with no rule error. The pull request gives the count of the comments it finds now, which stay.`,
     "            - The pull request lists the languages, the rules, the linter settings that it turned off and the files that ast-grep skips.",
     `VERIFY      ${binary} test --skip-snapshot-tests; ${binary} scan --config ${LINT_CONFIG} . ; the project's own checks.`,
-    "BUDGET      About 1 hour of agent time. On expiry, stop and report.",
+    "BUDGET      About 1 hour of agent time: read the clock with date at your start, and stop and report 1 hour later.",
     "FORBIDDEN   No merge, no force-push, no push to main, no changes out of scope. No install outside your scratch folder. No comment removed from the code.",
     "REPORT      The sage report. RESULT: the pull request, its rules and the settings that it turned off. BRANCH with the full 40-character head SHA.",
-    `STANDING    The standing orders apply in full: read them with ${standing} before you start, and put the same pointer in every helper brief.`,
+    `STANDING    The standing orders apply in full: read them with ${standing} --role implementer before you start.`,
     "",
   ].join("\n");
 }

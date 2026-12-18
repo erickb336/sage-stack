@@ -161,8 +161,8 @@ const OPTIONS = {
   "worktrees prune": ["yes"],
   "stable move": ["sha"],
   "prior-art": ["file", "rows"],
-  standing: ["all"],
-  "standing add": [],
+  standing: ["all", "role"],
+  "standing add": ["for"],
   "standing retire": ["why"],
   "standing chief": [],
   "trial start": ["sizes", "risk"],
@@ -2059,22 +2059,36 @@ const list = (s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : [])
 const builds = (task) => list(task.route).includes("build");
 
 const ORDER = /^(\d+)\. /, RETIRED = /^\d+\. \[retired /, CHIEF_ONLY = /^\d+\. (?:\[retired [^\]]*\] )?\[chief only\] /;
+const FOR = /^\d+\. (?:\[retired [^\]]*\] )?\[(?:chief only|for: ([a-z, -]+))\] /;
+const ORDER_ROLES = ["chief", ...ROLES];
+const readersOf = (line) => { const m = FOR.exec(line); return m && (m[1] ? m[1].split(", ") : ["chief"]); };
+const orderRoles = (text) => {
+  const roles = list(text);
+  const odd = roles.filter((r) => !ORDER_ROLES.includes(r));
+  if (!roles.length || odd.length) refuse(`--for takes the roles that the order is for, comma separated, from: ${ORDER_ROLES.join(", ")}${odd.length ? `; not ${odd.map(visible).join(", ")}` : ""}. Nothing changed.`);
+  return [...new Set(roles)];
+};
 
-function ordersFor(text, chief) {
-  let hide = false, gap = [], retired = 0, chiefs = 0;
+function ordersFor(text, chief, role) {
+  if (role !== undefined && !ORDER_ROLES.includes(role)) refuse(`--role takes one role, from: ${ORDER_ROLES.join(", ")}. Nothing changed.`);
+  const reader = chief ? "chief" : role;
+  let hide = false, gap = [], retired = 0, chiefs = 0, others = 0;
   const kept = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) { gap.push(line); continue; }
     if (ORDER.test(line)) {
-      const old = RETIRED.test(line), mine = !old && !chief && CHIEF_ONLY.test(line);
-      hide = old || mine;
+      const old = RETIRED.test(line), readers = old ? null : readersOf(line);
+      const onlyChief = readers?.length === 1 && readers[0] === "chief";
+      const mine = !readers || chief || (reader === undefined ? !onlyChief : readers.includes(reader));
+      hide = old || !mine;
       retired += old;
-      chiefs += mine;
+      chiefs += !old && !mine && onlyChief;
+      others += !old && !mine && !onlyChief;
     } else if (line.startsWith("#") || (gap.length && !/^\s/.test(line))) hide = false;
     else if (hide) gap = [];
     if (!hide) kept.push(...gap.splice(0), line);
   }
-  const hidden = [retired && `${retired} retired`, chiefs && `${chiefs} for the chief only`].filter(Boolean);
+  const hidden = [retired && `${retired} retired`, chiefs && `${chiefs} for the chief only`, others && `${others} for other roles`].filter(Boolean);
   return hidden.length ? `${kept.join("\n").trimEnd()}\n\nNot shown: ${hidden.join(" and ")} (sage standing --all prints every order).` : text;
 }
 
@@ -4142,13 +4156,14 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     case "standing": {
       const text = (readRegular(join(dir, "standing.md")) ?? "").trimEnd();
       if (sub === "add") {
-        const n = (text.match(/^\d+\./gm) ?? []).length + 1;
-        put(join(dir, "standing.md"), `${text}\n${n}. ${cell(need([id, ...more].join(" "), "the order's text"))}\n`);
-        return `standing order ${n} added`;
+        const n = (text.match(/^\d+\./gm) ?? []).length + 1, roles = opt.for === undefined ? null : orderRoles(opt.for);
+        const mark = !roles ? "" : roles.length === 1 && roles[0] === "chief" ? "[chief only] " : `[for: ${roles.join(", ")}] `;
+        put(join(dir, "standing.md"), `${text}\n${n}. ${mark}${cell(need([id, ...more].join(" "), "the order's text"))}\n`);
+        return `standing order ${n} added${roles ? ` for ${roles.join(", ")}` : ""}`;
       }
       if (sub === "retire" || sub === "chief") return markOrder(dir, text, sub, id, more, opt.why);
       if (sub !== undefined) refuse(`standing takes add, retire or chief, not ${visible(sub)}. To read the orders, run sage standing with no word after it.`);
-      return opt.all === undefined ? ordersFor(text, opt.chief !== undefined) : text;
+      return opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text;
     }
     case "task": {
       if (sub === "add") {

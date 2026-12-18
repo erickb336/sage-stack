@@ -1,0 +1,22 @@
+---
+name: review-report
+description: "The rules that a review, QA or evidence review report adds to the sage report: the finding lines that the hook reads, fix keys and proofs. Use at the end of a review, QA or evidence review that the sage chief of staff gave you. Claude Code only."
+license: MIT
+---
+
+# The review report
+
+Your report backs a verdict. These rules add to those of the sage report.
+
+The hook reads your report with one strict reader, and this form always reads:
+
+- RESULT starts with CLEAN, PASS, FINDINGS or FAIL. FINDINGS and FAIL need at least one finding.
+- Under FINDINGS, write `none` alone, or one line for each problem: a dash, a key with a digit, the severity, then the summary, for example `- F1 medium src/app.js:12 an empty name saves a blank row`.
+- Put each detail on an indented line under its finding.
+- Keep the severity words (`high`, `medium`, `low`, `critical`, `severe` and `blocker`) out of the summaries and the detail lines, except in quoted output in backticks. A finding gets its severity only from its own line.
+
+When the hook cannot read the report, it stops you once and names the line, and a lead records no verdict from it.
+
+After a repair round, your brief may list fix keys of your role, such as `F-T1-3`. Check each one on this head, and give it one line: `- <key> fixed` in EVIDENCE, or, when its problem is still there, a finding line with that key under FINDINGS (`- F-T1-3 medium <summary>`, with its proof). The state tool closes a key that your report marks fixed, and keeps open each one that it names again.
+
+Each medium or high finding carries its proof, on indented lines under it: `proof: <one command, run from the repository root of the head>` and `saw: <the one output line that shows the problem>`, or for a screen `proof: screenshot <path>` and `steps: <the url and the actions>`. The command only reads, or writes only into your scratch folder; it runs no inline code, and git only to read. A proof check reruns it on a fresh copy of the head after the project's dependency install (such as `npm ci --ignore-scripts`), and drops a medium finding that does not show again. Put long output in a scratch file, and name its path. In a proof, saw or steps line, put output in backticks. A low finding needs no proof.
