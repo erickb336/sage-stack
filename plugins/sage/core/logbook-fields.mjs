@@ -46,8 +46,18 @@ export function countOf(value, { floor = 1, limit = 50, up = false } = {}) {
   return Number.isFinite(n) ? Math.min(Math.max(up ? Math.ceil(n) : Math.floor(n), floor), limit) : undefined;
 }
 export const MAX_AGENTS = 40;
+export const COUNT_KEYS = {
+  max_agents: { value: MAX_AGENTS, floor: 1, top: 50, counts: "the sage agents that run at once on this Mac, for all projects: leads and helpers count, chiefs do not", zero: "no sage agent could start" },
+  "cycles.small": { value: 1, floor: 1, top: 10, counts: "the clean cycles before a tiny or small task merges", zero: "a tiny or small task would merge with no review" },
+  "cycles.large": { value: 2, floor: 2, top: 10, counts: "the clean cycles before a large task merges", zero: "a large task would merge with no review" },
+  "cycles.risk": { value: 2, floor: 2, top: 10, counts: "the clean cycles before a task with a risk flag merges", zero: "a task with a risk flag would merge with no review" },
+  max_rounds: { value: 3, floor: 1, top: 10, counts: "the repair rounds of a task before it is held", zero: "no repair round could start" },
+  arena: { value: 3, floor: 1, top: 50, counts: "the candidates of an arena", zero: "an arena would have no candidates" },
+};
+export const ROUND_CEILING = 5;
 export const maxAgents = config => countOf(config?.max_agents) ?? MAX_AGENTS;
-export const capacityTarget = text => /^Raise this project's Sage agent limit to ([1-9]|[1-4]\d|50)$/.exec(text)?.[1];
+export const CAPACITY_PHRASE = "Raise this project's Sage agent limit to";
+export const capacityTarget = text => new RegExp(`^${CAPACITY_PHRASE} ([1-9]|[1-4]\\d|50)$`).exec(text)?.[1];
 export const slug = name => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project";
 export const logbookFolder = checkout => `${slug(basename(checkout))}-${createHash("sha1").update(checkout).digest("hex").slice(0, 6)}`;
 export const ADMIT_LEASE_MS = 10 * 60_000;

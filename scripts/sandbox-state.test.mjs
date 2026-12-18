@@ -15,12 +15,12 @@ import { sandboxPlaces as codexPlaces, tool as codexTool } from "../plugins/sage
 import { modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 
 const CLAUDE_TOOL = join(ROOT, "plugins/sage/skills/sage/sage.mjs"), CODEX_TOOL = join(ROOT, "plugins/sage-codex/skills/sage/sage.mjs");
-const GUIDE = { claude: readFileSync(join(ROOT, "docs/guide/using-sage.md"), "utf8"), codex: readFileSync(join(ROOT, "docs/guide/codex.md"), "utf8") };
+const GUIDE = readFileSync(join(ROOT, "docs/guide/sandbox.md"), "utf8"), HEADINGS = { claude: "Claude Code", codex: "Codex" };
 
 function guideSection(provider) {
-  const text = GUIDE[provider], start = text.indexOf("\n## Turn on the sandbox\n");
-  assert.notEqual(start, -1, `the ${provider} guide has the section Turn on the sandbox`);
-  return text.slice(start, text.indexOf("\n## ", start + 1)).replace(/^ {3}/gm, "");
+  const start = GUIDE.indexOf(`\n## ${HEADINGS[provider]}\n`);
+  assert.notEqual(start, -1, `docs/guide/sandbox.md has the section ${HEADINGS[provider]}`);
+  return GUIDE.slice(start, GUIDE.indexOf("\n## ", start + 1)).replace(/^ {3}/gm, "");
 }
 const block = (provider, lang) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```").exec(guideSection(provider))[1];
 const CLAUDE_BLOCK = block("claude", "json"), CODEX_BLOCK = block("codex", "toml");

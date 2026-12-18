@@ -1,6 +1,6 @@
 # How sage works
 
-This page shows the parts of sage and how a request becomes a verified pull request: the two loops, the team, the routes, a task's life and the arena. The rules that the code holds are in [Rules held in code](../design/rules-in-code.md).
+This page shows the parts of sage and how a request becomes a verified pull request: the two loops, the team, the routes, a task's life and the arena.
 
 <a href="../assets/loop-light.svg">
 <picture>
@@ -42,7 +42,7 @@ So a Claude chief and a Codex chief can work on one project, and one board shows
 | --- | --- |
 | **Chief of staff** | Frames the work, picks routes, writes briefs, records results, asks you the questions |
 | **Lead** | Runs one task's pull request from the build to its clean cycles, with its own implementer, reviewers and QA |
-| **Designer** | One [design page](using-sage.md#a-design-page) in the standard format: the story, diagrams, every state with sample data, and your choices |
+| **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, every state with sample data, and your choices |
 | **PE** (principal engineer) | Checks a plan or a design before the build: feasibility, data, risks, cost |
 | **Implementer** | Builds one task, runs the checks, opens the pull request, repairs findings |
 | **Code reviewer** | Correctness, data safety, regressions, test evidence |
@@ -64,7 +64,7 @@ Only one agent writes on a branch at a time. Reviewers start fresh, so they don'
 
 A lead runs up to 9 helpers at once. This Mac runs at most 40 sage agents at once by default (`max_agents`), for all projects, in Claude Code and Codex together, and a lead counts as an agent. When the Mac is full, `run add` queues the next run until a place frees.
 
-How the lead, its wait and the models work: see [Using sage](using-sage.md#the-lead-and-the-models).
+How the lead and the models work: see [Agents, limits and settings](limits.md).
 
 ## Routes
 
@@ -122,7 +122,7 @@ A cycle whose findings you moved or dismissed, by your answer to the question th
 | verified | merged, pr-ready, reviewing |
 | pr-ready | merged, reviewing |
 
-Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`). Your answer "merge as it is" to a hold question is not a row either: it moves a task that its repair rounds held to reviewing or verifying ([A hold question](using-sage.md#a-hold-question)).
+Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`). Your answer "merge as it is" to a hold question is not a row either: it moves a task that its repair rounds held to reviewing or verifying ([A hold question](questions.md#a-hold-question)).
 
 **One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the table of moves, and each step on the way runs its own check:
 
@@ -170,7 +170,7 @@ A tiny task's route is only the build: it has no review and no QA, so it has no 
 
 A **docs-only** pull request can omit the usual review cycles after its checks pass. A new duty that an agent receives still needs evidence. A later commit that changes another file brings the cycles back.
 
-Documentation is a Markdown or picture file under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file, never executable and outside dot folders such as `.github`. Code, config and `.txt` files under `docs`, and skill, agent and principle files, are not documentation: skills, agents and principles steer agents. See [Docs-only pull requests](using-sage.md#docs-only-pull-requests).
+Documentation is a Markdown or picture file under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file, never executable and outside dot folders such as `.github`. Code, config and `.txt` files under `docs`, and skill, agent and principle files, are not documentation: skills, agents and principles steer agents. See [Docs-only pull requests](autopilot.md#what-a-merge-needs).
 
 A risk flag adds the security review, and then a tiny task needs 2 clean cycles too. An arena adds the code review, and then a tiny task needs 1 clean cycle of that review, with no QA.
 
@@ -184,7 +184,7 @@ Both plugin catalogs (Claude Code and Codex) take sage from the `stable` branch 
 - **The move.** Only the chief moves `stable`, with the state tool: `sage stable` fetches `main` and `stable` from origin and prints the target, and `sage stable move --sha <target>` pushes it. The move checks that the commit is the target and comes after `stable`, and it never force-pushes.
 - **When GitHub cannot answer.** When `gh` is offline, at a rate limit or not logged in, `stable` stays, and the line of the first commit that it could not read says what to do.
 - **Other pushes.** In sage mode, the hook refuses any other push to `stable`.
-- **Your update.** In Claude Code, run `claude plugin marketplace update sage`, then `claude plugin update sage@sage`, then start a new session ([why two commands](using-sage.md#to-update-sage)). In Codex, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
+- **Your update.** In Claude Code, run `claude plugin marketplace update sage`, then `claude plugin update sage@sage`, then start a new session ([why two commands](install.md#update)). In Codex, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
 
 ### The setting
 
