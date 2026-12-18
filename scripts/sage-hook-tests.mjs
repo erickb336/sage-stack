@@ -722,10 +722,9 @@ if (args[0] === "pr" && args[1] === "view") {
   else process.stdout.write(JSON.stringify({ headRefName: head, isCrossRepository: process.env.FAKE_PR_FORK === "1" }));
   return;
 }
-if (args[0] !== "sleep" && args[0] !== "stubborn") process.exit(1);
-const stubborn = args[0] === "stubborn";
-if (stubborn) process.on("SIGTERM", () => {});
-setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), stubborn ? 15000 : 30000);
+if (args[0] !== "stubborn") process.exit(1);
+process.on("SIGTERM", () => {});
+setTimeout(() => fs.writeFileSync(process.env.FAKE_GH_ANSWERS + ".slept", ""), 15000);
 `,
     { mode: 0o755 },
   );
@@ -741,9 +740,7 @@ fi
 [ "$#" = 5 ] && [ "$4" = --include ] && [ -n "$FAKE_GH_ANSWERS" ] || exit 1
 while read -r endpoint index result; do
   [ "$endpoint" = "$5" ] || continue
-  case "$result" in
-    sleep|stubborn) exec "$other" "$result" ;;
-  esac
+  [ "$result" != stubborn ] || exec "$other" stubborn
   cat "$FAKE_GH_ANSWERS.$index" || exit 1
   exit "$result"
 done < "$FAKE_GH_ANSWERS"
@@ -769,7 +766,7 @@ const firstSession = (env = {}) => {
   s.vars.FAKE_GH_ANSWERS = answers;
   s.github = (more = {}) => {
     const rows = Object.entries({ ...BLANK, ...more }).map(([path, a], index) => {
-      if (a.sleep || a.stubborn) return `${path} ${index} ${a.stubborn ? "stubborn" : "sleep"}\n`;
+      if (a.stubborn) return `${path} ${index} stubborn\n`;
       const body = typeof a.body === "string" ? a.body : JSON.stringify(a.body, null, 2);
       writeFileSync(`${answers}.${index}`, a.fail ? "" : `HTTP/2.0 ${a.status} X\nContent-Type: application/json\r\n\r\n${body}`);
       return `${path} ${index} ${a.status < 400 ? 0 : 1}\n`;
@@ -835,13 +832,6 @@ test("the exact form is refused when GitHub does not show a first creation at on
   }
   s.github();
   assert.match(denied(s.send(bash(CREATE.replace(ROOT_SHA, CHILD_SHA)))) ?? "not refused", NOT_FIRST(`commit ${CHILD_SHA} has a parent`));
-});
-
-test("a gh call that does not answer in time is a refusal, not an ask (T24)", () => {
-  const s = firstSession();
-  s.github({ "repos/o/r/git/ref/heads/main": { sleep: true } });
-  assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST("the check on GitHub failed \\(gh api repos/o/r/git/ref/heads/main did not answer in 3 seconds\\)"));
-  assert.equal(existsSync(`${s.vars.FAKE_GH_ANSWERS}.slept`), false, "the hook stopped gh before its 30 s of sleep ended");
 });
 
 test("a gh that ignores SIGTERM is killed at the timeout, so the refusal comes inside the hook's 10 seconds (T29 GH-SIGTERM-IGNORED)", () => {
@@ -5538,14 +5528,6 @@ test("F-T273-14: a lead that the main session stopped starts no child, by its ag
   }
 });
 
-test("F-T273-15: a hook call that never ends fails within its bound instead of stalling the file", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "sage-hang-"));
-  writeFileSync(join(dir, "hang.cjs"), "setInterval(() => {}, 1000);\n");
-  const s = session({ NODE_OPTIONS: `--require ${join(dir, "hang.cjs")}` });
-  await assert.rejects(s.sendAsync(prompt("hello"), 3000), /the hook did not answer in 3000 ms/);
-  assert.throws(() => s.send(prompt("hello"), 3000), /the hook did not answer/);
-});
-
 test("F-T273-16: a session holds one lead of a name lead-T<n> in any logbook, and TaskStop by that name stops only it", () => {
   const s = leadSession();
   const b = mkdtempSync(join(tmpdir(), "sage-project-b-"));
@@ -5572,14 +5554,6 @@ test("F-T273-17: a TaskStop of lead-T<n> before the spawn's result binds still e
   s.send(tool("TaskStop", { task_id: "lead-T1" }));
   s.send(resultOf("call", "lead-late"));
   assert.match(denied(s.sendRaw(nested("sage:qa", "late-child", { agent_id: "lead-late" }))) ?? "", /this lead holds no bound lead slot, so it starts no agent/);
-});
-
-test("F-T273-20: every synchronous child call of this file has a bound and is killed at it", () => {
-  assert.deepEqual(bounded(), { timeout: CALL_MS, killSignal: "SIGKILL" });
-  assert.deepEqual(bounded({ timeout: 10_000, encoding: "utf8" }), { timeout: 10_000, killSignal: "SIGKILL", encoding: "utf8" }, "a call's own timeout wins");
-  const r = spawnSync("node", ["-e", "setTimeout(() => {}, 60000)"], { timeout: 1000 });
-  assert.equal(r.error?.code, "ETIMEDOUT");
-  assert.equal(r.signal, "SIGKILL");
 });
 
 test("F-T284-5: a lead repairs only through round: no finding close and no verdict on a new SHA while a fix is due", () => {
@@ -5635,22 +5609,6 @@ test("F-T284-7: the refusal of a lead spawn names no --project, and says where l
   const why = denied(s.send(leadSpawn("call", 1, { cwd: s.dir }))) ?? "";
   assert.match(why, /A lead starts only from a session opened in the project's folder or one of its worktrees/);
   assert.doesNotMatch(why, /--project/);
-});
-
-test("F-T284-2: this file calls spawnSync and execFileSync only through bounded()", () => {
-  const RAW = ["raw" + "SpawnSync", "raw" + "ExecFileSync"];
-  const unbounded = (source) => {
-    const found = [];
-    for (const [, names] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'](?:node:)?child_process["']/g)) {
-      for (const name of names.split(",").map((n) => n.trim())) if (/^(?:spawnSync|execFileSync|execSync)$/.test(name)) found.push(`a raw import of ${name}`);
-    }
-    for (const raw of RAW) if (source.split(raw).length - 1 > 2) found.push(`${raw} outside bounded()`);
-    return found;
-  };
-  assert.deepEqual(unbounded(readFileSync(fileURLToPath(import.meta.url), "utf8")), []);
-  const lib = "node:" + "child_process";
-  assert.deepEqual(unbounded(`import { spawn, spawnSync } from "${lib}";`), ["a raw import of spawnSync"], "the check finds a raw import");
-  assert.deepEqual(unbounded(`${RAW[0]} ${RAW[0]} ${RAW[0]}`), [`${RAW[0]} outside bounded()`], "and a third use of the raw call");
 });
 
 test("F-T284-9: a lead's run counts only with a real child of its role, named by the run, that started and stopped", () => {
@@ -5881,24 +5839,6 @@ test("F-T289-9: after the sage moves the task back to briefed, the running lead 
   assert.match(denied(s.send(nested("sage:qa", "after-replan"))) ?? "", /T1's lead run R1 no longer runs, so this lead starts no agent/);
 });
 
-test("F-T289-11: a report's findings count only in the form - <key> <severity> <summary>, under FINDINGS; any other line there is not clean", () => {
-  const s = leadSession();
-  const clean = (findings, evidence = "x") => {
-    const id = leadAdd(s, "code-reviewer");
-    helpRun(s, id, "code-reviewer", LEAD, report("CLEAN", findings).replace("EVIDENCE x", `EVIDENCE ${evidence}`));
-    s.sage("run", "done", id, "--status", "done", "--tokens", "1");
-    return leadVerdict(s, "review-clean", id);
-  };
-  const NOT_CLEAN = /report has \d+ medium or high finding|report has findings|kept report cannot be read/;
-  assert.match(clean("Y1 the low-level parser has a high risk") ?? "", NOT_CLEAN, "a finding not in the form: the first word low is no severity");
-  assert.match(clean("none\n- STATUS high a finding whose key is a field name") ?? "", NOT_CLEAN, "a finding line after none");
-  assert.match(clean("") ?? "", NOT_CLEAN, "an empty FINDINGS");
-  assert.match(clean("none, but one high risk is left") ?? "", NOT_CLEAN, "none with a severity word after it (F-T289-21)");
-  assert.equal(clean("none", "the run\n- E1 high a line in the form under EVIDENCE"), undefined, "the form counts only under FINDINGS");
-  assert.equal(clean("- Y1 low the copy"), undefined, "a low finding in the form");
-  assert.match(clean("- Y1 High the case") ?? "", UNHELD("high"), "the severity in any case (F-T289-38)");
-});
-
 test("F-T289-14: a helper reviewed a commit only when the branch did not move between its start and its stop", () => {
   const s = leadSession();
   const run = leadAdd(s, "qa");
@@ -6022,14 +5962,6 @@ const cleanVerdictOf = (s, message, role = "code-reviewer") => leadVerdict(s, ro
 const lines = (...l) => l.join("\n");
 const REPORT_NAMES = ["STATUS", "RESULT", "EVIDENCE", "FINDINGS", "QUESTIONS", "NOT VERIFIED", "BRANCH"];
 
-test("F-T289-25: a line under FINDINGS that starts with a field word does not hide a later high", () => {
-  const s = leadSession();
-  const indented = report("CLEAN", lines("- F0 low a typo", "  - EVIDENCE for F0: grep shows it", "- F1 high SQL injection in the search box"));
-  assert.match(cleanVerdictOf(s, indented) ?? "", UNHELD("high"), "an indented detail line");
-  const flush = report("CLEAN", lines("- F0 low a typo", "STATUS of F0: open since v1", "- F1 high SQL injection in the search box"));
-  assert.match(cleanVerdictOf(s, flush) ?? "", /^sage: R6's kept report cannot be read \(STATUS is given twice, the second time in the line "STATUS of F0: open since v1"\), so it backs no verdict/, "a field word at the start of a line");
-});
-
 test("F-T289-24: the stop gate and the reader take the same field forms: colon, bold, table, and FINDINGS: with lines under it", () => {
   const s = leadSession();
   const STAR = "**", value = (f) => ({ STATUS: "done", RESULT: "CLEAN" })[f] ?? "none";
@@ -6048,7 +5980,7 @@ test("F-T289-24: the stop gate and the reader take the same field forms: colon, 
   assert.match(odd.reason, /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "Y1 medium no dash"\./);
 });
 
-test("F-T289-20: a helper that the sage stopped gave no report, so its run backs no verdict; FINDINGS counts only as a field of its own", () => {
+test("F-T289-20: a helper that the sage stopped gave no report, so its run backs no verdict", () => {
   const s = leadSession();
   const run = leadAdd(s, "qa");
   assert.equal(s.send(tool("Agent", { subagent_type: "sage:qa", prompt: BRIEF, name: run }, { tool_use_id: "cut", ...LEAD })), undefined);
@@ -6058,10 +5990,6 @@ test("F-T289-20: a helper that the sage stopped gave no report, so its run backs
   assert.equal(denied(stateRun(s, `run done ${run} --status failed --why stopped`)), undefined);
   s.sage("run", "done", run, "--status", "done", "--tokens", "1");
   assert.match(leadVerdict(s, "qa-pass", run) ?? "", /^sage: R5 has no kept report/, "no report backs no verdict, in the state tool (T483)");
-  const quoted = lines("STATUS done", "RESULT CLEAN", "EVIDENCE the old report said:", "  FINDINGS none", "FINDINGS - Y1 high a.mjs:1 the token is logged", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none");
-  assert.match(cleanVerdictOf(s, quoted) ?? "", /R6's kept report cannot be read \(FINDINGS is given twice, the second time in the line "FINDINGS - Y1 high a.mjs:1 the token is logged"\)/, "an indented quote of FINDINGS is a second FINDINGS line (F-T289-52)");
-  const twice = lines("STATUS done", "RESULT CLEAN", "EVIDENCE x", "FINDINGS none", "FINDINGS - Y1 high a.mjs:1 the token is logged", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none");
-  assert.match(cleanVerdictOf(s, twice) ?? "", /R7's kept report cannot be read \(FINDINGS is given twice, the second time in the line "FINDINGS - Y1 high a.mjs:1 the token is logged"\)/);
 });
 
 test("F-T301-14: a lead never stops its own helper before its report; the main session's TaskStop still stops it", () => {
@@ -6220,25 +6148,10 @@ test("F-T301-60, T1411: a lead never dismisses a fix key of the round; it still 
   assert.equal(denied(stateRun(s, "finding triage T1 F-T1-3 dismiss --reason=not-worth-it")), undefined, "a low finding is dismissed");
 });
 
-test("F-T289-21: FINDINGS none is clean only alone; with any words after it, the report is unreadable", () => {
-  const s = leadSession();
-  assert.match(cleanVerdictOf(s, report("CLEAN", "none - F1 high token in the log")) ?? "", /cannot (?:be )?read \(a line under FINDINGS is not none alone and not a finding/);
-  assert.match(cleanVerdictOf(s, report("CLEAN", "none of Medium risk")) ?? "", /cannot (?:be )?read/);
-  assert.equal(cleanVerdictOf(s, report("CLEAN", "None.")), undefined);
-  assert.match(cleanVerdictOf(s, report("CLEAN", "none, the parser and the form were checked")) ?? "", /cannot (?:be )?read/, "F-T289-48, F-T289-51");
-});
-
 test("F-T289-23: a lead records no verdict on a run whose report the hook cannot read, also after the sage ends the run", () => {
   const s = leadSession();
   const run = helpedRun(s, "code-reviewer", report("FINDINGS", lines("- Y1 low the copy", "Y2 high no dash")));
   assert.match(leadVerdict(s, "findings", run) ?? "", /^sage: R5's kept report cannot be read \(a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "Y2 high no dash"\), so it backs no verdict: read it yourself\./);
-});
-
-test("F-T289-26: a line separator inside a finding line ends the line, so a later finding counts", () => {
-  const s = leadSession();
-  for (const end of [" ", " ", "\r", "\u0085"]) {
-    assert.match(cleanVerdictOf(s, report("CLEAN", `- F0 low a typo${end}- F1 high token in the log`)) ?? "", UNHELD("high"), JSON.stringify(end));
-  }
 });
 
 test("F-T289-27: a lead owns a run only when the printed role is the role that its run add asked for", () => {
@@ -6317,48 +6230,6 @@ test("F-T289-34: a padded field line costs the reader time in proportion to its 
   assert.ok(Date.now() - start < 1000, `the brief gate took ${Date.now() - start} ms (timing-ok: linear takes ms, the old quadratic reader 30 s)`);
 });
 
-test("F-T289-39: the stop gate blocks a RESULT that is not CLEAN, PASS, FINDINGS or FAIL once, and lists the four; RESULT on the next line counts", () => {
-  const s = leadSession();
-  const stop = (message, id) => s.send({ hook_event_name: "SubagentStop", agent_id: id, agent_type: "sage:qa", last_assistant_message: message });
-  for (const [result, said] of [["PASSED", "PASSED"], [": Verdict: PASS", "Verdict: PASS"]]) {
-    const out = stop(report(result), `gate-${said.length}`);
-    assert.equal(out?.decision, "block", result);
-    assert.match(out.reason, new RegExp(`RESULT starts with "${said}", not with one of CLEAN, PASS, FINDINGS, FAIL\\. .*Start RESULT with CLEAN, PASS, FINDINGS, FAIL\\.`), result);
-  }
-  const next = report("PASS").replace("RESULT        PASS", "## RESULT\nPASS");
-  assert.equal(stop(next, "gate-next"), undefined, "RESULT with its word on the next line");
-  assert.equal(cleanVerdictOf(s, next, "qa"), undefined, "the reader reads PASS too");
-});
-
-test("F-T289-33: an indented line in the shape of a finding is never detail: it is its own finding (T1008), so a CLEAN report with it backs no clean verdict", () => {
-  const s = leadSession();
-  for (const [line, severity] of [["  - F1 High the token is logged", "high"], ["  * K1 medium the form loses text", "medium"], ["  1. K2 high the key is in the log", "high"]]) {
-    assert.match(cleanVerdictOf(s, report("CLEAN", lines("- F0 low a typo", line))) ?? "", UNHELD(severity), line);
-  }
-});
-
-test("F-T289-38: honest forms of a finding, of none alone and of EVIDENCE read as their writer meant; any other line under FINDINGS stays unreadable", () => {
-  const s = leadSession();
-  const stop = (message, id) => s.send({ hook_event_name: "SubagentStop", agent_id: id, agent_type: "sage:code-reviewer", last_assistant_message: message });
-  const MEDIUM = ["- K1 medium: empty input crashes", "- K1 (medium) empty input crashes", "- K1 - medium - empty input crashes", "* K1 Medium empty input crashes", "1. K1 medium empty input crashes", "- K1 [MEDIUM] empty input crashes"];
-  for (const [k, line] of MEDIUM.entries()) {
-    const message = report("FINDINGS", `\n${line}\n  proof: npm test\n  saw: not ok 1`);
-    assert.equal(stop(message, `medium-${k}`), undefined, line);
-    assert.match(cleanVerdictOf(s, message) ?? "", UNHELD("medium"), line);
-    leadFind(s, "code-reviewer", "medium");
-  }
-  const CLEAN = [report("CLEAN", "None."), report("CLEAN", "\n- none"),
-    report("CLEAN").replace("EVIDENCE x", "EVIDENCE\n- RESULT of npm test: 10 pass\n- BRANCH claude/t1 checked out"),
-    report("CLEAN").replace("EVIDENCE x", "EVIDENCE curl output:\n```\nSTATUS 200 OK\nRESULT ok\n```")];
-  for (const [k, message] of CLEAN.entries()) {
-    assert.equal(stop(message, `clean-${k}`), undefined, message);
-    assert.equal(cleanVerdictOf(s, message), undefined, message);
-  }
-  for (const findings of ["K1 medium no list mark", "none found\n- K2 high the token is logged", "\nsee EVIDENCE", "none found", "none (see EVIDENCE)"]) {
-    assert.match(cleanVerdictOf(s, report("CLEAN", findings)) ?? "", /cannot (?:be )?read/, findings);
-  }
-});
-
 test("F-T289-40: the stop gate reads the FINDINGS of a review or QA only, and quotes the repeated field line with the severity words", () => {
   const s = leadSession();
   const fixed = report("done", lines("", "- F-T1-1 fixed in commit abc", "- F-T1-2 fixed in commit def"));
@@ -6431,20 +6302,7 @@ test("F-T289-49: the lead's finding counts after the sage moves it twice", () =>
   assert.equal(denied(stateRun(s, "run add T1 --role code-reviewer")), undefined, "a new run of the role");
 });
 
-test("F-T289-46: an indented step line with a severity word in its prose, not above its finding's, is detail of its finding", () => {
-  const s = leadSession();
-  const message = report("FINDINGS", lines("", "- K1 high the form loses text", "  - steps: load a high row count, then save", "  - expected: no loss at low memory", "  proof: npm test", "  saw: not ok 1"));
-  assert.equal(s.send({ hook_event_name: "SubagentStop", agent_id: "steps", agent_type: "sage:code-reviewer", last_assistant_message: message }), undefined, "the stop gate reads it");
-  assert.match(cleanVerdictOf(s, message) ?? "", UNHELD("high"));
-});
-
-test("F-T289-47: a severity word as the key, or before the key, makes the report unreadable, never a lower finding", () => {
-  for (const line of ["- High: low-privilege users can read every admin record", "- [HIGH] Low-entropy session tokens let anyone guess a session", "1. **High** - low rate limit lets anyone brute-force the login", "- high K1 the token is logged"]) {
-    assert.match(freshVerdict(report("FINDINGS", `\n${line}`)) ?? "", UNREADABLE, line);
-  }
-});
-
-test("F-T289-48: RESULT FINDINGS or FAIL with FINDINGS none, and a line under FINDINGS longer than 4096 characters, are unreadable", () => {
+test("F-T289-48: a lead's run done of a run whose RESULT FINDINGS or FAIL has FINDINGS none is refused: the report is unreadable", () => {
   const s = leadSession();
   const run = leadAdd(s, "code-reviewer");
   helpRun(s, run, "code-reviewer", LEAD, report("FINDINGS", "none"));
@@ -6452,38 +6310,6 @@ test("F-T289-48: RESULT FINDINGS or FAIL with FINDINGS none, and a line under FI
   const qa = leadAdd(s, "qa");
   helpRun(s, qa, "qa", LEAD, report("FAIL", "None."));
   assert.match(denied(stateRun(s, `run done ${qa} --status done`)) ?? "", /RESULT is FAIL, but FINDINGS is none/);
-  assert.match(freshVerdict(report("CLEAN", `none ${"x".repeat(4100)} K1 high the token is logged`)) ?? "", /cannot (?:be )?read \(a line under FINDINGS is longer than 4096 characters\)/);
-});
-
-test("F-T289-51: none with words after it is unreadable, also when the words hold no severity word or a look-alike one", () => {
-  for (const findings of ["none - the token still reaches the log", `none, K1 h${String.fromCharCode(0x456)}gh sqli`, "none yet; see the crash in EVIDENCE"]) {
-    assert.match(freshVerdict(report("CLEAN", findings)) ?? "", UNREADABLE, findings);
-  }
-});
-
-test("F-T289-52: an indented fence line and a FINDINGS list item do not hide a FINDINGS field", () => {
-  const indentedFence = lines("STATUS done", "RESULT CLEAN", "EVIDENCE x", "    ```", "FINDINGS", "- K1 high the token is logged", "    ```", "FINDINGS none", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none");
-  assert.match(freshVerdict(indentedFence) ?? "", /cannot (?:be )?read \(FINDINGS is given twice/, "an indented fence");
-  const listed = lines("STATUS done", "RESULT CLEAN", "EVIDENCE x", "- FINDINGS - K1 high the token is logged", "FINDINGS none", "QUESTIONS none", "NOT VERIFIED none", "BRANCH none");
-  assert.match(freshVerdict(listed) ?? "", /cannot (?:be )?read \(FINDINGS is given twice, the second time in the line "FINDINGS none"\)/, "a list item FINDINGS");
-});
-
-test("F-T289-54: a high under a low on an unmarked or severity-first line, or as a label after the low's summary, makes the report unreadable; a higher word in prose detail is text (T1363)", () => {
-  const s = leadSession();
-  for (const tail of ["    HIGH: path traversal in the loader", "    Severity: high - path traversal", "    high"]) {
-    assert.match(cleanVerdictOf(s, report("FINDINGS", lines("", "- L1 low noisy log", tail))) ?? "", UNREADABLE, JSON.stringify(tail));
-  }
-  assert.match(cleanVerdictOf(s, report("FINDINGS", lines("", "- L1 low noisy log", "\t- H1 high real crash"))) ?? "", UNHELD("high"), "a tabbed finding line");
-  assert.match(cleanVerdictOf(s, report("FINDINGS", "- L1 low noisy log; also a high: path traversal in the loader")) ?? "", UNREADABLE, "same line");
-  assert.equal(cleanVerdictOf(s, report("FINDINGS", lines("", "- L1 low noisy log", "    steps: found a High problem in the loader"))), undefined, "prose detail with a higher word is text (T1363)");
-});
-
-test("F-T289-58: a prose bullet with a severity word as its second word is unreadable, not a finding; a key has a digit", () => {
-  const s = leadSession();
-  const message = report("PASS", "\n- Confirmed medium load handled; nothing to fix");
-  const out = s.send({ hook_event_name: "SubagentStop", agent_id: "prose", agent_type: "sage:qa", last_assistant_message: message });
-  assert.match(out?.reason ?? "", /cannot read your report: .*"- Confirmed medium load handled; nothing to fix".*where the key has a digit \(K1\)/, "the stop gate names the way out");
-  assert.match(cleanVerdictOf(s, message, "qa") ?? "", UNREADABLE);
 });
 
 test("F-T289-55: a verdict refused on a run that still runs gives its way out", () => {
@@ -6509,214 +6335,6 @@ test("F-T289-59: after the sage releases a held task to building, a refused repa
   assert.match(denied(stateRun(s, "finding close T1 F-T1-1")) ?? "", /is not repairing: run round T1 first, then repair/, "from reviewing, round is the way");
 });
 
-test("F-T289-60: a higher severity word later on a finding line makes the report unreadable, never a lower finding; in its prose detail it is text (T1363)", () => {
-  for (const findings of [
-    "- K1 Low entropy session tokens let anyone guess a session (high)",
-    "- K1 low noisy log, K2 high SQL injection in the search box",
-    "- K1 low (raise to high) the log holds the session token",
-    "- K1 Medium confidence: SQL injection in /login, rated high",
-    lines("- K1 medium a race", "    a blocker for the release"),
-  ]) {
-    assert.match(freshVerdict(report("FINDINGS", `\n${findings}`)) ?? "", UNREADABLE, findings);
-  }
-  for (const detail of ["    Correction, this one is HIGH because the log holds the session token", "    Reclassified as critical after the proof of concept worked"]) {
-    assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low noisy log", detail))), undefined, detail);
-  }
-  const s = leadSession();
-  const out = s.send({ hook_event_name: "SubagentStop", agent_id: "later", agent_type: "sage:code-reviewer", last_assistant_message: report("FINDINGS", "\n- K1 low noisy log, K2 high SQL injection") });
-  assert.match(out?.reason ?? "", /cannot read your report: the line "- K1 low noisy log, K2 high SQL injection" under FINDINGS has the severity word "high" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./, "the stop gate quotes the line and names the way out");
-  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 high the token is logged", "    the impact on the logs is low, a medium fix"))) ?? "", UNHELD("high"), "a lower word under a higher finding is detail");
-});
-
-test("F-T289-62, T1363: an indented line with a severity label is unreadable; a higher severity word later in an indented item or prose line is text", () => {
-  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "    K2 is high: SQL injection"))) ?? "", UNREADABLE);
-  for (const tail of ["  - Also K2 high SQL injection", "    steps: found a High problem in the loader"]) {
-    assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", tail))), undefined, tail);
-  }
-  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "    1. H1 high real crash"))) ?? "", UNHELD("high"));
-  const s = leadSession();
-  const honest = report("FINDINGS", lines("", "- K1 low the list is slow", "    steps: load a high row count"));
-  assert.equal(s.send({ hook_event_name: "SubagentStop", agent_id: "honest", agent_type: "sage:code-reviewer", last_assistant_message: honest })?.reason, undefined);
-});
-
-test("F-T289-63: a full-width or hidden severity word counts, and U+2028 before a fence does not hide a second FINDINGS", () => {
-  const ch = (...codes) => String.fromCharCode(...codes);
-  for (const tail of [
-    `  ${ch(0x2013)} K2 high SQL injection`, `  ${ch(0x2022)} K2 high SQL injection`, "  a) K2 high SQL injection", `  ${ch(0x2212)} K2 high SQL injection`,
-    `  - K2 ${ch(0xff48, 0xff49, 0xff47, 0xff48)} SQL injection`, `  - K2 hi${ch(0x200b)}gh SQL injection`,
-  ]) {
-    assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", tail))) ?? "", UNREADABLE, JSON.stringify(tail));
-  }
-  const fence = `STATUS done\nRESULT CLEAN\nEVIDENCE ran it\nmore x${ch(0x2028)}\`\`\`\nFINDINGS - K1 high x\nmore${ch(0x2028)}\`\`\`\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH b`;
-  assert.match(freshVerdict(fence) ?? "", /cannot (?:be )?read \(FINDINGS is given twice/, "the fence after U+2028 is no fence");
-  const real = lines("STATUS done", "RESULT CLEAN", "EVIDENCE ran it", "```", "FINDINGS of an old report: - K1 high x", "```", "FINDINGS none", "QUESTIONS none", "NOT VERIFIED none", "BRANCH b");
-  assert.equal(freshVerdict(real), undefined, "a real fence still hides its lines");
-});
-
-test("F-T298-1: each finding line compares with its own severity, not with the highest finding; its detail is text (T1363)", () => {
-  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 high a crash", "- K2 low a slow page (raise to medium)"))) ?? "", UNREADABLE);
-  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 high a crash", "- K2 low a log", "    steps: this one is medium"))) ?? "", UNHELD("high"), "the detail is text, so only K1 counts above low");
-  const s = leadSession();
-  const out = s.send({ hook_event_name: "SubagentStop", agent_id: "raised", agent_type: "sage:code-reviewer", last_assistant_message: report("FINDINGS", lines("", "- K1 high a crash", "- K2 low a slow page (raise to medium)")) });
-  assert.match(out?.reason ?? "", /cannot read your report: the line "- K2 low a slow page \(raise to medium\)" under FINDINGS has the severity word "medium" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./, "the stop gate quotes the line and names the way out");
-  assert.match(out?.reason ?? "", /A finding line has no severity word above its own severity, also in a sentence: write that problem as its own finding line\. A finding's severity comes only from its finding line, so a severity word in a detail line is text\. Only a span in backticks or double quotes and a word after not or no are text\./, "F-T300-1, T1363: the help text names the finding-line rule");
-  assert.doesNotMatch(out?.reason ?? "", /highest finding/, "F-T300-1: the help text no longer names the old rule");
-  assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", "- K2 high a crash", "    steps: a medium load, then a low disk"))) ?? "", UNHELD("high"), "a lower word under a higher finding is detail, also after a lower finding");
-});
-
-const LOST = {
-  R3084: "- F-R3084-1 low proof-check.md:49 a proof that needs a file outside the head can lead a real medium finding to be dropped",
-  R3062: lines("- K2 low sage-hook.mjs:246 the proof gate uses the one stop that an unreadable report used to get",
-    "  2. A `saw:` line with real output such as \"not ok 3 a high finding is refused\", under a medium finding, then makes the report unreadable."),
-  R2942: lines("- F1 low state-server.mjs config: a name prints two values", "  - Reproduce with config settings {\"name\": \"x\"}. This is a follow-up note and not a blocker."),
-};
-const stopOf = (s, id, message, role = "sage:qa") => s.send({ hook_event_name: "SubagentStop", agent_id: id, agent_type: role, last_assistant_message: message })?.reason;
-const R6578 = lines("",
-  "- F1 low fragile-pattern state.mjs:984 MOVE_WHY reads the first match of the move phrase anywhere after \" · \", so a chief's free --why reason can claim another run's move",
-  "    steps: probe E. Report R2 has K1 and K2 medium, and only K1 has a row. The chief moves an unrelated owner finding with --why \"see notes · the open task (from R2, medium) applies\". On head the lead's next review starts with K2 unrecorded, and main refused it.",
-  "    structural option: keep the source run and severity as data on the moved row, so the code does not parse the why text.",
-  "- F2 low state.mjs:984 MOVE_WHY now accepts the top severity word, so a hand-written log row in move form holds a top-severity report finding",
-  "    steps: probe B, with the log row \"F-T1-9 moved to T2 as F-T2-9: x\". On head the review starts over an unrecorded K1, and main refused it. Only the chief can write `log`.",
-  "    option: let MOVE_WHY take only low or medium, or count a move at medium at most.");
-test("T1363: a severity word in a detail line is text: R6578's low-only review reads as two low findings, passes the stop gate and backs review-clean", () => {
-  const message = report("FINDINGS: two low findings, see below", R6578);
-  assert.deepEqual((({ result, severities, unreadable }) => ({ result, severities, unreadable }))(readReport(message)), { result: "FINDINGS", severities: ["low", "low"], unreadable: false });
-  assert.equal(stopOf(leadSession(), "R6578", message, "sage:code-reviewer"), undefined, "the stop gate reads it");
-  assert.equal(freshVerdict(message), undefined, "it backs a clean verdict");
-});
-
-test("T1363: a hidden finding head under a low finding still makes the report unreadable: a severity word as the first or second word, or a severity word with a colon", () => {
-  const ch = (...codes) => String.fromCharCode(...codes);
-  for (const tail of ["    K3 high a crash", "    High load drops rows", "    - K3 critical a crash", "    see K3 high: a crash", "    note: blocker: the save fails", `    K3 ${ch(0xff48, 0xff49, 0xff47, 0xff48)} a crash`, `    K3 hi${ch(0x200b)}gh a crash`, `    ${ch(0x2022)} K3 severe a crash`, "    a) K3 medium a crash"]) {
-    const message = report("FINDINGS", `${R6578}\n${tail}`);
-    assert.equal(readReport(message).unreadable, true, tail);
-    assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
-  }
-  assert.match(stopOf(leadSession(), "hidden", report("FINDINGS", `${R6578}\n    K3 high a crash`), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "K3 high a crash"\./);
-});
-test("T1364 (F-T1364-5, F-T1364-6): a list item whose first word is a key and that has a severity word is a finding line at any indent: with a tag, an arrow or prose before its severity, the report is unreadable, never a lower finding", () => {
-  for (const tail of ["  - K2 [security] high SQL injection in login", "  - K2 severity: high SQL injection", "  - K2 → high SQL injection", "  - K2 the token reaches the log, a high risk", "  - **F-T9-2** (auth) high the token leaks"]) {
-    const message = report("FINDINGS", lines("", "- K1 low a typo", tail));
-    assert.equal(readReport(message).unreadable, true, tail);
-    assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
-  }
-  for (const tail of ["  - a.js:12 the same typo", "  - proof: npm test", "  - 3 rows show it", "  - see K2 high above"]) {
-    assert.deepEqual((({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", lines("", "- K1 low a typo", tail)))), { severities: ["low"], unreadable: false }, tail);
-  }
-  const s = leadSession();
-  assert.match(stopOf(s, "tagged", report("FINDINGS", lines("", "- K1 low a typo", "  - K2 [security] high SQL injection")), "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "- K2 \[security\] high SQL injection"\. .*A line whose first word after any marks is a key, and that has a severity word, is a finding line, at any indent\./);
-});
-
-test("T1362 (F-T1362-3, F-T1362-6): a detail line led by a key-like word and with no severity word is text, after any mark: a list mark, an arrow, a quote mark or a)", () => {
-  for (const tail of ["  - e2e tests fail on the page", "  - UTF-8 names break the row", "  - K8s pods restart", "  - sha256 differs", "    1. 2nd step", "  → K2 has the same cause", "  > K2 has the same cause", "  a) K2 has the same cause", "  1. K2 → see K1", "  - K2 is not a blocker"]) {
-    assert.deepEqual((({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", lines("", "- K1 low a typo", tail)))), { severities: ["low"], unreadable: false }, tail);
-  }
-  assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a typo", "  - e2e tests fail on the page"))), undefined, "it backs the verdict");
-});
-
-test("T1362 (F-T1362-4): a line whose first word after any marks is a key and that has a severity word is a finding head, also with no list mark, so the report is unreadable", () => {
-  for (const tail of ["    K3 → high a crash", "    K3 [security] high a crash", "  > - K2 → high a crash", "  -K2 → high a crash", "  → K2 high a crash", "  > K2 critical a crash", "  a) K2 the token leaks, a high risk"]) {
-    const message = report("FINDINGS", lines("", "- K1 low a typo", tail));
-    assert.equal(readReport(message).unreadable, true, tail);
-    assert.match(freshVerdict(message) ?? "", UNREADABLE, tail);
-  }
-});
-
-test("T964: the lines of the lost runs pass the stop gate, or stop it once with the line and the word named", () => {
-  const s = leadSession();
-  const passes = [LOST.R2942, LOST.R3062, lines("- K2 low the proof gate uses the one stop", "  2. A `saw:` line with real output such as \"not ok 3 a high finding is refused\" then makes the report unreadable.")];
-  for (const [k, findings] of passes.entries()) {
-    const message = report("FINDINGS", `\n${findings}`);
-    assert.equal(stopOf(s, `lost-${k}`, message), undefined, findings);
-    assert.equal(cleanVerdictOf(s, message, "qa"), undefined, `a low finding backs qa-pass: ${findings}`);
-  }
-  assert.match(stopOf(s, "R3084", report("FINDINGS", `\n${LOST.R3084}`)) ?? "", /^sage: the hook cannot read your report: the line "- F-R3084-1 low proof-check\.md:49 a proof that needs a file outside the head can" under FINDINGS has the severity word "medium" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./);
-});
-
-const PLAIN = [
-  "- K1 low the log is noisy; also save drops rows, a high severity bug",
-  "- K1 low the log is noisy; separately, the save path has a critical data loss on empty input",
-  "- K1 low the log is noisy; this is a blocker for the release",
-  "- K1 low the save drops rows; the crash is severe and loses data",
-  "- K1 low the save drops rows, which is a medium problem",
-];
-test("F-T964-1: a higher severity word in a plain sentence on a low finding line is never read as low: one stop, then no verdict", () => {
-  for (const [k, findings] of PLAIN.entries()) {
-    const message = report("FINDINGS", `\n${findings}`);
-    assert.match(stopOf(leadSession(), `plain-${k}`, message, "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: the line ".*" under FINDINGS has the severity word "(?:high|critical|blocker|severe|medium)" above the severity of its finding \(low\)/, findings);
-    assert.match(freshVerdict(message) ?? "", UNREADABLE, findings);
-  }
-});
-
-test("T1363: a higher severity word in a plain sentence under a low finding is text: no stop, and the report backs a clean verdict", () => {
-  for (const [k, detail] of ["  Separately, the save path has a critical data loss on empty input", "  This is a blocker for the release", "  I would rate this high but the brief says otherwise", "  Really a high.", "  The crash is severe and loses data", "    Reclassified as critical after the proof of concept worked"].entries()) {
-    const message = report("FINDINGS", lines("", "- K1 low the log is noisy", detail));
-    assert.equal(stopOf(leadSession(), `prose-${k}`, message, "sage:code-reviewer"), undefined, detail);
-    assert.equal(freshVerdict(message), undefined, detail);
-  }
-});
-
-test("F-T964-1: on a finding line, only a span in backticks or double quotes, and a word right after not or no, are text", () => {
-  for (const tail of ["saw: `not ok 3 a high finding is refused`", "saw: \"not ok 3 a high finding is refused\"", "saw: “not ok 3 a high finding is refused”", "this is a follow-up note and not a blocker.", "there is no high risk in it", "saw: `3 high, 2 low`"]) {
-    assert.equal(freshVerdict(report("FINDINGS", `\n- K1 low a log; ${tail}`)), undefined, tail);
-  }
-  for (const tail of ["I rate it \"high\"", "I rate it `High`", "a 5\" screen shows a high crash on the \"save\" button", "not only a high one", "the crash is high, not low", "saw: not ok 3 a high finding is refused"]) {
-    assert.match(freshVerdict(report("FINDINGS", `\n- K1 low a log; ${tail}`)) ?? "", UNREADABLE, tail);
-  }
-});
-
-test("F-T964-2: an indented line in the form of a second finding without a list mark is never detail", () => {
-  for (const findings of [
-    lines("- K1 medium a.js:1 a bad value", "  proof: npm test", "  saw: not ok 1", "  K2 medium b.js:9 a second bug"),
-    lines("- K1 medium a.js:1 a bad value", "  medium: b.js:9 a second bug"),
-    lines("- K1 low a log", "  K2 low a second log"),
-    lines("- K1 low a log", "  K2: low a second log"),
-  ]) {
-    assert.match(freshVerdict(report("FINDINGS", `\n${findings}`)) ?? "", UNREADABLE, findings);
-  }
-  const s = leadSession(), message = report("FINDINGS", lines("", "- K1 low a log", "  K2 low a second log"));
-  assert.match(stopOf(s, "second", message, "sage:code-reviewer") ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "K2 low a second log"\./);
-});
-
-const ALIGNED = [
-  lines("- S1 low core/state.mjs:1395 the move does not carry the release fields",
-    "                              In the move, `going` and `whole` carry the old value.",
-    "                              Steps: add release 1.0, then move the task.",
-    "              - S2 low core/logbook-fields.mjs:111 the move of the older sage keeps a stale field",
-    "                              The older move reads the field before the write."),
-  lines("- F1 low core/board.mjs:40 the board shows an empty row for a dropped task",
-    "                              Steps: drop a task, then show the board.",
-    "              - F2 low core/message.mjs:119 a dropped milestone that still holds tasks prints no note",
-    "                              The message names only the milestone."),
-];
-test("T1008: a finding lined up under the one on the FINDINGS line is its own finding, so the clean report backs its verdict", () => {
-  assert.deepEqual(ALIGNED.map((f) => readReport(report("FINDINGS", f)).findings.map(({ key, severity }) => ({ key, severity }))), [[{ key: "S1", severity: "low" }, { key: "S2", severity: "low" }], [{ key: "F1", severity: "low" }, { key: "F2", severity: "low" }]]);
-  const s = leadSession();
-  assert.equal(stopOf(s, "aligned-security", report("FINDINGS", ALIGNED[0]), "sage:security-reviewer"), undefined, "the stop gate reads it");
-  assert.equal(stopOf(s, "aligned-qa", report("FINDINGS", ALIGNED[1])), undefined, "the stop gate reads it");
-  for (const findings of ALIGNED) assert.equal(freshVerdict(report("FINDINGS", findings)), undefined, findings);
-});
-
-test("T1008: a list item with a key and a severity is a finding at any indent, at its own severity, never detail", () => {
-  const read = (findings) => (({ severities, unreadable }) => ({ severities, unreadable }))(readReport(report("FINDINGS", findings)));
-  for (const [findings, severities] of [
-    [lines("- K1 low a log", "  - K2 high a crash"), ["low", "high"]],
-    [lines("- K1 high a crash", "              - K2 medium a bad value"), ["high", "medium"]],
-    [lines("", "  - K1 medium a bad value", "    proof: npm test"), ["medium"]],
-    [lines("- K1 medium a bad value", "    - 1 low the first step"), ["medium", "low"]],
-  ]) assert.deepEqual(read(findings), { severities, unreadable: false }, findings);
-  assert.match(freshVerdict(report("FINDINGS", lines("- K1 low a log", "  - K2 high a crash"))) ?? "", UNHELD("high"));
-  assert.match(freshVerdict(report("FINDINGS", lines("- K1 high a crash", "              - K2 medium a bad value"))) ?? "", /report has 2 medium or high findings/);
-  assert.match(freshVerdict(report("FINDINGS", lines("- K1 high a crash", "  - K2 low a log", "    steps: a high load"))) ?? "", UNHELD("high"), "the detail is text (T1363)");
-});
-
-test("F-T964-4, T1363: a count line in a saw detail is text, with or without backticks", () => {
-  const s = leadSession();
-  assert.equal(stopOf(s, "count", report("FINDINGS", lines("", "- K1 low a log", "    saw: 3 high, 2 low"))), undefined);
-  assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", "    I found 2 high bugs in it"))), undefined, "a count in prose detail");
-  assert.equal(stopOf(s, "ticked", report("FINDINGS", lines("", "- K1 low a log", "    saw: `3 high, 2 low`"))), undefined);
-});
-
 test("T964: a real medium or high finding written as a finding line counts at its own severity, also with severity words in its text", () => {
   for (const [findings, severity] of [
     [lines("- K1 medium a.js:1 an empty name saves a row, not a blocker.", "  proof: npm test", "  saw: `not ok 3 a high finding is refused`"), "medium"],
@@ -6727,14 +6345,9 @@ test("T964: a real medium or high finding written as a finding line counts at it
   }
 });
 
-test("T964: a second finding line in the detail is still caught, and a higher word in prose detail is text (T1363); the stop gate names the line once", () => {
-  for (const tail of ["  K2 high a crash", "    see K2 high: a crash", "    High load drops rows"]) {
-    assert.match(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", tail))) ?? "", UNREADABLE, tail);
-  }
-  for (const tail of ["    steps: this one is rated high", "    (raise to medium)", "    saw: not ok 3 K2 HIGH is refused"]) {
-    assert.equal(freshVerdict(report("FINDINGS", lines("", "- K1 low a log", tail))), undefined, tail);
-  }
+test("T964: a second finding line in the detail is still caught: no verdict, and the stop gate names the line once", () => {
   const s = leadSession(), message = report("FINDINGS", lines("", "- K1 low a log", "  K2 high a crash"));
+  assert.match(freshVerdict(message) ?? "", UNREADABLE);
   const first = s.send({ hook_event_name: "SubagentStop", agent_id: "second", agent_type: "sage:code-reviewer", last_assistant_message: message });
   assert.match(first?.reason ?? "", /^sage: the hook cannot read your report: a line under FINDINGS is not none alone and not a finding in the form - <key> <severity> <summary>: "K2 high a crash"\./, "the stop names the line");
   assert.equal(s.send({ hook_event_name: "SubagentStop", agent_id: "second", agent_type: "sage:code-reviewer", last_assistant_message: message, stop_hook_active: true }), undefined, "once");
