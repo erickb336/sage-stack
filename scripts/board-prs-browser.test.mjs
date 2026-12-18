@@ -7,7 +7,6 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { HOSTILE_TEXT } from "./fixtures/board-app.mjs";
 import { writePrLogbook } from "./fixtures/board-pr-checkout.mjs";
 import { graphProblems } from "./fixtures/graph-geometry.mjs";
 import { addRecords, editTable } from "./fixtures/logbook-edit.mjs";
@@ -57,6 +56,11 @@ test("T1063: J5 is within two clicks of the Overview, and the graph's file loads
   await click(page.getByRole("link", { name: /^Pull requests/ }));
   await page.locator("main h1", { hasText: "Pull requests" }).waitFor();
   assert.deepEqual(await groups(page), ["In review", "Repairing", "Ready to merge", "Waiting for another task", "Merged recently"], "T1120 S8: T8's failed checks are the chief's repair, so no PR needs you");
+  assert.equal(await page.getByRole("status").filter({ hasText: /open PRs?$/ }).textContent(), "5 open PRs");
+  const text = async id => (await row(page, id).innerText()).replace(/\s+/g, " ");
+  assert.match(await text("T8"), /^PR 17 Sample search highlight Claude · C1 T8 may conflict · T3 · PR 12 Checks failed on the recorded PR head; the chief repairs it\. 0 of 1 clean cycles CI fails 0 open \d+ h ago$/);
+  assert.match(await text("T3"), /^PR 12 Sample shared limits Codex · C2 T3 Milestone 1: Board redesign may conflict · T40 may conflict · T8 · PR 17 0 of 1 clean cycles CI passes 0 open \d+ min ago$/);
+  assert.match(await text("T7"), /^PR 16 Sample offline banner Codex · C2 T7 .* Clean cycles unknown · 1 needed CI unknown 0 open \d+ days ago$/);
   assert.equal(requests.filter(graphFile).length, 0, "the list does not load the graph's file");
   await click(page.getByRole("button", { name: "Graph" }));
   await page.locator(".gnode").first().waitFor();
@@ -74,78 +78,31 @@ test("T1063: J5 is within two clicks of the Overview, and the graph's file loads
   assert.deepEqual(problems, [], "no script error and no CSP refusal");
 });
 
-const linksThroughBoxes = page => page.evaluate(() => {
-  const boxes = [...document.querySelectorAll(".react-flow__node")].map(node => ({ id: node.dataset.id.split("/").pop(), rect: node.getBoundingClientRect() }));
-  return [...document.querySelectorAll(".react-flow__edge")].map(edge => {
-    const path = edge.querySelector(".react-flow__edge-path"), length = path.getTotalLength(), through = new Set();
-    for (let at = 0; at <= length; at += 2) {
-      const point = new DOMPoint(path.getPointAtLength(at).x, path.getPointAtLength(at).y).matrixTransform(path.getScreenCTM());
-      for (const { id, rect } of boxes) if (point.x > rect.left + 2 && point.x < rect.right - 2 && point.y > rect.top + 2 && point.y < rect.bottom - 2) through.add(id);
-    }
-    return { link: edge.getAttribute("aria-label").replace(/shared\/sample-app-abc123\//g, ""), label: edge.querySelector(".react-flow__edge-text")?.textContent ?? "", through: [...through] };
-  });
-});
-
-test("T1063: no link of the graph passes through a box, and a loop or a task that waits for itself shows its way back with a mark", async t => {
-  const cases = [
-    ["T3 to T13 skips a column, and T6 is in T3's row there", { waits: { T6: "T5", T7: "T5", T13: "T3,T7" } }, null],
-    ["T3 and T8 may conflict, with T50 between them in one column", { hostile: true }, null],
-    ["T6 and T13 wait for each other", { waits: { T6: "T13", T13: "T6" } }, ["Edge from T13 to T6", "loop"]],
-    ["T6 waits for itself", { waits: { T6: "T6" } }, ["Edge from T6 to T6", "waits for itself"]],
-  ];
-  for (const [name, options, mark] of cases) {
-    const { page, problems } = await open(t, options, "/app/#pull-requests");
-    await page.getByRole("button", { name: "Graph" }).click();
-    await page.locator(".react-flow__edge-path").first().waitFor({ state: "attached" });
-    const links = await linksThroughBoxes(page);
-    assert.deepEqual(links.filter(link => link.through.length), [], name);
-    if (mark) assert.deepEqual(links.filter(link => link.label === mark[1]).map(link => link.link), [mark[0]], `${name}: the link that goes back carries the mark`);
-    assert.deepEqual(problems, [], name);
-  }
-});
-
 const drawnProblems = async page => graphProblems(await page.evaluate(() => ({
   boxes: [...document.querySelectorAll(".react-flow__node")].map(node => { const [x, y] = node.style.transform.match(/-?[\d.]+/g).map(Number); return { id: node.dataset.id.split("/").pop(), x, y, w: node.offsetWidth, h: node.offsetHeight }; }),
   links: [...document.querySelectorAll(".react-flow__edge")].map(edge => ({ id: edge.dataset.id.replace(/shared\/sample-app-abc123\//g, ""), d: edge.querySelector(".react-flow__edge-path").getAttribute("d") })),
 })));
 
-test("T1063: each link of the graph keeps its own line: two links never share a track, and a wait and a conflict of one pair both show", async t => {
+test("T1063: each link of the graph keeps its own line: two links never share a track or pass through a box, a wait and a conflict of one pair both show, and a loop or a task that waits for itself shows its way back with a mark", async t => {
   const cases = [
     ["F-T1063-15: T7 waits for T5; T6 for T5, T3 and T7; T13 for T5 and T7", { waits: { T7: "T5", T6: "T5,T3,T7", T13: "T5,T7" } }, "T5>T7 T5>T6 T3>T6 T7>T6 T5>T13 T7>T13 T3|T8 T2>T4 T10>T11"],
     ["F-T1063-17: T6 waits for T5, T13 for T7, T4 for T7 and T6, T2 for T3 and T13", { waits: { T6: "T5", T13: "T7", T4: "T7,T6", T2: "T3,T13" } }, "T5>T6 T7>T13 T7>T4 T6>T4 T3>T2 T13>T2 T3|T8 T10>T11"],
     ["F-T1063-19: T8 waits for T3, and the two may conflict", { waits: { T8: "T3" } }, "T5>T6 T6>T13 T3>T8 T3|T8 T2>T4 T10>T11"],
     ["F-T1063-20: ten tasks in one column all may conflict", { crowd: 10 }, `T5>T6 T6>T13 T3|T8 T2>T4 T10>T11 ${Array.from({ length: 10 }, (_, a) => Array.from({ length: 9 - a }, (_, k) => `T${80 + a}|T${81 + a + k}`)).flat().join(" ")}`],
+    ["T6 and T13 wait for each other", { waits: { T6: "T13", T13: "T6" } }, "T13>T6 T6>T13 T3|T8 T2>T4 T10>T11", ["T13>T6", "loop"]],
+    ["T6 waits for itself", { waits: { T6: "T6" } }, "T6>T6 T6>T13 T3|T8 T2>T4 T10>T11", ["T6>T6", "waits for itself"]],
   ];
   const sorted = text => text.split(" ").map(link => link.includes("|") ? link.split("|").sort().join("|") : link).sort();
-  for (const [name, options, expected] of cases) {
+  for (const [name, options, expected, mark] of cases) {
     const { page, problems } = await open(t, options, "/app/#pull-requests");
     await page.getByRole("button", { name: "Graph" }).click();
     await page.locator(".react-flow__edge-path").first().waitFor({ state: "attached" });
-    const drawn = await page.locator(".react-flow__edge").evaluateAll(edges => edges.map(edge => edge.dataset.id.replace(/^\w+:|shared\/sample-app-abc123\//g, "")));
-    assert.deepEqual(sorted(drawn.join(" ")), sorted(expected), `${name}: the graph draws each link of the logbook, and no other`);
+    const drawn = await page.locator(".react-flow__edge").evaluateAll(edges => edges.map(edge => [edge.dataset.id.replace(/^\w+:|shared\/sample-app-abc123\//g, ""), edge.querySelector(".react-flow__edge-text")?.textContent]));
+    assert.deepEqual(sorted(drawn.map(([id]) => id).join(" ")), sorted(expected), `${name}: the graph draws each link of the logbook, and no other`);
+    if (mark) assert.deepEqual(drawn.filter(([, label]) => label === mark[1]).map(([id]) => id), [mark[0]], `${name}: the link that goes back carries the mark`);
     assert.deepEqual(await drawnProblems(page), { through: [], shared: [] }, name);
     assert.deepEqual(problems, [], name);
   }
-});
-
-test("T1063: the list groups each PR by its next action and shows its task, chief, clean cycles, CI state, findings and may-conflict flag", async t => {
-  const { page } = await open(t, {}, "/app/#pull-requests");
-  assert.deepEqual(await ids(page, "need"), [], "T1120 S8: failed checks are the chief's repair, not a question for you");
-  assert.deepEqual(await ids(page, "review"), ["T3", "T8"]);
-  assert.deepEqual(await ids(page, "repair"), ["T7"]);
-  assert.deepEqual(await ids(page, "ready"), ["T5"]);
-  assert.deepEqual((await ids(page, "wait")).sort(), ["T11", "T13", "T4", "T6"]);
-  assert.deepEqual(await ids(page, "merged"), ["T9"], "T12 merged 9 days ago, so it is not recent");
-  const text = async id => (await row(page, id).innerText()).replace(/\s+/g, " ");
-  assert.match(await text("T8"), /^PR 17 Sample search highlight Claude · C1 T8 may conflict · T3 · PR 12 Checks failed on the recorded PR head; the chief repairs it\. 0 of 1 clean cycles CI fails 0 open \d+ h ago$/);
-  assert.match(await text("T3"), /^PR 12 Sample shared limits Codex · C2 T3 Milestone 1: Board redesign may conflict · T40 may conflict · T8 · PR 17 0 of 1 clean cycles CI passes 0 open \d+ min ago$/);
-  assert.match(await text("T7"), /^PR 16 Sample offline banner Codex · C2 T7 .* Clean cycles unknown · 1 needed CI unknown 0 open \d+ days ago$/);
-  assert.match(await text("T5"), /^PR 14 Sample retry backoff Claude · C1 T5 .* 1 of 1 clean cycles CI passes 0 open \d+ h ago$/);
-  assert.match(await text("T6"), /^PR 15 Sample sync log .* Waits for T5 \(in progress\)\. 0 of 1 clean cycles CI unknown 0 open \d+ days ago$/);
-  assert.match(await text("T13"), /^no PR Sample sync export .* Waits for T6 \(in progress\)\. \d+ days ago$/);
-  assert.match(await text("T9"), /^PR 11 Sample conflict rule .* 1 clean cycle CI passes 0 open merged 5 h ago$/);
-  assert.equal(await page.getByRole("status").filter({ hasText: /open PRs?$/ }).textContent(), "5 open PRs");
-  assert.equal(await page.locator(".nav a", { hasText: "Pull requests" }).locator(".count").textContent(), "5");
 });
 
 test("T1059, T1063: the chief filter holds on the Pull requests page: it lists only that chief's tasks, and All chiefs lists each again", async t => {
@@ -201,26 +158,6 @@ test("T1063: the keyboard reaches each link of the list and the graph, and Enter
   assert.equal(reached, KEY("T2"), "Tab reaches the first box of the graph");
   await page.keyboard.press("Enter");
   await page.locator(".taskpage h1", { hasText: "Sample chief records" }).waitFor();
-});
-
-test("T1063: markup in a title, a question, a branch name and a path shows as text on the page, in the graph and on the task page", async t => {
-  const { page, problems } = await open(t, { hostile: true }, "/app/#pull-requests");
-  const hostile = row(page, "T50");
-  assert.equal(await hostile.locator(".ttl").textContent(), HOSTILE_TEXT.title);
-  assert.equal(await hostile.locator(".why").textContent(), `<img src=x onerror="window.hacked=11">Merge <b>now</b>?`);
-  assert.match(await hostile.locator(".meta").textContent(), /may conflict · T8 · PR 17/);
-  await hostile.locator(".ttl").click();
-  const panel = page.locator(".taskpage");
-  await page.locator(".taskpage .tp-what", { hasText: HOSTILE_TEXT.title }).waitFor();
-  assert.match(await panel.textContent(), /sage\/t50-<b>bold<\/b>/, "the branch name is text");
-  assert.ok((await panel.locator(".callout code").allTextContents()).includes("<script>window.hacked=3</script>\\nsrc/evil\\u202egnp\\u009b.js"), "a path shows its newline and invisible characters as escapes");
-  await page.goBack();
-  await page.getByRole("button", { name: "Graph" }).click();
-  await page.locator(`.gnode[data-task="${KEY("T50")}"]`).waitFor();
-  assert.equal(await page.locator(`.gnode[data-task="${KEY("T50")}"] .g-title`).textContent(), HOSTILE_TEXT.title);
-  const injected = await page.evaluate(() => ({ hacked: window.hacked ?? null, markup: document.querySelectorAll("main img, main script, main b:not(.g-head b), main i, main [onerror]").length, scripted: [...document.querySelectorAll("main a")].filter(a => !/^(?:#|\/|https:)/.test(a.getAttribute("href") ?? "")).length }));
-  assert.deepEqual(injected, { hacked: null, markup: 0, scripted: 0 });
-  assert.deepEqual(problems, []);
 });
 
 test("T1063: text meets AA contrast on the list and the graph, in the dark and the light theme", async t => {

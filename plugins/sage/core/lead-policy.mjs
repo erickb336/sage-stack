@@ -42,7 +42,7 @@ export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, p
   if (stopped) return stopped;
   const roundKeys = String(task.keys ?? "").split(",").filter(Boolean);
   const repair = command === "finding close" || (command === "verdict" && !view.shas(own).has(String(request.sha ?? "").toLowerCase()));
-  if (repair && task.state !== "repairing" && view.findings(own).some((f) => f.status === "open" && f.triage === "fix" && f.severity !== "low")) {
+  if (repair && task.state !== "repairing" && view.findings(own).some((f) => f.status === "open" && f.triage === "fix" && f.severity !== "low" && Number(f.round) >= Number(task.round))) {
     const moves = [];
     for (let at = task.state; !["reviewing", "verifying"].includes(at) && LEAD_MOVES[at] && moves.length < 3; ) moves.push((at = LEAD_MOVES[at].includes("reviewing") ? "reviewing" : LEAD_MOVES[at][0]));
     const first = ["reviewing", "verifying"].includes(task.state) ? `run round ${own} first` : moves.at(-1) === "reviewing" ? `move ${own} to ${moves.join(", then to ")} first (task ${own} set state=${moves.join(", then state=")}), then run round ${own}` : `ask your chief to move ${own} to reviewing, then run round ${own}`;
@@ -130,6 +130,8 @@ function stateMove(state, own, task, view, head, roundKeys) {
     if (back && clean > 0) return `${own}'s head ${tip.slice(0, 7)} has a full clean cycle, so ${own} stays at ${task.state}: a lead moves it back to reviewing only after the head moved.`;
     if (!back && clean === 0) return `${own}'s head ${tip.slice(0, 7)} has no full clean cycle yet (a clean verdict of each review and QA of its route on it), so ${own} stays at ${task.state}: record them first.`;
   }
-  const open = task.state === "repairing" && view.findings(own).some((f) => f.status === "open" && f.triage === "fix" && roundKeys.includes(f.key));
-  return open ? `${own} has an open fix finding of its round: close each one after the repair's commit (finding close), then move it to reviewing. When the re-check did not confirm one, run round ${own}: it starts the next round.` : undefined;
+  if (task.state !== "repairing") return undefined;
+  const tip = head();
+  if (!tip) return `the head of ${own}'s branch cannot be read, so ${own} stays at repairing.`;
+  return view.shas(own).has(tip) ? `${own}'s head ${tip.slice(0, 7)} has verdicts already, so the repair's commit is not on the branch yet: ${own} stays at repairing until the implementer's commit of round ${task.round} is there. The next cycle on that commit confirms each fix key of the round (${roundKeys.join(", ") || "none"}).` : undefined;
 }

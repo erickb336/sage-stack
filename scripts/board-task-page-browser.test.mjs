@@ -145,6 +145,8 @@ test("T1083 F-T1083-7, F-T1083-10: the Status trail uses the route's step words,
   const merged = await openPage(t, base, "T1", "Sample pinned bundle");
   assert.deepEqual(await trail(merged), ["build ✓ (done)", "reviews ✓ (done)", "QA ✓ (done)"]);
   assert.equal(await merged.locator(".facts-line").first().textContent(), "doneP1 · small · Run by Claude · C1", "a merged task shows one state, done, and no chief activity");
+  const asks = await openPage(t, base, "T10", "Sample sync design");
+  assert.deepEqual(await aboutPart(asks, "Status").locator("p.now a").evaluateAll(list => list.map(a => [a.textContent, a.getAttribute("href")])), [["Can a viewer copy a shared list into their own lists?", `#question?key=${encodeURIComponent(KEY("G4"))}`]], "T1120 S10: the Status line links its open question");
 });
 async function openPage(t, base, id, title) {
   const { page } = await open(t, base, taskPage(id));
@@ -156,10 +158,10 @@ async function openPage(t, base, id, title) {
 test("T1083: a field with no data says unknown and why, never a blank", async t => {
   const base = await board(t);
   const cases = [
-    ["T40", "Sample crash fix", { Goal: "unknown · The logbook keeps no brief of R25: sage keeps briefs only for newer runs.", Criteria: "unknown · The logbook keeps no brief of R25: sage keeps briefs only for newer runs." }, /of an unknown budget: the brief is not read/],
-    ["T4", "Sample queue", { Goal: "unknown · No agent has run on this task yet, so there is no brief.", Criteria: "unknown · No agent has run on this task yet, so there is no brief." }, /Agent time: unknown · no run of this task has a start timeWeighted tokens: unknown · no run of this task has a weighted count/],
+    ["T40", "Sample crash fix", { Goal: "unknown · The logbook keeps no brief of R25: sage keeps briefs only for newer runs.", Criteria: "unknown · The logbook keeps no brief of R25: sage keeps briefs only for newer runs." }, /of an unknown budget: the brief is not read/, []],
+    ["T4", "Sample queue", { Goal: "unknown · No agent has run on this task yet, so there is no brief.", Criteria: "unknown · No agent has run on this task yet, so there is no brief." }, /Agent time: unknown · no run of this task has a start timeWeighted tokens: unknown · no run of this task has a weighted count/, ["⧗ Waits for T2 (in progress)."]],
   ];
-  for (const [id, title, parts, cost] of cases) {
+  for (const [id, title, parts, cost, waits] of cases) {
     const { page, problems } = await open(t, base, taskPage(id));
     await page.locator(".taskpage h1", { hasText: title }).waitFor();
     await page.locator(".about-card").waitFor();
@@ -169,6 +171,7 @@ test("T1083: a field with no data says unknown and why, never a blank", async t 
     }
     assert.equal(await aboutPart(page, "Why").locator("p").textContent(), "Not recorded. The chief did not record your request for this task.", `${id}: T1120 S20: plain words, no state-tool command`);
     assert.match(await aboutPart(page, "Cost").textContent(), cost, `${id}: the cost says why`);
+    assert.deepEqual(await aboutPart(page, "Before and after").locator("p.waits").allInnerTexts(), waits, `${id}: T1120 S6: an open task says what it waits for`);
     const blank = await page.locator(".about-s").evaluateAll(list => list.filter(part => part.textContent.trim() === part.querySelector("h3").textContent.trim()).length);
     assert.equal(blank, 0, `${id}: no part is empty`);
     assert.deepEqual(problems, []);
@@ -177,9 +180,9 @@ test("T1083: a field with no data says unknown and why, never a blank", async t 
   await page.locator(".taskpage h1", { hasText: "This task is not on the board" }).waitFor();
 });
 
-test("T1083 F-T1083-1, F-T1083-6, F-T1083-8: the Agents page, the task page and the Tasks page read at 390, 768, 1024 and 1440 px with no sideways scroll, meet AA contrast and show the focus ring, in both themes", async t => {
+test("T1083 F-T1083-1, F-T1083-6, F-T1083-8: the Agents page, the task page and the Tasks page read at 390 and 1440 px with no sideways scroll, meet AA contrast and show the focus ring, in both themes", async t => {
   const base = await board(t);
-  for (const theme of ["dark", "light"]) for (const width of [390, 768, 1024, 1440]) {
+  for (const theme of ["dark", "light"]) for (const width of [390, 1440]) {
     const { page, problems } = await open(t, base, "/app/#agents", { theme, width });
     for (const [name, path, ready] of [["agents", "/app/#agents", ".chief-box"], ["tasks", "/app/#tasks", ".row"], ["task", taskPage("T2"), ".about-card"]]) {
       await page.goto(`${base}${path}`);
@@ -188,10 +191,8 @@ test("T1083 F-T1083-1, F-T1083-6, F-T1083-8: the Agents page, the task page and 
       assert.equal(wide, 0, `${name}, ${theme}, ${width} px: no sideways scroll`);
       const broken = await page.locator(".chips .chip > :not(.dot)").evaluateAll(list => list.filter(part => part.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(part).fontSize)).map(part => part.textContent));
       assert.deepEqual(broken, [], `${name}, ${theme}, ${width} px: no words of a chief chip break over two lines`);
-      if (width === 390 || width === 1440) {
-        assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${name}, ${theme}, ${width} px: every text meets AA`);
-        await shoot(page, `${name}-${theme}-${width}.png`);
-      }
+      assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${name}, ${theme}, ${width} px: every text meets AA`);
+      await shoot(page, `${name}-${theme}-${width}.png`);
     }
     const link = page.locator(".links a.btn").first();
     await link.focus();

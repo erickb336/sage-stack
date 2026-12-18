@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import fs, { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -26,29 +26,20 @@ function snapshot(path) {
     return entry.isDirectory() ? Object.entries(snapshot(file)).map(([name, body]) => [`${entry.name}/${name}`, body]) : [[entry.name, readFileSync(file).toString("hex")]];
   }));
 }
-test("rich chat board reads the recorded current project without writing the logbook", t => {
+test("chat, task lookup and status leave the logbook unchanged", t => {
   const { root, run } = fixture(t);
+  const initial = snapshot(root);
+  assert.match(run("board", "this", "--view", "status"), /framed 1[\s\S]*Budget this week: unknown/);
+  assert.throws(() => run("board", "this", "--view", "html"), /unknown board format/);
+  assert.deepEqual(snapshot(root), initial);
   run("task", "T1", "set", "state=briefed");
   const before = snapshot(root);
-  let output; assert.doesNotThrow(() => { output = run("board", "this", "--view", "chat"); });
+  assert.match(run("board", "T1", "--view", "task"), /\*\*Brief\*\*[\s\S]*\*\*Evidence\*\*/);
+  assert.throws(() => run("board", "T9", "--view", "task"), /Nearest recorded ids: T1.*No task was opened/);
+  const output = run("board", "this", "--view", "chat");
   assert.ok(output.includes("### Moving now\n- ⧗ Sample task: the build starts next.\n"), output);
   assert.deepEqual(snapshot(root), before);
 });
-test("rich task lookup gives details and unknown tasks suggest nearest ids without opening one", t => {
-  const { root, run } = fixture(t), before = snapshot(root);
-  let output; assert.doesNotThrow(() => { output = run("board", "T1", "--view", "task"); });
-  assert.ok(output.includes("**Brief**")); assert.ok(output.includes("**Evidence**"));
-  assert.throws(() => run("board", "T9", "--view", "task"), /Nearest recorded ids: T1.*No task was opened/);
-  assert.deepEqual(snapshot(root), before);
-});
-test("rich status leaves history unchanged; the HTML view is gone (T770)", t => {
-  const { root, run } = fixture(t), before = snapshot(root);
-  let status; assert.doesNotThrow(() => { status = run("board", "this", "--view", "status"); });
-  assert.ok(status.includes("framed 1")); assert.ok(status.includes("Budget this week: unknown"));
-  assert.throws(() => run("board", "this", "--view", "html"), /unknown board format/);
-  assert.deepEqual(snapshot(root), before);
-});
-
 
 test("one checkout shows both sources; task lookup refuses duplicate IDs and accepts an exact source scope", t => {
   const { dir, root } = fixture(t), otherRoot = join(dir, "other-logbooks");
@@ -68,7 +59,6 @@ test("one checkout shows both sources; task lookup refuses duplicate IDs and acc
   assert.ok(selected.includes("Second provider task") && !selected.includes("Sample task"));
   assert.deepEqual([snapshot(root), snapshot(otherRoot)], before);
 });
-
 
 test("T314 R1043-1: a board scope takes the name that the board shows, the display name or the upstream's repository, in any letter case; a shared name stays ambiguous", t => {
   const home = mkdtempSync(join(tmpdir(), "sage-board-view-names-")), root = join(home, "logbooks");

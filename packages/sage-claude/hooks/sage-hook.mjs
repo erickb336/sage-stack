@@ -170,17 +170,18 @@ function handleEvent(input, state, slots) {
   }
 
   if (event === "UserPromptSubmit") {
+    if (!main) return undefined;
     const prompt = promptOf(input);
     const notes = switchModes(prompt, state, input.cwd);
-    const asked = main && prompt.owner && !core.error && core.parseBoardIntent(prompt.text);
+    const asked = prompt.owner && !core.error && core.parseBoardIntent(prompt.text);
     if (asked) notes.push(boardText(asked, input.cwd));
     if (state.sage && !state.given) {
       state.given = true;
       notes.unshift(chiefText());
-      const others = main ? sessionsNote(input) : "";
+      const others = sessionsNote(input);
       if (others) notes.push(others);
     }
-    const picked = main ? pickupNote(input, state) : "";
+    const picked = pickupNote(input, state);
     if (picked) notes.push(picked);
     return notes.length ? context(event, notes.join("\n\n---\n\n")) : undefined;
   }
@@ -233,7 +234,10 @@ function handleEvent(input, state, slots) {
     if (!helper || REVIEWERS.includes(helper.role)) {
       const sha = helper && helper.tip && head === helper.tip ? helper.tip : "";
       if (helper && typeof input.last_assistant_message === "string") {
-        try { stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha, text: input.last_assistant_message }); } catch {}
+        try {
+          stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha, text: input.last_assistant_message });
+          if (!changed.length) stateTool.recordReport(helper.folder, { run: helper.run });
+        } catch {}
       } else if (!helper) keepDirect(input, slots);
       return void slots.release(input.agent_id, helper && { ...core.readReport(input.last_assistant_message), sha, ...watch });
     }
@@ -631,6 +635,7 @@ function keepDirect(input, slots) {
     if (lead && slots.helper(helperOf({ logbook: digest(view.dir), run: lead.id }, mark.run)).owned) return;
     const sha = mark.tip && mark.tip === headOf(folder, run.task) ? mark.tip : "";
     stateTool.keepReport(folder, { task: run.task, run: mark.run, role, sha, text: input.last_assistant_message });
+    stateTool.recordReport(folder, { run: mark.run });
   } catch {}
 }
 function headOf(folder, task) {
@@ -865,9 +870,21 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
     const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? "no report" : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : [])].join(" · ");
     const told = (list, what) => (list.forEach((r) => slots.tell(`${key}.${r.run}`)), list.length ? [...list.map(line), what] : []);
     const once = () => told(sages.filter((r) => !slots.told(`${key}.${r.run}`)), "The sage ends each run whose report the hook cannot read: do not end it, and name it in FINDINGS of your report as a gap. The wait names it only this once.");
-    if (stopped.length) return [...stopped.map(line), "End each of these runs (run done), with its findings and its verdict, then go on.", ...(stopped.some((r) => r.changed?.length) ? [CHANGED_NOTE] : []), ...once()].join("\n");
-    if (!live.length) return [`No helper of ${lead.id} runs.`, ...told(sages, "The sage ends each of these runs, whose reports the hook cannot read: do not end them. Name each one in FINDINGS of your report as a gap, and end blocked.")].join("\n");
-    if (Date.now() - started >= ms) return [`${live.join(", ")} still run${live.length === 1 ? "s" : ""} after ${Math.round(ms / 60_000)} minutes: run this command again.`, ...once()].join("\n");
+    const recorded = () => {
+      const list = slots.stops(key).filter((r) => REVIEWERS.includes(r?.role) && view.recordedAtStop(r.run) && !slots.told(`${key}.${r.run}.recorded`)).sort((a, b) => a.run.slice(1) - b.run.slice(1));
+      const keys = (r) => {
+        const rows = view.findings(task), again = (r.findings ?? []).filter((f) => rows.some((g) => g.key === f.key && g.run !== r.run));
+        return [...rows.filter((f) => f.run === r.run).map((f) => `${f.key} ${f.severity}`), ...again.map((f) => `${f.key} ${f.severity} again`)].join(", ") || "no finding";
+      };
+      const fixed = (r) => ((all) => [[all.filter((f) => f.closed), "fixed: ", " closed"], [all.filter((f) => !f.closed), "not confirmed: ", `, for the next round (sage round ${task})`]]
+        .filter(([list]) => list.length).map(([list, before, after]) => ` · ${before}${list.map((f) => f.key).join(", ")}${after}`).join(""))(view.fixes(task, r.run));
+      const verdict = (r) => ((v) => (v ? `verdict ${v.kind}, cycle ${v.cycle}${fixed(r)}` : "no verdict yet"))(view.verdicts(task).find((v) => v.run === r.run));
+      list.forEach((r) => slots.tell(`${key}.${r.run}.recorded`));
+      return list.length ? [...list.map((r) => `${line(r)} · recorded: ${keys(r)} · ${verdict(r)}`), "The state tool recorded each of these runs from its report: its end, its findings and its verdict. Do not record them again."] : [];
+    };
+    if (stopped.length) return [...recorded(), ...stopped.map(line), "End each of these runs (run done), with its findings and its verdict, then go on.", ...(stopped.some((r) => r.changed?.length) ? [CHANGED_NOTE] : []), ...once()].join("\n");
+    if (!live.length) return [...recorded(), `No helper of ${lead.id} runs.`, ...told(sages, "The sage ends each of these runs, whose reports the hook cannot read: do not end them. Name each one in FINDINGS of your report as a gap, and end blocked.")].join("\n");
+    if (Date.now() - started >= ms) return [`${live.join(", ")} still run${live.length === 1 ? "s" : ""} after ${Math.round(ms / 60_000)} minutes: run this command again.`, ...recorded(), ...once()].join("\n");
     await new Promise((done) => {
       let watcher;
       const end = () => { watcher?.close(); clearTimeout(timer); done(); };
@@ -999,18 +1016,17 @@ function gitGate(event, command, state, cwd, main, session) {
   return verdict?.ok === true ? undefined : deny(event, "merge-check", `the merge check refuses: ${verdict?.reason}`);
 }
 
-const NO_GH = `an agent runs only these gh commands: ${Object.entries(core.AGENT_GH ?? {}).map(([group, subs]) => `gh ${group} ${subs.join(", ")}`).join("; ")}; and gh api with GET. Ask the chief to run any other gh command.`;
 const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
 export function agentProblem(command, cwd, path = process.env.PATH ?? "") {
   const rules = { pluginHomes: PLUGIN_HOMES };
   try {
     programsRun(command, cwd, path);
   } catch (e) {
-    if (/\bgh(?:\.exe)?\b/i.test(bare(command))) return `${core.unreadable(e, "gh")} ${NO_GH[0].toUpperCase()}${NO_GH.slice(1)}`;
+    if (/\bgh(?:\.exe)?\b/i.test(bare(command))) return `${core.unreadable(e, "gh")} An agent runs gh reads, and of the writes only gh pr create, comment and edit.`;
     return core.agentCommandProblem(command, cwd, path, rules);
   }
   const gh = core.ghRuns(command, cwd, path).find((run) => !core.agentGh(run));
-  if (gh) return `${NO_GH} ${quoted(["gh", gh.group, gh.group === "api" ? gh.method : gh.sub].filter(Boolean).join(" "))} is not one of them.`;
+  if (gh) return core.agentGhWhy(gh);
   return core.agentCommandProblem(command, cwd, path, rules);
 }
 

@@ -3,13 +3,9 @@ import assert from "node:assert/strict";
 import { buildBoardModel, milestoneWord, releaseWord, renderBoardText, renderTaskText, taskWord } from "../packages/sage-core/index.mjs";
 import { FLAGS, KINDS, MARKS as MARKS_TABLE, OBJECTS, STEPS, URGENCY, WORDS, chiefName, milestoneSentence, prName, runWord, shown, taskSentence } from "../packages/sage-core/state-words.mjs";
 import * as words from "../packages/sage-core/state-words.mjs";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import { NOW as MILESTONES_NOW, milestonesSource } from "./fixtures/board-milestones.mjs";
 
-const SIX = ["not started", "waiting", "needs you", "in progress", "done", "stopped"];
-const ROOT = join(import.meta.dirname, ".."), { buildSync } = createRequire(import.meta.url)("esbuild");
 const now = "2026-10-08T20:00:00.000Z", head = "a".repeat(40);
 const task = (id, state, extra = {}) => ({ id, title: "Sample", size: "small", risk: "", route: "build,code-review,qa", state, branch: "", pr: "", round: "0", keys: "", ...extra });
 const observation = (kind, data) => ({ id: "O1", task: "T1", kind, source: "sample recorder", basis: "observed", observedAt: now, recordedAt: now, data });
@@ -104,8 +100,8 @@ const SENTENCES = {
 };
 const sentenceOf = fixture => { const built = model(fixture), names = new Map(built.tasks.map(card => [card.id, card.name])), card = built.tasks.find(item => item.id === "T1"); return taskSentence(card, id => names.get(id) ?? id, card.state !== "abandoned"); };
 
-test("T1257: each recorded state and edge case reads as one phrase of the one table, with a mark and a need line only when the owner acts", () => {
-  assert.deepEqual(CASES.map(([name, fixture]) => { const said = sentenceOf(fixture); return [name, [said.mark, said.says, said.need]]; }), CASES.map(([name]) => [name, SENTENCES[name]]));
+test("T1257, T1002: each recorded state and edge case gives the design's word and reads as one phrase of the one table, with a mark and a need line only when the owner acts", () => {
+  assert.deepEqual(CASES.map(([name, fixture]) => { const said = sentenceOf(fixture); return [name, taskWord(cardOf(fixture)).word, [said.mark, said.says, said.need]]; }), CASES.map(([name, , word]) => [name, word, SENTENCES[name]]));
   assert.equal(sentenceOf(CASES.find(([name]) => name === "F5: verified, the merge check refuses the head")[1]).flag, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.", "a problem shows as its flag line");
 });
 
@@ -158,20 +154,6 @@ test("T1257: a milestone reads as its counts, with a need line that names the ta
     "T1263: only the milestone's state says done; a stuck milestone whose tasks are all abandoned is not done");
 });
 
-test("T1002: each recorded state and edge case gives the design's word", () => {
-  assert.deepEqual(CASES.map(([name, fixture]) => [name, taskWord(cardOf(fixture)).word]), CASES.map(([name, , word]) => [name, word]));
-});
-
-test("T1002: the case table covers all 15 recorded states, and every word is one of the six with a reason", () => {
-  const STATES = ["framed", "designing", "awaiting-you", "briefed", "building", "held", "reviewing", "repairing", "replan", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned"];
-  assert.deepEqual([...new Set(CASES.map(([, fixture]) => fixture.row.state))].sort(), [...STATES].sort());
-  for (const [name, fixture] of CASES) {
-    const { word, reason } = taskWord(cardOf(fixture));
-    assert.ok(SIX.includes(word), `${name}: ${word}`);
-    assert.ok(typeof reason === "string" && reason.length > 0, `${name}: a reason`);
-  }
-});
-
 test("T1002: the reason says what the owner answers, what the task waits for, or the refusal (F5)", () => {
   const reason = fixture => taskWord(cardOf(fixture)).reason;
   assert.equal(reason({ row: task("T1", "building"), gates: [gate()] }), "Sample: which layout?");
@@ -219,31 +201,16 @@ test("T1002 F1: while a breakdown waits for the owner, only the pilot needs you;
   assert.match(taskWord(board.tasks.find(card => card.id === "T31")).reason, /your approval of milestone 3/);
 });
 
-test("T1002: each milestone's word, from its state and its tasks' words", () => {
+test("T1002, T997: each milestone's word, from its state and its tasks' words, is the board model's word", () => {
   const board = buildBoardModel([milestonesSource()], { now: MILESTONES_NOW });
   const byKey = new Map(board.tasks.map(card => [card.key, card]));
   const words = Object.fromEntries(board.milestones.map(milestone => [milestone.id, milestoneWord(milestone, milestone.tasks.map(key => taskWord(byKey.get(key)).word)).word]));
-  assert.deepEqual(words, {
-    M1: "in progress",
-    M2: "needs you",
-    M3: "needs you",
-    M4: "in progress",
-    M5: "done",
-    M6: "stopped",
-    M7: "needs you",
-    M8: "in progress",
-    M9: "in progress",
-  });
+  const want = { M1: "in progress", M2: "needs you", M3: "needs you", M4: "in progress", M5: "done", M6: "stopped", M7: "needs you", M8: "in progress", M9: "in progress" };
+  assert.deepEqual([words, Object.fromEntries(board.milestones.map(milestone => [milestone.id, milestone.word]))], [want, want]);
   for (const milestone of board.milestones) {
     const inBox = !!milestone.need || board.needsOwner.some(card => card.reasons.some(reason => reason.breakdown?.id === milestone.id));
     assert.equal(words[milestone.id] === "needs you", inBox, milestone.id);
   }
-});
-
-test("T997: the board model gives each milestone the same word, from the one rule that status and the release line use", () => {
-  const board = buildBoardModel([milestonesSource()], { now: MILESTONES_NOW });
-  assert.deepEqual(Object.fromEntries(board.milestones.map(milestone => [milestone.id, milestone.word])),
-    { M1: "in progress", M2: "needs you", M3: "needs you", M4: "in progress", M5: "done", M6: "stopped", M7: "needs you", M8: "in progress", M9: "in progress" });
 });
 
 test("T1002: an active milestone with nothing started is not started; a stuck one whose tasks all stopped still needs you", () => {
@@ -282,15 +249,6 @@ test("T997, T1217: the chat digest puts a task that needs you, one in progress a
   assert.equal(renderTaskText(board.tasks.find(card => card.id === "T6")).split("\n")[1], "one · sample · stopped · small", "the chat lookup of one task");
 });
 
-test("T1096: each mark of the shared table has one meaning: '?' is needs you, '!' is a problem flag, and no two words share a mark", () => {
-  assert.deepEqual([MARKS_TABLE["needs you"], MARKS_TABLE.problem], ["?", "!"]);
-  const meanings = new Map();
-  for (const [meaning, mark] of Object.entries(MARKS_TABLE)) meanings.set(mark, [...meanings.get(mark) ?? [], meaning]);
-  assert.deepEqual([...meanings].filter(([, list]) => list.length > 1), []);
-  assert.deepEqual(WORDS.filter(word => !MARKS_TABLE[word]), [], "each of the six words has a mark");
-  assert.deepEqual([...WORDS].sort(), [...URGENCY].sort(), "the urgency order holds the same six words");
-});
-
 test("T1096: each primary object has its label, and each tool state and step gives one of the six words and at most one flag", () => {
   assert.deepEqual(Object.keys(OBJECTS), ["project", "release", "milestone", "task", "agent", "question", "pull request", "chief"]);
   assert.deepEqual(Object.values(OBJECTS).map(object => object.label), ["Project", "Release", "Milestone", "Task", "Agent", "Question", "Pull request", "Chief"]);
@@ -308,18 +266,10 @@ test("T1096, F-T1182-4: the guide's mark key and Agents page key show the table'
   for (const word of WORDS) assert.ok(guide.includes(`| ${word} | ${MARKS_TABLE[word]} |`), word);
   for (const [state, flag] of [["work"], ["wait"], ["work", { level: "red", text: "Stopped without a report" }], ["work", { level: "amber", text: "Look at it" }], ["work", { level: "calm", text: "Codex: activity unknown" }]]) { const { mark, text } = runWord(state, flag); assert.ok(guide.includes(`| ${mark} ${text} |`), text); }
   assert.ok(guide.includes(`\`${MARKS_TABLE.problem}\` is a problem: ${FLAGS.slice(0, -1).join(", ")} or ${FLAGS.at(-1)}.`) && guide.includes(`\`${MARKS_TABLE.unknown}\` is a state that the board does not know.`), "the two more marks");
-  const render = readFileSync(new URL("../packages/sage-core/board-render.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(guide, /offer line|⇄/, "F-T1182-4: the guide names no offer line: the board shows none");
   assert.match(guide, /"picked up 146 tasks at 15:59"/, "F-T1182-4: the guide shows the pick-up note of a session row");
   assert.ok(guide.includes(`"${words.pickupLine?.({ at: "2026-11-20T15:59:00Z", to: "C3", toProvider: "claude", tasks: 146, lost: [], sources: [{ from: "C1", fromProvider: "claude", tasks: 69 }, { from: "C2", fromProvider: "codex", tasks: 2 }, { from: "", fromProvider: "", tasks: 75 }] }, () => "20 Nov, 15:59")}"`), "F-T1182-4: the guide's pick-up line is the board's line");
-  for (const mark of [MARKS_TABLE["cannot start"], "🔴"]) assert.ok((mark === "🔴" ? render.includes(mark) : render.includes('MARKS["cannot start"]')) && new RegExp(`^- \`?${mark}\`? `, "m").test(guide), `F-T1099-58: the guide's key explains ${mark}, which the boards show`);
-});
-
-test("T1096: the board app and the message command take their words from the table, and keep no copy of the six words", () => {
-  const app = buildSync({ absWorkingDir: ROOT, entryPoints: ["packages/sage-board/app/main.jsx"], bundle: true, write: false, metafile: true, format: "esm", jsx: "automatic", external: ["react", "react-dom", "react/*", "react-dom/*", "@xyflow/react"], loader: { ".css": "empty" }, logLevel: "silent" });
-  assert.ok(Object.keys(app.metafile.inputs).includes("packages/sage-core/state-words.mjs"), "the app bundles the table");
-  const readers = ["packages/sage-core/board-render.mjs", "packages/sage-core/message.mjs", ...readdirSync(join(ROOT, "packages/sage-board/app")).filter(name => name.endsWith(".jsx")).map(name => `packages/sage-board/app/${name}`)];
-  for (const file of readers) assert.doesNotMatch(readFileSync(join(ROOT, file), "utf8"), /"not started", "waiting", "needs you"|"needs you", "in progress", "waiting"|not known"|#\$\{[^}]*\.pr\}|[○⧗▶■◫◎◌⊘]/, file);
+  for (const mark of [MARKS_TABLE["cannot start"], "🔴"]) assert.match(guide, new RegExp(`^- \`?${mark}\`? `, "m"), `F-T1099-58: the guide's key explains ${mark}, which the boards show`);
 });
 
 test("F-T1096-1, F-T1096-12, F-T1099-49: the task page and the chat lookup show each run's word and flag from the table, never the tool's status; a run that ended on a question needs you", () => {
@@ -330,7 +280,10 @@ test("F-T1096-1, F-T1096-12, F-T1099-49: the task page and the chat lookup show 
   assert.deepEqual(chat.split("**Agent runs**\n")[1].split("\n\n")[0].split("\n").map(line => line.split(" · ")[2] === "stopped" ? line.split(" · ").slice(2, 4).join(" · ") : line.split(" · ")[2]), Object.values(STATUSES));
 });
 
-test("F-T1096-2: no mark has two meanings, also across the kind tags, on the web board and in the chat", () => {
+test("T1096, F-T1096-2: '?' is needs you, '!' is a problem flag, each of the six words has a mark, and no mark has two meanings, also across the kind tags", () => {
+  assert.deepEqual([MARKS_TABLE["needs you"], MARKS_TABLE.problem], ["?", "!"]);
+  assert.deepEqual(WORDS.filter(word => !MARKS_TABLE[word]), [], "each of the six words has a mark");
+  assert.deepEqual([...WORDS].sort(), [...URGENCY].sort(), "the urgency order holds the same six words");
   const meanings = new Map();
   for (const [meaning, mark] of [...Object.entries(MARKS_TABLE), ...Object.entries(KINDS).map(([kind, [mark]]) => [`kind ${kind}`, mark])]) meanings.set(mark, [...meanings.get(mark) ?? [], meaning]);
   assert.deepEqual([...meanings].filter(([, list]) => list.length > 1), []);

@@ -119,10 +119,10 @@ export function ghRuns(command, cwd, path) {
     return { group, sub, method: group === "api" ? ghApiMethod(run.args) : undefined, args: run.args };
   });
 }
-export const AGENT_GH = Object.freeze({
-  pr: Object.freeze(["create", "view", "comment", "edit", "checks", "diff", "list", "status"]),
-  issue: Object.freeze(["view", "list"]),
-  run: Object.freeze(["view", "list", "watch"]),
-  repo: Object.freeze(["view"]),
-});
-export const agentGh = ({ group, sub, method }) => (group === "api" ? method === "GET" : Object.hasOwn(AGENT_GH, group ?? "") && AGENT_GH[group].includes(sub));
+const GH_READS = new Set(["view", "list", "status", "checks", "diff", "watch"]);
+export function agentGh({ group, sub, method, args = [] }) {
+  if (group === "auth") return sub === "status" && !args.some((a) => /^(?:-[^-]*t|--show-token)/.test(a));
+  if (group === "api") return method === "GET";
+  return group === "status" || group === "search" || GH_READS.has(sub) || (group === "pr" && ["create", "comment", "edit"].includes(sub));
+}
+export const agentGhWhy = (run) => `an agent runs gh reads (${[...GH_READS].join(", ")}, gh search, and gh api with GET) that print no token, and of the writes only gh pr create, comment and edit. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} is outside that list.`;

@@ -43,6 +43,7 @@ Send each phrase as a message of its own. Sage mode and autopilot switch only on
 | Send this, alone | What happens |
 | --- | --- |
 | `sage mode` or `sage mode on` | The session becomes your chief of staff. Send your request in the next message. |
+| `sage mode and autopilot on` | Turn on both in one message. The chief confirms both settings in one line. The same reviews and checks apply. |
 | `sage mode off` | A normal session again, for the rest of the session. Autopilot goes off too. |
 | `autopilot on` | While sage mode is on: verified pull requests merge by themselves after their clean cycles. |
 | `autopilot off` | Verified pull requests wait for you again. |
@@ -401,7 +402,7 @@ Each task with a build gets one lead. The chief records a lead run and starts th
 The lead does these things:
 
 - It runs the build, the cycles and the repair rounds, with at most 9 helpers at once. It does not end while a helper runs: the hook blocks its stop, and its wait command waits for the helper with Bash alone.
-- It records each finding of its helpers.
+- It decides what each report needs: the triage, the proof check, the rounds and the state moves. The state tool records each review and QA run at its stop, from the report that the hook kept: the run's end, each finding and the verdict. So the lead types no record of a report.
 - It leaves the task at verifying and gives the chief one report. So the chat shows a few lines for each pull request, not every report.
 - It reports ready only when the merge check's ready form passes (`merge-check --sha <head> --pr <n> --ready`): every gap left is the chief's step, checks-pass. The merge check lists every gap at once and marks that step "chief's step".
 
@@ -431,7 +432,7 @@ A docs-only pull request needs no cycle, whatever its size or risk flags: see [D
 | Medium or high, could not run | The report says `INCOMPLETE`. That key backs only `fix --proof`, even when setup was unavailable. |
 | Medium, not reproduced | It drops the finding (`dismiss --proof`) and lists it in its report. |
 | High, and the proof check did not show it again, or it has no proof | It gives the finding to the chief, which decides. |
-| Low | It leaves the finding open on the task's polish list, dismisses it with a reason, adds it to a round, or gives it to the chief to move to a follow-up task. |
+| Low | It leaves the finding open on the task's polish list, dismisses it with a reason, or gives it to the chief to move to a follow-up task. A low finding never starts or joins a round. When you mark one important, the chief raises its severity, and then it can join a round. |
 
 **Waiting for CI.** The lead waits for CI on each head before its reviews and QA (`wait.mjs <T> --ci` in Claude Code, `ci-wait.mjs <T>` in Codex). One wait lasts up to 9 minutes.
 
@@ -455,7 +456,7 @@ When the head had no check for more than the first minute, but an earlier head h
 
 1. It reads each failed job's log under the job's line of the wait: the failed step, all of it up to 100 lines, else its failure lines and its end, with a line that counts the lines left out. Each log line starts with `|`, with no terminal control or invisible characters: it is data, and the implementer takes a failed step's command from the head's own workflow file in `.github/workflows`, never from the log. The wait reads a log only for a GitHub Actions job of the repository of origin (its host and repository, never those of the check's link); for any other failed check, its line says why.
 2. It records `checks-fail` on its own head and its own pull request, and adds a finding with source `checks`. That finding needs no proof check: the checks-fail on the head backs it.
-3. It runs the repair round, which counts toward the limit of 3 rounds. After CI passes on the repair's head, it closes the finding and runs the cycle on that head.
+3. It runs the repair round, which counts toward the limit of 3 rounds. After CI passes on the repair's head, it closes the finding and runs the next cycle on that head.
 
 The lead repairs every failure on its head, also one that its pull request did not cause: a flaky test is a bug. A checks-fail blocks its commit for good, and the state tool refuses a review or QA run on that commit. A lead never records `checks-pass`: that verdict and the merge stay the chief's.
 
@@ -515,26 +516,28 @@ QA gives each assigned key one outcome. RESULT is `INCOMPLETE` if any proof coul
 
 The state tool checks the run named by `finding triage --proof R<n>`. A blocked run backs no triage, and a proof report backs no verdict. A review whose only blocking findings were dropped gives its clean verdict.
 
+- Any other review or QA report backs a verdict only when its STATUS is done and its RESULT is CLEAN, PASS, FINDINGS or FAIL.
+- A report that says `INCOMPLETE`, or a STATUS such as blocked, backs none, also when the lead ends its run by hand. The check runs again under a new run.
+- When two runs report the same key, its triage or move records the verdict of each run.
+
 An open low finding never blocks a merge; it stays on the task's polish list. The board in the chat shows each finding of a task (`show board T<n>`), and the board's Pull requests page counts the open findings of each PR. An open medium or high finding blocks the move to verifying and the merge.
 
-The lead ends blocked when it cannot clear a finding itself:
+**After a repair round** there is no separate re-check. When the repair's commit is on the branch, the lead moves the task to reviewing, and the next full cycle on that commit confirms each fix key of the round. Each reviewer and QA gets the keys of its role, and its report says `- <key> fixed`, or names the key again under its findings.
 
-- a low finding that needs its own follow-up task, with no round;
-- a new finding from a round's re-check.
+- The role's clean verdict closes the key, and so does a `findings` or `qa-fail` verdict whose report says the key is fixed.
+- A report of any role on that commit that names the key again keeps it open. When a clean verdict of the key's role closed it first, the key opens again under its own key.
+- A key that the cycle does not confirm stays open, and the lead runs `round` again. That gives the next round, a replan when the round fixed none of its keys, or the hold after the last round.
 
-A fix that the re-check does not confirm, also a low one, needs no chief: the lead runs `round` from repairing. That gives the next round, a replan when the round fixed none of its keys, or the hold after the last round.
+The lead ends blocked when it cannot clear a finding itself: a low finding that needs its own follow-up task.
 
 With autopilot on, the chief gives the next round past the hold itself, with a reason, up to 5 rounds in all; with autopilot off, or above 5, it asks you.
 
 The lead also ends blocked in any state that its file does not name. The chief then reads the logbook and decides. It makes only these two state moves there:
 
-- repairing to reviewing: a fix key that stays open after a blocked report gets the next round, or a replan;
+- repairing to reviewing: when the repair's commit is on the branch after a blocked report, the next cycle confirms each fix key;
 - reviewing to verifying: the checks passed.
 
-The chief may also move a low or new finding to a follow-up task, and then start a fresh lead, which goes on from the logbook. For a fix key of the round:
-
-- a low one moves with the chief's reason, which the decision trail keeps, and with no question to you;
-- a medium one moves only after you answer move to its question, and the move names that question, because a moved finding no longer blocks the merge.
+The chief may also move a low or new finding to a follow-up task, and then start a fresh lead, which goes on from the logbook. A medium fix key of the round moves only after you answer move to its question, and the move names that question, because a moved finding no longer blocks the merge.
 
 A cycle is **cleared** when you moved or dismissed each of its findings above low, by your answer to the question that names it:
 
@@ -610,14 +613,14 @@ A release is a version that you ship, such as 1.0. It holds milestones and singl
 
 The standing orders are short rules for a project that every agent reads before it starts. Each order has a number that never changes.
 
-To make the agents read less, the chief retires an order that is replaced or done, and marks an order that only the chief needs. Ask the chief in your own words, for example "retire order 12, order 40 replaces it".
+To make the agents read less, the chief retires an order that is replaced or done, marks an order that only the chief needs, and adds an order for the roles that need it. Each order states the rule alone, with no story, run ids or dates. Ask the chief in your own words, for example "retire order 12, order 40 replaces it".
 
 | Command | Who runs it | What happens |
 | --- | --- | --- |
-| `sage standing` | Each agent, before it starts: its brief points to this command. | Prints the orders in force for agents. Retired orders and orders for the chief only stay out, and the last line counts them. |
+| `sage standing --role <role>` | Each agent, before it starts: its brief points to this command, with the agent's role. | Prints the orders for every agent and the orders for that role. Retired orders, orders for the chief only and orders for other roles stay out, and the last line counts them. Without `--role`, it prints the orders of every role. |
 | `sage standing --chief C<n>` | The chief. | Also prints the orders for the chief only, each marked `[chief only]`. Retired orders stay out. |
 | `sage standing --all` | Anyone. | Prints every order, also each retired one, marked `[retired <date>: <reason>]`. |
-| `sage standing add "<order>"` | The chief. | Adds an order with the next new number. A retired number is never used again. |
+| `sage standing add "<order>" [--for <role>,<role>]` | The chief. | Adds an order with the next new number. A retired number is never used again. With `--for`, only those roles read it (`chief`, `lead`, `implementer`, `pe`, `designer`, `arena-judge`, `code-reviewer`, `security-reviewer`, `ux-reviewer`, `qa`, `investigate` or `evidence-review`), marked `[for: <roles>]`. |
 | `sage standing retire <n> --why "<reason>"` | The chief. | Retires the order. Its text, the reason and the date stay in the file. A missing or retired number is refused. |
 | `sage standing chief <n>` | The chief. | Marks the order for the chief only. A missing or retired number is refused. |
 
@@ -657,18 +660,39 @@ sage config commit_email=12345+name@users.noreply.github.com commit_name="Your N
 - Without the setting, the hook writes no identity. `commit_email=` alone removes the setting, but not the values in the git config.
 - The hook does not check a commit when it is made: a commit in a scratch repository, such as a test fixture, passes with any email. The author check at a push keeps a wrong email off GitHub.
 
+### The push rule
+
+In sage mode, both providers check each `git push` by the chief and the agents. A `cd` before it and a pipe after it are fine. Run a commit or a branch switch separately so the hook checks the right commits.
+
+Use `git push -u origin <branch>`, `git push origin HEAD` or `git push` with a known upstream. The hook checks the GitHub remote and options before it contacts the remote. It refuses options it cannot check, including `--receive-pack`, `--exec` and settings that can run programs.
+
+Git then lists what it would send with `--dry-run --porcelain --no-quiet`, even for a quiet push. It sends nothing and runs no pre-push hook.
+
+| The hook refuses a push that | Why |
+| --- | --- |
+| writes main, master or the remote's default branch (the hook asks GitHub for it, see below), also through a push setting or an upstream | Work reaches main only through a pull request. |
+| rewrites a branch on the remote (git marks it as a forced update), or has a force option (`--force`, `-f`, `--force-with-lease`, `--mirror`, a `+` refspec), also when the dry run shows a fast-forward | sage mode never force-pushes. The real push runs after the dry run, and the remote branch can move in between. |
+| writes a branch of a live task of another chief | Only the owning chief pushes it ([Shared logbooks](#shared-logbooks)). |
+| sends a commit whose email is not `commit_email` | [The author check](#the-author-check-at-a-push), below. |
+| goes to a place that is not a remote of the checkout | The hook can read the default branch only of a remote. |
+| sends a tag, also a tag that git follows (`--follow-tags`, or the setting `push.followTags`) | sage mode pushes branches only. A release makes its tag with `gh release create`. Push with `--no-follow-tags`. |
+| writes `stable`, when the project has `stable=yes` | Only the chief's stable move moves it. |
+| fails in git's dry run, gives an incomplete list or times out | The hook cannot check every change. It keeps the remote's error text out of the report. When the remote branch has commits that the pushed branch does not have, the refusal says that the two diverged and gives the `git pull --no-rebase` line that merges them. |
+
+The dry run talks to the remote, and it has 5 seconds within the hook's time limit; a dry run that does not answer in time refuses the push.
+
+The hook asks GitHub for the default branch last, with `gh`, within `SAGE_GH_READ_MS` (3 seconds when it is not set). When `gh` does not answer in time or fails, the push goes on with the default branch that the checkout knows: the remote's `HEAD` (`git symbolic-ref refs/remotes/origin/HEAD`), which git sets at a clone. So a busy Mac or a slow GitHub does not stop the push of a task's branch, and main and master stay refused by name.
+
+`git subtree push`, `gh repo sync` and `gh repo edit --default-branch` are refused too.
+
 ### The author check at a push
 
 The author check reads the commits themselves, before anything leaves the Mac, so a commit from a script, a tool or a test with another email cannot reach GitHub.
 
-- **What it reads:** each new commit of the push, that is, each commit on the local branch that the remote does not hold yet (`git log refs/heads/<branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
-- **Tags:** for a tag push, it reads the new commits of the tag in the same way, and the tag itself when it is an annotated tag. A tag goes only by its name (`v1` or `refs/tags/v1`). `--tags` is refused, and an annotated tag of another tag is refused, because the hook reads the tagger of the outer tag only.
-- **Follow tags:** the hook refuses a push with `--follow-tags`, or while the git setting `push.followTags` is on, because such a push also sends annotated tags that it does not name. This includes a branch delete and a push of a tag by its name. The refusal gives the same push with `--no-follow-tags`, which sends no tag that it does not name.
-- **The rule:** the author email and the committer email of each new commit, and the tagger email of each annotated tag, equal `commit_email`, in any letter case. One commit or tag with another email refuses the whole push, and the refusal names up to 5 of them. Nothing is sent.
-- **Submodules:** the hook refuses a push while the git setting `push.recurseSubmodules` is `on-demand` or `only`, or `submodule.recurse` is on, because such a push also sends new commits of the submodules, which the hook does not check. When both settings are set, the one that comes last in git's settings decides, as in git. The hook also refuses the flags `--recurse-submodules=on-demand` and `only`, and each refusal gives the same push with `--recurse-submodules=no`.
-- **Settings that send a branch elsewhere:** with `push.default` set to `upstream` or `tracking`, or with a `remote.<remote>.push` setting, git can send `git push origin <branch>` onto another branch, such as main. The hook then refuses the push. The refusal gives the same push with the branch named on both sides, which git sends to the branch of the same name: `git push origin <branch>:refs/heads/<branch>`.
-- **Names and settings that git cannot read:** with such a setting, the line of the refusal gives a tag as `<tag>:refs/tags/<tag>`. A name that is not a local branch or tag, and a `push.default` value that git cannot read (such as `UpStream`), are refused with no line. Fix the name or the setting first.
-- **It passes:** a branch delete (with `--no-follow-tags` while `push.followTags` is on), a push with no new commits, and every push when `commit_email` is not set.
+- **What it reads:** each new commit of each branch that the push sends, that is, each commit that the remote does not hold yet (`git log <branch> --not --remotes=<remote>`). Both hooks, Claude and Codex, run the same check on every push in sage mode, also the chief's.
+- **Submodules:** the dry run also checks that the new commits of each submodule are on its remote. A push that would also send submodule commits is refused, because the hook does not check them.
+- **The rule:** the author email and the committer email of each new commit equal `commit_email`, in any letter case. One commit with another email refuses the whole push, and the refusal names up to 5 of them. Nothing is sent.
+- **It passes:** a branch delete, a push with no new commits, and every push when `commit_email` is not set.
 - **It refuses when it cannot read:** when the hook cannot read the logbook's setting, or the new commits, it refuses the push and names the error.
 - **More than 1,000 new commits:** the hook refuses, and you push the branch yourself.
 - **The fix, step 1:** a commit that is on GitHub but not in the checkout's remote branches counts as new. So first run `git fetch <remote>`, and push again.
@@ -680,8 +704,7 @@ The author check reads the commits themselves, before anything leaves the Mac, s
 
   The refusal fills in each value; you never type `<base>` or `<branch>`. `<base>` is the parent of the oldest new commit, so only the new commits change. When the branch is checked out in another worktree, the line runs in that worktree (`-C <worktree>`). When the branch is not checked out anywhere, the line checks out that branch, and the refusal gives the command to switch back.
 - **A commit by another person** (for example a contributor's commit that an agent picks into a branch) is refused too. The line is only for the agent's own commits that a wrong local email made, because it would make the agent the author of the other person's commit. The agent reports the refusal to the chief, the chief tells you, and you push the commit yourself.
-- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. A tag push whose new commits have another email gets no rewrite line either. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
-- **A tagger email:** when only the tagger email is wrong, a fetch does not change it. The refusal gives the line that makes the tag again with the project's identity (`git tag -f -a -m '<your message>'`), and says that the branch can go without its tags. An agent that did not make the tag reports it.
+- **No line:** a merge commit (for example a merge of main) or a root commit in the new commits gets no line, because a rebase would also rewrite main's commits. The lead reports it, and the chief asks you: rebuild the branch, or push it yourself.
 
 ## Wait for a teammate's approval
 
@@ -1474,7 +1497,7 @@ sage keeps the facts that a measurement of its own work needs, such as an eval t
 | Fact | Where | Who fills it |
 | --- | --- | --- |
 | Each hook refusal | `refusals.jsonl` in the logbook folder: the time, the provider, the event, the tool, the rule id, and the role, task and run of the agent | The Claude hook and the Codex gate, at each refusal. The rule id is a fixed name for each check, such as `logbook-write-lead`. |
-| Each review run's own result | The `result` and `result_sha` columns of `runs.tsv`: clean, low, medium, high or unreadable, from the report, and the head that the report read | The state tool, at `run done` of a review, QA or evidence-review run, from the report that the hook kept. So a cycle's result stays also when no verdict was recorded. |
+| Each review run's own result | The `result` and `result_sha` columns of `runs.tsv`: clean, low, medium, high or unreadable, from the report, and the head that the report read | The state tool, when it records a review, QA or evidence-review run at its stop, or at its `run done`, from the report that the hook kept. So a cycle's result stays also when no verdict was recorded. |
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder: the old and the new head, the old head's verdicts, the task's round and state, the open findings to fix by severity, the merge commits between the heads, and a cause | The state tool, at the first push after a review verdict (the push note of the hook). The cause is the first that holds of: rewrite (the new head does not contain the old one), fix of medium or high findings, main merge, ci repair, fix of low findings only, not recorded. |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` | The Claude hook from the agent's transcript; the Codex report check from the session record (see [Sage on Codex](codex.md)). |
 | The cause of a bug | The `cause` column of `tasks.tsv`: the merged task (`T12`), the pull request (`PR 44`) or `unknown` | The chief, with `task <T> set cause=...` on the task that fixes the bug. `task add --kind bug-fix` reminds the chief. |
@@ -1550,11 +1573,11 @@ The harm stop in counts, with the base arm at its base (trial arm minus base arm
 | A phrase did nothing while Claude worked | A phrase that you send while Claude works counts as when you send it alone, but only as the whole message. Send the exact phrase alone ([A message that you send while Claude works](#a-message-that-you-send-while-claude-works)). |
 | A new version of sage has no effect | Start a new session (see [To update sage](#to-update-sage)). |
 | A merge "waits for review" | The project has `team_review=yes`, and no teammate with write access approved the head commit on GitHub, or a teammate with write access requested changes. Ask a teammate to approve the pull request, then merge again ([Wait for a teammate's approval](#wait-for-a-teammates-approval)). |
-| A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again; a tag with only a wrong tagger email gets a line that makes the tag again. A refusal with no line (a merge commit, a root commit, or a tag whose new commits have another email) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
+| A push is refused because a commit has another email | The project has `commit_email`, and a new commit of the push has another author or committer email. First run `git fetch <remote>`, and push again; only if it is still refused, run the rewrite line of the refusal, then push again. A refusal with no line (a merge commit or a root commit) and a commit by another person go to you: you push them yourself ([The author check at a push](#the-author-check-at-a-push)). |
 | A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A shell command is blocked, and Claude Code says that a hook failed or timed out | Claude Code v2.1.295 or later blocks a shell command when sage's hook does not answer (the `onFailure` block), so nothing ran. Run the command again in a minute. If it is blocked again, start a new session, and tell the chief if that does not help ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
 | A merge is refused because the checkout does not have a merge into main | The checkout is old. Run `git fetch origin`, then merge again. For a shallow checkout, run `git fetch --unshallow origin` ([The merge check and the hook's time limit](#the-merge-check-and-the-hooks-time-limit)). |
-| A push or a merge is refused | The hook refuses it: an agent pushes only `git push <remote> <branch>` on its own branch, never to the default branch, and never merges. The refusal names the form that passes; a push also needs a remote URL on `github.com` (not an ssh host alias) and `gh` logged in, because the hook asks GitHub for the default branch. Ask the chief what it needs. |
+| A push or a merge is refused | The hook refuses it: a push never writes the default branch, a tag or another chief's branch, never rewrites a remote branch, and an agent never merges ([The push rule](#the-push-rule)). A push also needs a remote URL on `github.com` (not an ssh host alias); when `gh` cannot answer, the hook uses the default branch that the checkout knows. Ask the chief what it needs. |
 | A second push to a blank repository is refused | The first push made the task's branch the default branch. The chief creates main, then runs `gh repo edit github.com/<owner>/<repo> --default-branch main`. Both commands ask you, and the hook refuses the move past 20 commits on the default branch, 5 branches or 3 open pull requests. |
 | No pull request opens | Check that `gh` is installed and logged in (`gh auth status`), and that the project has a GitHub remote. Without a remote, the work stops at a verified branch. |
 | A task waits and nothing moves | Send `show board`. An open question under "Needs you" holds the task until you answer. A task of a milestone waits for your approval of the breakdown, then for its pilot. |

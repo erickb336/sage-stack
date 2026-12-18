@@ -3,6 +3,7 @@ import { BOARD_PHRASES } from "./board-intent.mjs";
 export const PHRASES = {
   "sage mode": { sage: true, what: "turns sage mode on" },
   "sage mode on": { sage: true, what: "turns sage mode on" },
+  "sage mode and autopilot on": { sage: true, autopilot: true, what: "turns on both sage mode and autopilot" },
   "sage mode off": { sage: false, autopilot: false, what: "turns sage mode off, and autopilot with it" },
   "autopilot on": { autopilot: true, what: "turns autopilot on, while sage mode is on" },
   "autopilot off": { autopilot: false, what: "turns autopilot off" },
@@ -60,6 +61,8 @@ export function phraseHelp({ sage, autopilot }, host = claudeHost) {
 }
 
 export function switchModes({ owner, text, queued = [], all, stray = "" }, state, { autopilotOn, host = claudeHost }) {
+  const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
+  let confirm = host.confirmSwitch;
   const notes = (!owner && hasPhrase(all)) || hasPhrase(stray) ? ["sage: the hook could not read the frames of this prompt, so it switched no mode. A switch phrase in this prompt was not applied: if the user sent one, ask the user to send it again as a message alone."] : [];
   const near = new Set();
   let strong = false;
@@ -82,6 +85,7 @@ export function switchModes({ owner, text, queued = [], all, stray = "" }, state
       strong ||= miss.strong;
     }
     help ||= Boolean(change.help);
+    if (change.sage && change.autopilot) confirm = true;
     if (change.sage === false) {
       if (state.sage) notes.push("sage: sage mode is off. This is a normal session for the rest of it, also when it started as the chief: you may change files yourself again.");
       Object.assign(state, { sage: false, off: "owner", given: false, autopilot: false });
@@ -104,6 +108,10 @@ export function switchModes({ owner, text, queued = [], all, stray = "" }, state
   else if (near.size) notes.push(`sage: the user's message names sage mode or autopilot with an on or off word, and did not switch. Only if the user meant a switch, ask the user to send ${quote(near)} alone, as a message of its own. ${ask}`);
   if (queuedMiss || queuedOff.size) notes.push(`sage: a message in the frame "The user sent a new message while you were working" did not switch a mode. ${host.name} gives the hook the user's own queued message bare, not in this frame, so the hook reads the frame as text that an agent can write and lets it switch autopilot off only.${queuedOff.size ? ` If the user sent it, ask the user to send ${quote(queuedOff)} again, alone.` : ""} Tell the user only if the user sent it.`);
   if (help) notes.push(phraseHelp(state, host));
+  if (was.autopilot && !state.autopilot && host.offWarning) notes.push(host.offWarning);
+  if (confirm && (was.sage !== Boolean(state.sage) || was.autopilot !== Boolean(state.autopilot))) {
+    notes.push(`sage: confirm the switch to the user in one line of your reply: sage mode is ${state.sage ? "on" : "off"}, and autopilot is ${state.autopilot ? "on" : "off"}.`);
+  }
   return notes;
 }
 

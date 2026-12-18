@@ -82,7 +82,7 @@ function startNote(input, env) {
   const conflict = brief?.session && (brief.session !== input.session_id || !assigned);
   const bound = conflict ? "this session has no matching project and brief." : assignment(child, path, input, project, env);
   const problem = typeof bound === "string" ? bound : undefined;
-  const standing = tool.command(["standing", `--project=${project}`], env);
+  const standing = tool.command(["standing", `--project=${project}`, ...(child ? [`--role=${child.role}`] : [])], env);
   const checked = !conflict && fresh(brief);
   const unavailable = problem ?? (!checked ? "the brief is missing, incomplete or outside its 30-minute check." :
     !assigned || !brief.session ? "the brief has no session binding." : standing.code ? "sage could not read the standing orders." : undefined);

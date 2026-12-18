@@ -4,6 +4,7 @@ description: "Compares a built or designed experience with the intended flow: st
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit, Skill, Agent, SendMessage
 skills:
   - sage:report
+  - sage:review-report
   - sage:principle-experience-first
   - sage:writing-standard
   - sage:dictionary

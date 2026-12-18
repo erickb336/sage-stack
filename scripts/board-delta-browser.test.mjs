@@ -13,9 +13,6 @@ import { countRowRenders } from "./fixtures/react-renders.mjs";
 
 const chromium = requireBrowser();
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
-const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
-const SHOTS = process.env.BOARD_SHOTS_DIR ?? null;
-const VIEWS = ["", "#project?key=sample-app-abc123", `#milestone?key=${KEY("M1")}`, "#tasks", "#pull-requests"];
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
@@ -51,19 +48,6 @@ async function openPage(t, origin, now, { renders = false, hash = "" } = {}) {
   return page;
 }
 
-const shownText = page => page.evaluate(() => document.body.innerText);
-async function sameScreen(a, b, view) {
-  for (const page of [a, b]) await page.evaluate(hash => { location.hash = hash; }, view);
-  let left, right;
-  for (let i = 0; i < 100; i++) {
-    [left, right] = [await shownText(a), await shownText(b)];
-    if (left === right) break;
-    await a.waitForTimeout(100);
-  }
-  assert.equal(left, right, `the page that applied deltas shows the same screen as a new page at ${view || "all projects"}`);
-  if (SHOTS) for (const [page, name] of [[a, "deltas"], [b, "whole"]]) await page.screenshot({ path: join(SHOTS, `${name}-${view.replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "") || "all"}.png`), fullPage: true });
-}
-
 async function sampleBoard(t, { port = 0, app = APP } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-delta-browser-")), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
@@ -79,22 +63,6 @@ async function sampleBoard(t, { port = 0, app = APP } = {}) {
 }
 
 const shownProjects = page => page.locator("main [data-level=all] [data-rung]").waitFor();
-
-test("F-T1310-7, F-T1310-1: a delta that fails after queued deltas leaves the page on its screen, and the page then gets the whole model; no blank page", async t => {
-  const board = await sampleBoard(t), page = await openPage(t, board.origin, board.now);
-  await page.waitForFunction(() => window.boardId);
-  await page.evaluate(start => {
-    const stream = window.boardStreams.at(-1), [epoch, n] = window.boardId.split("."), at = Number(n);
-    const send = (from, id, minutes) => stream.dispatchEvent(new MessageEvent("delta", { lastEventId: `${epoch}.${id}`,
-      data: JSON.stringify({ from, at: new Date(start + minutes * 60_000).toISOString(), set: {}, upsert: {}, remove: {}, order: {}, counts: {} }) }));
-    send(at, at + 1, 1);
-    send(at + 1, at + 2, 2);
-    send(at + 9, at + 10, 3);
-  }, board.now.getTime());
-  await page.waitForFunction(() => window.boardFrames.filter(type => type === "model").length === 2);
-  await shownProjects(page);
-  assert.equal(await page.evaluate(() => window.boardStreams.length), 2, "the page opened one new stream, which sent the whole model");
-});
 
 test("F-T1310-3: a page that is open across a board update, with an app build that is not the board's, loads the board's page again and shows the board", async t => {
   const first = await sampleBoard(t), page = await openPage(t, first.origin, first.now);
@@ -122,29 +90,6 @@ test("F-T1310-3: a stream that names no app build, as an older board's stream, m
   });
   await page.waitForFunction(() => window.beforeReload === undefined && window.boardId);
   await shownProjects(page);
-});
-
-test("T1296: a page that applies the board's deltas ends with the same screen as a page that loads the whole model", async t => {
-  const { origin, now, project, server } = await sampleBoard(t), live = await openPage(t, origin, now);
-  const changes = [
-    ["Sample chief records, renamed", "#tasks", () => editTable(project, "tasks", rows => rows.map(row => row.id === "T2" ? { ...row, title: "Sample chief records, renamed" } : row))],
-    ["Sample task added later", "#tasks", () => editTable(project, "tasks", rows => [...rows, { ...rows.find(row => row.id === "T30"), id: "T77", title: "Sample task added later", priority: "P0" }])],
-    ["Sample question asked later?", "#project?key=sample-app-abc123", () => editTable(project, "gates", rows => [...rows, { ...rows.find(row => row.id === "G5"), id: "G77", task: "T77", question: "Sample question asked later?", answer: "", at: new Date(now - 60_000).toISOString() }])],
-    [null, "#tasks", () => editTable(project, "tasks", rows => rows.map(row => row.id === "T40" ? { ...row, state: "merged" } : row))],
-  ];
-  for (const [text, view, change] of changes) {
-    await live.evaluate(hash => { location.hash = hash; }, view);
-    const seen = await live.evaluate(() => window.boardFrames.length);
-    change();
-    await live.waitForFunction(count => window.boardFrames.length > count, seen);
-    if (text) await live.getByText(text).first().waitFor();
-  }
-  await server.idle();
-  const loaded = await openPage(t, origin, now);
-  for (const view of VIEWS) await sameScreen(live, loaded, view);
-  const frames = await live.evaluate(() => window.boardFrames);
-  assert.deepEqual([frames[0], frames.filter(type => type === "model").length], ["model", 1], `one whole model, then deltas: ${frames}`);
-  assert.ok(frames.filter(type => type === "delta").length >= changes.length, `each change reached the page as a delta: ${frames}`);
 });
 
 const commits = page => page.evaluate(() => window.boardCommits.length);

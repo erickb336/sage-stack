@@ -5,14 +5,18 @@ import { GH_READ_MS, GIT_READ_MS, readTime, SlowRead, timedOut } from "./host-li
 import { readLocalGit } from "./local-git.mjs";
 
 export const PR = /^[1-9][0-9]*$/;
+const ghReadLimit = (env, cap) => {
+  const ms = Number(env.SAGE_GH_READ_MS);
+  return Number.isSafeInteger(ms) && ms > 0 ? ms : cap;
+};
 export const lateMerge = (e) => `${e.message}. Nothing merged. Run the merge again in a minute; if it fails again, tell the user.`;
 
 export function pullRequestHead(pr, cwd, env = process.env) {
   if (!/^\d+$/.test(String(pr ?? "")) || !BigInt(pr)) throw new Error("the merge names no pull request number");
   pr = String(BigInt(pr));
-  const timeout = readTime(GH_READ_MS, `gh pr view ${pr}`);
+  const cap = ghReadLimit(env, GH_READ_MS), timeout = readTime(cap, `gh pr view ${pr}`);
   const r = spawnSync("gh", ["pr", "view", pr, "--json", "headRefName,isCrossRepository"], { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 2 ** 20, stdio: ["ignore", "pipe", "ignore"], env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
-  if (r.error) throw r.error.code === "ETIMEDOUT" ? timedOut(`gh pr view ${pr}`, GH_READ_MS, timeout) : r.error;
+  if (r.error) throw r.error.code === "ETIMEDOUT" ? timedOut(`gh pr view ${pr}`, cap, timeout) : r.error;
   if (r.status !== 0) throw new Error(`gh pr view ${pr} failed`);
   const view = JSON.parse(r.stdout);
   if (view?.isCrossRepository !== false) throw new Error(`PR ${pr} is not a branch of this repository`);
@@ -43,8 +47,9 @@ export function usersPart(body) {
 
 export function pullRequestBody(pr, repository, cwd, env = process.env) {
   if (!PR.test(String(pr ?? ""))) throw new Error("the task names no pull request number");
-  const r = spawnSync("gh", ["pr", "view", String(pr), "--repo", repository, "--json", "body"], { cwd, encoding: "utf8", timeout: 5000, killSignal: "SIGKILL", maxBuffer: 2 ** 22, stdio: ["ignore", "pipe", "ignore"], env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
-  if (r.error) throw new Error(r.error.code === "ETIMEDOUT" ? "gh did not answer in 5 seconds" : r.error.message);
+  const timeout = ghReadLimit(env, 5000);
+  const r = spawnSync("gh", ["pr", "view", String(pr), "--repo", repository, "--json", "body"], { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 2 ** 22, stdio: ["ignore", "pipe", "ignore"], env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
+  if (r.error) throw new Error(r.error.code === "ETIMEDOUT" ? `gh did not answer in ${timeout / 1000} seconds` : r.error.message);
   if (r.status !== 0) throw new Error(`gh pr view ${pr} failed`);
   const body = JSON.parse(r.stdout)?.body;
   if (typeof body !== "string") throw new Error("gh gave no body");
@@ -68,7 +73,7 @@ const MERGES_MAX = 100, FILES_MAX = 3000, PAGES_MS = 15000, SHA = /^[0-9a-f]{40}
 export const REPO = "repos/{owner}/{repo}";
 const ghRead = (cwd, env) => (args, what = `gh ${args.slice(0, 2).join(" ")}`) => {
   const { GH_HOST, GH_REPO, ...rest } = env;
-  const cap = args.includes("--paginate") ? PAGES_MS : GH_READ_MS, timeout = readTime(cap, what);
+  const cap = ghReadLimit(env, args.includes("--paginate") ? PAGES_MS : GH_READ_MS), timeout = readTime(cap, what);
   const r = spawnSync("gh", args, { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 2 ** 24, stdio: ["ignore", "pipe", "pipe"], env: { ...rest, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
   if (r.error) throw r.error.code === "ETIMEDOUT" ? timedOut(what, cap, timeout) : r.error;
   if (r.status !== 0) throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${(r.stderr || r.stdout).trim().split("\n")[0]}`);
@@ -163,3 +168,5 @@ export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, en
   if (!hits.length) return "";
   return `PR ${pr} changes files that ${hits.length === 1 ? "a merge" : "merges"} into ${base} after its last CI also changed: ${hits.map((m) => `PR ${m.n} (${m.files.join(", ")})`).join("; ")}. CI never ran on a head that holds both changes. Merge ${base} into the branch, wait for CI to pass on the new head, record checks-pass on it, then check again.`;
 }
+
+export { ghReadLimit };

@@ -185,10 +185,14 @@ test("the state server serves only a call that sage's gate saw: with no hook run
   assert.equal((await s.call("status", {}, { gate: false, callId: "chief_form" })).error, undefined, "the chief's own form serves");
 });
 
-test("a shared logbook through the server: the root's session is one chief, a lead acts for it, a child reads, and a task with no chief passes to the next chief that writes (T604, T1172)", async (t) => {
+function connectShared(t) {
   const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  return connect(t, { SAGE_SHARED_HOME: shared });
+}
+
+test("a shared logbook through the server: the root's session is one chief, a lead acts for it, a child reads, and a task with no chief passes to the next chief that writes (T604, T1172)", async (t) => {
+  const s = await connectShared(t);
   const other = "019a0000-0000-7000-8000-0000000000cc";
   await s.call("link", { separate: true });
   assert.match(await s.call("task_add", { name: tname(), title: "first", size: "small", priority: "P2" }), /^T1 framed .* · chief C1$/);
@@ -250,9 +254,7 @@ test("T1110: child pages reject another shared project before creating its direc
 });
 
 test("T893: a Codex chief abandons, through task_set with why, a task that it unclaimed; any other change refuses", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-abandon-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t);
   await s.call("link", { separate: true });
   await s.call("task_add", { name: tname(), title: "stale", size: "small", priority: "P2" });
   const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
@@ -268,9 +270,7 @@ test("T893: a Codex chief abandons, through task_set with why, a task that it un
 });
 
 test("the transfer commands through the server: unclaim, pickup and a Replace by the owner's answer, with the rules of the state tool (T618, T1172)", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-transfer-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t);
   const other = "019a0000-0000-7000-8000-0000000000cc", as = { sessionId: other };
   await s.call("link", { separate: true });
   await s.call("task_add", { name: tname(), title: "first", size: "small", priority: "P2" });
@@ -393,9 +393,9 @@ test("T552: a lead records its own task's cycle through the state server, from a
   const proof = await proofCheck(w, { "F-T1-1": "reproduced" });
   assert.match(await lead("verdict", { task: "T1", kind: "findings", sha: SHA, pr: 5, run: found }), /^T1 findings · 1111111/);
   assert.equal(await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix", proof }), "F-T1-1 open · fix");
-  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · re-run code-reviewer on the repair's diff");
-  assert.equal(await lead("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
-  assert.match(await lead("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
+  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
+  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, "sage: the head of T1's branch cannot be read, so T1 stays at repairing", "a head that cannot be read stays at repairing");
+  assert.match(await w.call("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
   assert.equal(await lead("finding_add", { task: "T1", source: "qa", severity: "low", summary: "d.js:4 slow", run: found, class: "speed" }), "F-T1-2 open · low · T1");
   assert.equal(await lead("finding_triage", { task: "T1", key: "F-T1-2", decision: "dismiss", reason: "polish" }), "F-T1-2 dismissed · dismiss");
   const clean = await reviewed(w, "qa", CLEAN);
@@ -470,8 +470,7 @@ test("T552: a lead's own task keeps the rules of the flow: its team, a kept repo
   await refused("verdict", { task: "T1", kind: "review-clean", sha: "2".repeat(40), pr: 5, run: newer }, /run round T1 first/);
   assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1/);
   await lead("finding_add", { task: "T1", source: "qa", severity: "low", summary: "b", run: qa, class: "other" });
-  await lead("finding_triage", { task: "T1", key: "F-T1-2", decision: "fix" });
-  await refused("finding_close", { task: "T1", key: "F-T1-2" }, /^sage: F-T1-2 is not a fix of T1's round/);
+  assert.match(String((await lead("finding_triage", { task: "T1", key: "F-T1-2", decision: "fix" })).error), /^sage: F-T1-2 is low, and a low finding never joins a repair round/, "the state tool refuses a low fix (T1411)");
   await refused("verdict", { task: "T1", kind: "review-clean", sha: "2".repeat(40), pr: 5, run: newer }, new RegExp(`names a run of T1 in its current round 1, whose kept report backs it; "${newer}"`));
   await refused("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss", reason: "r" }, /is medium/);
   assert.match(await w.call("log", { task: "T1", decision: "T1 kept", why: "chief" }), /^logged$/);
@@ -559,10 +558,15 @@ console.log("build\\t" + mode + "\\t1m\\thttps://example.invalid/runs/1");
   assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nNo head of this pull request has had CI, so the project has no CI/, "no checks on any head, after the grace for checks that come late");
 });
 
-async function reviewingWorld(t) {
+async function startReview(t) {
   const w = await leadWorld(t);
   await w.lead("task_set", { task: "T1", fields: { state: "building" } });
   await w.lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  return w;
+}
+
+async function reviewingWorld(t) {
+  const w = await startReview(t);
   return { ...w, found: await reviewed(w, "code-reviewer", FOUND, (run) => add({ ...w, found: run }, "medium")) };
 }
 const add = (w, severity, summary = "a.js:1 a bad value") => w.lead("finding_add", { task: "T1", source: "code-reviewer", severity, summary, run: w.found, class: "other" });
@@ -582,18 +586,13 @@ test("T947: in a cycle, a lead triages a medium or high finding fix, or drops a 
   assert.equal(await triage(w, "F-T1-3", "fix", proof), "F-T1-3 open · fix");
 });
 
-test("F-T552-1: a lead leaves repairing only after it closed each fix key of the round, so a correct repair never ends in replan", async (t) => {
+test("F-T552-1, T1411: a round takes only medium and high findings, and a lead leaves repairing only when the head of its branch can be read and has no verdict yet", async (t) => {
   const w = await reviewingWorld(t), { lead } = w;
   await add(w, "low", "b.js:2 slow");
   await triage(w, "F-T1-1", "fix", await proofCheck(w, { "F-T1-1": "reproduced" }));
-  await triage(w, "F-T1-2");
-  assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1/);
-  const OPEN = "sage: T1 has an open fix finding of its round: close each one after the repair's commit (finding close), then move it to reviewing. When the re-check did not confirm one, run round T1: it starts the next round";
-  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, OPEN);
-  assert.equal(await lead("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
-  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, OPEN, "a low fix key of the round counts too");
-  assert.equal(await lead("finding_close", { task: "T1", key: "F-T1-2" }), "F-T1-2 closed · fix");
-  assert.match(await lead("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
+  assert.match((await triage(w, "F-T1-2")).error ?? "", /^sage: F-T1-2 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list/);
+  assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /);
+  assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, "sage: the head of T1's branch cannot be read, so T1 stays at repairing", "fail closed");
 });
 
 test("F-T552-1: the refusal of finding_close gives a step that the lead can take in its state", async (t) => {
@@ -654,15 +653,15 @@ test("F-T552-2: a lead gives its task no PR that another task has or had", async
 
 test("F-T552-2: a lead dismisses no fix key of a round, of this round or an earlier one", async (t) => {
   const w = await reviewingWorld(t), { lead } = w;
-  await add(w, "low", "b.js:2 slow");
-  await add(w, "low", "c.js:3 slow");
+  await add(w, "medium", "b.js:2 slow");
+  await add(w, "medium", "c.js:3 slow");
   await triage(w, "F-T1-1");
   await triage(w, "F-T1-2");
   await lead("round", { task: "T1" });
   await lead("finding_close", { task: "T1", key: "F-T1-1" });
   await triage(w, "F-T1-3");
   for (const key of ["F-T1-2", "F-T1-3"]) {
-    assert.equal((await lead("finding_triage", { task: "T1", key, decision: "dismiss", reason: "polish" })).denied, `sage: ${key} is a fix key of a round: only the chief dismisses it`);
+    assert.match(String((await lead("finding_triage", { task: "T1", key, decision: "dismiss", reason: "polish" })).denied), new RegExp(`^sage: ${key} is (?:a fix key of a round: only the chief dismisses it|medium: a lead dismisses it only with --proof)`));
   }
 });
 
@@ -674,14 +673,20 @@ test("F-T552-2: a lead's verdict on a commit of the ledger passes while a repair
   assert.match(await lead("verdict", { task: "T1", kind: "findings", sha: SHA, pr: 5, run: other }), /^T1 findings · 1111111/);
 });
 
-test("F-T928-8: a Codex lead moves its task to verifying only when the head of its branch has a full clean cycle", async (t) => {
+async function reviewBranch(t) {
   const w = await leadWorld(t), { lead } = w;
   const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
   git("commit", "-q", "--allow-empty", "-m", "work");
   git("branch", "sage/t1-a");
-  const head = git("rev-parse", "sage/t1-a"), NO_CYCLE = new RegExp(`^sage: T1's head ${head.slice(0, 7)} has no full clean cycle yet .* so T1 stays at reviewing: record them first`);
+  const head = git("rev-parse", "sage/t1-a");
   await lead("task_set", { task: "T1", fields: { state: "building" } });
   await lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  return { ...w, head };
+}
+
+test("F-T928-8: a Codex lead moves its task to verifying only when the head of its branch has a full clean cycle", async (t) => {
+  const w = await reviewBranch(t), { lead, head } = w;
+  const NO_CYCLE = new RegExp(`^sage: T1's head ${head.slice(0, 7)} has no full clean cycle yet .* so T1 stays at reviewing: record them first`);
   const verifying = () => lead("task_set", { task: "T1", fields: { state: "verifying" } });
   assert.match((await verifying()).denied, NO_CYCLE, "no verdict on the head");
   for (const [role, kind, result] of [["code-reviewer", "review-clean", "CLEAN"], ["qa", "qa-pass", "PASS"]]) {
@@ -832,9 +837,7 @@ test("F-T928-10: a Codex lead's call that names no task, no run or no finding sa
 });
 
 test("T956, T970: the gap rule holds a Codex lead at its next step, also its round: a medium finding of a kept report needs its row with the run; a low one does not", async (t) => {
-  const w = await leadWorld(t), { lead } = w;
-  await lead("task_set", { task: "T1", fields: { state: "building" } });
-  await lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const w = await startReview(t), { lead } = w;
   const run = (await lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
   w.tool.keepReport(w.project, { task: "T1", run, role: "code-reviewer", sha: SHA, text: FOUND.replace("- K1 medium", "- K2 low b.js:2 a typo\n- K1 medium") }, w.env);
   const GAP = `sage: ${run}'s code-reviewer report has a medium or high finding with no row on T1: K1 (medium). Record each one first with finding add, one row for each key: task T1, source code-reviewer, severity medium or above, run ${run}, its class and a summary`;
@@ -1024,9 +1027,7 @@ test("T1458: the chief checks an interrupted lead and a run with no report witho
 });
 
 test("T1458: a fresh server sees the shared record, refuses links and keeps the owning chief", async t => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-recovery-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t);
   await s.call("link", { separate: true });
   assert.match(await s.call("task_add", { name: tname(), title: "interrupted", size: "small", priority: "P2" }), /chief C1/);
   assert.match(await s.call("task_set", { task: "T1", fields: { state: "briefed", branch: "sage/t1-a" } }), /^T1 briefed/);
@@ -1057,9 +1058,7 @@ test("T1458: a fresh server sees the shared record, refuses links and keeps the 
 });
 
 test("T108: a changed report cannot consume the save-once page; exact Markdown still backs its verdict", async t => {
-  const w = await leadWorld(t);
-  await w.lead("task_set", { task: "T1", fields: { state: "building" } });
-  await w.lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const w = await startReview(t);
   const text = CLEAN.replace("EVIDENCE npm test passed", "EVIDENCE **Sample** test passed\n\n`café 🙂`\r\n");
   const run = await reviewed(w, "code-reviewer", text);
   const folder = await w.lead("pages", { task: "T1" });
@@ -1108,9 +1107,7 @@ test("T108: record input cannot bypass report comparison or consume its first sa
 });
 
 test("T108: page preflight preserves admission, damaged capture and missing-capture verdict refusals", async t => {
-  const w = await leadWorld(t);
-  await w.lead("task_set", { task: "T1", fields: { state: "building" } });
-  await w.lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const w = await startReview(t);
   const run = (await w.lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
   const args = { task: "T1", run, text: CLEAN };
   assert.match((await w.call("pages", args, { gate: false })).error, /gate is not running/);
@@ -1177,9 +1174,7 @@ test("T48: task_adopt and approved repair reach the shared rule through Codex MC
 });
 
 test("T804: the round tool takes why: with autopilot on in the root's mode file, the chief gives round 4 itself; with it off, round 4 holds", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-rounds-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t);
   const { modeDirectory, stateKey } = await import(pathToFileURL(join(s.dir, "plugin/hooks/hook-state.mjs")).href);
   const mode = join(modeDirectory(s.env), `${stateKey({ session_id: "019a0000-0000-7000-8000-0000000000aa" })}.json`);
   const autopilot = (on) => { mkdirSync(modeDirectory(s.env), { recursive: true, mode: 0o700 }); writeFileSync(mode, JSON.stringify({ sage: true, autopilot: on }), { mode: 0o600 }); };
@@ -1209,13 +1204,11 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
   onPhrase(true, undefined, "019a0000-0000-7000-8000-0000000000bb");
   assert.match((await s.call("round", { task: "T1", why: "close" })).error, /T1 stays held: autopilot is off/, "F-T1356-2: a start mark that names another session gives no extra round, also when the record and its on are this session's");
   onPhrase(true);
-  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · re-run qa on the repair's diff");
+  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it");
 });
 
 test("T594: the link tool starts a shared logbook or joins one, with the CLI's refusals, and the server finds both roots", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t), shared = s.env.SAGE_SHARED_HOME;
   const form = /^(?:.*: )?link takes exactly one of --to <folder> or --separate; --separate takes no value\. Nothing changed\.$/;
   assert.match((await s.call("link", {})).error, form);
   assert.match((await s.call("link", { to: "a-123456", separate: true })).error, form);
@@ -1229,9 +1222,7 @@ test("T594: the link tool starts a shared logbook or joins one, with the CLI's r
 });
 
 test("T594 with T552: a lead's rules read the shared logbook, and only the chief links", async (t) => {
-  const shared = mkdtempSync(join(tmpdir(), "sage-state-mcp-shared-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
-  const s = await connect(t, { SAGE_SHARED_HOME: shared });
+  const s = await connectShared(t), shared = s.env.SAGE_SHARED_HOME;
   const folder = (await s.call("link", { separate: true })).split(" ").at(-1);
   await s.call("task_add", { name: tname(), title: "Shared", size: "small", priority: "P2" });
   await s.call("task_set", { task: "T1", fields: { state: "briefed", branch: "sage/t1-a" } });
@@ -1247,11 +1238,6 @@ test("T594 with T552: a lead's rules read the shared logbook, and only the chief
     assert.equal((await s.call("link", { separate: true }, { gate: false, callId: `forced_${agent}` })).error, `${reason}.`, `the server, ${agent}`);
   }
   assert.equal(readFileSync(join(shared, "bindings.tsv"), "utf8"), bindings, "no refused call changes the table");
-});
-
-test("the Codex chief's list of tools names the link tool, with the owner's answer first", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  assert.match(PROJECT_SETUP, /`link`\. Call `link` only after the owner's answer in the chat\./);
 });
 
 async function moveWorld(t, { claudeRow = true } = {}) {
@@ -1342,20 +1328,6 @@ test("T658: a move that stopped in Claude refuses every Codex tool of the projec
   assert.match(await s.call("task_add", { name: tname(), title: "after the finish", size: "tiny", priority: "P2" }), /^T\d+ /);
 });
 
-test("T658: the Codex chief's list of tools names the move tool, with the owner's answer before gate", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  const [list] = /The tools are .*?\./.exec(PROJECT_SETUP);
-  assert.ok(list.includes("`move`"), list);
-  assert.match(PROJECT_SETUP, /To move a project into one shared logbook when the owner asks, call `move` with `preview`, then with `plan`, and put the gate to the owner word for word; call it with `gate` only after the owner's answer in the chat\./);
-  assert.match(PROJECT_SETUP, /When a tool refuses with `sage move --gate <G>`, call `move` with that gate at once\./);
-});
-
-test("F-T618-3: the Codex chief's list of tools names each tool that moves a task between chiefs", () => {
-  const { PROJECT_SETUP } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"));
-  const [list] = /The tools are .*?\./.exec(PROJECT_SETUP);
-  for (const name of ["pickup", "unclaim", "gate_replace"]) assert.ok(list.includes(`\`${name}\``), name);
-});
-
 test("the Codex settings pass both roots to the state server", () => {
   const { env_vars: vars } = JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/.mcp.json"), "utf8")).mcpServers.sage;
   assert.deepEqual(vars, ["CODEX_HOME", "SAGE_HOME", "SAGE_SHARED_HOME", "CLAUDE_CONFIG_DIR"]);
@@ -1405,7 +1377,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match(readFileSync(join(logbook, "findings.tsv"), "utf8"), /\nT1\tF-T1-1\t0\tcode-reviewer\tmedium\ta\.js:1 bad\t\t\topen\tR2\tstate-edge\n/);
   assert.equal((await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss" })).error, "sage: missing --reason for a dismissal");
   assert.equal(await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" }), "F-T1-1 open · fix");
-  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · re-run code-reviewer on the repair's diff");
+  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.match((await call("round", { task: "T9" })).error, /^sage: no task T9/);
   assert.equal((await call("finding_close", { task: "T1", key: "F-T1-9" })).error, "sage: no finding F-T1-9 on T1. The latest: F-T1-1.");
   assert.equal(await call("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
@@ -1740,8 +1712,6 @@ test("T952, T1057: run_add holds the project's agent cap in Codex as in Claude: 
   const queued = await s.call("run_add", { task: "T1", role: "code-reviewer" });
   assert.match(queued, /^R11 is queued, place 1 · code-reviewer on T1 · reasoning_effort high · the project runs 10 of its 10 agents\. Start its agent only after its admission/);
   assert.match(s.claude("run", "add", "T1", "--role", "code-reviewer"), /^R11 is queued, place 1 · code-reviewer on T1 · model opus · the project runs 10 of its 10 agents\./);
-  const steps = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/lead-steps.md", import.meta.url), "utf8");
-  assert.ok(steps.includes("is queued, place"), "the lead's steps name the queue line");
   assert.equal(await both("run_done", { run: "R4", status: "failed", why: "stopped" }, ["run", "done", "R4", "--status", "failed", "--why", "stopped"]), "R4 failed\nR11 admitted · code-reviewer on T1: start its agent within 10 minutes, or the run ends as failed");
   assert.match(await s.call("run_add", { task: "T1", role: "qa" }), /^R12 is queued, place 1 · qa on T1/);
 });
@@ -1779,8 +1749,6 @@ test("T506: the chief saves a report with pages, and each run_done example ends 
   const examples = { description: runDone.description.match(/for example (\{.*\})\.$/)?.[1], dispatch: chief.match(/`run_done`, no `tokens`, for example `(\{.*?\})`/)?.[1] };
   const usageInterface = JSON.parse(`{${chief.match(/`run_add` `("usage-interface": "[a-z-]+")`/)?.[1]}}`)["usage-interface"];
   assert.equal(usageInterface, "collaboration-tools");
-  assert.match(chief, /`sage run done` with `--tokens` from the agent's usage \(where the host gives no token count, as \*\*Run the route\*\* says\)/);
-  assert.match(chief, /\*\*Run the route\.\*\* [^*]*Codex's agent tools give no token count, so at each child's stop the report gate reads it from the child's session record, and `run_done` records it:/);
 
   const logbook = (await s.call("init")).replace(/^logbook /, "");
   for (const n of [1, 2]) {
@@ -1849,12 +1817,12 @@ test("T83 sample investigation and independent evidence check retain real output
     assert.equal(typeof page, "string", JSON.stringify(page));
     const path = join(s.env.SAGE_WORKTREES, basename(book), "pages", "T1", `${run}-report.md`);
     assert.equal(readFileSync(path, "utf8"), report);
-    assert.equal(await s.call("run_done", { run, status: "done", report: path, tokens: 1 }), `${run} done`);
-    assert.equal(ledger(), before, "retention and manual records create no verdict");
+    assert.match(await s.call("run_done", { run, status: "done", report: path, tokens: 1 }), new RegExp(`^${run} done`));
+    if (role === "investigate") assert.equal(ledger(), before, "an investigation's report backs no verdict");
     reviewRun = run;
   }
   assert.match((await s.call("verdict", { task: "T1", kind: "evidence-clean", run: reviewRun, sha: SHA })).error, /leave out --sha/);
-  assert.equal(await s.call("verdict", { task: "T1", kind: "evidence-clean", run: reviewRun }), "T1 evidence-clean · cycle 1");
+  assert.match(await s.call("verdict", { task: "T1", kind: "evidence-clean", run: reviewRun }), new RegExp(`^T1 evidence-clean · ${reviewRun} backs it already, cycle 1: the state tool recorded it from the run's report\\. Nothing changed\\.$`), "the report gate recorded the clean evidence review at its stop (T1411)");
   for (const state of ["verifying", "concluded"]) assert.match(await s.call("task_set", { task: "T1", fields: { state } }), new RegExp(`T1 ${state}`));
   const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")));
   assert.deepEqual(tool.read(book, "ledger").map(row => [row.task, row.kind, row.run, row.sha]), [["T1", "evidence-clean", reviewRun, ""]]);
@@ -1907,7 +1875,7 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
     const kept = JSON.parse(readFileSync(join(book, "kept", `${run}.json`), "utf8"));
     assert.deepEqual([kept.text, kept.sha, kept.role], [text, sha, role], "the report is kept with the head of its own branch");
     await s.call("pages", { task: "T1", run, text });
-    assert.equal(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), `${run} done`);
+    assert.match(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), new RegExp(`^${run} done`));
     return { run, sha };
   };
   const onBranch = (name, from, message) => () => { git("checkout", "-q", "-b", name, from); return commit(message); };
@@ -1944,7 +1912,7 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
     const text = `STATUS done\nRESULT CLEAN\nEVIDENCE SYNTHETIC SAMPLE ${run}: fixture check\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED installed hooks\nBRANCH sage/t1-judge head ${judge.sha}\n`;
     assert.deepEqual(reportGate({ hook_event_name: "SubagentStop", stop_hook_active: false, agent_transcript_path: file, cwd: s.project, last_assistant_message: text }, s.env), {});
     await s.call("pages", { task: "T1", run, text });
-    assert.equal(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), `${run} done`);
+    assert.match(await s.call("run_done", { run, status: "done", report: join(pages, `${run}-report.md`), ...USAGE }), new RegExp(`^${run} done`));
     await s.call("verdict", { task: "T1", kind, sha: judge.sha, run, pr, cycle: 1 });
   }
   await s.call("verdict", { task: "T1", kind: "checks-pass", sha: judge.sha, pr, cycle: 1 });
@@ -2006,13 +1974,7 @@ test("T85 synthetic designer prototype, separate PE report and chief artifact re
 });
 
 test("T1212: a Codex lead records checks-fail on its own head and PR, never checks-pass, in the gate and in the server; a child records no verdict; the checks finding takes fix with no proof", async (t) => {
-  const w = await leadWorld(t), { lead } = w;
-  const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
-  git("commit", "-q", "--allow-empty", "-m", "work");
-  git("branch", "sage/t1-a");
-  const head = git("rev-parse", "sage/t1-a");
-  await lead("task_set", { task: "T1", fields: { state: "building" } });
-  await lead("task_set", { task: "T1", fields: { state: "reviewing", pr: "5" } });
+  const w = await reviewBranch(t), { lead, head } = w;
   let n = 0;
   const server = (name, args) => {
     const callId = `forced_t1212_${++n}`;

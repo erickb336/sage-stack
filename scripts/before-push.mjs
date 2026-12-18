@@ -9,6 +9,8 @@ const PHRASE_WORDS = 5;
 const SHARED_NAME = 3;
 const LIMITS = ["scripts/check.mjs", "scripts/start-text.mjs"];
 const USAGE = "usage: node scripts/before-push.mjs [--base <commit>] [--list]";
+const WATCHER_FIXTURE = "scripts/fixtures/quiet-board.mjs";
+const PROBE_ANSWERS = new Map([[0, "on"], [11, "off"]]);
 
 const git = (root, ...args) => {
   const run = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
@@ -171,9 +173,18 @@ export async function beforePush(root, { base, list = false, print = console.log
     for (const { file, why } of picked) print(`  ${file}: ${why}`);
     return { failed, logs, picked };
   }
+  const watching = picked.filter((p) => {
+    const imported = new Set();
+    helperText(root, p.file, () => undefined, imported);
+    return imported.has(WATCHER_FIXTURE);
+  });
+  const events = watching.length ? PROBE_ANSWERS.get(spawnSync(process.execPath, ["scripts/file-events.mjs"], { cwd: root, env, stdio: "ignore", timeout: 30_000 }).status) ?? "no answer" : "on";
+  const files = watching.map((p) => p.file).join(", ");
+  if (events === "off") print(`- native file events are off here: this run skips the test files that watch real folders, and CI runs them: ${files}`);
+  else if (events === "no answer") print(`- the file event probe (scripts/file-events.mjs) gave no answer (its 30 s limit or an error), so this run runs the test files that watch real folders: ${files}`);
   let browserReady;
   const noBrowser = (out) => out.includes("Browser prerequisite:") && !(browserReady ??= spawnSync(process.execPath, ["scripts/browser-prerequisite.mjs", "check"], { cwd: root, env, stdio: "ignore" }).status === 0);
-  await pool(picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
+  await pool(events === "off" ? picked.filter((p) => !watching.includes(p)) : picked, Math.max(1, Math.floor(availableParallelism() / 2)), async (p) => {
     const shard = ciShard(root, p.file);
     const only = (p.only ?? []).flatMap((name) => ["--test-name-pattern", `^${escape(name)}$`]);
     const done = await runOne(root, logs, process.execPath, ["--test", ...only, p.file], shard ? { ...env, TEST_SHARD: shard } : env);

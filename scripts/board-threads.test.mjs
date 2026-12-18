@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
-import { quietBoard } from "./fixtures/quiet-board.mjs";
+import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const HEADERS = {
@@ -49,15 +49,24 @@ function writeLogbook(root, { title = "Sample first task", running = false } = {
   return project;
 }
 
-async function board(t, { ready = true, root, logbook, ...options } = {}) {
+async function board(t, { ready = true, root, logbook, probe, ...options } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sage-board-threads-"));
   root ??= join(dir, "source");
   const project = writeLogbook(root, logbook);
-  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options });
-  t.after(async () => { if (options.holds) { Atomics.store(options.holds, 0, 0); Atomics.notify(options.holds, 0); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
+  const server = quietBoard({ sources: [{ id: "sample", path: root, label: "Sample" }], port: await boardCommandPort(), app: APP, ...options }, { probe });
+  t.after(async () => { for (const slot of options.holds?.keys() ?? []) { Atomics.store(options.holds, slot, 0); Atomics.notify(options.holds, slot); } await server.close(); rmSync(dir, { recursive: true, force: true }); });
   const { port } = await server.start();
   if (ready) await within(server.ready(), "the first read");
   return { dir, root, project, port, server };
+}
+
+async function boardWithTaskEvents(t, options) {
+  const f = await controlledWatches(watch => board(t, { ...options, ...watch }));
+  const file = join(f.project, "tasks.tsv");
+  return { ...f, writeTasks(content = readFileSync(file)) {
+    writeFileSync(file, content);
+    f.notify(f.project, "change", "tasks.tsv");
+  } };
 }
 
 function get(f, path, { method = "GET" } = {}) {
@@ -115,10 +124,10 @@ async function until(check, what) {
 }
 
 test("T1215: a task page asked while a read runs answers at once from the last finished read; the read's end updates the page", async t => {
-  const holds = newHolds(), f = await board(t, { holds }), events = stream(f); t.after(() => events.close());
+  const holds = newHolds(), f = await boardWithTaskEvents(t, { holds }), events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
   Atomics.store(holds, 0, 1);
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title of the next read"));
+  f.writeTasks(tasks("Sample title of the next read"));
   await readHeld(holds);
   const during = await get(f, `/app/task/${KEY}`);
   assert.deepEqual([during.status, JSON.parse(during.body).title], [200, "Sample first task"], "the read waits at its hold, so this answer did not wait for it");
@@ -239,16 +248,16 @@ for (const [what, spoil] of [
 });
 
 test("T1215: a failed read keeps the newest good read, not an older one, marked as not updated; the next good read clears the mark", async t => {
-  const f = await board(t), events = stream(f); t.after(() => events.close());
+  const f = await boardWithTaskEvents(t), events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample second title"));
+  f.writeTasks(tasks("Sample second title"));
   await events.model(model => !model.stale && has(model, "Sample second title"));
-  writeFileSync(join(f.project, "tasks.tsv"), "incomplete header\nprivate partial data\n");
+  f.writeTasks("incomplete header\nprivate partial data\n");
   const stale = await events.model(model => model.stale);
   assert.ok(has(stale, "Sample second title") && !has(stale, "Sample first task"), "the pages keep the newest good read, which the other thread holds");
   assert.ok(!has(stale, "private partial data"));
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample second title");
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample repaired title"));
+  f.writeTasks(tasks("Sample repaired title"));
   const repaired = await events.model(model => !model.stale && has(model, "Sample repaired title"));
   assert.deepEqual(repaired.problems, []);
 });
@@ -256,10 +265,10 @@ test("T1215: a failed read keeps the newest good read, not an older one, marked 
 test("T1294: a read with the same content and a new time sends no second model, only a small read event; a new page gets the model with the current time at once", async t => {
   const T0 = "2026-11-29T10:00:00.000Z", T1 = "2026-11-29T10:07:00.000Z", T2 = "2026-11-29T10:09:00.000Z";
   let now = T0;
-  const f = await board(t, { clock: () => now }), events = stream(f); t.after(() => events.close());
+  const f = await boardWithTaskEvents(t, { clock: () => now }), events = stream(f); t.after(() => events.close());
   assert.equal((await events.model(model => has(model, "Sample first task"))).at, T0);
   now = T1;
-  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  f.writeTasks();
   const read = await events.find(frame => frame.event === "read");
   assert.deepEqual(read.data, { at: T1 }, "the read event carries the time of the new read");
   assert.ok(read.bytes < 80, `the read event is small: ${read.bytes} bytes`);
@@ -268,7 +277,7 @@ test("T1294: a read with the same content and a new time sends no second model, 
   const first = await fresh.find(frame => frame.event !== "app");
   assert.deepEqual([first.event, first.data.at], ["model", T1], "a new page gets the model with the time of the last read, in one event");
   now = T2;
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample changed title"));
+  f.writeTasks(tasks("Sample changed title"));
   const changed = await events.model(model => has(model, "Sample changed title"));
   assert.equal(changed.at, T2, "a new model carries its own read time");
   assert.deepEqual(events.frames.filter(frame => frame.event === "read").map(frame => frame.data.at), [T1], "no read event repeats the time that a model event carried");
@@ -277,7 +286,8 @@ test("T1294: a read with the same content and a new time sends no second model, 
 test("T1294: a page that reads its stream slowly gets the newest model and read time when it catches up, not a read time for an older model", async t => {
   let now = "2026-11-29T10:00:00.000Z";
   const keptBlocked = "the server keeps the blocked page for 1 hour here, not 30 s: it stays paused while 9 reads end, which took 17 s to 76 s on a busy Mac (F-T1294-2, F-T1294-4), and the test's own 30 s guards end the test first";
-  const f = await board(t, { clock: () => now, blockedFor: 3_600_000 }), events = stream(f); t.after(() => events.close());
+  const f = await boardWithTaskEvents(t, { clock: () => now, blockedFor: 3_600_000 });
+  const events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
   const slow = { page: pageStream() };
   const req = request({ host: "127.0.0.1", port: f.port, path: "/app/events", agent: false, headers: { Host: `127.0.0.1:${f.port}` } }, incoming => { slow.incoming = incoming; incoming.pause(); });
@@ -286,11 +296,11 @@ test("T1294: a page that reads its stream slowly gets the newest model and read 
   const wide = i => `Sample wide title ${i} ${"x".repeat(600_000)}`;
   for (let i = 1; i <= 8; i++) {
     now = `2026-11-29T10:0${i}:00.000Z`;
-    writeFileSync(join(f.project, "tasks.tsv"), tasks(wide(i)));
+    f.writeTasks(tasks(wide(i)));
     await events.model(model => has(model, `Sample wide title ${i} `));
   }
   now = "2026-11-29T10:30:00.000Z";
-  writeFileSync(join(f.project, "tasks.tsv"), readFileSync(join(f.project, "tasks.tsv")));
+  f.writeTasks();
   await events.find(frame => frame.event === "read" && frame.data.at === now);
   slow.incoming.setEncoding("utf8");
   slow.incoming.on("data", chunk => { slow.page.push(chunk); slow.model = slow.page.model; });
@@ -299,24 +309,24 @@ test("T1294: a page that reads its stream slowly gets the newest model and read 
 });
 
 test("T1215 (C7): when the answering thread stops, the request that it held gets 'reading again'; the pages answer after the next read, and a new thread reads the next change", async t => {
-  const holds = newHolds(), f = await board(t, { holds }), events = stream(f); t.after(() => events.close());
+  const holds = newHolds(), f = await boardWithTaskEvents(t, { holds }), events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
   Atomics.store(holds, 2, 1);
   const stopped = await get(f, `/app/task/${KEY}`);
   assert.deepEqual([stopped.status, stopped.body], [503, READING_AGAIN]);
   await until(async () => (await get(f, `/app/task/${KEY}`)).status === 200, "the task page answers again");
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title after the stop"));
+  f.writeTasks(tasks("Sample title after the stop"));
   await events.model(model => has(model, "Sample title after the stop"));
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample second title after the stop"));
+  f.writeTasks(tasks("Sample second title after the stop"));
   await events.model(model => has(model, "Sample second title after the stop"));
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample second title after the stop", "both threads answer and read again");
 });
 
 test("T1215: when the reading thread stops, the pages still answer from the last read, and a new thread reads the change", async t => {
-  const holds = newHolds(), f = await board(t, { holds }), events = stream(f); t.after(() => events.close());
+  const holds = newHolds(), f = await boardWithTaskEvents(t, { holds }), events = stream(f); t.after(() => events.close());
   await events.model(model => has(model, "Sample first task"));
   Atomics.store(holds, 3, 1); Atomics.store(holds, 0, 1);
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title after the reader stopped"));
+  f.writeTasks(tasks("Sample title after the reader stopped"));
   await readHeld(holds);
   assert.equal(Atomics.load(holds, 3), 0, "the reading thread stopped at the start of its read, and the new thread reads now");
   const during = await get(f, `/app/task/${KEY}`);
@@ -352,20 +362,23 @@ test("T1215 (C4): an answer from a thread is exactly its JSON, also a small one 
 });
 
 test("T1215 (C2): the light thread alone keeps the activity map: light reads go on during a full read, and the read's end keeps the newer action, in order", async t => {
-  const holds = newHolds(), f = await board(t, { holds, lightEvery: 50, logbook: { running: true } }), events = stream(f); t.after(() => events.close());
+  const holds = newHolds(), f = await boardWithTaskEvents(t, { holds, lightEvery: 50, logbook: { running: true } }), events = stream(f); t.after(() => events.close());
   const file = join(f.project, "actions", "R1.jsonl"), run = `${LOGBOOK}/R1`, slot = join(f.root, ".hooks", "slots", "slot-1");
   const nowOf = () => events.frames.filter(frame => frame.event === "activity" && frame.data[run]).map(frame => frame.data[run].now?.call ?? null);
   await events.model(model => has(model, "Sample first task"));
   await events.find(frame => frame.event === "activity" && frame.data[run]?.now?.call === "00000001");
   Atomics.store(holds, 0, 1);
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title of the held read"));
+  f.writeTasks(tasks("Sample title of the held read"));
   await readHeld(holds);
   appendFileSync(file, action(2));
+  f.notify(join(f.project, "actions"), "change", "R1.jsonl");
   const renewed = new Date(); utimesSync(slot, renewed, renewed);
+  f.notify(join(f.root, ".hooks", "slots"), "change", "slot-1");
   await events.find(frame => frame.event === "activity" && frame.data[run]?.now?.call === "00000002");
   release(holds);
   await events.model(model => has(model, "Sample title of the held read"));
   appendFileSync(file, action(3));
+  f.notify(join(f.project, "actions"), "change", "R1.jsonl");
   await events.find(frame => frame.event === "activity" && frame.data[run]?.now?.call === "00000003");
   const later = stream(f); t.after(() => later.close());
   await later.model();
@@ -384,17 +397,21 @@ test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so 
   };
   syncBuiltinESMExports();
   t.after(() => { fs.watch = original; syncBuiltinESMExports(); });
-  const holds = new Int32Array(new SharedArrayBuffer(20)), f = await board(t, { holds, lightEvery: 50, logbook: { running: true } }), events = stream(f);
+  const holds = new Int32Array(new SharedArrayBuffer(20));
+  const f = await controlledWatches(options => board(t, { ...options, holds, lightEvery: 50, logbook: { running: true } })), events = stream(f);
   t.after(() => { events.close(); Atomics.store(holds, 4, 0); Atomics.notify(holds, 4); });
   const run = `${LOGBOOK}/R1`, slot = join(f.root, ".hooks", "slots", "slot-1"), reports = join(f.project, "reports");
   await events.model(model => has(model, "Sample first task"));
   Atomics.store(holds, 4, 1);
   mkdirSync(join(f.root, ".hooks", "helpers"));
   const renewed = new Date(); utimesSync(slot, renewed, renewed);
+  f.notify(join(f.root, ".hooks"), "rename", "helpers");
+  f.notify(join(f.root, ".hooks", "slots"), "change", "slot-1");
   await readHeld(holds);
   const during = await get(f, `/app/task/${KEY}`);
   assert.deepEqual([during.status, JSON.parse(during.body).title], [200, "Sample first task"], "the light read waits after its folder walk, and the task page does not wait for it");
   mkdirSync(reports);
+  f.notify(f.project, "rename", "reports");
   await until(() => watched.includes(reports), "the next read's plan, which has the new folder, sets its watcher");
   Atomics.store(holds, 4, 0); Atomics.notify(holds, 4);
   await events.find(frame => frame.event === "activity" && frame.data[run]?.activity === lstatSync(slot).mtimeMs);
@@ -412,6 +429,21 @@ test("T1215 (F-T1215-12): after 3 stops in 5 minutes the stream gets the banner,
   const banner = await events.find(frame => frame.event === "notice");
   assert.equal(typeof banner.data.text, "string");
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample first task", "the other thread read, and it answers while the stopped one waits 30 s");
+});
+
+test("T1534 (F-T1534-5): close() never ends a thread in the middle of a read: the thread reads on, and close() ends only after the read and the thread's own exit", async t => {
+  const holds = newHolds();
+  Atomics.store(holds, 0, 1);
+  const f = await board(t, { holds, ready: false });
+  await readHeld(holds);
+  let closed = false;
+  const closing = f.server.close().then(() => { closed = true; });
+  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title that changed during the read"));
+  await until(() => Atomics.notify(holds, 0) === 1, "the held read wakes with its hold still set");
+  await readHeld(holds, 2);
+  assert.equal(closed, false, "the logbook changed during the read, so the thread read it again after close() and reached the hold a second time");
+  release(holds);
+  await within(closing, "close()");
 });
 
 test("T1215 (C5): close() stops the threads, so a process whose board closed ends by itself", t => {
