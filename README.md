@@ -26,7 +26,7 @@ Start with the [Quick start](#quick-start). Then follow one task from start to m
 
 For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 
-- Install Claude Code v2.1.295 or later and sign in, with a Claude plan or API credits ([install Claude Code](https://code.claude.com/docs/en/setup)). An older version runs sage, but a hook that fails or times out then lets a shell command run ([why](docs/guide/using-sage.md#the-merge-check-and-the-hooks-time-limit)).
+- Install Claude Code v2.1.295 or later and sign in, with a Claude plan or API credits ([install Claude Code](https://code.claude.com/docs/en/setup)). An older version runs sage, but a hook that fails or times out then lets a shell command run ([why](docs/guide/autopilot.md#when-a-check-is-slow)).
 - Install Node.js 20.19 or later (or 22.12 or later on Node 22; CI runs the tests on Node 24), git and `gh`, and log in to `gh` (`gh auth login`). sage uses `gh` and your project's GitHub remote for pull requests; without a remote, work stops at a verified branch.
 
 1. Install sage, in a terminal:
@@ -46,7 +46,7 @@ For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 4. Say what you want in the next message, for example `Fix the crash on an empty search.`
    You see: the chief frames the task, asks its product questions in one batch, then brings evidence and a pull request.
 
-sage never updates on its own: to update it, wait for a quiet moment when no agent runs, run this line of two commands in a terminal, then start a new session ([To update sage](docs/guide/using-sage.md#to-update-sage)). You get the newest version on sage's `stable` branch, which holds only reviewed changes ([how](docs/guide/how-it-works.md#where-you-get-sage-the-stable-branch)); an install from before that branch moves to it only after the first command. To stop a task or uninstall sage, see [Using sage](docs/guide/using-sage.md).
+sage never updates on its own: to update it, wait for a quiet moment when no agent runs, run this line of two commands in a terminal, then start a new session ([Update](docs/guide/install.md#update)). You get the newest version on sage's `stable` branch, which holds only reviewed changes ([how](docs/guide/how-it-works.md#where-you-get-sage-the-stable-branch)); an install from before that branch moves to it only after the first command. To stop a task, see [Stop work](docs/guide/sage-mode.md#stop-work); to uninstall sage, see [Uninstall](docs/guide/install.md#uninstall).
 ```sh
 claude plugin marketplace update sage && claude plugin update sage@sage
 ```
@@ -79,11 +79,11 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
 | `arena` in your request | Three designs from different agents, and a judge that combines the best parts ([The arena](docs/guide/how-it-works.md#the-arena)). |
 | "Take T12 from the other chief" | For a task of another live session, Claude or Codex: the chief asks you a takeover question. Your answer moves the task; its branch, pull request and verdicts stay. |
 | Nothing, when a session stops | Its work passes to the first live session that writes (pick-up). A session is stopped when it ended, when its program is surely gone (seen twice, then not running), or after 8 h with no action, no agent at work and no open question. That chief then tells you in one chat line what passed to it. |
-| "Move this project to a shared logbook" | The chief shows a preview and asks you once, then puts the open tasks of Claude and Codex in one logbook ([Shared logbooks](docs/guide/using-sage.md#shared-logbooks)). |
+| "Move this project to a shared logbook" | The chief shows a preview and asks you once, then puts the open tasks of Claude and Codex in one logbook ([Shared logbooks](docs/guide/shared-logbooks.md)). |
 | `sage mode off` | A normal session again. Autopilot goes off too. |
 | `sage help` | Every phrase, and whether sage mode and autopilot are on. |
 
-Send `sage mode`, `autopilot on`, `autopilot off`, `sage mode off` and `sage help` alone, as the whole message. Every phrase and its exact rules: [Every phrase](docs/guide/using-sage.md#every-phrase).
+Send `sage mode`, `autopilot on`, `autopilot off`, `sage mode off` and `sage help` alone, as the whole message. Every phrase and its exact rules: [Every phrase](docs/guide/sage-mode.md#every-phrase).
 
 ## Why "sage"?
 
@@ -108,7 +108,7 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 - **Each task** has a priority, P0 to P3, and the least route for its size; a risk flag adds the security review. A **cycle** is one full set of fresh reviews and QA on one commit.
 - **Findings.** A medium or high finding goes to a repair round. A low finding never blocks a merge.
 - **One core.** Claude Code and Codex share the routes, the rules, the logbook and the board, so a Claude chief and a Codex chief can work on one project ([One core for Claude and Codex](docs/guide/how-it-works.md#one-core-for-claude-and-codex)).
-- **Rules in code.** The hooks and the state tool hold the rules, and the merge check reads the verdicts ([Rules held in code](docs/design/rules-in-code.md)).
+- **Rules in code.** The hooks and the state tool hold the rules, and the merge check reads the verdicts ([What the hook does not stop](docs/guide/sandbox.md#what-the-hook-does-not-stop)).
 
 ## The board
 
@@ -139,8 +139,7 @@ Also on the board:
 ## Learn more
 
 - [Learn sage in 5 minutes](docs/guide/learn-sage.md): one small task, from your first message to a merged pull request.
-- [Using sage](docs/guide/using-sage.md): phrases, questions, milestones, shared logbooks, update, stop, [clean up old worktrees](docs/guide/using-sage.md#clean-up-worktrees), [turn on the sandbox](docs/guide/using-sage.md#turn-on-the-sandbox), uninstall and troubleshooting. Also [Team review on GitHub](docs/guide/team-review.md), [Concepts](docs/guide/concepts.md), [principles](docs/guide/principles.md) and the [FAQ](docs/guide/faq.md).
-- [Rules held in code](docs/design/rules-in-code.md): every rule that the hooks and the state tool hold, and what they do not stop.
+- The user guide, one page for each job: [install and update](docs/guide/install.md), [sage mode and the phrases](docs/guide/sage-mode.md), [answer the chief](docs/guide/questions.md), [autopilot and merges](docs/guide/autopilot.md), [tasks and milestones](docs/guide/tasks.md), [limits and settings](docs/guide/limits.md), [shared logbooks](docs/guide/shared-logbooks.md), [the sandbox](docs/guide/sandbox.md), the [reference](docs/guide/reference.md) and [troubleshooting](docs/guide/troubleshooting.md). Also [Team review on GitHub](docs/guide/team-review.md), [Concepts](docs/guide/concepts.md), [principles](docs/guide/principles.md) and the [FAQ](docs/guide/faq.md).
 - [Eval results](docs/evals/README.md): what sage measured about its own work (speed, reviews, quality, debloat), with the method, the numbers and what changed because of each study.
 - [SECURITY.md](SECURITY.md): how to report a vulnerability, and the known limits; see also the [Known limits in Codex](docs/guide/codex.md#known-limits-in-codex). The [board server](docs/guide/board.md#the-board-server) and [Remote Control](docs/guide/remote-control.md) (sessions from your phone) need macOS.
 - [What's new](https://github.com/erickb336/sage-stack/releases). The [docs index](docs/README.md) lists every page.

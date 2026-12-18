@@ -7,7 +7,7 @@ export const PHRASES = {
   "sage mode off": { sage: false, autopilot: false, what: "turns sage mode off, and autopilot with it" },
   "autopilot on": { autopilot: true, what: "turns autopilot on, while sage mode is on" },
   "autopilot off": { autopilot: false, what: "turns autopilot off" },
-  "sage help": { help: true, what: "shows this list" },
+  "sage help": { help: true, what: "lists every phrase, and whether sage mode and autopilot are on" },
 };
 const SWITCHES = Object.keys(PHRASES).filter((phrase) => !PHRASES[phrase].help);
 

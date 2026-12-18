@@ -1,0 +1,69 @@
+# Agents, limits and settings
+
+This page tells you how many agents sage runs, the limits that you can set, and the other settings of a project. You change each one by asking the chief.
+
+## The agents of a task
+
+Each task with a build gets one lead. The lead runs the build, the reviews, QA and the repair rounds with its helpers, and gives the chief one report, so the chat shows a few lines for each pull request. An investigation has no pull request, so it runs without a lead.
+
+## The limits
+
+<!-- The limits table comes from the code (scripts/guide-tables.mjs): change the code, then run npm run build. -->
+
+Settings: ask the chief, which runs `sage config <key>=<n>`. A value outside the range is refused.
+
+| Setting | Default | Range | What it counts |
+| --- | --- | --- | --- |
+| `max_agents` | 40 | 1 to 50 | The sage agents that run at once on this Mac, for all projects: leads and helpers count, chiefs do not. |
+| `cycles.small` | 1 | 1 to 10 | The clean cycles before a tiny or small task merges. |
+| `cycles.large` | 2 | 2 to 10 | The clean cycles before a large task merges. |
+| `cycles.risk` | 2 | 2 to 10 | The clean cycles before a task with a risk flag merges. |
+| `max_rounds` | 3 | 1 to 10 | The repair rounds of a task before it is held. |
+| `arena` | 3 | 1 to 50 | The candidates of an arena. |
+
+Fixed limits: only a change of the code changes them.
+
+| Limit | Value |
+| --- | --- |
+| Repair rounds that the chief gives itself on autopilot | up to round 5 |
+| Time for an admitted run's agent to start | 10 minutes |
+| sage's deadline for one hook call in Claude Code | 8 s of the host's 10 s |
+| sage's deadline for one hook call in Codex | 24 s of the host's 30 s |
+
+<!-- The end of the limits table. -->
+
+## The agent limit
+
+`max_agents` is one count for all projects on this Mac, in Claude Code and in Codex. It is in the `config.json` of the shared root (`~/.sage`).
+
+- When the Mac runs as many sage agents as the limit, the next run waits in a queue, for example `R12 is queued, place 2`. A run that ends admits the oldest queued run.
+- To change the limit, ask the chief, for example "set max_agents to 30". A lower value stops no running agent: it only holds the next one. In Codex, send the raise phrase alone ([Every phrase](sage-mode.md#every-phrase)).
+- A run that still shows "running" in an old logbook holds a place until a chief of that project ends it. The line of a queued run names the other projects that hold places.
+- Codex has a thread limit of its own. At startup, sage tells you when it is below `max_agents` ([What you need](codex.md#what-you-need)).
+
+## The models
+
+sage uses balanced model defaults: Sonnet does the UX review, the build of a tiny task and the QA of a small task, and Opus does the other roles. To change one, ask the chief, for example `sage config model.qa.small=opus`. The keys are `model.<role>`, `model.<role>.<size>` and `model.<role>.risk` (for a task with a risk flag).
+
+In Codex, every agent runs on the session's model, and the same keys give it a reasoning effort ([Model keys in Codex](codex.md#model-keys-in-codex)).
+
+## The settings of a project
+
+Ask the chief to set these. They are in the project's logbook, so they hold for every chief of the project.
+
+| Setting | What it does |
+| --- | --- |
+| `name="<name>"` | The project's name on the board. |
+| `archived=yes` or `no` | Archives or restores the project ([Archive a project](board.md#archive-a-project)). |
+| `start=sage-mode` or `normal` | Starts each new session in sage mode, or not ([Start every session in sage mode](sage-mode.md#start-every-session-in-sage-mode)). |
+| `commit_email=` and `commit_name=` | The commit identity of the agents ([The commit identity of agents](autopilot.md#the-commit-identity-of-agents)). |
+| `team_review=yes` or `no` | Holds each merge until a teammate approves it on GitHub ([Team review on GitHub](team-review.md)). |
+| `docs_paths=<globs>` | More paths that count as documentation ([What a merge needs](autopilot.md#what-a-merge-needs)). |
+| `lint_offer=never` or `ask` | Turns the lint offer off or on ([The lint offer](questions.md#the-lint-offer)). |
+| `stable=yes` or `no` | Moves the project's `stable` branch only past reviewed changes ([The stable branch](how-it-works.md#where-you-get-sage-the-stable-branch)). |
+
+## Standing orders
+
+The standing orders are short rules for a project that every agent reads before it starts. Each order has a number that never changes.
+
+To add, retire or change an order, ask the chief in your own words, for example "retire order 12, order 40 replaces it". The chief can add an order for some roles only, or for the chief only, so that each agent reads less.
