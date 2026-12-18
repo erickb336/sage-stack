@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
+import { LINK_SHAPES, makeShape } from "./fixtures/link-shapes.mjs";
 import { sandboxLine, sandboxState, sandboxStatus } from "../packages/sage-core/index.mjs";
 import { parseToml } from "../packages/sage-core/toml.mjs";
 import { sageRoot, sandboxPlaces, sandboxRows } from "../plugins/sage/skills/sage/sage.mjs";
@@ -24,6 +25,7 @@ function guideSection(provider) {
 const block = (provider, lang) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```").exec(guideSection(provider))[1];
 const CLAUDE_BLOCK = block("claude", "json"), CODEX_BLOCK = block("codex", "toml");
 const NEVER = 'approval_policy = "never"\n';
+const codexRows = (lines) => `${NEVER}${CODEX_BLOCK}`.replace(/(\[permissions\.sage\.filesystem\]\n)(?:"[^"\n]*" = "read"\n)*/, (_, head) => head + lines.map((line) => `${JSON.stringify(line)} = "read"\n`).join(""));
 
 const TEMP = tmpdir();
 const BASE = ["/tmp", "/private/tmp"].some((root) => TEMP === root || TEMP.startsWith(`${root}/`)) ? realpathSync("/var/tmp") : TEMP;
@@ -32,6 +34,7 @@ function scratch(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, "home"), project = join(home, "work", "app"), system = join(dir, "system");
   mkdirSync(join(project, ".git"), { recursive: true });
+  mkdirSync(join(home, ".config"));
   mkdirSync(system);
   const env = { HOME: home, SAGE_HOME: join(dir, "sage"), TMPDIR: join(dir, "private-temp-value") };
   const write = (file, text) => {
@@ -828,6 +831,9 @@ test("T1518: sage sandbox entries prints the 18 lines of the 17 protected places
   assert.deepEqual(denyWrite(out), DEFAULT_LINES, "a default home: ~ for the home folder, and the logbook root once");
   assert.deepEqual({ ...parseToml(printedBlock(out, "Codex, [permissions.sage.filesystem]")) }, Object.fromEntries(DEFAULT_LINES.map((line) => [line, "read"])));
   assert.deepEqual(denyWrite(blocks(tool(CLAUDE_TOOL, s.project, { ...env, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" }, "entries").stdout)), DEFAULT_LINES, "an empty setting counts as unset");
+  rmSync(join(s.home, ".config"), { recursive: true });
+  assert.deepEqual(denyWrite(blocks(tool(CLAUDE_TOOL, s.project, env, "entries").stdout)), DEFAULT_LINES.map((line) => (line === "~/.config/git" ? "~/.config" : line)), "with no ~/.config, the line is ~/.config: a command could make it as a link to elsewhere");
+  mkdirSync(join(s.home, ".config"));
   const moved = { ...env, SAGE_HOME: join(s.dir, "logbooks"), SAGE_SHARED_HOME: join(s.dir, "shared"), CLAUDE_CONFIG_DIR: join(s.dir, "claude-config"), CODEX_HOME: join(s.dir, "codex-home") };
   mkdirSync(join(s.home, "dotfiles"));
   writeFileSync(join(s.home, "dotfiles", "zprofile"), "");
@@ -855,7 +861,7 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
   s.write(join(s.managed, "managed-settings.json"), JSON.stringify(settings({ filesystem: { denyWrite: all } })));
   assert.equal(claude([]), "17 of 17 closed by your list", "the managed file counts");
   rmSync(join(s.managed, "managed-settings.json"));
-  const rows = (lines) => `${NEVER}${CODEX_BLOCK}`.replace(/(\[permissions\.sage\.filesystem\]\n)(?:"[^"\n]*" = "read"\n)*/, (_, head) => head + lines.map((line) => `${JSON.stringify(line)} = "read"\n`).join(""));
+  const rows = codexRows;
   s.codex(rows(all));
   assert.equal(s.count("codex"), "17 of 17 closed by your list");
   s.write(s.systemConfig, '[permissions.sage.filesystem]\n"~/.ssh/keys" = "write"\n');
@@ -890,29 +896,36 @@ test("T1518: the sandbox line counts the protected places that the owner's own l
   symlinkSync("dotfiles/zlogin", join(s.home, ".zlogin"));
   symlinkSync("../shared/zlogin", join(s.home, "dotfiles", "zlogin"));
   const lines = denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout));
-  assert.deepEqual(lines.filter((line) => line.endsWith("zlogin")), ["~/.zlogin", "~/dotfiles/zlogin", "~/shared/zlogin"], "F-T1518-14: a dangling link prints each link of its chain and the file that a write through it makes");
-  assert.equal(claude([...all, "~/dotfiles/zprofile"]), "16 of 17 closed by your list, open: ~/dotfiles/zlogin, ~/shared/zlogin", "the count needs the targets of a dangling link");
-  assert.equal(claude([...all, "~/dotfiles/zprofile", "~/dotfiles/zlogin", "~/shared/zlogin"]), "17 of 17 closed by your list");
+  assert.deepEqual(lines.filter((line) => /zlogin|shared/.test(line)), ["~/.zlogin", "~/dotfiles/zlogin", "~/shared"], "F-T1518-14: a dangling link prints each link of its chain and the first missing part of its end");
+  assert.equal(claude([...all, "~/dotfiles/zprofile"]), "16 of 17 closed by your list, open: ~/dotfiles/zlogin, ~/shared", "the count needs the targets of a dangling link");
+  assert.equal(claude([...all, "~/dotfiles/zprofile", "~/dotfiles/zlogin", "~/shared"]), "17 of 17 closed by your list");
 });
 
-test("F-T1518-25, F-T1518-29: a link under a linked folder counts at its real folder too, and a .. after a linked folder goes as the OS goes", (t) => {
-  const s = scratch(t), all = [s.env.SAGE_HOME, ...DEFAULT_LINES.slice(1)];
-  const claude = (list) => { const json = s.guide(); json.sandbox.filesystem.denyWrite = list; s.claude(json); return s.count("claude"); };
-  mkdirSync(join(s.home, "real-config"));
-  symlinkSync("real-config", join(s.home, ".config"));
-  symlinkSync("gitreal", join(s.home, "real-config", "git"));
-  mkdirSync(join(s.home, "repo", "dots"), { recursive: true });
-  symlinkSync("repo/dots", join(s.home, "dots"));
-  symlinkSync("dots/../zshrc_real", join(s.home, ".zshrc"));
-  const more = denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout)).filter((line) => /config\/git|zshrc/.test(line));
-  const full = [...all, ...more];
-  assert.equal(claude(full.filter((line) => line !== "~/real-config/git")), "16 of 17 closed by your list, open: ~/real-config/git", "F-T1518-25: a command can replace the link at its real folder");
-  assert.deepEqual(more, ["~/.config/git", "~/real-config/git", "~/real-config/gitreal", "~/.zshrc", "~/repo/zshrc_real"], "F-T1518-25, F-T1518-29: each link of a chain at its real folder, and a .. after a linked folder as the OS goes");
-  assert.equal(claude(full), "17 of 17 closed by your list");
+test("F-T1518-14, -25, -29, -30, -33, -35: for each link shape, the entries name each link on the OS's way and the first part that is no folder, and each provider's count opens the place when the list misses one of them", (t) => {
+  for (const [name, shape] of Object.entries(LINK_SHAPES)) {
+    const s = scratch(t), printed = () => denyWrite(blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout));
+    const plain = printed();
+    if (shape.links[".config"]) rmSync(join(s.home, ".config"), { recursive: true });
+    makeShape(s.home, shape);
+    const full = printed();
+    assert.deepEqual(full.filter((line) => !plain.includes(line)), shape.lines, name);
+    for (const line of [undefined, ...shape.lines]) {
+      const list = full.filter((other) => other !== line), json = s.guide();
+      json.sandbox.filesystem.denyWrite = list;
+      s.claude(json);
+      s.codex(codexRows(list));
+      for (const provider of ["claude", "codex"]) {
+        const count = s.count(provider);
+        if (line) assert.ok(count.startsWith("16 of 17 closed by your list, open: ") && count.split(", open: ")[1].split(", ").includes(line), `${name}, ${provider}, without ${line}: ${count}`);
+        else assert.equal(count, "17 of 17 closed by your list", `${name}, ${provider}`);
+      }
+    }
+  }
 });
 
 test("F-T1518-20: with no SAGE_HOME, an empty CLAUDE_CONFIG_DIR or CODEX_HOME counts as unset for the logbook line too, in both plugins", (t) => {
   const s = scratch(t), env = { HOME: s.home, TMPDIR: s.env.TMPDIR, CLAUDE_CONFIG_DIR: "", CODEX_HOME: "" };
+  for (const folder of [".claude", ".codex"]) mkdirSync(join(s.home, folder));
   for (const file of [CLAUDE_TOOL, CODEX_TOOL]) assert.deepEqual(denyWrite(blocks(tool(file, s.project, env, "entries").stdout)), DEFAULT_LINES, file);
   const empty = { ...env, SAGE_HOME: "" };
   assert.deepEqual([sageRoot(empty), codexTool.sageRoot(empty), modeDirectory(empty)], [join(s.home, ".claude", "sage"), join(s.home, ".codex", "sage"), join(s.home, ".codex", "sage", ".hooks", "codex")], "F-T1518-28: the logbook roots and the Codex hook state too, never a relative sage folder");

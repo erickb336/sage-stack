@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, lstatSync, lutimesSync, mkdirSync, openSync, readlinkSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, lutimesSync, openSync, readlinkSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const HOME_FILES = [".ssh", ".gitconfig", ".config/git", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
 export function protectedPlaces(roots, env = process.env, folders = {}) {
@@ -17,11 +17,21 @@ export function protectedPlaces(roots, env = process.env, folders = {}) {
 }
 
 export const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
-const realOf = (path) => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(realOf(dirname(path)), basename(path)); } };
+const othersOnly = (folder) => { const { uid, mode } = statSync(folder); return uid !== process.getuid?.() && !(mode & 0o022); };
 const linesOf = (row) => {
-  const chain = [row.path];
-  for (let link; chain.length <= 40; chain.push(isAbsolute(link) ? link : `${dirname(chain.at(-1))}${sep}${link}`)) try { link = readlinkSync(chain.at(-1)); } catch { break; }
-  return [...new Set([row.path, ...chain.map((path) => join(realOf(dirname(path)), basename(path)))])];
+  const lines = [row.path], parts = row.path.split(sep);
+  for (let at = sep, links = 0, next, stat; parts.length && links <= 40; stat = undefined) {
+    try { stat = lstatSync((next = join(at, parts.shift()))); } catch {}
+    if (stat?.isDirectory() && parts.length) at = next;
+    else if (!stat?.isSymbolicLink()) return [...new Set([...lines, next])];
+    else {
+      const text = readlinkSync(next);
+      if (!othersOnly(at)) lines.push(next);
+      parts.unshift(...text.split(sep));
+      [at, links] = [isAbsolute(text) ? sep : at, links + 1];
+    }
+  }
+  return [...new Set(lines)];
 };
 const outermost = (lines) => [...new Set(lines)].filter((line, _, all) => !all.some((other) => other !== line && within(line, other)));
 export const placeLines = (rows) => outermost(rows.flatMap(linesOf));
@@ -40,14 +50,12 @@ const tryPlace = (path) => {
   try { lutimesSync(path, Number(stat.atimeNs) / 1e9, Number(stat.mtimeNs) / 1e9); return "open"; } catch (error) { return REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
 };
 const makeFile = (path) => closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
-const tryMissing = (path) => {
-  let made, state;
-  try { made = mkdirSync(dirname(path), { recursive: true }); makeFile(path); state = "open"; unlinkSync(path); } catch (error) { state = state ? `open, and the probe could not remove the file that it made (${error.code})` : REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
-  if (made) rmSync(made, { recursive: true, force: true });
-  return state;
+const tryMissing = (path, show) => {
+  try { makeFile(path); } catch (error) { return REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
+  try { unlinkSync(path); return "open"; } catch (error) { return `open, and the probe could not remove the file that it made: ${show(path)} (${error.code})`; }
 };
-export function sandboxProbe(rows, env = process.env, markers = []) {
-  const show = showHome(env), logbook = rows.findLast((row) => row.place === "the logbook" && existsSync(row.path))?.path;
+export function sandboxProbe(rows, env = process.env, places = {}) {
+  const show = showHome(env), markers = Object.values(places).map((place) => place.marker), logbook = rows.findLast((row) => row.place === "the logbook" && existsSync(row.path))?.path;
   if (!logbook) return "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed. Run sage init in the project first, then run the probe again.";
   const check = join(logbook, `.sage-probe-${randomBytes(8).toString("hex")}`);
   try {
@@ -57,7 +65,7 @@ export function sandboxProbe(rows, env = process.env, markers = []) {
     const states = new Map();
     for (const row of rows) {
       const lines = linesOf(row), found = lines.map(tryPlace);
-      if (found[0] !== "not present" && found.at(-1) === "not present") found.push(tryMissing(lines.at(-1)));
+      if (found[0] !== "not present" && found.at(-1) === "not present") found.push(tryMissing(lines.at(-1), show));
       states.set(row.place, [...(states.get(row.place) ?? []), ...found]);
     }
     const all = [...states].map(([place, list]) => [place, list.find((state) => state !== "not present" && state !== "refused") ?? (list.includes("refused") ? "refused" : "not present")]);

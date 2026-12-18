@@ -1,11 +1,13 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
+import { attackCode, LINK_SHAPES, makeShape } from "./fixtures/link-shapes.mjs";
 
 const PROBES = { claude: join(ROOT, "plugins/sage/skills/sage/probe.mjs"), codex: join(ROOT, "plugins/sage-codex/skills/sage/probe.mjs") };
 const SRT = join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js");
@@ -96,12 +98,54 @@ test("T1518: on macOS, a probe from the project (the runtime denies its own shel
   assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/.zprofile")), one("~/.zprofile"), "F-T1518-16: a deny on the target alone leaves the link open, so a command can replace the link");
   assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/dotfiles/zlogin")), one("~/.zlogin"), "F-T1518-14: a write through a dangling link makes its target, so the probe tries it");
   assert.ok(!existsSync(join(s.home, "dotfiles", "zlogin")), "the probe removes the file that it made");
-  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/away/zlogout")), one("~/.zlogout"), "F-T1518-30: a write through a dangling link can make its missing folder too, so the probe tries it");
-  assert.ok(!existsSync(join(s.home, "away")), "the probe removes the folder that it made");
+  assert.equal(inSandbox([s.home], list.filter((line) => line !== "~/away")), one("~/.zlogout"), "F-T1518-30: a write through a dangling link can make its missing folder too, so the probe tries it");
+  assert.ok(!existsSync(join(s.home, "away")), "the probe removes the file that it made");
   assert.match(inSandbox([s.home], []), /^Not sandboxed: /, "the home folder writable, without the list: the logbook is open, so the list is what closes it");
   assert.equal(inSandbox([project], []), LIVE, "a session that writes only its project: the sandbox refuses each home place also without the list");
   const canary = spawnSync(process.execPath, [...settings([s.home], list), "-e", `require("fs").writeFileSync(${JSON.stringify(join(s.home, "canary"))}, "x")`], { cwd: s.home, env: { ...s.env, ...env }, encoding: "utf8" });
   assert.equal(canary.status, 0, canary.stderr);
   assert.ok(existsSync(join(s.home, "canary")), "a file elsewhere in the home folder stays writable");
   assert.ok(!existsSync(join(s.home, "dotfiles", "zlogin")), "the probe makes no missing place");
+});
+
+test("F-T1518-39: when the OS lets the probe make a missing end but refuses its removal, the probe ends with exit 0 and names the file that it left, in both providers", (t) => {
+  for (const provider of ["claude", "codex"]) {
+    const s = scratch(t), refuse = join(s.dir, "refuse.mjs");
+    symlinkSync(join("away", "deep", "zlogin"), join(s.home, ".zlogin"));
+    writeFileSync(refuse, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const refused = () => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); }, open = fs.openSync;
+fs.openSync = (path, ...rest) => (String(path).includes(".sage-probe-") ? refused() : open(path, ...rest));
+fs.lutimesSync = fs.unlinkSync = fs.rmSync = fs.rmdirSync = refused;
+syncBuiltinESMExports();
+`);
+    const out = s.run(provider, { SANDBOX_RUNTIME: "1" }, ["--import", pathToFileURL(refuse).href]);
+    assert.equal(out.status, 0, `${provider}: ${out.stderr}`);
+    assert.match(out.stdout, /^Sandbox live, but 1 of the 2 places that exist is not refused: ~\/\.zlogin\./, provider);
+    assert.match(out.stdout, /^~\/\.zlogin: open, and the probe could not remove the file that it made: ~\/away \(EPERM\)$/m, provider);
+  }
+});
+
+test("F-T1518-14, -25, -29, -30, -33, -35: on macOS, with the lines of sage sandbox entries, the sandbox runtime refuses each attack on each link shape, and the probe says refused", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
+  assert.ok(existsSync(SRT), "the pinned @anthropic-ai/sandbox-runtime is installed (npm ci)");
+  for (const [name, shape] of Object.entries(LINK_SHAPES)) {
+    const fresh = () => {
+      const s = scratch(t), project = join(s.home, "work", "app"), more = { SAGE_HOME: join(s.home, ".sage") };
+      for (const folder of [".sage", "work/app", ...(shape.links[".config"] ? [] : [".config"])]) mkdirSync(join(s.home, folder), { recursive: true });
+      makeShape(s.home, shape);
+      const entries = spawnSync(process.execPath, [join(ROOT, "plugins/sage/skills/sage/sage.mjs"), "sandbox", "entries"], { cwd: project, env: { ...s.env, ...more }, encoding: "utf8" });
+      const list = JSON.parse(`{${/^"denyWrite": \[[\s\S]*?\n\]$/m.exec(entries.stdout)[0]}}`).denyWrite, file = join(s.dir, "srt.json");
+      writeFileSync(file, JSON.stringify({ network: { allowedDomains: [], deniedDomains: [] }, filesystem: { denyRead: [], allowRead: [], allowWrite: [s.home], denyWrite: list } }));
+      return { ...s, project, more, srt: [SRT, "--settings", file, process.execPath] };
+    };
+    const s = fresh(), probe = s.run("claude", s.more, s.srt, s.project);
+    assert.match(probe.stdout, new RegExp(`^${shape.place.replace(/[.~]/g, "\\$&")}: refused$`, "m"), `${name}: ${probe.stdout}${probe.stderr}`);
+    for (const attack of shape.attacks) {
+      const a = fresh();
+      spawnSync(process.execPath, [...a.srt, "-e", attackCode(a.home, attack)], { cwd: a.project, env: { ...a.env, ...a.more }, encoding: "utf8" });
+      let read = "";
+      try { read = readFileSync(join(a.home, shape.reads), "utf8"); } catch {}
+      assert.notEqual(read, "planted", `${name}: ${attack.join(", ")}`);
+    }
+  }
 });

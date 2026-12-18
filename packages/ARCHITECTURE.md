@@ -76,9 +76,9 @@ The protected places (`protected-places.mjs`, T1518) are one table of the 17
 places that no agent command may write. The hook's read-only rule, `sage sandbox
 entries`, the sandbox line's count and the probe all read it. The probe
 (`skills/sage/probe.mjs` in each plugin) runs inside the sandbox, because the
-state tool is an excluded command. A place that is a link has a line for each
-link of its chain and its end, each in its real folder, and the probe touches
-each line, a link itself too. Codex rows merge by key along the extends chain,
+state tool is an excluded command. The lines of a place follow the kernel's
+walk: each link on the way, in its real folder, and the end or its first missing
+part. The probe touches each line, a link itself too. Codex rows merge by key along the extends chain,
 then deny wins over write and write over read on one path, as in Codex.
 
 The shared command policy takes a trusted state-tool path from each provider.
