@@ -33,9 +33,8 @@ function snapshot(directory) {
   }));
 }
 function fixture(t) {
-  const dir = tempDir("sage-board-acceptance-"), project = join(dir, "project"), root = join(dir, "source-sample"), book = join(root, "project-abcdef");
+  const dir = tempDir("sage-board-acceptance-", t), project = join(dir, "project"), root = join(dir, "source-sample"), book = join(root, "project-abcdef");
   mkdirSync(project); mkdirSync(book, { recursive: true });
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of Object.keys(HEADERS)) table(book, name, name === "tasks" ? [task("T1", "framed")] : []);
   writeFileSync(join(book, "checkout.txt"), `${project}\n`);
   const sources = [{ id: "sample", path: root, label: "Source sample" }], tool = createStateTool({ defaultRoot: () => root });

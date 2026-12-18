@@ -1,8 +1,8 @@
-import { tempDir } from "./test-env.mjs";
+import { homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,9 +25,7 @@ const LAUNCHER = [fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", im
 
 function world(t, pids = {}) {
   const base = tempDir("sage-pickup-", t);
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"),
-    SAGE_TEST_PIDS: JSON.stringify(pids), SAGE_TEST_MACHINE_ID: "test-machine", SAGE_TEST_BOOT: String(STARTED - HOUR) };
-  delete env.SAGE_HOME;
+  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: JSON.stringify(pids), SAGE_TEST_BOOT: String(STARTED - HOUR) });
   const project = join(base, "project");
   mkdirSync(project);
   const head = installMergeHead(project);

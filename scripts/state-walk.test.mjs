@@ -1,4 +1,4 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitEnv, gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,10 +15,7 @@ const TABLES = ["tasks", "runs", "decisions"];
 function world(t) {
   const base = tempDir("sage-state-walk-", t);
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine" };
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const project = gitRepo(join(base, "project"));
   const as = backedSage(claude, project, env);
   const dir = as("init").replace(/^\S+ /, "");
   const files = () => TABLES.map((name) => (existsSync(join(dir, `${name}.tsv`)) ? readFileSync(join(dir, `${name}.tsv`)) : null));

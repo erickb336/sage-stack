@@ -1,8 +1,7 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitRepo, homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,12 +14,8 @@ const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function world(t) {
   const base = tempDir("sage-design-gate-", t);
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine" };
-  delete env.SAGE_HOME;
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees") });
+  const project = gitRepo(join(base, "project"));
   claude.sage(["link", "--separate", "--project", project], env);
   const dir = claude.storeDir(project, env), chief = claude.chiefFor(project, "s-a", env);
   const as = (...args) => claude.sage([...args, "--project", project, "--chief", chief], env);

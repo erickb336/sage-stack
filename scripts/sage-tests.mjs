@@ -43,7 +43,7 @@ function testEnv(vars = {}) {
 }
 
 function store(home = tempDir("sage-home-"), name = "sage-project-", extra = {}) {
-  const project = mkdtempSync(join(tmpdir(), name));
+  const project = tempDir(name);
   const pids = {};
   let prepared = false;
   const env = () => testEnv({ SAGE_HOME: home, SAGE_TEST_PIDS: JSON.stringify(pids), ...extra });
@@ -2488,9 +2488,9 @@ test("F-R50-3: the merge check reads each table once and groups it by task, so i
     enlist(s.home, "zz-many");
     let ms = Infinity;
     for (let i = 0; i < 3; i++) {
-      const t = process.cpuUsage();
+      const cpuStart = process.cpuUsage();
       const { ok, reason } = mergeCheck(SHA, { SAGE_HOME: s.home });
-      const { user, system } = process.cpuUsage(t);
+      const { user, system } = process.cpuUsage(cpuStart);
       assert.deepEqual([ok, reason.slice(0, 50)], [true, `${n} tasks have verdicts on 6f7d487, and each must pass`.slice(0, 50)]);
       ms = Math.min(ms, (user + system) / 1000);
     }
@@ -3481,9 +3481,9 @@ test("R1124-2: the merge check of dense waits in one merge is linear: 60 tasks, 
   assert.equal(child.error, undefined, "the merge check ended inside the hook's 10 s");
   assert.match(child.stdout, /^60 tasks have verdicts on 6f7d487 or belong to PR 5, and each must pass: /);
   const { mergeCheck } = await import(LIB);
-  const t = process.cpuUsage();
+  const cpuStart = process.cpuUsage();
   const { ok } = mergeCheck(SHA, { SAGE_HOME: s.home, HOME: s.home, PATH: process.env.PATH }, { pr: "5", project: s.project });
-  const { user, system } = process.cpuUsage(t);
+  const { user, system } = process.cpuUsage(cpuStart);
   assert.equal(ok, true);
   assert.ok((user + system) / 1000 < 1000, `60 dense tasks: ${((user + system) / 1000).toFixed(1)} ms of CPU time (timing-ok: CPU time, a bound about 100 times the linear check's, and an exponential one takes minutes)`);
   write((id) => (id === "T1" ? "abandoned" : "verified"));

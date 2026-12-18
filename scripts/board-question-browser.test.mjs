@@ -1,7 +1,6 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { tmpdir } from "node:os";
@@ -53,10 +52,7 @@ async function openBoard(t, viewport = { width: 1440, height: 1000 }, { refuse, 
     SAGE_HOOKS_STATE: join(base, "hook-state"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   Object.assign(process.env, env);
   const addProject = name => {
-    const project = join(base, name);
-    mkdirSync(project);
-    execFileSync("git", ["init", "-q", "-b", "main", project]);
-    execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+    const project = gitRepo(join(base, name));
     claude.sage(["link", "--separate", "--project", project], env);
     const dir = claude.storeDir(project, env), now = Date.now(), iso = ms => new Date(ms).toISOString();
     writeFileSync(join(dir, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\tclaude\tclaude-1\t${iso(now - 3 * 3600_000)}\nC2\tcodex\tcodex-1\t${iso(now - 2 * 3600_000)}\n`);

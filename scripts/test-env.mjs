@@ -55,7 +55,6 @@ process.on("exit", () => {
   process.exitCode = 1;
 });
 
-// The shared test setup: one temp folder, scratch homes and a git project, so that no test file copies them.
 const temps = [];
 process.on("exit", () => { for (const dir of temps) rmSync(dir, { recursive: true, force: true }); });
 export function tempDir(prefix, t) {

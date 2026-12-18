@@ -1,13 +1,12 @@
-import "./test-env.mjs";
+import { homeEnv, tempDir } from "./test-env.mjs";
 import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chiefFor, keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { reportFor } from "./verdict-backing.mjs";
@@ -15,18 +14,14 @@ import { reportFor } from "./verdict-backing.mjs";
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 const SHA = fixtureHead;
-const temps = [];
-const temp = (prefix) => (temps.push(mkdtempSync(join(tmpdir(), prefix))), temps.at(-1));
-after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 const LARGE = [["review-clean", "code-reviewer"], ["security-clean", "security-reviewer"], ["ux-clean", "ux-reviewer"], ["qa-pass", "qa"]];
 
 function large(...risk) {
-  const base = temp("sage-cleared-"), project = join(base, "project");
+  const base = tempDir("sage-cleared-"), project = join(base, "project");
   mkdirSync(project);
   installMergeHead(project);
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` };
-  delete env.SAGE_HOME;
+  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` });
   const cli = (args) => spawnSync("node", [TOOL, ...args, "--project", project], { env, encoding: "utf8", timeout: 60_000 });
   const expect = (status) => (...args) => {
     const r = cli(args);

@@ -1,8 +1,8 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitEnv, gitRepo, homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,12 +14,8 @@ const OPTIONS = "merge as it is|one more round|keep held";
 
 function world(t) {
   const base = tempDir("sage-round-hold-", t);
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine" };
-  delete env.SAGE_HOME;
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees") });
+  const project = gitRepo(join(base, "project"));
   claude.sage(["link", "--separate", "--project", project], env);
   const dir = claude.storeDir(project, env), chief = claude.chiefFor(project, "s-a", env);
   const cli = (...args) => claude.sage([...args, "--project", project, ...(args.some((a) => a.startsWith("--lead")) ? [] : ["--chief", chief])], env);

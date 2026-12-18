@@ -1,7 +1,7 @@
 import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs, { appendFileSync, chmodSync, linkSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";

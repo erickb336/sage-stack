@@ -1,12 +1,11 @@
-import "./test-env.mjs";
+import { homeEnv, tempDir } from "./test-env.mjs";
 import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chiefFor, keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { reportFor } from "./verdict-backing.mjs";
@@ -14,16 +13,12 @@ import { reportFor } from "./verdict-backing.mjs";
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
 const SHA = fixtureHead;
-const temps = [];
-const temp = (prefix) => (temps.push(mkdtempSync(join(tmpdir(), prefix))), temps.at(-1));
-after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function reviewed(findings) {
-  const base = temp("sage-moved-"), project = join(base, "project");
+  const base = tempDir("sage-moved-"), project = join(base, "project");
   mkdirSync(project);
   installMergeHead(project);
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` };
-  delete env.SAGE_HOME;
+  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` });
   const cli = (args) => spawnSync("node", [TOOL, ...args, "--project", project], { env, encoding: "utf8", timeout: 60_000 });
   const expect = (status) => (...args) => {
     const r = cli(args);
@@ -171,11 +166,10 @@ test("T1364 (F-T1364-1): the new key of a move row with a reason first is never 
 });
 
 function movedIn({ source = "code-reviewer", into = "briefed", severity = "medium" } = {}) {
-  const base = temp("sage-moved-in-"), project = join(base, "project");
+  const base = tempDir("sage-moved-in-"), project = join(base, "project");
   mkdirSync(project);
   installMergeHead(project);
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` };
-  delete env.SAGE_HOME;
+  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_KILLS: join(base, "kills"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}` });
   const cli = (args) => spawnSync("node", [TOOL, ...args, "--project", project], { env, encoding: "utf8", timeout: 60_000 });
   const expect = (status) => (...args) => {
     const r = cli(args);

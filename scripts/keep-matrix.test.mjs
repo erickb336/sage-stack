@@ -1,4 +1,4 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitEnv, gitRepo, homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -35,9 +35,7 @@ symlinkSync(SYSTEM.map((dir) => join(dir, "git")).find((file) => existsSync(file
 const TEMP_FOLDERS = [tmpdir(), "/tmp"].map((dir) => realpathSync(dir));
 const tempFakeFolder = (dir) => { try { const real = realpathSync(dir); return TEMP_FOLDERS.some((temp) => real === temp || real.startsWith(`${temp}/`)); } catch { return false; } };
 const PATH = [FAKES, ...SYSTEM.filter((dir) => !existsSync(join(dir, "gh")) && !existsSync(join(dir, "gh.exe")) && !dir.startsWith("/opt/homebrew") && !tempFakeFolder(dir))].join(":");
-const env = { ...process.env, PATH, HOME: join(BASE, "home"), CLAUDE_CONFIG_DIR: join(BASE, "claude"), CODEX_HOME: join(BASE, "codex"),
-  SAGE_SHARED_HOME: join(BASE, "shared"), SAGE_WORKTREES: join(BASE, "worktrees"), SAGE_HOOKS_STATE: join(BASE, "hooks"), SAGE_TEST_PIDS: "{}" };
-delete env.SAGE_HOME;
+const env = homeEnv(BASE, { PATH, SAGE_WORKTREES: join(BASE, "worktrees"), SAGE_HOOKS_STATE: join(BASE, "hooks") });
 mkdirSync(env.HOME);
 
 test("T815: the fake gh answers first, and no real gh is on the hooks' PATH", () => {
@@ -49,8 +47,7 @@ test("T815: the fake gh answers first, and no real gh is on the hooks' PATH", ()
 
 const PROJECT = join(BASE, "project"), TREE = join(BASE, "tree");
 mkdirSync(PROJECT);
-execFileSync("git", ["init", "-q", "-b", "main", PROJECT]);
-execFileSync("git", ["-C", PROJECT, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+gitRepo(PROJECT);
 execFileSync("git", ["-C", PROJECT, "remote", "add", "origin", "https://github.com/acme/project.git"]);
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", join(BASE, "origin.git")]);
 execFileSync("git", ["-C", PROJECT, "config", `url.${join(BASE, "origin.git")}.insteadOf`, "https://github.com/acme/project.git"]);

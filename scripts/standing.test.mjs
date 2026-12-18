@@ -1,8 +1,7 @@
-import { tempDir } from "./test-env.mjs";
+import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -10,10 +9,7 @@ import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 function scratch(t) {
   const base = tempDir("sage-standing-", t);
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}" };
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"]);
+  const project = gitRepo(join(base, "project"));
   return { env, project };
 }
 const ORDERS = "# Standing orders\n\nIntro line.\n\n1. One.\n2. Two.\n   The rest of two.\n3. Three.\n\n## From another logbook\n\n4. Four.\n";

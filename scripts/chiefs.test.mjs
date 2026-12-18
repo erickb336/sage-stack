@@ -1,10 +1,10 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitEnv, gitRepo, tempDir } from "./test-env.mjs";
 import { fixtureHead, installMergeHead } from "./fixtures/merge-head.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -34,10 +34,7 @@ function scratch(t, keepSageHome = false) {
   const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}" };
   if (keepSageHome) env.SAGE_HOME = join(base, "sage");
   else delete env.SAGE_HOME;
-  const project = join(base, "project");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const project = gitRepo(join(base, "project"));
   installMergeHead(project);
   return { base, env, project };
 }
@@ -1093,8 +1090,7 @@ test("T1491: a fresh Claude session in sage mode gets its first sample, because 
   assert.match(w.bash("preview --json x --lead R1", "old", { agent_id: "lead-1", agent_type: "sage:lead" }), /"preview" is not on a lead's list/);
   assert.match(w.bash("preview --json x", "old", { agent_id: "impl-1", agent_type: "sage:implementer" }), /"preview" writes the logbook, or is not a read command/);
   const other = join(w.base, "other");
-  execFileSync("git", ["init", "-q", "-b", "main", other]);
-  execFileSync("git", ["-C", other, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  gitRepo(other);
   assert.equal(w.bash(line(args(other, picker)), "s1"), undefined, "an unshared logbook has no chief for the hook to name");
   assert.match(owned(w, "Claude", ...args(other, picker)).stderr, /preview needs an existing chief of this shared project/);
   claude.sage(["link", "--separate", "--project", other], w.env);
@@ -1414,26 +1410,24 @@ function setCheckout(w, id, value) {
   writeFileSync(join(w.dir, "runs.tsv"), [head, ...lines.map((line) => { const cells = line.split("\t"); if (cells[0] === id) cells[k] = value; return cells.join("\t"); })].join("\n") + "\n");
 }
 
-for (const [name, own, other] of pairs.slice(0, 1)) {
-  test(`T625 (${name}): a shared run add saves the main checkout, also from a linked worktree; a legacy logbook gets no checkout column`, (t) => {
-    const w = world(t, own, other), main = realpathSync(w.project), linked = join(w.base, "linked");
-    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
-    w.owner("run", "add", "T1", "--role", "qa");
-    git("-C", main, "worktree", "add", "-q", "-b", "linked", linked);
-    own.sage(["run", "add", "T1", "--role", "code-reviewer", "--project", linked, "--chief", w.chief], w.env);
-    assert.equal(header(w.cells("runs")).at(-1), "checkout");
-    assert.equal(row(w.cells("runs"), "R1").checkout, main);
-    assert.equal(row(w.cells("runs"), "R2").checkout, main, "the main checkout, not the worktree");
-    const l = scratch(t), run = (...args) => own.sage([...args, "--project", l.project], l.env);
-    run("init");
-    run("task", "add", "--name", tname(), "--title", "a", ...ADD);
-    const runs = join(own.storeDir(l.project, l.env), "runs.tsv"), before = header(readFileSync(runs, "utf8"));
-    run("run", "add", "T1", "--role", "qa");
-    assert.deepEqual(header(readFileSync(runs, "utf8")), before, "the header stays");
-    assert.ok(!before.includes("checkout") && before.includes("model"));
-    assert.equal(row(readFileSync(runs, "utf8"), "R1").checkout, undefined);
-  });
-}
+test(`T625 (Claude): a shared run add saves the main checkout, also from a linked worktree; a legacy logbook gets no checkout column`, (t) => {
+  const w = world(t, claude, codex), main = realpathSync(w.project), linked = join(w.base, "linked");
+  w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.owner("run", "add", "T1", "--role", "qa");
+  git("-C", main, "worktree", "add", "-q", "-b", "linked", linked);
+  claude.sage(["run", "add", "T1", "--role", "code-reviewer", "--project", linked, "--chief", w.chief], w.env);
+  assert.equal(header(w.cells("runs")).at(-1), "checkout");
+  assert.equal(row(w.cells("runs"), "R1").checkout, main);
+  assert.equal(row(w.cells("runs"), "R2").checkout, main, "the main checkout, not the worktree");
+  const l = scratch(t), run = (...args) => claude.sage([...args, "--project", l.project], l.env);
+  run("init");
+  run("task", "add", "--name", tname(), "--title", "a", ...ADD);
+  const runs = join(claude.storeDir(l.project, l.env), "runs.tsv"), before = header(readFileSync(runs, "utf8"));
+  run("run", "add", "T1", "--role", "qa");
+  assert.deepEqual(header(readFileSync(runs, "utf8")), before, "the header stays");
+  assert.ok(!before.includes("checkout") && before.includes("model"));
+  assert.equal(row(readFileSync(runs, "utf8"), "R1").checkout, undefined);
+});
 
 
 test("T625: the review reads the branch in the checkout of its writer run, from another clone of the logbook too", (t) => {
@@ -1686,19 +1680,17 @@ for (const [name, own, other] of pairs) {
   });
 }
 
-for (const [name, tool] of [["Claude", claude]]) {
-  test(`T901: a legacy ${name} logbook with a damaged table: a plain push passes as before, because no shared-push read runs`, (t) => {
-    const w = pushWorld(t);
-    w.sage(tool, "init");
-    w.sage(tool, "task", "add", "--name", tname(), "--title", "a", ...ADD);
-    w.sage(tool, "task", "T1", "set", "branch=sage/t1-a");
-    writeFileSync(join(tool.storeDir(w.project, w.env), "findings.tsv"), "");
-    for (const hook of [claude, codex]) for (const agent of [false, true]) {
-      assert.equal(w.push(hook, `git -C ${w.tree} push -u origin sage/t1-a`, agent), undefined, `${providerOf(hook)}${agent ? "'s agent" : ""}: a legacy logbook`);
-      assert.match(w.push(hook, `git -C ${w.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
-    }
-  });
-}
+test(`T901: a legacy Claude logbook with a damaged table: a plain push passes as before, because no shared-push read runs`, (t) => {
+  const w = pushWorld(t);
+  w.sage(claude, "init");
+  w.sage(claude, "task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.sage(claude, "task", "T1", "set", "branch=sage/t1-a");
+  writeFileSync(join(claude.storeDir(w.project, w.env), "findings.tsv"), "");
+  for (const hook of [claude, codex]) for (const agent of [false, true]) {
+    assert.equal(w.push(hook, `git -C ${w.tree} push -u origin sage/t1-a`, agent), undefined, `${providerOf(hook)}${agent ? "'s agent" : ""}: a legacy logbook`);
+    assert.match(w.push(hook, `git -C ${w.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
+  }
+});
 
 function autopilot(w, name, on) {
   if (name === "Codex" && on) return codexAutopilot(modeDirectory(w.env), stateKey, "session-a");
@@ -1784,23 +1776,21 @@ for (const [name, own, other] of pairs) {
   });
 }
 
-for (const [name, own, other] of pairs.slice(0, 1)) {
-  test(`${name}: T1136 R3: config archived= alone is the owner's act: no chief needed, either chief may, a lead may not; other keys with it still need a chief`, (t) => {
-    const w = world(t, own, other);
-    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
-    w.owner("task", "T1", "set", "state=briefed");
-    w.owner("run", "add", "T1", "--role", "lead");
-    assert.deepEqual(["archived=yes", "archived=no"].map((kv) => writerClass("config", [kv]).kind), ["owner", "owner"]);
-    assert.deepEqual([writerClass("config", ["archived=yes", "name=x"]).kind, writerClass("config", ["name=x"]).kind], ["any", "any"]);
-    const before = w.tables();
-    assert.throws(() => w.lead("R1", "config", "archived=yes"), /"config" is not on a lead's list/);
-    assert.throws(() => w.nobody("config", "archived=yes", "name=x"), NO_CHIEF);
-    assert.equal(w.tables(), before, "a refused archive writes nothing");
-    assert.match(w.nobody("config", "archived=yes"), /^name= archived=yes start=normal\nArchived: /);
-    assert.match(w.intruder("config", "archived=no"), /^name= archived=no start=normal\nRestored: /, "the other chief writes the owner's restore too");
-    assert.deepEqual(w.cells("decisions").trim().split("\n").slice(-2).map((line) => line.split("\t").slice(1, 3)), [["", "project archived"], ["", "project restored"]]);
-  });
-}
+test(`Claude: T1136 R3: config archived= alone is the owner's act: no chief needed, either chief may, a lead may not; other keys with it still need a chief`, (t) => {
+  const w = world(t, claude, codex);
+  w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.owner("task", "T1", "set", "state=briefed");
+  w.owner("run", "add", "T1", "--role", "lead");
+  assert.deepEqual(["archived=yes", "archived=no"].map((kv) => writerClass("config", [kv]).kind), ["owner", "owner"]);
+  assert.deepEqual([writerClass("config", ["archived=yes", "name=x"]).kind, writerClass("config", ["name=x"]).kind], ["any", "any"]);
+  const before = w.tables();
+  assert.throws(() => w.lead("R1", "config", "archived=yes"), /"config" is not on a lead's list/);
+  assert.throws(() => w.nobody("config", "archived=yes", "name=x"), NO_CHIEF);
+  assert.equal(w.tables(), before, "a refused archive writes nothing");
+  assert.match(w.nobody("config", "archived=yes"), /^name= archived=yes start=normal\nArchived: /);
+  assert.match(w.intruder("config", "archived=no"), /^name= archived=no start=normal\nRestored: /, "the other chief writes the owner's restore too");
+  assert.deepEqual(w.cells("decisions").trim().split("\n").slice(-2).map((line) => line.split("\t").slice(1, 3)), [["", "project archived"], ["", "project restored"]]);
+});
 
 test("T1378: a takeover question names no id before its Ref, and the Ref gives back each field; a question of the sage before T1378 still reads", () => {
   const label = (id) => `${id} (${id === "C1" ? "claude" : "codex"})`, ID = /\b(?:T|R|C|G|M)[1-9]\d*\b|\bPR \d/;

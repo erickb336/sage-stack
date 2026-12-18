@@ -1,4 +1,4 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitEnv, homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -22,8 +22,7 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: gitEnv, enco
 
 function world(t, { commit = true } = {}) {
   const base = tempDir("sage-shared-", t);
-  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"), SAGE_TEST_PIDS: "{}" };
-  delete env.SAGE_HOME;
+  const env = homeEnv(base);
   const claudeRoot = join(env.CLAUDE_CONFIG_DIR, "sage"), codexRoot = join(env.CODEX_HOME, "sage"), shared = env.SAGE_SHARED_HOME;
   const repo = (name, made = commit) => {
     const project = join(base, name);
@@ -347,7 +346,7 @@ function fakeGh(w, answers) {
 require("node:fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
 setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(`${log}.slept`)}, ""), 30000);
 ` : `#!/bin/sh
-printf '%s\\n' "$*" >> '${log}'
+printf '%s\\n' "$*" >> "$(dirname "$0")/calls.log"
 for a; do case "$a" in repos/*) name="\${a#repos/}" ;; esac; done
 case "$1 $name" in
 ${Object.entries(answers).map(([name, answer]) => `  'api ${name}') printf '%s' '${JSON.stringify({ ...answer, private: false })}' ;;`).join("\n")}

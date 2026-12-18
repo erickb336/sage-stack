@@ -1,7 +1,6 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { basename, join } from "node:path";
@@ -43,10 +42,7 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
   const env = { PATH: `${fakes}:/usr/bin:/bin`, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_SHARED_HOME: join(base, "shared"),
     SAGE_HOOKS_STATE: join(base, "hook-state"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_TEST_MACHINE_ID: "test-machine", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   Object.assign(process.env, env);
-  const project = join(base, "sample-app");
-  mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
-  execFileSync("git", ["-C", project, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  const project = gitRepo(join(base, "sample-app"));
   claude.sage(["link", "--separate", "--project", project], env);
   const dir = claude.storeDir(project, env), chief = claude.chiefFor(project, "s-a", env);
   const as = (...args) => claude.sage([...args, "--project", project, "--chief", chief], env);

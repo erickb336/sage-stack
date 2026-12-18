@@ -46,8 +46,7 @@ const PROVIDERS = {
 };
 
 function world(t, name) {
-  const p = PROVIDERS[name], base = tempDir("sage-plugin-update-");
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const p = PROVIDERS[name], base = tempDir("sage-plugin-update-", t);
   const bin = join(base, "bin"), calls = join(base, "update-calls");
   const env = { ...process.env, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), PATH: `${bin}:${process.env.PATH}` };
   for (const folder of [bin, env.HOME, join(env.CLAUDE_CONFIG_DIR, "plugins"), env.CODEX_HOME]) mkdirSync(folder, { recursive: true });

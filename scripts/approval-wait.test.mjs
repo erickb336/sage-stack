@@ -1,9 +1,9 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildBoardModel, taskWord } from "../packages/sage-core/index.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
@@ -54,7 +54,6 @@ before(() => {
   };
   w = { dir, project, env, head, old, cli, check, github };
 });
-after(() => rmSync(w.dir, { recursive: true, force: true }));
 
 const approval = (login, commit, state = "APPROVED") => ({ login, state, commit });
 const turnOn = () => assert.match(w.cli("config", "team_review=yes"), / team_review=yes$/);

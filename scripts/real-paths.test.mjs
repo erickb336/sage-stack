@@ -1,4 +1,4 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitEnv, gitRepo, tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
@@ -68,8 +68,7 @@ test("T1362: the move through the linked path takes a logbook that an older sage
   mkdirSync(real, { recursive: true });
   symlinkSync(join(base, "real"), join(base, "via"));
   const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
-  execFileSync("git", ["init", "-q", "-b", "main", real]);
-  execFileSync("git", ["-C", real, "commit", "-q", "--allow-empty", "-m", "first"], { env: gitEnv });
+  gitRepo(real);
   const run = (project, extra = {}) => (...args) => {
     const { code, text } = tool.command([...args, "--project", project], { ...env, ...extra }, { project, native: "test-chief" });
     if (code) throw new Error(text);

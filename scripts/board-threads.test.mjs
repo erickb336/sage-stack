@@ -2,7 +2,7 @@ import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
@@ -334,8 +334,7 @@ test("T1215: when the reading thread stops, the pages still answer from the last
 });
 
 test("T1215 (C8): the threads in one thread and in worker threads give the same answers", async t => {
-  const clock = () => "2026-11-14T12:00:00.000Z", dir = tempDir("sage-board-threads-same-"), root = join(dir, "source");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clock = () => "2026-11-14T12:00:00.000Z", dir = tempDir("sage-board-threads-same-", t), root = join(dir, "source");
   const paths = [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", "/app/stats?project=project-abcdef", `/api/actions/R1?logbook=${LOGBOOK}`, `/app/task/${Buffer.from(`${LOGBOOK}/T9`).toString("base64url")}`];
   const answers = async options => {
     const f = await board(t, { root, clock, ...options }), events = stream(f);
