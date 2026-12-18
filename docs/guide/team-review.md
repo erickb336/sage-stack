@@ -12,7 +12,7 @@ Ask the chief to run this command for the project:
 sage config team_review=yes
 ```
 
-To turn it off, run `sage config team_review=no`. Off is the default. The full rules are in [Wait for a teammate's approval](using-sage.md#wait-for-a-teammates-approval).
+To turn it off, run `sage config team_review=no`. Off is the default.
 
 ## What happens
 

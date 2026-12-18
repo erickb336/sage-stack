@@ -1,0 +1,186 @@
+# Turn on the sandbox
+
+The sandbox of Claude Code and of Codex is a boundary of the operating system around each command that an agent runs. With it on, a command writes only in the folders that you allow, also when sage's hook cannot read the command. You set it once in your own settings, with the steps below.
+
+To check it, ask the chief "is the sandbox on?". The chief runs `sage sandbox`, which prints one line for Claude Code and one for Codex, and changes nothing.
+
+## Claude Code
+
+Claude Code's sandbox is a boundary of the operating system around each Bash command of a session and of its agents. Inside it, a command writes only in the folders that the sandbox allows, also when the hook cannot read the command.
+
+A plugin cannot turn it on: you set it in your settings file, and the agents of the session get the same sandbox ([Claude Code: Sandboxing](https://code.claude.com/docs/en/sandboxing.md)). For Codex, see [Codex](#codex).
+
+sage reads your settings and tells you the state of the sandbox. The hook keeps all its rules in this version, also with the sandbox on.
+
+You need Claude Code v2.1.285 or later. Before v2.1.285, a project's `"allowUnsandboxedCommands": true` won over the `false` in your own settings file ([Claude Code: Sandboxing](https://code.claude.com/docs/en/sandboxing.md#the-unsandboxed-retry-escape-hatch)).
+
+1. Open `~/.claude/settings.json` (or `settings.json` in the folder that `CLAUDE_CONFIG_DIR` names). Make the file if it does not exist.
+2. Add the keys of this block to it. If the file has a `permissions.allow` list already, add the one entry to that list, and keep the other keys of the file.
+
+   ```json
+   {
+     "permissions": {
+       "allow": ["WebFetch(domain:*)"]
+     },
+     "sandbox": {
+       "enabled": true,
+       "failIfUnavailable": true,
+       "allowUnsandboxedCommands": false,
+       "autoAllowBashIfSandboxed": true,
+       "excludedCommands": [
+         "gh *",
+         "node /Users/YOU/.claude/plugins/cache/sage/sage/VERSION/skills/sage/sage.mjs *",
+         "node /Users/YOU/.claude/plugins/cache/sage/sage/VERSION/board/cli.mjs board *"
+       ],
+       "filesystem": {
+         "allowWrite": ["~/sage-worktrees", "/tmp", "/private/tmp"],
+         "denyRead": ["~/.config/sage-board"]
+       }
+     }
+   }
+   ```
+
+3. Replace the 3 lines of `excludedCommands` with the 3 lines that `sage sandbox entries` prints: ask the chief "what are the sandbox entries?". The two `node` lines name the sage plugin's folder in full, with its version, because Claude Code compares the text of a command as written.
+4. Start a new session.
+5. Check it: ask the chief "is the sandbox on?", and the chief runs `sage sandbox`. In Terminal, in the project's folder, you can also run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox`. The Claude Code line must say `on, fails closed` and `missing: none`.
+6. After each sage update, do step 3 again: the plugin's folder name changes with the version. Until you do, the Claude Code line says `on, but may run unsandboxed` and names the two `node` lines as missing, with `run sage sandbox entries again`.
+
+What each line does:
+
+| Line | What it does |
+| --- | --- |
+| `"WebFetch(domain:*)"` in `permissions.allow` | Lets a sandboxed command reach any host, so the network stays open as before. It also lets the WebFetch tool fetch any page with no prompt. Needs Claude Code v2.1.186 or later. |
+| `"enabled": true` | Runs each Bash command of every session and its agents in the sandbox. |
+| `"failIfUnavailable": true` | When the sandbox cannot start, Claude Code stops with an error. Without it, commands run with no sandbox, and nothing tells sage. |
+| `"allowUnsandboxedCommands": false` | Claude cannot run a blocked command again outside the sandbox. |
+| `"autoAllowBashIfSandboxed": true` | A sandboxed command runs with no permission prompt. Your ask and deny rules still apply. |
+| `"excludedCommands"` | These commands run outside the sandbox, with your full access: `gh` (it needs your login and the network), the state tool (it writes the logbook, which the sandbox keeps closed) and the board start (it reads its own config). They still go through your permission rules. |
+| `"allowWrite"` | Lets commands write in the sage worktrees folder (the task worktrees and the pages) and in `/tmp`. On macOS, `/tmp` is a link to `/private/tmp`, so the list names both. The project's folder and Claude's own temp folder are writable without a line. |
+| `"denyRead"` | Keeps sandboxed commands out of the board's config folder, which holds the board's pairing data. |
+
+**Excluded commands are not a boundary.** Claude Code says so itself: "Exclusion is a convenience, not a security boundary" ([Claude Code: settings](https://code.claude.com/docs/en/settings-reference.md#sandbox-excludedcommands)).
+
+- A command that matches an entry runs outside the sandbox, with your full access.
+- So the two `node` entries name the exact files of the installed plugin, which a sandboxed command cannot change. They have no `*` before the last one, because a `*` matches any text, also a path such as `../../my-script`.
+- The state tool starts no program from a folder that a sandboxed command can write: `sage lint` runs ast-grep only from sage's tools folder, never from the project's `node_modules`. It starts `git`, `gh` and `ps` by name, and the entries start `node` by name, so keep each folder of your `PATH` out of the folders that a sandboxed command can write.
+- `gh *` is a known gap: `gh` can run a command that you or an agent set up earlier, for example with `gh alias set --shell`, and that command runs outside the sandbox too.
+
+**Git metadata is a known gap.** Inside the project's `.git` folder, Claude Code's sandbox keeps only `hooks` and `config` read-only ([Claude Code: Sandboxing](https://code.claude.com/docs/en/sandboxing.md#protected-paths)).
+
+- So a sandboxed command can write the rest of `.git`. For example, it can write `.git/commondir`, which sends git to another folder for its config and hooks, and put a config there that names a program in `core.fsmonitor` or `core.hooksPath`. It can also change a submodule's config and hooks in `.git/modules`, a config file that another config includes, or the `.git` file of a worktree in `~/sage-worktrees`.
+- The sandbox does not run that program. The next git command that runs outside the sandbox runs it, with your full access: your own git, or the git that `gh` or the state tool runs.
+- sage cannot see such a write. The `sage sandbox` line names the gap (`known gap: git metadata`) while the sandbox is on.
+- No line of this setup closes it in Claude Code. An agent that follows its brief does not write these files: like the `gh` gap, it needs an agent that acts against its brief on purpose.
+
+The states of the `sage sandbox` line:
+
+| State | What it means |
+| --- | --- |
+| `on, fails closed` | The sandbox is on, Claude Code stops when it cannot start, and no command can run again outside it. Only the excluded commands of the guide run outside, and git metadata stays a known gap. |
+| `on, but may run unsandboxed` | The sandbox is on, but a command can run outside it: `failIfUnavailable` is not `true`, `allowUnsandboxedCommands` is not `false`, a settings file excludes a command that is not one of the guide's 3 lines (a `node` line counts only when it names the folder of the sage plugin that runs `sage sandbox`, so the line of an old version or of another plugin does not), or a settings file sets a key that opens the sandbox (`allowAppleEvents`, `allowNestedUserNamespaces`, `enableWeakerNestedSandbox`, `enableWeakerNetworkIsolation`, or under `network`: `allowAllUnixSockets`, `allowUnixSockets`, `allowMachLookup`, `allowLocalBinding`, `httpProxyPort`, `socksProxyPort`). The line names each file, and each entry by its place in the list (`excludedCommands entry 2`), not by its text, because an entry can hold a token. |
+| `off` | The sandbox is off, or its file part is off (`sandbox.filesystem.disabled`). |
+| `strict rules` | sage cannot confirm the sandbox: a settings file cannot be read or is not valid JSON, a key has a wrong type, or a path in a list has a `$`, a `~name` or nothing in it. The line names the file. The hook keeps all its rules. |
+
+The line also gives the folders that a command may write, the network, the count of the guide's excluded commands, the known gap of git metadata, and what is missing from the block above. It prints a path in your home folder with `~`, the temp folder as `$TMPDIR`, and a path in a folder that `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `SAGE_WORKTREES` or `SAGE_HOME` names by that name. It prints no value of your environment, and it changes no file.
+
+- **What sage reads:** `~/.claude/settings.json`, the project's `.claude/settings.json` and `.claude/settings.local.json` (also the one in the main checkout, for a worktree), and the managed settings file (`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS). Claude Code merges the `excludedCommands` of all these files, so sage checks each one. Claude Code's hook input has no field for the sandbox, so sage reads the files only.
+- **What sage cannot see:** a `--settings` option, the settings that your organization sends from the admin console or by a device profile. A `managed-settings.d` folder gives `strict rules`.
+- **From Codex:** the Codex plugin does not know the folder of the Claude Code plugin. So in its `sage sandbox`, the Claude Code line reads the two `node` lines as `on, but may run unsandboxed`. Check the Claude Code line in a Claude Code session.
+- **To undo it:** set `"enabled": false` in the `sandbox` block, or remove the block and the `WebFetch(domain:*)` entry. Then start a new session.
+
+| Command | Does |
+| --- | --- |
+| `sage sandbox` | Prints one line for Claude Code and one for Codex: the state of the sandbox, the folders that a command may write, the network, the known gap of git metadata and what is missing. It reads the settings files only and changes nothing. The chief runs it when you ask, and you can run it in Terminal. |
+| `sage sandbox entries` | Prints the 3 lines of `excludedCommands` for this machine: `gh *`, and the state tool and the board start with the full path of the installed sage plugin. Only the Claude Code plugin prints them. It changes nothing. |
+
+## Codex
+
+Codex's sandbox is a boundary of the operating system around each command that Codex runs. Agents get the sandbox of the session: an agent's own file cannot change it ([Codex: Subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents.md)). Under full access (`sandbox_mode = "danger-full-access"`), there is no sandbox.
+
+The steps below give Codex a sage permission profile. It starts from Codex's `:workspace` profile, and it also lets commands write the project's `.git` folder (but not its hooks and its config) and the sage worktrees folder, with the network on ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)). On macOS, Codex starts each sandboxed command through `/usr/bin/sandbox-exec` with the profile, and when it cannot make the profile, the command does not run ([Codex source: seatbelt.rs](https://github.com/openai/codex/blob/06f334aa4b053023c5b4199dde0ba9c004d64820/codex-rs/sandboxing/src/seatbelt.rs#L43-L62)).
+
+sage reads your config and tells you the state of the sandbox. The hooks keep all their rules in this version, also with the sandbox on. For Claude Code, see [Claude Code](#claude-code).
+
+1. Open `~/.codex/config.toml` (or `config.toml` in the folder that `CODEX_HOME` names).
+2. Remove the `sandbox_mode` line, and the `[sandbox_workspace_write]` table if the file has one. While a config file sets `sandbox_mode`, Codex uses it and ignores `default_permissions`.
+3. Copy this block in two parts. Put its first line, `default_permissions = "sage"`, at the top of the file, above the first line that starts with `[`: in TOML, a key belongs to the table above it. Put the 4 tables at the end of the file.
+
+   ```toml
+   default_permissions = "sage"
+
+   [permissions.sage]
+   description = "sage: the workspace, its .git folder (not its hooks and config) and ~/sage-worktrees are writable; the board config is closed; the network is on"
+   extends = ":workspace"
+
+   [permissions.sage.filesystem]
+   "~/sage-worktrees" = "write"
+   "~/.config/sage-board" = "deny"
+
+   [permissions.sage.filesystem.":workspace_roots"]
+   ".git" = "write"
+   ".git/hooks" = "read"
+   ".git/config" = "read"
+
+   [permissions.sage.network]
+   enabled = true
+   ```
+
+4. Choose the approval policy. It tells what Codex does with a command that the sandbox blocks ([Codex: Configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference.md), key `approval_policy`; [Codex: Run without approval prompts](https://learn.chatgpt.com/docs/agent-approvals-security.md#run-without-approval-prompts)):
+   - **No `approval_policy` line** (recommended; Codex then uses `on-request`): Codex asks you before it runs such a command outside the sandbox, and you approve or refuse. sage's work in Codex was tested with prompts that you answer, and a build needs them, for example for `git push -u`.
+   - **`approval_policy = "never"`**: Codex never asks, and a command that the sandbox blocks fails. Put this line at the top of the file, next to `default_permissions = "sage"` and above the first line that starts with `[`. The cost: each command that must run outside the sandbox fails, also the ones that a build needs ([the approval prompts](codex.md#the-approval-prompts-of-each-task)), and sage has not tested its own work in Codex with this setting.
+5. Start a new session. In the desktop app, keep the permission mode under the composer at the default: the mode that you choose there is the mode of the chat and of its agents.
+6. Check it: run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox` in Terminal, in the project's folder (the plugin's folder is in `~/.codex/plugins/cache/sage/sage/`). The Codex line must end with `missing: none`, and its state depends on your choice in step 4:
+   - With no `approval_policy` line: `on, but may run unsandboxed`, with `you can approve a command outside the sandbox`. The next part tells why.
+   - With `approval_policy = "never"`: `on, fails closed`.
+7. To see the sandbox refuse a write, first go to the project's folder in Terminal (from your home folder, the sandbox lets this write pass), then run `codex sandbox macos --permissions-profile sage --log-denials touch ~/sandbox-probe .git/hooks/sandbox-probe`. It must fail with `Operation not permitted`. If it does not fail, delete `~/sandbox-probe` and `.git/hooks/sandbox-probe`, and check the steps again.
+
+What each line does:
+
+| Line | What it does |
+| --- | --- |
+| `default_permissions = "sage"` | Makes the `sage` profile the permissions of each new session. |
+| `extends = ":workspace"` | Starts from Codex's `:workspace` profile: commands write in the session's workspace and the temp folders, and the workspace's `.git`, `.agents`, `.codex` and `.aws` folders stay read-only. |
+| `"~/sage-worktrees" = "write"` | Lets commands write in the sage worktrees folder: the task worktrees and the pages. |
+| `".git" = "write"` under `":workspace_roots"` | Lets commands write the workspace's `.git` folder, so that `git commit` and `git worktree add` can work in the sandbox. It also opens a known gap: see below. |
+| `".git/hooks" = "read"` and `".git/config" = "read"` | Keep these two read-only: git runs what they name later, outside the sandbox (a hook, or a program in a setting such as `core.fsmonitor` or `core.hooksPath`). The more specific line wins over `".git" = "write"` ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)). The cost: a command that writes the git config fails in the sandbox, such as `git push -u` (it records the upstream branch), `git remote add` or `git config`, and Codex asks you to run it outside. |
+| `"~/.config/sage-board" = "deny"` | Keeps commands out of the board's config folder, which holds the board's pairing data. `deny`: "Denies both reads and writes under the path" ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)). |
+| `enabled = true` under `network` | Lets commands reach the network directly. Without `features.network_proxy`, Codex checks no host list. |
+
+**Git metadata is a known gap.** Codex keeps only the `.git` at the top of each folder that a command may write read-only ([Codex: Agent approvals and security](https://learn.chatgpt.com/docs/agent-approvals-security.md)). With `".git" = "write"`, the two read lines keep `.git/hooks` and `.git/config` closed, but not the rest of `.git`.
+
+- So a sandboxed command can write `.git/commondir`, which sends git to another folder for its config and hooks, and put a config there that names a program in `core.fsmonitor` or `core.hooksPath`. It can also change a submodule's config and hooks in `.git/modules`, or a config file that another config includes.
+- Also without the `.git` line, a command can change the `.git` file of a worktree in `~/sage-worktrees` or of a submodule, because Codex protects only the `.git` at the top of each folder.
+- The sandbox does not run that program. The next git command that runs outside the sandbox runs it, with your full access: your own git, a command that you approve, or the git that the state tool runs.
+- sage cannot see such a write. The `sage sandbox` line names the gap (`known gap: git metadata`) while the sandbox is on.
+- To close it for the project's own `.git` folder, remove the `".git" = "write"` line (the two read lines then change nothing). Codex then keeps all of `.git` read-only.
+- The cost of that: `git commit`, `git worktree add`, `git fetch` and each other command that writes `.git` fails in the sandbox, and Codex asks you to run it outside the sandbox ("This is why commands like `git commit` may still require approval to run outside the sandbox", [Codex: Advanced configuration](https://learn.chatgpt.com/docs/config-file/config-advanced.md)). With `approval_policy = "never"`, it fails. The gap stays for the worktrees in `~/sage-worktrees`.
+- An agent that follows its brief does not write these files: like the `gh` gap in Claude Code, it needs an agent that acts against its brief on purpose.
+
+The `sage sandbox` line has the same states as in [Claude Code](#claude-code). In Codex:
+
+- `off`: `sandbox_mode = "danger-full-access"`, or `default_permissions = ":danger-full-access"`.
+- `on, but may run unsandboxed`: Codex can run a command outside the sandbox. The line names each cause:
+  - `approval_policy` is `on-request` (the default) or a `granular` policy that lets sandbox, rule, permission or skill prompts through: Codex can ask you to run a command outside the sandbox, and you can approve it. This is the state with no `approval_policy` line (step 4). Refuse a prompt that you do not expect.
+  - `approvals_reviewer = "auto_review"`: an automatic reviewer, not you, approves these commands.
+  - A Unix socket is open: the profile, a profile that it extends, or `features.network_proxy` in a config sets `dangerously_allow_all_unix_sockets = true` or a `unix_sockets` entry with `"allow"`. Codex calls this "a local escape hatch for tools such as Docker" ([Codex: Permissions](https://learn.chatgpt.com/docs/permissions.md)): a sandboxed command can ask a program outside the sandbox, such as Docker, to write anywhere.
+  - The profile makes `.git` writable without the two read lines (`".git/hooks" = "read"` and `".git/config" = "read"`): git runs a hook or a config program later, outside the sandbox.
+  - A rules file has an allow rule: Codex runs the commands that it names outside the sandbox with no prompt. When you choose to always allow a command, Codex writes such a rule to `~/.codex/rules/default.rules` ([Codex: Rules](https://learn.chatgpt.com/docs/agent-configuration/rules.md)). sage counts a rule as an allow rule unless it has `decision = "prompt"` or `decision = "forbidden"` with the quoted word alone before the next `,` or `)`, because `allow` is the default.
+- `on, fails closed`: only with `approval_policy = "never"` (or a `granular` policy that turns off the sandbox, rules, permission and skill prompts), no open Unix socket and no allow rule. Then Codex never asks to run a command outside the sandbox, and a command that the sandbox blocks fails. sage has not tested its own work in Codex with this setting.
+- `strict rules`: a config or rules file cannot be read or is not valid TOML, the profile is missing, its `extends` is wrong, a value has a wrong type, a project's `.codex/config.toml` sets a sandbox key (sage reads these keys only in your own config, `/etc/codex/config.toml` and `/etc/codex/managed_config.toml`), or a config sets `profile` or a `[profiles.<name>]` table with a sandbox key (older Codex versions take these keys from the selected profile, and sage does not follow profiles).
+- With no `sandbox_mode` and no `default_permissions`, Codex chooses its default sandbox, so the line says `on`, and names the profile as missing.
+
+- **What sage reads:** your `config.toml`, `/etc/codex/config.toml`, `/etc/codex/managed_config.toml` (it is above your own config), the project's `.codex/config.toml` files, and the `.rules` files in `~/.codex/rules/`, `/etc/codex/rules/` and the project's `.codex/rules/`. Codex reads a project's rules only when you trust the project; sage reads them always.
+- **What sage cannot see:** a `--sandbox`, `--profile`, `-c` or `--yolo` option, a profile file such as `~/.codex/<name>.config.toml` (only `--profile` loads it), a change with `/permissions`, the permission mode under the composer, and the settings that your organization sends by a device profile. Codex's hook input has no field for the sandbox, so sage reads the files only.
+- **In a worktree:** a worktree's `.git` file points into the main checkout's `.git` folder. When the main checkout is not in the session's workspace, that folder stays read-only, so `git commit` in such a worktree may still need your approval, and the pilot counts these cases.
+- **To undo it:** remove the `default_permissions` line, the `approval_policy` line if you added it in step 4, and the 4 `[permissions.sage...]` tables, and put back the line that you removed in step 2 (for example `sandbox_mode = "danger-full-access"`). Then start a new session.
+
+## What the hook does not stop
+
+sage's hooks guard ordinary commands against honest mistakes: a push to main, a force-push, a merge by an agent, a write into the logbook. They do not stop an agent that acts against its brief on purpose. For example, these pass the hooks:
+
+- a command built at run time: a variable in a program or a path, a script file, or code in `node -e` or `python -c`;
+- a wrapper program, an alias, a git alias or hook, or a gh extension that the hook does not know;
+- a merge or a branch write through GitHub's API (`gh api`, `curl`);
+- text piped into a shell, and a path through a link.
+
+Against these, the guards are GitHub's protection of main, the merge check, the sandbox and your own phrases. [SECURITY.md](../../SECURITY.md#known-limits) gives the known limits, and [The rules in Codex](codex.md#the-rules-in-codex) gives the limits that only Codex has.

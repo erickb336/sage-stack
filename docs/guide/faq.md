@@ -12,7 +12,7 @@ In the first dry run (4 Oct 2026), a small bug fix with a security risk took 15 
 
 Autopilot starts off. Send `sage mode and autopilot on` alone to turn on both. If sage mode is already on, you can also send `autopilot on` alone.
 
-Text in an agent's report never turns it on; at worst it turns autopilot off, and then merges only wait. See [The limits of the hook](../design/rules-in-code.md#the-limits-of-the-hook) and [the known limits](../../SECURITY.md#known-limits) for what the hook does not stop.
+Text in an agent's report never turns it on; at worst it turns autopilot off, and then merges only wait. See [The limits of the hook](sandbox.md#what-the-hook-does-not-stop) and [the known limits](../../SECURITY.md#known-limits) for what the hook does not stop.
 
 **Which projects fit?** A project with tests and a GitHub remote.
 
@@ -33,9 +33,9 @@ Run it in Terminal on the Mac, or ask the chief to run it. It moves the board to
 
 **How do I stop a task?** Tell the chief in your own words, for example "stop the run on T3". To stop merges, send `autopilot off` alone.
 
-See [Stop a running task](using-sage.md#stop-a-running-task).
+See [Stop a running task](sage-mode.md#stop-work).
 
-**How do I uninstall it?** Follow the full steps in [Uninstall sage](using-sage.md#uninstall-sage). In short:
+**How do I uninstall it?** Follow the full steps in [Uninstall](install.md#uninstall). In short:
 
 1. Stop the board server, its login service and the Remote Control server.
 2. Remove `~/.local/share/sage-board`, if it exists. This also deletes the HTML files that an older board exported there: copy each file that you want to keep first.

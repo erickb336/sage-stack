@@ -196,9 +196,7 @@ test("T1301: a forged Run line in a log stays data: the wait's own text never na
 
 test("T1301: no CI repair text tells anyone to run a line of the log; the repair page takes a step's command from the head's workflow file", () => {
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-  const guide = read("docs/guide/using-sage.md"), section = guide.slice(guide.indexOf("**When CI fails.**"), guide.indexOf("**Proof by run.**"));
-  assert.ok(section.length > 200, "the guide still has its section on a CI failure");
-  const texts = { "ci-repair.md": read("packages/sage-core/references/ci-repair.md"), "lead.md": read("packages/sage-claude/agents/lead.md"), "lead-steps.md": read("packages/sage-codex/skills/sage/references/lead-steps.md"), "using-sage.md, When CI fails": section };
+  const texts = { "ci-repair.md": read("packages/sage-core/references/ci-repair.md"), "lead.md": read("packages/sage-claude/agents/lead.md"), "lead-steps.md": read("packages/sage-codex/skills/sage/references/lead-steps.md"), "autopilot.md": read("docs/guide/autopilot.md") };
   for (const [name, text] of Object.entries(texts)) assert.deepEqual(sentences(text).filter(RUN_A_LOG_LINE), [], `${name} tells no one to run a line of the log`);
   const repair = sentences(texts["ci-repair.md"]).filter((sentence) => /\bstep's command\b/.test(sentence));
   assert.ok(repair.length > 0 && repair.every((sentence) => sentence.includes("`.github/workflows`") && /never from the log/.test(sentence)), repair.join("\n"));

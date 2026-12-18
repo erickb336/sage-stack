@@ -40,5 +40,5 @@ A wrapper program that the reader does not know, a variable or a substitution in
 a program word or a path, a pattern in a path after its literal part, a path
 through a link, code (`node -e`), a script and text piped into a shell can build
 a path or a command while the line runs. These
-are limits of the hook ([Rules held in code](../../docs/design/rules-in-code.md#the-limits-of-the-hook)),
+are limits of the hook ([What the hook does not stop](../../docs/guide/sandbox.md#what-the-hook-does-not-stop)),
 and the sandbox, GitHub's protection of main and the merge check are the guards.

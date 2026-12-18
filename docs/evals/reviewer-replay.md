@@ -92,7 +92,7 @@ The script's other matches are text, not calls: for example a search for "gh" in
 
 ## The stop rule for replay path D
 
-The user guide sets this rule in [Speed trials](../guide/using-sage.md#speed-trials): when the two reviews differ on 9 or more of the 25 heads, a build replay of past tasks likely cannot reach its switch line. So at 9 or more, replay path D (a build replay as the quality evidence for a speed change) is dropped. This page counts a head as "differ" when one review has a medium or high finding and the other has none.
+The user guide sets this rule in [Speed trials](../guide/reference.md#speed-trials): when the two reviews differ on 9 or more of the 25 heads, a build replay of past tasks likely cannot reach its switch line. So at 9 or more, replay path D (a build replay as the quality evidence for a speed change) is dropped. This page counts a head as "differ" when one review has a medium or high finding and the other has none.
 
 | Heads | Count |
 | --- | --- |
