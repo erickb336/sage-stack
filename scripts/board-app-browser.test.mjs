@@ -183,14 +183,14 @@ test("test oracle: the contrast helper fails grey #777 on white (4.48:1) and pas
 test("T1054: the keyboard reaches each page link and the theme switch in order, with a visible focus ring", async t => {
   const { page } = await open(t);
   const reached = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 11; i++) {
     await page.keyboard.press("Tab");
     reached.push(await page.evaluate(() => {
       const element = document.activeElement, style = getComputedStyle(element);
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["All projects", "sample-app2 need you", "Overview2", "Tasks6", "Agents1", "Pull requests1", "Stats", "sample-app ▾", "Agents 1 of 40 · no chief 1", "? Keys", "Switch to the light theme", "Can a viewer copy a shared list into their own lists?"]);
+  assert.deepEqual(reached.map(item => item.name), ["All projects", "sample-app2 need you", "Overview2", "Tasks6", "Agents1", "Pull requests1", "Stats", "sample-app ▾", "Agents 1 of 40 · no chief 1", "? Keys", "Switch to the light theme"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light", "Enter on the theme switch flips it");
