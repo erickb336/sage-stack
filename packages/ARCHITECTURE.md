@@ -73,16 +73,10 @@ configuration path: each provider passes the places of the files
 command shows both providers from either plugin. It never writes those files.
 
 The protected places (`protected-places.mjs`, T1518) are one table of the 17
-places that no agent command may write: the logbook roots, the agent config
-folders, `~/.claude.json` and its backup, `~/.ssh`, the git settings and the
-shell start files. Each row is an exact path. The hook's read-only rule, `sage
-sandbox entries` (the lines that the owner pastes, with a link's target, because
-the operating system judges a write at the real path), the sandbox line's count
-and the probe all read it. The probe (`skills/sage/probe.mjs` in each plugin)
-runs inside the sandbox, because the state tool is an excluded command: it
-tries a check file in the logbook first and stops with "not sandboxed" when it
-opens, and otherwise sets each existing place's own times and reports the
-refusals. It changes nothing that it finds.
+places that no agent command may write. The hook's read-only rule, `sage sandbox
+entries`, the sandbox line's count and the probe all read it. The probe
+(`skills/sage/probe.mjs` in each plugin) runs inside the sandbox, because the
+state tool is an excluded command.
 
 The shared command policy takes a trusted state-tool path from each provider.
 A recognized merge is only a candidate; mode, role and ledger checks still decide

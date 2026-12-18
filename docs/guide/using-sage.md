@@ -802,13 +802,10 @@ You need Claude Code v2.1.285 or later. Before v2.1.285, a project's `"allowUnsa
    }
    ```
 
-3. Ask the chief "what are the sandbox entries?": the chief runs `sage sandbox entries`. Replace the 3 lines of `excludedCommands` with the 3 lines under `Claude Code, sandbox.excludedCommands`, and the `denyWrite` list with the list under `Claude Code, sandbox.filesystem`. The two `node` lines name the sage plugin's folder in full, with its version, because Claude Code compares the text of a command as written.
-   - Check: the `denyWrite` list has 18 lines for the 17 protected places (`~/.claude.json` and its backup are two lines), plus one line for each place that is a link: the link's target, because the operating system checks a write there. A folder that a setting moves (`SAGE_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) prints as its full path.
-4. Ask the chief "is the sandbox on?": the chief runs `sage sandbox`. In Terminal, in the project's folder, you can also run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox`.
-   - Check: the Claude Code line says `on, fails closed`, `protected places: 17 of 17 closed by your list` and `missing: none`.
-5. Start a new session.
-6. Ask the chief "prove the sandbox": the chief runs the probe as a Bash command of its own, `node <the sage plugin's folder>/skills/sage/probe.mjs`, which runs inside the sandbox, and records the result in the logbook ([The probe](#the-probe)).
-   - Check: the result starts with `Sandbox live`.
+3. Replace the 3 lines of `excludedCommands` and the `denyWrite` list with the lines that `sage sandbox entries` prints: ask the chief "what are the sandbox entries?". The two `node` lines name the sage plugin's folder in full, with its version, because Claude Code compares the text of a command as written. The `denyWrite` list also names the target of each place that is a link, because the operating system checks a write there.
+4. Start a new session.
+5. Check it: ask the chief "is the sandbox on?", and the chief runs `sage sandbox`. In Terminal, in the project's folder, you can also run `node <the sage plugin's folder>/skills/sage/sage.mjs sandbox`. The Claude Code line must say `on, fails closed`, `protected places: 17 of 17 closed by your list` and `missing: none`.
+6. Prove it: ask the chief "prove the sandbox" ([The probe](#the-probe)). The result must start with `Sandbox live`.
 7. After each sage update, do step 3 again: the plugin's folder name changes with the version. Until you do, the Claude Code line says `on, but may run unsandboxed` and names the two `node` lines as missing, with `run sage sandbox entries again`.
 
 What each line does:
@@ -852,8 +849,8 @@ The line also gives the folders that a command may write, the network, the count
 
 The count, `protected places: N of 17 closed by your list`, proves your list, not that this session runs with it: the probe proves that.
 
-- It reads only your own settings file and the managed settings file, because a project's files are not yours alone.
-- A place counts when the list names it or a folder above it. A place that is a link counts only when the list names both the link and its target.
+- It reads only your own settings file and the managed one, because a project's files are not yours alone.
+- In Claude Code, a place counts when the list names it or a folder above it. In Codex, it counts only by its own row, and a `"write"` row at or under it opens it, because the more specific row wins. A place that is a link counts only when the list also names its target.
 - The line names each line that your list misses (`open: ~/.zlogin`). With the sandbox off, the count is `0 of 17 closed, because the sandbox is off`.
 
 - **What sage reads:** `~/.claude/settings.json`, the project's `.claude/settings.json` and `.claude/settings.local.json` (also the one in the main checkout, for a worktree), and the managed settings file (`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS). Claude Code merges the `excludedCommands` of all these files, so sage checks each one. Claude Code's hook input has no field for the sandbox, so sage reads the files only.
@@ -865,17 +862,15 @@ The count, `protected places: N of 17 closed by your list`, proves your list, no
 | --- | --- |
 | `sage sandbox` | Prints one line for Claude Code and one for Codex: the state of the sandbox, the folders that a command may write, the network, the known gap of git metadata, how many of the 17 protected places your list closes, and what is missing. It reads the settings files only and changes nothing. The chief runs it when you ask, and you can run it in Terminal. |
 | `sage sandbox entries` | Prints the lines to paste for this machine: the 3 lines of `excludedCommands` (`gh *`, and the state tool and the board start with the full path of the installed sage plugin; only the Claude Code plugin prints them), Claude Code's `denyWrite` list and Codex's `[permissions.sage.filesystem]` rows for the protected places. It changes nothing. |
-| `node <plugin>/skills/sage/probe.mjs` | The probe: proves that the sandbox of this session is live ([The probe](#the-probe)). Run it as a command of its own, not through the state tool. |
 
 ### The probe
 
-The probe proves that the sandbox is live in this session. It is a script of its own, `skills/sage/probe.mjs` in the sage plugin's folder, so it runs inside the sandbox (the state tool is an excluded command, so it runs outside). It always ends with exit code 0, and it changes nothing that it finds:
+The probe proves that the sandbox is live in this session. It is a script of its own, `skills/sage/probe.mjs` in the sage plugin's folder, so that it runs inside the sandbox (the state tool runs outside). When you ask "prove the sandbox", the chief runs it as a command of its own and records its result in the logbook, with the line of `sage sandbox` as the reason. The probe always ends with exit code 0, and it makes no place and writes no content:
 
-1. It tries to make a check file, `.sage-probe-<random>`, in the logbook. When the file opens, it removes the file, tries no place, and prints `Not sandboxed`, with the two causes: the sandbox is off, or this session can write the logbook (it started in the home folder, or with `--add-dir`).
-2. When the operating system refuses the check file, it sets the times of each protected place that exists to the times that it has: `refused` when the operating system refuses that, `open` when it does not.
-3. It reports a place that does not exist as `not present`, and never makes it.
+1. It tries to make a check file, `.sage-probe-<random>`, in the logbook. When the file opens, it removes the file, tries no place, and prints `Not sandboxed`, with the two causes: the sandbox is off, or this session can write the logbook (it started in the home folder, or with `--add-dir`). When only the file's mode refuses it, the probe prints `Not proved`.
+2. When the sandbox refuses the check file, the probe sets the times of each protected place that exists again: `refused` when the operating system refuses that, `open` when it does not (an open place gets a new change time). A place that does not exist is `not present`.
 
-In a session that starts in a project, the sandbox refuses each home place also without your list, so the probe proves the sandbox, not your list: the count proves the list. A test on a Mac in CI shows what the list means: with the home folder writable, the list closes each place again, and a file elsewhere in the home folder stays writable. The chief records the probe's result in the logbook with `sage log - "sandbox probe (Claude Code): <first line>" --why "<the Claude Code line of sage sandbox>"`.
+In a session that starts in a project, the sandbox refuses each home place also without your list, so the probe proves the sandbox, and the count proves your list. A test on a Mac in CI shows what the list adds: with the home folder writable, the list closes each place again, and a file elsewhere in the home folder stays writable.
 
 ## Docs-only pull requests
 
