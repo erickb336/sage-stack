@@ -10,7 +10,7 @@ const SHARED_NAME = 3;
 const LIMITS = ["scripts/check.mjs", "scripts/start-text.mjs"];
 const USAGE = "usage: node scripts/before-push.mjs [--base <commit>] [--list]";
 const WATCHER_FIXTURE = "scripts/fixtures/quiet-board.mjs";
-const PROBE_ANSWERS = new Map([[0, "on"], [1, "off"]]);
+const PROBE_ANSWERS = new Map([[0, "on"], [11, "off"]]);
 
 const git = (root, ...args) => {
   const run = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
