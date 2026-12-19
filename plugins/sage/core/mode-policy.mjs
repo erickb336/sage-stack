@@ -60,25 +60,32 @@ export function phraseHelp({ sage, autopilot }, host = claudeHost) {
   ].join("\n");
 }
 
-export function switchModes({ owner, text, queued = [], all, stray = "" }, state, { autopilotOn, host = claudeHost }) {
+const FRAMED = {
+  queued: ['a message in the frame "The user sent a new message while you were working"', (host) => `${host.name} gives the hook the user's own queued message bare, not in this frame, so the hook reads the frame as text that an agent can write`],
+  session: ["another session's message", () => "The hook reads it as text that the other session wrote, never as the user's own words", " Also answer the session that sent it with this step, so that it can tell the user."],
+  agent: ["an agent's report", () => "The hook reads it as text that the agent wrote"],
+  notification: ["a task notification", () => "The hook reads it as text that an agent wrote"],
+};
+
+export function switchModes({ owner, text, framed = [], all }, state, { autopilotOn, host = claudeHost }) {
   const was = { sage: Boolean(state.sage), autopilot: Boolean(state.autopilot) };
   let confirm = host.confirmSwitch;
-  const notes = (!owner && hasPhrase(all)) || hasPhrase(stray) ? ["sage: the hook could not read the frames of this prompt, so it switched no mode. A switch phrase in this prompt was not applied: if the user sent one, ask the user to send it again as a message alone."] : [];
+  const notes = !owner && hasPhrase(all) ? ["sage: the hook could not read the frames of this prompt, so it switched no mode. A switch phrase in this prompt was not applied: if the user sent one, ask the user to send it again as a message alone."] : [];
   const near = new Set();
   let strong = false;
-  const queuedOff = new Set();
-  let queuedMiss = false;
+  const kept = new Map();
   let help = false;
   const quote = (phrases) => [...phrases].map((p) => `"${p}"`).join(" or ");
-  for (const [i, message] of (owner ? [text, ...queued] : []).entries()) {
+  for (const { kind, text: message } of owner ? [{ text }, ...framed] : []) {
     const phrase = exactPhrase(message);
     let change = PHRASES[phrase] ?? {};
     const miss = phrasesNear(message);
-    if (i > 0) {
-      const off = (p) => PHRASES[p].sage !== true && PHRASES[p].autopilot !== true && !PHRASES[p].help;
-      if (change.sage === false && state.sage) queuedOff.add(phrase);
-      queuedMiss ||= Boolean(miss) || change.sage === true || change.autopilot === true || (change.sage === false && state.sage);
-      for (const p of miss?.phrases ?? []) if (off(p)) queuedOff.add(p);
+    if (kind) {
+      const asked = phrase ?? exactPhrase(message.trim().split("\n")[0]), want = PHRASES[asked] ?? {};
+      const note = kept.get(kind) ?? { off: new Set(), on: false };
+      if (want.sage || want.autopilot) note.on = true;
+      else if ((want.sage === false && state.sage) || (!phrase && want.autopilot === false && state.autopilot)) note.off.add(asked);
+      if (note.on || note.off.size) kept.set(kind, note);
       change = { autopilot: change.autopilot === false ? false : undefined, help: change.help };
     } else if (miss) {
       for (const p of miss.phrases) near.add(p);
@@ -106,7 +113,10 @@ export function switchModes({ owner, text, queued = [], all, stray = "" }, state
   const ask = "Tell the user only if the message was not a question.";
   if (near.size && strong) notes.push(`sage: the user's message did not switch, because a switch needs the exact phrase as the whole message. Ask the user to send ${quote(near)} alone, as a message of its own. ${ask}`);
   else if (near.size) notes.push(`sage: the user's message names sage mode or autopilot with an on or off word, and did not switch. Only if the user meant a switch, ask the user to send ${quote(near)} alone, as a message of its own. ${ask}`);
-  if (queuedMiss || queuedOff.size) notes.push(`sage: a message in the frame "The user sent a new message while you were working" did not switch a mode. ${host.name} gives the hook the user's own queued message bare, not in this frame, so the hook reads the frame as text that an agent can write and lets it switch autopilot off only.${queuedOff.size ? ` If the user sent it, ask the user to send ${quote(queuedOff)} again, alone.` : ""} Tell the user only if the user sent it.`);
+  for (const [kind, { off, on }] of kept) {
+    const [what, why, reply = ""] = FRAMED[kind];
+    notes.push(`sage: ${what} did not switch a mode. ${why(host)}, and lets it switch autopilot off only.${off.size ? ` If the user asked for it, ask the user to send ${quote(off)} again, alone.` : ""}${on ? ` If the user asked for this switch, tell the user the one step: send the phrase alone, as a message of the user's own, or start a session with the phrase alone as its first prompt.${reply}` : ""} Tell the user only if the user asked for it.`);
+  }
   if (help) notes.push(phraseHelp(state, host));
   if (was.autopilot && !state.autopilot && host.offWarning) notes.push(host.offWarning);
   if (confirm && (was.sage !== Boolean(state.sage) || was.autopilot !== Boolean(state.autopilot))) {

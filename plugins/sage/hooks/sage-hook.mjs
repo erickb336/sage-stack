@@ -52,15 +52,15 @@ const FRAMES = [
   [/<agent-message[\s>]/g, /<\/agent-message>/g],
   [new RegExp(`^${SP}*Another Claude session sent a message:`, "gm"), new RegExp(`^${SP}*That "other Claude session"[^\\n]*`, "gm")],
   [/<system-reminder>/g, /<\/system-reminder>/g],
+  [/<cross-session-message[\s>]/g, /<\/cross-session-message>/g],
 ];
-function queuedText(frame) {
-  const open = /^<system-reminder>\s*The user sent a new message while you were working:\n/.exec(frame);
-  const close = "</system-reminder>";
-  if (!open || !frame.endsWith(close)) return [];
-  const body = frame.slice(open[0].length, -close.length);
-  const note = body.indexOf("\n\nThis is how Claude Code surfaces messages", body.lastIndexOf("<") + 1);
-  return note < 0 ? [] : [body.slice(0, note)];
-}
+const BODIES = {
+  queued: (frame) => /^<system-reminder>\s*The user sent a new message while you were working:\n([\s\S]*)\n\nThis is how Claude Code surfaces messages[^<]*<\/system-reminder>$/.exec(frame)?.[1],
+  session: (frame) => /^<cross-session-message[^>]*>\n([\s\S]*)\n<\/cross-session-message>$/.exec(frame)?.[1],
+  agent: (frame) => /<agent-message[^>]*>\n(?:\[Subagent hand-back\][^\n]*\n)?([\s\S]*)\n<\/agent-message>/.exec(frame)?.[1].replace(/^  /gm, ""),
+  notification: (frame) => /<task-notification>[\s\S]*?<result>([\s\S]*?)<\/result>/.exec(frame)?.[1],
+};
+const bodyOf = (frame) => Object.entries(BODIES).map(([kind, read]) => ({ kind, text: read(frame) })).find((m) => m.text !== undefined);
 const MARKERS = /\[Subagent hand-back\]|\[SYSTEM NOTIFICATION/i;
 export function promptOf(input) {
   const all = input.prompt ?? "";
@@ -72,23 +72,14 @@ export function promptOf(input) {
   const stack = [];
   for (const [at, kind, open] of edges) {
     if (open) {
-      if (!stack.length) frames.push([at, all.length, 0]);
+      if (!stack.length) frames.push([at, all.length]);
       stack.push(kind);
-    } else if (stack.pop() !== kind) return { owner: false, text: "", queued: [], all };
+    } else if (stack.pop() !== kind) return { owner: false, text: "", all };
     else if (!stack.length) frames.at(-1)[1] = at;
-    frames.at(-1)[2]++;
   }
-  if (stack.length) return { owner: false, text: "", queued: [], all };
+  if (stack.length) return { owner: false, text: "", all };
   const text = frames.length ? `${all.slice(0, frames[0][0])}\n${all.slice(frames.at(-1)[1])}` : all;
-  const queued = [];
-  const stray = [];
-  let tail = true;
-  for (const [s, e, n] of frames.toReversed()) {
-    const own = n === 2 ? queuedText(all.slice(s, e)) : [];
-    tail &&= own.length > 0;
-    (tail ? queued : stray).push(...own);
-  }
-  return { owner: !MARKERS.test(text), text, queued: queued.toReversed(), all, stray: stray.join("\n") };
+  return { owner: !MARKERS.test(text), text, framed: frames.map(([s, e]) => bodyOf(all.slice(s, e))).filter(Boolean), all };
 }
 
 function switchModes(prompt, state, cwd) {

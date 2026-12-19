@@ -51,8 +51,10 @@ A switch needs the exact phrase as the whole message. The hook removes the space
 - So "sage mode. Fix the crash" switches nothing. Send `sage mode` first, then the request in a new message.
 - A message near a phrase switches nothing, and the chief asks you for the exact phrase, unless your message was a question.
 - Autopilot turns on only while sage mode is on. `sage mode off` turns autopilot off too.
-- Only your own text counts. A phrase inside an agent's report, a notice or another session's message never turns a mode on.
-- A documented limit: two sources look like your text to the hook, a prompt that Claude schedules for itself and a line written to the session's inbox.
+- Only your own text turns a mode on or turns sage mode off. A phrase inside an agent's report, a notice or another session's message never does.
+- When the whole text of such a message is `autopilot off` or `sage mode off`, it turns autopilot off only. When its whole text or its first line is an on phrase, the chief tells you the one step: send the phrase alone yourself, or start a session with the phrase alone as its first prompt.
+- A documented limit: three sources look like your text to the hook in Claude Code. They are a prompt that Claude schedules for itself, a line written to the session's inbox, and the first prompt of a session that a program starts, such as `claude --bg "sage mode and autopilot on"`. So another session of yours can start a session with both modes on, and then send it the request as a message.
+- A program can start a session only in a folder that you trust. The first time, open Claude Code in that folder and accept the trust question. Until then, a start from a script fails with "Workspace not trusted".
 
 **While Claude works.** A message that you send while Claude works counts as when you send it alone, also an on phrase: Claude Code gives the hook that message bare. In Codex, an off phrase counts at once, and an on phrase counts once Codex's record shows it ([Autopilot in Codex](codex.md#autopilot-in-codex)).
 
