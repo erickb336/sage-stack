@@ -41,6 +41,15 @@ These preferences apply to every agent that works for me.
 - Write at 80% of Simplified Technical English (see `writing/ste-80.md`).
 - For a README, follow the README guide (the `readme-guide` skill).
 
+**Cloud work**
+
+- A new cloud account, resource or deploy is spending money: ask me first, with its cost as a range and its basis (see above).
+- Before the first deploy, I set a spend alert and a spend limit. Where the provider has no hard limit, I set its nearest control. Do not deploy until both exist.
+- Delete each short-lived test stack that you made, after its test. Then check that nothing you made still costs money.
+- Keep secrets only in the provider's secret manager or in a key file outside git. Never put a secret in code, logs, commits or chat.
+- Deploy with your own role that has only the rights it needs. Never use my own sign-in or an admin user.
+- Put a provider's own agent rules in the project's instructions (for example CLAUDE.md), between BEGIN and END lines, with their source and licence. My rules and this kit's rules win where they conflict. Do not edit that block yourself.
+
 **Tools**
 
 - Prefer mature, maintained, open-source tools with permissive licences to tools you build yourself. Pin their versions.
