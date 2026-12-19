@@ -37,6 +37,7 @@ These preferences apply to every agent that works for me.
 - Say what you need from me, or say that you need nothing.
 - Write at 80% of Simplified Technical English (see `writing/ste-80.md`).
 - For a README, follow the README guide (the `readme-guide` skill).
+- For work that deploys to, changes or debugs a cloud, follow the cloud guide (the `cloud-work` skill).
 
 **Tools**
 
