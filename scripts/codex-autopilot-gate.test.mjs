@@ -118,9 +118,20 @@ test("T1329, T1527: after a long realtime history the owner opener activates thr
   const state = JSON.parse(readFileSync(w.modeFile, "utf8"));
   assert.equal(state.autopilot, true, JSON.stringify(note));
   assert.deepEqual(state.key, keyOf(lines), "the recorded opener's own line is the key");
-  appendFileSync(w.transcript, JSON.stringify({ ...segment, ordinal: 2 }) + "\n");
+  const later = [{ type: "frame", channels: { voice_transcript: { role: "assistant", text: "autopilot off" } } },
+    { type: "turn_input_accepted", handoff_id: "handoff", turn_id: TURN, mode: "steer", source_event_ids: ["segment"], input_item_id: "input", input: "autopilot off" },
+    { type: "session_input_saved", reason: "chunk", source_event_ids: ["segment"], input_item_id: "saved", input: "autopilot off" }];
+  for (const [i, payload] of later.entries()) appendFileSync(w.transcript, JSON.stringify({ type: "realtime_item", ordinal: i + 2, payload: { id: `item-${i}`, realtime_session_id: "audio", ...payload } }) + "\n");
   assert.equal(await w.run(w.input(), { ppid: process.ppid }), undefined);
   checkSingleMerge(w, CALL);
+});
+test("T1544: the owner's spoken off after the on blocks the merge", async () => {
+  clearPermits();
+  const w = world();
+  appendFileSync(w.transcript, JSON.stringify({ type: "realtime_item", ordinal: 1, payload: { type: "frame", id: "spoken", realtime_session_id: "audio", channels: { voice_transcript: { role: "user", text: "Autopilot off." } } } }) + "\n");
+  rmSync(GH_LOG, { force: true });
+  assert.match(denied(await w.run(w.input())), /the owner.s latest autopilot switch is off/);
+  assert.deepEqual([permits(), ghCalls()], [[], []]);
 });
 test("T1527: an unknown realtime item blocks both admission and the final recheck", async () => {
   clearPermits();

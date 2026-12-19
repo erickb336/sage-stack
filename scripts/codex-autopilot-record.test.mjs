@@ -356,12 +356,39 @@ const keyOf = (lines, text = "autopilot on") => { const at = lines.findLastIndex
 const realtime = (type, fields, ordinal) => ({
   type: "realtime_item", ordinal, payload: { id: `item-${ordinal}`, realtime_session_id: "audio", type, ...fields },
 });
+const voice = (role, text, ordinal) => realtime("frame", { channels: { voice_transcript: { role, text } } }, ordinal);
 const audio = [
   realtime("realtime_session_started", {}, 0),
   realtime("transcript_segment", { role: "user", text: "autopilot on" }, 1),
-  realtime("bem_item_promoted", { turn_id: TURN, item_id: "promoted", presentation: delivery(TURN, "autopilot on") }, 2),
-  realtime("realtime_session_closed", { outcome: "completed" }, 3),
+  realtime("bem_item_promoted", { turn_id: TURN, item_id: "promoted", presentation: { type: "whole_item" } }, 2),
+  realtime("realtime_session_closed", { outcome: "ended", final_frame_sequence: 4 }, 3),
 ];
+const NEW_KINDS = [
+  voice("user", "autopilot on", 4),
+  realtime("turn_input_accepted", { handoff_id: "handoff", turn_id: TURN, mode: "start", source_event_ids: ["item-4"], input_item_id: "input", input: "autopilot on" }, 5),
+  realtime("session_input_saved", { reason: "session_end", source_event_ids: ["item-4"], input_item_id: "saved", input: "autopilot on" }, 6),
+];
+for (const item of NEW_KINDS) {
+  test(`T1544: a ${item.payload.type} realtime item, in its shape of Codex 0.177.3 (codex-rs/protocol/src/realtime.rs), reads as data and never as the owner's on`, () => {
+    const base = [META, ...MODE_TURN, started(TURN, "composer"), item];
+    assert.deepEqual(decide(base), WAIT);
+    assert.deepEqual(decide([...base, owner(TURN, "autopilot on")]), ON);
+    assert.deepEqual(decide([...base, owner(TURN, "autopilot on"), item]), ON);
+  });
+}
+
+test("T1544: the owner's spoken off turns autopilot off; a spoken on, or an off in the assistant's voice, does not count", () => {
+  const on = [META, ...MODE_TURN, started(TURN, "composer"), owner(TURN, "autopilot on")];
+  assert.deepEqual(decide([...on, voice("user", " Autopilot off.", 7)]), OFF);
+  assert.deepEqual(decide([...on, voice("user", "sage mode off", 7)]), OFF);
+  assert.deepEqual(decide([...on, realtime("transcript_segment", { role: "user", text: "autopilot off" }, 7)]), OFF);
+  assert.deepEqual(decide([...on, voice("assistant", "autopilot off", 7)]), ON);
+  assert.deepEqual(decide([...on, voice("user", "please autopilot off now", 7)]), ON);
+  assert.deepEqual(decide([...on.slice(0, -1), voice("user", "autopilot off", 7), on.at(-1)]), ON, "a later typed on wins");
+  const spoken = [META, ...MODE_TURN, started(TURN, "composer"), voice("user", "autopilot on", 7), voice("user", "sage mode and autopilot on", 8)];
+  assert.deepEqual(decide(spoken), WAIT);
+  assert.deepEqual(decide([META, started(TURN, "composer"), voice("user", "sage mode and autopilot on", 7), owner(TURN, "autopilot on")]), NONE, "a spoken sage mode does not count either");
+});
 
 test("T1527: realtime items count as lines but never as owner messages or delivery evidence", () => {
   const base = [META, ...MODE_TURN, started(TURN, "composer")];
@@ -380,8 +407,12 @@ test("T1527: malformed and unknown realtime items refuse even after a valid owne
   const lines = [META, ...MODE_TURN, started(TURN, "composer"), owner(TURN, "autopilot on")];
   assert.deepEqual(decide(lines), ON);
   const [start, segment, promoted, close] = audio;
+  const [frame, accepted, saved] = NEW_KINDS;
   const change = (entry, fields) => ({ ...entry, payload: { ...entry.payload, ...fields } });
   for (const bad of [
+    change(frame, { channels: {} }), change(frame, { channels: { voice_transcript: { role: "user" } } }), change(frame, { channels: null }),
+    change(accepted, { source_event_ids: "item-4" }), change(accepted, { source_event_ids: [4] }), change(accepted, { mode: undefined }),
+    change(saved, { input: null }), change(saved, { reason: 1 }), change(start, { type: "__proto__" }),
     { ...start, ordinal: undefined }, { ...start, ordinal: "0" }, change(start, { type: "future" }),
     change(start, { id: null }), change(start, { realtime_session_id: 1 }),
     change(segment, { role: false }), change(segment, { text: [] }), change(close, { outcome: undefined }),

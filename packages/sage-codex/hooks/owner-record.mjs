@@ -4,24 +4,30 @@ import { capacityTarget, exactPhrase, PHRASES, switchModes } from "sage-core";
 export const RECORD_BUDGET = Object.freeze({ chunk: 64 * 1024, entry: 64 * 1024 * 1024, values: 16 * 1024 * 1024, facts: 200_000, milliseconds: 6000 });
 export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})|[1-9]\d*\.(?:0|[1-9]\d*))\.(?:0|[1-9]\d*)(?:-[a-z]+(?:\.(?:0|[1-9]\d*))+)?$/;
 export const RECORD_RANGE = "0.164 and later";
-const TYPES = new Set(["session_meta", "response_item", "event_msg", "turn_context", "compacted", "world_state", "token_usage_record", "inter_agent_communication_metadata", "realtime_item"]);
-const interAgent = (p) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false;
 const ORIGINS = Object.freeze({ user: "person", exec: "person", composer: "person", remote_ios: "person", queue: "queue",
   composer_queue: false, composer_queue_run_now: false, page_composer: false, edit_user_message: false,
   automation_cron_scheduled: false, automation_heartbeat_scheduled: false, app_tool_send_message: false, goal: false });
 const RETRIES = 3;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function realtimeItem({ ordinal, payload: p }) {
-  if (!Number.isFinite(ordinal) || typeof p.id !== "string" || typeof p.realtime_session_id !== "string") return false;
-  switch (p.type) {
-    case "realtime_session_started": return true;
-    case "realtime_session_closed": return typeof p.outcome === "string";
-    case "transcript_segment": return typeof p.role === "string" && typeof p.text === "string";
-    case "bem_item_promoted": return typeof p.turn_id === "string" && typeof p.item_id === "string" && isObject(p.presentation);
-    default: return false;
-  }
-}
+const str = (v) => typeof v === "string";
+const voice = (v) => isObject(v) && str(v.role) && str(v.text);
+const sourced = (p) => str(p.input_item_id) && str(p.input) && Array.isArray(p.source_event_ids) && p.source_event_ids.every(str);
+const REALTIME = { realtime_session_started: () => true, realtime_session_closed: (p) => str(p.outcome), transcript_segment: voice,
+  frame: (p) => isObject(p.channels) && voice(p.channels.voice_transcript),
+  bem_item_promoted: (p) => str(p.turn_id) && str(p.item_id) && isObject(p.presentation),
+  turn_input_accepted: (p) => str(p.handoff_id) && str(p.turn_id) && str(p.mode) && sourced(p),
+  session_input_saved: (p) => str(p.reason) && sourced(p) };
+const any = () => true;
+const PAYLOADS = { session_meta: any, response_item: any, event_msg: any, turn_context: any, compacted: any, world_state: any, token_usage_record: any,
+  inter_agent_communication_metadata: ({ payload: p }) => Object.keys(p).join() === "trigger_turn" && p.trigger_turn === false,
+  realtime_item: ({ ordinal, payload: p }) => Number.isFinite(ordinal) && str(p.id) && str(p.realtime_session_id)
+    && Object.hasOwn(REALTIME, p.type) && REALTIME[p.type](p) };
+const spokenOff = (p) => {
+  const v = p.type === "frame" ? p.channels.voice_transcript : p.type === "transcript_segment" ? p : undefined;
+  const phrase = v?.role === "user" && exactPhrase(v.text);
+  return phrase && PHRASES[phrase].autopilot === false ? { phrase, text: v.text } : undefined;
+};
 const detached = (value) => typeof value === "string" ? Buffer.from(value, "utf16le").toString("utf16le")
   : value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
 const TURN_ORIGINS = Object.freeze({ person: Object.freeze({ counts: "person" }), queue: Object.freeze({ counts: "queue" }),
@@ -118,8 +124,8 @@ function scan(path, project, { read, now, deadline, budget }) {
         const line = parts.length ? Buffer.concat([...parts, piece], length) : piece;
         let entry;
         try { entry = JSON.parse(line.toString("utf8")); } catch { return FORM(`line ${lines + 1} is not JSON`); }
-        if (!isObject(entry) || !TYPES.has(entry.type) || !isObject(entry.payload)) return FORM(`line ${lines + 1} has an unknown type`);
-        if (entry.type === "inter_agent_communication_metadata" && !interAgent(entry.payload)) return FORM(`line ${lines + 1} has an unknown payload`);
+        if (!isObject(entry) || !Object.hasOwn(PAYLOADS, entry.type) || !isObject(entry.payload)) return FORM(`line ${lines + 1} has an unknown type`);
+        if (!PAYLOADS[entry.type](entry)) return FORM(`line ${lines + 1} has an unknown payload`);
         if (entry.type === "session_meta" && !RECORD_VERSION.test(String(entry.payload.cli_version))) {
           return unreadable(`this session runs Codex ${entry.payload.cli_version}, and sage reads the records of Codex ${RECORD_RANGE} only`, "Start a new session with Codex 0.164 or later, or the owner merges the pull request in GitHub", "start a new session with Codex 0.164 or later")();
         }
@@ -153,8 +159,14 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       values += bytes;
     };
     const project = (entry, i) => {
-      if (entry.type === "realtime_item") return realtimeItem(entry) ? undefined : FORM(`line ${i + 1} has an unknown payload`);
       const p = entry.payload;
+      if (entry.type === "realtime_item") {
+        const off = spokenOff(p);
+        if (!off) return;
+        const failed = retain(off.phrase, off.text); if (failed) return failed;
+        record.switches.push({ i, phrase: off.phrase, text: detached(off.text), textOnly: true });
+        return;
+      }
       if (entry.type === "session_meta") {
         const failed = retain(p.id); if (failed) return failed;
         record.session = detached(p.id);
