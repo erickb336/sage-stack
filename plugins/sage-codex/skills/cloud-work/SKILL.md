@@ -10,7 +10,9 @@ metadata:
 
 # Work on a cloud
 
-This guide is for each agent on a task that touches a cloud: the chief, pe, the implementer and qa. A cloud costs money while it runs, and one wrong command can delete live data. Follow these steps; the provider's own toolkit gives the commands.
+This guide is for each agent on a task that touches a cloud: the chief, pe, the implementer and qa. A cloud costs money while it runs, and one wrong command can delete live data. Follow its five parts; the provider's own toolkit gives the commands.
+
+pe and qa cannot load skills. So the chief names the path of this skill's file in each brief of pe and qa for such a task, and tells them to read it.
 
 The owner's asks come first, and this guide does not repeat them: see "Ask before anything you cannot undo" in the working preferences, and the chief's rule that each deploy needs the owner's yes, also on autopilot.
 
@@ -20,7 +22,7 @@ Check these once for each project. pe checks them in the design. The chief puts 
 
 - **Spend alert and spend limit.** The owner sets both in the provider's billing settings. Where the provider has no hard limit, the owner sets its nearest control. Do not deploy until both exist.
 - **A deploy role with least rights.** The deploy uses its own role or token, with only the rights that it needs. Never use the owner's own sign-in or an admin user. The owner makes and changes roles; an agent does not.
-- **A rehearsal environment.** Rehearse in an environment apart from the live one, with its own low spend limit. An agent deploys only there, unless the owner says yes to a live deploy.
+- **A rehearsal environment.** Rehearse in an environment apart from the live one, with its own low spend limit. A deploy there needs the owner's yes too, and a standing yes for the rehearsal environment counts. A live deploy always needs its own yes.
 - **Live data protection.** Turn on deletion protection for live databases and file buckets. Keep backups outside the stack that a deploy can delete.
 - **A failure-mode list.** For each part of the service, say what happens when it fails, and mark each row pass, gap or unverified.
 
@@ -29,13 +31,13 @@ Check these once for each project. pe checks them in the design. The chief puts 
 - Write the infrastructure as code. Show the plan before you apply it.
 - When a plan deletes or replaces a live resource that holds data, stop and ask the owner.
 - Before each command that changes a cloud, check which identity and which environment it targets.
-- Tag each cloud resource that you make with the task id, for example `sage-task=T12`.
+- Tag each cloud resource that you make with the task id, for example `sage-task=T12`. Where the provider or the resource has no tags, put the task id in the resource's name, for example `t12-api`.
 - Keep each secret only in the provider's secret manager, and refer to it by its name. Never put a secret value in a file, a commit, a log, a report, a URL or the chat. Never read a value into your context.
 
 **3. Teardown**
 
-- After its test, delete each test stack that you made.
-- Then search the provider for resources with the task tag. The search must return nothing.
+- After its test, delete each test stack that you made. Do this also when a test fails or stops early.
+- Then search the provider for resources with the task tag, or with the task id in their names. The search must return only the resources that you name as staying (below).
 - In your report, list each resource that you made and its cost as a range with its basis. Give the cleanup search and its result, so that a reviewer can run it again.
 - When a resource stays on purpose, name it, say why, and give its cost each month.
 
