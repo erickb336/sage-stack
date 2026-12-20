@@ -135,6 +135,10 @@ test("T1559 rule 3: removals and git forms that destroy work pass only in the ca
     for (const command of [`git -C ${branched} reset --hard`, `git -C ${w.project} worktree remove --force ${branched}`, `rm -rf ${branched}`])
       assert.equal(w.shell(role, command), undefined, `F-T1559-23 ${role}: its own scratch worktree with a branch: ${command}`);
   refused("qa", `rm -rf ${branched}`, w.project, { run: "R10" });
+  for (const [command, cwd] of [[`rm -rf ${w.other}/../../../.git`, w.mine], [`rm -rf ${w.project}/.git/worktrees/t6`, w.mine]])
+    for (const role of ["implementer", "qa", "chief"]) assert.match(w.shell(role, command, cwd)?.reason ?? "passes", /removes the git folder /, `F-T1559-15 ${role}: ${command}`);
+  writeFileSync(join(w.project, ".git", "index.lock"), "");
+  for (const command of ["rm -rf .git/index.lock", "rm -rf .git/gone"]) assert.equal(w.shell("implementer", command, w.project), undefined, `F-T1559-33: one file of the git folder, as rm -f removes it: ${command}`);
   for (const command of [`rm -rf ${w.mine}/dist`, `git -C ${w.mine} reset --hard`, `git -C ${w.mine} clean -fdx`, "git restore .", `rm -rf ${w.env.TMPDIR}/R9/x`, `mv ${w.mine}/a ${w.mine}/b`])
     assert.equal(w.shell("implementer", command, w.mine), undefined, `the implementer: ${command}`);
   assert.equal(w.shell("implementer", "git reset --hard", w.mine, { task: undefined, run: undefined }), undefined, "the worktree that it works in, also with no known task");
@@ -149,6 +153,18 @@ test("T1559 rule 3: removals and git forms that destroy work pass only in the ca
   mkdirSync(join(w.env.TMPDIR, "fakes"));
   writeFileSync(fake, "#!/bin/sh\n", { mode: 0o755 });
   assert.equal(w.shell("implementer", `${fake} node`), undefined, "a fake in the temp folder");
+});
+
+test("F-T1559-32: a git repository in the caller's own scratch folder is its own; another run's and the project's git folder stay kept", (t) => {
+  const w = world(t), tmp = w.env.TMPDIR, clone = join(tmp, "R9", "clone"), repo = gitRepo(join(tmp, "R9", "repo")), notes = gitRepo(join(tmp, "notes", "repo")), theirs = gitRepo(join(tmp, "R7", "repo"));
+  execFileSync("git", ["clone", "-q", w.project, clone], { env: gitEnv });
+  writeFileSync(join(theirs, "work.txt"), "work");
+  for (const role of ["implementer", "qa", "code-reviewer", "lead", "chief"])
+    for (const command of [`rm -rf ${clone}`, `rm -rf ${repo}`, `rm -rf ${repo}/.git`, `mv ${clone}/.git ${tmp}/R9/g`])
+      assert.equal(w.shell(role, command), undefined, `${role}: ${command}`);
+  assert.equal(w.shell("chief", `rm -rf ${notes}`, w.project, { run: undefined }), undefined, "the chief: a repository in the temp folder");
+  for (const role of ["qa", "code-reviewer"]) assert.equal(rule(w.shell(role, `rm -rf ${theirs}`)), "3 deny destroy", `${role}: another run's repository`);
+  for (const role of ["qa", "implementer"]) assert.match(w.shell(role, `rm -rf ${w.project}/.git`, clone)?.reason ?? "passes", /removes the git folder /, `${role}: the project's git folder, from a scratch clone`);
 });
 
 test("T1559 rule 4: the first upload and the default branch move ask in Claude, and refuse with the owner's command in Codex; agents record no owner form", (t) => {

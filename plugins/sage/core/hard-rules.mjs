@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { agentCommandProblem, BOARD_RUN, NO_PROCESS, TEMP } from "./agent-rules.mjs";
@@ -125,10 +125,13 @@ function inScratch(path, c) {
 const OWN = (c) => SCRATCH_ROLES.has(c.role) ? "the temp folder" : c.role === "implementer" ? `your task's worktree, or your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)` : `your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)`;
 const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))) || Boolean(checkout && within(root, join(realOf(checkout), ".claude", "worktrees")));
 const scratchTree = (root, checkout, c) => inScratch(root, c) && !taskHome(root, checkout, c);
+const ownPlace = (tree, checkout, cwd, c) => Boolean(tree) && (ownTree(tree, cwd, c) || (!(checkout && tree.root === realOf(checkout)) && scratchTree(tree.root, checkout, c)));
+const folderAt = (path) => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 function removalPlace(target, cwd, c) {
   const path = realOf(target), checkout = projectCheckout(cwd), main = checkout && realOf(checkout), tree = workTreeOf(path), roots = checkoutsOf(cwd).map(realOf);
   if (main && within(main, path)) return `the project's checkout ${main}`;
-  const git = [tree?.root, ...roots].filter(Boolean).map(commonDirOf).find((dir) => dir && (within(path, dir) || within(dir, path)));
+  const own = ownPlace(tree, checkout, cwd, c);
+  const git = [own ? undefined : tree?.root, ...roots].filter(Boolean).map(commonDirOf).find((dir) => dir && (within(path, dir) ? folderAt(path) : within(dir, path)));
   if (git) return `the git folder ${git}, which holds the project's history`;
   if (ownTree(tree, cwd, c)) return undefined;
   for (const root of roots) {
@@ -142,11 +145,9 @@ function removalPlace(target, cwd, c) {
   return holdsWorkTree(path) ? `${path}, which holds a work tree` : undefined;
 }
 function gitPlace(target, cwd, c) {
-  const tree = workTreeOf(realOf(target));
-  if (!tree || ownTree(tree, cwd, c)) return undefined;
-  const checkout = projectCheckout(cwd);
+  const tree = workTreeOf(realOf(target)), checkout = projectCheckout(cwd);
+  if (!tree || ownPlace(tree, checkout, cwd, c)) return undefined;
   if (checkout && tree.root === realOf(checkout)) return `the project's checkout ${tree.root}`;
-  if (scratchTree(tree.root, checkout, c)) return undefined;
   if (tree.linked) return branchOf(tree.root) ? `the worktree ${tree.root}, which is another task's` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }
