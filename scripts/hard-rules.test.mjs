@@ -167,6 +167,36 @@ test("F-T1559-32: a git repository in the caller's own scratch folder is its own
   for (const role of ["qa", "implementer"]) assert.match(w.shell(role, `rm -rf ${w.project}/.git`, clone)?.reason ?? "passes", /removes the git folder /, `${role}: the project's git folder, from a scratch clone`);
 });
 
+test("F-T1559-39: hard rule 3 over the ownership matrix of rm -rf: 5 roles × 7 targets × the main checkout's branch × 3 cwds", (t) => {
+  const w = world(t), scratch = join(w.env.TMPDIR, "R9"), clone = join(scratch, "clone"), theirs = gitRepo(join(w.env.TMPDIR, "R7", "repo"));
+  execFileSync("git", ["clone", "-q", w.project, clone], { env: gitEnv });
+  writeFileSync(join(theirs, "work.txt"), "work");
+  const targets = { project: w.project, "project/.git": join(w.project, ".git"), "project/.git/objects": join(w.project, ".git", "objects"), "another task's worktree": w.other,
+    "own task worktree": w.mine, "own scratch clone": clone, "another run's repo with work": theirs };
+  const expected = (role, target, cwd) => {
+    const tempIsTheirs = role === "chief" || role === "lead";
+    if (target === "own scratch clone" || (tempIsTheirs && (cwd === "scratch" || target === "another run's repo with work"))) return "pass";
+    return target === "own task worktree" && role === "implementer" ? "pass" : "3 deny destroy";
+  };
+  const wrong = [];
+  let cells = 0;
+  for (const branch of ["main", "sage/t5-main"]) {
+    if (branch !== "main") git(w.project, "switch", "-q", "-c", branch);
+    for (const role of ["implementer", "qa", "code-reviewer", "lead", "chief"])
+      for (const [target, path] of Object.entries(targets))
+        for (const [cwd, at] of [["project", w.project], ["own worktree", role === "implementer" ? w.mine : w.review], ["scratch", scratch]]) {
+          const got = rule(w.shell(role, `rm -rf ${path}`, at)) ?? "pass", want = expected(role, target, cwd);
+          cells++;
+          if (got !== want) wrong.push(`${role}, main on ${branch}, cwd in ${cwd}: rm -rf ${target}: ${got}, not ${want}`);
+        }
+  }
+  assert.equal(cells, 210);
+  assert.deepEqual(wrong, [], "the guide's hard rule 3 table; the chief's and the lead's own place is the whole temp folder, which holds this test's project (a real project is outside it)");
+  const copy = join(w.top, "work", "copy");
+  execFileSync("git", ["clone", "-q", "-b", "sage/t5-main", w.project, copy], { env: gitEnv });
+  for (const path of [copy, join(copy, ".git")]) assert.equal(rule(w.shell("implementer", `rm -rf ${path}`, scratch)), "3 deny destroy", `a second clone on the task branch: ${path}`);
+});
+
 test("T1559 rule 4: the first upload and the default branch move ask in Claude, and refuse with the owner's command in Codex; agents record no owner form", (t) => {
   const w = world(t);
   const first = `gh api --hostname github.com -X POST repos/acme/site/git/refs -f ref=refs/heads/main -f sha=${SHA}`;

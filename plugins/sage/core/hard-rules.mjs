@@ -125,13 +125,13 @@ function inScratch(path, c) {
 const OWN = (c) => SCRATCH_ROLES.has(c.role) ? "the temp folder" : c.role === "implementer" ? `your task's worktree, or your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)` : `your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)`;
 const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))) || Boolean(checkout && within(root, join(realOf(checkout), ".claude", "worktrees")));
 const scratchTree = (root, checkout, c) => inScratch(root, c) && !taskHome(root, checkout, c);
-const ownPlace = (tree, checkout, cwd, c) => Boolean(tree) && (ownTree(tree, cwd, c) || (!(checkout && tree.root === realOf(checkout)) && scratchTree(tree.root, checkout, c)));
+const scratchRepo = (tree, checkout, c) => Boolean(tree) && !(checkout && tree.root === realOf(checkout)) && scratchTree(tree.root, checkout, c);
+const ownPlace = (tree, checkout, cwd, c) => ownTree(tree, cwd, c) || scratchRepo(tree, checkout, c);
 const folderAt = (path) => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 function removalPlace(target, cwd, c) {
   const path = realOf(target), checkout = projectCheckout(cwd), main = checkout && realOf(checkout), tree = workTreeOf(path), roots = checkoutsOf(cwd).map(realOf);
   if (main && within(main, path)) return `the project's checkout ${main}`;
-  const own = ownPlace(tree, checkout, cwd, c);
-  const git = [own ? undefined : tree?.root, ...roots].filter(Boolean).map(commonDirOf).find((dir) => dir && (within(path, dir) ? folderAt(path) : within(dir, path)));
+  const git = [scratchRepo(tree, checkout, c) ? undefined : tree?.root, ...roots].filter(Boolean).map(commonDirOf).find((dir) => dir && (within(path, dir) ? folderAt(path) : within(dir, path)));
   if (git) return `the git folder ${git}, which holds the project's history`;
   if (ownTree(tree, cwd, c)) return undefined;
   for (const root of roots) {
