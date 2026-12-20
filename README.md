@@ -11,7 +11,7 @@
 
 <p align="center"><a href="https://github.com/erickb336/sage-stack/actions/workflows/check.yml"><img alt="checks" src="https://github.com/erickb336/sage-stack/actions/workflows/check.yml/badge.svg"></a> <a href="LICENSE"><img alt="licence" src="https://img.shields.io/github/license/erickb336/sage-stack"></a></p>
 
-**Status:** early, used every day by its author to build sage-stack itself. Claude Code is supported; in Codex (the CLI and the desktop app), sage mode, autopilot, the shared logbook and the board phrases work through the sage plugin ([sage in Codex](docs/guide/codex.md)). Tested on macOS, and in CI on Ubuntu (Linux); Windows is not supported.
+**Status:** early, used every day by its author to build sage-stack itself. Claude Code is supported; in Codex (the CLI and the desktop app), sage mode, autopilot, the shared logbook and the board phrases work through the sage plugin ([sage in Codex](docs/guide/codex.md)). Tested on macOS, and in CI on Ubuntu (Linux) with a sandbox test on macOS; Windows is not supported.
 
 Start with the [Quick start](#quick-start). Then follow one task from start to merge in [Learn sage in 5 minutes](docs/guide/learn-sage.md).
 
@@ -46,18 +46,13 @@ For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 4. Say what you want in the next message, for example `Fix the crash on an empty search.`
    You see: the chief frames the task, asks its product questions in one batch, then brings evidence and a pull request.
 
-sage never updates on its own: to update it, wait for a quiet moment when no agent runs, run this line of two commands in a terminal, then start a new session ([Update](docs/guide/install.md#update)). You get the newest version on sage's `stable` branch, which holds only reviewed changes ([how](docs/guide/how-it-works.md#where-you-get-sage-the-stable-branch)); an install from before that branch moves to it only after the first command. To stop a task, see [Stop work](docs/guide/sage-mode.md#stop-work); to uninstall sage, see [Uninstall](docs/guide/install.md#uninstall).
-```sh
-claude plugin marketplace update sage && claude plugin update sage@sage
-```
-
-> **Warning:** before you use milestones (tasks of one goal) or tasks that wait for other tasks, update sage and restart every session that was already open. An older session still merges a waiting task, or a task of a milestone that you did not approve.
+You install from sage's `stable` branch, which gets a change only after its reviews are clean ([how](docs/guide/how-it-works.md#where-you-get-sage-the-stable-branch)). sage never updates on its own: at a quiet moment, when no agent runs, follow [Update](docs/guide/install.md#update), then start a new session. To stop a task, see [Stop work](docs/guide/sage-mode.md#stop-work); to uninstall sage, see [Uninstall](docs/guide/install.md#uninstall).
 
 ### In Codex
 
-The same phrases, logbook and board work in Codex. You need Codex 0.164 or later and its CLI (also for the desktop app), a multi-agent v2 model for the chief and its agents, and two lines in your Codex config: `[agents]` and `max_concurrent_threads_per_session = 10`. You also need Node.js 20.19 or later (or 22.12 or later on Node 22), `gh` logged in, and a GitHub remote for the project (see [What you need](docs/guide/codex.md#what-you-need)).
+The same phrases, logbook and board work in Codex. You need Codex 0.164 or later and its CLI (also for the desktop app), a multi-agent v2 model for the chief and its agents, Node.js 20.19 or later (or 22.12 or later on Node 22), `gh` logged in, and a GitHub remote for the project ([What you need](docs/guide/codex.md#what-you-need)).
 
-1. Add the sage marketplace and install sage, in a terminal. To update later, run `codex plugin marketplace upgrade sage`, then the second command again, then start a new session ([Update and remove](docs/guide/codex.md#update-and-remove)):
+1. Add the sage marketplace and install sage, in a terminal. To update later, see [Update and remove](docs/guide/codex.md#update-and-remove):
    ```sh
    codex plugin marketplace add https://github.com/erickb336/sage-stack.git
    ```
@@ -65,7 +60,7 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
    codex plugin add sage@sage
    ```
 2. Install sage's hooks once on each computer with the plugin's `hooks install` command, then run `codex` in a project folder and choose **Trust all and continue** at the "Hooks need review" screen ([Install](docs/guide/codex.md#install), step 3). Without that trust, no sage hook runs, so do the [gate check](docs/guide/codex.md#check-that-the-sage-gate-runs).
-3. Send `sage mode` alone, then your request. Codex asks you at least 5 times in each small task (the worktree, the add, the commit, the push and the pull request): read the choices, then approve ([The approval prompts](docs/guide/codex.md#the-approval-prompts-of-each-task)).
+3. Send `sage mode` alone, then your request. Codex's default sandbox asks you to approve at least 5 commands in each small task ([The approval prompts](docs/guide/codex.md#the-approval-prompts-of-each-task)); the sage profile on the [sandbox page](docs/guide/sandbox.md#codex) lets `.git` and the network work in the sandbox.
 
 ## What to say
 
@@ -74,16 +69,23 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
 | `sage mode` | The session becomes your chief of staff. Send your request next. |
 | Your request, in your own words | The chief frames a task, asks its product questions in one batch, then brings evidence and a pull request. |
 | `show board` | The board in the chat, and on a Mac in the browser too. |
-| `show status` | The task states, the agents, what needs you, and the tasks with no priority. |
-| `autopilot on` / `autopilot off` | Verified pull requests merge by themselves after their clean cycles, or wait for you. Autopilot starts off. A phrase that you send while the chief works counts too; in Codex, such an on phrase counts once Codex's record shows its delivery ([Autopilot in Codex](docs/guide/codex.md#autopilot-in-codex)). |
+| `show status` | The task states, the agents and what needs you. |
+| `autopilot on` / `autopilot off` | Verified pull requests merge by themselves after their clean cycles, or wait for you. Autopilot starts off. `sage mode and autopilot on` turns on both. |
 | `arena` in your request | Three designs from different agents, and a judge that combines the best parts ([The arena](docs/guide/how-it-works.md#the-arena)). |
-| "Take T12 from the other chief" | For a task of another live session, Claude or Codex: the chief asks you a takeover question. Your answer moves the task; its branch, pull request and verdicts stay. |
-| Nothing, when a session stops | Its work passes to the first live session that writes (pick-up). A session is stopped when it ended, when its program is surely gone (seen twice, then not running), or after 8 h with no action, no agent at work and no open question. That chief then tells you in one chat line what passed to it. |
-| "Move this project to a shared logbook" | The chief shows a preview and asks you once, then puts the open tasks of Claude and Codex in one logbook ([Shared logbooks](docs/guide/shared-logbooks.md)). |
 | `sage mode off` | A normal session again. Autopilot goes off too. |
 | `sage help` | Every phrase, and whether sage mode and autopilot are on. |
 
-Send `sage mode`, `autopilot on`, `autopilot off`, `sage mode off` and `sage help` alone, as the whole message. Every phrase and its exact rules: [Every phrase](docs/guide/sage-mode.md#every-phrase).
+Send each switch phrase alone, as the whole message. Every phrase and its exact rules: [Every phrase](docs/guide/sage-mode.md#every-phrase).
+
+## What you can do
+
+| Job | What you get |
+| --- | --- |
+| Try an idea before you build it | Ask for a local sample, for example "show me a local sample where I choose pickup or delivery". You get an HTML file on your Mac with sample data; each change that you ask for saves a new file ([Try a local sample](docs/guide/tasks.md#try-a-local-sample)). |
+| Watch a screen take shape | On a ui or design task, the agent saves a screenshot and a one-line note at each step, on one progress page for the task. In Claude Code, the chief sends the page, so it opens in the Claude app on your phone. To steer, answer the note ([How the chief writes to you](docs/guide/questions.md#how-the-chief-writes-to-you)). |
+| Set how many agents run | One limit, `max_agents` (40 by default), counts the sage agents of all projects on your Mac, in Claude Code and Codex together. When the Mac is full, the next run waits in a queue ([Agents, limits and settings](docs/guide/limits.md)). |
+| Protect your settings and logbook | Ask the chief "what are the sandbox entries?" for the lines that close 17 protected places (the logbook, `~/.claude`, `~/.codex`, `~/.ssh`, the git settings and the shell start files) in the OS sandbox of each provider, and "prove the sandbox" to run the probe. In Claude Code, keep the sandbox off for now: with it on, agents cannot add a worktree or commit ([What the Claude sandbox breaks today](docs/guide/sandbox.md#what-the-claude-sandbox-breaks-today)). |
+| Work on a cloud | On a task that deploys to, changes or debugs a cloud, the agents follow the cloud guide: a deploy role with least rights, a spend alert and limit, a plan before each change, and your yes before each deploy. The guide loads only on such a task ([cloud-work](writing/cloud-work.md)). |
 
 ## Why "sage"?
 
@@ -106,9 +108,15 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 - **The chief** changes no files. It runs the design and the PE check (principal engineer), keeps the logbook, and merges when autopilot is on.
 - **One lead for each pull request** runs the build, the reviews, QA and the repairs, with up to 9 helpers at once, and reports to the chief once.
 - **Each task** has a priority, P0 to P3, and the least route for its size; a risk flag adds the security review. A **cycle** is one full set of fresh reviews and QA on one commit.
-- **Findings.** A medium or high finding goes to a repair round. A low finding never blocks a merge.
+- **Findings.** A medium or high finding goes to a repair round, and the next full cycle confirms each fix. A low finding goes to a polish list: it never starts a repair round and never blocks a merge.
 - **One core.** Claude Code and Codex share the routes, the rules, the logbook and the board, so a Claude chief and a Codex chief can work on one project ([One core for Claude and Codex](docs/guide/how-it-works.md#one-core-for-claude-and-codex)).
 - **Rules in code.** The hooks and the state tool hold the rules, and the merge check reads the verdicts ([What the hook does not stop](docs/guide/sandbox.md#what-the-hook-does-not-stop)).
+- **Fewer rules, fewer refusals, shorter texts.** In December 2026, sage removed rules that only held agents back, and kept its safety core (the merge check, the clean cycles, no push to main). Measured in each pull request:
+  - The start texts of the 12 agent roles are 23% smaller, in bytes (PR 824).
+  - Five agent limits became one, `max_agents` (PR 826).
+  - Where a rule knows the one right value, sage now fills it in. Of the refusals of leads and chiefs in Claude Code from 14 Nov to 14 Dec, 122 no longer happen (PR 815).
+  - Of the 19 file saves of Codex agents that sage refused from 12 to 14 Dec, 18 now pass (PR 804).
+  - The user guide went from one page of 1,562 lines to one short page for each job (PR 827).
 
 ## The board
 
@@ -121,28 +129,15 @@ Each question shows its answers, the cost of each and the chief's pick, and in a
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-question.png"><img alt="The question view, with SAMPLE DATA: the chief's question, two answers with the next step and cost of each, the chief's pick and the Send answer button." src="docs/assets/board-question-light.png" width="100%"></picture>
 
-**Pull requests**\
-The graph shows which pull request waits for which, and which two may conflict.
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-pr-graph.png"><img alt="The Pull requests graph, with SAMPLE DATA: a box for each pull request or task, an arrow to each task that waits for it, and a dashed line between two that may conflict." src="docs/assets/board-pr-graph-light.png" width="100%"></picture>
-
-**Reader**\
-The board opens what the agents made: the design versions side by side, the arena, pages, briefs and reports.
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-design.png"><img alt="The reader, with SAMPLE DATA: the design versions v1 and v2, the Compare two switch, and v2 with its notes and screens." src="docs/assets/board-design-light.png" width="100%"></picture>
-
-Also on the board:
-- **Milestones:** the Tasks page groups every task by milestone, priority, chief or state.
-- **Agents:** the Agents page shows each chief, its leads and their helpers at work.
-- **Tour:** watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 53 seconds, sample data), or read the [board guide](docs/guide/board.md).
+Also on the board: the Tasks page groups every task by milestone, priority, chief or state; the Agents page shows each chief, its leads and their helpers at work; the Pull requests graph shows which pull request waits for which; the reader opens what the agents made. Watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 53 seconds, sample data), or read the [board guide](docs/guide/board.md).
 
 ## Learn more
 
 - [Learn sage in 5 minutes](docs/guide/learn-sage.md): one small task, from your first message to a merged pull request.
-- The user guide, one page for each job: [install and update](docs/guide/install.md), [sage mode and the phrases](docs/guide/sage-mode.md), [answer the chief](docs/guide/questions.md), [autopilot and merges](docs/guide/autopilot.md), [tasks and milestones](docs/guide/tasks.md), [limits and settings](docs/guide/limits.md), [shared logbooks](docs/guide/shared-logbooks.md), [the sandbox](docs/guide/sandbox.md), the [reference](docs/guide/reference.md) and [troubleshooting](docs/guide/troubleshooting.md). Also [Team review on GitHub](docs/guide/team-review.md), [Concepts](docs/guide/concepts.md), [principles](docs/guide/principles.md) and the [FAQ](docs/guide/faq.md).
+- [The user guide](docs/README.md), one short page for each job: [install and update](docs/guide/install.md), [sage mode and the phrases](docs/guide/sage-mode.md), [answer the chief](docs/guide/questions.md), [autopilot and merges](docs/guide/autopilot.md), [tasks and milestones](docs/guide/tasks.md), [agents, limits and settings](docs/guide/limits.md), [shared logbooks](docs/guide/shared-logbooks.md), [the sandbox](docs/guide/sandbox.md), [sage in Codex](docs/guide/codex.md), the [reference](docs/guide/reference.md) and [troubleshooting](docs/guide/troubleshooting.md). Also [Team review on GitHub](docs/guide/team-review.md), [Concepts](docs/guide/concepts.md), [principles](docs/guide/principles.md) and the [FAQ](docs/guide/faq.md).
 - [Eval results](docs/evals/README.md): what sage measured about its own work (speed, reviews, quality, debloat), with the method, the numbers and what changed because of each study.
-- [SECURITY.md](SECURITY.md): how to report a vulnerability, and the known limits; see also the [Known limits in Codex](docs/guide/codex.md#known-limits-in-codex). The [board server](docs/guide/board.md#the-board-server) and [Remote Control](docs/guide/remote-control.md) (sessions from your phone) need macOS.
-- [What's new](https://github.com/erickb336/sage-stack/releases). The [docs index](docs/README.md) lists every page.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability, and the known limits ([in Codex](docs/guide/codex.md#known-limits-in-codex)). The [board server](docs/guide/board.md#the-board-server) and [Remote Control](docs/guide/remote-control.md) (sessions from your phone) need macOS.
+- [What's new](https://github.com/erickb336/sage-stack/releases): the release notes.
 
 ## Credits and licence
 
