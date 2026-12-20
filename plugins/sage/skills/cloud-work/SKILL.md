@@ -21,30 +21,43 @@ The owner's asks come first, and this guide does not repeat them: see "Ask befor
 Check these once for each project. pe checks them in the design. The chief puts each missing one in a question for the owner.
 
 - **Spend alert and spend limit.** The owner sets both in the provider's billing settings. Where the provider has no hard limit, the owner sets its nearest control. Do not deploy until both exist.
-- **A deploy role with least rights.** The deploy uses its own role or token, with only the rights that it needs. Never use the owner's own sign-in or an admin user. The owner makes and changes roles; an agent does not.
+  - **Spend data lags.** Spend data can be many hours late, so an alert is not a stop. A hard limit acts from the same data, so it can act late too: it is a backstop, not a meter. Keep each rehearsal small. When a spend limit stops a project, tell the chief at once.
+- **A deploy role with least rights.** The deploy uses its own role or token, with only the rights that it needs. The owner makes and changes roles; an agent does not.
+- **The agent's sign-in.** An agent's cloud session is a role that the owner made for the task. It is the deploy role, or the reader role of part 4.
+  - When the only sign-in on the machine is the owner's own or has full access, say so in your report. Never use it on the live environment. In the rehearsal environment, ask the owner once before the first command that changes a cloud. That yes covers only this run, and a standing yes does not count for it. Name that yes in your report.
+  - At the end of the run, say in your report when a sign-in is still cached, and ask the owner to sign out.
+  - A sandbox can hide the cloud sign-in folders from the commands in it, for example with the credential preset of the Claude Code sandbox. Do not rerun a cloud command outside the sandbox to reach a sign-in. When the sandbox hides the sign-in that the task needs, stop and ask the owner.
 - **A rehearsal environment.** Rehearse in an environment apart from the live one, with its own low spend limit. A deploy there needs the owner's yes too, and a standing yes for the rehearsal environment counts. A live deploy always needs its own yes.
 - **Live data protection.** Turn on deletion protection for live databases and file buckets. Keep backups outside the stack that a deploy can delete.
 - **A failure-mode list.** For each part of the service, say what happens when it fails, and mark each row pass, gap or unverified.
 
 **2. While building**
 
-- Write the infrastructure as code. Show the plan before you apply it.
-- When a plan deletes or replaces a live resource that holds data, stop and ask the owner.
+- Write the infrastructure as code. Make the plan with the tool's own diff or plan command (part 5) and the deploy role. Show the plan before you apply it. A plan that writes to the cloud, such as one that makes a change set or uploads files, is a command that changes a cloud (part 1).
+- In the plan, count the deletes and replacements of resources that hold data (such as a database, a file bucket or a queue). Give the count in your report.
+- Stop and ask the owner when the plan deletes or replaces a live data resource, or any data resource that the task does not name.
 - Before each command that changes a cloud, check which identity and which environment it targets.
 - Tag each cloud resource that you make with the task id, for example `sage-task=T12`. Where the provider or the resource has no tags, start the resource's name with the task id and a hyphen, for example `t12-api`.
 - Keep each secret only in the provider's secret manager, and refer to it by its name. Never put a secret value in a file, a commit, a log, a report, a URL or the chat. Never read a value into your context.
 
 **3. Teardown**
 
-- After its test, delete each test stack that you made. Do this also when a test fails or stops early.
+- After its test, delete each test stack that you made, and no other stack. Do this also when a test fails or stops early. A delete of a live resource that holds data still needs the owner's yes (part 2).
 - Then search the provider for resources with the task tag, or with names that start with the task id. Match the whole id: the tag value exactly (`sage-task=T12`, not a prefix), and the name with its separator (`t12-`, not `t12`), so that t12 does not match t120-api. The search must return only the resources that you name as staying (below).
+- **A tag search is not an inventory.** It does not find resources with no tags, and some resources take no tags. A name search does not find them all either.
+  - In a project or account used only for the rehearsal, also run an inventory of the whole project (part 5). In a shared one, write "untagged resources not checked" in your report.
+  - Delete each resource that the inventory finds and that you made, and list it in your report as a leftover.
+  - Never delete a resource that you did not make. List it in your report.
+  - The tag search and the inventory need read rights that a narrow deploy role may not have. When a search cannot run, say so in your report.
 - In your report, list each resource that you made and its cost as a range with its basis. Give the cleanup search and its result, so that a reviewer can run it again.
 - When a resource stays on purpose, name it, say why, and give its cost each month.
+- Mark the cost in your report as not final, because spend data lags (part 1). The chief reads the cost of the project again the next day.
 
 **4. Debugging a deployed service**
 
 - **Stop the harm first.** When users lose data or money now, tell the chief at once. A rollback or a feature flag is the owner's decision, and it comes before the search for a cause.
 - **Read only, first.** Read the logs, traces, metrics and config before any change. Look at what changed last: the last deploy, config change or data import.
+- **A narrow reader role.** Read with a narrow role that the owner made for reading, and name it in your report. When no such role exists, stop and ask the owner. A provider's broad read-only role can also read the data in storage, so it can read people's data.
 - **Read the real thing.** Read the version that is deployed, not the newest version in git. Read one failing record in full, not only a summary of many.
 - **Reproduce locally.** Then write a test that fails because of the fault, and fix the root cause (the `principle-fix-root-causes` skill).
 - **Confirm from data.** Say that a cause is confirmed only when data that you read shows it. Label each other cause unverified.
@@ -53,7 +66,13 @@ Check these once for each project. pe checks them in the design. The chief puts 
 
 **5. Provider details**
 
-sage keeps no provider rules. For the commands and the provider's own rules, use these:
+sage keeps no provider rules, only the few provider facts below. For the commands and the provider's own rules, use these:
 
 - **The vendor's own agent toolkit or skills.** Examples: the AWS agent toolkit (plugins for Claude Code and Codex, with a rules file and a hook), Cloudflare's skills, and Fly's `fly setup agent`. It installs Fly's skills and Fly's hosted MCP server, which signs in with OAuth; the old local server's `--read-only` flag does not carry over, so check the permissions that the server reports before use. The owner installs them; an agent does not.
 - **The project's own rules block.** The provider's rules go in the project's instruction file (for example CLAUDE.md or AGENTS.md), between a BEGIN line and an END line, with their source and licence. The owner's rules and sage's rules win where they conflict. Do not edit that block yourself.
+- **AWS.** These facts were read in the AWS docs on 2026-12-19.
+  - Spend: [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html) data updates up to three times a day, 8 to 12 hours apart. An AWS project account has a [spend limit](https://docs.aws.amazon.com/accounts/latest/reference/create-spend-limit.html): at the limit, AWS pauses the project and stops its resources. After 90 days paused, AWS deletes the project's data.
+  - Plan: for CDK, plain `cdk diff` (method `auto`, the default) and `cdk diff --method change-set` both make a change set ([cdk diff](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-diff.html)). Plain `cdk diff` also builds and publishes assets first. So each is a command that changes a cloud (part 1). `--method template` only compares templates, with the lookup role. It shows each change to a property that needs a replacement as a replacement, so its count can be too high.
+  - Teardown: the tag search ([GetResources](https://docs.aws.amazon.com/resourcegroupstagging/latest/APIReference/API_GetResources.html)) "does not return untagged resources". [CDK tags](https://docs.aws.amazon.com/cdk/v2/guide/tagging.html) only the resources that take tags. For the inventory, use [Resource Explorer](https://docs.aws.amazon.com/resource-explorer/latest/userguide/using-search-query-syntax.html) with the query `tag:none`. The owner makes its index. It finds only the resource types and Regions that it indexes. Without an index of its own in the Region, the results are partial ([index types](https://docs.aws.amazon.com/resource-explorer/latest/userguide/getting-started-terms-and-concepts.html)).
+  - Reader: the managed `ReadOnlyAccess` policy also reads data in storage services such as S3 ([job functions](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_job-functions.html)). Use a narrow custom role.
+  - Sign-in on a project account: an AWS project account (the new AWS experience) has no IAM Identity Center, because its [SCP](https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html) denies `sso:CreateInstance`. The sign-in is [`aws login`](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html), which caches the session for up to 12 hours. So a reader is a role in the project, not an Identity Center user.
