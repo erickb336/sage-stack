@@ -103,11 +103,13 @@ test("the Codex gate keeps each refusal in the logbook with its rule, hard rule,
   assert.ok(denied(gate({ tool_name: "Bash", tool_input: { command: `${process.execPath} ${CODEX_TOOL} log T1 ${MARK}-1 --why ${MARK}-2 --project ${p.folder}` } })));
   assert.equal(gate({ tool_name: "Bash", tool_input: { command: "git status" } }), undefined, "an allowed call keeps no row");
   assert.ok(denied(gate({ tool_name: "Bash", tool_input: { command: `cd /tmp && cat ~/.aws/${MARK}-5 > /tmp/${MARK}-6` } })), "hard rule 1");
+  assert.ok(denied(gate({ tool_name: "mcp__terminal__run_in_terminal", tool_input: { command: `cat ~/.aws/${MARK}-7`, cwd: p.folder } })), "hard rule 1 in a terminal tool");
   const kept = rows(p.logbook, "refusals.jsonl");
   assert.deepEqual(kept.map(({ at, ...row }) => row), [
     { provider: "codex", event: "PreToolUse", tool: "Bash", rule: "logbook-write-agent", hard: "", program: "node", role: "qa", task: "T1", run: "R1" },
     { provider: "codex", event: "PreToolUse", tool: "Bash", rule: "settings-read", hard: "1", program: "cat", role: "qa", task: "T1", run: "R1" },
-  ]);
+    { provider: "codex", event: "PreToolUse", tool: "mcp__terminal__run_in_terminal", rule: "settings-read", hard: "1", program: "cat", role: "qa", task: "T1", run: "R1" },
+  ], "F-T1559-30: a terminal tool's row names the role, task and run");
   assert.ok(!readFileSync(join(p.logbook, "refusals.jsonl"), "utf8").includes(MARK), "no word of a refused call");
 });
 

@@ -2127,6 +2127,7 @@ test("in sage mode a js call of Codex's REPL servers passes: the owner allows it
   const matcher = gateMatcher();
   assert.deepEqual(["mcp__node_repl__js", "mcp__cua_repl__js"].filter((tool) => matcher.test(tool)), [], "js passes");
   assert.equal(matcher.test("Bash"), true, "a shell command reaches the gate");
+  assert.equal(matcher.test("mcp__terminal__run_in_terminal"), true, "F-T1559-7: a terminal MCP tool reaches the gate");
 });
 
 test("the gate saves a proof of each sage tool call that it lets through, and none for a call that it refuses (R1916-2)", async (t) => {

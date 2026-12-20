@@ -484,7 +484,7 @@ function fieldsOf(input) {
   const { session_id, cwd, tool_name, tool_input } = input;
   if (!text(session_id) || !text(cwd) || !isAbsolute(cwd) || typeof tool_name !== "string") return undefined;
   const shell = ["Bash", "apply_patch"].includes(tool_name);
-  if (!shell && !SPAWN.test(tool_name) && !SEND_INPUT.test(tool_name) && !SAGE_TOOL.test(tool_name)) return undefined;
+  if (!shell && !SPAWN.test(tool_name) && !SEND_INPUT.test(tool_name) && !SAGE_TOOL.test(tool_name) && !TERMINAL.test(tool_name)) return undefined;
   if (Object.hasOwn(input, "agent_id") && typeof input.agent_id !== "string") return undefined;
   if (!record(tool_input) || (shell && typeof tool_input.command !== "string")) return undefined;
   const transcript = typeof input.transcript_path === "string" ? input.transcript_path : null;
@@ -521,7 +521,7 @@ const TERMINAL = /^mcp__terminal__/;
 const terminalCommands = (input) => Object.entries(record(input) ? input : {}).flatMap(([key, value]) => key === "cwd" || key === "description" ? [] : typeof value === "string" ? [value] : Array.isArray(value) && value.every((v) => typeof v === "string") ? [value.join(" ")] : []);
 export async function gate(input, { mode = readMode, check = checkMerge, env = process.env, ppid = process.ppid, temporary = TEMPORARY } = {}) {
   if (typeof input?.tool_name === "string" && TERMINAL.test(input.tool_name)) {
-    const f = fieldsOf({ ...input, tool_name: "Bash", tool_input: { command: "" } });
+    const f = fieldsOf(input);
     if (!f) return input?.hook_event_name === "PermissionRequest" ? UNREAD_REQUEST : deny("hook-input-unread", UNREADABLE);
     if (f.event === "PermissionRequest") return undefined;
     const thread = threadOf(f), at = typeof input.tool_input?.cwd === "string" && input.tool_input.cwd ? resolve(f.cwd, input.tool_input.cwd) : f.cwd, sage = mode(f, env).sage;
