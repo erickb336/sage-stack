@@ -236,4 +236,6 @@ sage's hooks guard ordinary commands against honest mistakes: a push to main, a 
 - a merge or a branch write through GitHub's API (`gh api`, `curl`);
 - text piped into a shell, and a path through a link.
 
+One exception: rule 3 of the [four hard rules](how-it-works.md#the-four-hard-rules) refuses a removal (`rm -r`, `mv`, or git's forms that throw away work) when the hook cannot tell its folder, for example from a variable or a pattern. Give such a folder as a literal absolute path.
+
 Against these, the guards are GitHub's protection of main, the merge check, the sandbox and your own phrases. [SECURITY.md](../../SECURITY.md#known-limits) gives the known limits, and [The rules in Codex](codex.md#the-rules-in-codex) gives the limits that only Codex has.
