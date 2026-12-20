@@ -95,10 +95,19 @@ function workTreeOf(path) {
     if (dirname(dir) === dir) return undefined;
   }
 }
+function gitDirOf(root) {
+  const dot = join(root, ".git"), linked = /^gitdir: (.+)$/m.exec(statSync(dot).isFile() ? readFileSync(dot, "utf8") : "")?.[1].trim();
+  return linked ? resolve(root, linked) : dot;
+}
 function branchOf(root) {
+  try { return /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(gitDirOf(root), "HEAD"), "utf8"))?.[1].trim(); } catch { return undefined; }
+}
+function commonDirOf(root) {
   try {
-    const dot = join(root, ".git"), linked = /^gitdir: (.+)$/m.exec(statSync(dot).isFile() ? readFileSync(dot, "utf8") : "")?.[1].trim();
-    return /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(linked ? resolve(root, linked) : dot, "HEAD"), "utf8"))?.[1].trim();
+    const dir = gitDirOf(root);
+    let common;
+    try { common = readFileSync(join(dir, "commondir"), "utf8").trim(); } catch {}
+    return realOf(common ? resolve(dir, common) : dir);
   } catch { return undefined; }
 }
 const TASK_BRANCH = /^(?:[A-Za-z0-9_-]+\/)?T[1-9]\d*(?:-[A-Za-z0-9._-]+)?$/i;
@@ -114,12 +123,16 @@ function inScratch(path, c) {
   return temp.some((root) => path !== root && within(path, root) && (SCRATCH_ROLES.has(c.role) || (/^R[1-9]\d*$/.test(c.run ?? "") && relative(root, path).split(sep).includes(c.run))));
 }
 const OWN = (c) => SCRATCH_ROLES.has(c.role) ? "the temp folder" : c.role === "implementer" ? `your task's worktree, or your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)` : `your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)`;
+const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))) || Boolean(checkout && within(root, join(realOf(checkout), ".claude", "worktrees")));
+const scratchTree = (root, checkout, c) => inScratch(root, c) && !taskHome(root, checkout, c);
 function removalPlace(target, cwd, c) {
-  const path = realOf(target), checkout = projectCheckout(cwd), main = checkout && realOf(checkout), tree = workTreeOf(path);
-  if (ownTree(tree, cwd, c)) return undefined;
+  const path = realOf(target), checkout = projectCheckout(cwd), main = checkout && realOf(checkout), tree = workTreeOf(path), roots = checkoutsOf(cwd).map(realOf);
   if (main && within(main, path)) return `the project's checkout ${main}`;
-  for (const root of checkoutsOf(cwd).map(realOf)) {
-    if (root === main || ownTree({ root, linked: true }, cwd, c) || (inScratch(root, c) && !branchOf(root))) continue;
+  const git = [tree?.root, ...roots].filter(Boolean).map(commonDirOf).find((dir) => dir && (within(path, dir) || within(dir, path)));
+  if (git) return `the git folder ${git}, which holds the project's history`;
+  if (ownTree(tree, cwd, c)) return undefined;
+  for (const root of roots) {
+    if (root === main || ownTree({ root, linked: true }, cwd, c) || scratchTree(root, checkout, c)) continue;
     if (within(path, root) || within(root, path)) return `the worktree ${root}, which is not yours`;
   }
   const folder = realOf(worktreeRoot(c.env));
@@ -128,13 +141,12 @@ function removalPlace(target, cwd, c) {
   if (tree?.root === path) return `the work tree ${path}, which is not yours`;
   return holdsWorkTree(path) ? `${path}, which holds a work tree` : undefined;
 }
-const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))) || Boolean(checkout && within(root, join(realOf(checkout), ".claude", "worktrees")));
 function gitPlace(target, cwd, c) {
   const tree = workTreeOf(realOf(target));
   if (!tree || ownTree(tree, cwd, c)) return undefined;
   const checkout = projectCheckout(cwd);
   if (checkout && tree.root === realOf(checkout)) return `the project's checkout ${tree.root}`;
-  if (SCRATCH_ROLES.has(c.role) && inScratch(tree.root, c) && !taskHome(tree.root, checkout, c)) return undefined;
+  if (scratchTree(tree.root, checkout, c)) return undefined;
   if (tree.linked) return branchOf(tree.root) ? `the worktree ${tree.root}, which is another task's` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }

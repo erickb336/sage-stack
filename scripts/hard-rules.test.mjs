@@ -61,6 +61,9 @@ test("T1559 rule 1: a write into a protected place and a read of a credential pl
   }
   assert.match(w.shell("qa", "echo x > ~/.sage/p-abc/tasks.tsv").reason, /writes into the logbook, which only the state tool changes\. The chief records it with the state tool; an agent puts it in its report\.$/);
   assert.match(w.shell("qa", "cat ~/.config/sage-board/board.json").reason, /The board command's own output \(board --ensure, the chat board\) says what you need\.$/);
+  for (const command of ["chmod -R u+w ~", `find ${w.home} -delete`])
+    assert.match(w.shell("qa", command)?.reason ?? "passes", /writes into the home folder, which only the owner changes\./, `F-T1559-24: ${command}`);
+  assert.match(w.shell("qa", "grep -r token ~")?.reason ?? "passes", /reads the home folder, which holds a credential/, "F-T1559-24: a read of the whole home folder");
 });
 
 test("T1559 rule 1: the state tool, the plugin's references, the chief's memory, the logbook and Codex's work trees stay open; a name in a command's text is no target", (t) => {
@@ -120,6 +123,18 @@ test("T1559 rule 3: removals and git forms that destroy work pass only in the ca
     refused(role, `rm -rf ${w.home}/sage-worktrees`);
   }
   refused("implementer", `rm -rf ${w.mine}`, w.project, { task: "T7" });
+  for (const role of ["implementer", "qa", "lead", "chief"])
+    for (const [command, cwd] of [[`rm -rf ${w.project}/.git`, w.mine], ["rm -rf .git", w.project], [`mv ${w.project}/.git ${w.env.TMPDIR}/R9/g`, w.mine], [`rm -rf ${w.project}/.git/objects`, w.mine]])
+      assert.match(w.shell(role, command, cwd)?.reason ?? "passes", /removes the git folder .*, which holds the project's history/, `F-T1559-15 ${role}: ${command}`);
+  assert.equal(w.shell("implementer", `rm -rf ${w.mine}`, w.project), undefined, "F-T1559-27: an implementer removes its own task's worktree");
+  for (const command of [`rm -rf ${w.mine}/.git`, "git worktree prune", "git gc", "git status"])
+    assert.equal(w.shell("implementer", command, w.mine), undefined, `F-T1559-15: its own worktree's .git file and normal git: ${command}`);
+  const branched = join(w.env.TMPDIR, "R9", "headb");
+  git(w.project, "worktree", "add", "-q", "-b", "r9-head", branched, "main");
+  for (const role of ["qa", "lead", "chief"])
+    for (const command of [`git -C ${branched} reset --hard`, `git -C ${w.project} worktree remove --force ${branched}`, `rm -rf ${branched}`])
+      assert.equal(w.shell(role, command), undefined, `F-T1559-23 ${role}: its own scratch worktree with a branch: ${command}`);
+  refused("qa", `rm -rf ${branched}`, w.project, { run: "R10" });
   for (const command of [`rm -rf ${w.mine}/dist`, `git -C ${w.mine} reset --hard`, `git -C ${w.mine} clean -fdx`, "git restore .", `rm -rf ${w.env.TMPDIR}/R9/x`, `mv ${w.mine}/a ${w.mine}/b`])
     assert.equal(w.shell("implementer", command, w.mine), undefined, `the implementer: ${command}`);
   assert.equal(w.shell("implementer", "git reset --hard", w.mine, { task: undefined, run: undefined }), undefined, "the worktree that it works in, also with no known task");

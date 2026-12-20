@@ -285,7 +285,8 @@ function protectedHit({ target, dir, uncertainDirectory, link = false }, cwd, sc
   const paths = pathsOf(word, dir ?? cwd, !(link && !/\/\.?$/.test(word)));
   const { open, places } = ready ?? placesOf(cwd, scratch, protect, project);
   const hits = ({ path: folder, prefix, inner }, path) => (path === folder || under(path, folder) || (holds && !inner && under(folder, path)) || (prefix && path.startsWith(prefix))) && !open.some((inner) => under(inner, folder) && under(path, inner));
-  return paths.flatMap((path) => places.filter((p) => hits(p, path)))[0]?.name;
+  const name = paths.flatMap((path) => places.filter((p) => hits(p, path)))[0]?.name, owner = typeof home === "string" && realPath(resolve(home));
+  return name && owner && paths.some((path) => path === owner || under(owner, path)) ? "the home folder" : name;
 }
 export const placeHit = (path, cwd, open, { home, protect, holds = false }) => protectedHit({ target: path }, cwd, open, { home, protect, holds, project: false });
 function checkouts(cwd, scratch) {
