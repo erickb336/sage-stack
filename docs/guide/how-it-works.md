@@ -57,7 +57,9 @@ Each role has its own place, and rule 3 never refuses work there:
 | Implementer | its task's worktrees (a branch of its task, by the state tool's branch rule), the worktree that it works in, and its run's scratch folder |
 | Other agents | the run's scratch folder in the temp folder (`<scratch>/<run id>/`), with its worktrees, and a detached review copy |
 
-Rule 1 checks the place that a command writes or reads, never a name in its text. So the state tool and the sage plugin's references under `~/.claude/plugins` and `~/.codex/plugins`, the chief's memory and the logbook's files stay readable. A command on the whole home folder (for example `chmod -R u+w ~`) is refused, and the refusal names the home folder. The logbook is one row of the places table: only the state tool writes it.
+Rule 1 checks the place that a command writes or reads, never a name in its text. So the state tool and the sage plugin's references under `~/.claude/plugins` and `~/.codex/plugins`, the chief's memory and the logbook's files stay readable.
+
+A command on the whole home folder (for example `chmod -R u+w ~`) is refused, and the refusal names the home folder. The logbook is one row of the places table: only the state tool writes it.
 
 A refused command keeps one row in the logbook's `refusals.jsonl`: the rule, the hard rule's number, and the first program word of the command (for example `rm`), with no other word of it. In Claude Code, a file write fails closed: when the hook does not answer, Claude Code refuses the write.
 
