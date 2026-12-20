@@ -292,3 +292,12 @@ test("T1431: a GraphQL read that fails ends the wait as unknown, with gh's first
   assert.equal(lines[0], `CI unknown · PR 12 · ${SHA}`);
   assert.ok(lines.includes("gh api graphql (the merge state and the CI of PR 12's commits) failed: gh: Could not resolve to a PullRequest"), lines.join("\n"));
 });
+
+test("T1556: a gh call that fails names gh's first line, and a certificate error names the Claude Code sandbox's proxy as a possible cause", async () => {
+  const tls = 'Post "https://api.github.com/graphql": tls: failed to verify certificate: x509: OSStatus -26276';
+  const ends = async (stderr) => (await waitForChecks("12", SHA, (args) => ({ status: 1, stdout: "", stderr: `${stderr}\nmore\n` }))).split("\n");
+  assert.deepEqual(await ends(tls), [`CI unknown · PR 12 · ${SHA}`, `gh pr view 12 failed: ${tls}`,
+    "gh could not verify GitHub's certificate. The Claude Code sandbox can cause this: its proxy carries the gh calls of this wait. Run gh pr checks 12 as a bare command to read CI.",
+    "End blocked, with this output in EVIDENCE and Left: the checks."]);
+  assert.deepEqual((await ends("HTTP 401: Bad credentials")).slice(1, 3), ["gh pr view 12 failed: HTTP 401: Bad credentials", "End blocked, with this output in EVIDENCE and Left: the checks."], "another error gets no sandbox line");
+});

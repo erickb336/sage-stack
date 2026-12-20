@@ -64,7 +64,7 @@ export async function waitForChecks(pr, sha, gh, { origin = null, repairs = true
         : state === "stall" ? `possible stall: no check started on this head in ${minutes(ms)} minutes, but an earlier head of the pull request had CI. GitHub Actions may stall, or no workflow ran on this head. Start no review: end blocked, with this output in EVIDENCE and Left: the checks.`
         : `${look.text ?? "CI still runs"} after ${minutes(ms)} minutes: run this command again.`;
       const gate = held >= grace ? [`gate: held this head ${minutes(held)} min with no CI on it, because an earlier head had CI`] : [];
-      return [`CI ${state} · PR ${pr} · ${sha}`, ...(look.rows ?? []).flatMap((row) => checkLines(row, { pr, gh, origin: remote })), ...(look.state === "unknown" ? [look.text] : []), ...gate, next].join("\n");
+      return [`CI ${state} · PR ${pr} · ${sha}`, ...(look.rows ?? []).flatMap((row) => checkLines(row, { pr, gh, origin: remote })), ...(look.state === "unknown" ? [look.text, ...(/^gh .*\b(?:tls|x509|certificate)\b/i.test(look.text) ? [`gh could not verify GitHub's certificate. The Claude Code sandbox can cause this: its proxy carries the gh calls of this wait. Run gh pr checks ${pr} as a bare command to read CI.`] : [])] : []), ...gate, next].join("\n");
     }
     await sleep(Math.max(0, Math.min(every, ms - spent)));
   }
