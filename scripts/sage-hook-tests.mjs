@@ -331,7 +331,11 @@ test("T347: in sage mode the chief writes only Markdown files of its own memory 
   assert.equal(write("Edit", join(memory, "MEMORY.md")), undefined, "the index");
   assert.equal(write("MultiEdit", join(memory, "MEMORY.md")), undefined);
   assert.equal(write("Write", join(config, "projects", "new", "memory", "a.md")), undefined, "a memory folder that does not exist yet");
+  assert.equal(write("Write", join(config, "plans", "plan-a.md")), undefined, "F-T1559-29: a plan file of Claude Code's plan mode");
   const refused = /the chief does not change files outside its scratch places|^sage: hard rule 1 \(your settings and credentials\): /;
+  assert.match(write("Write", join(config, "plans", "sub", "a.md")), refused, "a subfolder of the plans folder");
+  assert.match(write("Write", join(config, "plans", "a.json")), refused, "a plan that is not Markdown");
+  assert.match(denied(s.send(tool("Write", { file_path: join(config, "plans", "plan-a.md") }, { cwd: root, agent_id: "a1", agent_type: "sage:implementer" }))) ?? "", HARD(1), "the plans folder is the chief's own place, not an agent's");
   assert.match(write("Write", join(root, "app", "README.md")), refused, "the project");
   assert.match(write("Write", join(root, "other", "projects", "-x-workspace-app", "memory", "a.md")), refused, "another config folder");
   assert.match(write("Write", join(memory, "a.txt")), refused, "not Markdown");

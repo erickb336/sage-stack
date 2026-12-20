@@ -431,9 +431,10 @@ function chiefMemoryWrite(input) {
   try {
     const config = resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"));
     const file = resolve(from(input.cwd ?? process.cwd(), path));
-    const [projects, project, memory, name, ...rest] = file.slice(config.length + 1).split(sep);
-    if (!file.startsWith(config + sep) || projects !== "projects" || memory !== "memory" || rest.length || !/^[^/\\]+\.md$/.test(name ?? "")) return false;
-    const real = realpathSync.native(config), parts = ["projects", project, "memory"];
+    const parts = file.slice(config.length + 1).split(sep), name = parts.pop();
+    const own = parts.length === 1 ? parts[0] === "plans" : parts.length === 3 && parts[0] === "projects" && parts[2] === "memory";
+    if (!file.startsWith(config + sep) || !own || !/^[^/\\]+\.md$/.test(name ?? "")) return false;
+    const real = realpathSync.native(config);
     for (let k = parts.length; k > 0; k--) {
       let at;
       try { at = realpathSync.native(join(config, ...parts.slice(0, k))); } catch { continue; }
