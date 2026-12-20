@@ -10,9 +10,9 @@ metadata:
 
 # Work on a cloud
 
-This guide is for each agent on a task that touches a cloud: the chief, pe, the implementer and qa. A cloud costs money while it runs, and one wrong command can delete live data. Follow its five parts; the provider's own toolkit gives the commands.
+This guide is for each agent on a task that touches a cloud: the chief, pe, the lead, the implementer, qa and each reviewer. A cloud costs money while it runs, and one wrong command can delete live data. Follow its five parts; the provider's own toolkit gives the commands.
 
-pe and qa cannot load skills. So the chief names the path of this skill's file in each brief of pe and qa for such a task, and tells them to read it.
+pe, the lead, qa and the reviewers have no Skill tool, so they read this guide by its path: `skills/cloud-work/SKILL.md` in the plugin folder. On a cloud task, the chief names the path in each brief of pe and of the lead, and of evidence-review when an investigation touches a cloud. The lead names it in each brief of qa, code-reviewer, security-reviewer and ux-reviewer.
 
 The owner's asks come first, and this guide does not repeat them: see "Ask before anything you cannot undo" in the working preferences, and the chief's rule that each deploy needs the owner's yes, also on autopilot.
 
@@ -37,7 +37,7 @@ Check these once for each project. pe checks them in the design. The chief puts 
 **3. Teardown**
 
 - After its test, delete each test stack that you made. Do this also when a test fails or stops early.
-- Then search the provider for resources with the task tag, or with the task id in their names. The search must return only the resources that you name as staying (below).
+- Then search the provider for resources with the task tag, or with the task id in their names. Match the whole id with its separator (`t12-`, not `t12`), so that t12 does not match t120-api. The search must return only the resources that you name as staying (below).
 - In your report, list each resource that you made and its cost as a range with its basis. Give the cleanup search and its result, so that a reviewer can run it again.
 - When a resource stays on purpose, name it, say why, and give its cost each month.
 
@@ -55,5 +55,5 @@ Check these once for each project. pe checks them in the design. The chief puts 
 
 sage keeps no provider rules. For the commands and the provider's own rules, use these:
 
-- **The vendor's own agent toolkit or skills.** Examples: the AWS agent toolkit (its rules file ships as recommended project configuration for Claude Code and Codex), Cloudflare's skills, and the Fly.io flyctl MCP server. The owner installs them; an agent does not.
+- **The vendor's own agent toolkit or skills.** Examples: the AWS agent toolkit (plugins for Claude Code and Codex, with a rules file and a hook), Cloudflare's skills, and Fly's `fly setup agent`. It installs Fly's skills and Fly's hosted MCP server, which signs in with OAuth; the old local server's `--read-only` flag does not carry over, so check the permissions that the server reports before use. The owner installs them; an agent does not.
 - **The project's own rules block.** The provider's rules go in the project's instruction file (for example CLAUDE.md or AGENTS.md), between a BEGIN line and an END line, with their source and licence. The owner's rules and sage's rules win where they conflict. Do not edit that block yourself.
