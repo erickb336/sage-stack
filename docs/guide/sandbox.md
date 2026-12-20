@@ -12,6 +12,24 @@ A plugin cannot turn it on: you set it in your settings file, and the agents of 
 
 sage reads your settings and tells you the state of the sandbox. The hook keeps all its rules in this version, also with the sandbox on.
 
+### What the Claude sandbox breaks today
+
+Keep the sandbox off in Claude Code for now. Until sage solves the worktree limit, sage builds do not run in Claude Code with the sandbox on. These failures were measured on 2026-12-19, on macOS:
+
+| What fails | Why |
+| --- | --- |
+| An agent's `git worktree add` | The sandbox keeps `.git/config` and `.git/worktrees` read-only. The `-b` form stops with `could not lock config file .git/config: Operation not permitted` (exit 255). The plain form stops with `could not create directory of '.git/worktrees/<name>': Operation not permitted` (exit 128). |
+| A commit in a task worktree | git cannot make `.git/worktrees/<name>/index.lock`. |
+| `wait.mjs --ci` | It starts `gh` inside the sandbox. The sandbox's proxy gives `tls: failed to verify certificate: x509: OSStatus -26276`, so CI reads as unknown. A bare `gh` command runs outside the sandbox and works. |
+| Local ports and Docker | A server on a local port needs `sandbox.network.allowLocalBinding`, and a Docker socket needs `sandbox.network.allowUnixSockets`. The Docker socket lets a command out of the sandbox, so `sage sandbox` reads each key as `on, but may run unsandboxed`. |
+| Builds that write outside the project, such as Xcode's DerivedData folder and the npm cache | A command writes only in the project, the temp folders and the folders of `allowWrite`. |
+
+Codex's sandbox profile in this guide lets a command write `.git`, so sage builds work there.
+
+While the sandbox is on, the `sage sandbox` line says `sage builds blocked: .git/config and .git/worktrees are read-only`. When the sandbox refuses a write to the logbook, the state tool prints one line with the command form that runs outside the sandbox. When `gh` fails on a certificate, the CI wait names the sandbox as a possible cause.
+
+To turn the sandbox off again, run `/sandbox` in Claude Code, or set `"enabled": false` in the `sandbox` block of your settings file (**To undo it**, below). Then start a new session.
+
 You need Claude Code v2.1.285 or later. Before v2.1.285, a project's `"allowUnsandboxedCommands": true` won over the `false` in your own settings file ([Claude Code: Sandboxing](https://code.claude.com/docs/en/sandboxing.md#the-unsandboxed-retry-escape-hatch)).
 
 1. Open `~/.claude/settings.json` (or `settings.json` in the folder that `CLAUDE_CONFIG_DIR` names). Make the file if it does not exist.
@@ -87,7 +105,7 @@ The states of the `sage sandbox` line:
 | `off` | The sandbox is off, or its file part is off (`sandbox.filesystem.disabled`). |
 | `strict rules` | sage cannot confirm the sandbox: a settings file cannot be read or is not valid JSON, a key has a wrong type, or a path in a list has a `$`, a `~name` or nothing in it. The line names the file. The hook keeps all its rules. |
 
-The line also gives the folders that a command may write, the network, the count of the guide's excluded commands, the known gap of git metadata, and what is missing from the block above. It prints a path in your home folder with `~`, the temp folder as `$TMPDIR`, and a path in a folder that `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `SAGE_WORKTREES` or `SAGE_HOME` names by that name. It prints no value of your environment, and it changes no file.
+The line also gives the limit of sage builds (`sage builds blocked`), the folders that a command may write, the network, the count of the guide's excluded commands, the known gap of git metadata, and what is missing from the block above. It prints a path in your home folder with `~`, the temp folder as `$TMPDIR`, and a path in a folder that `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `SAGE_WORKTREES` or `SAGE_HOME` names by that name. It prints no value of your environment, and it changes no file.
 
 - **What sage reads:** `~/.claude/settings.json`, the project's `.claude/settings.json` and `.claude/settings.local.json` (also the one in the main checkout, for a worktree), and the managed settings file (`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS). Claude Code merges the `excludedCommands` of all these files, so sage checks each one. Claude Code's hook input has no field for the sandbox, so sage reads the files only.
 - **What sage cannot see:** a `--settings` option, the settings that your organization sends from the admin console or by a device profile. A `managed-settings.d` folder gives `strict rules`.

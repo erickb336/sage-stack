@@ -324,6 +324,7 @@ export function sandboxLine(found, { env = process.env, cwd = process.cwd() } = 
   const show = shower(env, resolve(cwd), found.named);
   const parts = [`${NAMES[found.provider]}: ${LABELS[found.state]}${found.reason ? `: ${found.reason}` : ""}`];
   if (found.state === "on" || found.state === "may-run-unsandboxed") {
+    if (found.provider === "claude") parts.push("sage builds blocked: .git/config and .git/worktrees are read-only");
     parts.push(`writes: ${found.writes.length ? found.writes.map(show).join(", ") : "nothing"}`);
     parts.push(`network: ${found.network ? "on" : found.provider === "claude" ? "the hosts that you allow" : "off"}`);
     if (found.outside) parts.push(`${found.outside} command pattern${found.outside === 1 ? "" : "s"} of the guide run outside the sandbox`);
