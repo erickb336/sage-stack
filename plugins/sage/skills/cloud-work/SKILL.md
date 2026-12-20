@@ -31,13 +31,13 @@ Check these once for each project. pe checks them in the design. The chief puts 
 - Write the infrastructure as code. Show the plan before you apply it.
 - When a plan deletes or replaces a live resource that holds data, stop and ask the owner.
 - Before each command that changes a cloud, check which identity and which environment it targets.
-- Tag each cloud resource that you make with the task id, for example `sage-task=T12`. Where the provider or the resource has no tags, put the task id in the resource's name, for example `t12-api`.
+- Tag each cloud resource that you make with the task id, for example `sage-task=T12`. Where the provider or the resource has no tags, start the resource's name with the task id and a hyphen, for example `t12-api`.
 - Keep each secret only in the provider's secret manager, and refer to it by its name. Never put a secret value in a file, a commit, a log, a report, a URL or the chat. Never read a value into your context.
 
 **3. Teardown**
 
 - After its test, delete each test stack that you made. Do this also when a test fails or stops early.
-- Then search the provider for resources with the task tag, or with the task id in their names. Match the whole id with its separator (`t12-`, not `t12`), so that t12 does not match t120-api. The search must return only the resources that you name as staying (below).
+- Then search the provider for resources with the task tag, or with names that start with the task id. Match the whole id: the tag value exactly (`sage-task=T12`, not a prefix), and the name with its separator (`t12-`, not `t12`), so that t12 does not match t120-api. The search must return only the resources that you name as staying (below).
 - In your report, list each resource that you made and its cost as a range with its basis. Give the cleanup search and its result, so that a reviewer can run it again.
 - When a resource stays on purpose, name it, say why, and give its cost each month.
 
