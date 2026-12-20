@@ -128,11 +128,13 @@ function removalPlace(target, cwd, c) {
   if (tree?.root === path) return `the work tree ${path}, which is not yours`;
   return holdsWorkTree(path) ? `${path}, which holds a work tree` : undefined;
 }
+const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))) || Boolean(checkout && within(root, join(realOf(checkout), ".claude", "worktrees")));
 function gitPlace(target, cwd, c) {
   const tree = workTreeOf(realOf(target));
   if (!tree || ownTree(tree, cwd, c)) return undefined;
   const checkout = projectCheckout(cwd);
   if (checkout && tree.root === realOf(checkout)) return `the project's checkout ${tree.root}`;
+  if (SCRATCH_ROLES.has(c.role) && inScratch(tree.root, c) && !taskHome(tree.root, checkout, c)) return undefined;
   if (tree.linked) return branchOf(tree.root) ? `the worktree ${tree.root}, which is another task's` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }

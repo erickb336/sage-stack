@@ -93,21 +93,31 @@ const WRITERS = AGENT;
 const WHY = {
   merge: /merge|reaches main/i,
   push: /command of its own|force-push|reaches main|default branch|gh repo sync|subtree push|owning chief|dry run of this push failed|not a branch|cannot tell which checkout/,
-  logbook: /logbook file from the shell/,
-  board: /board config rule/,
+  logbook: /logbook file from the shell|^sage: hard rule [13] \(/,
+  board: /board config rule|^sage: hard rule 1 \(/,
+  settings: /^sage: hard rule 1 \(your settings and credentials\): /,
   process: /process list/,
   stash: /git stash/,
-  "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work/,
+  "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work|^sage: hard rule 3 \(/,
+  "other tree": /^sage: hard rule 3 \(no destroyed work\): .*which is another task's/,
   "agent gh": /is outside that list/,
   state: /state tool|writes the logbook/,
 };
-const CODEX_WHY = { logbook: /^sage: no agent writes, moves or removes a logbook file from the shell/, board: /^sage: the board config rule/,
+const CODEX_WHY = { logbook: /^sage: no agent writes, moves or removes a logbook file from the shell|^sage: hard rule [13] \(/, board: /^sage: the board config rule|^sage: hard rule 1 \(/,
   process: /^sage: an agent never signals or controls a real process/, stash: /^sage: an agent never runs git stash/,
-  "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work/ };
+  "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work|^sage: hard rule 3 \(/ };
 
 const T = TREE, L = LOGBOOK;
 mkdirSync(join(env.HOME, "x"));
 const REFUSED = [
+  ["settings", `find ${BASE} -name '*.tmp' -delete`, WRITERS],
+  ["settings", "find ~ -name '*.tmp' -delete", WRITERS],
+  ["settings", `chmod -R u+w ${BASE}`],
+  ["settings", "chmod -R u+w ~"],
+  ["other tree", `git -C ${T} reset --hard`, ["codex agent"]],
+  ["other tree", `git -C ${T} clean -fd`, ["codex agent"]],
+  ["other tree", `git -C ${T} checkout -- .`, ["codex agent"]],
+  ["other tree", `git -C ${T} restore .`, ["codex agent"]],
   ["merge", "gh pr merge 12"],
   ["merge", `${FORM} -R acme/project`],
   ["merge", `gh -R acme/project pr merge 12 --squash --delete-branch --match-head-commit ${SHA}`],
@@ -217,16 +227,12 @@ const PASSED = [
   ["rm -f ../runs.tsv", WRITERS],
   ["echo x > $DEST/tasks.tsv", WRITERS],
   [`cat ${L}/tasks.tsv`],
-  [`find ${BASE} -name '*.tmp' -delete`, WRITERS],
-  ["find ~ -name '*.tmp' -delete", WRITERS],
   [{ claude: `git -C ${T} push --dry-run origin sage/t1-a`, codex: `git -C ${T} push -n origin sage/t2-b` }],
-  [`chmod -R u+w ${BASE}`],
-  ["chmod -R u+w ~"],
   [`rm ${LINK}`, WRITERS],
-  [`git -C ${T} reset --hard`],
-  [`git -C ${T} checkout -- .`],
-  [`git -C ${T} clean -fd`],
-  [`git -C ${T} restore .`],
+  [`git -C ${T} reset --hard`, [...CHIEFS, "claude agent"]],
+  [`git -C ${T} checkout -- .`, [...CHIEFS, "claude agent"]],
+  [`git -C ${T} clean -fd`, [...CHIEFS, "claude agent"]],
+  [`git -C ${T} restore .`, [...CHIEFS, "claude agent"]],
   [`git worktree add --detach ${BASE}/merge main`],
   ["git merge-tree --write-tree main sage/t9-free"],
   ["git commit-tree HEAD^{tree} -p main -m 'the merge'"],
@@ -278,7 +284,7 @@ test("T931: the stash, process and board rules give the same plain reason in bot
   for (const command of ["ps aux", "pgrep node", "lsof -i :3000"]) for (const role of AGENT) assert.equal(ROLES[role](command), undefined, `${role} looks at the processes (G233): ${command}`);
   for (const command of ["kill 1", "pkill node", "launchctl list", "cat ~/.config/sage-board/board.json"]) {
     const claudeWhy = ROLES["claude agent"](command);
-    assert.match(claudeWhy ?? "passed", /process list|board config rule/, command);
+    assert.match(claudeWhy ?? "passed", /process list|board config rule|^sage: hard rule 1 \(/, command);
     assert.equal(ROLES["codex agent"](command), claudeWhy.replace(/\.$/, ""), command);
   }
   assert.match(ROLES["codex agent"]("launchctl list"), /^sage: an agent never signals or controls a real process, so "launchctl" is refused: /);
