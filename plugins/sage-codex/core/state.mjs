@@ -4885,7 +4885,7 @@ function command(argv, env = process.env, actor) {
     return { code: 0, text: (argv[0] === "standing" ? orders : shown)(sage(actor ? [...argv, ...actorOptions(actor.project, argv, actor, env)] : argv, env)) };
   } catch (err) {
     if (["EPERM", "EACCES"].includes(err?.code) && typeof err.path === "string" && [sageRoot(env), sharedRoot(env)].some((root) => resolve(err.path).startsWith(resolve(root) + sep)))
-      return { code: 1, text: `sage: the sandbox or the file permissions refused a write to the logbook (${err.code}, ${visible(err.path)}).${sandboxPlugin ? ` Run the state tool as one bare command, node ${join(sandboxPlugin, "skills/sage/sage.mjs")} <command> ..., with no variable, cd, pipe, ';' or '&&': only that form matches the sandbox's excludedCommands line.` : ""} With no sandbox on, ask the user to fix the permissions of the logbook folder.` };
+      return { code: 2, text: `sage: the sandbox or the file permissions refused a write to the logbook (${err.code}, ${visible(err.path)}). Part of the command may have landed.${sandboxPlugin ? ` Run the state tool as one bare command, node ${join(sandboxPlugin, "skills/sage/sage.mjs")} <command> ..., with no variable, cd, pipe, ';' or '&&': only that form matches the sandbox's excludedCommands line.` : ""} With no sandbox on, ask the user to fix the permissions of the logbook folder.` };
     const said = err instanceof Refusal || err instanceof RecordedWriteError;
     return { code: said ? 1 : 2, text: `sage: ${shown(said ? err.message : err.stack)}` };
   }

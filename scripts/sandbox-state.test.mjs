@@ -858,7 +858,7 @@ test("F-T1518-20: with no SAGE_HOME, an empty CLAUDE_CONFIG_DIR or CODEX_HOME co
   assert.deepEqual([sageRoot(empty), codexTool.sageRoot(empty), modeDirectory(empty)], [join(s.home, ".claude", "sage"), join(s.home, ".codex", "sage"), join(s.home, ".codex", "sage", ".hooks", "codex")], "F-T1518-28: the logbook roots and the Codex hook state too, never a relative sage folder");
 });
 
-test("T1556: a write that the sandbox or the file permissions refuse in the logbook prints one line with the bare command form and exits 1, not a stack", (t) => {
+test("T1556: a write that the sandbox or the file permissions refuse in the logbook prints one line with the bare command form, not a stack, and exits 2: an earlier write may have landed", (t) => {
   const s = scratch(t), run = (file, ...words) => spawnSync(process.execPath, [file, ...words, "--project", s.project], { cwd: s.project, env: { ...s.env, PATH: process.env.PATH }, encoding: "utf8" });
   rmSync(join(s.project, ".git"), { recursive: true });
   spawnSync("git", ["init", "-q", s.project]);
@@ -868,9 +868,17 @@ test("T1556: a write that the sandbox or the file permissions refuse in the logb
   try {
     for (const [file, bare] of [[CLAUDE_TOOL, ` Run the state tool as one bare command, node ${CLAUDE_TOOL} <command> ..., with no variable, cd, pipe, ';' or '&&': only that form matches the sandbox's excludedCommands line.`], [CODEX_TOOL, ""]]) {
       const r = run(file, "log", "-", "a note", "--why", "a test"), lock = /\(EACCES, (.+?)\)/.exec(r.stderr)?.[1] ?? "";
-      assert.equal(r.status, 1, r.stderr);
+      assert.equal(r.status, 2, r.stderr);
       assert.match(lock, new RegExp(`^${dir}/\\.lock\\.[0-9a-f-]{36}$`), r.stderr);
-      assert.equal(r.stderr, `sage: the sandbox or the file permissions refused a write to the logbook (EACCES, ${lock}).${bare} With no sandbox on, ask the user to fix the permissions of the logbook folder.\n`);
+      assert.equal(r.stderr, `sage: the sandbox or the file permissions refused a write to the logbook (EACCES, ${lock}). Part of the command may have landed.${bare} With no sandbox on, ask the user to fix the permissions of the logbook folder.\n`);
     }
   } finally { chmodSync(dir, 0o755); }
+  mkdirSync(join(s.env.SAGE_HOME, "shared"), { recursive: true });
+  chmodSync(s.env.SAGE_HOME, 0o555);
+  try {
+    const r = run(CLAUDE_TOOL, "config", "max_agents=7", "cycles.small=2");
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, new RegExp(`^sage: the sandbox or the file permissions refused a write to the logbook \\(EACCES, ${s.env.SAGE_HOME}/\\.lock\\.[0-9a-f-]{36}\\)\\. Part of the command may have landed\\.`), r.stderr);
+    assert.equal(JSON.parse(readFileSync(join(s.env.SAGE_HOME, "shared", "config.json"), "utf8")).max_agents, 7, "the shared write landed before the refused one, so the line is not a refusal that the board shows as Not recorded");
+  } finally { chmodSync(s.env.SAGE_HOME, 0o755); }
 });
