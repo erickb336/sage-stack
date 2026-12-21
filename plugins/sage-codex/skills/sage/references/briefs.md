@@ -23,7 +23,7 @@ Name the active approval policy and inspected absolute Node path. Use `git confi
 
 Scope refusals to the denied action. Keep independent permitted work active, and require a precise NOT VERIFIED entry. Do not turn a refused progress message into a failed test or permission to send another message.
 
-For required documents, follow [canonical and complete section reads](roles.md#canonical-first-read). Keep the canonical role command one complete read. In CONTEXT, name each document's absolute path and expected ending. Give `brief` the [required file metadata](roles.md#long-required-documents) in `required_documents`. Include the returned plan unchanged before GOAL. In VERIFY, require complete coverage without truncation and a match to the plan before and after each read. A failed, missing or changed required read stops that run. The chief or lead checks a fresh brief. Never retry a denied effect through another form.
+For required documents, follow [canonical and complete section reads](roles.md#canonical-first-read). Keep the canonical role command one complete read. In CONTEXT, name each document's absolute path and expected ending. Give `brief` the [required file metadata](roles.md#long-required-documents) in `required_documents`, including the measured `sections` above 16000 bytes. Include the returned plan unchanged before GOAL. In VERIFY, require complete coverage without truncation and a match to the plan, including every section in order, before and after each read. A failed, missing or changed required read stops that run. The chief or lead checks a fresh brief. Never retry a denied effect through another form.
 
 ```text
 STATUS        done, blocked or question
