@@ -280,6 +280,41 @@ test("T1564: QA's two low findings keep their own rows and pass when a reviewer 
   assert.deepEqual(s.table("ledger").map(r => [r.run, r.kind]), [[qa.run, "qa-pass"]]);
 });
 
+function repairReview() {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  proofFix(s, "F-T1-1", s.h1);
+  s.asLead("round", "T1");
+  const sha = s.commit("repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  return { s, sha };
+}
+
+for (const check of ["same proof", "no proof", "fixed"]) test(`T1564: a low with a repair key in its review (${check}) and in an unrelated QA report`, () => {
+  const { s, sha } = repairReview(), fixed = check === "fixed";
+  const qa = s.stop("qa", report({ result: "PASS", findings: "\n- F-T1-1 low missing space", sha }), sha);
+  assert.match(qa.out, /findings F-T1-2 \(low\) · verdict qa-pass/);
+  const low = STILL.replace("medium", "low");
+  const findings = fixed ? "\n- F-T1-1 low duplicate label" : check === "same proof" ? low : low.split("\n  proof:")[0];
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings, evidence: fixed ? "\n- F-T1-1 fixed" : undefined, sha }), sha);
+  assert.equal(recordReport(s.project, { run: review.run }, s.env), "");
+  assert.deepEqual(s.table("ledger").filter(r => r.sha === sha).map(r => r.kind), ["qa-pass", fixed ? "review-clean" : "findings"]);
+  const [repair, ...lows] = s.table("findings");
+  assert.deepEqual([repair.status, repair.severity, repair.again || ""], [fixed ? "closed" : "open", "medium", fixed ? "" : review.run]);
+  assert.deepEqual(lows.map(f => f.summary), fixed ? ["missing space", "duplicate label"] : ["missing space"]);
+  if (!fixed) assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+});
+
+test("T1564: a manual verdict cannot call an unresolved repair clean when its reviewer now calls it low", () => {
+  const { s, sha } = repairReview();
+  const run = s.keep("code-reviewer", report({ result: "FINDINGS", findings: STILL.replace("medium", "low"), sha }), sha);
+  s.asLead("run", "done", run, "--status", "done", "--tokens", "5000");
+  const verdict = ["verdict", "T1", "--sha", sha, "--run", run, "--pr", "7", "--cycle", "1", "--kind"];
+  assert.match(s.leadNo(...verdict, "review-clean"), /F-T1-1/);
+  assert.match(s.asLead(...verdict, "findings"), /not confirmed: F-T1-1/);
+  assert.equal(s.table("findings")[0].again, run);
+});
+
 test("T1564: an unrelated medium with the same number on the same head keeps its own triage", () => {
   const s = setup();
   s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);

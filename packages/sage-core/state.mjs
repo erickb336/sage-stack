@@ -1225,7 +1225,11 @@ function backingProblem(dir, task, kind, opt) {
   if (seen !== sha) return `${run.id}'s report is on ${seen.slice(0, 7)}, not on ${sha.slice(0, 7)}: a verdict names the commit that its helper reviewed. Record it on ${seen}, or review ${sha.slice(0, 7)} under a new run.`;
   const said = `RESULT ${report.result}${report.severities.length ? ` with ${report.severities.join(", ")} findings` : ""}`;
   const clean = cleanReport(report), [cleanKind, problemKind] = BACKS[run.role], found = FOUND.includes(kind);
-  if (clean) return found ? `${run.id}'s report is clean (${said}), so it backs only ${cleanKind}.` : undefined;
+  if (clean) {
+    const again = report.findings.length && read(dir, "findings").find(g => g.status === "open" && report.findings.some(f => refersTo(dir, g, f, task, kept)));
+    if (again) return found ? undefined : `${run.id}'s report names ${again.key} again. It is still open, so it backs ${problemKind}.`;
+    return found ? `${run.id}'s report is clean (${said}), so it backs only ${cleanKind}.` : undefined;
+  }
   const rows = read(dir, "findings").filter((f) => f.task === task.id && ofRun(f, run.id) && f.severity !== "low");
   const open = rows.filter((f) => f.status === "open");
   if (open.length && !found) return `${run.id}'s report has findings (${said}), and ${open.map((f) => `${f.key} (${f.severity})`).join(", ")} ${open.length === 1 ? "is" : "are"} still open: so it backs ${problemKind}, or ${cleanKind} after each one is dismissed with a reason, moved or closed.`;
@@ -1245,10 +1249,15 @@ function unfinishedReport(text, report) {
 }
 const afterReport = (d, i, kept) => (Number.isSafeInteger(kept.decisions) ? i >= kept.decisions : d.at > kept.at);
 function refersTo(dir, g, f, task, kept) {
-  if (g.task !== task.id || g.key !== f.key || f.severity === "low" || g.severity === "low" || ofRun(g, kept.run)) return false;
-  if (!g.key.startsWith(`F-${task.id}-`) || roundKeys(task).includes(g.key)) return true;
+  if (g.task !== task.id || g.key !== f.key || g.severity === "low" || ofRun(g, kept.run)) return false;
+  const repair = roundKeys(task).includes(g.key);
+  if (f.severity === "low") {
+    if (!repair) return false;
+    const result = fixResults(kept.text).get(g.key);
+    if (result === "not fixed" || (g.source === kept.role && g.status === "open" && result !== "fixed")) return true;
+  } else if (repair || !g.key.startsWith(`F-${task.id}-`)) return true;
   const source = g.run && keptOf(dir, g.run), head = reportHead(kept, kept.run).sha;
-  return source && !source.damaged && head && reportHead(source, g.run).sha === head && f.proof &&
+  return source && !source.damaged && (repair || (head && reportHead(source, g.run).sha === head)) && f.proof &&
     readReport(source.text).findings.some(old => cell(old.summary) === g.summary && old.proof === f.proof && old.saw === f.saw && old.steps === f.steps);
 }
 const holds = (dir, g, f, decisions, task, kept) => LEVEL[g.severity] >= LEVEL[f.severity] && refersTo(dir, g, f, task, kept)
@@ -1274,8 +1283,13 @@ function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
   const namedAgainOnHead = new Map();
   for (const r of due.length ? read(dir, "runs") : []) {
     if (r.task !== task.id || (r.id !== run && (String(r.round) !== String(task.round) || !sha || headOf(r.id) !== sha))) continue;
-    const text = readableKept(r.id)?.text ?? "", results = [...fixResults(text)];
-    for (const key of [...readReport(text).findings.filter(f => f.severity !== "low").map((f) => f.key), ...results.filter(([, v]) => v === "not fixed").map(([key]) => key)]) if (!namedAgainOnHead.has(key)) namedAgainOnHead.set(key, r.id);
+    const kept = readableKept(r.id);
+    if (!kept) continue;
+    const { findings } = readReport(kept.text), results = fixResults(kept.text);
+    for (const g of due) {
+      if (namedAgainOnHead.has(g.key)) continue;
+      if (ofRun(g, r.id) || results.get(g.key) === "not fixed" || findings.some(f => refersTo(dir, g, f, task, kept))) namedAgainOnHead.set(g.key, r.id);
+    }
   }
   const said = fixResults(readableKept(run)?.text ?? "");
   for (const f of due) {
