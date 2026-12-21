@@ -152,7 +152,7 @@ The hook `hooks/gate-hook.mjs` holds the same rules as in Claude Code, from the 
 Limits that only Codex has:
 
 - A `js` call of the desktop app's REPL runs with no sage rule, so the chief keeps its browser previews. Its code can run a shell command that no hook sees.
-- Every tool other than sage's own (app tools, other MCP servers) runs with no sage rule. The one exception is a terminal MCP tool (`mcp__terminal__*`): its command meets the four hard rules, as a shell command does, because it runs commands as the shell does.
+- Every tool other than sage's own (app tools, other MCP servers) runs with no sage rule. The one exception is a terminal MCP tool (`mcp__terminal__*`): its command meets the four hard rules and the merge steps, as a shell command does, because it runs commands as the shell does. sage's merge command runs only in the shell tool, where Codex asks for its permit.
 - Text that an agent types into a shell that still runs (`write_stdin`) passes every sage rule. Refuse a prompt to run an interactive shell, such as `zsh -i`, outside the sandbox.
 - Under full access (`danger-full-access`), sage mode gives no guarantee: an agent can write any file, also the logbook and the mode files.
 - When a hook fails or times out, Codex runs the tool call. sage's launcher still refuses a shell merge or push when sage's hooks do not answer in time.

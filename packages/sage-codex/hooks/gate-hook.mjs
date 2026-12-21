@@ -519,6 +519,18 @@ function hardCheck(act, f, thread, env, sage) {
 }
 const TERMINAL = /^mcp__terminal__/;
 const terminalCommands = (input) => Object.entries(record(input) ? input : {}).flatMap(([key, value]) => key === "cwd" || key === "description" ? [] : typeof value === "string" ? [value] : Array.isArray(value) && value.every((v) => typeof v === "string") ? [value.join(" ")] : []);
+const IN_SHELL = `sage: sage's merge command runs only in the shell tool, where Codex asks for its permit, not in a terminal tool. Run it in the shell tool, alone: ${mergeCommand("<pr>", "<head sha>")}`;
+async function mergeSteps(f, command, cwd, thread, deps, terminal) {
+  if (policy.mergeRun(command, cwd)) return deny("owner-merge", OWNER_MERGE);
+  if (!runsMerge(command, cwd, deps.env)) return undefined;
+  const agent = hardCheck({ kind: "merge" }, f, thread, deps.env, true);
+  if (agent) return agent;
+  const merge = mergeForm(command);
+  if (!merge) return deny("merge-form", MERGE_FORM);
+  if (terminal) return deny("merge-terminal", IN_SHELL);
+  const why = await admit(f, merge, deps);
+  return why ? deny("merge-check", why) : null;
+}
 export async function gate(input, { mode = readMode, check = checkMerge, env = process.env, ppid = process.ppid, temporary = TEMPORARY } = {}) {
   if (typeof input?.tool_name === "string" && TERMINAL.test(input.tool_name)) {
     const f = fieldsOf(input);
@@ -526,7 +538,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     if (f.event === "PermissionRequest") return undefined;
     const thread = threadOf(f), at = typeof input.tool_input?.cwd === "string" && input.tool_input.cwd ? resolve(f.cwd, input.tool_input.cwd) : f.cwd, sage = mode(f, env).sage;
     for (const command of terminalCommands(input.tool_input)) {
-      const why = hardCheck({ kind: "shell", command, cwd: at }, f, thread, env, sage);
+      const why = await mergeSteps(f, command, at, thread, { env, check, ppid, temporary }, true) ?? hardCheck({ kind: "shell", command, cwd: at }, f, thread, env, sage);
       if (why) return why;
     }
     return undefined;
@@ -536,15 +548,8 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   if (!f) return input?.hook_event_name === "PermissionRequest" ? UNREAD_REQUEST : deny("hook-input-unread", UNREADABLE);
   const thread = threadOf(f);
   if (f.event === "PermissionRequest") return f.tool === "Bash" && !thread.child && mergeForm(f.command) && allowedDescription(f.input.description) && permitted(f) ? ALLOW : undefined;
-  if (f.tool === "Bash" && policy.mergeRun(f.command, f.cwd)) return deny("owner-merge", OWNER_MERGE);
-  if (f.tool === "Bash" && runsMerge(f.command, f.cwd, env)) {
-    const agent = hardCheck({ kind: "merge" }, f, thread, env, true);
-    if (agent) return agent;
-    const merge = mergeForm(f.command);
-    if (!merge) return deny("merge-form", MERGE_FORM);
-    const why = await admit(f, merge, { env, check, ppid, temporary });
-    return why ? deny("merge-check", why) : undefined;
-  }
+  const merge = f.tool === "Bash" ? await mergeSteps(f, f.command, f.cwd, thread, { env, check, ppid, temporary }, false) : undefined;
+  if (merge !== undefined) return merge ?? undefined;
   const sageTool = SAGE_TOOL.exec(f.tool);
   if (sageTool) {
     const caller = callerOf(thread, f.cwd, sageTool[1]), argv = caller.role === "chief" ? undefined : await toolArgv(sageTool[1], f.input);

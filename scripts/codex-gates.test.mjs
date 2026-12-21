@@ -256,6 +256,25 @@ test("T1559: both hooks call the one hard-rules module, so an agent gets one ref
   assert.equal(denied(await g.run(terminal("npm test"))), undefined, "a terminal MCP tool runs normal work");
 });
 
+test("F-T1559-64: a terminal MCP tool meets the same merge steps as the shell tool, in every mode, and its normal work passes", async t => {
+  const { mergeCommand } = await import(new URL("../plugins/sage-codex/skills/sage/merge.mjs", import.meta.url));
+  const exact = mergeCommand("41", SHA), child = sageChild(t, "/root/sage_implementer_t1_r4");
+  const FORM = `sage: run sage's merge command in its one form, alone: ${mergeCommand("<pr>", "<head sha>")}`;
+  const IN_SHELL = `sage: sage's merge command runs only in the shell tool, where Codex asks for its permit, not in a terminal tool. Run it in the shell tool, alone: ${mergeCommand("<pr>", "<head sha>")}`;
+  const terminal = (tool_input, extra = {}) => ({ ...pre("Bash", "true", extra), tool_name: "mcp__terminal__exec", tool_input });
+  for (const sage of [false, true]) for (const autopilot of [false, true]) {
+    const g = fixed({ sage, autopilot }), mode = `sage ${sage}, autopilot ${autopilot}`;
+    for (const input of [{ command: "gh pr merge 1 --admin --squash" }, { command: "gh pr merge 1 --admin --squash", cwd: "sub" }, { command: ["gh", "pr", "merge", "1", "--admin", "--squash"] }, { command: `git status && ${MERGE}` }]) {
+      assert.equal(denied(await g.run(terminal(input))), OWNER_MERGE, `${mode}: ${JSON.stringify(input)}`);
+    }
+    assert.equal(denied(await g.run(terminal({ command: exact }))), IN_SHELL, `${mode}: the exact form`);
+    assert.equal(denied(await g.run(terminal({ command: `${exact} --admin` }))), FORM, `${mode}: another form`);
+    assert.equal(denied(await g.run(terminal({ command: exact }, child))), "sage: an agent never merges. Report the pull request as ready", `${mode}: an agent`);
+    assert.deepEqual(g.checks, [], `${mode}: no merge check runs for a terminal tool`);
+    for (const command of ["git status", "npm test", `cat "${exact.split('"')[3]}"`]) assert.equal(denied(await g.run(terminal({ command, cwd: CWD }))), undefined, `${mode}: ${command}`);
+  }
+});
+
 test("F-T1210-8, F-T1210-14: both hooks give the cause and correction for each unreadable command", async t => {
   const qa = await shellChecks(t), implementer = await shellChecks(t, CWD, "implementer");
   const dirs = ["/usr", "/bin", "/etc", "/tmp", "/var", "/sbin", "/private"].map((dir) => `npm test && pushd ${dir}`).join("; ");
