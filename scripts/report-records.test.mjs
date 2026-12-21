@@ -266,6 +266,46 @@ for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-1
 const STILL = "\n- F-T1-1 medium src/app.js:12 the blank row still saves\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
 const K7 = "\n- K7 medium src/auth.js:4 a token in a log line\n  proof: `node log.mjs`\n  saw: `token=abc`";
 
+test("T1564: QA's two low findings keep their own rows and pass when a reviewer already used both numbers", () => {
+  const s = setup();
+  const numbered = (MEDIUM + LOW).replace("K1", "F-T1-1").replace("K2", "F-T1-2");
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: numbered, sha: s.h1 }), s.h1);
+  const before = s.table("findings");
+  const findings = "\n- F-T1-1 low missing space\n- F-T1-2 low duplicate label";
+  const qa = s.stop("qa", report({ result: "PASS", findings, sha: s.h1 }), s.h1);
+  assert.match(qa.out, /findings F-T1-3 \(low\), F-T1-4 \(low\) · verdict qa-pass/);
+  assert.equal(recordReport(s.project, { run: qa.run }, s.env), "");
+  assert.deepEqual(s.table("findings").slice(0, 2), before);
+  assert.deepEqual(s.table("findings").slice(2).map(f => [f.run, f.summary]), [[qa.run, "missing space"], [qa.run, "duplicate label"]]);
+  assert.deepEqual(s.table("ledger").map(r => [r.run, r.kind]), [[qa.run, "qa-pass"]]);
+});
+
+test("T1564: an unrelated medium with the same number on the same head keeps its own triage", () => {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  const qa = s.stop("qa", report({ result: "FAIL", findings: K7.replace("K7", "F-T1-1"), sha: s.h1 }), s.h1);
+  assert.match(qa.out, /findings F-T1-2 \(medium\) · verdict waits for the triage of F-T1-2/);
+  assert.match(proofFix(s, "F-T1-2", s.h1), /verdict qa-fail/);
+  assert.deepEqual(s.table("ledger").map(r => r.run), [qa.run]);
+  assert.ok(!s.table("findings")[0].again);
+});
+
+test("T1564: new medium findings that reuse old low numbers need proof on the new head and block the merge", () => {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "CLEAN", findings: "\n- F-T1-1 low missing space\n- F-T1-2 low duplicate label", sha: s.h1 }), s.h1);
+  const before = s.table("findings"), sha = s.commit("new code");
+  const findings = MEDIUM.replace("K1", "F-T1-1") + K7.replace("K7", "F-T1-2");
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings, sha }), sha);
+  assert.match(review.out, /findings F-T1-3 \(medium\), F-T1-4 \(medium\) · verdict waits/);
+  assert.deepEqual(s.table("findings").slice(0, 2), before);
+  assert.deepEqual(s.table("findings").slice(2).map(f => f.run), [review.run, review.run]);
+  const wrong = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-3 reproduced", sha: s.h1 }), s.h1);
+  assert.match(s.leadNo("finding", "triage", "T1", "F-T1-3", "fix", "--proof", wrong.run), /a proof check reruns the proof on that head/);
+  proofFix(s, "F-T1-3", sha);
+  assert.match(proofFix(s, "F-T1-4", sha), /verdict findings/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-3, F-T1-4/);
+});
+
 for (const waits of [true, false]) test(`F-T1411-20: a fix key that another role's report on the repair head names again stays open, also when its own role's clean verdict comes after (${waits ? "the other verdict waits for a triage: no medium hidden" : "the other verdict is findings: a round still has the key"})`, () => {
   const s = setup({ add: "security-review" });
   s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
