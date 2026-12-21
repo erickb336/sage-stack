@@ -427,7 +427,7 @@ export const WRITE_PROGRAMS = [...new Set([...WRITE_NAMES, ...IN_PLACE, ...AWKS,
 const GLOB = "\u0001", UNKNOWN = "\u0002";
 function marked(arg, literal) {
   if (literal === null) return UNKNOWN;
-  if (literal) return arg;
+  if (literal) return arg.startsWith("~") ? `./${arg}` : arg;
   const cut = arg.search(/[*?[{$`]/);
   return cut < 0 ? arg : arg.slice(0, cut) + (/[$`]/.test(arg[cut]) ? UNKNOWN : GLOB);
 }

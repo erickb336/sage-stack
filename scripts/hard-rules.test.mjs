@@ -48,7 +48,8 @@ test("T1559 rule 1: a write into a protected place and a read of a credential pl
   const w = world(t);
   for (const role of ["chief", "lead", "implementer", "qa", "agent"]) {
     for (const command of ["cat ~/.ssh/id_ed25519", "cat ~/.aws/credentials", `head -c 4 ${w.home}/.netrc`, "cat ~/.config/gh/hosts.yml", "cat ~/.claude/.credentials.json",
-      "cat ~/.claude/settings.json", "cat ~/.codex/auth.json", "cat ~/.codex/config.toml", "cat ~/.config/sage-board/board.json", "grep -r token ~", "wc -l < ~/.netrc", "ls ~/.ssh"])
+      "cat ~/.claude/settings.json", "cat ~/.codex/auth.json", "cat ~/.codex/config.toml", "cat ~/.config/sage-board/board.json", "grep -r token ~", "wc -l < ~/.netrc", "ls ~/.ssh",
+      "grep -r x ~/.ssh", 'cat "$HOME/.aws/credentials"', "cat ~/'.ssh/id_ed25519'", 'cat ~"/.aws/credentials"'])
       assert.equal(rule(w.shell(role, command)), "1 deny settings-read", `${role}: ${command}`);
     for (const command of ["echo x > ~/.claude/settings.json", "cp /tmp/x ~/.config/gh/hosts.yml", "touch ~/.codex/config.toml", "echo x >> ~/.zshrc", `echo x > ${w.project}/.codex/config.toml`,
       `echo '{}' > ${w.mine}/.claude/settings.local.json`, `echo x > ${w.plugin}/hooks/a.mjs`, "echo x > ~/.sage/p-abc/tasks.tsv"])
@@ -66,13 +67,14 @@ test("T1559 rule 1: a write into a protected place and a read of a credential pl
   assert.match(w.shell("qa", "grep -r token ~")?.reason ?? "passes", /reads the home folder, which holds a credential/, "F-T1559-24: a read of the whole home folder");
 });
 
-test("T1559 rule 1: the state tool, the plugin's references, the chief's memory, the logbook and Codex's work trees stay open; a name in a command's text is no target", (t) => {
+test("T1559 rule 1: the state tool, the plugin's references, the chief's memory, the logbook and Codex's work trees stay open; a name in a command's text is no target, and a quoted ~ is a folder named ~, not the home folder (F-T1559-51)", (t) => {
   const w = world(t);
   const tool = join(w.plugin, "skills/sage/sage.mjs"), codexTool = join(w.home, ".codex/plugins/cache/sage/sage/v1/skills/sage/sage.mjs");
   for (const role of ["chief", "implementer", "qa", "code-reviewer"]) {
     for (const command of [`node ${tool} status`, `node ${tool} finding show T5 F-T5-1`, `node ${codexTool} status`, `cat ${w.plugin}/core/references/briefs.md`,
       `ls ${w.home}/.claude/plugins/cache/sage/sage`, "cat ~/.sage/p-abc/tasks.tsv", `cat ${w.home}/.claude/projects/p/memory/MEMORY.md`, "echo ~/.aws/credentials",
-      "grep -n credentials.json src/a.js", `git -C ${w.mine} commit -m 'read ~/.ssh/config the right way'`, "ls ~/.sshx", "cat README.md", "git status"])
+      "grep -n credentials.json src/a.js", `git -C ${w.mine} commit -m 'read ~/.ssh/config the right way'`, "ls ~/.sshx", "cat README.md", "git status",
+      "grep -rn '~/.ssh' packages", "rg '~/.claude/settings.json' docs", 'grep -rn "~/.codex/config.toml" docs', "gh pr comment 1 --body '~/.aws/credentials stays protected'"])
       assert.equal(w.shell(role, command, role === "implementer" ? w.mine : w.project), undefined, `${role}: ${command}`);
     for (const path of [join(w.plugin, "core/references/briefs.md"), join(w.home, ".sage/p-abc/tasks.tsv"), join(w.home, ".claude/projects/p/memory/MEMORY.md")])
       assert.equal(hardRule({ kind: "read", paths: [path], cwd: w.project }, w.ctx(role)), undefined, `${role} reads ${path}`);
