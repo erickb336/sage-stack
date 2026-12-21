@@ -131,6 +131,14 @@ The plugin starts a local MCP server, `sage`, with one tool for each command of 
 - The plugin approves its own tools, so the logbook writes do not ask you each time.
 - `logbook repair` has no tool. When a refusal asks for a repair, run its line yourself in a terminal, outside Codex.
 
+### Required files in a brief
+
+For each required text file above 16000 bytes, the chief or lead gives `brief` the measured `sections` in `required_documents`. Each pair gives the last line number and the section's byte count without LF.
+
+The tool plans consecutive reads of at most 100 lines and 16000 bytes each. It opens no files. Older callers that omit the pairs get shorter ranges when one line is long.
+
+The agent checks the file hash, counts and each pair in order before and after the reads. It stops on a gap, truncation or change. A final line without LF still counts as a line.
+
 ### Model keys in Codex
 
 Every agent runs on the session's model. The model keys of Claude Code give a Codex agent a reasoning effort: `opus` is `high`, `sonnet` is `medium` and `haiku` is `low`. To change a key, ask the chief, for example to set `model.qa.small` to `haiku`.
