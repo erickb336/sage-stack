@@ -100,7 +100,7 @@ function switchModes(prompt, state, cwd) {
 
 function boardText(intent, cwd) {
   if (stateTool.error) return "sage: the owner asked for the board, but the state tool cannot load, so there is no board. Tell the owner so, and record no answer.";
-  return core.boardNote(intent, cwd, { state: stateCommand, ensure: nodeCommand(BOARD, "board --ensure --link"), prefix: SPACE_NOTE, choice: "a choice card (AskUserQuestion), but in the text form when other work runs or can start, because the card holds your turn" });
+  return core.boardNote(intent, cwd, { state: stateCommand, ensure: nodeCommand(BOARD, "board --ensure --link"), prefix: SPACE_NOTE, choice: "a choice card (AskUserQuestion), but in the text form while a run of yours is active, because the card holds your turn" });
 }
 
 
@@ -207,9 +207,8 @@ function handleEvent(input, state, slots) {
     let miss;
     try { miss = core.messageStop(input, stateDir()); } catch {}
     const picked = pickupNote(input, state);
-    const work = !picked && stateTool.workBeforeWait?.(input, state, process.env);
-    const wait = !picked && !input.stop_hook_active && gatesWaitNote(input, state, work);
-    const reason = [miss?.reason, picked, work, wait].filter(Boolean).join("\n\n");
+    const wait = !picked && !input.stop_hook_active && gatesWaitNote(input, state);
+    const reason = [miss?.reason, picked, wait].filter(Boolean).join("\n\n");
     if (reason) return { decision: "block", reason };
   }
   if (event === "SubagentStop" && ours) keepRunText(input.cwd, "reports", () => slots.runOf(input.agent_id)?.run, input.last_assistant_message);
@@ -249,9 +248,10 @@ function handleEvent(input, state, slots) {
   }
   if (event === "PostToolUse" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.result(input.tool_use_id, main ? undefined : input.agent_id, input.tool_response);
   if (event === "PostToolUseFailure" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.drop(input.tool_use_id, main ? undefined : input.agent_id);
-  if (event === "PreToolUse" && main && input.tool_name === "AskUserQuestion") {
-    const work = stateTool.workBeforeWait?.(input, state, process.env, { holdsTurn: true });
-    if (work) return deny(event, "question-card", `Use the text form for this question. A card holds your turn. ${work}`);
+  if (event === "PreToolUse" && main && input.tool_name === "AskUserQuestion" && state.sage && state.autopilot && !input.stop_hook_active && input.session_id && input.cwd) {
+    let live;
+    try { live = stateTool.hasLiveRun(realpathSync.native(input.cwd), input.session_id); } catch {}
+    if (live) return deny(event, "question-card", "Use the text form for this question. A card holds your turn. A run of yours still needs this turn.");
   }
   if (event === "PreToolUse" && input.tool_name === "TaskStop") {
     const { task_id, shell_id } = input.tool_input ?? {}, id = task_id ?? shell_id;
@@ -789,7 +789,7 @@ function pickupNote(input, state) {
 }
 const ASKED = /^(G[1-9]\d*) open · /m;
 const busy = (task) => task?.status === undefined || ["running", "pending"].includes(task.status);
-function gatesWaitNote(input, state, work) {
+function gatesWaitNote(input, state) {
   if (!Array.isArray(input.background_tasks) || input.background_tasks.some(busy) || stateTool.error || typeof input.cwd !== "string") return "";
   let own;
   try { own = stateTool.ownGates(realpathSync.native(input.cwd), { native: input.session_id }, process.env); } catch { return ""; }
@@ -797,10 +797,8 @@ function gatesWaitNote(input, state, work) {
   if (legacy) state.asked = (state.asked ?? []).filter((id) => own.open.includes(id) || own.pending.some((p) => p.id === id));
   if (!key) delete state.gatesTold;
   if (!key || state.gatesTold === key) return "";
-  if (!work) state.gatesTold = key;
-  const when = work
-    ? `Respect the owner's stop. Before you end the turn, start the gates wait only if no work can proceed, no agent or command runs and you still await an answer to ${open.join(", ")}`
-    : `${open.join(", ")} ${open.length === 1 ? "waits" : "wait"} for the owner, and no agent or command of yours runs, so nothing wakes you when the owner answers on the board. Before you end the turn, start the gates wait`;
+  state.gatesTold = key;
+  const when = `${open.join(", ")} ${open.length === 1 ? "waits" : "wait"} for the owner, and no agent or command of yours runs, so nothing wakes you when the owner answers on the board. Before you end the turn, start the gates wait`;
   return `sage: ${when}, as a Bash command of its own with run_in_background true and the timeout 7200000, in the project's folder: ${nodeCommand(WAIT, `--gates ${legacy ? key : own.me}`)}. It ends when an answer comes, and then this hook applies a board answer at your next step. It does not end every few minutes: it ends with no answer only after a day, or when Claude Code stops it. Then start it again, in the background with the timeout 7200000, and send the owner no message.`;
 }
 export async function waitForGates(chief, cwd, { ms = GATES_WAIT_MS, every = 5_000 } = {}) {
