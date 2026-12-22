@@ -222,7 +222,7 @@ test("T1330: the six documented reads deliver the whole sample, including a last
 
 async function shellChecks(t, cwd = CWD, role = "qa", sage = true) {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, runOf: () => ({ run: "R4" }) };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, runOf: () => ({ run: "R4" }) };
   const g = fixed({ sage }), child = sageChild(t, `/root/sage_${role.replaceAll("-", "_")}_t1_r4`);
   return {
     claude: (command, chief = false) => deniedRaw(handle({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd, session_id: "s1",

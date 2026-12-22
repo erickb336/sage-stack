@@ -69,8 +69,6 @@ function session(env = {}) {
     if (e.hook_event_name === "SubagentStop" && typeof e.agent_id === "string") bound.add(key(e.agent_id));
     if (e.hook_event_name === "PreToolUse" && /^(?:Agent|Task)$/.test(e.tool_name ?? "") && e.agent_type === "sage:lead" && typeof e.agent_id === "string" && e.agent_id && !bound.has(key(e.agent_id))) {
       bound.add(key(e.agent_id));
-      const h = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-      rmSync(join(vars.SAGE_HOOKS_STATE, "slot-events", h(e.session_id), `observed-${h(e.agent_id)}`), { force: true });
       const slots = slotsFor(join(vars.SAGE_HOOKS_STATE, "slots"), String(e.session_id).replace(/[^\w.-]/g, "_").slice(0, 128), Date.now(), e.session_id), call = `fixture-${e.agent_id}`;
       const fixtureId = 9000 + bound.size, dir = sideLogbook();
       appendRows(dir, "tasks", [{ id: `T${fixtureId}`, title: "fixture", size: "small", route: "build,code-review,qa", state: "building", round: "0" }]);
@@ -1548,7 +1546,7 @@ test("a refusal says merge check, and escapes the control characters of its reas
 test("1 MB of padding in an agent's text cannot time out the hook: its time grows in line with the text", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
   const AP = "auto" + "pilot";
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   const cases = (size) => {
     const pad = (unit) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
     const stops = [];
@@ -2650,7 +2648,7 @@ test("R454-N6: a script's arguments and a case pattern are not programs; a shell
 
 test("R454-N5: 1 MB of git words that the hook cannot read takes under 2 s of CPU time, and still refuses a stash", async () => {
   const { handle, agentProblem } = await import("../plugins/sage/hooks/sage-hook.mjs");
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   const MB = "git ".repeat(1 << 18);
   const cpu = (command) => {
     let ms = Infinity;
@@ -3177,14 +3175,14 @@ const T910_LIMITS = new Set([
 
 test("R466-REGRESSION, T815, T1530: every command that main's reader denies for the main session is still denied, but the documented limits and the pushes that send only the task's branch, also when GitHub gives no default branch", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   const allowed = MAIN_DENIES.filter((command) => !/^sage: (?!sage mode is on, so the chief does not change files, also not from the shell: )/.test(denied(handle(bash(command), { sage: true, autopilot: false }, slots)) ?? ""));
   assert.deepEqual(allowed, MAIN_DENIES.filter((command) => MAIN_LIMITS.has(command) || T909_LIMITS.has(command) || T910_LIMITS.has(command) || T1530_TASK_BRANCH_PUSHES.has(command)));
 });
 
 test("T216: the board note's two commands pass the hook for the chief, as the note gives them", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   for (const ask of ["show board", "show board for all", "show board for sage"]) {
     const note = context(handle({ ...prompt(ask), session_id: "s1", cwd: FEATURE }, { sage: true, given: true }, slots));
     const ensure = note.match(/First run, as a command of its own: (.+)$/m)?.[1];
@@ -3203,7 +3201,7 @@ test("T216: the board note's two commands pass the hook for the chief, as the no
 
 test("T229, T1059: the board config rule refuses the ordinary shapes, the board's state folder and board --pair, and allows repository paths and searches (table)", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   const BOARD = fileURLToPath(new URL("../plugins/sage/board/cli.mjs", import.meta.url));
   const dir = tempDir("sage-board-rule-"), home = join(dir, "home"), folder = join(home, ".config", "sage-board"), config = join(folder, "board.json");
   mkdirSync(folder, { recursive: true }); writeFileSync(config, "{}\n"); writeFileSync(join(folder, "board.log"), "log\n");
@@ -3303,7 +3301,7 @@ test("T229, T1059: the board config rule refuses the ordinary shapes, the board'
 
 test("T1079: the board port rule refuses board --port from an agent, and lets the chief and a session outside sage mode run it", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   const BOARD = fileURLToPath(new URL("../plugins/sage/board/cli.mjs", import.meta.url));
   const MOVE = "the board port rule (T1079): no agent runs board --port. It moves the owner's board to another port: it stops the board, changes the board config and starts the board again. The owner runs it in Terminal, or asks the chief to run it; give the owner the command, and do not run it.";
   const moves = [`node ${BOARD} board --port 43124`, `node ${BOARD} board --port 43124 --config /tmp/x/board.json`, "npm run board -- --port 43124", `cd /tmp && node ${BOARD} board --port=43124`];
@@ -3321,7 +3319,7 @@ test("T1079: the board port rule refuses board --port from an agent, and lets th
 
 test("T1125: the board pairing rule refuses board --ensure --link from an agent, in and outside sage mode, and lets the chief and a session outside sage mode run it", async () => {
   const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   const BOARD = fileURLToPath(new URL("../plugins/sage/board/cli.mjs", import.meta.url));
   const PAIR = /^sage: the board pairing rule \(T1059, T1125\): no agent runs board --pair, and only the chief runs board --ensure --link\./;
   const links = [`node ${BOARD} board --ensure --link`, `node ${BOARD} board --link --ensure --config /tmp/x/board.json`, "npm run board -- --ensure --link", `cd /tmp && node ${BOARD} board --ensure --link=1`];
@@ -3349,7 +3347,7 @@ test("F-T229-17: the board rule is fast on a word of many variable and ? pieces"
       assert.equal(r.status, 0, r.stderr);
     }
     const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs");
-    const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+    const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
     process.env.HOME = home;
     for (const [word, config] of words) {
       const start = performance.now();
@@ -3403,7 +3401,7 @@ const PATH_WORK_CHILD = `
   const hook = process.argv[1];
   process.argv[1] = undefined;
   const { handle } = await import(hook);
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, handback() {} };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, handback() {} };
   const out = {};
   for (const { who, event, state } of calls) {
     const size = JSON.stringify(event.tool_input).length + 1;
@@ -4335,7 +4333,7 @@ test("Stale slot lock: a live holder keeps the lock, and a holder that outlives 
 
 test("Stale slot lock: an agent that ends while a live holder keeps the lock frees its slot at the next transaction", () => {
   const dir = join(tempDir("sage-busy-end-"), "slots"), lock = join(dir, "..", "slots.lock");
-  const slots = slotsFor(dir, "s", Date.now(), "s", () => true);
+  const slots = slotsFor(dir, "s", Date.now(), "s", () => ({ row: () => ({ status: "running" }) }));
   const lead = (run) => ({ role: "sage:lead", input: {}, lead: { task: "T86", logbook: sha256("logbook"), run, folder: dir } });
   assert.deepEqual(slots.take("p", "first-lead", lead("R1")), { ok: true });
   slots.result("first-lead", undefined, { status: "async_launched", agentId: "first-lead-agent" });
@@ -4547,24 +4545,24 @@ test("T181: unbound child reservations keep a one-hour lease and duplicate Pre d
   assert.equal(later.take("p", "expiring", options).refused, "ended", "another session's expiry closes the original call");
 });
 
-test("T181: ambiguous starts protect legacy and nested leases until an exact result supplies ownership", async () => {
-  const { slotsFor, handle: hookHandle } = await import(HOOK);
+test("T181, T1560: with two waiting places, an agent with no run in its brief takes neither and renews neither, until its call's exact result", async () => {
+  const { slotsFor } = await import(HOOK);
   const dir = tempDir("sage-mixed-slots-"), at = Date.now();
   const slots = minute => slotsFor(join(dir, "slots"), "s", at + minute * 60_000);
   const direct = { role: "sage:qa" }, child = { role: "sage:qa", caller: "lead", input: { prompt: BRIEF } };
   assert.deepEqual(slots(0).take("p", "direct", direct), { ok: true });
   assert.deepEqual(slots(0).take("p", "child", child), { ok: true });
-  slots(0).bind("direct-agent", "sage:qa");
-  slots(9).touch("direct-agent", "sage:qa");
-  assert.equal(keptBy(slots(11), join(dir, "slots"), child), 2, "an ambiguous live direct agent cannot expire at ten minutes");
-  slots(11).drop("direct");
-  assert.equal(keptBy(slots(11), join(dir, "slots"), child), 2, "failure after possible launch retains both candidates");
-  slots(11).result("direct", undefined, { status: "async_launched", agentId: "direct-agent" });
+  slots(0).bind("direct-agent", "sage:qa", true);
+  slots(9).bind("direct-agent", "sage:qa");
+  assert.equal(keptBy(slots(9), join(dir, "slots"), child), 2);
+  slots(9).result("direct", undefined, { status: "async_launched", agentId: "direct-agent" });
+  slots(9).bind("direct-agent", "sage:qa", false, () => assert.fail("the transcript of an agent with a place is not read again"));
+  assert.equal(keptBy(slots(11), join(dir, "slots"), child), 1, "the place with no agent ends after ten minutes, whatever another agent of its role does");
   slots(11).release("direct-agent");
   assert.equal(slots(11).take("p", "direct", direct).refused, "ended", "a result-correlated legacy call cannot reopen after completion");
   assert.deepEqual(slots(11).take("p", "replacement", child), { ok: true }, "an exact result permits the direct agent's own stop to release it");
   slots(11).result("direct", undefined, { status: "completed", agentId: "direct-agent" });
-  assert.equal(keptBy(slots(11), join(dir, "slots"), child), 2, "a repeated old result cannot release the replacement");
+  assert.equal(keptBy(slots(11), join(dir, "slots"), child), 1, "a repeated old result cannot release the replacement");
   const separate = join(dir, "separate"), first = slotsFor(separate, "a_b", at, "a/b"), alias = slotsFor(separate, "a_b", at, "a_b");
   assert.deepEqual(first.take("p", "joined", direct), { ok: true });
   first.result("joined", undefined, { status: "async_launched", agentId: "joined-agent" });
@@ -4579,48 +4577,17 @@ test("T181: ambiguous starts protect legacy and nested leases until an exact res
     for (const mark of marks) writeFileSync(join(slot, mark), "");
     return { path, slot, slots: minute => slotsFor(path, "s", created + minute * 60_000) };
   };
-  const oldMarks = ["project-p", "session-s", "tool-old", "pending-old", "ok"];
-  for (const mixed of [false, true]) {
-    const f = oldFixture(`old-pending-${mixed}`, oldMarks), cap = mixed ? 2 : 1;
-    if (mixed) assert.deepEqual(f.slots(0).take("p", "nested", child), { ok: true });
-    f.slots(0).bind("old-agent", "sage:qa");
-    f.slots(9).touch("old-agent", "sage:qa");
-    assert.equal(keptBy(f.slots(11), f.path, child), cap, `old pending ${mixed ? "mixed" : "standalone"} activity keeps its slots`);
-    f.slots(11).drop("old");
-    assert.equal(keptBy(f.slots(11), f.path, child), cap, "a possible launch is not freed by failure");
-    if (mixed) {
-      f.slots(11).result("nested", "lead", { status: "async_launched", agentId: "nested-agent" });
-      f.slots(11).release("nested-agent");
-      assert.equal(readdirSync(f.path).length, 1, "the exact child's stop leaves the ambiguous old reservation held");
-      utimesSync(f.slot, new Date(Date.now() - 2 * 3600_000), new Date(Date.now() - 2 * 3600_000));
-    } else f.slots(11).release("old-agent");
-    const fresh = slotsFor(f.path, "s");
-    assert.deepEqual(fresh.take("p", "fresh", direct), { ok: true });
-    fresh.bind("old-agent", "sage:qa");
-    fresh.release("old-agent");
-    assert.equal(keptBy(fresh, f.path, direct), 1, "old observations cannot claim a reused slot number");
-    fresh.bind("fresh-agent", "sage:qa");
-    fresh.release("fresh-agent");
-    assert.deepEqual(fresh.take("p", "after-stop", direct), { ok: true });
-  }
   const bound = oldFixture("old-bound", ["project-p", "session-s", "tool-old", "agent-old-agent", "ok"]);
   assert.deepEqual(bound.slots(0).take("p", "nested", child), { ok: true });
   bound.slots(0).result("nested", "lead", { status: "async_launched", agentId: "nested-agent" });
-  bound.slots(9).touch("old-agent", "sage:qa");
+  bound.slots(9).bind("old-agent", "sage:qa");
   assert.equal(keptBy(bound.slots(11), bound.path, child), 2);
   bound.slots(11).release("old-agent");
   assert.equal(readdirSync(bound.path).length, 1, "old bound ownership still releases only its own slot");
-  for (const [name, marks] of [
-    ["missing-ok", oldMarks.filter(mark => mark !== "ok")],
-    ["missing-project", oldMarks.filter(mark => mark !== "project-p")],
-    ["different-tool", oldMarks.map(mark => mark === "pending-old" ? "pending-other" : mark)],
-    ["partial-new", [...oldMarks, "role-sage_qa", "caller-main", "scope-incomplete"]],
-  ]) {
-    const f = oldFixture(name, marks);
-    f.slots(0).bind("unowned", "sage:qa");
-    f.slots(0).release("unowned");
-    assert.equal(keptBy(f.slots(0), f.path, child), 1, `${name} cannot acquire ownership through legacy adoption`);
-  }
+  const half = oldFixture("missing-ok", ["project-p", "session-s", "tool-old", "pending-old"]);
+  half.slots(0).bind("unowned", "sage:qa", true);
+  half.slots(0).release("unowned");
+  assert.equal(keptBy(half.slots(0), half.path, child), 1, "a half-made place takes no agent");
 });
 
 test("T181: terminal child events cannot consume and release a fresh legacy reservation", async () => {
@@ -4650,20 +4617,15 @@ test("T181: terminal child events cannot consume and release a fresh legacy rese
   }
   assert.deepEqual(failures, [], "old child events cannot release a fresh hook reservation");
   const { slotsFor, handle: hookHandle } = await import(HOOK);
-  for (const event of ["bind", "touch"]) {
-    const dir = tempDir("sage-observed-slots-"), at = Date.now();
-    const options = { role: "sage:qa", caller: "lead", input: { prompt: BRIEF } };
-    const before = slotsFor(join(dir, "slots"), "s", at);
-    assert.deepEqual(before.take("p", "old", options), { ok: true });
-    before[event]("observed-child", "sage:qa");
-    const oldSlot = join(dir, "slots", "slot-1");
-    utimesSync(oldSlot, new Date(at - 2 * 3600_000), new Date(at - 2 * 3600_000));
-    const later = slotsFor(join(dir, "slots"), "s", at);
-    assert.deepEqual(later.take("p", "new", options), { ok: true });
-    later.result("new", "lead", { status: "completed", agentId: "observed-child" });
-    if (keptBy(later, join(dir, "slots"), options) !== 1) failures.push(`${event}: new result claimed an earlier child observation`);
-  }
-  assert.deepEqual(failures, [], "recorded child provenance cannot move to a later call");
+  const dir = tempDir("sage-observed-slots-"), at = Date.now(), options = { role: "sage:qa", caller: "lead", input: { prompt: BRIEF } };
+  const before = slotsFor(join(dir, "slots"), "s", at);
+  assert.deepEqual(before.take("p", "old", options), { ok: true });
+  before.bind("observed-child", "sage:qa", true);
+  utimesSync(join(dir, "slots", "slot-1"), new Date(at - 2 * 3600_000), new Date(at - 2 * 3600_000));
+  const later = slotsFor(join(dir, "slots"), "s", at);
+  assert.deepEqual(later.take("p", "new", options), { ok: true });
+  later.result("new", "lead", { status: "completed", agentId: "observed-child" });
+  assert.equal(keptBy(later, join(dir, "slots"), options), 1, "a new result cannot claim the child of an earlier call");
 });
 
 const ageSlots = (s, minutes, names) => {
@@ -4878,9 +4840,11 @@ test("F-T255-12: the main session's TaskStop frees a lead's slot; an agent's Tas
 
 test("F-T255-13: a child whose type comes in another letter case keeps its slot through its events", () => {
   const s = nestedSession();
-  for (let n = 1; n <= 9; n++) assert.equal(s.send(spawnAgent("Sage:QA", BRIEF, `case-${n}`, LEAD)), undefined);
+  for (let n = 1; n <= 9; n++) {
+    assert.equal(s.send(spawnAgent("Sage:QA", BRIEF, `case-${n}`, LEAD)), undefined);
+    s.send(start(`kid-${n}`, { agent_type: "Sage:QA" }));
+  }
   ageSlots(s, 11);
-  for (let n = 1; n <= 9; n++) s.send(tool("Read", { file_path: "/x/a.js" }, { agent_id: `kid-${n}`, agent_type: "Sage:QA" }));
   assert.match(denied(s.send(nested("sage:qa", "case-10"))) ?? "", /this lead already has 9 children/);
 });
 
@@ -6178,7 +6142,7 @@ test("F-T289-37: after the sage dismisses or moves the lead's recorded medium, t
 
 test("F-T289-34: a padded field line costs the reader time in proportion to its length, at the stop gate and at the brief gate", () => {
   const pad = " ".repeat(200_000);
-  const slots = { helperFor: () => undefined, runOf: () => undefined, release: () => {} };
+  const slots = { bind() {}, helperFor: () => undefined, runOf: () => undefined, release: () => {} };
   let start = Date.now();
   assert.equal(hookHandle({ hook_event_name: "SubagentStop", agent_type: "sage:qa", stop_hook_active: false, last_assistant_message: report("PASS").replace("STATUS done", `STATUS done${pad}y`) }, {}, slots), undefined);
   assert.ok(Date.now() - start < 1000, `the stop gate took ${Date.now() - start} ms (timing-ok: linear takes ms, the old quadratic reader 30 s)`);
@@ -6408,23 +6372,34 @@ for (const name of ["linkSync", "mkdirSync", "renameSync", "writeFileSync"]) {
 }
 syncBuiltinESMExports();`)}`;
 const LOWS = report("FINDINGS", "\n- K1 low src/a.js:1 the label is long\n- K2 low src/a.js:2 the hint is long");
+const transcriptOf = (agentId, brief, records, reminder = "the owner waits for this review") => [...(reminder === null ? [] : [{ isSidechain: true, agentId, type: "attachment", attachment: { type: "queued_command", prompt: reminder, isMeta: true } }]),
+  ...[["user", brief], ...records].flatMap(([type, content, more]) => [{ isSidechain: true, agentId, type, message: { role: type, content, ...more } }, { type: "api-request", agentId }])].map((record) => `${JSON.stringify(record)}\n`).join("");
 const says = (text, stop_reason = "end_turn") => [["assistant", [{ type: "text", text }], { stop_reason }]];
 const handsBack = (message, result = {}) => [["assistant", [{ type: "tool_use", id: "h1", name: "SubagentHandback", input: { message } }], { stop_reason: "tool_use" }], ...(result ? [["user", [{ type: "tool_result", tool_use_id: "h1", content: "Report delivered to your caller.", ...result }]]] : [])];
 function reviewing() {
   const s = leadSession(), main = join(tempDir("sage-transcripts-"), "s1.jsonl");
   s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
   for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
-  const start = (records, role = "code-reviewer", line = (run) => `Run ${run} · task T1`) => {
-    const run = leadAdd(s, role), agentId = `child-${run}`, path = join(dirname(main), `s1/subagents/agent-${agentId}.jsonl`), prompt = `Run ${run} · task T1\n${BRIEF}`;
-    assert.equal(denied(s.send(tool("Agent", { subagent_type: `sage:${role}`, prompt, name: run }, { tool_use_id: `help-${run}`, transcript_path: main, cwd: s.dir, ...LEAD }))), undefined, `the helper of ${run}`);
-    s.send(resultOf(`help-${run}`, agentId, LEAD));
-    mkdirSync(dirname(path), { recursive: true });
-    if (records) writeFileSync(path, [["user", `${line(run)}\n${BRIEF}`], ...records].map(([type, content, more]) => `${JSON.stringify({ isSidechain: true, agentId, type, message: { role: type, content, ...more } })}\n${JSON.stringify({ type: "api-request", agentId })}\n`).join(""));
-    return { run, path, stop: (place) => {
-      s.vars.NODE_OPTIONS = cutAt(place);
-      s.send(ended(agentId, `sage:${role}`, { stop_hook_active: false, cwd: s.dir, agent_transcript_path: path, last_assistant_message: LOWS }));
-      delete s.vars.NODE_OPTIONS;
-    } };
+  const spawn = (role = "code-reviewer", first = (run) => `Run ${run} · task T1\n${BRIEF}`) => {
+    const run = leadAdd(s, role), agentId = `child-${run}`, path = join(dirname(main), `s1/subagents/agent-${agentId}.jsonl`), agent = { agent_id: agentId, agent_type: `sage:${role}`, transcript_path: main, cwd: s.dir };
+    assert.equal(denied(s.send(tool("Agent", { subagent_type: `sage:${role}`, prompt: first(run), name: run }, { tool_use_id: `help-${run}`, transcript_path: main, cwd: s.dir, ...LEAD }))), undefined, `the helper of ${run}`);
+    const write = (records, brief = first(run), reminder) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, transcriptOf(agentId, brief, records, reminder));
+    };
+    return { run, path, write, agent,
+      starts: () => s.send({ ...agent, hook_event_name: "SubagentStart" }), call: () => s.send(tool("Read", { file_path: join(s.dir, "a.txt") }, agent)),
+      stop: (place, text = LOWS) => {
+        if (place) s.vars.NODE_OPTIONS = cutAt(place);
+        s.send(ended(agentId, `sage:${role}`, { stop_hook_active: false, cwd: s.dir, transcript_path: main, agent_transcript_path: path, last_assistant_message: text }));
+        delete s.vars.NODE_OPTIONS;
+      } };
+  };
+  const start = (records, role, line = (run) => `Run ${run} · task T1`) => {
+    const helper = spawn(role);
+    s.send(resultOf(`help-${helper.run}`, helper.agent.agent_id, LEAD));
+    if (records) helper.write(records, `${line(helper.run)}\n${BRIEF}`);
+    return helper;
   };
   const rows = (name) => {
     const [head, ...lines] = readFileSync(join(s.sage("logbook"), `${name}.tsv`), "utf8").trimEnd().split("\n").map((line) => line.split("\t"));
@@ -6432,7 +6407,7 @@ function reviewing() {
   };
   const recorded = (run) => [rows("runs").find((r) => r.id === run).status, rows("findings").filter((f) => f.run === run).map((f) => f.summary), rows("ledger").filter((v) => v.run === run).map((v) => [v.kind, v.sha])];
   const done = (run) => denied(s.send(bash(`node ${TOOL} run done ${run} --status done --tokens 5000`, s.dir, LEAD)));
-  return { s, start, recorded, done, whole: (kind) => ["done", ["src/a.js:1 the label is long", "src/a.js:2 the hint is long"], [[kind, s.head()]]] };
+  return { s, spawn, start, recorded, done, whole: (kind) => ["done", ["src/a.js:1 the label is long", "src/a.js:2 the hint is long"], [[kind, s.head()]]] };
 }
 const CUTS = [
   ["ended after it kept the report, before it told the lead (R8340, R8350)", "ended-", ["reports/", "kept/"]],
@@ -6459,6 +6434,61 @@ for (const [name, place, files] of CUTS) test(`T1560: when the stop hook ${name}
     assert.deepEqual(recorded(run), whole(kind), run);
     assert.equal(readFileSync(join(s.sage("logbook"), `reports/${run}.md`), "utf8"), LOWS, "the board has the report's text");
   }
+});
+
+const CLEAN_QA = report("PASS");
+test("T1560: two starts that gave no event take no report and get no renewal: the next QA agent binds to its own run, its report gives that run's verdict, and the dead places go", () => {
+  const { s, spawn, recorded, done } = reviewing(), dead = [spawn("qa"), spawn("qa")], places = helperSlots(s), qa = spawn("qa");
+  qa.starts();
+  assert.equal(slotsOf(s).runOf(qa.agent.agent_id), undefined, "its transcript does not exist yet, and three places wait");
+  qa.write(says(CLEAN_QA));
+  assert.match(done(dead[0].run) ?? "", STOPPED_NOT);
+  ageSlots(s, 11, places);
+  assert.match(done(dead[0].run) ?? "", /'s helper gave no report, so R\d+ ends only as failed or blocked/, "after ten minutes the lead ends the run itself");
+  qa.call();
+  assert.equal(slotsOf(s).runOf(qa.agent.agent_id)?.run, qa.run, "its first tool call binds it");
+  qa.call();
+  spawn("ux-reviewer");
+  assert.equal(helperSlots(s).length, 2, "the dead places are gone: no call of another agent renews them");
+  qa.stop(undefined, CLEAN_QA);
+  assert.deepEqual(recorded(qa.run), ["done", [], [["qa-pass", s.head()]]]);
+  for (const { run } of dead) assert.deepEqual(recorded(run), ["running", [], []]);
+});
+
+for (const [when, early, reminder] of [
+  ["at its start, when its transcript exists then", true],
+  ["at its first tool call", false],
+  ["also with the layout of an earlier Claude Code, where the brief is the first record", false, null],
+]) test(`T1560, F-T1587-1: agents of one role that start together, in the wrong order, each get their own run ${when}`, () => {
+  const { s, spawn, recorded } = reviewing(), main = join(tempDir("sage-designers-"), "s1.jsonl");
+  const designers = ["a", "b"].map((name) => {
+    const run = s.sage("run", "add", "T1", "--role", "designer").split(" ")[0], agent = { agent_id: `designer-${name}`, agent_type: "sage:designer", transcript_path: main, cwd: s.dir };
+    const brief = `Run ${run} · task T1\n${BRIEF}`, path = join(dirname(main), `s1/subagents/agent-${agent.agent_id}.jsonl`);
+    assert.equal(denied(s.send(spawnAgent("sage:designer", brief, `design-${name}`, { cwd: s.dir, transcript_path: main }))), undefined);
+    return { run, agent, starts: () => s.send({ ...agent, hook_event_name: "SubagentStart" }), call: () => s.send(tool("Read", { file_path: join(s.dir, "a.txt") }, agent)),
+      write: () => (mkdirSync(dirname(path), { recursive: true }), writeFileSync(path, transcriptOf(agent.agent_id, brief, [], reminder))) };
+  });
+  const reviews = [spawn("qa"), spawn("qa")];
+  for (const agents of [designers, reviews]) {
+    const order = agents.toReversed();
+    if (early) for (const agent of order) agent.write(says(CLEAN_QA), undefined, reminder);
+    for (const agent of order) agent.starts();
+    if (!early) for (const agent of order) (agent.write(says(CLEAN_QA), undefined, reminder), agent.call());
+    assert.deepEqual(agents.map(({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run), agents.map(({ run }) => run));
+  }
+  for (const agent of reviews.toReversed()) agent.stop(undefined, CLEAN_QA);
+  for (const { run } of reviews) assert.deepEqual(recorded(run).slice(0, 2), ["done", []]);
+});
+
+test("T1560: only the first user record names an agent's run: not a reminder before it, of any length, and not a later message", () => {
+  const { s, spawn, recorded } = reviewing(), other = spawn("qa"), runOf = ({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run;
+  const line = `Run ${other.run} · task T1`, own = spawn("qa"), unnamed = spawn("qa", () => BRIEF);
+  own.write([["user", line], ...says(CLEAN_QA)], undefined, `${line}\n${"a long reminder ".repeat(200_000)}`);
+  unnamed.write([["user", [{ type: "text", text: line }]], ...says(CLEAN_QA)], undefined, line);
+  for (const agent of [unnamed, own]) (agent.starts(), agent.call());
+  assert.deepEqual([own, unnamed].map(runOf), [own.run, undefined]);
+  for (const agent of [unnamed, own]) agent.stop(undefined, CLEAN_QA);
+  assert.deepEqual([own, other, unnamed].map(({ run }) => recorded(run)[0]), ["done", "running", "running"]);
 });
 
 test("T1560: when the branch moved before the missed report is read, the verdict names only the head that the report gives", () => {
@@ -6566,28 +6596,21 @@ test("T482 K3: a lead's slot holds through a 2-hour wait while its lead run runs
   assert.match(denied(stateRun(s, "round T1")) ?? "", /this lead holds no bound lead slot/, "an ended lead run's slot expires");
 });
 
-test("T482 K3 T371 F-T1124-16 F-T1124-20: the sage's run done of a helper run notes its stop, also with a quoted free-text --why, so the lead may go on and end", () => {
-  const free = [` "the helper's agent stopped"`, ` "stopped (no report)"`, ` "its agent; stopped"`, ` "stopped [no report], see #12 | retry?"`, ` 'it said "no" & quit'`, `="it's done: 100% [ok]"`];
-  for (const why of [undefined, ` "its agent stopped"`, ` 'its agent stopped'`, `="its agent stopped"`, ...free]) {
-    const s = leadSession();
-    s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
-    const run = liveHelper(s, "qa");
-    assert.equal(helperSlots(s).length, 1);
-    chiefRunDone(s, run, {}, why);
-    assert.equal(waitOut(s), "No helper of R1 runs.", `the stop is noted with --why${why ?? " stopped"}`);
-    assert.equal(leadStop(s), undefined, "the lead ends");
-  }
-});
-
-test("F-T1124-16 F-T1124-20: a --why with a shell expansion, a second command, or a second quoted value, notes no stop", () => {
-  const shell = [` "the helper's \`agent\` stopped"`, ` "the helper's $AGENT stopped"`, ` $'its agent stopped'`, ` "it's done" && echo x`, ` "it's done"; echo x`, ` "it's done"\necho x`];
-  for (const why of [` "its $(agent) stopped"`, ` "its agent stopped" --x "two words"`, ...shell]) {
-    const s = leadSession();
-    s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
-    const run = liveHelper(s, "qa");
-    chiefRunDone(s, run, {}, why);
-    assert.match(waitOut(s), new RegExp(`^${run} still runs`), `no stop is noted with --why${why}`);
-  }
+test("T482 K3, T1560: a run that the logbook shows as ended holds its lead no longer, with no command seen by the hook: not with a live helper, not with a dead place, and not in the count of helpers", () => {
+  const { s, spawn, start } = reviewing(), live = [start(), start()], dead = spawn("qa");
+  const end = ({ run }) => s.sage("run", "done", run, "--status", "failed", "--why", "no agent of it runs");
+  end(live[0]);
+  assert.match(waitOut(s), new RegExp(`^${live[1].run}, ${dead.run} still run after `));
+  end(live[1]);
+  const more = Array.from({ length: 8 }, () => spawn("ux-reviewer"));
+  assert.equal(helperSlots(s).length, 11, "eight more helpers start beside the waiting place: an ended run does not count");
+  assert.match(leadStop(s)?.reason ?? "", new RegExp(`^sage: your helpers ${dead.run}, `));
+  for (const helper of [dead, ...more]) end(helper);
+  assert.equal(waitOut(s), "No helper of R1 runs.");
+  const last = spawn("security-reviewer");
+  assert.equal(helperSlots(s).length, 3, "each dead place is free, and a live helper keeps its place, so its late report is kept");
+  end(last);
+  assert.equal(leadStop(s), undefined, "the lead ends");
 });
 
 function endedHelper(role, ...more) {
@@ -7406,7 +7429,7 @@ for (const seen of [true, false]) test(`T1145: after an app restart, a lead star
   s.send(resultOf("lead-call", "lead-a"));
   const dir = join(s.vars.SAGE_HOOKS_STATE, "slots"), leads = () => readdirSync(dir).map((slot) => readdirSync(join(dir, slot))).filter((marks) => marks.includes("role-sage_lead"));
   assert.equal(leads().length, 1);
-  for (const m of ["role-sage_lead", "run-R1", "task-T1", "possible-launch", "ok"]) assert.ok(leads()[0].includes(m), `the lead's slot has ${m}`);
+  for (const m of ["role-sage_lead", "run-R1", "task-T1", "ok"]) assert.ok(leads()[0].includes(m), `the lead's slot has ${m}`);
   for (const m of ["session-", "bound-"]) assert.ok(leads()[0].some((x) => x.startsWith(m)), `the lead's slot has ${m}`);
   s.send({ hook_event_name: "SessionStart", source: "resume", cwd: s.dir });
   assert.match(denied(start("while-R1-runs")) ?? "", /^sage: a lead named lead-T1 already holds a slot, in this session or for this logbook \(F-T273-5, F-T273-16\)\. Wait for it to end, or stop it with TaskStop \(by its agent id, from its start's result: it started with no name field, so a stop by its name is refused\), before you start a fresh lead\. If its agent no longer runs \(after a restart, TaskStop finds no task\), run each of these as a command of its own: node \S+ run done R1 --status failed --why "its session ended", then node \S+ run add T1 --role lead, then start the lead again\.$/, "after the restart, the refusal names the recovery that works with no TaskStop");
@@ -7422,7 +7445,7 @@ for (const seen of [true, false]) test(`T1145: after an app restart, a lead star
 
 function helperTranscript(s, child, prompt) {
   const path = join(s.dir, `agent-${child.agent_id}.jsonl`), add = (record) => appendFileSync(path, `${JSON.stringify(record)}\n`);
-  writeFileSync(path, `${JSON.stringify({ type: "user", message: { role: "user", content: prompt } })}\n`);
+  writeFileSync(path, transcriptOf(child.agent_id, prompt, []));
   let calls = 0;
   return {
     path,

@@ -622,7 +622,7 @@ for (const [name, ...events] of [
   send({ hook_event_name: "PostToolUse", ...call, tool_response: { status: "async_launched", agentId } });
   const text = report({ result: "FINDINGS", findings: TWO_LOWS, evidence: "F-T1-1 fixed", sha });
   mkdirSync(join(s.dir, "transcripts/session-a/subagents"), { recursive: true });
-  writeFileSync(join(s.dir, `transcripts/session-a/subagents/agent-${agentId}.jsonl`), [{ type: "user", agentId, message: { role: "user", content: brief } }, { type: "assistant", agentId, message: { role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" } }].map((record) => `${JSON.stringify(record)}\n`).join(""));
+  writeFileSync(join(s.dir, `transcripts/session-a/subagents/agent-${agentId}.jsonl`), [{ type: "attachment", agentId, attachment: { type: "queued_command", prompt: "the owner waits" } }, { type: "user", agentId, message: { role: "user", content: brief } }, { type: "assistant", agentId, message: { role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" } }].map((record) => `${JSON.stringify(record)}\n`).join(""));
   send({ hook_event_name: "Stop", stop_hook_active: true, background_tasks: [{ id: agentId, status: "running" }] });
   assert.equal(s.table("runs").find((r) => r.id === run).status, "running", "an agent that Claude Code still lists is not read");
   events.forEach(send);

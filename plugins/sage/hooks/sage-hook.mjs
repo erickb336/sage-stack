@@ -188,9 +188,9 @@ function handleEvent(input, state, slots) {
     slots.refusedHandback(input.agent_id, true);
     return deny(event, "report-unreadable", reason.replace(/^sage: /, ""));
   }
+  if (!main && ours && input.agent_id) slots.bind(input.agent_id, input.agent_type, event === "SubagentStart", () => briefOfTranscript(input.agent_transcript_path ?? agentFile(input.transcript_path, input.agent_id)));
+  if (event === "SubagentStart") return undefined;
   if (event === "SubagentStop") {
-    const briefed = ours && input.agent_id && briefOfTranscript(input.agent_transcript_path);
-    if (briefed) try { slots.bindByBriefRun(input.agent_id, input.agent_type, briefed); } catch {}
     const lead = input.agent_type === "sage:lead" && slots.leadOf(input.agent_id);
     const ended = lead && (() => { try { return logbookOf(lead.folder).leadRun(lead.task)?.id !== lead.run; } catch { return false; } })();
     const live = lead && !ended ? slots.running(leadKey(lead)) : [];
@@ -201,8 +201,6 @@ function handleEvent(input, state, slots) {
     const reason = ours && handed === undefined && !input.stop_hook_active && reportProblem(input, input.last_assistant_message);
     if (reason) return { decision: "block", reason };
   }
-  if (!main && ours && input.agent_id) slots.touch(input.agent_id, input.agent_type);
-  if (event === "SubagentStart") return void (ours && slots.bind(input.agent_id, input.agent_type));
   if (event === "Stop" && main && Array.isArray(input.background_tasks)) {
     const live = input.background_tasks.map((t) => t?.id);
     chiefStops(input, slots, (start) => !start.key && !live.includes(start.agent));
@@ -602,7 +600,7 @@ const ownRun = (ctx, id) => /^R[1-9]\d*$/.test(id) && ctx.slots.helper(helperOf(
 function keepActor(input, folder, { role, task, run }, sha) {
   let outputs = [];
   if (role === "qa" && input.last_assistant_message?.includes("Instruction {")) {
-    const records = transcriptRecords(input.agent_transcript_path, true);
+    const records = transcriptRecords(input.agent_transcript_path);
     const commands = new Map(records.flatMap(record => recordParts(record)
       .filter(part => part.type === "tool_use" && part.name === "Bash").map(part => [part.id, { command: part.input?.command, started: Date.parse(record.timestamp) }])));
     outputs = records.flatMap(record => record.type !== "user" ? [] : recordParts(record)
@@ -754,12 +752,8 @@ function chiefEnded(input, slots) {
     if (!literal || words[0] !== "run" || !words.every(plain)) return;
     const { pos, opt } = optionsOf(words.slice(1));
     if (pos[0] !== "done" || !/^R[1-9]\d*$/.test(pos[1] ?? "")) return;
-    const view = logbookOf(opt.project ?? env.SAGE_PROJECT ?? input.cwd), run = view.row(pos[1]), logbook = digest(view.dir);
-    if (!run || run.status === "running") return;
-    if (run.role === "lead") return void slots.prune([leadKey({ logbook, run: run.id })], run.task);
-    if (!TEAM.includes(run.role)) return;
-    const leads = [view.leadRun(run.task), ...view.endedLeadRuns().filter((r) => r.task === run.task)].filter(Boolean);
-    slots.endHelpers(leads.map((lead) => helperOf({ logbook, run: lead.id }, run.id)));
+    const view = logbookOf(opt.project ?? env.SAGE_PROJECT ?? input.cwd), run = view.row(pos[1]);
+    if (run?.role === "lead" && run.status !== "running") slots.prune([leadKey({ logbook: digest(view.dir), run: run.id })], run.task);
   } catch {}
 }
 function reportProblem(input, text) {
@@ -1106,22 +1100,22 @@ function briefMark(prompt, role, cwd) {
     const folder = realpathSync.native(cwd), row = logbookOf(folder).row(run);
     if (row && row.task !== task) return { run: undefined };
     const reviews = row && row.role === role.replace(/^sage:/, "") && REVIEWERS.includes(row.role) && row.status === "running";
-    return { run, tip: reviews ? headOf(folder, row.task) : "" };
+    return { run, folder, tip: reviews ? headOf(folder, row.task) : "" };
   } catch {
     return { run };
   }
 }
 const briefRun = (prompt) => BRIEF_LINE.exec(String(prompt ?? "").split("\n", 1)[0])?.[1];
-function transcriptRecords(path, fromEnd) {
+function transcriptRecords(path, head) {
   if (typeof path !== "string" || !isAbsolute(path) || !path.endsWith(".jsonl")) return [];
   let fd;
   try {
     fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-    const stat = fstatSync(fd), length = Math.min(stat.size, fromEnd ? 1 << 20 : 1 << 16);
+    const stat = fstatSync(fd), length = Math.min(stat.size, head ?? 1 << 20), at = head ? 0 : stat.size - length;
     if (!stat.isFile()) return [];
-    const chunk = Buffer.alloc(length), lines = chunk.subarray(0, readSync(fd, chunk, 0, length, fromEnd ? stat.size - length : 0)).toString("utf8").split("\n");
-    if (fromEnd && length < stat.size) lines.shift();
-    return (fromEnd ? lines.reverse() : lines.slice(0, 1)).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
+    const chunk = Buffer.alloc(length), lines = chunk.subarray(0, readSync(fd, chunk, 0, length, at)).toString("utf8").split("\n");
+    if (at) lines.shift();
+    return (head ? lines : lines.reverse()).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
   } catch {
     return [];
   } finally {
@@ -1129,15 +1123,16 @@ function transcriptRecords(path, fromEnd) {
   }
 }
 const recordParts = (record) => Array.isArray(record?.message?.content) ? record.message.content : [];
-function briefOfTranscript(path) {
-  const first = transcriptRecords(path, false)[0], content = first?.message?.content;
+function briefOfTranscript(path, head = 1 << 16) {
+  const first = transcriptRecords(path, head).find((record) => record?.type === "user"), content = first?.message?.content;
+  if (!first && head < 1 << 26) return briefOfTranscript(path, head << 5);
   const [, run, task] = BRIEF_LINE.exec(String((typeof content === "string" ? content : recordParts(first).find((part) => part?.type === "text")?.text) ?? "").split("\n", 1)[0]) ?? [];
   return run && { run, task };
 }
 function handbackStands(path, id) {
   const failed = new Set();
   let later = false;
-  for (const record of transcriptRecords(path, true)) {
+  for (const record of transcriptRecords(path)) {
     const parts = recordParts(record);
     for (const part of parts) if (part?.type === "tool_result" && part.is_error) failed.add(part.tool_use_id);
     if (parts.some((part) => part?.type === "tool_use" && part.id === id)) return !later && !failed.has(id);
@@ -1146,16 +1141,17 @@ function handbackStands(path, id) {
   return true;
 }
 function endedText(path, agent) {
-  const [last, before] = transcriptRecords(path, true).filter((r) => ["user", "assistant"].includes(r?.type));
+  const [last, before] = transcriptRecords(path).filter((r) => ["user", "assistant"].includes(r?.type));
   if (last?.agentId !== agent) return undefined;
   if (last.message?.stop_reason === "end_turn") return recordParts(last).map((part) => part?.text ?? "").join("\n").trim();
   const handed = recordParts(last).find((part) => part?.type === "tool_result" && !part.is_error);
   return recordParts(before).find((part) => part?.name === HANDBACK && part.id === handed?.tool_use_id)?.input?.message;
 }
+const agentFile = (transcript, agent) => `${String(transcript).replace(/(?:\/subagents\/agent-[^/]+)?\.jsonl$/, "")}/subagents/agent-${agent}.jsonl`;
 function missedStop(helper, dir = stateDir()) {
   const { session, transcript, agent, role, folder, run, task, key } = helper;
   if (![session, transcript, agent].every((v) => typeof v === "string")) return;
-  const path = `${transcript.replace(/(?:\/subagents\/agent-[^/]+)?\.jsonl$/, "")}/subagents/agent-${agent}.jsonl`, brief = briefOfTranscript(path);
+  const path = agentFile(transcript, agent), brief = briefOfTranscript(path);
   const text = brief?.run === run && brief.task === task ? endedText(path, agent) : undefined;
   if (typeof text !== "string") return;
   const slots = { ...slotsFor(join(dir, "slots"), safe(session), Date.now(), session), helperFor: () => (key ? helper : undefined) };
@@ -1215,7 +1211,7 @@ function removeSeenLock(path, { folder, names }) {
   try { rmdirSync(path); } catch {}
 }
 
-export function slotsFor(dir, session, now = Date.now(), rawSession = session, leadRuns = liveLeadRun) {
+export function slotsFor(dir, session, now = Date.now(), rawSession = session, viewOf = logbookOf) {
   const STALE = { pending: 10 * 60_000, agent: 60 * 60_000 };
   const id = (raw) => safe(raw) || undefined;
   const valid = (raw) => typeof raw === "string" && raw.length > 0;
@@ -1314,44 +1310,26 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       removeSeenLock(lock, { folder: true, names: [file] });
     }
   };
+  const views = new Map();
+  const statusOf = (slot) => {
+    try {
+      const folder = readFileSync(join(dir, slot, "folder"), "utf8");
+      if (!views.has(folder)) views.set(folder, viewOf(folder));
+      return views.get(folder).row(mark(slot, "run-"))?.status;
+    } catch { return undefined; }
+  };
+  const runEnded = (slot) => !["running", "queued", undefined].includes(statusOf(slot));
+  const left = (slot) => ((mark(slot, "agent-") ?? mark(slot, "bound-")) === undefined ? STALE.pending : STALE.agent) - (now - statSync(join(dir, slot)).mtimeMs);
   const reclaimable = (slots, gone) => {
     const goneScopes = new Set(gone.filter(native => native !== rawSession).map(hash));
-    const age = slot => has(slot, "possible-launch") || mark(slot, "agent-") !== undefined || mark(slot, "bound-") !== undefined ? STALE.agent : STALE.pending;
-    const stale = new Set(slots.filter(slot => now - statSync(join(dir, slot)).mtimeMs > age(slot)));
+    const stale = new Set(slots.filter(slot => left(slot) < 0));
     const parents = new Set(slots.filter(slot => !stale.has(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
-    const running = slot => {
-      if (!inSession(slot) || mark(slot, "role-") !== "sage_lead" || !has(slot, "ok") || stopped(mark(slot, "bound-") ?? "", true)) return false;
-      try { return leadRuns(readFileSync(join(dir, slot, "folder"), "utf8"), mark(slot, "task-"), mark(slot, "run-")); }
-      catch { return false; }
-    };
+    const running = slot => inSession(slot) && mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true) && statusOf(slot) === "running";
     return slots.filter(slot => (goneScopes.size && goneScopes.has(mark(slot, "scope-")))
-      || (stale.has(slot) && !parents.has(mark(slot, "bound-")) && !running(slot)));
+      || (stale.has(slot) && !parents.has(mark(slot, "bound-")) && !running(slot)) || (mark(slot, "pending-") !== undefined && runEnded(slot)));
   };
   const matching = (slot, role) => !role || !mark(slot, "role-") || mark(slot, "role-") === safe(String(role).toLowerCase());
-  const pendingFor = role => ofSession().filter(slot => {
-    if (!has(slot, "ok") || mark(slot, "pending-") === undefined || !matching(slot, role)) return false;
-    const saved = marks(slot), prefixes = ["project-", "session-", "tool-", "pending-"];
-    if (saved.length === 5 && saved.includes("ok") && prefixes.every(prefix => saved.filter(name => name.startsWith(prefix) && name.length > prefix.length).length === 1)
-      && mark(slot, "tool-") === mark(slot, "pending-")) {
-      add(slot, `call-legacy-${randomUUID()}`);
-    }
-    return true;
-  });
-  const observationOf = agent => {
-    const name = `observed-${hash(agent)}`;
-    if (!noted(name)) return;
-    const value = JSON.parse(readFileSync(join(events, name), "utf8"));
-    if (!value || !Array.isArray(value.calls) || !value.calls.every(call => typeof call === "string") || typeof value.legacyOnly !== "boolean") throw Error("the agent observation cannot be read");
-    return value;
-  };
-  const observe = (agent, role) => {
-    const prior = observationOf(agent);
-    if (prior) return prior;
-    const pending = pendingFor(role);
-    const value = { calls: pending.map(slot => mark(slot, "call-")).filter(Boolean), legacyOnly: pending.every(slot => !has(slot, "exact")) };
-    note(`observed-${hash(agent)}`, JSON.stringify(value));
-    return value;
-  };
+  const pendingFor = role => ofSession().filter(slot => has(slot, "ok") && mark(slot, "pending-") !== undefined && matching(slot, role));
   const ownsAgent = (slot, agent) => has(slot, "exact") || mark(slot, "bound-") !== undefined ? mark(slot, "bound-") === hash(agent) : mark(slot, "agent-") === id(agent);
   const release = (agent, report, helper) => {
     if (!valid(agent)) return;
@@ -1361,10 +1339,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       if (key && (report || helperNote(`stopped-${key}`) === undefined)) note(`stopped-${key}`, JSON.stringify({ ...parsed(helperNote(`started-${key}`)), ...report }), helpers);
     }
     own.forEach(free);
-  };
-  const renew = (slots) => {
-    const parents = new Set(slots.map(slot => mark(slot, "parent-")).filter(Boolean));
-    for (const slot of [...slots, ...ofSession().filter(slot => parents.has(mark(slot, "bound-")))]) utimesSync(join(dir, slot), new Date(now), new Date(now));
   };
   const bindTo = (slot, agent) => {
     const pending = mark(slot, "pending-");
@@ -1378,18 +1352,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
     if (key) note(`started-${key}`, JSON.stringify({ ...parsed(helperNote(`started-${key}`)), agent }), helpers);
     return true;
   };
-  const lease = (key) => Math.max(0, ...list().filter((slot) => mark(slot, "helper-") === key).map((slot) => STALE.agent - (now - statSync(join(dir, slot)).mtimeMs)));
-  const touch = (agent, role) => {
-    if (!valid(agent) || stopped(agent)) return;
-    const own = ofSession().filter(slot => ownsAgent(slot, agent));
-    if (own.length) return renew(own);
-    if (noted(`binding-${hash(agent)}`)) return;
-    const observation = observe(agent, role);
-    const candidates = pendingFor(role).filter(slot => observation.calls.includes(mark(slot, "call-")));
-    if (observation.legacyOnly && !candidates.some(slot => has(slot, "possible-launch"))) return;
-    for (const slot of candidates) add(slot, "possible-launch");
-    renew(candidates);
-  };
+  const lease = (key) => Math.max(0, ...list().filter((slot) => mark(slot, "helper-") === key && !runEnded(slot)).map(left));
   return {
     take: transaction((project, toolUseId, { role: raw, caller, input, lead, helper, brief, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
@@ -1428,10 +1391,11 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
         if (exact) initial.push("exact");
         if (caller !== undefined) initial.push(`parent-${hash(caller)}`);
         for (const m of initial) add(mine, m);
-        if (role === "sage:lead" && lead?.folder) writeFileSync(join(dir, mine, "folder"), lead.folder);
+        const folder = (lead ?? helper ?? brief)?.folder;
+        if (folder) writeFileSync(join(dir, mine, "folder"), folder);
         if (brief?.tip) writeFileSync(join(dir, mine, "tip"), brief.tip);
         const others = list().filter(slot => slot !== mine);
-        if (caller !== undefined && others.filter(slot => (mark(slot, "scope-") ?? scope) === scope && (mark(slot, "caller-") ?? owner) === owner).length >= LEAD_HELPERS) { free(mine); return { refused: "children" }; }
+        if (caller !== undefined && others.filter(slot => (mark(slot, "scope-") ?? scope) === scope && (mark(slot, "caller-") ?? owner) === owner && !runEnded(slot)).length >= LEAD_HELPERS) { free(mine); return { refused: "children" }; }
         add(mine, "ok");
         if (helper) note(`started-${helper.key}`, JSON.stringify({ ...helper, key: undefined }), helpers);
         utimesSync(join(dir, mine), new Date(now), new Date(now));
@@ -1441,29 +1405,24 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
         return { refused: "mark", error: error?.message ?? String(error) };
       }
     }),
-    bind: transaction((agent, role) => {
-      if (!valid(agent) || stopped(agent) || ofSession().some(slot => ownsAgent(slot, agent)) || noted(`binding-${hash(agent)}`) || noted(`started-${hash(agent)}`)) return;
-      const observation = observe(agent, role);
-      note(`started-${hash(agent)}`);
-      touch(agent, role);
-      const pending = pendingFor(role).filter(slot => observation.calls.includes(mark(slot, "call-")));
-      if (!observation.legacyOnly) return void (observation.calls.length === 1 && pending.length === 1 && mark(pending[0], "helper-") && bindTo(pending[0], agent));
-      if (pending.some(slot => has(slot, "exact"))) return;
-      const slot = pending[0];
-      if (slot) renameSync(join(dir, slot, `pending-${mark(slot, "pending-")}`), join(dir, slot, `agent-${id(agent)}`));
-    }),
+    bind: transaction((agent, role, starts, brief = () => {}) => {
+      if (!valid(agent) || stopped(agent)) return;
+      const own = ofSession().filter(slot => ownsAgent(slot, agent)), parents = own.map(slot => mark(slot, "parent-")).filter(Boolean);
+      for (const slot of [...own, ...ofSession().filter(slot => parents.includes(mark(slot, "bound-")))]) utimesSync(join(dir, slot), new Date(now), new Date(now));
+      if (own.length || noted(`binding-${hash(agent)}`)) return;
+      const named = brief(), first = starts && !noted(`started-${hash(agent)}`);
+      if (first) note(`started-${hash(agent)}`);
+      const waiting = pendingFor(role).filter(slot => named ? mark(slot, "run-") === named.run && mark(slot, "task-") === named.task : first);
+      if (waiting.length === 1) bindTo(waiting[0], agent);
+    }, skipWhenBusy),
     result: transaction((tool, caller, response) => {
       if (!valid(tool) || (caller !== undefined && !valid(caller))) return;
       const slot = ofSession().find(slot => mark(slot, "call-") === callKey(tool, caller));
       if (!slot && noted(`closed-${callKey(tool, caller)}`) && valid(response?.agentId)) return void note(`ended-${hash(response.agentId)}`);
-      if (!slot || (!has(slot, "exact") && mark(slot, "agent-") !== undefined && mark(slot, "bound-") === undefined)) return;
-      add(slot, "possible-launch");
-      if (!response || typeof response !== "object" || Array.isArray(response) || !valid(response.agentId) || !["completed", "async_launched"].includes(response.status)) return;
+      if (!slot || !response || typeof response !== "object" || Array.isArray(response) || !valid(response.agentId) || !["completed", "async_launched"].includes(response.status)) return;
       const agent = response.agentId, bound = mark(slot, "bound-");
       const call = mark(slot, "call-"), binding = `binding-${hash(agent)}`;
       if (noted(binding) && readFileSync(join(events, binding), "utf8") !== call) return;
-      const observation = observationOf(agent);
-      if (observation && !observation.calls.includes(call)) return;
       if (bound !== undefined && bound !== hash(agent)) return;
       if (bound === undefined && (ofSession().some(other => other !== slot && ownsAgent(other, agent)) || !bindTo(slot, agent))) return;
       if (response.status === "completed") note(`ended-${hash(agent)}`);
@@ -1471,12 +1430,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       else utimesSync(join(dir, slot), new Date(now), new Date(now));
     }),
     release: transaction(release, (holder, agent, report) => valid(agent) && note(hash(agent), JSON.stringify({ agent, report: report ?? null }), endsNoted)),
-    bindByBriefRun: transaction((agent, role, { run, task }) => {
-      if (!valid(agent) || !run || stopped(agent) || ofSession().some(slot => ownsAgent(slot, agent)) || noted(`binding-${hash(agent)}`)) return;
-      const calls = observationOf(agent)?.calls ?? [];
-      const mine = pendingFor(role).filter(slot => calls.includes(mark(slot, "call-")) && mark(slot, "run-") === run && mark(slot, "task-") === task);
-      if (mine.length === 1) bindTo(mine[0], agent);
-    }),
     ownTask: (agent, task) => void (valid(agent) && valid(task) && note(`task-${hash([agent, task])}`)),
     ownsTask: (agent, task) => valid(agent) && valid(task) && noted(`task-${hash([agent, task])}`),
     refusedHandback: (agent, refuse) => {
@@ -1497,15 +1450,13 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       return typeof value?.message === "string" ? value : undefined;
     },
     drop: transaction((tool, caller) => {
-      const slot = ofSession().find(slot => mark(slot, "call-") === callKey(tool, caller))
-        ?? (caller === undefined ? ofSession().find(slot => !has(slot, "exact") && mark(slot, "pending-") === id(tool)) : undefined);
-      if (slot && (has(slot, "exact") || (mark(slot, "pending-") !== undefined && !has(slot, "possible-launch")))) {
+      const slot = ofSession().find(slot => mark(slot, "call-") === callKey(tool, caller));
+      if (slot && (has(slot, "exact") || mark(slot, "pending-") !== undefined)) {
         if (mark(slot, "helper-")) rmSync(join(helpers, `started-${mark(slot, "helper-")}`), { force: true });
         if (mark(slot, "bound-")) note(`ended-${mark(slot, "bound-")}`);
         free(slot);
       }
     }),
-    touch: transaction(touch, skipWhenBusy),
     unheard: (prefix) => keysOf("started-", prefix).filter((key) => !Array.isArray(parsed(helperNote(`stopped-${key}`))?.severities)).map(startOf),
     runStarts: () => ofSession().filter((slot) => mark(slot, "run-")).map((slot) => {
       const key = mark(slot, "helper-");
@@ -1517,12 +1468,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
     own: (key) => note(`owned-${key}`, "", helpers),
     lease,
     running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && lease(key) > 0).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
-    endHelpers: transaction((keys) => {
-      for (const key of keys) {
-        const started = helperNote(`started-${key}`);
-        if (started !== undefined && helperNote(`stopped-${key}`) === undefined) note(`stopped-${key}`, JSON.stringify(parsed(started)), helpers);
-      }
-    }),
     endedLead: (to) => {
       const name = agentName(to), live = (slot) => mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true);
       if (/^lead-t[1-9]\d*$/.test(name)) return !ofSession().some((slot) => live(slot) && mark(slot, "task-") === `T${name.slice("lead-t".length)}`);
@@ -1581,10 +1526,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       }
     }),
   };
-}
-
-function liveLeadRun(folder, task, run) {
-  try { return logbookOf(folder).leadRun(task)?.id === run; } catch { return false; }
 }
 
 const BEATS = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"];
