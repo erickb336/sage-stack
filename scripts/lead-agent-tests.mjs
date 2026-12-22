@@ -570,10 +570,15 @@ test("T803: the lead's CI wait is one allowed command; it waits while CI runs on
     return r.stdout.trim().split("\n");
   };
   p.checks("pending", "pending", "pass");
-  assert.deepEqual(wait(), [`CI pass · PR 12 · ${p.head()}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it."], "it waits through two pending reads, and ends at the pass");
+  assert.deepEqual(wait(), [`CI pass · PR 12 · ${p.head()}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it. When CI leaves tests out, name their saved result in each brief."], "it waits through two pending reads, and ends at the pass");
   assert.equal(readFileSync(join(p.folder, "..", "bin", "checks"), "utf8"), "", "it read the checks three times: it ended when CI ended");
   p.checks("pending", "fail");
   assert.deepEqual(wait().slice(0, 3), [`CI fail · PR 12 · ${p.head()}`, "\"build\" fail · job 7 · the failure in its log, each log line after a |:", "    | build: not ok 1 - an empty name is refused"], "a failed check ends the wait, with the job's log from origin's repository");
+  p.chief("config", "tests=mac");
+  p.checks("fail");
+  assert.deepEqual(wait(), [`CI mac · PR 12 · ${p.head()}`, "This project's full tests run on the Mac (the owner's setting): go on, with no wait for CI. In each brief, name the head's saved full result, or say that none exists. In your report, give its path in EVIDENCE. When none exists at the end, end blocked, with Left: the checks."], "T1586: with tests=mac the wait ends at once");
+  assert.equal(readFileSync(join(p.folder, "..", "bin", "checks"), "utf8"), "fail", "T1586: it read no check");
+  p.chief("config", "tests=github");
   p.checks(...Array(200).fill("pending"));
   assert.match(wait().join("\n"), /^CI runs · PR 12 · [0-9a-f]{40}\n"build" pending\nCI still runs after 0 minutes: run this command again\.$/, "CI that runs past the wait: run it again");
   p.checks();
@@ -729,7 +734,7 @@ test("T591 R2119: the lead's cycle reads its roles from the route, so a tiny are
   assert.doesNotMatch(cycle, /and for QA/, "QA is a role of the route like the others");
   assert.match(cycle, /A tiny arena has only the code review, so it gets no QA run/);
   assert.doesNotMatch(stepOf(steps, 2), /A tiny task has no review or QA/, "a tiny arena has a review, so its size does not skip the cycle");
-  assert.match(stepOf(steps, 2), /A route with no review or QA has no cycle: go to the checks in step 6/);
+  assert.match(stepOf(steps, 2), /A route with no review or QA has no cycle: run `wait <T> --ci`, then go to the checks in step 6/);
 });
 
 test("T301 F-T301-51: the state moves that the chief bindings give the sage after a blocked report are the moves that the tests of this file play", () => {

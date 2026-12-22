@@ -31,6 +31,14 @@ export const RULE_POINTERS = Object.freeze({
       "packages/sage-codex/skills/sage/references/briefs.md",
     ],
   },
+  "checks-without-ci": {
+    task: "T1586",
+    texts: [
+      "packages/sage-claude/chief-bindings.json",
+      "packages/sage-claude/skills/sage/references/blocked-report.md",
+      "packages/sage-codex/skills/sage/references/roles.md",
+    ],
+  },
 });
 
 export const ruleFile = (name) => `packages/sage-core/references/${name}.md`;

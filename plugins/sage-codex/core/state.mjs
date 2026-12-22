@@ -11,7 +11,7 @@ import { hostname, platform, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -2063,6 +2063,7 @@ const lostName = (file) => {
 const list = (s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []);
 const builds = (task) => list(task.route).includes("build");
 
+const TESTS_ON_MAC = "This project's full tests run on the Mac, not on GitHub (the owner's setting). There, a saved full pass of the exact commit stands for CI.";
 const ORDER = /^(\d+)\. /, RETIRED = /^\d+\. \[retired /, CHIEF_ONLY = /^\d+\. (?:\[retired [^\]]*\] )?\[chief only\] /;
 const FOR = /^\d+\. (?:\[retired [^\]]*\] )?\[(?:chief only|for: ([a-z, -]+))\] /;
 const ORDER_ROLES = ["chief", ...ROLES];
@@ -3179,7 +3180,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable|tests)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -3255,13 +3256,14 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review=, stable= and tests= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
       if (why) refuse(`the name "${visible(name)}" ${why}. Nothing changed.`);
       set.name = name || undefined;
     } else if (k === "lint_offer") set.lint_offer = v === "never" ? v : v === "ask" ? undefined : refuse(`lint_offer is never or ask, not "${visible(v)}". Nothing changed.`);
+    else if (k === "tests") set.tests = v === "mac" ? v : v === "github" ? undefined : refuse(`tests is mac or github, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_email") set.commit_email = !v ? undefined : COMMIT_EMAIL.test(v) ? v : refuse(`commit_email is one email address with no space, quote or $, such as 12345+name@users.noreply.github.com, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_name") set.commit_name = !v.trim() ? undefined : COMMIT_NAME.test(v.trim()) ? v.trim() : refuse(`commit_name is 1 to 100 characters with no control character, single quote, < or >, not "${visible(v)}". Nothing changed.`);
     else if (k === "docs_paths") {
@@ -3274,9 +3276,10 @@ function logbookConfig(dir, pairs) {
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}`;
-  return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}${next.tests === "mac" ? " tests=mac" : ""}`;
+  return [line, Object.hasOwn(set, "tests") && testsNote(set.tests === "mac"), Object.hasOwn(set, "archived") && archiveChange(dir, was.archived === true, set.archived === true)].filter(Boolean).join("\n");
 }
+const testsNote = (mac) => `From the next push or cycle, this project's full tests run on ${mac ? "the Mac" : "GitHub, or on the Mac when it has no CI"}. A result that a commit has stays valid. This changes nothing on GitHub by itself. Only after the owner said so in this chat, turn the repository's test workflows ${mac ? "off" : "on"} with gh workflow ${mac ? "disable" : "enable"} <workflow>. The money: GitHub runs the tests of a public project for free, and a private project has a free amount each month.`;
 function archiveChange(dir, was, archiving) {
   if (was === archiving) return `The project ${was ? "is archived already" : "is not archived"}, so archived=${was ? "yes" : "no"} changes nothing.`;
   const at = now(), runs = read(dir, "runs"), ended = archiving ? runs.filter((r) => r.status === "queued" || awaiting(dir, r)) : [];
@@ -4125,7 +4128,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       if (sub === "retire" || sub === "chief") return markOrder(dir, text, sub, id, more, opt.why);
       if (sub !== undefined) refuse(`standing takes add, retire or chief, not ${visible(sub)}. To read the orders, run sage standing with no word after it.`);
-      return opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text;
+      return [testsOnMac(dir) && TESTS_ON_MAC, opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text].filter(Boolean).join("\n\n");
     }
     case "task": {
       if (sub === "add") {

@@ -81,6 +81,10 @@ A refused command keeps one row in the logbook's `refusals.jsonl`: the rule, the
 | **Investigate** | Gathers the evidence for a question with read commands, and writes its research page |
 | **Evidence review** | Checks each claim of an investigation against its evidence, as a different agent |
 
+The full tests of a project run in one place: on GitHub, or on your Mac when the project has no CI or when you choose it. When they run on GitHub, your Mac runs the tests of the changed code, the tests that CI leaves out, and the checks in a browser or a simulator. When they run on your Mac, one agent runs them once for a commit, and the others read that result.
+
+To choose, tell the chief, for example "Run this project's tests on my Mac" or "Run this project's tests on GitHub" ([the `tests` setting](limits.md#the-settings-of-a-project)).
+
 Which agents write, and where:
 
 - The implementer and the arena judge change files, each in its own git worktree. The judge writes the final version on its own new branch.

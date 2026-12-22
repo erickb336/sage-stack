@@ -555,10 +555,15 @@ console.log("build\\t" + mode + "\\t1m\\thttps://example.invalid/runs/1");
     return { out: r.stdout, log: readFileSync(join(bin, "log"), "utf8").trim().split("\n") };
   };
   const passed = wait("pending pending pass");
-  assert.equal(passed.out, `CI pass · PR 5 · ${sha}\n"build" pass\nCI passed on this head: start the reviews and QA on it.\n`, "it waits while CI runs, and ends at the pass");
+  assert.equal(passed.out, `CI pass · PR 5 · ${sha}\n"build" pass\nCI passed on this head: start the reviews and QA on it. When CI leaves tests out, name their saved result in each brief.\n`, "it waits while CI runs, and ends at the pass");
   assert.deepEqual(passed.log, Array(3).fill(["pr view 5 --json headRefOid", "pr checks 5"]).flat(), "three looks, each with the two reads only");
   assert.match(wait("fail").out, /^CI fail · PR 5 · [0-9a-f]{40}\n"build" fail · not a GitHub Actions job, so the wait reads no log: see its link in gh pr checks 5\nCI failed on this head: start no review\. Read the log lines under each failed job's line/);
   assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nNo head of this pull request has had CI, so the project has no CI/, "no checks on any head, after the grace for checks that come late");
+  await s.call("config", { settings: { tests: "mac" } });
+  assert.match(await s.call("standing", { role: "qa" }), /^This project's full tests run on the Mac, not on GitHub \(the owner's setting\)\./, "T1586: the MCP tool gives a role the setting");
+  const mac = wait("pass");
+  assert.match(mac.out, /^CI mac · PR 5 · [0-9a-f]{40}\nThis project's full tests run on the Mac/);
+  assert.deepEqual(mac.log, [""], "T1586: with tests=mac the wait makes no gh call");
 });
 
 async function startReview(t) {

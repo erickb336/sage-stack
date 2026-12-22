@@ -2253,7 +2253,7 @@ test("in sage mode an agent runs core's gh reads, gh pr create, comment and edit
   const g = fixed({ sage: true, autopilot: true }), child = sageChild(t, "/root/sage_implementer_t1_r1");
   const NO_GH = /^sage: an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "(gh [^"]+)" is outside that list$/;
   const refused = [["gh pr close 1", "gh pr close"], ["gh issue close 1", "gh issue close"], ["gh pr ready 41", "gh pr ready"], ["env FOO=1 gh alias set x y", "gh alias set"],
-    ["gh api -X DELETE repos/o/r/git/refs/heads/x", "gh api DELETE"], ["gh api repos/o/r/pulls/41/merge -X PUT", "gh api PUT"], ["gh repo sync", "gh repo sync"],
+    ["gh api -X DELETE repos/o/r/git/refs/heads/x", "gh api DELETE"], ["gh api repos/o/r/pulls/41/merge -X PUT", "gh api PUT"], ["gh repo sync", "gh repo sync"], ["gh workflow disable tests.yml", "gh workflow disable"],
     ["gh release create v1", "gh release create"], ["gh repo edit --visibility public", "gh repo edit"], ["gh auth status -t", "gh auth status"], ["gh auth status --show-token", "gh auth status"], ["gh auth token", "gh auth token"]];
   for (const [command, words] of refused) {
     const why = denied(await g.run(pre("Bash", command, child))) ?? "";
@@ -2262,7 +2262,7 @@ test("in sage mode an agent runs core's gh reads, gh pr create, comment and edit
   const passes = ["gh pr view 41", "gh pr create --fill", "gh pr checks 41", "gh pr diff 41", "gh api repos/o/r/pulls/41", "gh run view 7 --log", "gh issue view 2",
     "gh repo view", "gh auth status", "gh status", "gh release view v1", "gh alias list", "gh workflow list", "gh search issues x", "brew install gh jq", "man gh pr", "op run -- gh pr close 1", "G=gh; $G pr close 1"];
   for (const command of passes) assert.equal(denied(await g.run(pre("Bash", command, child))), undefined, command);
-  for (const command of ["gh pr close 1", "gh alias list", "gh land 360", "gh pr ready 41", "gh config set pager less"]) {
+  for (const command of ["gh pr close 1", "gh alias list", "gh land 360", "gh pr ready 41", "gh config set pager less", "gh workflow disable tests.yml", "gh workflow enable tests.yml"]) {
     assert.equal(denied(await g.run(pre("Bash", command))), undefined, `the chief: ${command}`);
   }
   assert.match(denied(await fixed({ sage: false }).run(pre("Bash", "gh pr close 1", child))) ?? "", NO_GH, "outside sage mode a sage agent's gh meets the same list, as in the Claude hook (T1559)");

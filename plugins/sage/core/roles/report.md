@@ -16,6 +16,8 @@ Give each field once, at the start of a line that is not in a list or a code blo
 
 Every claim has its evidence in the same report: the command and what it printed, or a screenshot. "It works" without a command or a screenshot is not evidence.
 
+**Where the full tests run:** on the Mac when the standing orders say so or the project has no CI; else on GitHub.
+
 Leave no server and no scratch worktree behind you. {{BACKGROUND_WORK}} Before the report, stop each server or watcher of yours that still runs, and remove each worktree that you made: `git -C <project> worktree remove <path>`. Keep your scratch files and worktrees in your run's own scratch folder, `<scratch>/<run id>/`: the hook lets a helper remove a folder tree (`rm -r`, `rm -rf` or `git worktree remove --force`) only there. Add `--force` only for a worktree there that holds untracked files, such as screenshots. In EVIDENCE, list each server that you stopped and each worktree that you removed.
 
 When you propose a task, a follow-up or a next step, show the dream (the 100x answer) beside the practical option, with its cost and a first step that we can measure this week, in RESULT or QUESTIONS, never under FINDINGS.
