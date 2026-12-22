@@ -45,3 +45,5 @@ Your RESULT ends with a short rationale: the alternatives you considered, and wh
 ## Your report
 
 End with {{REPORT_REFERENCE}}. Your RESULT is what the user can do now. BRANCH has the branch, its head SHA, the worktree path and the pull request.
+
+If you run the full tests, save the raw result with its commit SHA in a file outside the worktree. Give its path in EVIDENCE, so that a reviewer can read it. This asks for no extra test run.
