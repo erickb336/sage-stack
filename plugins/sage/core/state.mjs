@@ -1262,10 +1262,16 @@ function refersTo(dir, g, f, task, kept) {
   const source = g.run && keptOf(dir, g.run), head = reportHead(kept, kept.run).sha;
   if (!source || source.damaged || !(repair || (head && reportHead(source, g.run).sha === head))) return false;
   const originals = readReport(source.text).findings.filter(old => old.severity !== "low");
-  if (!f.proof && f.severity === "low" && cell(f.summary) === g.summary) return true;
-  return originals.some(old => (originals.length === 1 || cell(old.summary) === g.summary) && (f.proof
-    ? old.proof === f.proof && old.saw === f.saw && old.steps === f.steps
-    : f.severity === "low" && cell(f.summary) === cell(old.summary)));
+  if (f.proof) return originals.some(old => (originals.length === 1 || cell(old.summary) === g.summary)
+    && old.proof === f.proof && old.saw === f.saw && old.steps === f.steps);
+  const summary = cell(f.summary);
+  if (f.severity !== "low" || !summary) return false;
+  if (summary === g.summary) return true;
+  const retained = originals.map(old => cell(old.summary));
+  if (retained.includes(g.summary) || !retained.includes(summary)) return false;
+  if (retained.length === 1) return true;
+  const belongsToAnotherRow = row => row.run === g.run && row.key !== g.key && row.severity !== "low" && row.summary === summary;
+  return !read(dir, "findings").some(belongsToAnotherRow);
 }
 const holds = (dir, g, f, decisions, task, kept) => LEVEL[g.severity] >= LEVEL[f.severity] && refersTo(dir, g, f, task, kept)
   && (g.status === "open" || decisions.some((d, i) => d.task === task.id && afterReport(d, i, kept) && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])));
