@@ -70,7 +70,7 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
 6. Run the tests. CI runs the check and the tests on each pull request. It runs `npm test` in 10 parts at the same time: `node --test` sorts the test files by path and gives each file to exactly one part. CI runs on Ubuntu 24.04, not on `ubuntu-latest`, because Playwright 1.55.1 has no headless shell for Ubuntu 26.04 (`ubuntu-latest` since 2026-10-19). The last job of the workflow, `check`, passes only when every other job passed. The protection of `main` requires that job by its name, so keep the name.
 
-   Before each push, run the build, the check and each test file that tests or reads your changed files, each file alone. To find these files, run `git grep -l <file name> -- scripts`, also with a phrase that you changed in a text. You need no full `npm test` on your computer: CI runs it on each push to a pull request. When CI fails, repair the failure on the same branch.
+   Before each push, run the build, the check and each test file that tests or reads your changed files, each file alone. To find most of these files, run `git grep -l <file name> -- scripts`, also with a phrase that you changed in a text. You need no full `npm test` on your computer: CI runs it on each push to a pull request. When CI fails, repair the failure on the same branch.
 
    ```sh
    npm test
