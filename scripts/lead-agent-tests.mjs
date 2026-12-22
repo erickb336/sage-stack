@@ -734,7 +734,7 @@ test("T591 R2119: the lead's cycle reads its roles from the route, so a tiny are
   assert.doesNotMatch(cycle, /and for QA/, "QA is a role of the route like the others");
   assert.match(cycle, /A tiny arena has only the code review, so it gets no QA run/);
   assert.doesNotMatch(stepOf(steps, 2), /A tiny task has no review or QA/, "a tiny arena has a review, so its size does not skip the cycle");
-  assert.match(stepOf(steps, 2), /A route with no review or QA has no cycle: go to the checks in step 6/);
+  assert.match(stepOf(steps, 2), /A route with no review or QA has no cycle: run `wait <T> --ci`, then go to the checks in step 6/);
 });
 
 test("T301 F-T301-51: the state moves that the chief bindings give the sage after a blocked report are the moves that the tests of this file play", () => {
