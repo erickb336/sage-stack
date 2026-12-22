@@ -189,7 +189,6 @@ function handleEvent(input, state, slots) {
   if (event === "SubagentStop") {
     const briefed = ours && input.agent_id && briefOfTranscript(input.agent_transcript_path);
     if (briefed) try { slots.bindByBriefRun(input.agent_id, input.agent_type, briefed); } catch {}
-    if (ours && input.agent_id) keepSpend(input, () => slots.helperFor(input.agent_id)?.folder, () => slots.runOf(input.agent_id)?.run);
     const lead = input.agent_type === "sage:lead" && slots.leadOf(input.agent_id);
     const ended = lead && (() => { try { return logbookOf(lead.folder).leadRun(lead.task)?.id !== lead.run; } catch { return false; } })();
     const live = lead && !ended ? slots.running(leadKey(lead)) : [];
@@ -212,28 +211,24 @@ function handleEvent(input, state, slots) {
     if (reason) return { decision: "block", reason };
   }
   if (event === "SubagentStop" && ours) keepRunText(input.cwd, "reports", () => slots.runOf(input.agent_id)?.run, input.last_assistant_message);
-  if (event === "SubagentStop" && input.agent_type === "sage:lead" && typeof input.last_assistant_message === "string" && core.missingFields(REPORT_FIELDS, input.last_assistant_message).length) return undefined;
+  if (event === "SubagentStop" && input.agent_type === "sage:lead" && typeof input.last_assistant_message === "string" && core.missingFields(REPORT_FIELDS, input.last_assistant_message).length) return void keepSpend(input, undefined, slots.runOf(input.agent_id)?.run);
   if (event === "SubagentStop") {
-    const helper = slots.helperFor(input.agent_id), head = helper && headOf(helper.folder, helper.task);
+    const helper = slots.helperFor(input.agent_id), head = helper && headOf(helper.folder, helper.task), { run } = slots.runOf(input.agent_id) ?? {};
     if (helper) try { keepActor(input, helper.folder, helper, head); } catch {}
     let changed = [];
     try { if (helper?.checkouts) changed = core.changedCheckouts(helper.checkouts); } catch {}
     const watch = changed.length ? { changed } : {};
-    if (!helper || REVIEWERS.includes(helper.role)) {
-      const sha = helper && helper.tip && head === helper.tip ? helper.tip : "";
-      if (helper && typeof input.last_assistant_message === "string") {
-        try {
-          stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha, text: input.last_assistant_message });
-          if (!changed.length) stateTool.recordReport(helper.folder, { run: helper.run });
-        } catch {}
-      } else if (!helper) keepDirect(input, slots);
-      return void slots.release(input.agent_id, helper && { ...core.readReport(input.last_assistant_message), sha, ...watch });
-    }
+    const text = input.last_assistant_message, review = !helper || REVIEWERS.includes(helper.role);
+    const sha = review ? (helper?.tip && head === helper.tip ? head : "") : head || "";
+    const release = (problem) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(problem && { problem }) });
+    let stop, problem = "";
     try {
-      if (typeof input.last_assistant_message === "string" && (input.last_assistant_message.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running"))
-        stateTool.keepReport(helper.folder, { task: helper.task, run: helper.run, role: helper.role, sha: head || "", text: input.last_assistant_message });
-    } catch {}
-    return void slots.release(input.agent_id, { result: core.readReport(input.last_assistant_message).result, severities: [], sha: head || "", ...watch });
+      stop = !helper ? directStop(input, slots) : typeof text === "string" && (review || text.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
+    } catch (error) { problem = `sage: the report of this ${input.agent_type} is not kept: ${error?.message ?? error}`; }
+    if (stop) problem = stateTool.stopReport(stop.folder, { ...stop, text }, process.env, release);
+    else release(problem);
+    if (ours) keepSpend(input, helper?.folder, run);
+    return problem ? { systemMessage: problem } : undefined;
   }
   if (["PostToolUse", "PostToolUseFailure"].includes(event) && AGENT_TOOLS.test(input.tool_name ?? "") && !main && (typeof input.agent_id !== "string" || !input.agent_id)) return undefined;
   if (event === "PostToolUse" && !main && BACKGROUND_TOOLS.test(input.tool_name ?? "")) try { slots.ownTask(input.agent_id, input.tool_response?.backgroundTaskId ?? input.tool_response?.taskId); } catch {}
@@ -608,20 +603,17 @@ function keepActor(input, folder, { role, task, run }, sha) {
   stateTool.keepRunActor(folder, { run, task, role, sha, actor: "claude/" + input.agent_id, outputs });
 }
 
-function keepDirect(input, slots) {
-  try {
-    const role = String(input.agent_type ?? "").replace(/^sage:/, ""), mark = slots.runOf(input.agent_id);
-    if (!OURS.test(input.agent_type ?? "") || !mark || mark.shared || typeof input.last_assistant_message !== "string") return;
-    const folder = realpathSync.native(input.cwd), view = logbookOf(folder), run = view.row(mark.run);
-    if (run?.role !== role) return;
-    keepActor(input, folder, { run: run.id, task: run.task, role }, headOf(folder, run.task));
-    if (run.status === "running" && !REVIEWERS.includes(role) && !input.last_assistant_message.includes("Instruction {")) return;
-    const lead = view.leadRun(run.task);
-    if (lead && slots.helper(helperOf({ logbook: digest(view.dir), run: lead.id }, mark.run)).owned) return;
-    const sha = mark.tip && mark.tip === headOf(folder, run.task) ? mark.tip : "";
-    stateTool.keepReport(folder, { task: run.task, run: mark.run, role, sha, text: input.last_assistant_message });
-    stateTool.recordReport(folder, { run: mark.run });
-  } catch {}
+function directStop(input, slots) {
+  const role = String(input.agent_type ?? "").replace(/^sage:/, ""), mark = slots.runOf(input.agent_id);
+  if (!OURS.test(input.agent_type ?? "") || !mark || mark.shared || typeof input.last_assistant_message !== "string") return;
+  const folder = realpathSync.native(input.cwd), view = logbookOf(folder), run = view.row(mark.run);
+  if (run?.role !== role) return;
+  const head = headOf(folder, run.task);
+  try { keepActor(input, folder, { run: run.id, task: run.task, role }, head); } catch {}
+  if (run.status === "running" && !REVIEWERS.includes(role) && !input.last_assistant_message.includes("Instruction {")) return;
+  const lead = view.leadRun(run.task);
+  if (lead && slots.helper(helperOf({ logbook: digest(view.dir), run: lead.id }, mark.run)).owned) return;
+  return { folder, task: run.task, run: run.id, role, sha: mark.tip === head ? head : "", record: true };
 }
 function headOf(folder, task) {
   try {
@@ -661,7 +653,7 @@ function leadEndProblem(request, view, ctx) {
   const run = view.row(request.run);
   if (!ownRun(ctx, run.id)) return `${run.id} is not a run that this lead added: the chief ends it (F-T289-8, F-T289-16).`;
   const key = helperOf(ctx.lead, run.id), { started, stopped } = ctx.slots.helper(key);
-  if (Array.isArray(stopped?.severities)) return undefined;
+  if (Array.isArray(stopped?.severities) || view.due(run.id) || view.recordedAtStop(run.id)) return undefined;
   const left = started && !stopped ? ctx.slots.lease(key) : 0;
   if (left > 0) return `${run.id}'s helper has not stopped, and its slot holds its lease for about ${Math.ceil(left / 60_000)} more minute(s): wait for its stop, or ask your chief to end ${run.id} (F-T289-31).`;
   return ["failed", "blocked"].includes(request.status) ? undefined : `${run.id}'s helper gave no report, so ${run.id} ends only as failed or blocked (F-T289-3, F-T289-20).`;
@@ -767,10 +759,10 @@ function reportProblem(input, text) {
   const role = input.agent_type.slice("sage:".length).toLowerCase();
   return REVIEWERS.includes(role) && core.stopReason(text, input.cwd ?? process.cwd(), { who: "the hook", proof: TEAM.slice(1).includes(role) });
 }
-function keepSpend(input, folderOf, runOf) {
+function keepSpend(input, folder = input.cwd, run) {
   if (stateTool.error || spendReader.error) return;
   try {
-    const folder = folderOf() ?? input.cwd, run = typeof folder === "string" && runOf(), spend = run && spendReader.transcriptSpend(input.agent_transcript_path);
+    const spend = typeof folder === "string" && run && spendReader.transcriptSpend(input.agent_transcript_path);
     if (spend) stateTool.keepSpend(realpathSync.native(folder), { run, spend });
   } catch {}
 }
@@ -844,13 +836,15 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
   if (!TASK.test(String(task ?? ""))) return "usage: node wait.mjs <T>, in the project's folder, for example node wait.mjs T12";
   const started = Date.now();
   for (;;) {
+    try { stateTool.recordReport(cwd); } catch {}
     const view = logbookOf(cwd), lead = view.leadRun(task);
     if (!lead) return `${task} has no running lead run in the logbook of this folder, so there is no helper to wait for.`;
     const key = leadKey({ logbook: digest(view.dir), run: lead.id }), slots = slotsFor(join(dir, "slots"), "wait");
     const open = slots.stops(key).filter((r) => view.row(r?.run)?.status === "running").sort((a, b) => a.run.slice(1) - b.run.slice(1));
     const sages = open.filter((r) => Array.isArray(r.severities) && r.unreadable && REVIEWERS.includes(r.role));
+    slots.endHelpers(slots.running(key).filter((run) => view.recordedAtStop(run)).map((run) => `${key}.${run}`));
     const stopped = open.filter((r) => !sages.includes(r)), live = slots.running(key);
-    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? "no report" : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : [])].join(" · ");
+    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? (view.recordedAtStop(r.run) ? "a report" : "no report") : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : []), ...[r.problem ?? view.due(r.run)].filter(Boolean)].join(" · ");
     const told = (list, what) => (list.forEach((r) => slots.tell(`${key}.${r.run}`)), list.length ? [...list.map(line), what] : []);
     const once = () => told(sages.filter((r) => !slots.told(`${key}.${r.run}`)), "The sage ends each run whose report the hook cannot read: do not end it, and name it in FINDINGS of your report as a gap. The wait names it only this once.");
     const recorded = () => {

@@ -6379,6 +6379,25 @@ test("T482 K2: a lead does not end while its helper runs, and the wait command w
   assert.equal(leadStop(s), undefined, "with no helper running, the lead ends");
 });
 
+test("T1560: a review that stops while the logbook is busy says that its report is not recorded yet, the wait names it, and a stop that ended in the middle does not hold up the lead", () => {
+  const s = leadSession(), lock = join(s.sage("logbook").trim(), ".lock");
+  s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
+  for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
+  const reviewer = liveHelper(s, "code-reviewer", { cwd: s.dir }), qa = liveHelper(s, "qa", { cwd: s.dir });
+  mkdirSync(lock);
+  writeFileSync(join(lock, "held"), "another session");
+  const busy = s.send(ended(`child-${reviewer}`, "sage:code-reviewer", { cwd: s.dir, last_assistant_message: cleanOf("code-reviewer") }));
+  assert.match(busy?.systemMessage ?? "", new RegExp(`^sage: ${reviewer}'s report is kept, but not recorded yet \\(the next write of any session records it\\): the logbook is busy: `));
+  assert.match(waitOut(s), new RegExp(`^${reviewer} stopped · code-reviewer · CLEAN · .*${reviewer}'s report is kept, but not recorded yet: the next write of any session records it$`, "m"));
+  rmSync(lock, { recursive: true });
+  keepReport(s.dir, { task: "T1", run: qa, role: "qa", sha: s.head(), text: cleanOf("qa"), record: true }, s.vars);
+  assert.equal(denied(s.send(bash(`node ${TOOL} run done ${qa} --status done --tokens 5000`, s.dir, LEAD))), undefined, "the lead may end the run whose report is kept");
+  const out = waitOut(s);
+  assert.match(out, new RegExp(`^${reviewer} stopped · code-reviewer · CLEAN · .* · recorded: no finding · verdict review-clean, cycle 1$`, "m"));
+  assert.match(out, new RegExp(`^${qa} stopped · qa · a report · .* · recorded: no finding · verdict qa-pass, cycle 1$`, "m"));
+  assert.match(out, /^No helper of R1 runs\.$/m);
+});
+
 const unread = (s, run, role) => `${run} stopped · ${role} · a report that the hook cannot read · sha ${s.head().slice(0, 7)}`;
 const ONCE = "The sage ends each run whose report the hook cannot read: do not end it, and name it in FINDINGS of your report as a gap. The wait names it only this once.";
 const SAGE_ENDS = "The sage ends each of these runs, whose reports the hook cannot read: do not end them. Name each one in FINDINGS of your report as a gap, and end blocked.";

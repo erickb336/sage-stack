@@ -11,7 +11,7 @@ A lead reads this page when a helper ends with no report, or when the hook canno
 
 ## A report that the state tool did not record
 
-The state tool records a review or QA run at its stop only when the hook can read its report, its STATUS is done and (in Claude Code) the run changed no checkout. When the wait asks you to end such a run (`End each of these runs (run done)`), or in Codex the run still runs after its report, record it yourself, in this order:
+When a line says that a report `is kept, but not recorded yet` (the logbook was busy, or the stop hook ended too soon), do only step 2: `run done`, as each other write, first records the whole report. For a recorded run with no verdict, `run done` records the verdict, or says why none comes and what to do. The state tool records a review or QA run at its stop only when the hook can read its report, its STATUS is done and (in Claude Code) the run changed no checkout. When the wait asks you to end such a run (`End each of these runs (run done)`), or in Codex the run still runs after its report, record it yourself, in this order:
 
 1. Add each finding of its report: `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`.
 2. End the run with the STATUS of its report: `sage run done <R> --status <done, blocked or failed> --tokens <n>`.
