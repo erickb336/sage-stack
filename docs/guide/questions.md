@@ -20,7 +20,7 @@ At a quiet moment, the chief can also propose one big goal, about 100x better fo
 Answer in the chat in your own words, pick an option on the choice card, or answer on the [board](board.md#act-from-the-board). The first answer counts, wherever you give it: a later answer to the same question is refused, and the chief tells you which answer counts.
 
 - An answer in the chat or on a card acts at once.
-- An answer on the board waits until the chief that owns the question picks it up, at its next step. Until then, you can take it back with Undo.
+- An answer on the board waits until the chief that owns the question picks it up, at its next step. When that chief's session stopped, the next session that works in the project picks it up. Until then, you can take it back with Undo.
 - A Claude chief that is idle waits for your board answer in the background, so the answer wakes it. A Codex chief sees it at its next turn: send any message to make it act now.
 
 ## A design question

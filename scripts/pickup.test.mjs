@@ -207,6 +207,44 @@ for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
     refused(w, () => c2("pickup", "T1"), /the owner keeps it on hold \(G2: keep held\)/);
     assert.match(c2("pickup", "T1", "--why", "take T1 now"), /^T1 taken by C2 [^\n]*; the owner said: take T1 now\.\n/);
   });
+
+  test(`F-T1581-18: ${name}: a board answer on a task of a stopped session reaches the next session at once, and names the task to take`, (t) => {
+    for (const [state, priority] of [["framed", "P2"], ["verified", "P1"], ["building", "P2"]]) {
+      const s = two(t, other), { w, c1, c2 } = s, board = () => claude.sage(["gate", "answer", "G1", "--option", "1", "--via", "board", "--project", w.project], w.env), picked = () => other.pickupAnswers(w.project, "s-b", w.env);
+      s.add(c1, state, "--priority", priority);
+      w.set("tasks", "T1", { state });
+      c1("gate", "add", "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
+      assert.match(board(), /It acts when C1 \(claude\) picks it up at its next step/);
+      assert.deepEqual(picked(), [], "a live session picks up its own answers");
+      claude.sage(["gate", "undo", "G1", "--project", w.project], w.env);
+      w.record("C1", stopped);
+      assert.deepEqual(picked(), [], "an open question of a stopped session waits for the owner");
+      const said = board(), lines = picked();
+      assert.equal(lines.length, 1, state);
+      assert.match(said, /It acts when the next chief of this logbook picks it up/);
+      assert.match(lines[0], /^G1 \(T1\): the owner answered "yes" on the board at [^\n]*: G1 answered · yes · T1 was with C1, whose session stopped: to go on with it, run sage pickup T1$/);
+      assert.deepEqual([row(w, "gates", "G1").answer, JSON.parse(row(w, "gates", "G1").picked).chief, row(w, "tasks", "T1").chief], ["yes", "C2", "C1"]);
+      assert.deepEqual(picked(), [], "one session applies it, once");
+      assert.match(c2("pickup", "T1", ...(state === "verified" ? ["--why", "yes"] : [])), /^T1 taken by C2 /);
+    }
+  });
+
+  test(`F-T1581-20: ${name}: a live session keeps its task for 30 minutes after an answer on the board, as after an answer in the chat`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w, c1, c2 } = s;
+    for (const title of ["the board", "the chat"]) s.add(c1, title);
+    for (const id of ["T1", "T2"]) c1("gate", "add", id, "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
+    at(t, 60);
+    s.alive("C1", "C2");
+    for (const [gate, via] of [["G1", "board"], ["G2", "chat"]]) claude.sage(["gate", "answer", gate, "--option", "1", "--via", via, "--project", w.project], w.env);
+    at(t, 89);
+    s.alive("C1", "C2");
+    for (const id of ["T1", "T2"]) refused(w, () => c2("pickup", id), new RegExp(`its last change was at ${clock(60)} UTC, so it is free at ${clock(90)} UTC`));
+    at(t, 90);
+    s.alive("C1", "C2");
+    for (const id of ["T1", "T2"]) assert.match(c2("pickup", id), /taken by C2/);
+    assert.deepEqual(other.pickupAnswers(w.project, "s-b", w.env).length, 1, "the answer that C1 did not pick up came with the task");
+  });
 }
 
 test("T1581 test 5: at the next write, 20 running runs of a stopped session free their places, and its tasks and task questions stay", (t) => {

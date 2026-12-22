@@ -3542,8 +3542,12 @@ const pickedOf = (g) => ((p) => (p && typeof p.at === "string" ? p : undefined))
 const pendingOf = (g) => boardAnswer(g) ?? undefined;
 const gateChief = (dir, g, tasks, task = tasks.find((t) => t.id === g.task)) => (g.kind === "replace" && g.chief) || task?.chief || g.chief || "";
 const placeOf = (a) => (a ? `from ${VIA[a.via]} at ${a.at}` : "from a place and at a time that sage did not record");
-function pickerText(dir, g) {
-  const chief = gateChief(dir, g, read(dir, "tasks")), row = chief && chiefs(dir).find((r) => r.id === chief);
+function pickerOf(dir, gates, env) {
+  const tasks = read(dir, "tasks"), session = sessionsIn(dir, env, { runs: gates.some(pendingOf) ? read(dir, "runs") : [], gates });
+  return (g, chief = gateChief(dir, g, tasks)) => (chief && pendingOf(g) && session(chief).stop ? "" : chief);
+}
+function pickerText(dir, g, gates, env) {
+  const chief = pickerOf(dir, gates, env)(g), row = chief && chiefs(dir).find((r) => r.id === chief);
   if (!chief) return "the next chief of this logbook picks it up";
   return row?.provider === "codex" ? `${chief} (codex) picks it up at its next turn: a message in its chat, or its next tool call` : `${chief}${row ? ` (${row.provider})` : ""} picks it up at its next step`;
 }
@@ -3617,14 +3621,14 @@ function undoAnswer(dir, gates, g) {
   if (answered?.via === "board" && picked) refuse(`${g.id} has the board answer "${visible(g.answer)}", and ${picked.chief || "the chief"} picked it up at ${picked.at}, so it acted already: an undo works only before the pickup. Nothing changed.`);
   refuse(`${g.id} has the answer "${visible(g.answer)}" ${placeOf(answered)}. An answer acts at once unless it comes from the board, so only a board answer that no chief picked up yet has an undo. Nothing changed.`);
 }
-function openOf(dir, me) {
-  const gates = read(dir, "gates"), tasks = gates.some((g) => !g.answer) ? read(dir, "tasks") : [];
-  return gates.filter((g) => !g.answer && [me, ""].includes(gateChief(dir, g, tasks)));
+function openOf(dir, me, env) {
+  const all = read(dir, "gates"), gates = all.filter((g) => !g.answer), picker = gates.length ? pickerOf(dir, all, env) : undefined;
+  return gates.filter((g) => [me, ""].includes(picker(g)));
 }
 function ownGates(project, { native, chief } = {}, env = process.env) {
   const place = locate(project, env), { dir } = place;
   const me = !place.shared ? "" : chief !== undefined ? (CHIEF.test(chief) ? chief : undefined) : rowOf(dir, native)?.id;
-  const gates = me === undefined || !existsSync(join(dir, "tasks.tsv")) ? [] : openOf(dir, me);
+  const gates = me === undefined || !existsSync(join(dir, "tasks.tsv")) ? [] : openOf(dir, me, env);
   return { dir, me, gates, open: gates.filter((g) => !pendingOf(g)).map((g) => g.id), pending: pickable(dir, gates).map((g) => ({ id: g.id, task: g.task, ...pendingOf(g) })) };
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
@@ -3640,16 +3644,17 @@ function pickupAnswers(project, native, env = process.env) {
   if (!pending.length) return [];
   return withLock(dir, () => {
     ready(dir, env);
-    const lines = pickable(dir, openOf(dir, me)).map((g) => pickOne(dir, g.id, me, project, env));
+    const lines = pickable(dir, openOf(dir, me, env)).map((g) => pickOne(dir, g.id, me, project, env));
     status(dir, true);
     return lines;
   });
 }
 function pickOne(dir, id, me, project, env) {
   const gates = read(dir, "gates"), g = gates.find((x) => x.id === id), { at: asked, answer } = pendingOf(g), at = now();
+  const before = gateChief(dir, g, read(dir, "tasks")), left = g.task && before && before !== me ? ` · ${g.task} was with ${before}, whose session stopped: to go on with it, run sage pickup ${g.task}` : "";
   const head = `${g.id}${g.task ? ` (${g.task})` : ""}: the owner answered "${visible(answer)}" on the board at ${asked}`;
   try {
-    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}`;
+    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}${left}`;
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     const fresh = read(dir, "gates");
@@ -4502,7 +4507,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (via === "board") {
           g.answered = JSON.stringify({ at, via, answer });
           write(dir, "gates", gates);
-          return `${g.id} recorded · ${answer} · from the board, at ${at}. It acts when ${pickerText(dir, g)}; until then, sage gate undo ${g.id} takes it back.`;
+          return `${g.id} recorded · ${answer} · from the board, at ${at}. It acts when ${pickerText(dir, g, gates, env)}; until then, sage gate undo ${g.id} takes it back.`;
         }
         return applyAnswer(dir, gates, g, answer, { answered: { at, via }, picked: { chief: opt.chief ?? "", at } }, opt, project, env);
       }

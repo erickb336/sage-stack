@@ -20,7 +20,7 @@ export function stoppedState({ id, rows, record, nowMs, probe }) {
 
 export const SIDES = ["claude", "codex"];
 const lastMove = (id, { runs, ledger, decisions, gates }) => [...runs, ...ledger, ...gates, ...decisions].filter((r) => r.task === id && !CHIEF.test(r.by ?? ""))
-  .flatMap((r) => [r.started, r.ended, r.at]).reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
+  .flatMap((r) => [r.started, r.ended, r.at, boardAnswer(r)?.at]).reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
 const saidTo = (g) => g?.answer || boardAnswer(g)?.answer;
 
 const HELD = [
