@@ -11,6 +11,6 @@ The state tool never moves a high finding to a follow-up task, and moves a mediu
 **A low finding** never joins a round: it stays on the polish list, or you dismiss it, or move it with no gate. When the user marks one important, raise it first (`sage finding add <T> --key <K> --severity medium`), then triage it fix. Only you dismiss or move a fix key, never a lead.
 
 **The checks** (`Left: the checks`):
-- The full tests run on the Mac, there are no checks (no CI), or a job never started because the free GitHub minutes of a private project are used up: follow `core/references/checks-without-ci.md`, because GitHub's checks do not decide then.
+- The full tests run on the Mac, there are no checks (no CI), or a job never started, for any cause (and no job that started failed): follow `core/references/checks-without-ci.md`, because GitHub's checks do not decide then.
 - They failed: record `checks-fail`, add a finding for the failure with `sage finding add <T> --source qa --severity medium --summary "<words>" --run <R> --class other`, where `<R>` is the task's lead run, and triage it fix (`sage finding triage <T> <K> fix`), so that the fresh lead's `round` names QA for the next cycle on the repair's head. Then start the fresh lead.
 - They still run: wait, and run `gh pr checks <n>` again. When they pass, make the move from reviewing to verifying above.
