@@ -10,6 +10,7 @@ import { hardPlaces } from "./protected-places.mjs";
 import { createPushPolicy } from "./push-policy.mjs";
 import { commandWritePart, destroyParts, PATH_LIMIT, holdsWorkTree, placeHit, projectCheckout, projectCheckouts, protectedRead } from "./shell-write-policy.mjs";
 import { leadRequest, notOnList } from "./lead-policy.mjs";
+import { WRITERS } from "./role-policy.mjs";
 import { formOf } from "./state-forms.mjs";
 import { ofTask } from "./task-name.mjs";
 import { worktreeRoot } from "./worktrees.mjs";
@@ -49,12 +50,19 @@ function realOf(path) {
 const temp = TEMP.map(realOf);
 const inTemp = (file) => typeof file === "string" && isAbsolute(file) && temp.some((root) => within(realOf(file), root) && realOf(file) !== root);
 
+function fact(value) {
+  let kept;
+  return () => {
+    if (!kept) try { kept = [typeof value === "function" ? value() : value]; } catch { kept = [undefined]; }
+    return kept[0];
+  };
+}
 function setup(ctx) {
   const env = ctx.env ?? process.env, home = resolve(env.HOME || homedir());
-  let rows, task;
+  let rows;
   return {
     ...ctx, env, home, own: (ctx.own ?? []).map((path) => realOf(resolve(path))),
-    task: () => (task ??= [typeof ctx.task === "function" ? ctx.task() : ctx.task]).at(0),
+    task: fact(ctx.task), branch: fact(ctx.branch),
     rows: (cwd) => (rows ??= hardPlaces(ctx.roots ?? [], env, ctx.folders, { plugin: ctx.plugin, checkouts: checkoutsOf(cwd) })),
   };
 }
@@ -112,9 +120,13 @@ function commonDirOf(root) {
 }
 const TASK_BRANCH = /^(?:[A-Za-z0-9_-]+\/)?T[1-9]\d*(?:-[A-Za-z0-9._-]+)?$/i;
 function ownTree(tree, cwd, c) {
-  if (!tree || c.role !== "implementer") return false;
-  const here = workTreeOf(realOf(resolve(cwd)));
-  if (tree.linked && here?.linked && here.root === tree.root) return true;
+  if (!tree || !WRITERS.includes(c.role)) return false;
+  const here = workTreeOf(realOf(resolve(cwd))), inside = Boolean(tree.linked && here?.linked && here.root === tree.root);
+  if (c.role !== "implementer") {
+    const mine = c.branch();
+    return mine ? tree.linked && branchOf(tree.root)?.toLowerCase() === mine.toLowerCase() : inside;
+  }
+  if (inside) return true;
   const task = c.task(), branch = branchOf(tree.root);
   return Boolean(branch && (task ? ofTask(task, branch) : TASK_BRANCH.test(branch) && ofTask(/^(?:[^/]*\/)?(T\d+)/i.exec(branch)[1], branch)));
 }
@@ -122,7 +134,11 @@ function inScratch(path, c) {
   if (c.own.some((folder) => within(path, folder))) return true;
   return temp.some((root) => path !== root && within(path, root) && (SCRATCH_ROLES.has(c.role) || (/^R[1-9]\d*$/.test(c.run ?? "") && relative(root, path).split(sep).includes(c.run))));
 }
-const OWN = (c) => SCRATCH_ROLES.has(c.role) ? "the temp folder" : c.role === "implementer" ? `your task's worktree, or your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)` : `your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)`;
+function OWN(c) {
+  if (SCRATCH_ROLES.has(c.role)) return "the temp folder";
+  const tree = !WRITERS.includes(c.role) ? "" : c.role === "implementer" ? "your task's worktree, or " : c.branch() ? `the worktree of your run's branch ${c.branch()}, or ` : "the linked worktree that you work in, or ";
+  return `${tree}your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)`;
+}
 const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))) || Boolean(checkout && within(root, join(realOf(checkout), ".claude", "worktrees")));
 const scratchTree = (root, checkout, c) => inScratch(root, c) && !taskHome(root, checkout, c);
 const scratchRepo = (tree, checkout, c) => Boolean(tree) && !(checkout && tree.root === realOf(checkout)) && scratchTree(tree.root, checkout, c);
@@ -148,7 +164,7 @@ function gitPlace(target, cwd, c) {
   const tree = workTreeOf(realOf(target)), checkout = projectCheckout(cwd);
   if (!tree || ownPlace(tree, checkout, cwd, c)) return undefined;
   if (checkout && tree.root === realOf(checkout)) return `the project's checkout ${tree.root}`;
-  if (tree.linked) return branchOf(tree.root) ? `the worktree ${tree.root}, which is another task's` : undefined;
+  if (tree.linked) return branchOf(tree.root) ? `the worktree ${tree.root}, which is not yours` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }
 function destroyShell(command, cwd, c) {

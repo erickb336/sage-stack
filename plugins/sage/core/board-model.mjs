@@ -10,6 +10,7 @@ import { boardChiefs } from "./chief-live.mjs";
 import { pickupsOf } from "./pickup.mjs";
 import { checkoutLabel, plainName } from "./shared-root.mjs";
 import { DESIGN_GATE } from "./design-copy.mjs";
+import { WRITERS } from "./role-policy.mjs";
 import { createStateTool } from "./state.mjs";
 import { taskNames } from "./task-name.mjs";
 const COLUMNS = [
@@ -59,7 +60,6 @@ const standIn = source => source.provider ?? source.label ?? source.id;
 const standInOf = (source, project) => project.old?.provider ?? (project.shared ? "unknown" : standIn(source));
 export const projectName = project => project.displayName ?? [project.upstream, project.repository].map(url => githubRepository(url)?.split("/").at(-1)).find(Boolean)
   ?? (project.checkout ? plainName(basename(project.checkout)) : project.name.replace(/-[0-9a-f]{6}$/, ""));
-const WRITERS = ["implementer", "designer", "arena-judge"];
 const rank = task => task.priority ? PRIORITIES.indexOf(task.priority) : PRIORITIES.length;
 const positive =value => /^([1-9]\d*)$/.test(String(value)) ? Number(value) : null;
 

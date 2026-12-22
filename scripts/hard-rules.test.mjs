@@ -199,6 +199,45 @@ test("F-T1559-39: hard rule 3 over the ownership matrix of rm -rf: 5 roles × 7 
   for (const path of [copy, join(copy, ".git")]) assert.equal(rule(w.shell("implementer", `rm -rf ${path}`, scratch)), "3 deny destroy", `a second clone on the task branch: ${path}`);
 });
 
+test("F-T1559-83: hard rule 3 lets an arena judge, a designer and each arena candidate work in its own linked worktree: the run's branch decides, and only an unknown branch falls back to the cwd", (t) => {
+  const w = world(t), tree = (name) => join(w.project, ".claude/worktrees", name);
+  for (const name of ["t5-judge", "t5-a", "t5-b", "t5-page"]) git(w.project, "worktree", "add", "-q", "-b", `sage/${name}`, tree(name));
+  const callers = [["arena-judge", "arena-judge", "t5-judge", "t5-a"], ["designer", "designer", "t5-page", "t5-a"], ["designer candidate", "designer", "t5-b", "t5-a"], ["implementer candidate", "implementer", "t5-a", "t5-b"]];
+  const forms = (path, whole) => whole
+    ? [`rm -rf ${path}`, `mv ${path} ${path}-old`, `git -C ${path} restore a`, `git -C ${path} checkout -- .`, `git -C ${path} reset --hard`, `cd ${path} && git restore a`, `cd ${path} && git reset --hard`]
+    : [`rm -rf ${path}/dist`, `mv ${path}/a ${path}/b`, `git -C ${path} restore a`, `git -C ${path} checkout -- .`, `git -C ${path} reset --hard`,
+      ...["rm -rf dist", "mv a b", "git restore a", "git checkout -- .", "git reset --hard"].map((command) => `cd ${path} && ${command}`)];
+  const wrong = [];
+  let cells = 0;
+  for (const [name, role, own, sibling] of callers) {
+    const targets = [["own", tree(own)], ["another candidate's", tree(sibling)], ["another task's", w.other], ["main checkout", w.project], [`main checkout on ${own}`, w.project]];
+    for (const [target, path] of targets) {
+      git(w.project, "checkout", "-q", "--ignore-other-worktrees", target.includes(" on ") ? `sage/${own}` : "main");
+      for (const branch of [`sage/${own}`, ""])
+        for (const [cwd, at] of [["own", tree(own)], ["main", w.project]])
+          for (const command of forms(path, path === w.project)) {
+            const passes = role === "implementer" ? path === tree(own) || path === tree(sibling) || (target.includes(" on ") && command.includes("git")) : path === tree(own) && (branch || cwd === "own");
+            const got = rule(w.shell(role, command, at, { branch: () => branch })) ?? "pass", want = passes ? "pass" : "3 deny destroy";
+            cells++;
+            if (got !== want) wrong.push(`${name}, branch ${branch || "not known"}, cwd in ${cwd}: ${target}: ${command}: ${got}, not ${want}`);
+          }
+    }
+  }
+  assert.equal(cells, 4 * 2 * 2 * (3 * 10 + 2 * 7));
+  assert.deepEqual(wrong, [], "an implementer candidate keeps the implementer's rule, each branch of its task is its own: also the other candidate's worktree, and the git forms in a main checkout on its branch");
+  git(w.project, "checkout", "-q", "main");
+  const judge = (command, cwd, branch = "sage/t5-judge") => w.shell("arena-judge", command, cwd, { branch });
+  for (const command of ["mv a b", "rm -rf dist", "git restore a", "git checkout -- .", "git reset --hard", "git clean -fd", `git -C ${w.project} worktree remove ${tree("t5-judge")}`]) {
+    for (const branch of ["sage/t5-judge", "SAGE/T5-judge", ""]) assert.equal(judge(command, tree("t5-judge"), branch), undefined, `${command}, with the branch ${JSON.stringify(branch)}`);
+    if (!command.includes("remove")) assert.equal(rule(judge(command, tree("t5-a"))), "3 deny destroy", `a known branch decides, not the cwd: ${command}`);
+  }
+  assert.match(judge("git restore a", tree("t5-a")).reason, /in the worktree \S+\/t5-a, which is not yours\. You may do this only in your own place: the worktree of your run's branch sage\/t5-judge, or your run's scratch folder \(<scratch>\/R9\/\)\./);
+  const unread = () => { throw Error("the logbook cannot be read"); };
+  assert.deepEqual([tree("t5-judge"), w.project].map((cwd) => rule(judge("git restore a", cwd, unread))), [undefined, "3 deny destroy"], "a failed read is a branch that is not known");
+  assert.match(judge("git restore .", w.project, "").reason, /only in your own place: the linked worktree that you work in, or your run's scratch folder/);
+  assert.match(w.shell("qa", "git restore .").reason, /only in your own place: your run's scratch folder/);
+});
+
 test("T1559 rule 4: the first upload and the default branch move ask in Claude, and refuse with the owner's command in Codex; agents record no owner form", (t) => {
   const w = world(t);
   const first = `gh api --hostname github.com -X POST repos/acme/site/git/refs -f ref=refs/heads/main -f sha=${SHA}`;

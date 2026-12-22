@@ -505,15 +505,15 @@ const codexShellWrite = (command, cwd) => {
 };
 
 const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
-function hardCaller(thread) {
+function hardCaller(thread, cwd, env) {
   if (!thread.child) return { role: "chief" };
   if (recordsAsLead(thread)) return { role: "lead", ...leadOf(thread.parts[1]) };
   const leaf = thread.parts?.findLast(sageName) ?? "", [, task, run] = /_t([1-9]\d*)_r([1-9]\d*)$/.exec(leaf) ?? [];
-  return { role: (!thread.codex && taskRole(leaf)) || "agent", task: task && `T${task}`, run: run && `R${run}` };
+  return { role: (!thread.codex && taskRole(leaf)) || "agent", task: task && `T${task}`, run: run && `R${run}`, branch: () => run && tool.logbookView(cwd, env).row(`R${run}`)?.branch };
 }
 function hardCheck(act, f, thread, env, sage) {
   if (!sage && !(thread.child && underSage(thread) !== false)) return undefined;
-  const found = hardRule(act, { ...hardCaller(thread), env, roots: logbookRoots(env) ?? [], folders: { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }, plugin: ROOT, ask: false,
+  const found = hardRule(act, { ...hardCaller(thread, f.cwd, env), env, roots: logbookRoots(env) ?? [], folders: { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }, plugin: ROOT, ask: false,
     pushHooks: { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env), identity: (dir) => commitIdentity(tool.storeDir(dir, env)), stable: (dir) => stableOn(tool.storeDir(dir, env)) } });
   return found && refuse(thread, found.rule, `sage: ${found.reason}`, found.hard);
 }

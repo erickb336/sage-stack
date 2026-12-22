@@ -99,7 +99,7 @@ const WHY = {
   process: /process list/,
   stash: /git stash/,
   "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work|^sage: hard rule 3 \(/,
-  "other tree": /^sage: hard rule 3 \(no destroyed work\): .*which is another task's/,
+  "other tree": /^sage: hard rule 3 \(no destroyed work\): .*which is not yours/,
   "agent gh": /is outside that list/,
   state: /state tool|writes the logbook/,
 };
@@ -336,5 +336,28 @@ test("T1214: with the logbook setting commit_email, both hooks refuse a push tha
     claude.sage(["config", "commit_email=", "commit_name=", "--project", PROJECT, "--chief", C1], env);
     execFileSync("git", ["-C", PROJECT, "update-ref", "-d", BASE_REF]);
     for (const [branch, tip] of Object.entries(tips)) execFileSync("git", ["-C", PROJECT, "update-ref", `refs/heads/${branch}`, tip]);
+  }
+});
+
+test("F-T1559-83: an arena judge and a designer work in the worktree of their run's branch, which both hooks read from the logbook, also from the main checkout; the other candidate's worktree stays refused", () => {
+  const tree = (name) => join(BASE, `arena-${name}`), sage = (args) => claude.sage([...args, "--project", PROJECT, "--chief", C1], env);
+  for (const name of ["judge", "a", "b"]) execFileSync("git", ["-C", PROJECT, "worktree", "add", "-q", "-b", `sage/t3-${name}`, tree(name)]);
+  sage(["task", "add", "--name", tname(), "--title", "arena", "--size", "small", "--priority", "P2", "--kind", "ui"]);
+  const FIELDS = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((field) => `${field} x`).join("\n");
+  for (const [role, own, other, more] of [["designer", "b", "a", ["--candidate", "2"]], ["arena-judge", "judge", "b", []]]) {
+    const run_ = /R\d+/.exec(sage(["run", "add", "T3", "--role", role, "--branch", `sage/t3-${own}`, ...more]))[0], agent = { agent_id: `agent-${run_}`, agent_type: `sage:${role}` };
+    const call = { session_id: SESSION.claude, cwd: PROJECT, tool_name: "Agent", tool_use_id: `spawn-${run_}`, tool_input: { subagent_type: agent.agent_type, prompt: `Run ${run_} · task T3\n${FIELDS}`, description: `${run_} arena`, run_in_background: true } };
+    assert.equal(run(CLAUDE_HOOK, { ...call, hook_event_name: "PreToolUse" }), undefined, `${role} starts`);
+    run(CLAUDE_HOOK, { ...call, hook_event_name: "PostToolUse", tool_response: { status: "async_launched", agentId: agent.agent_id } });
+    const record = join(BASE, `codex-${run_}.jsonl`);
+    writeFileSync(record, JSON.stringify({ type: "session_meta", payload: { id: run_, session_id: SESSION.codex, agent_path: `/root/sage_${role.replace("-", "_")}_t3_${run_.toLowerCase()}`, source: { subagent: { thread_spawn: { depth: 1 } } } } }) + "\n");
+    const hooks = [[CLAUDE_HOOK, { session_id: SESSION.claude, ...agent }], [CODEX_HOOK, { session_id: SESSION.codex, turn_id: "t1", agent_id: agent.agent_id, transcript_path: record }]];
+    for (const [hook, who] of hooks) {
+      const said = (command, cwd = PROJECT) => run(hook, { hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "call_1", cwd, tool_input: { command }, ...who });
+      for (const command of [`git -C ${tree(own)} restore a`, `cd ${tree(own)} && mv a b`, `mv ${tree(own)}/a ${tree(own)}/b`]) assert.equal(said(command), undefined, `${role}: ${command}`);
+      assert.equal(said("git reset --hard", tree(own)), undefined, `${role}: in its own worktree`);
+      for (const [command, cwd] of [[`git -C ${tree(other)} restore a`], [`mv ${tree(other)}/a ${tree(other)}/b`], ["git reset --hard", tree(other)]])
+        assert.match(said(command, cwd) ?? "passed", new RegExp(`^sage: hard rule 3 .*arena-${other}, which is not yours\\. You may do this only in your own place: the worktree of your run's branch sage/t3-${own}, or `), `${role}: ${command}`);
+    }
   }
 });

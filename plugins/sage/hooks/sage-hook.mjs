@@ -760,8 +760,8 @@ function hardCaller(input, main, slots) {
   const helper = slots.helperFor(input.agent_id);
   if (helper) return { role: helper.role, task: helper.task, run: helper.run };
   if (input.agent_type === "sage:lead") return { role: "lead", ...(slots.leadOf(input.agent_id) ?? {}) };
-  const run = slots.runOf(input.agent_id)?.run;
-  return { role: OURS.test(input.agent_type ?? "") ? String(input.agent_type).slice(5).toLowerCase() : "agent", run, task: () => { try { return run && logbookOf(input.cwd).row(run)?.task; } catch { return undefined; } } };
+  const run = slots.runOf(input.agent_id)?.run, row = () => run && logbookOf(input.cwd).row(run);
+  return { role: OURS.test(input.agent_type ?? "") ? String(input.agent_type).slice(5).toLowerCase() : "agent", run, task: () => row()?.task, branch: () => row()?.branch };
 }
 function hardActs(input) {
   const tool = input.tool_name ?? "", ti = input.tool_input ?? {}, cwd = input.cwd ?? process.cwd();
