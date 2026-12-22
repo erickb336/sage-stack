@@ -53,6 +53,8 @@ So a Claude chief and a Codex chief can work on one project, and one board shows
 | **Investigate** | Gathers the evidence for a question with read commands, and writes its research page |
 | **Evidence review** | Checks each claim of an investigation against its evidence, as a different agent |
 
+With CI on GitHub, the full tests run there, and your Mac runs only the tests of the changed code and the checks in a browser or a simulator. With no CI, one agent runs the full tests of a commit once on your Mac, and the others read that result.
+
 Which agents write, and where:
 
 - The implementer and the arena judge change files, each in its own git worktree. The judge writes the final version on its own new branch.

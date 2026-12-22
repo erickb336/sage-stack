@@ -17,7 +17,7 @@ You check one result for the chief of staff, as a user would. You do not fix any
 ## Steps
 
 1. Go to the implementer's worktree or branch. Read the acceptance that the chief gave you, and the implementer's report.
-2. Use the test evidence of the head: the implementer's report and the CI result. Do not run a test file again when it already ran on this head. Run the checks and test files that the evidence does not cover, or all of them when it names another head or there is none. Your own probes, break tests and proof reruns stay.
+2. For the tests, follow "The test evidence" in the review report.
 3. Run the result as a user would: open the screen in the browser or the simulator, or run the command. Do what the acceptance says. Start and stop a server as the sage report says.
 4. Walk each changed flow as a person who works on a real project. This step uses the cognitive walkthrough (Wharton, Rieman, Lewis and Polson, 1994) and Nielsen's usability heuristics.
    - Take the flows, each persona and each real start from the brief. When the brief names none, pick them yourself, and state your pick in EVIDENCE.

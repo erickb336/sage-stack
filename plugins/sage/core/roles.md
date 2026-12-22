@@ -13,8 +13,8 @@ not add a lead registration or nested hooks to another provider.
 
 `renderReportInstructions(bindings)` provides the common report fields and
 evidence rules. A provider supplies its own report-gate statement.
-`renderReviewReportInstructions(bindings)` adds the finding form, fix keys and
-proofs, only for `VERDICT_ROLES`: the roles whose kept report backs a verdict. Instructions
+`renderReviewReportInstructions(bindings)` adds the finding form, fix keys,
+proofs and the test evidence rule, only for `VERDICT_ROLES`: the roles whose kept report backs a verdict. Instructions
 alone do not enforce completion, accept a report, or release capacity.
 
 The build resolves specialist and report markers in provider sources. Provider

@@ -26,3 +26,15 @@ Each medium or high finding carries its proof, on indented lines under it: `proo
 - A source match proves only a source claim. To show behavior, exercise the action and give the result you saw.
 
 QA repeats the proof as written on a fresh copy after the project's dependency install. Use no other checkout, previous run's files, remote ref, hidden server or lock. Write only to the current run's permitted scratch folder. Name long logs as supporting evidence only. In a proof, saw or steps line, put output in backticks.
+
+## The test evidence
+
+On this head, for code review, security review and QA:
+
+- **CI passed:** read the result. Run nothing again that it covers.
+- **CI failed:** the failed test is a finding. Do not run all tests again.
+- **CI still runs:** go on, run no full tests, and name CI under NOT VERIFIED.
+- **CI leaves tests out:** for those tests, do as with no CI.
+- **No CI, or CI is off** (its jobs never start): read the saved full result that the brief or the implementer's report names. With none, only QA runs the full tests: once, with the raw result and its SHA saved in its scratch folder and the path in EVIDENCE. Another reviewer names the gap under NOT VERIFIED.
+
+A result of another commit does not count. A test file with a result on this head, from CI or the implementer, does not run again. When a test file of the changed code has no result yet, run it alone, unless CI still runs it. Your own probes, attacks, break tests, proof reruns and browser or simulator checks stay.
