@@ -23,7 +23,7 @@ There are 26 principles: 24 come from pstack, by Lauren Tan (MIT), and 2 are sag
 | fix-root-causes<br>*from pstack* | debugging a failure or repairing a finding |
 | foundational-thinking<br>*from pstack* | before writing logic, when choosing core types and data structures or ordering scaffold against features |
 | guard-the-context-window<br>*from pstack* | the context fills up: large outputs, long files, repeated reads or planning a fan-out |
-| laziness-protocol<br>*from pstack* | refactoring, judging a diff's size, or tempted to add an abstraction, a layer or a threaded signal |
+| laziness-protocol<br>*from pstack* | settling a plan, a design or a build, refactoring, judging a diff's size, or tempted to add an abstraction, a layer or a threaded signal |
 | make-operations-idempotent<br>*from pstack* | you design commands, lifecycle steps or processing loops that run among crashes, restarts and retries |
 | migrate-callers-then-delete-legacy-apis<br>*from pstack* | a change introduces a new internal API while callers of the old one still exist |
 | minimize-reader-load<br>*from pstack* | reviewing or shaping code that is hard to follow |
@@ -87,7 +87,7 @@ The status says how sage's text compares with pstack's text:
 | fix-root-causes | 0.15.36 (`0bb6f37`) | adapted from pstack | sage adds a Stop rule: stop when the reproduction no longer fails for the reason you found. |
 | foundational-thinking | 0.15.36 (`0bb6f37`) | matches pstack | Shorter. The scaffold examples name checks in place of CI and linting. |
 | guard-the-context-window | 0.15.36 (`0bb6f37`) | sage keeps fuller text | pstack cut its text to the reason and one rule. The rule to send large payloads to subagents moved to pstack's description, and sage keeps it in the principle. sage also keeps a rule that pstack dropped: keep content that you use often inline. |
-| laziness-protocol | 0.15.36 (`0bb6f37`) | sage keeps fuller text | pstack cut its text to two rules. Two rules moved, and sage keeps them in the principle: prefer deletion (to pstack's description) and a flat call hierarchy (to pstack's `architect` skill). sage also keeps the rules that pstack dropped: question the threading, remove small leaks, and the test. |
+| laziness-protocol | 0.15.36 (`0bb6f37`) | sage keeps fuller text | pstack cut its text to two rules. Two rules moved, and sage keeps them in the principle: prefer deletion (to pstack's description) and a flat call hierarchy (to pstack's `architect` skill). sage also keeps the rules that pstack dropped (question the threading, remove small leaks, and the test), and adds the owner's request of 2026-12-22: think ahead for the likely next change, but build it only when it is needed or asked for. |
 | make-operations-idempotent | 0.15.36 (`0bb6f37`) | matches pstack | Shorter. |
 | migrate-callers-then-delete-legacy-apis | 0.15.36 (`0bb6f37`) | adapted from pstack | pstack cut its text to the line about tests and three conditions: no external users, a project that can take coordinated breaking changes, and a simplification or refactor. The rule moved to pstack's description, its `architect` skill (two ways to do one task) and its refactoring playbook; sage keeps it in the principle, with the reason and the three conditions. sage adds a temporary adapter as a short-lived exception, where pstack allows no compatibility layer, the rule for repairs and a Stop rule. |
 | minimize-reader-load | 0.15.36 (`0bb6f37`) | adapted from pstack | Takes pstack's new wording (T935). Shorter. sage adds a line for reviewers: report it in a finding. |
