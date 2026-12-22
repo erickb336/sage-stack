@@ -217,7 +217,9 @@ test("a shared logbook through the server: the root's session is one chief, a le
   assert.match((await s.call("pickup", { task: "T1" }, { sessionId: other })).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\. .* is not free: R1 \(lead\) and R2 \(qa\) work on it/);
   await s.call("gate_add", { message: QUESTION, task: "T1", question: "Merge it now?", options: "yes|no, wait for Friday", recommend: "yes" });
   await s.call("gate_answer", { gate: "G1", option: 2 });
-  assert.match(await s.call("pickup", { task: "T1", why: "take it" }, { sessionId: other }), /^T1 taken by C2 \(codex\) from C1 \(codex\); R1, R2 ended as failed; the owner said: take it\.\nT1 [^\n]*\nThe owner's answers on T1 still hold\. Read them before you go on:\n- G1: the owner answered "no, wait for Friday" from [^\n]* at \S+Z, to "Merge it now\?"/, "F-T1581-32");
+  assert.match(await s.call("pickup", { task: "T1", why: "take it, but not before Friday" }, { sessionId: other }), /^T1 taken by C2 \(codex\) from C1 \(codex\); R1, R2 ended as failed; the owner said: take it, but not before Friday\.\nT1 [^\n]*\nThe owner's words on T1 before this take still hold, and a later word counts before an earlier one\. Read them before you go on:\n- G1: the owner answered "no, wait for Friday" from [^\n]* at \S+Z, to "Merge it now\?"\nRead sage log T1 too: /, "F-T1581-32");
+  assert.match(await s.call("pickup", { task: "T1", why: "go on" }), /\n- G1: [^\n]*\n- The owner said "take it, but not before Friday" in the chat of C2 at \S+Z\nRead sage log T1 too: /, "F-T1581-46");
+  await s.call("pickup", { task: "T1", why: "take it back" }, { sessionId: other });
   await s.call("task_set", { task: "T1", fields: { offer: "claude" } }, { sessionId: other });
   assert.match((await s.call("pickup", { task: "T1" })).error, /the owner gave it to Claude/);
   writeFileSync(join(dir, "chiefs.tsv"), "id\tother\n");

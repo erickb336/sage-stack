@@ -149,7 +149,7 @@ export const TOOLS = {
     input: { task, sha }, pos: ["task"], argv: (i) => ["lint", i.task],
   },
   pickup: {
-    describe: "The one work list of this project, for its Claude and Codex sessions. With no task, it only reads: the first tasks that are free, the nearest to its merge first, and what keeps the others. With task, it takes that task, with its open questions, and prints its state, the owner's answers on it (they still hold), its branch and its worktree. "
+    describe: "The one work list of this project, for its Claude and Codex sessions. With no task, it only reads: the first tasks that are free, the nearest to its merge first, and what keeps the others. With task, it takes that task, with its open questions, and prints its state, the owner's words on it (a later one counts before an earlier one), its branch and its worktree. "
       + "A task is not free while an agent works on it, a question waits for the owner, it is on hold, it changed in the last 30 minutes, the owner gave it to the other side, or it is verified and autopilot is off in its session. Then only the owner's word in this chat takes it: give why, the owner's words. That ends its running and queued agents as failed.",
     input: { task: task.optional(), why: optional("the owner's words in this chat, when the owner says to take a task that is not free") },
     pos: ["task"], argv: (i) => ["pickup", ...(i.task ? [i.task] : [])],

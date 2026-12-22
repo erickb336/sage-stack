@@ -60,6 +60,8 @@ function two(t, other = codex, live = true) {
 }
 const ran = (minutes) => new Date(T0 + minutes * MIN).toISOString().slice(0, 19) + "Z";
 const stopped = { ago: HOUR, ended: "prompt_input_exit" };
+const WORDS = (id) => `The owner's words on ${id} before this take still hold, and a later word counts before an earlier one. Read them before you go on:`;
+const NOTES = (id) => `Read sage log ${id} too: it has each decision in full, and the notes of the other sessions.`, FRESH = "It comes from Claude, so it needs one fresh cycle of reviews and QA before it merges.";
 
 test("T1581 test 1: each row of the held table refuses the take with who, why and when, and the task is free after the row ends", (t) => {
   at(t, 0);
@@ -241,9 +243,9 @@ for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
     }
   });
 
-  test(`F-T1581-32: ${name}: a take prints each answered question of the task with the owner's answer, and nothing more when there is none`, (t) => {
+  test(`F-T1581-32: ${name}: a take prints each answered question of the task with the owner's answer, and no such line when there is none`, (t) => {
     at(t, 0);
-    const s = two(t, other), { w, c1, c2 } = s, HEAD = "The owner's answers on T1 still hold. Read them before you go on:", long = "w".repeat(1000);
+    const s = two(t, other), { w, c1, c2 } = s, long = "w".repeat(1000);
     const ask = (id, question) => c1("gate", "add", id, "--question", question, "--options", "yes, merge it|no, wait for Friday", "--recommend", "1", "--message", QUESTION);
     const answer = (gate, ...how) => claude.sage(["gate", "answer", gate, ...how, "--project", w.project], w.env);
     for (const title of ["has answers", "has no question", "has an open question"]) s.add(c1, title);
@@ -259,11 +261,59 @@ for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
     s.alive("C2");
     w.record("C1", { autopilot: true });
     const when = ran(0), lines = c2("pickup", "T1").split("\n");
-    assert.deepEqual(lines.slice(2, 4), [HEAD, `- G1: the owner answered "no, wait for Friday" from the chat at ${when}, to "This changes the prices page. Merge it now?"`]);
+    assert.deepEqual(lines.slice(2, 4), [WORDS("T1"), `- G1: the owner answered "no, wait for Friday" from the chat at ${when}, to "This changes the prices page. Merge it now?"`]);
     assert.ok(lines[4].startsWith(`- G2: the owner answered "other: ${long}" from the board at ${when}, to "Which \\x1b[2Jwords?qqq`), "the owner's words are whole, and a control character is shown, not sent");
     assert.deepEqual([[...lines[4]].length, lines[4].endsWith("q…")], [2001, true], "a long question is cut");
-    assert.equal(lines.length, 5 + (other === codex), "Codex: the line about the fresh cycle");
-    for (const [id, ...why] of [["T2"], ["T3", "--why", "take it"]]) assert.equal(c2("pickup", id, ...why).split("\n").length, 2 + (other === codex), `${id}: no answered question, no line`);
+    assert.equal(lines[5], NOTES("T1"));
+    assert.equal(lines.length, 6 + (other === codex), "Codex: the line about the fresh cycle");
+    for (const [id, ...why] of [["T2"], ["T3", "--why", "take it"]]) assert.deepEqual(c2("pickup", id, ...why).split("\n").slice(2, 4), [NOTES(id), ...(other === codex ? [FRESH] : [])], `${id}: no word of the owner before this take, no line`);
+  });
+
+  test(`F-T1581-46: ${name}: a take prints the owner's request, answers and words of earlier takes in one list, in the order that the owner said them`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w, c1, c2 } = s, c3 = w.as(claude, w.chief(claude, "s-c")), WAIT = "take it, but do not merge it before Friday", long = "w".repeat(3000);
+    const ask = (cli, id) => cli("gate", "add", id, "--question", "Merge it when it is clean?", "--options", "yes, merge it|no", "--recommend", "1", "--message", QUESTION);
+    const answer = (gate, via) => claude.sage(["gate", "answer", gate, "--option", "1", "--via", via, "--project", w.project], w.env);
+    const list = (id) => { const lines = c2("pickup", id).split("\n"); return lines.slice(2, lines.indexOf(NOTES(id))); };
+    for (const title of ["has an old yes", "has no question", "has long words"]) s.add(c1, title);
+    c1("task", "T1", "set", "request=change the prices page");
+    for (const id of ["T1", "T2", "T3"]) w.set("tasks", id, { state: "verified" });
+    ask(c1, "T1");
+    answer("G1", "board");
+    at(t, 1);
+    for (const [id, words] of [["T1", WAIT], ["T2", WAIT], ["T3", long]]) c3("pickup", id, "--why", words);
+    at(t, 2);
+    claude.pickupAnswers(w.project, "s-c", w.env);
+    at(t, 40);
+    s.alive("C2");
+    w.record("C3", { autopilot: true });
+    const request = `- The request: "change the prices page"`, yes = (gate, minutes, via) => `- ${gate}: the owner answered "yes, merge it" from ${via} at ${ran(minutes)}, to "Merge it when it is clean?"`, wait = `- The owner said "${WAIT}" in the chat of C3 at ${ran(1)}`;
+    assert.deepEqual(list("T1"), [WORDS("T1"), request, yes("G1", 0, "the board"), wait], "the later word is under the older yes, also when a session picked that yes up later");
+    assert.deepEqual(list("T2"), [WORDS("T2"), wait], "with no question at all");
+    const cut = list("T3")[1];
+    assert.deepEqual([[...cut].length, cut.endsWith("w…"), c2("log", "T3").includes(long)], [2001, true, true], "long words are cut, and the trail that the next line names has them in full");
+    ask(c2, "T1");
+    answer("G2", "chat");
+    at(t, 80);
+    s.alive("C3");
+    w.record("C2", { autopilot: true });
+    assert.deepEqual(c3("pickup", "T1").split("\n").slice(3, 7), [request, yes("G1", 0, "the board"), wait, yes("G2", 40, "the chat")], "a later answer is under the words of the take");
+  });
+
+  test(`F-T1581-46: ${name}: a verified task takes no hold; a question keeps it, and a note reaches the session that takes it`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w, c1, c2 } = s;
+    for (const title of ["a note", "a question"]) s.add(c1, title);
+    for (const id of ["T1", "T2"]) w.set("tasks", id, { state: "verified" });
+    refused(w, () => c1("task", "T1", "set", "state=held"), /^Error: T1 cannot go from verified to held\./);
+    c1("log", "T1", "the owner said: wait until Friday", "--why", "said in the chat");
+    c1("gate", "add", "T2", "--question", "It is ready. Merge it now?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
+    at(t, 31);
+    s.alive("C2");
+    w.record("C1", { autopilot: true });
+    assert.ok(c2("pickup", "T1").split("\n").includes(NOTES("T1")));
+    assert.match(c2("log", "T1"), /the owner said: wait until Friday/);
+    refused(w, () => c2("pickup", "T2"), /it waits for the owner's answer to G1/);
   });
 
   test(`F-T1581-20: ${name}: a live session keeps its task for 30 minutes after an answer on the board, as after an answer in the chat`, (t) => {

@@ -64,6 +64,10 @@ export function takeText({ to, groups: [g] }) {
   const parts = [g.lost.length && `${g.lost.join(", ")} ended as failed`, g.queued.length && `${g.queued.join(", ")} came with it, queued`, g.gates.length && `${g.gates.join(", ")} came with it, open`, g.said && `the owner said: ${g.said}`].filter(Boolean);
   return `${g.tasks[0]} taken by ${to} (${g.toProvider})${g.from ? ` from ${g.from} (${g.fromProvider})` : ""}${parts.map((part) => `; ${part}`).join("")}`;
 }
+export const takeWords = (d) => {
+  const [, by, said] = (d.handover && /^\S+ taken by (\S+) .*?; the owner said: (.*)$/s.exec(d.decision)) || [];
+  return said ? [[d.at, `The owner said "${said}" in the chat of ${by} at ${d.at}`]] : [];
+};
 
 export function takeDelta({ reference }, rows) {
   const { to, at, groups: [g] } = reference, [id] = g.tasks, task = rows.tasks.find((t) => t.id === id);

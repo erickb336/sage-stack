@@ -28,7 +28,8 @@ The chief runs a link (`sage link --to <folder>` or `sage link --separate`) only
 
 - **When a session stops,** its agents, its questions, its holds and the 30 minutes no longer keep its tasks. Your "keep held" still does. A session is stopped when it ended cleanly, when its program is surely gone, or after 8 h with no action, no agent at work and no open question of yours.
 - **Your answer on the board** to a question of a stopped session goes to the next session that works in the project.
-- **Your answers stay with the task:** the session that takes it sees each one, and your answer still holds.
+- **Your words stay with the task:** the session that takes it sees your request, your answers and what you said at each earlier take, the newest last. They still hold, and a later word counts before an earlier one.
+- **When you tell a session to wait with a task,** it writes your words on the task with `sage log`, so that the next session reads them; a hold (only while it builds) or a question to you also keeps the task with that session.
 - **Your word is enough:** say "Take T12 now" in any chat. That chief takes T12 also when it is not free, and the agents that work on it, or wait for a place, end. The branch and the pull request stay.
 - **For one side only:** say "T12 is for Codex", and only a Codex session takes it.
 - A task that moves between Claude and Codex runs one fresh cycle of reviews and QA before it merges.

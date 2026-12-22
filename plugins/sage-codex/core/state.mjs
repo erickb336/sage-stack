@@ -38,7 +38,7 @@ import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { preview } from "./preview.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { missesText } from "./message-misses.mjs";
-import { PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, workList } from "./pickup.mjs";
+import { PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, workList } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
 import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
@@ -3463,9 +3463,12 @@ function workFacts(dir, env) {
   const rows = Object.fromEntries(["tasks", "runs", "gates", "decisions", "ledger"].map((t) => [t, read(dir, t)]));
   return { rows, session: sessionsIn(dir, env, rows), provider, nowMs: Date.now() };
 }
-function answersOn(id, gates, max = 2 * WORDS_MAX) {
-  const lines = gates.filter((g) => g.task === id && g.answer).map((g) => [...visible(`- ${g.id}: the owner answered "${g.answer}" ${placeOf(answeredOf(g))}, to "${g.question}"`)]);
-  return lines.length ? [`The owner's answers on ${id} still hold. Read them before you go on:`, ...lines.map((line) => `${line.slice(0, max).join("")}${line.length > max ? "…" : ""}`)] : [];
+function wordsOn({ id, request }, { gates, decisions }, max = 2 * WORDS_MAX) {
+  const words = [...(request ? [["", `The request: "${request}"`]] : []),
+    ...gates.filter((g) => g.task === id && g.answer).map((g) => [answeredOf(g)?.at ?? "", `${g.id}: the owner answered "${g.answer}" ${placeOf(answeredOf(g))}, to "${g.question}"`]),
+    ...decisions.filter((d) => d.task === id).flatMap(takeWords)].sort(([a], [b]) => (a > b) - (a < b)).map(([, text]) => [...visible(`- ${text}`)]);
+  return [...(words.length ? [`The owner's words on ${id} before this take still hold, and a later word counts before an earlier one. Read them before you go on:`] : []),
+    ...words.map((line) => `${line.slice(0, max).join("")}${line.length > max ? "…" : ""}`), `Read sage log ${id} too: it has each decision in full, and the notes of the other sessions.`];
 }
 function take(dir, id, to, said, project, env) {
   const { task } = taskOf(dir, id), from = task.chief ?? "", line = () => act("task", [id], {}, dir, env, [], project);
@@ -3478,7 +3481,7 @@ function take(dir, id, to, said, project, env) {
   const reference = { to, at: now(), groups: [group], offers: [] }, rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)]));
   takeDelta({ reference }, rows);
   pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
-  return [`${rows.decisions.at(-1).decision}.`, line(), ...answersOn(id, facts.rows.gates), crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
+  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
 }
 
 function stoppedSessions(project, env = process.env) {
