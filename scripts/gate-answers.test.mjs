@@ -942,12 +942,13 @@ test("F-T1386-12: in a logbook that is not shared, a question that opens while t
   run("init");
   run("task", "add", "--name", tname(), "--title", "a", ...ADD);
   run("gate", "add", "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
-  const child = spawn(process.execPath, [WAIT, "--gates", "G1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
+  const sayFirstLook = "data:text/javascript,const later = setTimeout; globalThis.setTimeout = (...args) => (process.stderr.write('looked'), later(...args));";
+  const child = spawn(process.execPath, ["--import", sayFirstLook, WAIT, "--gates", "G1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
   let out = "", closed = false;
   child.stdout.on("data", (d) => (out += d));
   const ended = new Promise((done) => child.on("close", () => done((closed = true))));
   try {
-    await new Promise((done) => setTimeout(done, 500));
+    await Promise.race([ended, new Promise((done) => child.stderr.once("data", done))]);
     assert.equal(closed, false, `the wait ended before a change: ${out}`);
     run("gate", "add", "T1", "--question", "Name?", "--options", "a|b", "--recommend", "a", "--message", QUESTION);
     await Promise.race([ended, new Promise((done) => setTimeout(done, 20_000))]);

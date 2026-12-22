@@ -6178,7 +6178,7 @@ test("F-T289-37: after the sage dismisses or moves the lead's recorded medium, t
 
 test("F-T289-34: a padded field line costs the reader time in proportion to its length, at the stop gate and at the brief gate", () => {
   const pad = " ".repeat(200_000);
-  const slots = { helperFor: () => undefined, release: () => {} };
+  const slots = { helperFor: () => undefined, runOf: () => undefined, release: () => {} };
   let start = Date.now();
   assert.equal(hookHandle({ hook_event_name: "SubagentStop", agent_type: "sage:qa", stop_hook_active: false, last_assistant_message: report("PASS").replace("STATUS done", `STATUS done${pad}y`) }, {}, slots), undefined);
   assert.ok(Date.now() - start < 1000, `the stop gate took ${Date.now() - start} ms (timing-ok: linear takes ms, the old quadratic reader 30 s)`);
