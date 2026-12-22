@@ -76,7 +76,7 @@ test("T1062: J4 is one click from the Overview: the top bar counts open the Agen
   assert.deepEqual(await box(page, "C2").locator(".acard.own a.ag .r1").allTextContents(), ["designerR31"], "a chief's own run with no lead");
   assert.deepEqual(await box(page, "C1").locator(".queue a.ag").evaluateAll(rows => rows.map(row => row.dataset.run + " " + row.querySelector(".mdl").textContent.split(" · ")[1])), ["R24 1st in line", "R33 3rd in line"]);
   assert.match(await box(page, "C2").locator(".queue a.ag").textContent(), /^leadT30 · R32waiting · 2nd in the queuewaits 1 minT30 · Sample crash reportsqueued \d\d:\d\d · 2nd in line$/);
-  assert.match(await box(page, "C3").textContent(), /stopped0 leads · 0 in progressNo agent is running\. Last event \d\d:\d\d: the heartbeat stopped\. Nothing moves on its own\.It owns T70 · Sample stopped chief\./, "a stopped chief shows as stopped, with its tasks");
+  assert.match(await box(page, "C3").textContent(), /stopped0 leads · 0 in progressNo agent is running\. Last event \d\d:\d\d: the heartbeat stopped\. Any free session can take its tasks\.It owns T70 · Sample stopped chief\./, "a stopped chief shows as stopped, with its tasks");
   assert.equal(await box(page, "C3").getByRole("button").count(), 0, "the page only reads: no write action");
   assert.equal(await page.locator(".timeline .lane-group").count(), 2, "a lane group for each chief with agents");
   assert.deepEqual(await page.locator(".timeline .lane-group").first().locator(".lane-l").evaluateAll(lanes => lanes.map(lane => lane.textContent)),
@@ -169,12 +169,12 @@ test("F-T1062-42, T1098 (R4165-1), T1135: two logbooks with one display name and
   await page.locator('section.chief-box.stopped[data-chief="shared/other-app-def456/C3"]').waitFor();
   assert.deepEqual(await owns("shared/other-app-def456/C3"), ["T70 · Task of the other… shared/other-app-def456/T70"], "C3 of the second logbook owns only its own T70");
   await page.goto(page.url().replace(/#.*$/, "#overview?project=sample-app-abc123"));
-  const listed = chief => page.locator(`li[data-stopped="${chief}"] ul.owned > li`).evaluateAll(rows => rows.map(row => `${row.querySelector("a").textContent} ${row.querySelector("a").getAttribute("href")} [${row.querySelector("button")?.textContent}]`));
+  const listed = chief => page.locator(`li[data-stopped="${chief}"] ul.owned > li`).evaluateAll(rows => rows.map(row => `${row.querySelector("a").textContent} ${row.querySelector("a").getAttribute("href")}${row.querySelector("button") ? " [a button]" : ""}`));
   await page.locator(`li[data-stopped="${KEY("C3")}"] ul.owned`).waitFor();
-  assert.deepEqual(await listed(KEY("C3")), [`T70 · Sample stopped chief #task?key=${encodeURIComponent(KEY("T70"))} [Give to another chief]`], "C3 of the first logbook lists and offers only its own T70");
+  assert.deepEqual(await listed(KEY("C3")), [`T70 · Sample stopped chief #task?key=${encodeURIComponent(KEY("T70"))}`], "C3 of the first logbook lists only its own T70, with no button");
   await page.goto(page.url().replace(/#.*$/, "#overview?project=other-app-def456"));
   await page.locator('li[data-stopped="shared/other-app-def456/C3"] ul.owned').waitFor();
-  assert.deepEqual(await listed("shared/other-app-def456/C3"), [`T70 · Task of the other… #task?key=${encodeURIComponent("shared/other-app-def456/T70")} [Give to another chief]`], "C3 of the second logbook lists and offers only its own T70");
+  assert.deepEqual(await listed("shared/other-app-def456/C3"), [`T70 · Task of the other… #task?key=${encodeURIComponent("shared/other-app-def456/T70")}`], "C3 of the second logbook lists only its own T70, with no button");
   assert.deepEqual(problems, []);
 });
 
