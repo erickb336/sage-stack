@@ -24,6 +24,7 @@ export function leadRequest(cmd, pos, opt) {
   return { ...opt, command, task: first, odd: odd || command === "task set" || (command === "pages" && pos.length > 3) };
 }
 
+export const notOnList = ({ command, odd }) => `"${command}" is not on a lead's list${odd ? ", or it has other words" : ""}. ${LIST}`;
 export function leadStopped(own, task) {
   if (!task) return `the logbook has no task ${own}, so its lead records nothing and starts no agent. Report to your chief.`;
   return STOP_STATES.includes(task.state) ? `${own} is ${task.state}, so its lead records nothing and starts no agent. Report to your chief.` : undefined;
@@ -31,7 +32,7 @@ export function leadStopped(own, task) {
 
 export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, proof }) {
   const own = lead.task, { command } = request;
-  if (!LEAD_COMMANDS.includes(command) || request.odd) return `"${command}" is not on a lead's list${request.odd ? ", or it has other words" : ""}. ${LIST}`;
+  if (!LEAD_COMMANDS.includes(command) || request.odd) return notOnList(request);
   const notOwn = (id, what) => (id === undefined || id === "" ? `"${command}" names no ${what}: a lead names ${what === "task" ? `its own task, ${own}` : `a ${what} of ${own}`}.`
     : `${id} is not of ${own}, and a lead records only its own task. Report to your chief what ${id} needs.`);
   const named = command === "finding close" || command === "finding triage", run = request.run ? view.row(String(request.run)) : undefined, finding = named ? view.row(String(request.key)) : undefined;

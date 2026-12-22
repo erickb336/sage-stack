@@ -85,9 +85,22 @@ A recognized merge is only a candidate; mode, role and ledger checks still decid
 whether it can run. An omitted path grants no state-tool text exception.
 
 The shared push policy receives a synchronous branch reader and a refusal message.
-Claude retains its Git invocation and first-upload confirmation flow. Core does
-not grant that exception. Missing branch evidence keeps the existing Claude
-behavior; Codex must use a reader that throws when it cannot verify the branch.
+Missing branch evidence keeps the existing Claude behavior; Codex must use a
+reader that throws when it cannot verify the branch.
+
+The four hard rules (`hard-rules.mjs`, T1559) are one module that both hooks
+call before their other checks, with the act (a shell command, a file write or
+read, a state-tool call, a message or a merge) and the caller (role, task, run,
+the logbook roots, both providers' config folders and the plugin folder). It
+answers with the rule's number, its name for the refusal log, `deny` or `ask`,
+and the text. Rule 1 reads the protected places table with a read column
+(`hardPlaces` in `protected-places.mjs`); rule 2 calls the push policy and the
+agent gh list; rule 3 holds the table of each role's own place; rule 4 holds the
+first upload and the default branch move (`first-upload.mjs`, moved from the
+Claude hook). A hook that can ask the owner passes `ask: true`; the Codex hook
+cannot, so the module refuses there with the command for the owner. Where an
+older guard of a hook overlaps a hard rule, the module decides first; a later
+pull request (T1563) removes the guards that become guidance.
 
 The Claude hook still holds rules that only Claude can run, such as the agent
 caps and the lead's early gap check. Move such a rule into core behind an explicit

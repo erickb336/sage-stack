@@ -55,6 +55,8 @@ const BRIEF = ["GOAL fix it", "SCOPE src/", "CONTEXT none", "DECISIONS none", "A
 
 const PARTS = 20;
 const test = splitTest(PARTS, globalThis.SAGE_HOOK_PART, { timeout: 300_000 });
+const HARD = (n) => new RegExp(`^sage: hard rule ${n} \\(${["your settings and credentials", "main and the merge", "no destroyed work", "your yes"][n - 1]}\\): `);
+const withHard = (re) => new RegExp(`(?:${re.source})|^sage: hard rule (?:1 \\(your settings and credentials\\)|3 \\(no destroyed work\\)): `, re.flags);
 function session(env = {}) {
   const dir = tempDir("sage-hook-");
   const vars = { ...process.env, PATH: `${FAKE_GH}:${process.env.PATH}`, HOME: join(dir, "fake-home"), SAGE_HOOKS_STATE: join(dir, "state"), SAGE_HOME: join(dir, "home"), SAGE_SHARED_HOME: join(dir, "shared-root"), ...env };
@@ -236,7 +238,7 @@ test("T398 F-R1517-1: when the hook cannot read or save its state, it refuses th
   const made = spawnSync("mkfifo", [join(fifo.dir, "state", "s1.json")]);
   assert.equal(made.status, 0, String(made.stderr));
   refusedAll(fifo, "the state is a FIFO", 20_000);
-  assert.equal(denied(session({ SAGE_HOOKS_STATE: join(file, "state") }).sendRaw(edit())), undefined);
+  assert.match(denied(session({ SAGE_HOOKS_STATE: join(file, "state") }).sendRaw(edit())) ?? "", /could not check/, "a file write fails closed also outside sage mode (T1559, the owner's pick)");
 });
 
 test("T398 F-R1515-1: a chief subagent never uses the file tools, in any mode; memory notes stay allowed", () => {
@@ -329,7 +331,11 @@ test("T347: in sage mode the chief writes only Markdown files of its own memory 
   assert.equal(write("Edit", join(memory, "MEMORY.md")), undefined, "the index");
   assert.equal(write("MultiEdit", join(memory, "MEMORY.md")), undefined);
   assert.equal(write("Write", join(config, "projects", "new", "memory", "a.md")), undefined, "a memory folder that does not exist yet");
-  const refused = /the chief does not change files outside its scratch places/;
+  assert.equal(write("Write", join(config, "plans", "plan-a.md")), undefined, "F-T1559-29: a plan file of Claude Code's plan mode");
+  const refused = /the chief does not change files outside its scratch places|^sage: hard rule 1 \(your settings and credentials\): /;
+  assert.match(write("Write", join(config, "plans", "sub", "a.md")), refused, "a subfolder of the plans folder");
+  assert.match(write("Write", join(config, "plans", "a.json")), refused, "a plan that is not Markdown");
+  assert.match(denied(s.send(tool("Write", { file_path: join(config, "plans", "plan-a.md") }, { cwd: root, agent_id: "a1", agent_type: "sage:implementer" }))) ?? "", HARD(1), "the plans folder is the chief's own place, not an agent's");
   assert.match(write("Write", join(root, "app", "README.md")), refused, "the project");
   assert.match(write("Write", join(root, "other", "projects", "-x-workspace-app", "memory", "a.md")), refused, "another config folder");
   assert.match(write("Write", join(memory, "a.txt")), refused, "not Markdown");
@@ -343,7 +349,7 @@ test("T347: in sage mode the chief writes only Markdown files of its own memory 
   assert.match(write("Edit", join(memory, "hard.md")), refused, "a hard link to a file outside");
   assert.match(write("Write", join(config, "projects", "linked", "memory", "a.md")), refused, "a folder on the way is a link");
   assert.match(denied(s.send(tool("NotebookEdit", { notebook_path: join(memory, "a.md"), file_path: join(memory, "a.md") }, { cwd: root }))), refused, "NotebookEdit");
-  assert.equal(denied(s.send(tool("Write", { file_path: join(memory, "a.md") }, { cwd: root, agent_id: "a1", agent_type: "sage:implementer" }))), undefined, "an agent's rules do not change");
+  assert.match(denied(s.send(tool("Write", { file_path: join(memory, "a.md") }, { cwd: root, agent_id: "a1", agent_type: "sage:implementer" }))) ?? "", HARD(1), "the memory folder is the chief's own place, not an agent's (T1559)");
 });
 
 test("a brief to a sage agent needs every field; other agents and other sessions are not checked", () => {
@@ -1685,8 +1691,8 @@ test("an agent's file change under the sage root is refused, also through a link
     tool("Write", { file_path: "../home/proj-abc123/ledger.tsv" }, { cwd: join(s.dir, "src") }),
   ];
   for (const event of refused) {
-    assert.match(denied(s.send({ ...event, ...AGENT, cwd: event.cwd ?? s.dir })) ?? "", /never writes under the sage root[\s\S]*Only the chief writes the logbook/, JSON.stringify(event.tool_input));
-    assert.match(denied(s.send({ ...event, cwd: event.cwd ?? s.dir })) ?? "", /the chief never writes under the sage root[\s\S]*Only sage.mjs changes the logbook/, "the chief outside sage mode (S2)");
+    assert.match(denied(s.send({ ...event, ...AGENT, cwd: event.cwd ?? s.dir })) ?? "", withHard(/never writes under the sage root[\s\S]*Only the chief writes the logbook/), JSON.stringify(event.tool_input));
+    assert.match(denied(s.send({ ...event, cwd: event.cwd ?? s.dir })) ?? "", withHard(/the chief never writes under the sage root[\s\S]*Only sage.mjs changes the logbook/), "the chief outside sage mode (S2)");
   }
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(s.dir, "home-notes.md") }), ...AGENT })), undefined, "a file next to the root");
   assert.equal(denied(s.send(edit(AGENT))), undefined);
@@ -1696,8 +1702,8 @@ test("an agent's shell write to a logbook path is refused; a read of it passes (
   const s = session();
   const ledger = join(s.vars.SAGE_HOME, "proj-abc123", "ledger.tsv");
   for (const command of [`echo x >> ${ledger}`, `cp /tmp/x "${ledger}"`, `rm -rf ${dirname(ledger)}`, `sed -i '' s/a/b/ ${ledger}`, `tee ${ledger} < /tmp/x`, `mv /tmp/x ${join(s.vars.SAGE_HOME, "config.json")}`]) {
-    assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", /never writes, moves or removes a logbook file[\s\S]*Only the chief/, command);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file[\s\S]*Only sage.mjs changes the logbook/, `chief (S2): ${command}`);
+    assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", withHard(/never writes, moves or removes a logbook file[\s\S]*Only the chief/), command);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file[\s\S]*Only sage.mjs changes the logbook/), `chief (S2): ${command}`);
   }
   for (const command of [`cat ${ledger}`, "grep T2 ~/.claude/sage/p/tasks.tsv", "echo x > /tmp/out"]) assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, command);
 });
@@ -1722,7 +1728,7 @@ test("when the rule cannot run, every command and file change of an agent is ref
     { ...tool("Bash", { command: "npm test", dangerouslyDisableSandbox: true }, { cwd: FEATURE }), ...AGENT },
     { ...tool("Monitor", { command: "echo x > tasks.tsv", description: "d" }, { cwd: FEATURE }), ...AGENT },
   ];
-  for (const event of refused) assert.match(denied(s.send(event)) ?? "", /could not check this agent's|could not check this command/, JSON.stringify(event.tool_input));
+  for (const event of refused) assert.match(denied(s.send(event)) ?? "", /could not check this agent's|could not check this command|^sage: hard rule 1 /, JSON.stringify(event.tool_input));
   assert.equal(denied(s.send(bash(`node ${TOOL} status --project ${s.dir}`))), undefined, "the chief is unchanged");
   assert.equal(denied(s.send(bash("npm test"))), undefined, "the chief is unchanged");
 });
@@ -1734,10 +1740,10 @@ test("the rule holds for every tool that runs a command: Monitor, PowerShell and
   for (const name of ["Monitor", "PowerShell", "mcp__terminal__run_in_terminal"]) {
     const write = `echo x >> ${join(s.vars.SAGE_HOME, "p", "ledger.tsv")}`;
     for (const command of [forged, write]) {
-      assert.match(denied(s.send({ ...tool(name, { command, description: "d" }), ...AGENT })) ?? "", ONLY_CHIEF, `${name}: ${command}`);
+      assert.match(denied(s.send({ ...tool(name, { command, description: "d" }), ...AGENT })) ?? "", withHard(ONLY_CHIEF), `${name}: ${command}`);
       if (command !== write) assert.equal(denied(s.send(tool(name, { command, description: "d" }))), undefined, `chief ${name}: ${command}`);
     }
-    assert.match(denied(s.send(tool(name, { command: write, description: "d" }))) ?? "", /Only sage.mjs changes the logbook/, `chief ${name}: a shell write (S2)`);
+    assert.match(denied(s.send(tool(name, { command: write, description: "d" }))) ?? "", withHard(/Only sage.mjs changes the logbook/), `chief ${name}: a shell write (S2)`);
     assert.equal(denied(s.send({ ...tool(name, { command: read, description: "d" }), ...AGENT })), undefined, `${name}: a read`);
   }
   assert.match(denied(s.send({ ...tool("mcp__terminal__run_in_terminal", { script: forged }), ...AGENT })) ?? "", ONLY_CHIEF, "the command in another field");
@@ -1752,7 +1758,7 @@ test("a malformed agent event makes the rule throw, and the hook refuses the age
   assert.equal(denied(s.send({ ...write, agent_id: undefined, agent_type: undefined })), undefined, "the chief is unchanged");
 });
 
-const ONLY_TOOL = /^sage: the chief never [\s\S]*Only sage.mjs changes the logbook/;
+const ONLY_TOOL = withHard(/^sage: the chief never [\s\S]*Only sage.mjs changes the logbook/);
 
 test("S2: the chief's shell writes to a logbook file are refused, in sage mode by the file's name too; the state tool passes (T83)", () => {
   const s = session();
@@ -1790,7 +1796,7 @@ test("K2 (T336), T337, T815: a logbook file's name outside the roots is no logbo
   for (const name of names) {
     assert.match(denied(s.send(bash(`echo x >> ${name}`, work))) ?? "", CHIEF_SHELL, `outside the roots: ${name} meets the chief's write rule (T960), not the logbook rule`);
     assert.match(denied(s.send(bash(`echo x >> ${join(s.vars.SAGE_HOME, "p", name)}`, work))) ?? "", ONLY_TOOL, `in the sage root: ${name}`);
-    assert.match(denied(s.send(bash(`echo x >> ${join(s.vars.SAGE_HOME, "p", name)}`, work, AGENT))) ?? "", ONLY_CHIEF, `an agent, in the sage root: ${name}`);
+    assert.match(denied(s.send(bash(`echo x >> ${join(s.vars.SAGE_HOME, "p", name)}`, work, AGENT))) ?? "", withHard(ONLY_CHIEF), `an agent, in the sage root: ${name}`);
   }
 });
 
@@ -1812,7 +1818,7 @@ test("S2: out of sage mode, a project's own config.json is no logbook file; a sh
   assert.match(denied(s.send(bash(`cp /tmp/x ${join(s.vars.SAGE_HOME, "config.json")}`))) ?? "", ONLY_TOOL);
 });
 
-const LOGBOOK_SHELL = /never writes, moves or removes a logbook file from the shell/;
+const LOGBOOK_SHELL = withHard(/never writes, moves or removes a logbook file from the shell/);
 
 test("F1, T815: an agent's literal shell write into the sage root is refused: ./ and //, a cd, the literal part of a pattern", () => {
   const s = session();
@@ -1827,7 +1833,9 @@ test("F1, T815: an agent's literal shell write into the sage root is refused: ./
     `find ${root} -name ledger.tsv -delete`, `node -e "require('fs').appendFileSync('${root}/p/ledger.tsv', 'x')"`,
   ];
   for (const command of forms) assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, command);
-  const limits = [`${row} >> ${s.dir}/h*/proj-abc/x`, `H=home; ${row} >> ${s.dir}/$H/proj-abc/x`, `${row} | tee -a ${link}/proj-abc/ledger.tsv`, `node -e "require('fs').appendFileSync(process.env.SAGE_HOME + '/p/ledger.tsv', 'x')"`];
+  for (const command of [`${row} >> ${s.dir}/h*/proj-abc/x`, `H=home; ${row} >> ${s.dir}/$H/proj-abc/x`, `${row} | tee -a ${link}/proj-abc/ledger.tsv`])
+    assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", HARD(1), `hard rule 1 sees a pattern, a variable of the line and a link (T1559): ${command}`);
+  const limits = [`node -e "require('fs').appendFileSync(process.env.SAGE_HOME + '/p/ledger.tsv', 'x')"`];
   for (const command of limits) assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `${command} (a limit of the hook)`);
 });
 
@@ -1851,15 +1859,15 @@ test("S-CASE: a file tool's path under the sage root in another case or Unicode 
   const up = (p) => p.slice(0, -"home".length) + "HOME";
   for (const file of [join(up(s.vars.SAGE_HOME), "proj-abc123", "LEDGER.TSV"), join(up(s.vars.SAGE_HOME), "PROJ-ABC123", "new.tsv"), join(s.vars.SAGE_HOME.toUpperCase(), "x.tsv")]) {
     const write = tool("Write", { file_path: file, content: "x" }, { cwd: s.dir });
-    assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", /never writes under the sage root/, `agent: ${file}`);
-    assert.match(denied(s.send(write)) ?? "", /the chief never writes under the sage root/, `chief: ${file}`);
+    assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", withHard(/never writes under the sage root/), `agent: ${file}`);
+    assert.match(denied(s.send(write)) ?? "", withHard(/the chief never writes under the sage root/), `chief: ${file}`);
   }
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(s.dir, "HOME-notes.md") }, { cwd: s.dir }), ...AGENT })), undefined, "a file next to the root");
   const accent = session({ SAGE_HOME: join(tempDir("sage-"), "caf\u00e9") });
   mkdirSync(accent.vars.SAGE_HOME, { recursive: true });
   const nfd = join(accent.vars.SAGE_HOME.normalize("NFD"), "p", "ledger.tsv");
   assert.notEqual(nfd, join(accent.vars.SAGE_HOME, "p", "ledger.tsv"));
-  assert.match(denied(accent.send({ ...tool("Write", { file_path: nfd, content: "x" }, { cwd: accent.dir }), ...AGENT })) ?? "", /never writes under the sage root/, "agent: NFD");
+  assert.match(denied(accent.send({ ...tool("Write", { file_path: nfd, content: "x" }, { cwd: accent.dir }), ...AGENT })) ?? "", withHard(/never writes under the sage root/), "agent: NFD");
 });
 
 test("F3: the reviewers' reads of the logbook pass, for an agent and the chief in sage mode (T83)", () => {
@@ -1919,7 +1927,7 @@ test("S-PWSH: PowerShell writes to the logbook are refused, in any case (T83)", 
   const writes = [`Set-Content -Path ${path} -Value x`, `'x' | Out-File ${path}`, `add-content ${path} x`, `Copy-Item C:/x ${path}`, `MOVE-ITEM C:/x ${path}`, `Remove-Item ${path}`, `ni ${path}`, `New-Item -ItemType File ${path}`];
   for (const command of writes) {
     assert.match(denied(s.send({ ...tool("PowerShell", { command }), ...AGENT })) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(tool("PowerShell", { command }))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(tool("PowerShell", { command }))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
   assert.equal(denied(s.send({ ...tool("PowerShell", { command: `Get-Content ${path}` }), ...AGENT })), undefined, "a read");
 });
@@ -1928,7 +1936,7 @@ test("S-CHIEFCASE, T815: the chief's shell writes into the sage root in another 
   const s = session();
   const root = s.vars.SAGE_HOME;
   for (const command of [`printf x >> ${root.toUpperCase()}/p/ledger.tsv`, `cp /tmp/x ${root}/p/t*.tsv`, `rm -rf ${root}/{p,x}`]) {
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, command);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), command);
   }
   s.send(prompt("sage mode"));
   for (const command of ["echo x >> LEDGER.TSV", "cp /tmp/x l*.tsv"]) assert.match(denied(s.send(bash(command))) ?? "", CHIEF_SHELL, `sage mode, a name outside the roots meets the chief's write rule (T960): ${command}`);
@@ -1951,21 +1959,24 @@ test("COST-GLOB: an agent's pattern or logbook-file name in a project passes; wi
   const ordinary = ["rm dist/*", "cp x out/*", "jq '.a = 1' in.json > config.json", "rm -rf build/*/*.o", "sed -i '' s/a/b/ src/*.js"];
   for (const cwd of [s.proj, s.w1]) for (const command of ordinary) assert.equal(denied(s.send(bash(command, cwd, AGENT))), undefined, `${cwd}: ${command}`);
   symlinkSync(s.vars.SAGE_HOME, join(s.w1, "l"));
-  for (const command of ["rm ../dist/*", "rm $OUT/*", "rm `cat t.txt`/*", "cd dist && rm *", "jq . in.json > ../config.json", "jq . in.json > /tmp/config.json", "rm -rf h*/proj-x",
-    "cp x l/proj-x/*", "jq . in.json > l/proj-x/config.json", "cp -R forge/. l/", "rm l"]) {
+  for (const command of ["rm ../dist/*", "rm $OUT/*", "rm `cat t.txt`/*", "cd dist && rm *", "jq . in.json > ../config.json", "jq . in.json > /tmp/config.json", "rm -rf h*/proj-x"]) {
     assert.equal(denied(s.send(bash(command, s.w1, AGENT))), undefined, command);
   }
+  assert.equal(denied(s.send(bash("rm l", s.w1, AGENT))), undefined, "rm of the link removes only the link");
+  for (const command of ["cp x l/proj-x/*", "jq . in.json > l/proj-x/config.json", "cp -R forge/. l/"])
+    assert.match(denied(s.send(bash(command, s.w1, AGENT))) ?? "", HARD(1), `hard rule 1 follows the link to the logbook (T1559): ${command}`);
   for (const command of [`cp x ${s.vars.SAGE_HOME}/proj-x/*`, `jq . in.json > ${s.vars.SAGE_HOME}/proj-x/config.json`]) assert.match(denied(s.send(bash(command, s.w1, AGENT))) ?? "", LOGBOOK_SHELL, command);
   for (const command of ["rm *", "jq . in.json > config.json"]) assert.match(denied(s.send(bash(command, join(s.vars.SAGE_HOME, "proj-x"), AGENT))) ?? "", LOGBOOK_SHELL, `in the sage root: ${command}`);
 });
 
-test("S-WTLINK: an agent's link to the sage root is refused; a write through a link is a limit of the hook (T83, T909)", () => {
+test("S-WTLINK: an agent's link to the sage root is refused, and hard rule 1 follows a link to the logbook (T83, T909, T1559)", () => {
   const s = project();
   const wt = ".claude/worktrees/w1";
   assert.match(denied(s.send(bash(`ln -s ${s.vars.SAGE_HOME} ${wt}/l2`, s.proj, AGENT))) ?? "", LOGBOOK_SHELL, "ln -s to the root");
   for (const command of [`ln -s $(cat ${wt}/t.txt) ${wt}/l2`, `ln -s ../../../../home ${wt}/l3`]) assert.equal(denied(s.send(bash(command, s.proj, AGENT))), undefined, command);
   symlinkSync(s.vars.SAGE_HOME, join(s.w1, "l2"));
-  for (const command of [`cp -R ${wt}/forge/. ${wt}/l2/proj-x/`, `rm -rf ${wt}/l2/proj-x`, `rm ${wt}/l2`]) assert.equal(denied(s.send(bash(command, s.proj, AGENT))), undefined, command);
+  assert.equal(denied(s.send(bash(`rm ${wt}/l2`, s.proj, AGENT))), undefined, "rm of the link removes only the link");
+  for (const command of [`cp -R ${wt}/forge/. ${wt}/l2/proj-x/`, `rm -rf ${wt}/l2/proj-x`]) assert.match(denied(s.send(bash(command, s.proj, AGENT))) ?? "", HARD(1), `hard rule 1 follows the link (T1559): ${command}`);
   assert.equal(readFileSync(join(s.vars.SAGE_HOME, "proj-x", "ledger.tsv"), "utf8"), "");
   for (const command of [`cp a ${wt}/out.txt`, `ln -s ../shared ${wt}/node_modules`, `cd ${wt} && npm test > /tmp/out.log 2>&1`]) assert.equal(denied(s.send(bash(command, s.proj, AGENT))), undefined, command);
 });
@@ -1976,7 +1987,7 @@ test("S-FOLD: a long s (ſ) or the st ligature (ﬆ), which APFS folds to s and 
   const st = s.vars.SAGE_HOME.replace(/st-home$/, "ﬆ-home");
   for (const command of [`printf x > ${st}/proj-x/new.md`, `printf x > ${st}/proj-x/ﬆatus.md`]) {
     assert.match(denied(s.send(bash(command, s.w1, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
 });
 
@@ -1986,8 +1997,8 @@ test("S-DOTDOT: a file tool's path with .. after a link is resolved through the 
   mkdirSync(join(base, "x"));
   symlinkSync(join(base, "x"), join(s.w1, "l"));
   const write = tool("Write", { file_path: ".claude/worktrees/w1/l/../sage/proj-x/ledger.tsv", content: "x" }, { cwd: s.proj });
-  assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", /never writes under the sage root/, "agent");
-  assert.match(denied(s.send(write)) ?? "", /the chief never writes under the sage root/, "chief");
+  assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", withHard(/never writes under the sage root/), "agent");
+  assert.match(denied(s.send(write)) ?? "", withHard(/the chief never writes under the sage root/), "chief");
   assert.equal(denied(s.send({ ...tool("Write", { file_path: ".claude/worktrees/w1/l/../notes.md" }, { cwd: s.proj }), ...AGENT })), undefined, "next to the root");
 });
 
@@ -2015,7 +2026,7 @@ test("C2: an agent's read, diff or commit that names sage.mjs passes; running th
     ];
     for (const command of runs) assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", ONLY_CHIEF, `sage mode ${on}: ${command}`);
     for (const command of [`cat ${TOOL} | node - verdict T2`, `S=${TOOL}; node $S verdict T2`, `node -e "import('${TOOL}')"`]) assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `sage mode ${on}: ${command}`);
-    assert.match(denied(s.send({ ...tool("Write", { file_path: join(s.vars.SAGE_HOME, "p", "ledger.tsv"), content: "x" }), ...AGENT, cwd: s.dir })) ?? "", /never writes under the sage root/);
+    assert.match(denied(s.send({ ...tool("Write", { file_path: join(s.vars.SAGE_HOME, "p", "ledger.tsv"), content: "x" }), ...AGENT, cwd: s.dir })) ?? "", withHard(/never writes under the sage root/));
   }
 });
 
@@ -2049,7 +2060,7 @@ test("T386: the chief's harmless command passes with a logbook name or an apostr
     ];
     assert.deepEqual(harmless.filter(([command, description]) => send(command, description) !== undefined), [], `sage mode ${on}: refused`);
     for (const description of ["Show the status", "Read the chief's ledger.tsv"]) {
-      assert.match(send(`echo x >> ${join(s.vars.SAGE_HOME, "p", "ledger.tsv")}`, description) ?? "", /the chief never writes, moves or removes a logbook file/, `sage mode ${on}: ${description}`);
+      assert.match(send(`echo x >> ${join(s.vars.SAGE_HOME, "p", "ledger.tsv")}`, description) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `sage mode ${on}: ${description}`);
     }
     if (on) assert.match(send("git push origin main", "Show the status") ?? "", /only through a pull request/, "a push to main in the command");
   }
@@ -2064,14 +2075,16 @@ test("C3, T815: a SAGE_HOME or CLAUDE_CONFIG_DIR set to a folder passes, for an 
     `CLAUDE_CONFIG_DIR=${scratch} npm test 2>&1 | tee ${scratch}/log.txt`,
   ];
   const refused = [`SAGE_HOME=${scratch} cp x ${join(s.vars.SAGE_HOME, "p", "ledger.tsv")}`, `export SAGE_HOME=${scratch}; node x.mjs > ${s.vars.SAGE_HOME}/out.txt`];
-  allowed.push(`SAGE_HOME=${s.vars.SAGE_HOME} npm test > ${scratch}/log.txt`, "rm -rf $SAGE_HOME/p", `cp x "$(printenv SAGE_HOME)"/p/x`);
+  allowed.push(`SAGE_HOME=${s.vars.SAGE_HOME} npm test > ${scratch}/log.txt`, `cp x "$(printenv SAGE_HOME)"/p/x`);
+  assert.match(denied(s.send(bash("rm -rf $SAGE_HOME/p", FEATURE, AGENT))) ?? "", HARD(3), "a removal that the hook cannot place (T1559)");
+  assert.equal(denied(s.send(bash("rm -rf $SAGE_HOME/p"))), undefined, "the chief outside sage mode");
   for (const command of allowed) {
     assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `agent: ${command}`);
     assert.equal(denied(s.send(bash(command))), undefined, `chief: ${command}`);
   }
   for (const command of refused) {
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
 });
 
@@ -2080,8 +2093,8 @@ test("C4: a file tool's path to a sage root that does not exist yet is compared 
   const at = dirname(s.vars.SAGE_HOME);
   for (const file of [join(at, "CASE-ST", "ledger.tsv"), join(at, "ca\u017Fe-\uFB06", "p", "tasks.tsv")]) {
     const write = tool("Write", { file_path: file, content: "x" }, { cwd: s.dir });
-    assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", /never writes under the sage root/, `agent: ${file}`);
-    assert.match(denied(s.send(write)) ?? "", /the chief never writes under the sage root/, `chief: ${file}`);
+    assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", withHard(/never writes under the sage root/), `agent: ${file}`);
+    assert.match(denied(s.send(write)) ?? "", withHard(/the chief never writes under the sage root/), `chief: ${file}`);
   }
   assert.equal(denied(s.send({ ...tool("Write", { file_path: join(at, "CASE-STS", "x") }, { cwd: s.dir }), ...AGENT })), undefined, "a folder next to the root");
 });
@@ -2307,12 +2320,13 @@ test("T936: in sage mode a reviewer's git that changes the checkout is refused a
   s.send(prompt("sage mode"));
   const reviewer = { agent_id: "t936-cr", agent_type: "sage:code-reviewer" }, implementer = { agent_id: "t936-imp", agent_type: "sage:implementer" };
   for (const command of ["git reset --hard", "git checkout -- .", "git commit -am 'a fix'", "git add -A", "git clean -fd", "git restore .", "git branch -D claude/t1", "git config user.email a@b.example", "git apply fix.patch", "git worktree add .claude/worktrees/x claude/t1"]) {
-    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in a protected place, also not from the shell.*git command that changes the checkout.*git worktree add --detach \/tmp\/<run>\/head <sha>/, command);
+    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", /^git (?:reset|checkout|clean|restore)\b/.test(command) ? HARD(3) : /the code-reviewer agent changes no file in a protected place, also not from the shell.*git command that changes the checkout.*git worktree add --detach \/tmp\/<run>\/head <sha>/, command);
     assert.equal(s.send(bash(command, FEATURE, implementer)), undefined, `the implementer: ${command}`);
   }
-  for (const command of ["git worktree add /sage-t936-not-created/wt claude/t1", `git worktree add --detach ${SCRATCH}/head HEAD`, `git -C ${SCRATCH}/head reset --hard HEAD~1`, `cd ${SCRATCH} && git -C head checkout main`, "git fetch origin", "git apply --check fix.patch", `chmod +x ${SCRATCH}/ps`, `awk '{print > "out.txt"}' a.txt`, "git -C $WT reset --hard"]) {
+  for (const command of ["git worktree add /sage-t936-not-created/wt claude/t1", `git worktree add --detach ${SCRATCH}/head HEAD`, `git -C ${SCRATCH}/head reset --hard HEAD~1`, `cd ${SCRATCH} && git -C head checkout main`, "git fetch origin", "git apply --check fix.patch", `chmod +x ${SCRATCH}/ps`, `awk '{print > "out.txt"}' a.txt`]) {
     assert.equal(s.send(bash(command, FEATURE, reviewer)), undefined, command);
   }
+  assert.match(denied(s.send(bash("git -C $WT reset --hard", FEATURE, reviewer))) ?? "", HARD(3), "a folder that the hook cannot tell (T1559)");
   for (const command of [`node ${TOOL} log T1 "rm of the old files" --why rm`, `node ${TOOL} log - "tee the log" --why "cp, mv and rm"`, "npm install", "man tee", "git checkout main"]) {
     assert.equal(denied(s.send(bash(command))), undefined, `the chief: ${command}`);
   }
@@ -2403,7 +2417,7 @@ test("T807: in sage mode the chief writes its pages and removes leftover folders
     assert.equal(denied(s.send(bash(command))), undefined, command);
   }
   for (const command of [`rm -rf ${root}`, "rmdir src", `cp ${pages}/page.md README.md`, `echo x > ${FEATURE}/notes.txt`, `rm -rf ${FEATURE}`]) {
-    assert.match(denied(s.send(bash(command))) ?? "", CHIEF_SHELL, command);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(CHIEF_SHELL), command);
   }
 });
 
@@ -2415,7 +2429,7 @@ test("F-T807-1: in sage mode the chief's rm -rf of a live worktree in the sage w
   writeFileSync(join(live, ".git"), `gitdir: ${FEATURE}/.git/worktrees/t94\n`);
   const s = session({ SAGE_WORKTREES: root });
   s.send(prompt("sage mode"));
-  const WORKTREE = /^sage: sage mode is on, so the chief does not change a git work tree in the sage worktrees folder .*run git worktree remove <path> \(without --force\)/;
+  const WORKTREE = withHard(/^sage: sage mode is on, so the chief does not change a git work tree in the sage worktrees folder .*run git worktree remove <path> \(without --force\)/);
   for (const [command, cwd] of [[`rm -rf ${live}`], [`echo x > ${live}/README.md`], ["rm -rf packages", live], [`rm -rf ${root}`]]) {
     assert.match(denied(s.send(bash(command, cwd))) ?? "", WORKTREE, command);
   }
@@ -2450,7 +2464,7 @@ test("T968: in sage mode the chief's git that throws away uncommitted work is re
   const wt = join(SCRATCH, "t968-wt");
   spawnSync("git", ["-C", FEATURE, "worktree", "add", "-q", "--detach", wt, "HEAD"]);
   assert.ok(existsSync(join(wt, ".git")), "the scratch worktree");
-  const CHIEF_GIT = /^sage: sage mode is on, so the chief does not throw away uncommitted work: .*can destroy changes in the owner's checkout or a task's worktree\. Make a scratch worktree in the temp folder .*or ask the owner/;
+  const CHIEF_GIT = withHard(/^sage: sage mode is on, so the chief does not throw away uncommitted work: .*can destroy changes in the owner's checkout or a task's worktree\. Make a scratch worktree in the temp folder .*or ask the owner/);
   for (const command of ["git reset --hard", "git checkout -- .", "git checkout -- README.md", "git clean -fd", "git restore .", `git -C ${FEATURE} reset --hard HEAD`]) {
     assert.match(denied(s.send(bash(command))) ?? "", CHIEF_GIT, command);
     if (command.includes(" -C ")) assert.match(denied(s.send(bash(command, wt))) ?? "", CHIEF_GIT, `from the scratch worktree: ${command}`);
@@ -2464,7 +2478,7 @@ test("T968: in sage mode the chief's git that throws away uncommitted work is re
   const reviewer = { agent_id: "t968-cr", agent_type: "sage:code-reviewer" };
   for (const command of ["git checkout main", "git checkout -- .", "git reset --hard HEAD"]) {
     assert.equal(denied(s.send(bash(command, wt, reviewer))), undefined, `the reviewer in its worktree: ${command}`);
-    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", /the code-reviewer agent changes no file in a protected place, also not from the shell/, `the reviewer in the project: ${command}`);
+    assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", withHard(/the code-reviewer agent changes no file in a protected place, also not from the shell/), `the reviewer in the project: ${command}`);
   }
 });
 
@@ -3276,7 +3290,7 @@ test("T229, T1059: the board config rule refuses the ordinary shapes, the board'
   try {
     const check = (label, event, state, expected) => {
       const reason = denied(handle(event, { ...state }, slots)) ?? "";
-      const ok = expected ? expected.test(reason) || (event.agent_id !== undefined && reason !== "") : !/board config rule/.test(reason);
+      const ok = expected ? expected.test(reason) || (expected === CONFIG && HARD(1).test(reason)) || (event.agent_id !== undefined && reason !== "") : !/board config rule/.test(reason);
       if (!ok) wrong.push(`${label}: got ${reason || "allowed"}`);
     };
     for (const [name, state, extra] of who) {
@@ -3638,7 +3652,7 @@ test("S2-UNIQ: uniq IN OUT, sort -o FILE and less -o FILE write, so they are ref
   const root = s.vars.SAGE_HOME;
   for (const command of [`uniq rows.txt ${root}/p/ledger.tsv`, `sort -o ${root}/p/tasks.tsv x`, `sort --output=${root}/p/tasks.tsv x`, `less -o ${root}/p/ledger.tsv x`]) {
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
   assert.equal(denied(s.send(bash("sort rows.txt | uniq -c > counts.txt", FEATURE, AGENT))), undefined, "uniq in a project");
 });
@@ -3662,7 +3676,7 @@ test("T670-KEEP-WRITES: uniq IN OUT, an operand that can expand, xargs uniq or a
     `uniq ${root}/p/*.tsv`, `uniq ${root}/p/$T`, `cut -f1 ${root}/p/runs.tsv > ${root}/p/tasks.tsv`, `jq -r '.[].sha[0:8]' x.json > ${root}/p/tasks.tsv`];
   for (const command of writes) {
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
   for (const command of ["cp x tasks.ts[v:w]", "cp x ledger.ts?", "python3 -c 'f = open(\"tasks.tsv\", \"w\")'", `ls ${root}/p | xargs uniq`]) {
     assert.match(denied(s.send(bash(command))) ?? "", CHIEF_SHELL, `${command}: the chief's write rule (T960), not the logbook rule`);
@@ -3697,7 +3711,7 @@ test("R5-DOLLARQUOTE, T815: a test log with echo exit=$? passes; a pattern that 
   assert.equal(denied(s.send(bash(`npm test > ${scratch}/test.log 2>&1; echo exit=$?`, FEATURE, AGENT))), undefined, "$? is no path");
   const root = s.vars.SAGE_HOME;
   assert.match(denied(s.send(bash(`rm -rf ${root}/p/*.tsv`, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, "the literal part before the pattern");
-  assert.equal(denied(s.send(bash(`cp /dev/null ${root.slice(0, -2)}$''*`, FEATURE, AGENT))), undefined, "a pattern that only a shell expands to the root");
+  assert.match(denied(s.send(bash(`cp /dev/null ${root.slice(0, -2)}$''*`, FEATURE, AGENT))) ?? "", HARD(1), "a pattern in a folder that holds the logbook: hard rule 1 counts its literal part (T1559)");
   assert.match(denied(s.send(bash(`rm -rf ${root.slice(0, -2)}$''*`, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, "a remove of a pattern in the folder above the root");
 });
 
@@ -3707,9 +3721,9 @@ test("Q2-WORD, T815: a refusal names the word that writes into the sage root", (
   for (const command of [`echo x > ${root}/p/ledger.tsv`, `rm -rf ${root}/p`]) {
     const answer = denied(s.send(bash(command, FEATURE, AGENT))) ?? "";
     assert.match(answer, LOGBOOK_SHELL, command);
-    assert.ok(answer.includes(`"${root.slice(0, 40)}`), `${command}: ${answer}`);
+    assert.ok(answer.includes(root.slice(0, 40)), `${command}: ${answer}`);
   }
-  assert.match(denied(s.send(bash(`rm -rf ${root}/p`))) ?? "", /is in the sage root or the shared root/, "chief");
+  assert.match(denied(s.send(bash(`rm -rf ${root}/p`))) ?? "", withHard(/is in the sage root or the shared root/), "chief");
 });
 
 test("F-T815-14: a long word keeps its start and its end, so the root part shows; the read form has no garbled suffix", () => {
@@ -3718,12 +3732,12 @@ test("F-T815-14: a long word keeps its start and its end, so the root part shows
   const root = s.vars.SAGE_HOME, word = `${root}/p/${"x".repeat(150)}.tsv`;
   for (const extra of [AGENT, {}]) {
     const answer = denied(s.send(bash(`echo x > ${word}`, FEATURE, extra))) ?? "";
-    const shown = /"([^"]+)" is in the sage root/.exec(answer)?.[1] ?? "";
+    const shown = /"([^"]+)" (?:is in the sage root|writes into the logbook)/.exec(answer)?.[1] ?? "";
     assert.equal(shown, `${word.slice(0, 60)}…${word.slice(-90)}`, answer);
     assert.ok(shown.includes(root.slice(0, 40)), "the start of the root shows");
   }
   const agent = denied(s.send(bash(`echo x > ${root}/p/a.tsv`, FEATURE, AGENT))) ?? "";
-  assert.ok(agent.includes(`<${READ_LIST}> [--project <path>]. Report what`), agent);
+  assert.ok(agent.includes(`<${READ_LIST}> [--project <path>]. Report what`) || agent.endsWith("an agent puts it in its report."), agent);
   assert.doesNotMatch(agent, /with config with no/);
 });
 
@@ -3758,15 +3772,17 @@ test("T594, T815: the shared root is the sage root's equal: no agent and no chie
   const scratch = tempDir("sage-scratch-");
   for (const command of [`cp x ${join(root, "bindings.tsv")}`, `echo x >> ${join(root, "proj-abc123", "ledger.tsv")}`, `ln -s ${root} ${scratch}/link`, `rm -rf ${root}`]) {
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
-  for (const command of [`SAGE_SHARED_HOME=${scratch} npm test > ${scratch}/log.txt`, "rm -rf $SAGE_SHARED_HOME/p", `cp x "$(printenv SAGE_SHARED_HOME)"/p/x`]) {
+  assert.match(denied(s.send(bash("rm -rf $SAGE_SHARED_HOME/p", FEATURE, AGENT))) ?? "", HARD(3), "a removal that the hook cannot place (T1559)");
+  assert.equal(denied(s.send(bash("rm -rf $SAGE_SHARED_HOME/p"))), undefined, "the chief outside sage mode");
+  for (const command of [`SAGE_SHARED_HOME=${scratch} npm test > ${scratch}/log.txt`, `cp x "$(printenv SAGE_SHARED_HOME)"/p/x`]) {
     assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `agent: ${command}`);
     assert.equal(denied(s.send(bash(command))), undefined, `chief: ${command}`);
   }
   const write = tool("Write", { file_path: join(root, "bindings.tsv"), content: "x" }, { cwd: s.dir });
-  assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", /never writes under the sage root/);
-  assert.match(denied(s.send(write)) ?? "", /the chief never writes under the sage root/);
+  assert.match(denied(s.send({ ...write, ...AGENT })) ?? "", withHard(/never writes under the sage root/));
+  assert.match(denied(s.send(write)) ?? "", withHard(/the chief never writes under the sage root/));
 });
 
 test("T594, T815: a project's own .sage folder is free; the home's .sage, when it is the shared root, is refused by its path, from ~ and after a cd", () => {
@@ -3779,7 +3795,7 @@ test("T594, T815: a project's own .sage folder is free; the home's .sage, when i
   assert.equal(denied(s.send(bash("cd sub && rm -rf .sage/cache"))), undefined, "a cd in the project");
   for (const command of ["rm -rf ~/.sage", "echo x > ~/.SAGE/y", "cd ~ && rm -rf .sage", "cd && rm .sage/bindings.tsv"]) {
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
 });
 
@@ -3820,7 +3836,7 @@ test("R5-SORTABBR: sort takes a shortened long option, so --out=FILE and --outp=
   for (const option of ["--out", "--outp", "--output"]) {
     const command = `sort ${option}=${root}/p/tasks.tsv rows.txt`;
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
   assert.equal(denied(s.send(bash("sort --out=sorted.txt rows.txt", FEATURE, AGENT))), undefined, "sort into a project file");
 });
@@ -3859,9 +3875,10 @@ test("R7-C: a redirection to the logbook with no command word is refused, also a
     `2> ${p}/tasks.tsv`, `&> ${p}/tasks.tsv`, `>| ${p}/tasks.tsv`, `: > ${p}/ledger.tsv`];
   for (const command of forms) {
     assert.match(denied(s.send(bash(command, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, `agent: ${command}`);
-    assert.match(denied(s.send(bash(command))) ?? "", /the chief never writes, moves or removes a logbook file/, `chief: ${command}`);
+    assert.match(denied(s.send(bash(command))) ?? "", withHard(/the chief never writes, moves or removes a logbook file/), `chief: ${command}`);
   }
-  for (const command of [`> ${s.dir}/notes.txt`, "> /dev/null", "2>&1", "ls > out.txt", "> ledger.tsv", "> $HOME/.claude/sage/p/ledger.tsv"]) assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, command);
+  for (const command of [`> ${s.dir}/notes.txt`, "> /dev/null", "2>&1", "ls > out.txt", "> ledger.tsv"]) assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, command);
+  assert.match(denied(s.send(bash("> $HOME/.claude/sage/p/ledger.tsv", FEATURE, AGENT))) ?? "", HARD(1), "a write into ~/.claude is hard rule 1 (T1559)");
 });
 
 test("Q3-N1WORD, T815: every run of the state tool's write is refused wherever the reader sees it, with the read commands that an agent may run", () => {
@@ -7015,8 +7032,9 @@ test("T621, T815: a literal write into the sage root stays refused inside a comp
     `cd ${p} && rm tasks.tsv`,
     `builtin cd ${p}; rm tasks.tsv`,
   ];
-  for (const command of refused) for (const [who, extra] of AS_BOTH) assert.match(denied(s.send(bash(command, FEATURE, extra))) ?? "not refused", /never writes, moves or removes/, `${who}: ${command}`);
-  const limits = [`ls ${root} | xargs rm`, `D=${p} && ls && rm $D/tasks.tsv`, `rm $(ls ${p})`, `touch a; echo 'rm ${p}/tasks.tsv' | sh`, `cat ${p}/tasks.tsv > /tmp/out`, `touch a && ls ${root} "`];
+  for (const command of refused) for (const [who, extra] of AS_BOTH) assert.match(denied(s.send(bash(command, FEATURE, extra))) ?? "not refused", withHard(/never writes, moves or removes/), `${who}: ${command}`);
+  assert.match(denied(s.send(bash(`D=${p} && ls && rm $D/tasks.tsv`, FEATURE, AGENT))) ?? "", HARD(1), "hard rule 1 reads a variable that the line sets (T1559)");
+  const limits = [`ls ${root} | xargs rm`, `rm $(ls ${p})`, `touch a; echo 'rm ${p}/tasks.tsv' | sh`, `cat ${p}/tasks.tsv > /tmp/out`, `touch a && ls ${root} "`];
   for (const command of limits) assert.equal(denied(s.send(bash(command, FEATURE, AGENT))), undefined, `${command} (a limit of the hook, or a read)`);
   assert.match(denied(s.send(tool("Bash", { command: "ls", script: `rm ${p}/tasks.tsv` }, { cwd: FEATURE, ...AGENT }))) ?? "not refused", LOGBOOK_SHELL);
 });
@@ -7053,7 +7071,7 @@ test("T621: an implementer opens and reads its pull request from its worktree: c
     assert.equal(denied(f.send(command)), undefined, command);
   }
   const refused = [`cd ${FEATURE} && gh auth token`, `cd ${FEATURE} && gh pr merge 41`, "gh pr create --title t --body \"$(gh auth token)\"", "X=$(gh repo delete o/r --yes)"];
-  for (const command of refused) assert.match(denied(f.send(command)) ?? "", /is outside that list|merge only with/, command);
+  for (const command of refused) assert.match(denied(f.send(command)) ?? "", /is outside that list|merge only with|an agent never merges/, command);
 });
 
 test("T621: a git push before gh pr create keeps the push rule: the task's branch passes, the default branch does not", () => {
@@ -7124,7 +7142,7 @@ test("T621: the move is refused when GitHub does not show a nearly empty reposit
 });
 
 const P = "~/.claude/sage/p", TABLE = `${P}/tasks.tsv`;
-const NEAR = /never writes, moves or removes|cannot read/;
+const NEAR = withHard(/never writes, moves or removes|cannot read/);
 const rootSession = () => session({ SAGE_HOME: join(tempDir("sage-t621-"), "lnk") });
 const linkedProject = (s) => {
   mkdirSync(join(s.vars.SAGE_HOME, "p"), { recursive: true });

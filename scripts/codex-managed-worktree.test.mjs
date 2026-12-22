@@ -131,7 +131,7 @@ test("T119: protected endpoints, aliases, traversal and patch shapes refuse", as
     join(w.home, "config.toml"), join(w.home, "plugins", "new"), join(w.home, "cache", "new"), join(w.home, "sessions", "new"),
     w.home, join(w.linked, "protected-parent"), join(w.linked, "legacy-alias", "x"), join(w.dir, ".claude", "sage", "x"),
     join(w.linked, ".git"), join(w.main, ".git", "config"), join(w.env.SAGE_HOME, "x"), join(w.env.SAGE_SHARED_HOME, "x")]) {
-    assert.match(reason(await w.send(path)), /codex|protected|git/i, path);
+    assert.match(reason(await w.send(path)), /codex|protected|git|^sage: hard rule 1 /i, path);
   }
   assert.equal(await w.send(join(w.linked, "safe-link", "new")), undefined);
   assert.equal(await w.send(`${w.linked}/safe-link/../new`), undefined);
