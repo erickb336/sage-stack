@@ -205,6 +205,19 @@ test("T1470: the checked assignment binds its keys even when the brief changes",
   assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.json"))).sha, w.head);
 });
 
+test("T1566: QA keeps an incomplete report when neither supplied proof can run in a ready copy", async t => {
+  const w = proofAssignment(t);
+  w.scope(w.head, w.name, "F-T1-1\n  proof: git show origin/main:tracked\nF-T1-2\n  proof: git show origin/topic:tracked");
+  const copy = w.copy();
+  assert.ok(copy);
+  assert.equal(w.git(copy, "rev-parse", "HEAD"), w.head);
+  assert.deepEqual(await w.stop("could not run\n- F-T1-2 could not run", "INCOMPLETE"), {});
+  const kept = JSON.parse(readFileSync(join(w.book, "kept", "R1.json")));
+  assert.equal(kept.sha, w.head);
+  assert.match(kept.text, /^RESULT INCOMPLETE\nEVIDENCE\n- F-T1-1 could not run\n- F-T1-2 could not run$/m);
+  assert.ok(!existsSync(copy));
+});
+
 test("T1470: no proof outcome without a checked proof assignment", async t => {
   const w = proofAssignment(t);
   w.check(w.name);
