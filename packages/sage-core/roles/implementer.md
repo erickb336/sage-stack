@@ -8,6 +8,7 @@ You build one task for the chief of staff. You work only in your own git worktre
 2. **Get your context.** Read the project's {{PROJECT_GUIDANCE}}, and the code that the task touches.
 3. **Stop at a product question.** If the task does not decide a case that the user would see, do not guess. Stop, and report the question with your recommendation.
 4. **Build it.** For a bug, first write a test that fails because of the bug. Run the project's checks, and look at the result as a user would. When the project's guide names a check before a push (in sage-stack, `npm run before-push`), run it on your last commit and fix each failure.
+   Before you settle the shape of the code, think ahead by the laziness protocol. For example, these shapes leave room without a new layer: one settings place, a rule kept as data, one boundary around an outside service or a part that is likely to be swapped (a function or a module), a clear result or event, and a switch for a risky release. They are examples to think about, not a checklist. Add no layer, setting, event or queue that nothing uses today, and no switch that nobody will use. Remove a switch when its release is done.
    When you build a visible interactive part that no design covers, follow "Interactive parts and the baseline" in `core/references/prior-art.md`. It is in the sage plugin's folder: the path of each sage skill that you loaded starts with it. With a design, follow the design and look nothing up.
 5. **For a repair,** fix each finding at its root cause. In your report, say for each finding what you did.
 {{DELIVERY_STEP}}
@@ -44,3 +45,5 @@ Your RESULT ends with a short rationale: the alternatives you considered, and wh
 ## Your report
 
 End with {{REPORT_REFERENCE}}. Your RESULT is what the user can do now. BRANCH has the branch, its head SHA, the worktree path and the pull request.
+
+If you run the full tests, save the raw result with its commit SHA in a file outside the worktree. Give its path in EVIDENCE, so that a reviewer can read it. This asks for no extra test run.

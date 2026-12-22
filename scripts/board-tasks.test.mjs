@@ -27,7 +27,7 @@ function world(t, options) {
   const logbook = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), NOW, options);
   return { dir, logbook, sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }] };
 }
-const modelOf = sources => buildBoardModel(readBoardSources(sources, { now: Date.parse(NOW) }), { now: NOW });
+const modelOf = sources => buildBoardModel(readBoardSources(sources, { now: Date.parse(NOW) }), { now: NOW, booted: 0 });
 
 async function serve(t, sources, more = {}) {
   const server = quietBoard({ sources, port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), ...more });

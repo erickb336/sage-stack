@@ -73,7 +73,7 @@ A refused command keeps one row in the logbook's `refusals.jsonl`: the rule, the
 | **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, links to the products and real apps that it learns from, every state with sample data, and your choices |
 | **PE** (principal engineer) | Checks a plan or a design before the build: feasibility, data, risks, cost |
 | **Implementer** | Builds one task, runs the checks, opens the pull request, repairs findings. For an interactive part with no design, it first looks for an idea in recordings of real apps |
-| **Code reviewer** | Correctness, data safety, regressions, test evidence |
+| **Code reviewer** | Correctness, data safety, regressions, tests; uses the implementer's test evidence |
 | **Security reviewer** | Input at the boundaries, injection, secrets, access; uses the implementer's test evidence |
 | **UX reviewer** | The flow, the states, the copy and accessibility |
 | **QA** | Uses the implementer's test evidence, runs the real app, walks each changed flow as a person on a real project and reports each stuck point, and tries to break it |

@@ -110,6 +110,7 @@ export function handle(input, state, slots) {
 const FILLED = new WeakMap();
 
 const QUEUED = /^R[1-9]\d* is queued, place \d+ /m;
+const slotWaits = (tasks) => new Set((Array.isArray(tasks) ? tasks.filter(busy) : []).flatMap((task) => /--slot((?:\s+R[1-9]\d*)+)/.exec(task?.command)?.[1].trim().split(/\s+/) ?? []));
 const outText = (input) => String((typeof input.tool_response === "string" ? input.tool_response : input.tool_response?.stdout) ?? "");
 function queueNote(input, state, out, slots) {
   const event = input.hook_event_name;
@@ -125,7 +126,8 @@ function queueNote(input, state, out, slots) {
   const notes = fresh.map((r) => byLead(r)
     ? `sage: ${r.id} (${r.role} on ${r.task}) is admitted from the queue. lead-${r.task} added it, so the lead starts its agent: you do nothing.`
     : `sage: ${r.id} (${r.role} on ${r.task}) is admitted from the queue: start its agent now, by ${r.until}, or the run ends as failed and loses its place.`);
-  const mine = q.queued.filter((r) => !byLead(r)), waits = mine.map((r) => r.id), wait = waits.join(",");
+  const live = slotWaits(input.background_tasks), mine = q.queued.filter((r) => !byLead(r) && !live.has(r.id)), waits = mine.map((r) => r.id), wait = waits.join(",");
+  if (event === "Stop" && !wait) delete state.waited;
   if (event === "Stop" && !notes.length && waits.length && state.waited !== wait) {
     state.waited = wait;
     notes.push(`sage: ${waits.join(", ")} ${waits.length === 1 ? "is" : "are"} queued (place ${mine.map((r) => r.place).join(", ")}). Before you stop, run ${slotStep(waits, true)}. It ends when ${waits.length === 1 ? "it is" : "one of them is"} admitted, and its end wakes you to start the agent.`);
