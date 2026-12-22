@@ -6461,6 +6461,16 @@ for (const [name, place, files] of CUTS) test(`T1560: when the stop hook ${name}
   }
 });
 
+test("T1560: when the branch moved before the missed report is read, the verdict names only the head that the report gives", () => {
+  const { s, start, recorded, done } = reviewing(), seen = s.head(), git = (...args) => spawnSync("git", ["-C", s.dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).stdout.trim();
+  const named = start(says(LOWS.replace("BRANCH none", `BRANCH claude/t1 head ${seen}`))), unnamed = start(says(LOWS), "ux-reviewer");
+  git("branch", "-f", "claude/t1", git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "after the stop"));
+  assert.notEqual(s.head(), seen);
+  for (const { run } of [named, unnamed]) assert.equal(done(run), undefined);
+  assert.deepEqual([named, unnamed].map(({ run }) => recorded(run)[2]), [[["review-clean", seen]], []]);
+  assert.match(s.sage("run", "done", unnamed.run, "--status", "done", "--tokens", "5000"), /no verdict: .*names no full head SHA in BRANCH/);
+});
+
 const STOPPED_NOT = /'s helper has not stopped, or its own transcript shows no finished report, and its slot holds its lease for about \d+ more minute\(s\): wait for its stop, or ask your chief to end R\d+/;
 for (const [name, ...given] of [
   ["whose last text looks like a report, and that goes on with a tool", [...says(LOWS, null), ["assistant", [{ type: "tool_use", id: "b1", name: "Bash", input: {} }], { stop_reason: "tool_use" }]]],
