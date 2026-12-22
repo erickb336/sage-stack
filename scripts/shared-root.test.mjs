@@ -1723,7 +1723,7 @@ test("a writer that found an old logbook before the move and waited on its lock 
   const old = rowsIn(join(w.claudeDir, "tasks.tsv"));
   if (moved.code === 0) {
     assert.equal(wrote.code, 1, wrote.out);
-    assert.match(wrote.out, /this logbook moved to the shared root/);
+    assert.match(wrote.out, /this logbook moved to the shared root|the logbook is busy/, "on a busy Mac the writer can give up on the lock before the move ends: it still writes nothing");
     assert.equal(old.some((r) => r.title === "late"), false);
   } else {
     assert.equal(wrote.code, 0, wrote.out);
