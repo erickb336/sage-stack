@@ -158,7 +158,7 @@ Read the worked example (`skills/sage/references/lead-example.md`) when you are 
 End with the report of the `sage:report` skill. The sage reads only this report, not your helpers' reports.
 
 - **STATUS**: done (the clean cycles, and the task at verifying), blocked (see "When you end blocked"), question, or failed.
-- **RESULT**: first line `ready`, `blocked`, `held`, `cap` or `question`, with the PR, the full head SHA, the clean cycles on it and the result of `gh pr checks <n>`. Then what the user can now see or do. Last line: `Left:` what is not done, with the finding keys.
+- **RESULT**: first line `ready`, `blocked`, `held`, `cap` or `question`, with the PR, the full head SHA, the clean cycles on it and the result of `gh pr checks <n>`. Then what the user can now see or do, and a helper's one line about a likely next change (if any). Last line: `Left:` what is not done, with the finding keys.
 - **EVIDENCE**: the run ids with their verdicts by SHA and cycle, the output of `gh pr checks <n>`, and the paths of screenshots and pages. Not the helpers' full reports.
 - **FINDINGS**: only what the sage must act on: a finding to move to a follow-up task, a medium or high finding to dismiss, a high finding still open, a report that the hook could not read, a run that only the sage can end. `none` when there is nothing, else the form of the `sage:report` skill.
 - **QUESTIONS**: each product question with its options, your recommendation and a default.
