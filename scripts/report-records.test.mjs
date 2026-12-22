@@ -280,9 +280,14 @@ test("T1564: QA's two low findings keep their own rows and pass when a reviewer 
   assert.deepEqual(s.table("ledger").map(r => [r.run, r.kind]), [[qa.run, "qa-pass"]]);
 });
 
-function repairReview() {
+function repairReview(summary) {
   const s = setup();
-  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  const text = report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 });
+  if (summary) {
+    const run = s.keep("code-reviewer", text, s.h1);
+    s.asLead("finding", "add", "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", summary, "--run", run, "--class", "other");
+    s.asLead("run", "done", run, "--status", "done", "--tokens", "5000");
+  } else s.stop("code-reviewer", text, s.h1);
   proofFix(s, "F-T1-1", s.h1);
   s.asLead("round", "T1");
   const sha = s.commit("repair");
@@ -290,17 +295,32 @@ function repairReview() {
   return { s, sha };
 }
 
-test("F-T1564-4: a hand-recorded repeat of a closed repair still blocks the merge", () => {
+for (const mixed of [false, true]) test(`F-T1564-4: a hand-recorded repeat of a closed repair still blocks the merge (mixed: ${mixed})`, () => {
   const { s, sha } = repairReview();
   s.stop("code-reviewer", report({ result: "CLEAN", evidence: "F-T1-1 fixed", sha }), sha);
   const findings = MEDIUM.split("\n  proof:")[0].replace("K1 medium", "F-T1-1 low");
-  const run = s.keep("qa", report({ result: "PASS", findings, sha }), sha);
+  const run = s.keep("qa", report({ result: mixed ? "FAIL" : "PASS", findings: findings + (mixed ? K7 : ""), sha }), sha);
+  if (mixed) for (const [severity, summary] of [["low", "blank-row"], ["medium", "log-token"]])
+    s.asLead("finding", "add", "T1", "--source", "qa", "--severity", severity, "--summary", summary, "--run", run, "--class", "other");
   s.asLead("run", "done", run, "--status", "done", "--tokens", "5000");
+  if (mixed) {
+    const proof = s.stop("qa", report({ result: "PASS", evidence: "F-T1-3 not reproduced", sha }), sha);
+    s.asLead("finding", "triage", "T1", "F-T1-3", "dismiss", "--proof", proof.run);
+  }
   const verdict = ["verdict", "T1", "--sha", sha, "--run", run, "--pr", "7", "--cycle", "1", "--kind"];
   assert.match(s.leadNo(...verdict, "qa-pass"), /F-T1-1/);
   assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
   s.asLead(...verdict, "qa-fail");
-  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again]), [["F-T1-1", "open", "medium", run]]);
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again || ""]), [["F-T1-1", "open", "medium", run],
+    ...(mixed ? [["F-T1-2", "open", "low", ""], ["F-T1-3", "dismissed", "medium", ""]] : [])]);
+});
+
+test("F-T1564-5: a low at the same line keeps its own row when the reviewer confirms the repair", () => {
+  const { s, sha } = repairReview();
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: "\n- F-T1-1 low src/app.js:12 duplicate label", evidence: "F-T1-1 fixed", sha }), sha);
+  assert.deepEqual(s.table("findings").map(f => [f.status, f.severity, f.summary]), [
+    ["closed", "medium", "src/app.js:12 an empty name saves a blank row"], ["open", "low", "src/app.js:12 duplicate label"]]);
+  assert.match(review.out, /verdict review-clean/);
 });
 
 test("F-T1564-5: an unrelated low does not confirm the repair or lose its own row", () => {
@@ -313,11 +333,11 @@ test("F-T1564-5: an unrelated low does not confirm the repair or lose its own ro
   assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
 });
 
-for (const first of [true, false]) test(`T1564: QA repeats a repair without proof ${first ? "after" : "before"} the reviewer confirms it`, () => {
-  const { s, sha } = repairReview();
+for (const original of ["auto", "retained", "short"]) for (const first of [true, false]) test(`F-T1564-1: QA repeats the ${original} summary without proof ${first ? "after" : "before"} the reviewer confirms it`, () => {
+  const { s, sha } = repairReview(original === "auto" ? undefined : "blank-row");
   const confirm = () => s.stop("code-reviewer", report({ result: "CLEAN", evidence: "F-T1-1 fixed", sha }), sha);
   if (first) confirm();
-  const findings = MEDIUM.split("\n  proof:")[0].replace("K1 medium", "F-T1-1 low");
+  const findings = original === "short" ? "\n- F-T1-1 low blank-row" : MEDIUM.split("\n  proof:")[0].replace("K1 medium", "F-T1-1 low");
   const qa = s.stop("qa", report({ result: "PASS", findings, sha }), sha);
   if (!first) confirm();
   assert.equal(recordReport(s.project, { run: qa.run }, s.env), "");
@@ -357,8 +377,9 @@ for (const check of ["same proof", "no proof", "fixed"]) test(`T1564: a low with
   assert.equal(recordReport(s.project, { run: review.run }, s.env), "");
   assert.deepEqual(s.table("ledger").filter(r => r.sha === sha).map(r => r.kind), ["qa-pass", fixed ? "review-clean" : "findings"]);
   const [repair, ...lows] = s.table("findings");
-  assert.deepEqual([repair.status, repair.severity, repair.again || ""], [fixed ? "closed" : "open", "medium", fixed ? "" : review.run]);
-  assert.deepEqual(lows.map(f => f.summary), fixed ? ["missing space", "duplicate label"] : ["missing space"]);
+  assert.deepEqual([repair.status, repair.severity, repair.again || ""], [fixed ? "closed" : "open", "medium", check === "same proof" ? review.run : ""]);
+  assert.deepEqual(lows.map(f => f.summary), check === "same proof" ? ["missing space"] :
+    ["missing space", fixed ? "duplicate label" : "src/app.js:12 the blank row still saves"]);
   if (!fixed) assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
 });
 
