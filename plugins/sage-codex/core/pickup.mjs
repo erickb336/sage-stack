@@ -88,7 +88,7 @@ export function pickupsOf(decisions) {
     seen.add(once);
     if (!events.has(key)) events.set(key, { at: row.at, to: h.to, toProvider: h.toProvider, tasks: 0, gates: 0, queued: 0, sources: [], lost: [] });
     const event = events.get(key), count = (ids) => (Array.isArray(ids) ? ids.length : 0);
-    const source = { from: h.from, fromProvider: h.fromProvider, tasks: h.tasks.length, gates: count(h.gates), queued: count(h.queued), passedOn: !FREE.includes(h.reason) && h.from !== h.to };
+    const source = { from: h.from, fromProvider: h.fromProvider, tasks: h.tasks.length, gates: count(h.gates), queued: count(h.queued), passedOn: !row.task && !FREE.includes(h.reason) && h.from !== h.to };
     for (const kind of ["tasks", "gates", "queued"]) event[kind] += source[kind];
     event.sources.push(source);
     event.lost.push(...(Array.isArray(h.lost) ? h.lost : []));

@@ -259,6 +259,17 @@ for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
   });
 }
 
+test("F-T1581-2: after another session takes 1 of a stopped chief's 3 tasks, the board does not say that its work passed on", (t) => {
+  const s = two(t), { w, c1, c2 } = s;
+  for (const title of ["a", "b", "c"]) s.add(c1, title);
+  w.record("C1", stopped);
+  c2("pickup", "T1");
+  const now = Date.now(), overview = boardOverview(buildBoardModel(readBoardSources([{ id: "shared", path: w.env.SAGE_SHARED_HOME, label: "shared" }], { now }), { now: new Date(now).toISOString() }));
+  const chief = overview.chiefs.find((c) => c.id === "C1");
+  assert.deepEqual([chief.stopped, chief.tasks, chief.passedOn], [true, 2, null]);
+  assert.ok(!/passed on/.test(sessionRow(chief, now, hhmm, hhmm).sub));
+});
+
 test("T1581 test 5: at the next write, 20 running runs of a stopped session free their places, and its tasks and task questions stay", (t) => {
   const s = two(t, claude), { w, c1, c2 } = s;
   c1("config", "max_agents=20");
