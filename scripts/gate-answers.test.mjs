@@ -139,35 +139,15 @@ for (const provider of ["claude", "codex"]) {
     const choice = provider === "claude" && card();
     act("run", "add", "T1", "--role", "designer");
     assert.equal(claude.read(w.dir, "runs")[1].status, "running");
-    assert.match(design?.reason ?? "", /\bT1\b/);
-    if (provider === "claude") assert.equal(choice, "deny");
+    assert.equal(design?.decision, undefined);
+    if (provider === "claude") assert.equal(choice, undefined);
     act("run", "done", "R2", "--status", "done", "--tokens", "100");
     act("config", "max_agents=1");
     assert.equal(w.stop()?.decision, undefined, "the PE needs an agent slot");
     if (provider === "claude") assert.equal(card(), undefined);
     act("config", "max_agents=4");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "the PE has a place again");
+    assert.equal(w.stop()?.decision, undefined, "a free place does not trigger another turn");
     assert.match(act("run", "add", "T1", "--role", "pe"), /running · pe on T1/);
-  });
-  test(`T1462 ${provider}: the approved pilot can start its PE, and its lead waits for a place`, t => {
-    const w = waiting(t, provider, { question: false });
-    const act = (...args) => w.as(provider, ...args);
-    w.add(provider, "--add", "pe", "--why", "check the new rule before the build");
-    w.add();
-    act("milestone", "propose", "--name", "M", "--goal", "g", "--pilot", "T1", "--tasks", "T2");
-    act("gate", "answer", "G1", "--option", "1");
-    w.ready(other(provider));
-    w.as(other(provider), "run", "add", "T3", "--role", "lead");
-    act("config", "max_agents=4");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
-    act("task", "T1", "set", "state=briefed");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "the direct PE is still due");
-    act("run", "add", "T1", "--role", "pe");
-    act("run", "done", "R2", "--status", "done", "--tokens", "100");
-    act("config", "max_agents=1");
-    assert.equal(w.stop()?.decision, undefined, "the other chief's lead fills the one place");
-    act("config", "max_agents=2");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
   });
   test(`T1462 ${provider}: a new brief replaces the old lead but never retries a refusal`, t => {
     const w = waiting(t, provider, { question: false });
@@ -176,7 +156,7 @@ for (const provider of ["claude", "codex"]) {
     w.as(provider, "run", "add", "T1", "--role", "lead");
     w.as(provider, "task", "T1", "set", "state=briefed", "--why", "the plan changed");
     assert.equal(claude.read(w.dir, "runs")[0].status, "blocked");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
+    assert.equal(w.stop()?.decision, undefined);
     w.as(provider, "run", "add", "T1", "--role", "lead");
     w.as(provider, "run", "done", "R2", "--status", "blocked", "--tokens", "100", "--report", "required read refused");
     assert.equal(w.stop()?.decision, undefined);
@@ -196,133 +176,89 @@ for (const provider of ["claude", "codex"]) {
     w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--run", "R1", "--question", "Which name?", "--options", "short|long", "--recommend", "short");
     assert.doesNotMatch(w.stop({ background_tasks: [{ status: "running" }] })?.reason ?? "", /\bT1\b/);
     w.as(provider, "gate", "answer", "G1", "--option", "1");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
+    assert.equal(w.gate("G1").run, "R1");
     question("R2", "R3");
     assert.equal(w.stop()?.decision, undefined, "the first answer does not solve the next question");
     w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--question", "Which color?", "--options", "red|blue", "--recommend", "red");
     w.as(provider, "gate", "answer", "G2", "--option", "2");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/, "a question without --run");
+    assert.equal(w.gate("G2").picked.question, "R2");
     question("R4");
     assert.equal(w.stop()?.decision, undefined, "an answer without --run also applies only once");
   });
-  test(`T1462 ${provider}: full capacity still allows the chief to check a verified PR`, t => {
+  test(`T1565 ${provider}: a verified change alone does not call for another check`, t => {
     const w = waiting(t, provider, { question: false });
     verified(w, provider);
-    w.ready();
-    w.ready(other(provider));
-    w.as(other(provider), "run", "add", "T3", "--role", "lead");
-    w.as(provider, "config", "max_agents=1");
-    const out = w.stop();
-    assert.match(out?.reason ?? "", /\bT1\b/);
-    assert.doesNotMatch(out.reason, /\bT[23]\b/, "the other chief's lead fills the one place");
+    assert.equal(w.stop()?.decision, undefined);
     assert.equal(w.task("T1").state, "verified");
     w.as(provider, "task", "T1", "set", "state=pr-ready");
-    assert.match(w.stop()?.reason ?? "", /\bT1\b/);
-    w.as(provider, "gate", "add", "--message", QUESTION, "T1", "--question", "Which name?", "--options", "short|long", "--recommend", "short");
-    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
+    assert.equal(w.stop()?.decision, undefined);
+    assert.equal(w.task("T1").state, "pr-ready");
   });
-  test(`T1462 ${provider}: a switch acknowledgement alone leaves briefed work`, t => {
+  test(`T1565 ${provider}: a switch acknowledgement ends once even with briefed work`, t => {
     const w = waiting(t, provider, { question: false, beforeSwitch: ready => ready() });
     const ack = { last_assistant_message: "Enabled." };
-    assert.match(w.stop(ack)?.reason ?? "", /\bT1\b/);
+    assert.equal(w.stop(ack)?.reason, undefined);
+    assert.equal(w.stop(ack)?.decision, undefined);
     assert.equal(w.stop({ ...ack, stop_hook_active: true })?.decision, undefined);
     assert.deepEqual(claude.read(w.dir, "runs"), []);
   });
-  test(`T1462 ${provider}: ordinary completion after a local refusal leaves independent work`, t => {
+  test(`T1565 ${provider}: an owner pause leaves held, active and briefed tasks alone`, t => {
     const w = waiting(t, provider, { question: false });
-    w.say("ordinary-turn", "Continue with the sample and contract.");
-    const act = (...args) => w.as(provider, ...args);
-    act("task", "add", "--title", "review sample", "--name", tname(), "--size", "investigate", "--priority", "P2");
-    for (const state of ["briefed", "building", "reviewing", "verifying"]) act("task", "T1", "set", "state=" + state);
-    act("verdict", "T1", "--kind", "evidence-clean");
-    act("task", "T1", "set", "state=concluded");
     w.ready();
-    act("run", "add", "T2", "--role", "lead");
-    act("run", "done", "R1", "--status", "blocked", "--tokens", "100", "--report", "Local check refused");
-    const end = { last_assistant_message: "The sample review is complete. A local check was refused." };
-    assert.equal(w.stop(end)?.decision, undefined);
+    w.as(provider, "task", "T1", "set", "state=building");
+    w.as(provider, "task", "T1", "set", "state=held");
     w.ready();
-    const out = w.stop(end);
-    assert.equal(out?.decision, "block");
-    assert.match(out.reason, /\bT3\b/);
-    assert.doesNotMatch(out.reason, /\bT[12]\b|--gates/);
-    assert.equal(w.stop({ ...end, stop_hook_active: true })?.decision, undefined);
-    assert.deepEqual(claude.read(w.dir, "runs").map(r => r.status), ["blocked"]);
+    w.as(provider, "run", "add", "T2", "--role", "lead");
+    w.ready();
+    w.say("pause", "Pause work until I return.");
+    const before = claude.read(w.dir, "runs");
+    assert.equal(w.stop({ background_tasks: [{ status: "running" }], last_assistant_message: "Paused." })?.decision, undefined);
+    assert.deepEqual(claude.read(w.dir, "runs"), before);
+    assert.equal(w.task("T1").state, "held");
+    assert.equal(w.task("T3").state, "briefed");
   });
-  test(`T1462 ${provider}: framing another task alone does not make it ready`, t => {
-    const w = waiting(t, provider);
-    w.add();
-    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
-  });
-  test(`T1462 ${provider}: only the approved pilot can start, unless parked`, t => {
-    const w = waiting(t, provider, { question: false });
-    w.add();
-    w.add();
-    w.as(provider, "milestone", "propose", "--name", "M", "--goal", "g", "--pilot", "T1", "--tasks", "T2");
-    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
-    w.as(provider, "gate", "answer", "G1", "--option", "1");
-    const out = w.stop();
-    assert.match(out?.reason ?? "", /\bT1\b/);
-    assert.doesNotMatch(out.reason, /\bT2\b/);
-    w.as(provider, "task", "T1", "set", "priority=P3");
-    assert.equal(w.stop()?.decision, undefined);
-  });
-  test(`T1462 ${provider}: an open question holds only its task at Stop`, t => {
+  test(`T1565 ${provider}: a question with unrelated work stays open for one direct answer`, t => {
     const w = waiting(t, provider);
     w.ready();
+    const before = w.gate("G1");
+    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined, "no wait while work runs");
     const out = w.stop();
-    assert.equal(out?.decision, "block");
-    assert.match(out.reason, /\bT2\b/);
     if (provider === "claude") {
-      assert.match(out.reason, /\bT2\b[\s\S]*only if[\s\S]*--gates C1/i, "keep the wait if the chief finds a missing tool");
+      assert.equal(out.decision, "block");
+      assert.match(out.reason, /^sage: G1 waits for the owner.*--gates C1/s);
       assert.equal(out.reason.match(/--gates/g).length, 1);
-    } else assert.doesNotMatch(out.reason, /--gates/);
+      assert.doesNotMatch(out.reason, /\bT2\b/);
+    } else assert.equal(out, null);
+    assert.equal(w.stop()?.decision, undefined, "no competing reply on the next Stop");
     assert.equal(w.stop({ stop_hook_active: true })?.decision, undefined);
-    assert.equal(w.gate("G1").answer, "");
+    assert.deepEqual(w.gate("G1"), before);
     assert.deepEqual(claude.read(w.dir, "runs"), []);
     assert.equal(w.stop({ agent_id: "agent-1" })?.decision, undefined);
-    w.as(provider, "gate", "answer", "G1", "--option", "1");
-    const after = w.stop();
-    assert.match(after?.reason ?? "", /\bT2\b/);
-    assert.doesNotMatch(after.reason, /\bG1\b/);
-  });
-  test(`T1462 ${provider}: only the chief's independent work counts`, t => {
-    const w = waiting(t, provider);
-    const first = w.stop();
-    if (provider === "claude") assert.match(first.reason, /--gates C1/);
-    else assert.equal(first?.decision, undefined);
-    w.ready(other(provider));
-    w.ready(provider, "--waits", "T1");
-    w.add();
-    w.as(provider, "task", "T4", "set", "state=abandoned");
+    assert.equal(w.as(provider, "gate", "answer", "G1", "--option", "1", "--via", provider + "-card"), "G1 answered · short");
     assert.equal(w.stop()?.decision, undefined);
-    w.as(provider, "task", "T3", "set", "waits=none");
-    assert.match(w.stop().reason, /\bT3\b/);
-    w.as(provider, "run", "add", "T3", "--role", "lead");
-    assert.equal(w.stop()?.decision, undefined, "no second lead");
-    w.as(provider, "run", "done", "R1", "--status", "failed", "--why", "required read failed");
-    assert.equal(w.stop()?.decision, undefined, "do not repeat a failed run");
+    assert.match(w.refused(provider, "gate", "answer", "G1", "--option", "2"), /first answer wins/);
+    assert.equal(w.gate("G1").answer, "short");
+    assert.deepEqual(w.decisions().filter(d => d.startsWith("Which name? →")), ["Which name? → short"]);
   });
-  test(`T1462 ${provider}: limits, an explicit off and disabled mode`, t => {
-    const w = waiting(t, provider);
-    const stop = () => w.stop({ background_tasks: [{ status: "running" }] });
+  test(`T1565 ${provider}: work can proceed without a reminder after a local refusal`, t => {
+    const w = waiting(t, provider, { question: false });
+    w.say("work", "Continue the agreed work.");
     w.ready();
-    w.ready(other(provider));
-    w.as(other(provider), "run", "add", "T3", "--role", "lead");
-    w.as(provider, "config", "max_agents=1");
-    assert.equal(stop()?.decision, undefined, "this Mac's agents fill the cap");
-    w.as(provider, "config", "max_agents=4");
-    assert.match(stop().reason, /\bT2\b/);
-    HOOKS[provider].say(w, "autopilot off");
-    assert.equal(stop()?.decision, undefined);
-    HOOKS[provider].say(w, "sage mode off");
+    w.as(provider, "run", "add", "T1", "--role", "lead");
+    w.as(provider, "run", "done", "R1", "--status", "blocked", "--tokens", "100", "--report", "Local check refused");
+    w.ready();
+    assert.equal(w.stop({ last_assistant_message: "A local check was refused." })?.decision, undefined);
+    assert.match(w.as(provider, "run", "add", "T2", "--role", "lead"), /running · lead on T2/);
+    assert.deepEqual(claude.read(w.dir, "runs").map(r => r.status), ["blocked", "running"]);
+  });
+  test(`T1565 ${provider}: the chief can end the turn with only sage enabled or with both switches off`, t => {
+    const w = waiting(t, provider, { question: false });
+    w.ready();
+    assert.match(contextOf(w.say("manual", "autopilot off")), /autopilot is off/i);
     assert.equal(w.stop()?.decision, undefined);
-  });
-  test(`T1462 ${provider}: a required logbook read fails`, t => {
-    const w = waiting(t, provider);
-    w.ready();
-    writeFileSync(join(w.dir, "runs.tsv"), "broken");
-    assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
+    w.say("off", "sage mode off");
+    assert.equal(w.stop()?.decision, undefined);
+    assert.deepEqual(claude.read(w.dir, "runs"), []);
   });
   for (const leadFirst of [true, false]) test(`T1462 ${provider}: a disconnected lead stays blocked when the ${leadFirst ? "lead" : "helper"} ends first`, t => {
     const w = waiting(t, provider);
@@ -336,29 +272,15 @@ for (const provider of ["claude", "codex"]) {
     t.mock.timers.tick(2000);
     (leadFirst ? helper : lead)();
     assert.equal(w.stop({ background_tasks: [{ status: "running" }] })?.decision, undefined);
+    assert.deepEqual(claude.read(w.dir, "runs").map(r => r.status), ["blocked", "done"]);
   });
 }
 
-test("T1462 Claude: a conditional wait leaves the normal wait available after independent work", t => {
-  const w = waiting(t, "claude");
-  w.ready();
-  const busy = { background_tasks: [{ status: "running" }] };
-  assert.doesNotMatch(w.stop(busy).reason, /--gates/);
-  assert.match(w.stop().reason, /--gates C1/);
-  w.as("claude", "run", "add", "T2", "--role", "lead");
-  assert.equal(w.stop(busy)?.decision, undefined);
-  w.as("claude", "run", "done", "R1", "--status", "blocked", "--tokens", "100", "--report", "Missing tool");
-  const idle = w.stop();
-  assert.match(idle.reason, /--gates C1/);
-  assert.doesNotMatch(idle.reason, /\bT2\b/);
-  assert.equal(w.stop()?.decision, undefined, "no second wait");
-});
-
-test("T1462 Codex: only the active turn can continue work", t => {
+test("T1565 Codex: the active turn, a completed turn and an unknown turn end quietly", t => {
   const w = waiting(t, "codex");
   w.ready();
   w.say("current-turn", "Continue");
-  assert.match(w.stop()?.reason ?? "", /\bT2\b/);
+  assert.equal(w.stop()?.decision, undefined);
   assert.equal(w.stop({ turn_id: "owner-turn" })?.decision, undefined, "completed turn");
   assert.equal(w.stop({ turn_id: undefined })?.decision, undefined, "unknown turn");
 });
@@ -373,18 +295,20 @@ test("T1462 Codex: an aborted turn or a missing owner record cannot continue wor
   assert.equal(w.stop({ turn_id: "turn-2" })?.decision, undefined);
 });
 
-test("T1462 Claude: use text when a choice card would hold independent work", t => {
+test("T1565 Claude: only a live run of this chief holds a choice card", t => {
   const w = waiting(t, "claude");
   const ask = () => claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput;
   assert.equal(ask()?.permissionDecision, undefined);
   w.add();
   assert.equal(ask()?.permissionDecision, undefined, "framing alone leaves the card free");
   w.as("claude", "task", "T2", "set", "state=briefed");
-  const answer = ask();
-  assert.equal(answer?.permissionDecision, "deny");
-  assert.match(answer.permissionDecisionReason, /text/);
+  assert.equal(ask()?.permissionDecision, undefined, "briefed work alone leaves the card free");
   w.as("claude", "run", "add", "T2", "--role", "lead");
-  assert.equal(ask()?.permissionDecision, "deny", "a running lead still needs the chief");
+  const answer = ask();
+  assert.equal(answer?.permissionDecision, "deny", "a running lead still needs the chief");
+  assert.match(answer.permissionDecisionReason, /text/);
+  w.as("claude", "run", "done", "R1", "--status", "done", "--tokens", "100");
+  assert.equal(ask()?.permissionDecision, undefined);
 });
 
 test("both chiefs are registered at sage mode on: C1 in Claude and C2 in Codex", (t) => {
@@ -448,9 +372,10 @@ test("T1156 F-T1156-40, T1219: in an archived project, every owner write (gate a
 
 for (const owning of ["claude", "codex"]) {
   test(`a board answer only records; the ${owning} chief's hook applies it at its next step and records the pickup, and the other chief's hook leaves it`, (t) => {
-    const w = shared(t);
+    const w = waiting(t, owning, { question: false });
     const me = w.chiefs[owning];
-    w.as(owning, "task", "add", "--name", tname(), "--title", "a", ...ADD);
+    w.ready();
+    w.ready();
     w.as(owning, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
     const said = w.owner(other(owning), "gate", "answer", "G1", "--option", "2", "--via", "board");
     assert.match(said, new RegExp(`^G1 recorded · no · from the board, at ${STAMP}\\. It acts when ${me} \\(${owning}\\) picks it up at its next ${owning === "codex" ? "turn: a message in its chat, or its next tool call" : "step"}; until then, sage gate undo G1 takes it back\\.$`));
@@ -468,8 +393,9 @@ for (const owning of ["claude", "codex"]) {
     g = w.gate("G1");
     assert.equal(g.answer, "no");
     assert.deepEqual([g.answered.via, g.answered.at, "answer" in g.answered, g.picked.chief], ["board", w.gate("G1").answered.at, false, me]);
-    assert.ok(w.decisions().includes("Ship it? → no"));
     assert.equal(contextOf(HOOKS[owning].step(w)), "", "a pickup happens once");
+    assert.equal(w.stop()?.decision, undefined, "unrelated work does not cause another prompt after pickup");
+    assert.deepEqual(w.decisions().filter(d => d.startsWith("Ship it? →")), ["Ship it? → no"]);
     assert.match(w.refused(other(owning), "gate", "undo", "G1"), new RegExp(`^G1 has the board answer "no", and ${me} picked it up at ${STAMP}, so it acted already: an undo works only before the pickup\\. Nothing changed\\.$`));
   });
 }

@@ -3630,48 +3630,10 @@ function ownGates(project, { native, chief } = {}, env = process.env) {
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
 
-function nextSlot(task, peDone) {
-  if (task.pr && ["verified", "pr-ready"].includes(task.state)) return "chief";
-  const route = list(task.route);
-  if (!route.includes("build") || task.state === "designing") return "agent";
-  if (task.state === "framed" && route.includes("design")) return "agent";
-  if (["framed", "briefed"].includes(task.state) && route.includes("pe") && !route.includes("design")
-    && !peDone.has(task.id)) return "agent";
-  return "lead";
-}
-
-function workBeforeWait(input, state, env = process.env, { holdsTurn } = {}) {
-  if (!state.sage || !state.autopilot || input.stop_hook_active || !input.session_id || !input.cwd) return "";
-  try {
-    const project = realpathSync.native(input.cwd);
-    const { dir, me, open } = ownGates(project, { native: input.session_id }, env);
-    if (!me || archivedIn(dir)) return "";
-    const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
-    if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
-    const peDone = new Set(runs.filter(r => r.role === "pe" && r.status === "done").map(r => r.task));
-    const room = macRunning(dir, env, runs) + queueOrder(runs).length < agentCap(dir, env);
-    const canStart = role => role === "chief" || room;
-    const tasks = read(dir, "tasks"), gates = read(dir, "gates");
-    const decisions = read(dir, "decisions");
-    const graph = waitGraph(tasks, read(dir, "milestones"), gates, decisions);
-    const waiting = new Set(gates.filter(g => !g.answer).map(g => g.task));
-    const stopped = new Set(live.map(r => r.task));
-    for (const r of latestStops(runs)) {
-      if (r.status === "blocked" && r.role === "lead" && decisions.some(d =>
-        d.task === r.task && d.at === r.ended && d.decision === rebriefEnd(r))) continue;
-      if (r.status === "question" && gates.some(g => g.task === r.task && g.answer &&
-        (g.run || pickedOf(g)?.question) === r.id)) continue;
-      stopped.add(r.task);
-    }
-    const available = tasks.filter(t => t.chief === me && STATES.includes(t.state) && t.priority !== "P3"
-      && (t.state !== "framed" || graph.milestones.get(t.milestone)?.state === "active")
-      && !STOP_STATES.includes(t.state) && t.state !== "awaiting-you" && !offerOf(t)
-      && !waiting.has(t.id) && !openTakeovers(gates, t).length && !unmetWaits(t, graph).length
-      && !stopped.has(t.id) && canStart(nextSlot(t, peDone)));
-    if (!available.length || !autopilotOf(dir, me, env, input.turn_id)) return "";
-    const pending = open.length ? `Keep ${open.join(", ")} open until answered. ` : "";
-    return `sage: ${pending}Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. Respect the owner's stop. Skip any step that lacks approval, a required read, a tool or room under the host limits. Never retry a refusal or repeat a repair. Continue only agreed work in this turn. Keep all approvals, reviews and merge checks. If nothing can proceed, end the turn.`;
-  } catch { return ""; }
+function hasLiveRun(project, native, env = process.env) {
+  const { dir, shared } = locate(project, env);
+  const me = shared && rowOf(dir, native)?.id;
+  return !!me && !archivedIn(dir) && read(dir, "runs").some(r => r.chief === me && LIVE.includes(r.status));
 }
 
 function pickupAnswers(project, native, env = process.env) {
@@ -4902,5 +4864,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, hasLiveRun, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }
