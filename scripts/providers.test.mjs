@@ -205,7 +205,7 @@ test("T51: built hook normalizes agent stash, process, reader and writer executa
   t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   const decide = command => hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-    agent_id: "fixture", agent_type: "sage:implementer", tool_input: { command } }, { sage: true }, { touch() {} });
+    agent_id: "fixture", agent_type: "sage:implementer", tool_input: { command } }, { sage: true }, { bind() {} });
   for (const executable of ["GIT", "Git.exe", "/opt/homebrew/bin/GIT", "'/tools/Git.EXE'"]) {
     assert.match(decide(`${executable} stash`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /never runs git stash/, executable);
     assert.notEqual(decide(`${executable} status`)?.hookSpecificOutput?.permissionDecision, "deny", executable);
@@ -244,7 +244,7 @@ test("T49: built Claude hook protects the logbook from output writers while pres
     for (const form of forms) {
       const command = form(`${logbook}/tasks.tsv`);
       const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-        tool_input: { command }, ...actor }, { sage: true }, { touch() {} });
+        tool_input: { command }, ...actor }, { sage: true }, { bind() {} });
       assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", `${actor.agent_id ?? "chief"}: ${command}`);
       assert.match(result.hookSpecificOutput.permissionDecisionReason, /logbook/);
     }
@@ -264,12 +264,12 @@ test("T49: built Claude hook protects the logbook from output writers while pres
   for (const [actor, sage] of [[{}, false], [{ agent_id: "fixture-child", agent_type: "sage:implementer" }, true]]) {
     for (const command of commands) {
       const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-        tool_input: { command }, ...actor }, { sage }, { touch() {} });
+        tool_input: { command }, ...actor }, { sage }, { bind() {} });
       assert.notEqual(result?.hookSpecificOutput?.permissionDecision, "deny", `${actor.agent_id ?? "chief"}: ${command}: ${JSON.stringify(result)}`);
     }
   }
   const get = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-    tool_input: { command: "gh api -X GET repos/o/r/contents/file -f ref=main" } }, { sage: true }, { touch() {} });
+    tool_input: { command: "gh api -X GET repos/o/r/contents/file -f ref=main" } }, { sage: true }, { bind() {} });
   assert.notEqual(get?.hookSpecificOutput?.permissionDecision, "deny");
   for (const broken of [false, true]) {
     const f = isolated(t, "claude"), logbook = join(f.dir, "logbook"); mkdirSync(logbook);
@@ -280,7 +280,7 @@ test("T49: built Claude hook protects the logbook from output writers while pres
       for (const actor of [{}, { agent_id: "fixture-child", agent_type: "sage:implementer" }]) {
         const command = broken ? `curl -o ${logbook}/tasks.tsv https://example.invalid` : `curl -o ${logbook}/tasks.tsv 'open`;
         const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-          tool_input: { command }, ...actor }, { sage: true }, { touch() {} });
+          tool_input: { command }, ...actor }, { sage: true }, { bind() {} });
         assert.equal(result?.hookSpecificOutput?.permissionDecision, broken || !actor.agent_id ? "deny" : undefined, `${broken}: ${JSON.stringify(result)}`);
       }
     } finally { if (previous === undefined) delete process.env.SAGE_HOME; else process.env.SAGE_HOME = previous; }
@@ -805,7 +805,7 @@ test("T42: shared push policy recognizes executable spelling in the bundled core
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   for (const command of ["GIT push origin main", "Git.exe push --force origin Topic"]) {
     const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-      tool_input: { command } }, { sage: true }, { touch() {} });
+      tool_input: { command } }, { sage: true }, { bind() {} });
     assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", command);
   }
 });
