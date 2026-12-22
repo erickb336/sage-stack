@@ -170,6 +170,27 @@ test("T1057: a queued Claude chief is told once at its stop to wait in the backg
   assert.match(w.hook({ hook_event_name: "Stop", last_assistant_message: "The QA run starts." })?.reason ?? "", /^sage: R4 \(qa on T1\) is admitted from the queue: start its agent now/, "an untold admission blocks the stop, so the chief starts the agent");
 });
 
+test("T1573: the stop asks for a slot wait only for the queued runs that no live wait covers, and once until a wait covers them", (t) => {
+  const w = world(t);
+  shared(w);
+  for (let i = 0; i < 3; i++) w.claude("run", "add", "T1", "--role", "qa");
+  w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  const queue = () => w.hook({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "sage run add" }, tool_response: { stdout: w.claude("run", "add", "T1", "--role", "qa") } });
+  const wait = (runs, status = "running") => ({ id: `b-${runs}`, type: "shell", status, description: "Wait for a free place", command: `node "${WAIT}" --slot ${runs}` });
+  const asks = (tasks, more = {}) => /Before you stop, run .* --slot ((?:R\d+ ?)+) in the project's folder/.exec(w.hook({ hook_event_name: "Stop", last_assistant_message: "Waiting.", ...(tasks && { background_tasks: tasks }), ...more })?.reason)?.[1];
+  queue();
+  assert.equal(asks([wait("R4")]), undefined, "the chief's own wait runs, so the hook asks for none");
+  assert.equal(asks([wait("R4", "completed")]), "R4", "the wait ended and the run still waits");
+  assert.equal(asks([], { stop_hook_active: true }), undefined, "it never asks twice in a row for the same runs");
+  assert.equal(asks([wait("R4")]), undefined);
+  assert.equal(asks([wait("R40"), wait("R5"), { id: "b1", type: "shell", status: "running", command: "npm test" }]), "R4", "a live wait of another run covers nothing, also when its id starts with the same digits");
+  queue();
+  assert.equal(asks([wait("R4")]), "R5", "it names only the run that no wait covers");
+  assert.equal(asks([wait("R4 R5")]), undefined, "one wait can cover more runs");
+  assert.equal(asks(undefined), "R4 R5", "a Claude Code with no background_tasks: the hook asks once, as before");
+  assert.equal(asks(undefined), undefined);
+});
+
 test("T1057: an admitted run whose agent does not start within 10 minutes ends as failed, and the next queued run takes its place", (t) => {
   const w = world(t);
   shared(w);
