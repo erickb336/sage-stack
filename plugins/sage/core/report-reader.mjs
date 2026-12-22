@@ -144,14 +144,16 @@ export function stopReason(text, cwd, { who, proof = true }) {
   const { problem } = readReport(text), unproved = proof ? proofProblem(text, cwd) : undefined;
   return [problem && `sage: ${who} cannot read your report: ${problem}. ${READ_RULE}`, unproved && `sage: ${unproved}. ${PROOF_RULE}`].filter(Boolean).join(" ") || undefined;
 }
-const PROOF_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run)(?![\p{L}\p{N}])/iu;
-const FIX_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+fixed|fixed)(?![\p{L}\p{N}])/iu;
+const keyLine = (outcome) => new RegExp(/^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)*[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*/.source + String.raw`(${outcome})(?![\p{L}\p{N}])`, "iu");
+const PROOF_LINE = keyLine(String.raw`not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run`);
+const FIX_LINE = keyLine(String.raw`not[ \t]+fixed|fixed`);
+const evidenceOf = (text) => fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines]).map((line) => line.slice(0, LINE_MAX));
 function outcomes(text, form, strict) {
   const results = new Map();
   let malformed;
-  for (const line of fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines])) {
-    const [, key, outcome] = form.exec(line.slice(0, LINE_MAX)) ?? [];
-    if (!/\d/.test(key)) { if (strict) malformed ??= /^(?:[-*+]\s+)?(F-T\d+-\d+)\b/.exec(line)?.[1]; }
+  for (const line of evidenceOf(text)) {
+    const [, key, outcome] = form.exec(line) ?? [];
+    if (!/\d/.test(key)) { if (strict) malformed ??= /^(?:[-*+]\s+)*(F-T\d+-\d+)\b/.exec(line)?.[1]; }
     else if (!results.has(key)) results.set(key, outcome.toLowerCase().replace(/[ \t]+/g, " "));
     else if (strict) results.set(key, undefined);
   }
@@ -160,6 +162,10 @@ function outcomes(text, form, strict) {
 }
 export const proofResults = (text) => outcomes(text, PROOF_LINE, true);
 export const fixResults = (text) => outcomes(text, FIX_LINE, false);
+export const unreadFix = (text, key) => evidenceOf(text).find((line) => {
+  const words = line.split(/[^\w-]+/);
+  return words.includes(key) && words.includes("fixed") && !words.includes("not");
+})?.trim().slice(0, 80);
 
 export function branchCommits(text) {
   const branch = fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "BRANCH").flatMap((f) => [f.rest, ...f.lines]).join("\n");

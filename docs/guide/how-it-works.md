@@ -42,9 +42,9 @@ So a Claude chief and a Codex chief can work on one project, and one board shows
 | --- | --- |
 | **Chief of staff** | Frames the work, picks routes, writes briefs, records results, asks you the questions |
 | **Lead** | Runs one task's pull request from the build to its clean cycles, with its own implementer, reviewers and QA |
-| **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, every state with sample data, and your choices |
+| **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, links to the products and real apps that it learns from, every state with sample data, and your choices |
 | **PE** (principal engineer) | Checks a plan or a design before the build: feasibility, data, risks, cost |
-| **Implementer** | Builds one task, runs the checks, opens the pull request, repairs findings |
+| **Implementer** | Builds one task, runs the checks, opens the pull request, repairs findings. For an interactive part with no design, it first looks for an idea in recordings of real apps |
 | **Code reviewer** | Correctness, data safety, regressions, test evidence |
 | **Security reviewer** | Input at the boundaries, injection, secrets, access; uses the implementer's test evidence |
 | **UX reviewer** | The flow, the states, the copy and accessibility |
