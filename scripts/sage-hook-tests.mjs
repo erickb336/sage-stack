@@ -6396,6 +6396,10 @@ test("T1560: a review that stops while the logbook is busy says that its report 
   assert.match(out, new RegExp(`^${reviewer} stopped · code-reviewer · CLEAN · .* · recorded: no finding · verdict review-clean, cycle 1$`, "m"));
   assert.match(out, new RegExp(`^${qa} stopped · qa · a report · .* · recorded: no finding · verdict qa-pass, cycle 1$`, "m"));
   assert.match(out, /^No helper of R1 runs\.$/m);
+  const other = liveHelper(s, "security-reviewer", { cwd: s.dir }), refused = new RegExp(`sage: ${other}'s report is not kept: ${other} already has a kept report`);
+  keepReport(s.dir, { task: "T1", run: other, role: "security-reviewer", text: "an earlier report" }, s.vars);
+  assert.match(s.send(ended(`child-${other}`, "sage:security-reviewer", { cwd: s.dir, last_assistant_message: cleanOf("security-reviewer") }))?.systemMessage ?? "", refused);
+  assert.match(waitOut(s), refused, "the wait gives the reason too");
 });
 
 const unread = (s, run, role) => `${run} stopped · ${role} · a report that the hook cannot read · sha ${s.head().slice(0, 7)}`;

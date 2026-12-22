@@ -222,7 +222,7 @@ function handleEvent(input, state, slots) {
     const watch = changed.length ? { changed } : {};
     const text = input.last_assistant_message, review = !helper || REVIEWERS.includes(helper.role);
     const sha = review ? (helper?.tip && head === helper.tip ? head : "") : head || "";
-    const release = (problem) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(problem && { problem }) });
+    const release = (notKept) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(notKept && { notKept }) });
     let stop, problem = "";
     try {
       stop = !helper ? directStop(input, slots) : typeof text === "string" && (review || text.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
@@ -607,7 +607,7 @@ function keepActor(input, folder, { role, task, run }, sha) {
 
 function directStop(input, slots) {
   const role = String(input.agent_type ?? "").replace(/^sage:/, ""), mark = slots.runOf(input.agent_id);
-  if (!OURS.test(input.agent_type ?? "") || !mark || mark.shared || typeof input.last_assistant_message !== "string") return;
+  if (!OURS.test(input.agent_type ?? "") || !mark || mark.shared || [input.cwd, input.last_assistant_message].some((v) => typeof v !== "string")) return;
   const folder = realpathSync.native(input.cwd), view = logbookOf(folder), run = view.row(mark.run);
   if (run?.role !== role) return;
   const head = headOf(folder, run.task);
@@ -846,7 +846,7 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
     const sages = open.filter((r) => Array.isArray(r.severities) && r.unreadable && REVIEWERS.includes(r.role));
     slots.endHelpers(slots.running(key).filter((run) => view.recordedAtStop(run)).map((run) => `${key}.${run}`));
     const stopped = open.filter((r) => !sages.includes(r)), live = slots.running(key);
-    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? (view.recordedAtStop(r.run) ? "a report" : "no report") : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : []), ...[r.problem ?? view.due(r.run)].filter(Boolean)].join(" · ");
+    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? (view.recordedAtStop(r.run) ? "a report" : "no report") : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : []), ...[r.notKept ?? view.due(r.run)].filter(Boolean)].join(" · ");
     const told = (list, what) => (list.forEach((r) => slots.tell(`${key}.${r.run}`)), list.length ? [...list.map(line), what] : []);
     const once = () => told(sages.filter((r) => !slots.told(`${key}.${r.run}`)), "The sage ends each run whose report the hook cannot read: do not end it, and name it in FINDINGS of your report as a gap. The wait names it only this once.");
     const recorded = () => {
