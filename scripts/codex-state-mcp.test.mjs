@@ -1447,6 +1447,15 @@ test("brief checks a brief's fields, keeps it by task name in the logbook, and t
   assert.match(out.hookSpecificOutput.additionalContext, /\n\nFORBIDDEN, from your checked brief\. Never do these:\nThe forbidden of T1\.\n\n/);
 });
 
+function checkBriefStart(s, task_name, kept) {
+  const meta = join(s.dir, "child.jsonl");
+  writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/" + task_name } }) + "\n");
+  const start = { session_id: kept.session, transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart" };
+  const out = JSON.parse(execFileSync(process.execPath, [join(s.dir, "plugin/hooks/brief-hook.mjs")],
+    { input: JSON.stringify(start), env: s.env, encoding: "utf8" }));
+  assert.ok(out.hookSpecificOutput.additionalContext.endsWith(kept.text));
+}
+
 test("T1459: brief plans every required range before dispatch from metadata alone", async t => {
   const s = await connect(t);
   const logbook = (await s.call("init")).replace(/^logbook /, "");
@@ -1466,12 +1475,7 @@ test("T1459: brief plans every required range before dispatch from metadata alon
   assert.match(plan, /Before and after .*shasum -a 256 and wc -lc/);
   assert.match(plan, /Stop and report .*gap, truncation or change/);
   assert.match(plan, /outer 24000.*inner 20000/);
-  const meta = join(s.dir, "child.jsonl");
-  writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/" + task_name } }) + "\n");
-  const start = { session_id: kept.session, transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart" };
-  const out = JSON.parse(execFileSync(process.execPath, [join(s.dir, "plugin/hooks/brief-hook.mjs")],
-    { input: JSON.stringify(start), env: s.env, encoding: "utf8" }));
-  assert.ok(out.hookSpecificOutput.additionalContext.endsWith(kept.text));
+  checkBriefStart(s, task_name, kept);
   assert.equal(existsSync(path), false, "no file access needed to check the brief");
   const ranges = [...plan.matchAll(/(\d+),(\d+)p/g)];
   assert.ok(ranges.length > 1);
@@ -1499,6 +1503,55 @@ test("T1459: brief plans every required range before dispatch from metadata alon
   assert.equal(matches(readFileSync(path)), false, "same-size edit after the ranges");
 });
 
+test("T1469: brief packs the command guide and checks ordered measurements before and after", async t => {
+  const s = await connect(t);
+  const logbook = (await s.call("init")).replace(/^logbook /, "");
+  const task_name = "sage_qa_t1_r7", path = join(s.project, "missing.md");
+  const call = doc => s.call("brief", { task_name, brief: BRIEF, required_documents: [doc] });
+  const refs = join(s.dir, "plugin/skills/sage/references");
+  const guide = readFileSync(join(refs, "commands.md"));
+  const measurement = readFileSync(join(refs, "roles.md"), "utf8").match(/^LC_ALL=C awk '([^']+)'/m);
+  const measure = input => execFileSync("awk", [measurement[1]], { input, env: { ...s.env, LC_ALL: "C" } })
+    .toString().trim().split("\n").map(row => row.split(" ").map(Number));
+  const sections = measure(guide);
+  const [lines, max_line_bytes, body] = sections.pop();
+  const doc = { path, sha256: createHash("sha256").update(guide).digest("hex"),
+    bytes: guide.length, newlines: guide.toString().split("\n").length - 1, lines, max_line_bytes };
+  assert.equal(body + doc.newlines, doc.bytes);
+  const old = (await call(doc)).match(/\d+,\d+p/g);
+  const plan = await call({ ...doc, sections });
+  assert.equal(typeof plan, "string", JSON.stringify(plan));
+  assert.equal(existsSync(path), false);
+  const kept = JSON.parse(readFileSync(join(logbook, "briefs", task_name + ".json")));
+  assert.ok(plan.endsWith(kept.text.slice(0, -BRIEF.length)));
+  checkBriefStart(s, task_name, kept);
+  assert.ok(plan.includes(measurement[0]));
+  assert.match(plan, /Before and after each file with section sizes, match every pair in order/);
+  const ranges = [...plan.matchAll(/(\d+,\d+p) \((\d+)\)/g)];
+  assert.deepEqual(ranges.map(([,range,size]) => [parseInt(range.split(",")[1]), Number(size)]), sections);
+  assert.ok(ranges.length < old.length);
+  assert.equal(ranges.length, Math.max(Math.ceil(guide.length / 16000), Math.ceil(lines / 100)));
+  t.diagnostic(`Guide: ${old.length} to ${ranges.length} reads for ${doc.bytes} bytes, ${JSON.stringify(sections)}`);
+  const delivered = Buffer.concat(ranges.map(([, range, size]) => {
+    const piece = execFileSync("sed", ["-n", range], { input: guide });
+    assert.ok(piece.length <= 16000);
+    assert.equal(piece.length - piece.toString().split("\n").length + 1, Number(size));
+    return piece;
+  }));
+  assert.deepEqual(delivered, guide);
+  assert.deepEqual(measure(delivered), [...sections, [lines, max_line_bytes, body]]);
+  assert.equal(createHash("sha256").update(delivered).digest("hex"), doc.sha256);
+  const lengths = sizes => measure(sizes.map(n => "x".repeat(n) + "\n").join(""));
+  assert.deepEqual(lengths([9000,100,8000,100]), [[2,9100], [4,8100], [4,9000,17200]]);
+  assert.deepEqual(lengths([9000,8000,100,100]), [[1,9000], [4,8200], [4,9000,17200]]);
+  assert.deepEqual(measure("😀".repeat(3999) + "\r\n\n\n" + "é"), [[3,15997], [4,2], [4,15997,15999]]);
+  assert.deepEqual(measure("\n".repeat(101)), [[100,0], [101,0], [101,0,0]]);
+  assert.deepEqual(measure("x".repeat(15999) + "\n\n"), [[1,15999], [2,0], [2,15999,15999]]);
+  assert.deepEqual(measure(""), [[0,0,0]]);
+  for (const input of ["x".repeat(16000), "\n".repeat(100001)])
+    assert.throws(() => measure(input));
+});
+
 test("T1459: a lead plans small files and long UTF-8 lines, with no command from a path or prose", async t => {
   const s = await connect(t);
   await s.call("init");
@@ -1519,6 +1572,9 @@ test("T1459: a lead plans small files and long UTF-8 lines, with no command from
     assert.ok(rows[i].endsWith(i === 2 ? "1,1p 2,2p 3,3p" : "whole"));
   }
   assert.ok(!result.includes("/not/a/required/file"));
+  files[2].sections = [[1,10000],[2,10000],[3,10000]];
+  assert.match(await s.call("brief", { task_name, brief, required_documents: files }, { agent: LEAD }),
+    /1,1p \(10000\) 2,2p \(10000\) 3,3p \(10000\)/);
   assert.match((await s.call("brief", { task_name, brief, required_documents: [{ ...files[0], path: "relative.md" }] }, { agent: LEAD })).error, /absolute path/);
   assert.ok((await s.call("brief", { task_name: "sage_qa_t2_r2", brief, required_documents: files }, { agent: LEAD })).denied);
 });
@@ -1535,6 +1591,16 @@ test("T1459: brief refuses unsafe line bounds and keeps the combined 32 KiB limi
     assert.ok((await call({ ...doc, lines: 2, max_line_bytes: 10000, ...changes })).error);
   assert.match((await call({ ...doc, bytes: 0, newlines: 0 }, BRIEF.padEnd(32700, " "))).error, /32 KiB/);
   assert.match((await call({ ...doc, bytes: 1e12, lines: 1e12, newlines: 1e12, max_line_bytes: 0 })).error, /32 KiB/);
+  for (const sections of [[], null, [[2]], [[1,9999,1],[2,10000]], [[1,9999],[1,10000]], [[2,19999]],
+    [[1,9999],[2,9999]], [[1,10001],[2,9998]], [[-1,9999],[2,10000]], [[1.5,9999],[2,10000]]])
+    assert.ok((await call({ ...doc, lines: 2, max_line_bytes: 10000, sections })).error);
+  for (const [lines, max_line_bytes, sections] of [[4,11000,[[2,9997],[4,10000]]],
+    [3,9999,[[1,9999],[2,9999],[3,0]]], [102,10000,[[101,9999],[102,9900]]]])
+    assert.ok((await call({ ...doc, lines, newlines: lines - 1, max_line_bytes, sections })).error);
+  assert.ok((await call({ ...doc, lines: 2, max_line_bytes: Number.MAX_SAFE_INTEGER + 1 })).error);
+  assert.ok((await call({ ...doc, bytes: 100100, lines: 100100, newlines: 100100, max_line_bytes: 0,
+    sections: Array.from({ length: 1001 }, (_, i) => [(i + 1) * 100, 0]) })).error);
+  assert.ok((await call({ ...doc, bytes: 0, newlines: 0, lines: 0, max_line_bytes: 0, sections: [[1,0]] })).error);
   assert.equal(existsSync(join(logbook, "briefs", task_name + ".json")), false);
 });
 
