@@ -40,6 +40,7 @@ Fixed limits: only a change of the code changes them.
 - To change the limit, ask the chief, for example "set max_agents to 30". A lower value stops no running agent: it only holds the next one. In Codex, send the raise phrase alone ([Every phrase](sage-mode.md#every-phrase)).
 - A run that shows "running" holds a place until it ends. When its session closed and nothing ended the run, a chief of that project ends it.
 - Two kinds of runs hold no place: a run from before this Mac's last start, and a run of an archived project. An agent that still works when you archive its project finishes its run, and it does not count.
+- After a restart of this Mac, a lead that goes on counts again from its first write in a shared logbook, and another agent that goes on does not count.
 - The line of a queued run names the other projects that hold places. After them, it names the projects with runs that do not count, so that a chief can end those runs.
 - Codex has a thread limit of its own. At startup, sage tells you when it is below `max_agents` ([What you need](codex.md#what-you-need)).
 

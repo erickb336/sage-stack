@@ -3911,6 +3911,7 @@ function guard(dir, cmd, pos, opt, project, env) {
     const bar = task && !(cmd === "task" && abandonsUnclaimed(task, pos, opt, lead)) && ownerBar(dir, task, chief, !!lead);
     if (bar) throw Object.assign(new Refusal(bar), { code: "other-chief" });
   }
+  if (lead && !mayRun(lead)) write(dir, "runs", read(dir, "runs").map((r) => (r.id === lead.id ? { ...r, started: now() } : r)));
   return chief;
 }
 

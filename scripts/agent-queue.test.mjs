@@ -482,6 +482,20 @@ test("T1573: a run from before this Mac's last start, or of an archived project,
   assert.match(blind, /this Mac runs 15 of its 6 sage agents .*; runs that do not count \([^)]*\): fir-0d0d0d 3\)\./, "with no start time of the Mac, each run counts as before; only the archived project's do not");
 });
 
+test("T1573 F-T1573-4: a lead that goes on after a restart of the Mac holds its place again from its first write; no other write renews it, and a dead run stays out of the count", (t) => {
+  const w = world(t), before = new Date(Date.now() - (uptime() + 3600) * 1000).toISOString().slice(0, 19) + "Z";
+  const lead = (sage, ...args) => sage([...args, "--project", w.project, "--lead", "R1"], w.env), stale = () => w.runs().rows.filter((r) => r.started === before).map((r) => r.id);
+  shared(w);
+  for (const task of ["T3", "T4"]) for (const args of [["task", "add", "--name", tname(), "--title", task, "--size", "small", "--priority", "P2"], ["task", task, "set", "state=briefed"], ["run", "add", task, "--role", "lead"]]) w.claude(...args);
+  w.claude("run", "add", "T3", "--role", "qa");
+  for (const id of ["R1", "R2", "R3"]) setColumn(w, id, "started", before);
+  w.claude("log", "T3", "the Mac restarted", "--why", "the chief writes");
+  assert.throws(() => lead(claudeRun, "task", "T4", "set", "state=building"), /Nothing changed/);
+  assert.deepEqual([queueOf(w.project, w.env).running, stale()], [0, ["R1", "R2", "R3"]], "a write of the chief and a refused write renew nothing");
+  assert.deepEqual([claudeRun, tool.sage, claudeRun].map((sage) => lead(sage, "run", "add", "T3", "--role", "qa").split(/[ ,]/, 3).join(" ")), ["R4 running ·", "R5 running ·", "R6 is queued"], "the lead and two helpers are the 3 agents of the limit");
+  assert.deepEqual([queueOf(w.project, w.env).running, buildBoardModel(readBoardSources(boardRoots(w))).agents.limits.find((book) => book.shared).running, stale()], [3, 3, ["R2", "R3"]], "the tool and the board agree; the other lead and the dead helper hold no place");
+});
+
 test("T1057 F-T1057-32: waiters with nothing to change take no lock, so they do not wake each other in a loop", async (t) => {
   const w = world(t);
   shared(w);
