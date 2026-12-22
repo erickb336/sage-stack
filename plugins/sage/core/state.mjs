@@ -3463,6 +3463,10 @@ function workFacts(dir, env) {
   const rows = Object.fromEntries(["tasks", "runs", "gates", "decisions", "ledger"].map((t) => [t, read(dir, t)]));
   return { rows, session: sessionsIn(dir, env, rows), provider, nowMs: Date.now() };
 }
+function answersOn(id, gates, max = 2 * WORDS_MAX) {
+  const lines = gates.filter((g) => g.task === id && g.answer).map((g) => [...visible(`- ${g.id}: the owner answered "${g.answer}" ${placeOf(answeredOf(g))}, to "${g.question}"`)]);
+  return lines.length ? [`The owner's answers on ${id} still hold. Read them before you go on:`, ...lines.map((line) => `${line.slice(0, max).join("")}${line.length > max ? "…" : ""}`)] : [];
+}
 function take(dir, id, to, said, project, env) {
   const { task } = taskOf(dir, id), from = task.chief ?? "", line = () => act("task", [id], {}, dir, env, [], project);
   if (from === to) return `${taskLabel(task)} is yours already.\n${line()}`;
@@ -3474,7 +3478,7 @@ function take(dir, id, to, said, project, env) {
   const reference = { to, at: now(), groups: [group], offers: [] }, rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)]));
   takeDelta({ reference }, rows);
   pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
-  return [`${rows.decisions.at(-1).decision}.`, line(), crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
+  return [`${rows.decisions.at(-1).decision}.`, line(), ...answersOn(id, facts.rows.gates), crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
 }
 
 function stoppedSessions(project, env = process.env) {

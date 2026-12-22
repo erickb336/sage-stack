@@ -241,6 +241,31 @@ for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
     }
   });
 
+  test(`F-T1581-32: ${name}: a take prints each answered question of the task with the owner's answer, and nothing more when there is none`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w, c1, c2 } = s, HEAD = "The owner's answers on T1 still hold. Read them before you go on:", long = "w".repeat(1000);
+    const ask = (id, question) => c1("gate", "add", id, "--question", question, "--options", "yes, merge it|no, wait for Friday", "--recommend", "1", "--message", QUESTION);
+    const answer = (gate, ...how) => claude.sage(["gate", "answer", gate, ...how, "--project", w.project], w.env);
+    for (const title of ["has answers", "has no question", "has an open question"]) s.add(c1, title);
+    w.set("tasks", "T1", { state: "verified" });
+    ask("T1", "This changes the prices page. Merge it now?");
+    ask("T1", "Which words?");
+    ask("T3", "Ship it?");
+    answer("G1", "--option", "2");
+    answer("G2", "--other-hex", Buffer.from(long).toString("hex"), "--via", "board");
+    claude.pickupAnswers(w.project, "s-a", w.env);
+    w.set("gates", "G2", { question: "Which \u001b[2Jwords?" + "q".repeat(3000) });
+    at(t, 30);
+    s.alive("C2");
+    w.record("C1", { autopilot: true });
+    const when = ran(0), lines = c2("pickup", "T1").split("\n");
+    assert.deepEqual(lines.slice(2, 4), [HEAD, `- G1: the owner answered "no, wait for Friday" from the chat at ${when}, to "This changes the prices page. Merge it now?"`]);
+    assert.ok(lines[4].startsWith(`- G2: the owner answered "other: ${long}" from the board at ${when}, to "Which \\x1b[2Jwords?qqq`), "the owner's words are whole, and a control character is shown, not sent");
+    assert.deepEqual([[...lines[4]].length, lines[4].endsWith("q…")], [2001, true], "a long question is cut");
+    assert.equal(lines.length, 5 + (other === codex), "Codex: the line about the fresh cycle");
+    for (const [id, ...why] of [["T2"], ["T3", "--why", "take it"]]) assert.equal(c2("pickup", id, ...why).split("\n").length, 2 + (other === codex), `${id}: no answered question, no line`);
+  });
+
   test(`F-T1581-20: ${name}: a live session keeps its task for 30 minutes after an answer on the board, as after an answer in the chat`, (t) => {
     at(t, 0);
     const s = two(t, other), { w, c1, c2 } = s;

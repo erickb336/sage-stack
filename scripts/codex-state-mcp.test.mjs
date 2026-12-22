@@ -215,7 +215,9 @@ test("a shared logbook through the server: the root's session is one chief, a le
   assert.match(await s.call("pickup", {}), /^No task is free now\.\nNot in this list: 1 task of P2 or P3 that did not start and waits for the owner's word\.$/, "with no task it only prints the list");
   assert.match(await s.call("pickup", { task: "T2" }), /^T2 taken by C1 \(codex\)\.\nT2 /);
   assert.match((await s.call("pickup", { task: "T1" }, { sessionId: other })).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\. .* is not free: R1 \(lead\) and R2 \(qa\) work on it/);
-  assert.match(await s.call("pickup", { task: "T1", why: "take it" }, { sessionId: other }), /^T1 taken by C2 \(codex\) from C1 \(codex\); R1, R2 ended as failed; the owner said: take it\./);
+  await s.call("gate_add", { message: QUESTION, task: "T1", question: "Merge it now?", options: "yes|no, wait for Friday", recommend: "yes" });
+  await s.call("gate_answer", { gate: "G1", option: 2 });
+  assert.match(await s.call("pickup", { task: "T1", why: "take it" }, { sessionId: other }), /^T1 taken by C2 \(codex\) from C1 \(codex\); R1, R2 ended as failed; the owner said: take it\.\nT1 [^\n]*\nThe owner's answers on T1 still hold\. Read them before you go on:\n- G1: the owner answered "no, wait for Friday" from [^\n]* at \S+Z, to "Merge it now\?"/, "F-T1581-32");
   await s.call("task_set", { task: "T1", fields: { offer: "claude" } }, { sessionId: other });
   assert.match((await s.call("pickup", { task: "T1" })).error, /the owner gave it to Claude/);
   writeFileSync(join(dir, "chiefs.tsv"), "id\tother\n");
