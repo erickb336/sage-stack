@@ -629,10 +629,10 @@ const durationsOf = memo(runs => {
 });
 
 function limitsOf(sources, groups, booted) {
-  const books = groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(({ project }) => ({ project, group: group.key, held: project.archived ? NONE : (project.tables.runs ?? NONE).filter(run => mayRun(run, booted)).map(run => run.id) })));
-  const mac = books.reduce((n, { held }) => n + held.length, 0), limit = maxAgents(sources.find(source => source.shared)?.config);
+  const books = groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(({ project }) => ({ project, group: group.key, held: (project.tables.runs ?? NONE).filter(run => mayRun(run, booted)).map(run => run.id) })));
+  const live = books.reduce((n, { project, held }) => n + (project.archived ? 0 : held.length), 0), limit = maxAgents(sources.find(source => source.shared)?.config);
   return books.map(({ group, project, held }) => {
-    const runs = project.tables.runs ?? NONE;
+    const runs = project.tables.runs ?? NONE, mac = live + (project.archived ? held.length : 0);
     const chiefOf = run => (project.chiefs ?? NONE).find(chief => chief.id === run.chief);
     const queued = queueOf(runs).map((run, i) => ({ run: run.id, task: run.task, role: run.role, chief: run.chief || null, chiefProvider: chiefOf(run)?.provider ?? null, place: i + 1, since: run.started || null }));
     return { key: project.key, group, shared: !!project.shared, held, running: held.length, mac, limit, queued, text: `${mac} of ${limit} agents on this Mac${queued.length ? ` · ${queued.length} queued` : ""}` };

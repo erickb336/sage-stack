@@ -274,7 +274,7 @@ test("T1135: the link's project opens first; each page shows that project only; 
   const { page, problems } = await open(t, { edit: fourProjects, path: "/app/#overview?project=garden-log-aaaaaa" });
   await until(() => picker(page).textContent(), "garden-log ▾");
   await until(() => hash(page), "#overview?project=garden-log-aaaaaa");
-  assert.match(await page.locator("header.top").textContent(), /Agents 2 of 40 · no chief 12 in progress in all projects/, "R8, T1573: the archived project's run holds no place; the running agents of every project on this Mac against the limit, this project's agents of each chief, and the running agents of every project");
+  assert.match(await page.locator("header.top").textContent(), /Agents 2 of 40 · no chief 13 in progress in all projects/, "R8, T1573: the archived project's run is in progress and holds no place; the running agents of every project on this Mac against the limit, this project's agents of each chief, and the running agents of every project");
   assert.equal(await page.locator("button.signal").textContent(), "1 other project needs you", "sample-app asks too; the archived and the older project never count");
   await page.locator("a[href='#tasks']").click();
   await until(() => hash(page), "#tasks?project=garden-log-aaaaaa");
