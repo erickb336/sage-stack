@@ -361,29 +361,40 @@ function twoRepairs(firstSummary = "blank-row") {
   return { s, sha, confirm };
 }
 
-for (const manual of [false, true]) test(`F-T1564-1: a repeated low still blocks with two shortened rows (manual QA: ${manual})`, () => {
+for (const proof of [false, true]) for (const manual of [false, true]) test(`${proof ? "F-T1564-6/7" : "F-T1564-1"}: a repeated low still blocks with two shortened rows (proof: ${proof}, manual QA: ${manual})`, () => {
   const { s, sha, confirm } = twoRepairs();
-  if (!manual) confirm();
-  const findings = K7.split("\n  proof:")[0].replace("K7 medium", "F-T1-2 low");
+  const confirmFirst = proof || !manual;
+  if (confirmFirst) {
+    confirm();
+    assert.deepEqual(s.table("findings").map(f => f.status), ["closed", "closed"]);
+  }
+  const findings = (proof ? K7 : K7.split("\n  proof:")[0]).replace("K7 medium", "F-T1-2 low");
   const qa = s.keep("qa", report({ result: "PASS", findings, sha }), sha);
   if (manual) {
     s.asLead("run", "done", qa, "--status", "done", "--tokens", "5000");
-    confirm();
+    if (!confirmFirst) confirm();
     const verdict = ["verdict", "T1", "--sha", sha, "--run", qa, "--pr", "7", "--cycle", "1", "--kind"];
     assert.match(s.leadNo(...verdict, "qa-pass"), /F-T1-2/);
     s.asLead(...verdict, "qa-fail");
   } else assert.match(recordReport(s.project, { run: qa }, s.env), /verdict qa-fail/);
   assert.equal(recordReport(s.project, { run: qa }, s.env), "");
+  assert.deepEqual(s.table("ledger").filter(r => r.run === qa).map(r => r.kind), ["qa-fail"]);
   assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again || ""]), [
     ["F-T1-1", "closed", "medium", ""], ["F-T1-2", "open", "medium", qa]]);
   assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-2/);
 });
 
-for (const proof of [false, true]) test(`F-T1564-1: a low with ${proof ? "a different proof" : "another row's summary"} stays separate`, () => {
+for (const [reason, low] of [
+  ["another row's summary", MEDIUM.split("\n  proof:")[0]],
+  ["another row's summary and proof", MEDIUM],
+  ["a different proof", K7.replace("node log", "node other")],
+  ["a different observation", K7.replace("token=abc", "token=xyz")],
+  ["the first proof under the second summary", K7.split("\n  proof:")[0] + MEDIUM.slice(MEDIUM.indexOf("\n  proof:"))],
+]) test(`T1564: a low with ${reason} stays separate`, () => {
   const other = "src/app.js:12 an empty name saves a blank row";
-  const { s, sha, confirm } = twoRepairs(proof ? undefined : other);
+  const { s, sha, confirm } = twoRepairs(low.includes(other) ? other : undefined);
   confirm();
-  const findings = proof ? K7.replace("K7 medium", "F-T1-2 low").replace("node log", "node other") : "\n- F-T1-2 low " + other;
+  const findings = low.replace(/K[17] medium/, "F-T1-2 low");
   const qa = s.stop("qa", report({ result: "PASS", findings, sha }), sha);
   assert.match(qa.out, /findings F-T1-3 \(low\) · verdict qa-pass/);
   assert.deepEqual(s.table("findings").map(f => f.status), ["closed", "closed", "open"]);
