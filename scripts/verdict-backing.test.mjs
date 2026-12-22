@@ -310,6 +310,20 @@ test("F-T947-1: a proof check that gives its first outcome on the EVIDENCE line,
   }
 });
 
+test("T1561: a findings verdict closes the fix key of a \"- - <key> fixed\" line, and the record of a key that stays open names a fixed line that sage does not read", () => {
+  const s = logbook();
+  s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
+  const review = s.reviewed("T1", "code-reviewer", proven("K1 medium a", "K2 medium b"));
+  const [dashed, prose] = [found(s, review, "medium", "a"), found(s, review, "medium", "b")];
+  for (const key of [dashed, prose]) s.ok("finding", "triage", "T1", key, "fix");
+  for (const state of ["briefed", "building", "reviewing"]) s.ok("task", "T1", "set", `state=${state}`);
+  s.ok("round", "T1");
+  const again = s.reviewed("T1", "code-reviewer", proven("K3 medium c").replace("EVIDENCE", `EVIDENCE\n- - ${dashed} fixed: the empty name is refused\n- ${prose} is fixed\n`), OTHER);
+  found(s, again, "medium", "c");
+  assert.match(s.ok("verdict", "T1", "--kind", "findings", "--sha", OTHER, "--run", again), new RegExp(` · fixed: ${dashed} closed · not confirmed: ${prose}, for the next round`));
+  assert.match(s.ok("log", "T1"), new RegExp(`${prose} not confirmed · .* did not confirm the fix \\(the report's line "- ${prose} is fixed" is not in the form - ${prose} fixed\\): it joins the next round`));
+});
+
 test("F-T947-5: one pair of backticks around a proof or saw value is a Markdown mark, so the proof check runs the command itself", () => {
   const text = reportFor("findings", { findings: "\n- K1 medium a\n  proof: `npm test`\n  saw: `not ok 1 a`\n- K2 medium b\n  proof: `a` and `b`\n  saw: x" });
   assert.deepEqual(readReport(text).findings.map(({ key, severity, proof, saw }) => ({ key, severity, proof, saw })), [{ key: "K1", severity: "medium", proof: "npm test", saw: "not ok 1 a" }, { key: "K2", severity: "medium", proof: "`a` and `b`", saw: "x" }]);

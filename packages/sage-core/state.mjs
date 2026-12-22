@@ -18,7 +18,7 @@ import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads,
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
-import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, validProof } from "./report-reader.mjs";
+import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, unreadFix, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
 import { TEAM, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
@@ -1273,9 +1273,10 @@ function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
   const said = fixResults(readableKept(run)?.text ?? "");
   for (const f of due) {
     const by = namedAgainOnHead.get(f.key), fixed = !by && (!found || said.get(f.key) === "fixed");
+    const unread = fixed || by ? undefined : unreadFix(readableKept(run)?.text ?? "", f.key);
     if (fixed) f.status = "closed";
     else f.round = task.round;
-    decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : `did not confirm the fix${by && by !== run ? ` (${by}'s report on this head names it again)` : ""}: it joins the next round`}` });
+    decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : `did not confirm the fix${by && by !== run ? ` (${by}'s report on this head names it again)` : ""}${unread ? ` (the report's line ${visibleJSON(unread)} is not in the form - ${f.key} fixed)` : ""}: it joins the next round`}` });
   }
   return due;
 }
