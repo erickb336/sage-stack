@@ -3977,10 +3977,10 @@ test("T197, T815, T1498: an agent runs every gh read, gh pr create, comment and 
   for (const command of [
     "gh auth token", "gh m 41", "gh repo delete o/r", "gh issue create --title x", "gh run rerun 5", `${f.gh} auth logout`, "gh release create v1",
     "gh repo edit --visibility public", "env gh repo delete o/r", "bash -c 'gh repo delete o/r'", "echo $(gh repo delete o/r --yes)", "echo o/r | xargs gh repo delete",
-    "gh auth status -t", "gh auth status --show-token",
+    "gh auth status -t", "gh auth status --show-token", "gh workflow disable tests.yml",
     "gh api repos/o/r -X POST", "gh api repos/o/r --method=PATCH", "gh api repos/o/r -f name=changed", "gh api repos/o/r --input data.json", "gh api repos/o/r -X GET --method DELETE",
   ]) assert.match(denied(f.send(command)) ?? "", /is outside that list\.$|reaches main only through a pull request|merge only with/, command);
-  assert.equal(f.send("gh auth token", false), undefined, "the chief keeps its own gh");
+  for (const command of ["gh auth token", "gh workflow disable tests.yml", "gh workflow enable tests.yml"]) assert.equal(f.send(command, false), undefined, `the chief keeps its own gh: ${command}`);
   for (const command of [`${f.hard} auth token`, `${f.linked} auth token`, `cp ${f.gh} /tmp/x`, "alias m='gh pr view'"]) assert.equal(f.send(command), undefined, `${command} (a limit of the hook)`);
   for (const command of ["brew install gh jq", "find . -name gh -type f", "du -sh gh node_modules", "cp gh backup", "man gh pr", "tree gh src",
     "rm -rf gh build", "tar -czf out.tgz gh docs", "npm view gh version", "op run -- gh pr view 41", "op run -- gh auth status", "chronic gh repo delete o/r"]) {
@@ -7457,7 +7457,7 @@ test("T1212: a lead records checks-fail on its own head and PR, never checks-pas
   assert.equal(leadWrite(s, "finding triage T1 F-T1-3 fix"), undefined, "the checks-fail on the head backs the checks finding");
   assert.match(readFileSync(join(s.sage("logbook"), "decisions.tsv"), "utf8"), new RegExp(`\tF-T1-3 fix\tchecks-fail on ${HEAD}`), "the decision trail names what backs it");
   assert.equal(leadWrite(s, "round T1"), undefined, "the repair round");
-  assert.match(leadWrite(s, "finding close T1 F-T1-3") ?? "", /^sage: F-T1-3's checks failed on the head of T1's branch: close it after the repair's commit, when wait T1 --ci prints CI pass on the new head\./, "the same head");
+  assert.match(leadWrite(s, "finding close T1 F-T1-3") ?? "", /^sage: F-T1-3's checks failed on the head of T1's branch: close it after the repair's commit, when wait T1 --ci prints CI pass or CI mac on the new head\./, "the same head");
   assert.notEqual(s.commit(), HEAD, "the repair's commit");
   assert.equal(leadWrite(s, "finding close T1 F-T1-3"), undefined, "a new head");
 });

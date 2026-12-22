@@ -64,6 +64,9 @@ Ask the chief to set these. They are in the project's logbook, so they hold for 
 | `docs_paths=<globs>` | More paths that count as documentation ([What a merge needs](autopilot.md#what-a-merge-needs)). |
 | `lint_offer=never` or `ask` | Turns the lint offer off or on ([The lint offer](questions.md#the-lint-offer)). |
 | `stable=yes` or `no` | Moves the project's `stable` branch only past reviewed changes ([The stable branch](how-it-works.md#where-you-get-sage-the-stable-branch)). |
+| `tests=mac` or `github` | Where the project's full tests run ([The team](how-it-works.md#the-team)): on your Mac, or on GitHub when the project has CI. GitHub is the default. |
+
+GitHub runs the tests of a public project for free, and a private project has a free amount each month. When that amount is used up, the chief sets `tests=mac` and tells you. The setting changes nothing on GitHub: the chief turns the test workflows there off or on only when you say so.
 
 ## Standing orders
 

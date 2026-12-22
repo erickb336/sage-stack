@@ -1416,8 +1416,10 @@ test("T1003: the move takes the releases by name, each name once with the first 
   w.codex("release", "add", "--name", "1.0", "--goal", "The Codex goal");
   w.codex("release", "add", "--name", "Beta");
   w.codex("task", "T1", "set", "release=Beta");
+  w.codex("config", "tests=mac");
   w.claude("move", "--gate", w.ask().id);
   const dir = join(w.shared, w.folder());
+  assert.match(w.claude("standing"), /^This project's full tests run on the Mac/, "T1586: the move keeps the setting of an old logbook");
   assert.deepEqual(rowsIn(join(dir, "releases.tsv")).map((r) => [r.name, r.goal]), [["1.0", "The Claude goal"], ["Beta", ""]]);
   assert.deepEqual(rowsIn(join(dir, "tasks.tsv")).filter((r) => r.release).map((r) => [r.id, r.title, r.release]), [["T4", "claude open", "1.0"], ["T6", "codex open", "Beta"]]);
   assert.deepEqual(w.claude("status").split("\n").filter((l) => l.startsWith("release ")), ["release 1.0 · in progress · 0 of 1 task done · single tasks T4 · goal: The Claude goal", "release Beta · not started · 0 of 1 task done · single tasks T6"]);
