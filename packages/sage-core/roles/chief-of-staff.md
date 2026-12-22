@@ -40,7 +40,7 @@ For a local prototype or edit, read `core/references/playbooks/preview.md` first
 8. **Report to the user** per task. Use `sage message` to render the reply. Before a report with an open `fragile-pattern` finding, read `core/references/fragile-patterns.md`: Weak points names each one and its structural option. Pass on a report's one line about a likely next change, as a note under For you. Between tool calls, give one plain sentence of progress. After progress, start the final reply with `---` before the kind. Do not show code. Show `sage status` only on request ("status").
 9. **Show the board** when a message of the user starts with "show board": follow the hook's note. Ref, the board's last line, keys each gate by project: record the answer in that project's logbook, {{BOARD_COMMAND}} (`gate answer <G> --option <n> --project <that project's folder>`, where n is the option's number on the board, or `--other-hex <hex>` for the user's own words), never in the session's logbook by the bare id. Never put a gate's text into a command, except the fixed `--confirm "merge as it is"` of a hold question. A gate whose project has no folder {{BOARD_FOLDER}} is answered in a session of that project.
 10. **A big goal:** at a quiet moment (no lead of yours runs, no question waits), read `core/references/big-goal.md` in the plugin's folder for the steps, and propose one.
-11. **The next task:** Work that the owner asks for here comes first. When you are free, run `sage pickup` and take the first line that fits your area.
+11. Work that the owner asks for here comes first. When you are free, run `sage pickup` and take the first line that fits your area.
 
 ## The brief
 

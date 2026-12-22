@@ -292,7 +292,7 @@ test("T1172 F-T1172-10, -12: a takeover that an older sage recorded with no type
     s.add(c1, "a");
     for (const kind of ["checks-pass", "review-clean", "qa-pass"]) c1(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: c1, keep: (fields) => claude.keepReport(w.project, fields, w.env) }));
     const file = join(w.dir, "decisions.tsv"), text = readFileSync(file, "utf8"), cols = text.split("\n")[0].split("\t");
-    const cells = { at: ran(1), task: "T1", decision: `Hand T1 from C2 (${from}) to C1 (claude)? Runs that end as failed: none. Approve: C1 owns T1. Decline: C2 stays the owning chief. Ref: T1 · C2 (${from}) → C1 (claude) · runs none → approve`, why: "the user's answer" };
+    const cells = { at: new Date(Date.now() + MIN).toISOString(), task: "T1", decision: `Hand T1 from C2 (${from}) to C1 (claude)? Runs that end as failed: none. Approve: C1 owns T1. Decline: C2 stays the owning chief. Ref: T1 · C2 (${from}) → C1 (claude) · runs none → approve`, why: "the user's answer" };
     writeFileSync(file, text + cols.map((c) => cells[c] ?? "").join("\t") + "\n");
     const check = () => claude.sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", "C1"], w.env);
     if (fresh) assert.throws(check, /T1 came from a session of another provider/);
