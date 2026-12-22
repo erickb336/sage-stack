@@ -674,7 +674,7 @@ test("T301: the lead file's helper cap is the hook's, its default agent cap is t
   assert.match(ended.stdout.toString(), new RegExp(`^R3 failed\\n${id} admitted · qa on T1: `), "the chief's end of a helper run admits the lead's queued run");
   const told = p.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: done }, tool_response: { stdout: ended.stdout.toString(), stderr: "", interrupted: false } })?.hookSpecificOutput?.additionalContext ?? "";
   assert.ok(told.includes(`sage: ${id} (qa on T1) is admitted from the queue. lead-T1 added it, so the lead starts its agent: you do nothing.`), `the chief hears that its lead added ${id}, so it starts no second agent (F-T1057-16): ${told}`);
-  assert.match(spawn() ?? "", /^sage: this lead already has 9 children\./, "the queue no longer holds the admitted run, which the lead owns from its queued line: only the lead's own helper cap does, until R3's child stops");
+  assert.equal(spawn(), undefined, "the admitted run, which the lead owns from its queued line, starts at once: R3 has ended, so it does not count as a helper (T1560)");
 });
 
 test("T301: the hook refuses what the lead file says is the sage's, so the examples' passes are real", () => {
