@@ -10,7 +10,7 @@ const folder = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory()
 
 export function quietBoard(options, { probe = folder(options.sources[0].path) ?? folder(dirname(options.sources[0].path)), create = createBoardServer } = {}) {
   let heard = null, readied = null;
-  const board = create({ timeEvery: 3_600_000, ...options, settleReads: [], onWatch: (path, name) => heard?.(path, name) });
+  const board = create({ timeEvery: 3_600_000, booted: 0, ...options, settleReads: [], onWatch: (path, name) => heard?.(path, name) });
   const watch = target => !target ? undefined : new Promise((accept, reject) => {
     const marker = `watch-probe-${++probeId}.txt`;
     const write = () => writeFileSync(join(target, marker), "sample\n");

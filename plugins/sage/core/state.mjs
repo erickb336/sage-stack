@@ -7,11 +7,11 @@ import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pending
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { hostname, platform, tmpdir, uptime } from "node:os";
+import { hostname, platform, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -565,21 +565,24 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
 }
 
 const LIVE = ["running", "queued"];
-const runningOf = (runs) => runs.filter((r) => r.status === "running");
+const runningOf = (runs) => runs.filter((r) => mayRun(r));
 const agentCap = (dir, env) => (archivedIn(dir) ? 0 : config(env, dir).max_agents);
+const placesOf = (book, runs, live) => ({ name: basename(book), live, idle: runs.filter((r) => r.status === "running").length - live });
 function otherRunning(dir, env) {
   return [...new Set([sharedRoot(env), sageRoot(env), ...legacyRoots(env)].map((root) => resolve(root)))].flatMap(folders).flatMap((book) => {
     if (book === resolve(dir) || lstatSync(join(book, "moved.json"), NO) || !lstatSync(join(book, "runs.tsv"), NO)) return [];
     try {
-      const n = runningOf(read(book, "runs")).length;
-      return n ? [{ name: basename(book), n }] : [];
+      const runs = read(book, "runs"), live = runningOf(runs).length;
+      return [placesOf(book, runs, live && archivedIn(book) ? 0 : live)];
     } catch { return []; }
   });
 }
-const macRunning = (dir, env, runs) => otherRunning(dir, env).reduce((n, book) => n + book.n, runningOf(runs).length);
+const macRunning = (dir, env, runs) => otherRunning(dir, env).reduce((n, book) => n + book.live, runningOf(runs).length);
 const heldElsewhere = (dir, env) => {
-  const books = otherRunning(dir, env).sort((a, b) => b.n - a.n);
-  return books.length ? `; ${books.reduce((n, book) => n + book.n, 0)} of them in other projects: ${books.map((book) => `${book.name} ${book.n}`).join(", ")}` : "";
+  const others = otherRunning(dir, env), runs = read(dir, "runs");
+  const named = (books, key) => books.filter((book) => book[key]).sort((a, b) => b[key] - a[key]).map((book) => `${book.name} ${book[key]}`).join(", ");
+  const live = named(others, "live"), idle = named([...others, placesOf(dir, runs, runningOf(runs).length)], "idle");
+  return `${live && `; ${others.reduce((n, book) => n + book.live, 0)} of them in other projects: ${live}`}${idle && `; runs that do not count (from before this Mac's last start, or in an archived project): ${idle}`}`;
 };
 const startMark = (dir, id) => join(dir, "kept", `${id}.start.json`);
 const started = (dir, run) => !!lstatSync(startMark(dir, run.id), { throwIfNoEntry: false });
@@ -4740,14 +4743,6 @@ function sessionProbe(dir, given = process.env) {
   if (!map || typeof map !== "object" || Array.isArray(map)) return null;
   const machine = /^[A-Za-z0-9-]{1,128}$/.test(env.SAGE_TEST_MACHINE_ID ?? "") ? env.SAGE_TEST_MACHINE_ID : null;
   return { alive: (pid) => map[pid] !== null, started: (pid) => map[pid] ?? NaN, machine, boot: Number.isFinite(Number(env.SAGE_TEST_BOOT)) && env.SAGE_TEST_BOOT ? Number(env.SAGE_TEST_BOOT) : bootTime() };
-}
-
-function bootTime() {
-  try {
-    return Date.now() - uptime() * 1000;
-  } catch {
-    return null;
-  }
 }
 
 function gone(h, boot, checkStart, probe, machineId) {
