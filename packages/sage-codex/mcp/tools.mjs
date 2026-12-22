@@ -150,7 +150,7 @@ export const TOOLS = {
   },
   pickup: {
     describe: "The one work list of this project, for its Claude and Codex sessions. With no task, it only reads: the first tasks that are free, the nearest to its merge first, and what keeps the others. With task, it takes that task, with its queued runs and open questions, and prints its state, branch and worktree. "
-      + "A task is not free while an agent works on it, a question waits for the owner, it changed in the last 30 minutes, the owner gave it to the other side, or it is verified and autopilot is off in its session. Then only the owner's word in this chat takes it: give why, the owner's words. That ends its running agents as failed.",
+      + "A task is not free while an agent works on it, a question waits for the owner, it is on hold, it changed in the last 30 minutes, the owner gave it to the other side, or it is verified and autopilot is off in its session. Then only the owner's word in this chat takes it: give why, the owner's words. That ends its running agents as failed.",
     input: { task: task.optional(), why: optional("the owner's words in this chat, when the owner says to take a task that is not free") },
     pos: ["task"], argv: (i) => ["pickup", ...(i.task ? [i.task] : [])],
   },

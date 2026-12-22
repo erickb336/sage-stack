@@ -17,7 +17,7 @@ import { pickupsOf } from "../plugins/sage/core/pickup.mjs";
 import { boardChiefs } from "../plugins/sage/core/chief-live.mjs";
 import { pickupLine, sessionRow } from "../plugins/sage/core/state-words.mjs";
 import { backed } from "./verdict-backing.mjs";
-import { QUESTION } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
 
 const ADD = ["--size", "small", "--priority", "P2"], HOUR = 3_600_000, STARTED = Date.parse("2026-11-17T08:00:00.000Z");
@@ -164,6 +164,50 @@ test("T1581 test 4: the owner's words take a task whose agents work, and end tho
   assert.deepEqual(moved, { from: "C1", to: "C2", fromProvider: "claude", toProvider: "codex", reason: "free", since: "", tasks: ["T1"], lost: ["R1"], queued: ["R2"], gates: [] }, "the typed row");
   assert.match(c2("pickup", "T1"), /is yours already/);
 });
+
+for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
+  test(`F-T1581-10, F-T1581-19: ${name}: a task on hold is not free while the owner or a live session keeps it so; the list, the refusals and the merge check say who and what moves it on`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w, c1, c2 } = s, OWNER = "the owner keeps it on hold (G1: keep held), so it waits for the owner's word", LIVE = "C1 keeps it on hold, so it waits for C1 or for the owner's word";
+    for (const title of ["kept by the owner", "put on hold by its session", "its hold question is not asked yet"]) s.add(c1, title);
+    s.add(c1, "urgent", "--priority", "P0");
+    w.set("tasks", "T1", { state: "held", hold: "round", round: "3", pr: "41" });
+    w.set("tasks", "T3", { state: "held", hold: "round", round: "3" });
+    c1("task", "T2", "set", "state=building");
+    c1("task", "T2", "set", "state=held");
+    const ask = () => c1("gate", "add", "T1", "--hold", "--recommend", "1", "--message", HOLD_QUESTION), answer = (gate, n, ...via) => claude.sage(["gate", "answer", gate, "--option", n, ...via, "--project", w.project], w.env);
+    ask();
+    answer("G1", "3", "--via", "board");
+    const free = (text) => [...text.matchAll(/^\d+\. (T\d+)/gm)].map((m) => m[1]), refusal = (id, why) => new RegExp(`^Error: ${id} belongs to chief C1 \\(claude\\), not to C2\\. Nothing changed\\. ${id} "[^"]+" \\(held by the chief\\) is not free: ${why.replace(/[()]/g, "\\$&")}\\. When the owner says in your chat to take it now: sage pickup ${id} --why`);
+    at(t, 60);
+    s.alive("C1", "C2");
+    refused(w, () => c2("pickup", "T1"), refusal("T1", OWNER));
+    claude.pickupAnswers(w.project, "s-a", w.env);
+    assert.equal(row(w, "gates", "G1").answer, "keep held");
+    at(t, 120);
+    s.alive("C1", "C2");
+    const list = c2("pickup");
+    assert.deepEqual(free(list), ["T4"], list);
+    for (const [id, why] of [["T1", OWNER], ["T2", LIVE], ["T3", LIVE]]) {
+      assert.ok(list.split("\nNot free yet:\n")[1].split("\n").some((line) => line.startsWith(`- ${id} "`) && line.endsWith(` · last with C1 (claude) · ${why}`)), list);
+      refused(w, () => c2("pickup", id), refusal(id, why));
+      refused(w, () => c2("task", id, "set", "state=building"), refusal(id, why));
+    }
+    assert.throws(() => c2("merge-check", "--sha", SHA, "--pr", "41"), (e) => e.message.includes(`is not free: ${OWNER}.`));
+    w.record("C1", { ...stopped, ago: 2 * HOUR });
+    assert.deepEqual(free(c2("pickup")), ["T2", "T3", "T4"], "their session stopped, so the next session asks the owner");
+    refused(w, () => c2("pickup", "T1"), refusal("T1", OWNER));
+    assert.match(c2("pickup", "T3"), /^T3 taken by C2 /);
+    s.alive("C1");
+    ask();
+    answer("G2", "2");
+    w.record("C1", stopped);
+    assert.deepEqual(free(c2("pickup")).sort(), ["T1", "T2", "T4"], "the owner's newer answer, one more round, ends the older keep held");
+    w.set("gates", "G2", { answer: "keep held" });
+    refused(w, () => c2("pickup", "T1"), /the owner keeps it on hold \(G2: keep held\)/);
+    assert.match(c2("pickup", "T1", "--why", "take T1 now"), /^T1 taken by C2 [^\n]*; the owner said: take T1 now\.\n/);
+  });
+}
 
 test("T1581 test 5: at the next write, 20 running runs of a stopped session free their places, and its tasks and task questions stay", (t) => {
   const s = two(t, claude), { w, c1, c2 } = s;

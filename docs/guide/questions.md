@@ -45,7 +45,7 @@ A task is held when its repair rounds are spent (`max_rounds`, 3 by default) and
 | --- | --- |
 | merge as it is | The task leaves the hold with no repair round. It still needs its clean cycles, so the chief moves or dismisses the open findings as you say. |
 | one more round | The task gets one more repair round. |
-| keep held | Nothing changes. The task waits for you. |
+| keep held | Nothing changes. The task waits for you, and no other session takes it. |
 
 Only your answer lifts a hold. With autopilot on, the chief can give itself more rounds, with a reason, up to the limit on the [limits page](limits.md#the-limits).
 

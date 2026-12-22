@@ -1,7 +1,7 @@
 import { CHIEF, replaceOf } from "./chiefs.mjs";
 import { ENDED, unmetWaits } from "./milestone-rules.mjs";
 import { STOPPED_MS, runningRuns, sessionState } from "./chief-live.mjs";
-import { PRIORITIES, mayRun, openGate } from "./logbook-fields.mjs";
+import { HOLD_OPTIONS, PRIORITIES, asksHold, boardAnswer, mayRun, openGate } from "./logbook-fields.mjs";
 import { NEXT } from "./routes.mjs";
 import { taskSentence } from "./state-words.mjs";
 
@@ -21,17 +21,19 @@ export function stoppedState({ id, rows, record, nowMs, probe }) {
 export const SIDES = ["claude", "codex"];
 const lastMove = (id, { runs, ledger, decisions, gates }) => [...runs, ...ledger, ...gates, ...decisions].filter((r) => r.task === id && !CHIEF.test(r.by ?? ""))
   .flatMap((r) => [r.started, r.ended, r.at]).reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
+const saidTo = (g) => g?.answer || boardAnswer(g)?.answer;
 
 const HELD = [
   { live: true, why: ({ runs }) => runs.length && `${runs.map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", waits for a place" : ""})`).join(" and ")} ${runs.length === 1 ? "works" : "work"} on it, and it is free 30 minutes after ${runs.length === 1 ? "that run ends" : "those runs end"}` },
   { live: true, why: ({ asked }) => asked.length && `it waits for the owner's answer to ${asked.map((g) => g.id).join(" and ")}` },
+  { why: ({ task, stop, hold }) => task.state === "held" && (saidTo(hold) === HOLD_OPTIONS[2] ? `the owner keeps it on hold (${hold.id}: ${HOLD_OPTIONS[2]}), so it waits for the owner's word` : !stop && `${task.chief} keeps it on hold, so it waits for ${task.chief} or for the owner's word`) },
   { why: ({ task, provider }) => SIDES.includes(task.offer) && task.offer !== provider && `the owner gave it to ${cap(task.offer)}` },
   { why: ({ task, record }) => ["verified", "pr-ready"].includes(task.state) && record?.autopilot !== true && "it waits for the owner's merge, because autopilot is off in its session" },
   { live: true, why: ({ moved, nowMs }) => nowMs < moved + STOPPED_MS && `its last change was at ${utc(moved)}, so it is free at ${utc(moved + STOPPED_MS)} at the earliest` },
 ];
 export function factsOf(task, { rows, session, provider, nowMs }) {
   const { record, stop } = task.chief ? session(task.chief) : { stop: {} }, mine = (r) => r.task === task.id;
-  const facts = { task, record, provider, nowMs, moved: lastMove(task.id, rows), runs: rows.runs.filter((r) => mine(r) && (r.status === "queued" || mayRun(r))), asked: rows.gates.filter((g) => mine(g) && openGate(g, task)) };
+  const facts = { task, record, stop, hold: rows.gates.findLast((g) => asksHold(g, task) && saidTo(g)), provider, nowMs, moved: lastMove(task.id, rows), runs: rows.runs.filter((r) => mine(r) && (r.status === "queued" || mayRun(r))), asked: rows.gates.filter((g) => mine(g) && openGate(g, task)) };
   return { ...facts, busy: !stop && facts.runs.length > 0, held: HELD.filter((row) => !(row.live && stop)).map((row) => row.why(facts)).filter(Boolean).join("; ") };
 }
 

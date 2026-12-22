@@ -20,11 +20,13 @@ The chief runs a link (`sage link --to <folder>` or `sage link --separate`) only
 | --- | --- |
 | An agent works on it, or waits for a place | 30 minutes after the last agent ends |
 | A question waits for you | 30 minutes after your answer |
+| You answered "keep held" to its hold question | You say what comes next |
+| Its session put it on hold | That session or you move it on |
 | You gave it to Claude or to Codex | You take that back: "Any session may take T12" |
 | It is verified, and autopilot is off in its session | You merge it |
 | It changed in the last 30 minutes | 30 minutes after its last change |
 
-- **When a session stops,** its agents, its questions and the 30 minutes no longer keep its tasks. A session is stopped when it ended cleanly, when its program is surely gone, or after 8 h with no action, no agent at work and no open question of yours.
+- **When a session stops,** its agents, its questions, its holds and the 30 minutes no longer keep its tasks. Your "keep held" still does. A session is stopped when it ended cleanly, when its program is surely gone, or after 8 h with no action, no agent at work and no open question of yours.
 - **Your word is enough:** say "Take T12 now" in any chat. That chief takes T12 also when it is not free, and the agents that work on it end. The branch and the pull request stay.
 - **For one side only:** say "T12 is for Codex", and only a Codex session takes it.
 - A task that moves between Claude and Codex runs one fresh cycle of reviews and QA before it merges.
