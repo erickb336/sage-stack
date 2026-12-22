@@ -464,7 +464,7 @@ test("T925, T946: each role gets its principles, approval guidance and report, a
   const texts = Object.fromEntries(Object.keys(ROLE_PRINCIPLES).map(name =>
     [name, name === "chief-of-staff" ? chiefText() : renderRole(name)]));
   const { qa, lead, "chief-of-staff": chief } = texts;
-  const part = qa.slice(qa.indexOf("\n# The principles of your role\n"), qa.indexOf("\n# The sage report\n"));
+  const part = qa.slice(qa.indexOf("\n# The principles of your role\n"), qa.indexOf("\n# The review report\n"));
   assert.deepEqual([...part.matchAll(/^## (.+)$/gm)].map(([, t]) => t), ["Prove it works", "Test behaviour, not implementation", "Explain the number"]);
   assert.match(part, /^\n# The principles of your role\n\n## Prove it works\n\nVerify the result by checking the real thing directly\./);
   const all = [...new Set(Object.values(ROLE_PRINCIPLES).flat())];
