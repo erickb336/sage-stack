@@ -1251,14 +1251,14 @@ const afterReport = (d, i, kept) => (Number.isSafeInteger(kept.decisions) ? i >=
 function refersTo(dir, g, f, task, kept) {
   if (g.task !== task.id || g.key !== f.key || g.severity === "low" || ofRun(g, kept.run)) return false;
   const repair = roundKeys(task).includes(g.key);
-  if (f.severity === "low") {
-    if (!repair) return false;
-    const result = fixResults(kept.text).get(g.key);
-    if (result === "not fixed" || (g.source === kept.role && g.status === "open" && result !== "fixed")) return true;
-  } else if (repair || !g.key.startsWith(`F-${task.id}-`)) return true;
+  const owesRecheck = repair && g.status === "open" && g.source === kept.role && !fixResults(kept.text).has(g.key);
+  if (owesRecheck && f.severity === "low" && !f.proof) return true;
+  if (f.severity !== "low" && !g.key.startsWith(`F-${task.id}-`)) return true;
   const source = g.run && keptOf(dir, g.run), head = reportHead(kept, kept.run).sha;
-  return source && !source.damaged && (repair || (head && reportHead(source, g.run).sha === head)) && f.proof &&
-    readReport(source.text).findings.some(old => cell(old.summary) === g.summary && old.proof === f.proof && old.saw === f.saw && old.steps === f.steps);
+  if (!source || source.damaged || !(repair || (head && reportHead(source, g.run).sha === head))) return false;
+  return readReport(source.text).findings.some(old => cell(old.summary) === g.summary && (f.proof
+    ? old.proof === f.proof && old.saw === f.saw && old.steps === f.steps
+    : f.severity === "low" && cell(f.summary) === g.summary));
 }
 const holds = (dir, g, f, decisions, task, kept) => LEVEL[g.severity] >= LEVEL[f.severity] && refersTo(dir, g, f, task, kept)
   && (g.status === "open" || decisions.some((d, i) => d.task === task.id && afterReport(d, i, kept) && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])));

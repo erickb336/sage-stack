@@ -290,6 +290,40 @@ function repairReview() {
   return { s, sha };
 }
 
+for (const first of [true, false]) test(`T1564: QA repeats a repair without proof ${first ? "after" : "before"} the reviewer confirms it`, () => {
+  const { s, sha } = repairReview();
+  const confirm = () => s.stop("code-reviewer", report({ result: "CLEAN", evidence: "F-T1-1 fixed", sha }), sha);
+  if (first) confirm();
+  const findings = MEDIUM.split("\n  proof:")[0].replace("K1 medium", "F-T1-1 low");
+  const qa = s.stop("qa", report({ result: "PASS", findings, sha }), sha);
+  if (!first) confirm();
+  assert.equal(recordReport(s.project, { run: qa.run }, s.env), "");
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again]), [["F-T1-1", "open", "medium", qa.run]]);
+  assert.match(qa.out, /verdict qa-fail/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+});
+
+for (const [role, result] of [["qa"], ["code-reviewer", "fixed"], ["code-reviewer", "not fixed"]]) test(`T1564: ${role} reuses a repair number for a different medium (${result ?? "no recheck"})`, () => {
+  const { s, sha } = repairReview();
+  const evidence = result && `F-T1-1 ${result}`;
+  const review = s.stop(role, report({ result: "FINDINGS", findings: K7.replace("K7", "F-T1-1"), evidence, sha }), sha);
+  assert.match(review.out, /findings F-T1-2 \(medium\) · verdict waits for the triage of F-T1-2/);
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.summary, f.run === review.run]), [
+    ["F-T1-1", "src/app.js:12 an empty name saves a blank row", false], ["F-T1-2", "src/auth.js:4 a token in a log line", true]]);
+  assert.match(s.leadNo("finding", "triage", "T1", "F-T1-2", "fix"), /proof/);
+  assert.match(proofFix(s, "F-T1-2", sha), evidence ? /verdict findings/ : /verdict qa-fail/);
+  assert.equal(s.table("findings")[0].status, result === "fixed" ? "closed" : "open");
+});
+
+test("T1564: a manual verdict cannot use the repair row for a new QA finding", () => {
+  const { s, sha } = repairReview();
+  const run = s.keep("qa", report({ result: "FAIL", findings: K7.replace("K7", "F-T1-1"), sha }), sha);
+  const done = ["run", "done", run, "--status", "done", "--tokens", "5000"];
+  assert.match(s.leadNo(...done), /with no row on T1: F-T1-1 \(medium\)/);
+  s.ok(...done);
+  assert.match(s.leadNo("verdict", "T1", "--sha", sha, "--run", run, "--pr", "7", "--cycle", "1", "--kind", "qa-fail"), /each one needs a row/);
+});
+
 for (const check of ["same proof", "no proof", "fixed"]) test(`T1564: a low with a repair key in its review (${check}) and in an unrelated QA report`, () => {
   const { s, sha } = repairReview(), fixed = check === "fixed";
   const qa = s.stop("qa", report({ result: "PASS", findings: "\n- F-T1-1 low missing space", sha }), sha);
