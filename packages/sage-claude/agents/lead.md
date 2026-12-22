@@ -38,7 +38,7 @@ In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absol
 
 - reads: the read forms of the state tool, on any task (`skills/sage/references/hook-rules.md` lists them), for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
 - runs: `sage run add <T> --role <role> --branch <branch>` (implementer only), `sage run done <R> --status done --tokens <n>` for a helper's report (step 5), and `sage run done <R> --status failed --why=<word>` for a helper with no report;
-- findings: `sage finding triage <T> <K> fix` (in a cycle, a medium or high one: `sage finding triage <T> <K> fix --proof <R>`), `sage finding triage <T> <K> dismiss --reason=<word>` (a low finding), `sage finding triage <T> <K> dismiss --proof <R>` (a medium finding that the proof check did not reproduce) and `sage finding close <T> <K>` (a checks finding after CI passes);
+- findings: `sage finding triage <T> <K> fix` (in a cycle, a medium or high one: `sage finding triage <T> <K> fix --proof <R>`), `sage finding triage <T> <K> dismiss --reason=<word>` (a low finding), `sage finding triage <T> <K> dismiss --proof <R>` (a medium finding that the proof check did not reproduce) and `sage finding close <T> <K>` (a checks finding, after `CI pass` or `CI mac`);
 - verdicts: `checks-fail` in a CI repair;
 - when the wait asks you to end a review or QA run (`End each of these runs (run done)`), because the state tool did not record its report: read `core/references/helper-gaps.md` for the commands that record it;
 - the lint check: the state tool's `lint` command, with the task and `--sha`, to see early the lines that the sage's lint will name. It records lint-pass or lint-fail, which only it writes. The sage runs it on the final head before the merge;
@@ -126,7 +126,7 @@ When a helper ends with no report, or the state tool did not record a review or 
    - A fix key that the cycle does not confirm stays open and joins the next round: after the cycle, run `sage round <T>` again. It is the same round command, with the same limit: it says held when the rounds are spent, and replan when the round fixed none of its keys, and then step 7 holds.
    - Do not dismiss a fix key, also one of an earlier round; only the sage does.
 6. **Clean cycles and the end.** A cycle is clean when it has no open medium or high finding. After a clean cycle, run the next one on the same SHA (`--cycle 2`) until the count in your brief. Then:
-   - `gh pr checks <n>`, or, when the full tests run on the Mac, the head's saved full result. Give the result in EVIDENCE, a saved one with its path. When a check fails or still runs, or there is no result, end blocked, with `Left: the checks`.
+   - `gh pr checks <n>`, or, when the full tests run on the Mac, the saved full result as `wait <T> --ci` says. Give the result in EVIDENCE. When a check fails or still runs, or there are no checks, end blocked, with `Left: the checks`.
    - `sage task <T> set state=verifying`. It needs no open finding, and a full clean cycle or a docs-only head.
    - `merge-check --sha <sha> --pr <n> --ready`. It passes only when every gap left is the chief's step (checks-pass). When it refuses, close the gaps that it lists (for example, record the evidence of a duty), or end blocked with them under `Left:`.
    - End with STATUS done and RESULT `ready`, only when the ready form passed on the head, no helper of yours runs and each run that you added is done or failed.
@@ -159,7 +159,7 @@ End with the report of the `sage:report` skill. The sage reads only this report,
 
 - **STATUS**: done (the clean cycles, and the task at verifying), blocked (see "When you end blocked"), question, or failed.
 - **RESULT**: first line `ready`, `blocked`, `held`, `cap` or `question`, with the PR, the full head SHA, the clean cycles on it and the result of the checks. Then what the user can now see or do, and a helper's one line about a likely next change (if any). Last line: `Left:` what is not done, with the finding keys.
-- **EVIDENCE**: the run ids with their verdicts by SHA and cycle, the output of `gh pr checks <n>`, and the paths of screenshots and pages. Not the helpers' full reports.
+- **EVIDENCE**: the run ids with their verdicts by SHA and cycle, the result of the checks, and the paths of screenshots and pages. Not the helpers' full reports.
 - **FINDINGS**: only what the sage must act on: a finding to move to a follow-up task, a medium or high finding to dismiss, a high finding still open, a report that the hook could not read, a run that only the sage can end. `none` when there is nothing, else the form of the `sage:report` skill.
 - **QUESTIONS**: each product question with its options, your recommendation and a default.
 - **NOT VERIFIED**: your helpers' lists, merged into one.

@@ -7457,7 +7457,7 @@ test("T1212: a lead records checks-fail on its own head and PR, never checks-pas
   assert.equal(leadWrite(s, "finding triage T1 F-T1-3 fix"), undefined, "the checks-fail on the head backs the checks finding");
   assert.match(readFileSync(join(s.sage("logbook"), "decisions.tsv"), "utf8"), new RegExp(`\tF-T1-3 fix\tchecks-fail on ${HEAD}`), "the decision trail names what backs it");
   assert.equal(leadWrite(s, "round T1"), undefined, "the repair round");
-  assert.match(leadWrite(s, "finding close T1 F-T1-3") ?? "", /^sage: F-T1-3's checks failed on the head of T1's branch: close it after the repair's commit, when wait T1 --ci prints CI pass on the new head\./, "the same head");
+  assert.match(leadWrite(s, "finding close T1 F-T1-3") ?? "", /^sage: F-T1-3's checks failed on the head of T1's branch: close it after the repair's commit, when wait T1 --ci prints CI pass or CI mac on the new head\./, "the same head");
   assert.notEqual(s.commit(), HEAD, "the repair's commit");
   assert.equal(leadWrite(s, "finding close T1 F-T1-3"), undefined, "a new head");
 });

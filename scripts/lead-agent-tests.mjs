@@ -576,7 +576,7 @@ test("T803: the lead's CI wait is one allowed command; it waits while CI runs on
   assert.deepEqual(wait().slice(0, 3), [`CI fail · PR 12 · ${p.head()}`, "\"build\" fail · job 7 · the failure in its log, each log line after a |:", "    | build: not ok 1 - an empty name is refused"], "a failed check ends the wait, with the job's log from origin's repository");
   p.chief("config", "tests=mac");
   p.checks("fail");
-  assert.deepEqual(wait(), [`CI mac · PR 12 · ${p.head()}`, "This project's full tests run on the Mac (the owner's setting): go on, with no wait for CI. In each brief, name the head's saved full result, or say that none exists."], "T1586: with tests=mac the wait ends at once");
+  assert.deepEqual(wait(), [`CI mac · PR 12 · ${p.head()}`, "This project's full tests run on the Mac (the owner's setting): go on, with no wait for CI. In each brief, name the head's saved full result, or say that none exists. In your report, give its path in EVIDENCE. When none exists at the end, end blocked, with Left: the checks."], "T1586: with tests=mac the wait ends at once");
   assert.equal(readFileSync(join(p.folder, "..", "bin", "checks"), "utf8"), "fail", "T1586: it read no check");
   p.chief("config", "tests=github");
   p.checks(...Array(200).fill("pending"));
