@@ -1,6 +1,6 @@
 # Shared logbooks
 
-A shared logbook is one logbook that Claude and Codex both use for a project, in the shared root (`~/.sage`, or `SAGE_SHARED_HOME`). With it, a Claude chief and a Codex chief work on one list of tasks, and the board shows one project. This page tells you how a project gets one, who owns each task, and how a task passes to another chief.
+A shared logbook is one logbook that Claude and Codex both use for a project, in the shared root (`~/.sage`, or `SAGE_SHARED_HOME`). With it, a Claude chief and a Codex chief work on one list of tasks, and the board shows one project. This page tells you how a project gets one, and which session takes which task.
 
 ## How a project gets one
 
@@ -10,11 +10,24 @@ A shared logbook is one logbook that Claude and Codex both use for a project, in
 
 The chief runs a link (`sage link --to <folder>` or `sage link --separate`) only after your answer. No command changes the answer later.
 
-## One chief owns each task
+## One list of work
 
-- Each task names its owning chief. The chief that adds a task owns it. A write on another chief's task, and a push of its branch, is refused and names the owning chief.
-- **Pick-up:** the work of a session that surely stopped passes to the next chief that writes, with one line to you and no question. A session is stopped when it ended cleanly, when its program is surely gone, or after 8 h with no action, no agent at work and no open question of yours.
-- **Hand a task to another chief:** a live chief keeps its work, so tell either chief to take the task over, and answer the takeover question. The branch and the pull request stay. A task that moves between Claude and Codex runs one fresh cycle of reviews and QA before it merges.
+- All sessions of a project, Claude and Codex, share one list of tasks. Each task names the chief that works on it, and only that chief changes it, pushes its branch or merges it.
+- **A free session takes the next task itself,** with no question to you. It takes the task nearest to its merge first, then the tasks of P0 and P1 that did not start. A task of P2 or P3 that did not start waits for your word.
+- **`sage pickup` prints the list,** and `sage pickup T12` takes a task. A task is not free in these cases:
+
+| Not free | Until |
+| --- | --- |
+| An agent works on it, or waits for a place | 30 minutes after the last agent ends |
+| A question waits for you | 30 minutes after your answer |
+| You gave it to Claude or to Codex | You take that back: "Any session may take T12" |
+| It is verified, and autopilot is off in its session | You merge it |
+| It changed in the last 30 minutes | 30 minutes after its last change |
+
+- **When a session stops,** its agents, its questions and the 30 minutes no longer keep its tasks. A session is stopped when it ended cleanly, when its program is surely gone, or after 8 h with no action, no agent at work and no open question of yours.
+- **Your word is enough:** say "Take T12 now" in any chat. That chief takes T12 also when it is not free, and the agents that work on it end. The branch and the pull request stay.
+- **For one side only:** say "T12 is for Codex", and only a Codex session takes it.
+- A task that moves between Claude and Codex runs one fresh cycle of reviews and QA before it merges.
 - **Names:** to name a chief, rename it on the board, or ask the chief, for example "name C2 Night shift".
 
 ## Move an existing project
@@ -26,7 +39,7 @@ The move takes the open work of a project's Claude and Codex logbooks into one s
 3. Answer the move question: move, or keep.
 4. The chief moves the project and shows the end check. The board in either provider then shows one project.
 
-- Each open task moves with a new number, and starts unclaimed. Its PR, branch and round stay, and a task that was verified goes back to reviewing.
+- Each open task moves with a new number and with no chief, so any session can take it. Its PR, branch and round stay, and a task that was verified goes back to reviewing.
 - Finished tasks, the runs and the verdicts stay in the old logbooks, read-only. The new logbook has a map page of old and new numbers, `move-map.html`.
 - The preview refuses while a run runs, and while a plugin is not updated. It names each cause.
 - When the Mac sleeps during the move, every command of the project refuses and names the one command that finishes it. The chief runs it at once.

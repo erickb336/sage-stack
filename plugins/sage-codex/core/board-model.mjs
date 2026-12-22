@@ -417,7 +417,7 @@ function holderOf(project, task, label) {
 
 function unknownChief(task, runs, label) {
   const run = task.chief ? runs.find(run => run.status === "running" && run.chief === task.chief && run.clock.stale) : null;
-  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if it stopped, ask any chief to open a takeover gate." } : null;
+  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if it stopped, any free session can take the task: sage pickup." } : null;
 }
 
 const title = value => String(value ?? "").charAt(0).toUpperCase() + String(value ?? "").slice(1);

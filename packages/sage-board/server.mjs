@@ -85,12 +85,11 @@ const forwarded = name => name === "forwarded" || name.startsWith("x-forwarded-"
 const BODY_MAX = 16 * 1024;
 const PAIR_AGAIN = "To pair it, type show board in a chief's chat, and click the link that it sends; or use the Terminal code of the pairing card.";
 const HEADERS_MAX = 64 * 1024;
-const TASK = /^T[1-9]\d*$/, CHIEF = /^C[1-9]\d*$/;
+const CHIEF = /^C[1-9]\d*$/;
 const JOBS = {
   answer: body => GATE.test(body.gate) && Number.isInteger(body.option) && body.option >= 1 && body.option <= 99 && /^[0-9a-f]{16}$/.test(body.digest ?? "") && (body.words === undefined || typeof body.words === "string" && [...body.words].length <= WORDS_MAX)
     && ["gate", "answer", body.gate, "--via", "board", "--option", String(body.option), ...(body.words?.trim() ? ["--other-hex", Buffer.from(body.words, "utf8").toString("hex")] : []), "--seen", body.digest],
   undo: body => GATE.test(body.gate) && ["gate", "undo", body.gate],
-  give: body => TASK.test(body.task) && CHIEF.test(body.to) && ["gate", "give", body.task, "--to", body.to],
   name: body => CHIEF.test(body.chief) && typeof body.name === "string" && body.name.length <= 240 && ["chief", "name", body.chief, ...(body.name.trim() ? [body.name.trim()] : [])],
 };
 const LOCAL_PATH = /(?<![\w.~/-])~?\/(?!\/[^/])[^\s"'`]+(?:(?: [^\s"'`/]+){0,3} [^\s"'`/]+\/[^\s"'`]*)*/g;

@@ -25,7 +25,6 @@ async function connect(t, overrides = {}, { providerRoots = false } = {}) {
     const adapter = join(dir, "plugin/runtime/logbook-env.mjs");
     cpSync(adapter, join(dir, "plugin/runtime/logbook-env-default.mjs"));
     writeFileSync(adapter, `import { legacyRoots as discover } from "./logbook-env-default.mjs";
-export { replaceStep } from "./logbook-env-default.mjs";
 export const legacyRoots = (env) => discover({ HOME: env.HOME, CODEX_HOME: env.CODEX_HOME, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR });
 `);
   }
@@ -195,7 +194,7 @@ function connectShared(t) {
   return connect(t, { SAGE_SHARED_HOME: shared });
 }
 
-test("a shared logbook through the server: the root's session is one chief, a lead acts for it, a child reads, and a task with no chief passes to the next chief that writes (T604, T1172)", async (t) => {
+test("a shared logbook through the server: the root's session is one chief, a lead acts for it, a child reads, and a session takes a free task with the pickup tool (T604, T1581)", async (t) => {
   const s = await connectShared(t);
   const other = "019a0000-0000-7000-8000-0000000000cc";
   await s.call("link", { separate: true });
@@ -212,8 +211,13 @@ test("a shared logbook through the server: the root's session is one chief, a le
   const dir = tool.storeDir(s.project, s.env), tasks = join(dir, "tasks.tsv");
   assert.equal(readFileSync(join(dir, "chiefs.tsv"), "utf8").trim().split("\n").length, 3, "a header and two chiefs: the lead made no row");
   writeFileSync(tasks, readFileSync(tasks, "utf8").replace(/\tC2\n/, "\t\n"));
-  assert.match(await s.call("task_set", { task: "T2", fields: { title: "x" } }), /^T2 framed [^\n]*\nsage: pick-up from no chief to C1: tasks T2; they had no owning chief\./);
-  assert.equal(await s.call("pickup", {}), "nothing to pick up", "the pickup tool calls the same state tool step");
+  assert.match((await s.call("task_set", { task: "T2", fields: { title: "x" } })).error, /^sage: T2 is free: take it with sage pickup T2\. Nothing changed\./);
+  assert.match(await s.call("pickup", {}), /^No task is free now\.\nNot in this list: 1 task of P2 or P3 that did not start and waits for the owner's word\.$/, "with no task it only prints the list");
+  assert.match(await s.call("pickup", { task: "T2" }), /^T2 taken by C1 \(codex\)\.\nT2 /);
+  assert.match((await s.call("pickup", { task: "T1" }, { sessionId: other })).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\. .* is not free: R1 \(lead\) and R2 \(qa\) work on it/);
+  assert.match(await s.call("pickup", { task: "T1", why: "take it" }, { sessionId: other }), /^T1 taken by C2 \(codex\) from C1 \(codex\); R1, R2 ended as failed; the owner said: take it\./);
+  await s.call("task_set", { task: "T1", fields: { offer: "claude" } }, { sessionId: other });
+  assert.match((await s.call("pickup", { task: "T1" })).error, /the owner gave it to Claude/);
   writeFileSync(join(dir, "chiefs.tsv"), "id\tother\n");
   assert.match((await s.call("task_add", { name: tname(), title: "third", size: "small", priority: "P2" })).error, /^sage: .*chiefs\.tsv is damaged, so sage cannot tell which chief owns a task/, "F-T604-18: the tool gives the real cause");
 });
@@ -254,51 +258,6 @@ test("T1110: child pages reject another shared project before creating its direc
   a.writeProof("pages", "damaged", { role: "child", project: a.project });
   writeFileSync(join(shared, "bindings.tsv"), "damaged\n");
   assert.match((await a.call("pages", { task: "T1" }, { gate: false, callId: "damaged" })).error ?? "", /assigned shared project/);
-});
-
-test("T893: a Codex chief abandons, through task_set with why, a task that it unclaimed; any other change refuses", async (t) => {
-  const s = await connectShared(t);
-  await s.call("link", { separate: true });
-  await s.call("task_add", { name: tname(), title: "stale", size: "small", priority: "P2" });
-  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
-  const file = join(tool.storeDir(s.project, s.env), "tasks.tsv");
-  const cells = () => { const [head, line] = readFileSync(file, "utf8").split("\n"); return { cols: head.split("\t"), row: line.split("\t") }; };
-  await s.call("unclaim", { task: "T1" });
-  assert.equal((await s.call("task_set", { task: "T1", fields: { state: "abandoned" } })).error, `sage: T1 has no owning chief. Any chief may abandon it, with a reason: add --why "<reason>". Nothing changed.`);
-  assert.match((await s.call("task_set", { task: "T1", fields: { state: "abandoned", priority: "P1" }, why: "stale" })).error, /^sage: T1 has no owning chief, so C1 cannot change it\. Nothing changed\. C1 unclaimed it, so the next pick-up of another chief takes it\. To get it back, open a takeover gate for the owner to answer: call the gate_replace tool/);
-  assert.match(await s.call("task_set", { task: "T1", fields: { state: "abandoned" }, why: "stale: Codex native runtime work" }), /^T1 abandoned /);
-  const after = cells();
-  assert.deepEqual([after.row[after.cols.indexOf("state")], after.row[after.cols.indexOf("chief")]], ["abandoned", ""], "the abandon gives the task to no chief");
-  assert.match(readFileSync(join(tool.storeDir(s.project, s.env), "decisions.tsv"), "utf8").trim().split("\n").at(-1), /\tT1\tstate abandoned\tstale: Codex native runtime work · abandoned by C1, with no owning chief$/);
-});
-
-test("the transfer commands through the server: unclaim, pickup and a Replace by the owner's answer, with the rules of the state tool (T618, T1172)", async (t) => {
-  const s = await connectShared(t);
-  const other = "019a0000-0000-7000-8000-0000000000cc", as = { sessionId: other };
-  await s.call("link", { separate: true });
-  await s.call("task_add", { name: tname(), title: "first", size: "small", priority: "P2" });
-  await s.call("task_add", { name: tname(), title: "second", size: "small", priority: "P2" }, as);
-  const tools = await s.tools(), describe = (name) => tools.find((one) => one.name === name).description;
-  assert.match(describe("unclaim"), /the next pick-up of another chief takes it/);
-  assert.match(describe("pickup"), /each stopped session/);
-  assert.match(await s.call("gate_replace", { task: "T1", to: "C2" }, as), /^G1 open · Hand the task "first" from its owning chief to another Codex chief\? No run ends as failed\. Approve: Another Codex chief owns the task\. Its owning chief can no longer change it\. .* Decline: nothing changes, and its owning chief keeps it\. Ref: T1 · C1 \(codex\) → C2 \(codex\) · runs none\nAsk the owner to answer G1, in either chat\. Nothing changes until then\.$/);
-  assert.match((await s.call("task_set", { task: "T1", fields: { title: "x" } }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\./, "the gate alone gives nothing");
-  assert.equal(await s.call("gate_answer", { gate: "G1", option: 1 }), "G1 answered · approve · T1 chief C2");
-  const { tool } = await import(pathToFileURL(join(s.dir, "plugin/skills/sage/sage.mjs")).href);
-  const picked = JSON.parse(tool.read(tool.storeDir(s.project, s.env), "gates").find((g) => g.id === "G1").picked);
-  assert.equal(picked.chief, "C1", "the gate records the chief whose tool applied the answer, not the receiving chief C2");
-  assert.equal(await s.call("unclaim", { task: "T2" }, as), "T2 unclaimed · no owning chief. The next pick-up of another chief takes it; C2 gets it back only through the owner's takeover gate.");
-  assert.match(await s.call("pickup", {}), /^sage: pick-up from C2 \(codex\) to C1: tasks T2; it unclaimed them\./);
-  assert.match(await s.call("run_add", { task: "T1", role: "qa" }, as), /^R1 running/);
-  assert.match(await s.call("gate_replace", { task: "T1", to: "C1" }), /^G2 open · Hand the task "first" from its owning chief to another Codex chief\? 1 run ends as failed: the qa\. Approve: Another Codex chief owns the task\. Each of those runs ends as failed, and work that it did not report may be lost\. .* Decline: nothing changes, and its owning chief keeps it\. Ref: T1 · C2 \(codex\) → C1 \(codex\) · runs R1 \(qa\)\nAsk the owner to answer G2, in either chat\. Nothing changes until then\.$/);
-  assert.equal(await s.call("gate_answer", { gate: "G2", option: 1 }), "G2 answered · approve · T1 chief C1 · R1 failed");
-  assert.match((await s.call("task_set", { task: "T1", fields: { title: "x" } }, as)).error, /^sage: T1 belongs to chief C1 \(codex\), not to C2\./);
-  assert.match(await s.call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), /^T1 checks-pass/);
-  assert.match((await s.call("merge_check", { sha: SHA }, as)).error, /^sage: T1 has 2 gaps on this SHA:\n- T1: 0 of 1 clean cycles on this SHA.*\n- T1 belongs to chief C1 \(codex\), not to C2\. Nothing changed\./);
-  assert.match((await s.call("merge_check", { sha: SHA })).error, /^sage: T1: 0 of 1 clean cycles on this SHA/, "the owning chief gets the cycle rule");
-  assert.match(await s.call("gate_replace", { task: "T1,T2", to: "C2" }, as), /^G3 open · Hand 2 tasks from its owning chief to another Codex chief\? No run ends as failed\. .* Ref: T1, T2 · C1 \(codex\) → C2 \(codex\) · runs none\nAsk the owner to answer G3, in either chat\. Nothing changes until then\.$/, "T1267: a list of tasks in one gate");
-  assert.match((await s.call("gate_replace", { task: "T1, T2", to: "C2" }, as)).error ?? "", /task ids joined by commas/, "a list with a space is no task id");
-  assert.equal(await s.call("gate_answer", { gate: "G3", option: 1 }), "G3 answered · approve · T1, T2 chief C2");
 });
 
 const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
@@ -897,8 +856,8 @@ test("T1143: the Codex chief adds and reads the prior-art index through prior_ar
 test("the state server lists one tool for each state-tool command, and marks only the reads read-only", async (t) => {
   const s = await connect(t);
   const tools = await s.tools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_give", "gate_replace", "gate_undo",
-    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "preview", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "unclaim", "verdict", "worktrees"]);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_undo",
+    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "preview", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
   const add = tools.find((tool) => tool.name === "task_add").inputSchema;

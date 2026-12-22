@@ -782,12 +782,12 @@ test("T1173: the sage mode on line says that no other session works here when no
 
 for (const [name, say] of [["Claude", claudeSay], ["Codex", codexSay]]) test(`T1173: ${name}: the sage mode on line names the one other live session, its tasks and agents, and the free agents`, (t) => {
   const w = modeOnWith(t, [{ provider: "claude", ago: MINUTE, tasks: 2, agents: 1 }]);
-  assert.equal(modeOnLine(say(w, "sage mode")), "sage: a Claude session C1 also works on this project: 2 tasks, 1 agent. Each session keeps its own tasks. You share 40 agents; 39 are free. Tell the user this in one line.");
+  assert.equal(modeOnLine(say(w, "sage mode")), "sage: a Claude session C1 also works on this project: 2 tasks, 1 agent. You share one list of work: sage pickup shows the tasks that are free. You share 40 agents; 39 are free. Tell the user this in one line.");
 });
 
 test("T1173: the sage mode on line names 2 other live sessions, and not an ended one", (t) => {
   const w = modeOnWith(t, [{ provider: "claude", ago: MINUTE, tasks: 14, agents: 3 }, { provider: "codex", ago: 2 * MINUTE, tasks: 2, agents: 1 }, { provider: "claude", ago: 9 * HOUR, tasks: 1 }]);
-  assert.equal(modeOnLine(claudeSay(w, "sage mode")), "sage: 2 other sessions also work on this project: Claude session C1 (14 tasks, 3 agents) and Codex session C2 (2 tasks, 1 agent). Each session keeps its own tasks. You share 40 agents; 36 are free. Tell the user this in one line.");
+  assert.equal(modeOnLine(claudeSay(w, "sage mode")), "sage: 2 other sessions also work on this project: Claude session C1 (14 tasks, 3 agents) and Codex session C2 (2 tasks, 1 agent). You share one list of work: sage pickup shows the tasks that are free. You share 40 agents; 36 are free. Tell the user this in one line.");
 });
 
 function beatsDue(w) {

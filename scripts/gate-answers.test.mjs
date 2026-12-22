@@ -316,7 +316,7 @@ test("both chiefs are registered at sage mode on: C1 in Claude and C2 in Codex",
   assert.deepEqual(w.chiefs, { claude: "C1", codex: "C2" });
 });
 
-test("first answer wins: a second answer to a plain or a takeover gate is refused, and names the first answer, its place and its time; a breakdown gate keeps its own rule", (t) => {
+test("first answer wins: a second answer to a gate is refused, and names the first answer, its place and its time; a breakdown gate keeps its own rule", (t) => {
   const w = shared(t);
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Which name?", "--options", "short|long", "--recommend", "short");
@@ -329,24 +329,19 @@ test("first answer wins: a second answer to a plain or a takeover gate is refuse
   }
   assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "a refused answer writes nothing");
 
-  w.as("claude", "gate", "replace", "T1", "--to", "C2");
-  w.owner("claude", "gate", "answer", "G2", "--option", "2", "--via", "claude-card");
-  assert.match(w.refused("codex", "gate", "answer", "G2", "--option", "1"), new RegExp(`^G2 has the answer "decline" already, from a Claude card at ${STAMP}: the first answer wins, so this answer is not recorded\\. To change the chief, open a new takeover gate\\. Nothing changed\\.$`));
-  assert.equal(w.task("T1").chief, "C1");
-
   w.as("claude", "task", "add", "--name", tname(), "--title", "b", ...ADD);
   w.as("claude", "milestone", "propose", "--name", "M", "--goal", "g", "--pilot", "T1", "--tasks", "T2");
-  w.owner("claude", "gate", "answer", "G3", "--option", "3");
-  const drop = w.gate("G3").answered;
+  w.owner("claude", "gate", "answer", "G2", "--option", "3");
+  const drop = w.gate("G2").answered;
   assert.equal(drop.via, "chat");
-  const again = w.refused("codex", "gate", "answer", "G3", "--option", "1", "--via", "codex-card");
-  assert.ok(again.startsWith(`G3 has the answer "drop" already, from the chat at ${drop.at}: the first answer wins, so this answer is not recorded.`), again);
-  assert.match(again, / G3 is a breakdown gate, and a breakdown gate answers once: for a change of mind, the chief proposes the milestone again \(sage milestone propose <M>\)/);
-  assert.equal(w.gate("G3").answer, "drop");
+  const again = w.refused("codex", "gate", "answer", "G2", "--option", "1", "--via", "codex-card");
+  assert.ok(again.startsWith(`G2 has the answer "drop" already, from the chat at ${drop.at}: the first answer wins, so this answer is not recorded.`), again);
+  assert.match(again, / G2 is a breakdown gate, and a breakdown gate answers once: for a change of mind, the chief proposes the milestone again \(sage milestone propose <M>\)/);
+  assert.equal(w.gate("G2").answer, "drop");
   assert.equal(w.refused("claude", "gate", "answer", "G1", "--option", "1", "--via", "phone"), `--via is the place of the owner's answer: board, claude-card, codex-card, chat. Nothing changed.`);
 });
 
-test("T1156 F-T1156-40, T1219: in an archived project, every owner write (gate answer, undo and give, chief name) is refused with one text from every place and both providers; archive, restore and config name= stay open, and Restore lets the answer land", (t) => {
+test("T1156 F-T1156-40, T1219: in an archived project, every owner write (gate answer and undo, chief name) is refused with one text from every place and both providers; archive, restore and config name= stay open, and Restore lets the answer land", (t) => {
   const w = shared(t);
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
@@ -357,7 +352,6 @@ test("T1156 F-T1156-40, T1219: in an archived project, every owner write (gate a
   for (const provider of ["claude", "codex"]) {
     for (const via of ["chat", "claude-card", "codex-card", "board"]) assert.equal(w.refused(provider, "gate", "answer", "G1", "--option", "2", "--via", via), shut, `${provider} gate answer --via ${via}`);
     assert.equal(w.refused(provider, "gate", "undo", "G1"), shut, `${provider} gate undo: the board answer from before the archive stays`);
-    assert.equal(w.refused(provider, "gate", "give", "T1", "--to", "C2"), shut, `${provider} gate give`);
     assert.equal(w.refused(provider, "chief", "name", "C2", "Codex desk"), shut, `${provider} chief name`);
   }
   assert.equal(tables(), before, "a refused owner write writes nothing");
@@ -490,64 +484,21 @@ test("Undo and the pickup race under the same lock: for each gate exactly one of
   }
 });
 
-for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
-  test(`gate give hands a ${from} task to the ${to} chief through the one-recipient takeover gate, and the receiving chief applies a board approve`, (t) => {
-    const w = shared(t);
-    w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
-    const receiver = w.chiefs[to];
-    const opened = w.owner(from, "gate", "give", "T1", "--to", receiver);
-    assert.match(opened, new RegExp(`^G1 open · Hand the task "[^"]*" from .* chief to .* chief\\? No run ends as failed\\. .* Ref: T1 · ${w.chiefs[from]} \\(${from}\\) → ${receiver} \\(${to}\\) · runs none`));
-    assert.match(w.owner(to, "gate", "give", "T1", "--to", receiver), /^G1 is open already · /, "the same open gate, not a second one");
-    assert.deepEqual([w.gate("G1").kind, w.gate("G1").chief], ["replace", receiver]);
-    assert.match(w.owner(to, "gate", "answer", "G1", "--option", "1", "--via", "board"), new RegExp(`It acts when ${receiver} \\(${to}\\) picks it up`));
-    assert.equal(contextOf(HOOKS[from].step(w)), "", "the giving chief does not apply it");
-    assert.equal(w.task("T1").chief, w.chiefs[from]);
-    assert.match(contextOf(HOOKS[to].step(w)), new RegExp(`- G1 \\(T1\\): the owner answered "approve" on the board at ${STAMP}\\. Picked up at ${STAMP}, so it has no undo now: G1 answered · approve · T1 chief ${receiver}`));
-    assert.equal(w.task("T1").chief, receiver);
-    assert.equal(w.gate("G1").picked.chief, receiver);
-    assert.ok(w.decisions().some((d) => d.startsWith("Hand the task ") && d.endsWith("→ approve")));
-  });
-}
-
-for (const provider of ["claude", "codex"]) {
-  test(`F-T1059-47: in ${provider}, gate give refuses a second takeover question for a task while one is open to another chief`, (t) => {
-    const w = shared(t);
-    w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
-    writeFileSync(join(w.dir, "chiefs.tsv"), `${readFileSync(join(w.dir, "chiefs.tsv"), "utf8")}C3\tclaude\tclaude-3\t2026-01-01T00:00:00Z\n`);
-    assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C2"), /^G1 open · /);
-    const before = readFileSync(join(w.dir, "gates.tsv"), "utf8");
-    assert.equal(w.refused(provider, "gate", "give", "T1", "--to", "C3"), "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G1 first, then give T1 again (an answer on the board counts once the chief picks it up). Nothing changed.");
-    assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "no second takeover question");
-    w.owner(provider, "gate", "answer", "G1", "--option", "2", "--via", "chat");
-    assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T1 · C1 \(claude\) → C3 \(claude\) /);
-  });
-}
-
-for (const provider of ["claude", "codex"]) {
-  test(`F-T1076-10: in ${provider}, gate replace refuses a second takeover question for a task while one is open to another chief`, (t) => {
-    const w = shared(t);
-    w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
-    writeFileSync(join(w.dir, "chiefs.tsv"), `${readFileSync(join(w.dir, "chiefs.tsv"), "utf8")}C3\tclaude\tclaude-3\t2026-01-01T00:00:00Z\n`);
-    assert.match(w.owner(provider, "gate", "give", "T1", "--to", "C2"), /^G1 open · /);
-    const before = readFileSync(join(w.dir, "gates.tsv"), "utf8");
-    const third = (...args) => ({ claude, codex })[provider].sage([...args, "--project", w.project, "--chief", "C3"], w.env);
-    assert.throws(() => third("gate", "replace", "T1", "--to", "C3"), { message: "G1 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: ask the owner to answer G1 first, then ask for T1 again. Nothing changed." });
-    assert.equal(readFileSync(join(w.dir, "gates.tsv"), "utf8"), before, "no second takeover question");
-    w.owner(provider, "gate", "answer", "G1", "--option", "2", "--via", "chat");
-    assert.match(third("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T1 · C1 \(claude\) → C3 \(claude\) /);
-  });
-}
-
 test("a board answer that cannot act at the pickup is cleared, the gate opens again, and the chief hears why", (t) => {
   const w = shared(t);
-  w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
-  w.owner("claude", "gate", "give", "T1", "--to", "C2");
+  writeFileSync(join(w.project, "a.js"), "export const a = 1;\n");
+  execFileSync("git", ["-C", w.project, "add", "-A"], { env: gitEnv });
+  execFileSync("git", ["-C", w.project, "commit", "-q", "-m", "code"], { env: gitEnv });
+  const sha = execFileSync("git", ["-C", w.project, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  execFileSync("git", ["-C", w.project, "update-ref", "refs/remotes/origin/main", sha]);
+  w.as("codex", "task", "add", "--name", tname(), "--title", "a", ...ADD);
+  w.as("codex", "lint", "T1", "--sha", sha);
   w.owner("claude", "gate", "answer", "G1", "--option", "1", "--via", "board");
-  w.as("claude", "run", "add", "T1", "--role", "qa");
+  execFileSync("git", ["-C", w.project, "update-ref", "-d", "refs/remotes/origin/main"]);
   const note = contextOf(HOOKS.codex.step(w));
-  assert.match(note, /- G1 \(T1\): the owner answered "approve" on the board at .*, and it cannot act: R1 started after G1 opened, so G1 does not name each run that ends as failed\. .* So sage cleared that answer, and G1 is open again: tell the owner why, and ask again\.$/);
-  assert.deepEqual([w.gate("G1").answer, w.gate("G1").answered, w.task("T1").chief], ["", "", "C1"]);
-  assert.equal(w.owner("codex", "gate", "answer", "G1", "--option", "2", "--via", "codex-card").split(" · ")[1], "decline");
+  assert.match(note, /- G1: the owner answered "add the rules" on the board at .*, and it cannot act: .* has no origin\/main .* So sage cleared that answer, and G1 is open again: tell the owner why, and ask again\.$/);
+  assert.deepEqual([w.gate("G1").answer, w.gate("G1").answered, w.task("T2")], ["", "", undefined]);
+  assert.equal(w.owner("codex", "gate", "answer", "G1", "--option", "2", "--via", "codex-card").split(" · ")[0], "G1 answered");
 });
 
 test("gate add --message keeps the checked question message as gates/G<n>.json, and refuses another kind or a broken shape", (t) => {
@@ -581,7 +532,7 @@ test("gate add --message keeps the checked question message as gates/G<n>.json, 
   assert.match(readFileSync(named[0], "utf8"), /^<!DOCTYPE html>/i, "the page that the kept text names exists");
 });
 
-test("T1178: gate add needs a question message, and on a task with pages a Page block (also one of another task's page) that the board's question view links; a takeover gate still opens with no message", (t) => {
+test("T1178: gate add needs a question message, and on a task with pages a Page block (also one of another task's page) that the board's question view links", (t) => {
   const w = shared(t);
   for (const title of ["photo import", "consistency", "names"]) w.as("claude", "task", "add", "--name", tname(), "--title", title, ...ADD);
   const file = join(w.base, "question.json"), asked = () => claude.read(w.dir, "gates").length;
@@ -619,8 +570,6 @@ test("T1178: gate add needs a question message, and on a task with pages a Page 
   const view = (gate) => { const p = readerPage({ model, configured: sources, url: readerUrl(key, "question", gate), origin: "http://127.0.0.1:5000", render: renderMarkdown }); return p.top + p.rest; };
   assert.match(view("G2"), /<a href="\/pages\/[^/"]+\/T1\/pipeline\/index\.html">The pipeline design<\/a>/, "the question view links the task's page");
   assert.match(view("G3"), /<a href="\/pages\/[^/"]+\/T2\/consistency\/index\.html">The consistency evidence<\/a>/, "the question view links the other task's page");
-
-  assert.match(w.as("claude", "gate", "replace", "T1", "--to", "C2"), /G5/, "sage's own takeover gate opens with no message");
 });
 
 test("the Claude Stop hook asks an idle chief with open gates to start the gates wait once; it is quiet while work runs, and it hands over a board answer", (t) => {
@@ -810,7 +759,7 @@ test("F-T1216-49: with an empty option in the stored text (|yes|no, yes||no), th
 });
 
 for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
-  test(`after the owner hands a ${from} task to the ${to} chief, the ${to} chief owns the task's older gates: its hook picks up their board answers, and its gates wait and the Stop note list them`, (t) => {
+  test(`after a ${to} chief takes a ${from} task, the ${to} chief owns the task's older gates: its hook picks up their board answers, and its gates wait and the Stop note list them`, (t) => {
     const w = shared(t);
     const giver = w.chiefs[from], taker = w.chiefs[to];
     const wait = (chief) => spawnSync(process.execPath, [WAIT, "--gates", chief], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
@@ -818,37 +767,12 @@ for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
     w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
     w.as(from, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
     assert.deepEqual([wait(giver), wait(taker)], [WAITS, NONE]);
-    w.owner(from, "gate", "give", "T1", "--to", taker);
-    w.owner(to, "gate", "answer", "G2", "--option", "1", "--via", `${to}-card`);
+    w.as(to, "pickup", "T1", "--why", "take it");
     assert.equal(w.task("T1").chief, taker);
     assert.deepEqual([wait(giver), wait(taker)], [NONE, WAITS], "G1 moved with T1");
     const told = claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "ok", background_tasks: [] });
     if (to === "claude") assert.match(told.reason, /^sage: G1 waits for the owner/);
-    else assert.equal(told?.decision, undefined, "the Claude chief gave T1 away, so G1 is not its gate");
-    assert.match(w.owner(from, "gate", "answer", "G1", "--option", "2", "--via", "board"), new RegExp(`It acts when ${taker} \\(${to}\\) picks it up`));
-    assert.equal(contextOf(HOOKS[from].step(w)), "", "the giving chief does not pick it up");
-    assert.equal(w.gate("G1").answer, "");
-    assert.match(contextOf(HOOKS[to].step(w)), /- G1 \(T1\): the owner answered "no" on the board at .*: G1 answered · no$/);
-    assert.deepEqual([w.gate("G1").answer, w.gate("G1").picked.chief], ["no", taker]);
-  });
-}
-
-for (const [from, to] of [["claude", "codex"], ["codex", "claude"]]) {
-  test(`after the owner hands a ${from} task to the ${to} chief and the ${to} chief unclaims it, the task's older gates stay with the ${to} chief until a pick-up (T1172)`, (t) => {
-    const w = shared(t);
-    const giver = w.chiefs[from], taker = w.chiefs[to];
-    const wait = (chief) => spawnSync(process.execPath, [WAIT, "--gates", chief], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "300" }, encoding: "utf8", timeout: 60_000 }).stdout;
-    const NONE = "No gate of yours waits for the owner, so there is nothing to wait for.\n", WAITS = "No answer yet to G1: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.\n";
-    w.as(from, "task", "add", "--name", tname(), "--title", "a", ...ADD);
-    w.as(from, "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
-    w.owner(from, "gate", "give", "T1", "--to", taker);
-    w.owner(to, "gate", "answer", "G2", "--option", "1", "--via", `${to}-card`);
-    assert.match(w.as(to, "unclaim", "T1"), new RegExp(`^T1 unclaimed · no owning chief\\. The next pick-up of another chief takes it; ${taker} gets it back only through the owner's takeover gate\\.$`));
-    assert.equal(w.task("T1").chief, "");
-    assert.deepEqual([wait(giver), wait(taker)], [NONE, WAITS], "G1 stays with the chief that unclaimed T1");
-    const told = claudeEvent(w, { hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "ok", background_tasks: [] });
-    if (to === "claude") assert.match(told.reason, /^sage: G1 waits for the owner/);
-    else assert.equal(told?.decision, undefined, "the Claude chief gave T1 away, so G1 is not its gate");
+    else assert.equal(told?.decision, undefined, "the Claude chief has T1 no more, so G1 is not its gate");
     assert.match(w.owner(from, "gate", "answer", "G1", "--option", "2", "--via", "board"), new RegExp(`It acts when ${taker} \\(${to}\\) picks it up`));
     assert.equal(contextOf(HOOKS[from].step(w)), "", "the giving chief does not pick it up");
     assert.equal(w.gate("G1").answer, "");
