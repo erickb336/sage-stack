@@ -10,6 +10,9 @@ import { BOTH_ON, NEAR_NOTE, PHRASE_CASES, S_ON, SUBSESSION_PROMPTS } from "./fi
 import { renderChiefInstructions } from "../plugins/sage-codex/core/index.mjs";
 import { autopilotSwitch, readRecord } from "../plugins/sage-codex/hooks/owner-record.mjs";
 import { markFile } from "../plugins/sage-codex/hooks/hook-state.mjs";
+import { sessionStatus } from "../plugins/sage-codex/hooks/session-start-hook.mjs";
+import { answer } from "../plugins/sage-codex/hooks/sage-codex-hook.mjs";
+import { provenAutopilot, readMode } from "../plugins/sage-codex/skills/sage/sage.mjs";
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/sage-codex-hook.mjs", import.meta.url));
 const CHIEF = renderChiefInstructions(JSON.parse(readFileSync(new URL("../plugins/sage-codex/chief-bindings.json", import.meta.url), "utf8")));
@@ -263,6 +266,114 @@ const unmarked = (s) => rmSync(markFile(MODE_DIR, s.id), { force: true });
 const markAt = (s, lines = 1) => { mkdirSync(join(MODE_DIR, "marks"), { recursive: true }); writeFileSync(markFile(MODE_DIR, s.id), JSON.stringify({ session: s.id, source: "startup", pid: process.pid, lines, sage: true })); };
 const linesOf = (s) => readFileSync(s.transcript, "utf8").trim().split("\n").length;
 const savedKey = (s) => JSON.parse(readFileSync(modeFile(s), "utf8")).key;
+const restartEnv = { CODEX_HOME, SAGE_HOME: join(CODEX_HOME, "sage"), HOME: scratch };
+const restart = (s, extra = {}) => sessionStatus({
+  hook_event_name: "SessionStart", source: "resume", session_id: s.id, transcript_path: s.transcript, cwd: scratch, ...extra,
+}, { pluginRoot: CHECKOUT_PLUGIN, codexHome: CODEX_HOME, env: restartEnv });
+const reminder = 'Autopilot is off. To turn it back on, send "autopilot on" alone in this chat.';
+
+test("T1569: a restart remembers the owner's choice in this chat but requires a fresh switch", async () => {
+  const s = session();
+  const phrase = "sage mode and autopilot on";
+  record(s, turnStart("A", "user"), userLine("A", phrase));
+  await s.prompt(phrase, { turn_id: "A" });
+  record(s, { type: "event_msg", payload: { type: "task_complete", turn_id: "A" } });
+  for (let i = 0; i < 2; i++) {
+    const out = restart(s);
+    assert.ok(out.systemMessage.includes(reminder));
+    assert.ok(contextOf(out, "SessionStart").includes(reminder));
+    assert.equal(await modes(s), "sage mode on, autopilot off");
+    assert.equal(provenAutopilot(s.id, restartEnv), false);
+    const mark = JSON.parse(readFileSync(markFile(MODE_DIR, s.id), "utf8"));
+    assert.equal(autopilotSwitch(readRecord(s.transcript), mark, savedKey(s)).on, false);
+  }
+  record(s, turnStart("B", "user"), userLine("B", "autopilot on"));
+  answer({ hook_event_name: "UserPromptSubmit", session_id: s.id, transcript_path: s.transcript, cwd: scratch, prompt: "autopilot on", turn_id: "B" }, restartEnv);
+  assert.equal(await modes(s), "sage mode on, autopilot on");
+  assert.equal(provenAutopilot(s.id, restartEnv), true);
+});
+
+test("T1569: the owner can switch after the start mark in an already running turn", async () => {
+  const s = session(), phrase = "sage mode and autopilot on";
+  record(s, turnStart("A", "composer"));
+  markAt(s, linesOf(s));
+  record(s, userLine("A", phrase));
+  await s.prompt(phrase, { turn_id: "A" });
+  assert.equal(provenAutopilot(s.id, restartEnv), true);
+  assert.ok(restart(s).systemMessage.includes(reminder));
+  assert.equal(provenAutopilot(s.id, restartEnv), false);
+});
+
+test("T1569: explicit off clears the reminder even after a restart already turned autopilot off", async () => {
+  for (const phrase of ["autopilot off", "sage mode off"]) {
+    const s = session();
+    record(s, turnStart("A", "user"), userLine("A", "sage mode and autopilot on"));
+    await s.prompt("sage mode and autopilot on", { turn_id: "A" });
+    assert.ok(restart(s).systemMessage.includes(reminder));
+    await s.prompt(phrase);
+    assert.ok(!restart(s).systemMessage?.includes(reminder));
+    assert.equal(JSON.parse(readFileSync(modeFile(s), "utf8")).reminder, undefined);
+  }
+});
+
+test("T1569: no reminder in another project, helper, fork, new or cleared chat", async () => {
+  const s = session();
+  record(s, turnStart("A", "user"), userLine("A", "sage mode and autopilot on"));
+  await s.prompt("sage mode and autopilot on", { turn_id: "A" });
+  for (const event of [{ cwd: CODEX_HOME }, { agent_id: "child" }, { source: "fork" }]) {
+    assert.ok(!restart(s, event).systemMessage?.includes(reminder));
+  }
+  assert.ok(!restart(session()).systemMessage?.includes(reminder));
+  const fork = session(undefined, { forked_from_id: s.id });
+  assert.ok(!restart(fork).systemMessage?.includes(reminder));
+  record(fork, turnStart("F", "user"), userLine("F", "sage mode and autopilot on"));
+  answer({ hook_event_name: "UserPromptSubmit", session_id: fork.id, transcript_path: fork.transcript, cwd: scratch, prompt: "sage mode and autopilot on", turn_id: "F" }, restartEnv);
+  assert.equal(provenAutopilot(fork.id, restartEnv), true, "the fork has its own direct switch");
+  assert.ok(!restart(fork).systemMessage?.includes(reminder), "only the root chat gets the reminder");
+  assert.ok(restart(s).systemMessage.includes(reminder));
+  assert.ok(!restart(s, { source: "clear" }).systemMessage?.includes(reminder));
+  assert.ok(!restart(s).systemMessage?.includes(reminder));
+});
+
+test("T1569: the hook can precede delivery, and a later recorded off cancels the reminder", async () => {
+  const s = session(), phrase = "sage mode and autopilot on";
+  record(s, turnStart("A", "composer"), userLine("A", "wait"));
+  await s.prompt(phrase, { turn_id: "A" });
+  record(s, userLine("A", phrase), completed(s, "A", phrase));
+  assert.ok(restart(s).systemMessage.includes(reminder));
+  assert.equal(provenAutopilot(s.id, restartEnv), false);
+  record(s, userLine("A", "autopilot off"));
+  assert.ok(!restart(s).systemMessage?.includes(reminder));
+});
+
+test("T1569: an unreadable record blocks the reminder and a new start forgets it", async () => {
+  const s = session(), phrase = "sage mode and autopilot on";
+  record(s, turnStart("A", "user"), userLine("A", phrase));
+  await s.prompt(phrase, { turn_id: "A" });
+  assert.ok(!restart(s, { transcript_path: null }).systemMessage?.includes(reminder));
+  assert.equal(provenAutopilot(s.id, restartEnv), false);
+  assert.ok(!existsSync(markFile(MODE_DIR, s.id)));
+  assert.ok(!restart(s, { source: "startup" }).systemMessage?.includes(reminder));
+  assert.ok(!restart(s).systemMessage?.includes(reminder));
+});
+
+test("T1569: old, damaged or invented preferences and undelivered phrases grant nothing", async () => {
+  for (const state of ["{", { sage: true, autopilot: true }, { sage: true, reminder: true },
+    { sage: true, reminder: { cwd: scratch, lines: 1, sage: true }, key: { turn: "A", from: 2 } }]) {
+    const s = session();
+    record(s, turnStart("A", "app_tool_send_message"), userLine("A", "autopilot on"));
+    writeFileSync(modeFile(s), typeof state === "string" ? state : JSON.stringify({ ...state, transcript: s.transcript }));
+    assert.ok(!restart(s).systemMessage?.includes(reminder));
+    assert.equal(readMode({ session: s.id }, restartEnv).autopilot, false);
+    assert.equal(provenAutopilot(s.id, restartEnv), false);
+  }
+  const s = session();
+  record(s, turnStart("A", "user"), userLine("A", "wait"));
+  await s.prompt("sage mode and autopilot on", { turn_id: "A" });
+  record(s, userLine("A", "sage mode and autopilot on"));
+  assert.ok(!restart(s).systemMessage?.includes(reminder));
+  assert.equal(await modes(s), "sage mode on, autopilot off");
+});
 const STEER_NOTE = "sage: this on phrase joined the running turn. It counts once Codex's record shows it in this turn; until then, sage's merges wait. Say so in one line of your reply.";
 
 test("F-T677-18, F-T677-25, T764: an on typed into a running turn turns autopilot on and saves the key {turn, from}; it counts once Codex records it with its delivery", async () => {
@@ -276,7 +387,7 @@ test("F-T677-18, F-T677-25, T764: an on typed into a running turn turns autopilo
   const note = contextOf(await s.prompt("autopilot on", { turn_id: "T" }));
   assert.match(note, /^sage: autopilot is on\./);
   assert.ok(note.includes(STEER_NOTE), "the chief says that the on counts once Codex records it");
-  assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { sage: true, given: true, autopilot: true, key: { turn: "T", from: 3 }, transcript: s.transcript }, "the key: this turn, from the record's end, and the record that a later check reads");
+  assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { sage: true, given: true, autopilot: true, key: { turn: "T", from: 3 }, transcript: s.transcript, reminder: { cwd: scratch, lines: 1, sage: true } }, "the key: this turn, from the record's end, and the record that a later check reads");
   const replay = () => autopilotSwitch(readRecord(s.transcript), { lines: 1, sage: true }, savedKey(s));
   assert.equal(replay().on, false, "(h) the hook ran, and Codex has not written the on yet: merges wait");
   record(s, userLine("T", "autopilot on"), completed(s, "T", "autopilot on"));
@@ -634,7 +745,7 @@ test("F-T1279-1: refusal precedence and missing-turn handling preserve mode and 
     else if (reason) refused(note, autopilot, reason, reason === NO_TURN_ID ? "wait a moment" : TURN_END);
     else if (!autopilot) assert.match(note, /sage: autopilot is on/);
     else assert.equal(note, undefined, "an already active switch needs no repeated note");
-    assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), reason ? before : { sage: true, given: true, autopilot: true, key: { turn, from: 1 }, transcript: s.transcript }, kind);
+    assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), reason ? before : { sage: true, given: true, autopilot: true, key: { turn, from: 1 }, transcript: s.transcript, reminder: { cwd: scratch, lines: 1, sage: false } }, kind);
   }
 });
 
@@ -695,7 +806,7 @@ test("F-T896-1, T764 (b): after an off from a fork, a second on in the same turn
   const off = { sage: true, given: true, autopilot: false, key: { turn: "W", from: 2 }, transcript: s.transcript };
   assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), off);
   assert.match(contextOf(await s.prompt("autopilot on", { turn_id: "W" })), /^sage: autopilot is on\./, "the owner's second on");
-  assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { ...off, autopilot: true });
+  assert.deepEqual(JSON.parse(readFileSync(modeFile(s), "utf8")), { ...off, autopilot: true, reminder: { cwd: scratch, lines: 1, sage: false } });
   record(s, turnStart("X", "user"));
   assert.equal(contextOf(await s.prompt("autopilot on", { turn_id: "X" })), undefined, "an on while on needs no new switch line");
   assert.deepEqual(savedKey(s), { turn: "X", from: 3 });

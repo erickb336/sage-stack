@@ -20,8 +20,10 @@ Only a direct owner message can change mode. Use `commands.mjs` beside this skil
 | `sage mode and autopilot on` | The hook turns both on. Confirm both in one line. The same owner and merge checks apply. |
 | `sage mode off` | The hook turns Sage and autopilot off. Stop dispatch. Interrupt only owned active agents through supported tools, inspect the outcome and preserve work. Unknown status stays unresolved. |
 | `autopilot on` | The hook turns autopilot on while Sage is on. Merges also need Codex 0.164 or later, and `node` and `gh` outside the sandbox's writable folders. |
-| `autopilot off` | The hook turns autopilot off and keeps Sage’s current mode. |
+| `autopilot off` | The hook turns autopilot off, clears the reminder and keeps Sage’s current mode. |
 | `sage help` | Show these phrases, board/status forms, actual known mode and capability limits. Do no work. |
+
+After a restart or update, Autopilot stays off. When the same chat resumes in the same folder, the hook can remind the owner of a previous direct switch. Show the reminder once if the owner has yet to send a new switch. Only a fresh message from the owner can turn Autopilot back on. Either off phrase clears the reminder, even when Autopilot is already off.
 
 Switches require the whole message, ignoring letter case, outer spaces and one final period. A near match changes nothing; explain the exact phrase. Do not invent an alternative activation phrase.
 
