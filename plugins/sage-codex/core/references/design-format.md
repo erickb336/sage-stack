@@ -28,7 +28,7 @@ The page's `<h1>` is part 1. Each other part starts with an `<h2>` heading that 
 6. **What the agents do**: one short plain line per role or step. No command output and no file names.
 7. **Rules**: a plain list of the rules and the edge cases.
 8. **Your choices**: each open question with its options side by side. The recommendation is first and marked. Each option says what happens next and its cost in plain words, and the question says the default.
-9. **Cost and plan**: the pull requests as a simple picture with their order. The total cost with its basis and range: agent time with tokens, and human time apart.
+9. **Cost and plan**: the pull requests as a simple picture with their order. The total cost with its basis and range: agent time with tokens, and human time apart. When a next change is likely, end with one line in plain words: what may change next, and how to add it. It is a note, not a choice for the owner.
 10. **Under the hood**: for engineers only. One short paragraph and links to the rationale and the engineering check. Nothing technical goes above this part.
 
 ## Diagrams
