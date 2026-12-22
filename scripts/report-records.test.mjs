@@ -604,6 +604,32 @@ test("T1560: a report that meets a busy logbook is kept, status names it, and th
   assert.doesNotMatch(s.read("status"), /^report/m);
 });
 
+for (const [name, ...events] of [
+  ["run done", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} run done @R --status done --tokens 5000` } }],
+  ["end of turn", { hook_event_name: "Stop", stop_hook_active: true, background_tasks: [] }],
+]) test(`T1560: when the stop hook of a review that the chief started never ran, the chief's ${name} records the report from the agent's own transcript, with the closed fix key`, () => {
+  const { s, sha } = repairReview(), run = s.addRun("code-reviewer"), main = join(s.dir, "transcripts", "session-a.jsonl"), agentId = "a1b2";
+  const launcher = fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url));
+  const send = (event) => {
+    const r = spawnSync("node", [launcher, "sage-hook.mjs"], { env: { ...s.env, SAGE_HOOKS_STATE: join(s.dir, "hooks") }, encoding: "utf8", input: JSON.stringify({ session_id: "session-a", transcript_path: main, cwd: s.project, ...event }).replace("@R", run) });
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /"permissionDecision":"deny"/);
+  };
+  const brief = [`Run ${run} · task T1`, ...["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((field) => `${field} x`)].join("\n");
+  const call = { tool_name: "Agent", tool_use_id: "call-1", tool_input: { subagent_type: "sage:code-reviewer", description: "review", prompt: brief } };
+  send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  send({ hook_event_name: "PreToolUse", ...call });
+  send({ hook_event_name: "PostToolUse", ...call, tool_response: { status: "async_launched", agentId } });
+  const text = report({ result: "FINDINGS", findings: TWO_LOWS, evidence: "F-T1-1 fixed", sha });
+  mkdirSync(join(s.dir, "transcripts/session-a/subagents"), { recursive: true });
+  writeFileSync(join(s.dir, `transcripts/session-a/subagents/agent-${agentId}.jsonl`), [{ type: "user", agentId, message: { role: "user", content: brief } }, { type: "assistant", agentId, message: { role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" } }].map((record) => `${JSON.stringify(record)}\n`).join(""));
+  send({ hook_event_name: "Stop", stop_hook_active: true, background_tasks: [{ id: agentId, status: "running" }] });
+  assert.equal(s.table("runs").find((r) => r.id === run).status, "running", "an agent that Claude Code still lists is not read");
+  events.forEach(send);
+  assert.match(s.ok("run", "done", run, "--status", "done", "--tokens", "5000"), /the state tool recorded it at its stop, from its report · added tokens$/);
+  assert.deepEqual([s.table("ledger").filter((r) => r.run === run).map((r) => [r.kind, r.sha]), s.table("findings").map((f) => [f.status, f.severity]), s.table("decisions").filter((d) => d.decision === "F-T1-1 closed").length], [[["review-clean", sha]], [["closed", "medium"], ["open", "low"], ["open", "low"]], 1]);
+});
+
 for (const [name, spoil, seen] of [
   ["damaged", (file) => writeFileSync(file, "{")],
   ["a link to a foreign file", (file) => (renameSync(file, `${file}.moved`), symlinkSync(`${file}.moved`, file)), /not recorded yet: .*kept/],

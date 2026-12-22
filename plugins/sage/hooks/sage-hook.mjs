@@ -203,7 +203,11 @@ function handleEvent(input, state, slots) {
   }
   if (!main && ours && input.agent_id) slots.touch(input.agent_id, input.agent_type);
   if (event === "SubagentStart") return void (ours && slots.bind(input.agent_id, input.agent_type));
-  if (event === "Stop" && main && Array.isArray(input.background_tasks)) slots.reconcile(input.background_tasks.map((t) => t?.id));
+  if (event === "Stop" && main && Array.isArray(input.background_tasks)) {
+    const live = input.background_tasks.map((t) => t?.id);
+    chiefStops(input, slots, (start) => !start.key && !live.includes(start.agent));
+    slots.reconcile(live);
+  }
   if (event === "Stop" && main && state.sage) {
     let miss;
     try { miss = core.messageStop(input, stateDir()); } catch {}
@@ -212,17 +216,18 @@ function handleEvent(input, state, slots) {
     const reason = [miss?.reason, picked, wait].filter(Boolean).join("\n\n");
     if (reason) return { decision: "block", reason };
   }
-  if (event === "SubagentStop" && ours) keepRunText(input.cwd, "reports", () => slots.runOf(input.agent_id)?.run, input.last_assistant_message);
-  if (event === "SubagentStop" && input.agent_type === "sage:lead" && typeof input.last_assistant_message === "string" && core.missingFields(REPORT_FIELDS, input.last_assistant_message).length) return void keepSpend(input, undefined, slots.runOf(input.agent_id)?.run);
   if (event === "SubagentStop") {
-    const helper = slots.helperFor(input.agent_id), head = helper && headOf(helper.folder, helper.task), { run } = slots.runOf(input.agent_id) ?? {};
+    const helper = slots.helperFor(input.agent_id), run = helper?.run ?? slots.runOf(input.agent_id)?.run, text = input.last_assistant_message;
+    if (ours) keepRunText(input.cwd, "reports", run, text);
+    if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) return void keepSpend(input, undefined, run);
+    const head = helper && headOf(helper.folder, helper.task);
     if (helper) try { keepActor(input, helper.folder, helper, head); } catch {}
     let changed = [];
     try { if (helper?.checkouts) changed = core.changedCheckouts(helper.checkouts); } catch {}
     const watch = changed.length ? { changed } : {};
-    const text = input.last_assistant_message, review = !helper || REVIEWERS.includes(helper.role);
+    const review = !helper || REVIEWERS.includes(helper.role);
     const sha = review ? (helper?.tip && head === helper.tip ? head : "") : head || "";
-    const release = (notKept) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(notKept && { notKept }) });
+    const release = (notKept) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(notKept && { notKept }) }, helper?.key);
     let stop, problem = "";
     try {
       stop = !helper ? directStop(input, slots) : typeof text === "string" && (review || text.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
@@ -269,6 +274,8 @@ function handleEvent(input, state, slots) {
     return deny(event, "message-ended-lead", `${input.tool_input.to} has ended or holds no lead slot, so a message would wake it with no slot, and the hook would refuse its writes. End its lead run, record a new one (${stateCommand("run add <T> --role lead")}) and start a fresh lead with the note in its brief.`);
   }
   const checked = event === "PreToolUse" ? (main ? chiefProblem(input) : agentWriteProblem(input, slots)) : undefined;
+  const done = event === "PreToolUse" && main && /\bsage\.mjs["']? run done (R[1-9]\d*)\b/.exec(input.tool_input?.command)?.[1];
+  if (done) chiefStops(input, slots, (start) => start.run === done);
   const notChief = event === "PreToolUse" && main && !checked ? chiefIdProblem(input) : undefined;
   if (typeof notChief === "string") return deny(event, "chief-id", notChief);
   const filled = checked?.tool_input ?? notChief?.tool_input, why = typeof checked === "string" ? checked : undefined;
@@ -321,7 +328,7 @@ function handleEvent(input, state, slots) {
     const why = leadSpawnProblem(lead, spawned, spawnName, slots, ti.prompt);
     if (typeof why === "string") return deny(event, "spawn-refused", `${why} Report to the sage.`);
     if (why?.stopped) return deny(event, "spawn-stopped", why.stopped);
-    helperKey = why?.helper;
+    helperKey = why?.helper && { ...why.helper, session: input.session_id, transcript: input.transcript_path };
   }
   const chiefAgent = !main && CHIEF.test(input.agent_type ?? "");
   if (event === "PreToolUse" && FILE_TOOLS.test(tool) && (state.sage || chiefAgent)) {
@@ -654,10 +661,11 @@ function leadEndProblem(request, view, ctx) {
   if (request.command !== "run done") return undefined;
   const run = view.row(request.run);
   if (!ownRun(ctx, run.id)) return `${run.id} is not a run that this lead added: the chief ends it (F-T289-8, F-T289-16).`;
-  const key = helperOf(ctx.lead, run.id), { started, stopped } = ctx.slots.helper(key);
-  if (Array.isArray(stopped?.severities) || view.due(run.id) || view.recordedAtStop(run.id)) return undefined;
+  const key = helperOf(ctx.lead, run.id), look = () => ctx.slots.helper(key), heard = () => Array.isArray(look().stopped?.severities);
+  if (heard() || (missedStop({ ...look().started, key }), heard())) return undefined;
+  const { started, stopped } = look();
   const left = started && !stopped ? ctx.slots.lease(key) : 0;
-  if (left > 0) return `${run.id}'s helper has not stopped, and its slot holds its lease for about ${Math.ceil(left / 60_000)} more minute(s): wait for its stop, or ask your chief to end ${run.id} (F-T289-31).`;
+  if (left > 0) return `${run.id}'s helper has not stopped, or its own transcript shows no finished report, and its slot holds its lease for about ${Math.ceil(left / 60_000)} more minute(s): wait for its stop, or ask your chief to end ${run.id} (F-T289-31).`;
   return ["failed", "blocked"].includes(request.status) ? undefined : `${run.id}'s helper gave no report, so ${run.id} ends only as failed or blocked (F-T289-3, F-T289-20).`;
 }
 const logbookOf = (cwd) => stateTool.logbookView(realpathSync.native(cwd), process.env, { max: LEAD_READ_MAX });
@@ -768,12 +776,9 @@ function keepSpend(input, folder = input.cwd, run) {
     if (spend) stateTool.keepSpend(realpathSync.native(folder), { run, spend });
   } catch {}
 }
-function keepRunText(cwd, kind, runOf, text, task) {
-  if (typeof text !== "string" || stateTool.error) return;
-  try {
-    const run = typeof runOf === "function" ? runOf() : runOf;
-    if (run) stateTool.keepRunText(realpathSync.native(cwd), { kind, run, task, text });
-  } catch {}
+function keepRunText(cwd, kind, run, text, task) {
+  if (!run || typeof text !== "string" || stateTool.error) return;
+  try { stateTool.keepRunText(realpathSync.native(cwd), { kind, run, task, text }); } catch {}
 }
 function pickupNote(input, state) {
   if (!state.sage || stateTool.error || typeof input.cwd !== "string" || typeof input.session_id !== "string") return "";
@@ -839,14 +844,14 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
   const started = Date.now();
   for (;;) {
     try { stateTool.recordReport(cwd); } catch {}
-    const view = logbookOf(cwd), lead = view.leadRun(task);
+    const { dir: book, leadRun } = logbookOf(cwd), lead = leadRun(task);
     if (!lead) return `${task} has no running lead run in the logbook of this folder, so there is no helper to wait for.`;
-    const key = leadKey({ logbook: digest(view.dir), run: lead.id }), slots = slotsFor(join(dir, "slots"), "wait");
-    const open = slots.stops(key).filter((r) => view.row(r?.run)?.status === "running").sort((a, b) => a.run.slice(1) - b.run.slice(1));
+    const key = leadKey({ logbook: digest(book), run: lead.id }), slots = slotsFor(join(dir, "slots"), "wait");
+    for (const helper of slots.unheard(`${key}.`)) missedStop(helper, dir);
+    const view = logbookOf(cwd), open = slots.stops(key).filter((r) => view.row(r?.run)?.status === "running").sort((a, b) => a.run.slice(1) - b.run.slice(1));
     const sages = open.filter((r) => Array.isArray(r.severities) && r.unreadable && REVIEWERS.includes(r.role));
-    slots.endHelpers(slots.running(key).filter((run) => view.recordedAtStop(run)).map((run) => `${key}.${run}`));
     const stopped = open.filter((r) => !sages.includes(r)), live = slots.running(key);
-    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? (view.recordedAtStop(r.run) ? "a report" : "no report") : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : []), ...[r.notKept ?? view.due(r.run)].filter(Boolean)].join(" · ");
+    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? "no report" : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : []), ...[r.notKept ?? view.due(r.run)].filter(Boolean)].join(" · ");
     const told = (list, what) => (list.forEach((r) => slots.tell(`${key}.${r.run}`)), list.length ? [...list.map(line), what] : []);
     const once = () => told(sages.filter((r) => !slots.told(`${key}.${r.run}`)), "The sage ends each run whose report the hook cannot read: do not end it, and name it in FINDINGS of your report as a gap. The wait names it only this once.");
     const recorded = () => {
@@ -1140,6 +1145,23 @@ function handbackStands(path, id) {
   }
   return true;
 }
+function endedText(path, agent) {
+  const [last, before] = transcriptRecords(path, true).filter((r) => ["user", "assistant"].includes(r?.type));
+  if (last?.agentId !== agent) return undefined;
+  if (last.message?.stop_reason === "end_turn") return recordParts(last).map((part) => part?.text ?? "").join("\n").trim();
+  const handed = recordParts(last).find((part) => part?.type === "tool_result" && !part.is_error);
+  return recordParts(before).find((part) => part?.name === HANDBACK && part.id === handed?.tool_use_id)?.input?.message;
+}
+function missedStop(helper, dir = stateDir()) {
+  const { session, transcript, agent, role, folder, run, task, key } = helper;
+  if (![session, transcript, agent].every((v) => typeof v === "string")) return;
+  const path = `${transcript.replace(/(?:\/subagents\/agent-[^/]+)?\.jsonl$/, "")}/subagents/agent-${agent}.jsonl`, brief = briefOfTranscript(path);
+  const text = brief?.run === run && brief.task === task ? endedText(path, agent) : undefined;
+  if (typeof text !== "string") return;
+  const slots = { ...slotsFor(join(dir, "slots"), safe(session), Date.now(), session), helperFor: () => (key ? helper : undefined) };
+  try { handleEvent({ hook_event_name: "SubagentStop", session_id: session, cwd: folder, agent_id: agent, agent_type: `sage:${role}`, agent_transcript_path: path, stop_hook_active: false, last_assistant_message: text }, {}, slots); } catch {}
+}
+const chiefStops = (input, slots, ended) => slots.runStarts().filter(ended).forEach((start) => missedStop({ session: input.session_id, transcript: input.transcript_path, folder: input.cwd, ...start }));
 const spawnRuns = new WeakMap();
 const spawnRun = (input, ti, given) => {
   if (!spawnRuns.has(input)) spawnRuns.set(input, briefRun(ti.prompt) ?? (/^R[1-9]\d*$/.test(given) ? given : pendingSpawn(input, ti, given)));
@@ -1232,6 +1254,11 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
     try { return readFileSync(join(helpers, name), "utf8"); }
     catch (error) { if (error.code === "ENOENT") return undefined; throw error; }
   };
+  const keysOf = (kind, prefix = "") => {
+    try { return readdirSync(helpers).filter((name) => name.startsWith(kind + prefix)).map((name) => name.slice(kind.length)); }
+    catch (error) { if (error.code === "ENOENT") return []; throw error; }
+  };
+  const startOf = (key) => ({ ...parsed(helperNote(`started-${key}`)), key });
   const parsed = (text) => { try { return text === undefined ? undefined : JSON.parse(text); } catch { return {}; } };
   const free = (slot) => {
     const call = mark(slot, "call-");
@@ -1326,16 +1353,14 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
     return value;
   };
   const ownsAgent = (slot, agent) => has(slot, "exact") || mark(slot, "bound-") !== undefined ? mark(slot, "bound-") === hash(agent) : mark(slot, "agent-") === id(agent);
-  const release = (agent, report) => {
+  const release = (agent, report, helper) => {
     if (!valid(agent)) return;
     note(`ended-${hash(agent)}`);
-    for (const slot of ofSession()) {
-      if (ownsAgent(slot, agent)) {
-        const key = mark(slot, "helper-");
-        if (key && (report || helperNote(`stopped-${key}`) === undefined)) note(`stopped-${key}`, JSON.stringify({ ...parsed(helperNote(`started-${key}`)), ...report }), helpers);
-        free(slot);
-      }
+    const own = ofSession().filter((slot) => ownsAgent(slot, agent));
+    for (const key of new Set([helper, ...own.map((slot) => mark(slot, "helper-"))])) {
+      if (key && (report || helperNote(`stopped-${key}`) === undefined)) note(`stopped-${key}`, JSON.stringify({ ...parsed(helperNote(`started-${key}`)), ...report }), helpers);
     }
+    own.forEach(free);
   };
   const renew = (slots) => {
     const parents = new Set(slots.map(slot => mark(slot, "parent-")).filter(Boolean));
@@ -1349,6 +1374,8 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
     if (mark(slot, "role-") === "sage_lead") note(`lead-${hash(agentName(agent))}`);
     if (!has(slot, "exact")) add(slot, `agent-${id(agent)}`);
     add(slot, `folded-${hash(agentName(agent))}`);
+    const key = mark(slot, "helper-");
+    if (key) note(`started-${key}`, JSON.stringify({ ...parsed(helperNote(`started-${key}`)), agent }), helpers);
     return true;
   };
   const lease = (key) => Math.max(0, ...list().filter((slot) => mark(slot, "helper-") === key).map((slot) => STALE.agent - (now - statSync(join(dir, slot)).mtimeMs)));
@@ -1406,7 +1433,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
         const others = list().filter(slot => slot !== mine);
         if (caller !== undefined && others.filter(slot => (mark(slot, "scope-") ?? scope) === scope && (mark(slot, "caller-") ?? owner) === owner).length >= LEAD_HELPERS) { free(mine); return { refused: "children" }; }
         add(mine, "ok");
-        if (helper) note(`started-${helper.key}`, JSON.stringify({ folder: helper.folder, task: helper.task, role: helper.role, run: helper.run, tip: helper.tip, checkouts: helper.checkouts }), helpers);
+        if (helper) note(`started-${helper.key}`, JSON.stringify({ ...helper, key: undefined }), helpers);
         utimesSync(join(dir, mine), new Date(now), new Date(now));
         return { ok: true };
       } catch (error) {
@@ -1479,17 +1506,17 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
       }
     }),
     touch: transaction(touch, skipWhenBusy),
-    helper: (key) => ({ owned: helperNote(`owned-${key}`) !== undefined, started: helperNote(`started-${key}`) !== undefined, stopped: parsed(helperNote(`stopped-${key}`)) }),
+    unheard: (prefix) => keysOf("started-", prefix).filter((key) => !Array.isArray(parsed(helperNote(`stopped-${key}`))?.severities)).map(startOf),
+    runStarts: () => ofSession().filter((slot) => mark(slot, "run-")).map((slot) => {
+      const key = mark(slot, "helper-");
+      return key ? startOf(key) : { agent: mark(slot, "agent-"), role: mark(slot, "role-")?.replace(/^sage_/, ""), run: mark(slot, "run-"), task: mark(slot, "task-") };
+    }),
+    helper: (key) => ({ owned: helperNote(`owned-${key}`) !== undefined, started: parsed(helperNote(`started-${key}`)), stopped: parsed(helperNote(`stopped-${key}`)) }),
     told: (key) => helperNote(`told-${key}`) !== undefined,
     tell: (key) => note(`told-${key}`, "", helpers),
     own: (key) => note(`owned-${key}`, "", helpers),
     lease,
-    running: (prefix) => {
-      let names = [];
-      try { names = readdirSync(helpers); } catch (error) { if (error.code !== "ENOENT") throw error; }
-      const keys = names.filter((n) => n.startsWith(`started-${prefix}.`)).map((n) => n.slice("started-".length));
-      return keys.filter((key) => !names.includes(`stopped-${key}`) && lease(key) > 0).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1));
-    },
+    running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && lease(key) > 0).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
     endHelpers: transaction((keys) => {
       for (const key of keys) {
         const started = helperNote(`started-${key}`);
@@ -1510,15 +1537,9 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, l
         if (mark(slot, "bound-")) note(`ended-${mark(slot, "bound-")}`, "", join(dir, "..", "slot-events", mark(slot, "scope-") ?? scope));
         free(slot);
       }
-      let names = [];
-      try { names = readdirSync(helpers); } catch (error) { if (error.code !== "ENOENT") throw error; }
-      for (const name of names) if (leads.some((lead) => name.slice(name.indexOf("-") + 1).startsWith(`${lead}.`))) rmSync(join(helpers, name), { force: true });
+      for (const name of keysOf("")) if (leads.some((lead) => name.slice(name.indexOf("-") + 1).startsWith(`${lead}.`))) rmSync(join(helpers, name), { force: true });
     }),
-    stops: (prefix) => {
-      let names = [];
-      try { names = readdirSync(helpers); } catch (error) { if (error.code !== "ENOENT") throw error; }
-      return names.filter((n) => n.startsWith(`stopped-${prefix}`)).map((n) => parsed(helperNote(n)));
-    },
+    stops: (prefix) => keysOf("stopped-", prefix).map((key) => parsed(helperNote(`stopped-${key}`))),
     helperFor(agent) {
       const slot = valid(agent) && ofSession().find((slot) => ownsAgent(slot, agent) && mark(slot, "helper-"));
       return slot ? { key: mark(slot, "helper-"), ...parsed(helperNote(`started-${mark(slot, "helper-")}`)) } : undefined;

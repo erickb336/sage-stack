@@ -11,7 +11,7 @@ A lead reads this page when a helper ends with no report, or when the hook canno
 
 ## A report that the state tool did not record
 
-When a line says that a report `is kept, but not recorded yet` (the logbook was busy, or the stop hook ended too soon), do only step 2: `run done`, as each other write, first records the whole report. For a recorded run with no verdict, `run done` records the verdict, or says why none comes and what to do. The state tool records a review or QA run at its stop only when the hook can read its report, its STATUS is done and (in Claude Code) the run changed no checkout. When the wait asks you to end such a run (`End each of these runs (run done)`), or in Codex the run still runs after its report, record it yourself, in this order:
+When a line says that a report `is kept, but not recorded yet` (the logbook was busy, or the stop hook ended in the middle), do only step 2: `run done`, as each other write, first records the whole report. For a recorded run with no verdict, `run done` records the verdict, or says why none comes and what to do. The state tool records a review or QA run at its stop only when the hook can read its report, its STATUS is done and (in Claude Code) the run changed no checkout. When the wait asks you to end such a run (`End each of these runs (run done)`), or in Codex the run still runs after its report, record it yourself, in this order:
 
 1. Add each finding of its report: `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`.
 2. End the run with the STATUS of its report: `sage run done <R> --status <done, blocked or failed> --tokens <n>`.
@@ -23,6 +23,7 @@ In Codex, the tools of the same names do the same (`finding_add`, `run_done`, `v
 
 ## A helper with no report
 
+- When a helper gave its report, but its stop hook did not finish (for example on a loaded Mac), do nothing special: in Claude Code, the wait and `run done` read the report from the helper's own transcript and record it. They read it only when the helper's brief starts with its run line and its last message is a full report.
 - A helper that ends with no report (the sage stopped it, or it died) ends as `sage run done <R> --status failed --why "<the reason>"`, for example `--why "its agent stopped with no report"`.
 - When the hook says that the helper's slot still holds its lease, wait, or ask the sage to end the run. The sage's `run done` frees the helper's slot at once. Then add a new run.
 - Never stop a helper yourself: the hook refuses your TaskStop.

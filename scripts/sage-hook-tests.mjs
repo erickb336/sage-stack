@@ -5632,7 +5632,7 @@ test("F-T928-1: a lead does not end a review run while its helper works, so the 
   assert.equal(s.send(tool("Agent", { subagent_type: "sage:code-reviewer", prompt: BRIEF, name: run }, { tool_use_id: "busy", ...LEAD })), undefined);
   s.send(resultOf("busy", "kid-busy", LEAD));
   for (const status of ["done", "failed"]) {
-    assert.match(denied(stateRun(s, `run done ${run} --status ${status}`)) ?? "", /^sage: R5's helper has not stopped, and its slot holds its lease for about 60 more minute\(s\): wait for its stop, or ask your chief to end R5 \(F-T289-31\)\./, status);
+    assert.match(denied(stateRun(s, `run done ${run} --status ${status}`)) ?? "", /^sage: R5's helper has not stopped, or its own transcript shows no finished report, and its slot holds its lease for about 60 more minute\(s\): wait for its stop, or ask your chief to end R5 \(F-T289-31\)\./, status);
   }
   s.send(ended("kid-busy", "sage:code-reviewer", { last_assistant_message: cleanOf("code-reviewer") }));
   assert.equal(denied(stateRun(s, `run done ${run} --status done`)), undefined, "after the helper's clean report");
@@ -6138,7 +6138,7 @@ test("F-T289-31, T928: while a helper's lease is live, run done says to wait for
   assert.equal(s.send(tool("Agent", { subagent_type: "sage:qa", prompt: BRIEF, name: run }, { tool_use_id: "slow", ...LEAD })), undefined);
   s.send(resultOf("slow", "kid-slow", LEAD));
   assert.match(liveHelpers(s), /your helper R5 still runs/);
-  assert.match(denied(stateRun(s, `run done ${run} --status failed --why stopped`)) ?? "", /R5's helper has not stopped, and its slot holds its lease for about 60 more minute\(s\): wait for its stop, or ask your chief to end R5 \(F-T289-31\)/, "F-T928-1");
+  assert.match(denied(stateRun(s, `run done ${run} --status failed --why stopped`)) ?? "", /R5's helper has not stopped, or its own transcript shows no finished report, and its slot holds its lease for about 60 more minute\(s\): wait for its stop, or ask your chief to end R5 \(F-T289-31\)/, "F-T928-1");
   assert.match(leadVerdict(s, "qa-pass", run) ?? "", /^sage: R5 still runs: end it after its helper's report/);
 });
 
@@ -6379,27 +6379,131 @@ test("T482 K2: a lead does not end while its helper runs, and the wait command w
   assert.equal(leadStop(s), undefined, "with no helper running, the lead ends");
 });
 
-test("T1560: a review that stops while the logbook is busy says that its report is not recorded yet, the wait names it, and a stop that ended in the middle does not hold up the lead", () => {
+test("T1560: a review that stops while the logbook is busy says that its report is not recorded yet, and the wait names it", () => {
   const s = leadSession(), lock = join(s.sage("logbook").trim(), ".lock");
   s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
   for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
-  const reviewer = liveHelper(s, "code-reviewer", { cwd: s.dir }), qa = liveHelper(s, "qa", { cwd: s.dir });
+  const reviewer = liveHelper(s, "code-reviewer", { cwd: s.dir });
   mkdirSync(lock);
   writeFileSync(join(lock, "held"), "another session");
   const busy = s.send(ended(`child-${reviewer}`, "sage:code-reviewer", { cwd: s.dir, last_assistant_message: cleanOf("code-reviewer") }));
   assert.match(busy?.systemMessage ?? "", new RegExp(`^sage: ${reviewer}'s report is kept, but not recorded yet \\(the next write of any session records it\\): the logbook is busy: `));
   assert.match(waitOut(s), new RegExp(`^${reviewer} stopped · code-reviewer · CLEAN · .*${reviewer}'s report is kept, but not recorded yet: the next write of any session records it$`, "m"));
   rmSync(lock, { recursive: true });
-  keepReport(s.dir, { task: "T1", run: qa, role: "qa", sha: s.head(), text: cleanOf("qa"), record: true }, s.vars);
-  assert.equal(denied(s.send(bash(`node ${TOOL} run done ${qa} --status done --tokens 5000`, s.dir, LEAD))), undefined, "the lead may end the run whose report is kept");
   const out = waitOut(s);
   assert.match(out, new RegExp(`^${reviewer} stopped · code-reviewer · CLEAN · .* · recorded: no finding · verdict review-clean, cycle 1$`, "m"));
-  assert.match(out, new RegExp(`^${qa} stopped · qa · a report · .* · recorded: no finding · verdict qa-pass, cycle 1$`, "m"));
   assert.match(out, /^No helper of R1 runs\.$/m);
   const other = liveHelper(s, "security-reviewer", { cwd: s.dir }), refused = new RegExp(`sage: ${other}'s report is not kept: ${other} already has a kept report`);
   keepReport(s.dir, { task: "T1", run: other, role: "security-reviewer", text: "an earlier report" }, s.vars);
   assert.match(s.send(ended(`child-${other}`, "sage:security-reviewer", { cwd: s.dir, last_assistant_message: cleanOf("security-reviewer") }))?.systemMessage ?? "", refused);
   assert.match(waitOut(s), refused, "the wait gives the reason too");
+});
+
+const LOST_HANDBACK = readFileSync(fileURLToPath(new URL("./fixtures/t1176-lost-handback.jsonl", import.meta.url)), "utf8").trimEnd().split("\n");
+const cutAt = (place) => `--import=data:text/javascript,${encodeURIComponent(`import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+for (const name of ["linkSync", "mkdirSync", "renameSync", "writeFileSync"]) {
+  const write = fs[name];
+  fs[name] = (...args) => (args.some((arg) => typeof arg === "string" && arg.includes(${JSON.stringify(place)})) ? process.reallyExit(0) : write(...args));
+}
+syncBuiltinESMExports();`)}`;
+const LOWS = report("FINDINGS", "\n- K1 low src/a.js:1 the label is long\n- K2 low src/a.js:2 the hint is long");
+const says = (text, stop_reason = "end_turn") => [["assistant", [{ type: "text", text }], { stop_reason }]];
+const handsBack = (message, result = {}) => [["assistant", [{ type: "tool_use", id: "h1", name: "SubagentHandback", input: { message } }], { stop_reason: "tool_use" }], ...(result ? [["user", [{ type: "tool_result", tool_use_id: "h1", content: "Report delivered to your caller.", ...result }]]] : [])];
+function reviewing() {
+  const s = leadSession(), main = join(tempDir("sage-transcripts-"), "s1.jsonl");
+  s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
+  for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
+  const start = (records, role = "code-reviewer", line = (run) => `Run ${run} · task T1`) => {
+    const run = leadAdd(s, role), agentId = `child-${run}`, path = join(dirname(main), `s1/subagents/agent-${agentId}.jsonl`), prompt = `Run ${run} · task T1\n${BRIEF}`;
+    assert.equal(denied(s.send(tool("Agent", { subagent_type: `sage:${role}`, prompt, name: run }, { tool_use_id: `help-${run}`, transcript_path: main, cwd: s.dir, ...LEAD }))), undefined, `the helper of ${run}`);
+    s.send(resultOf(`help-${run}`, agentId, LEAD));
+    mkdirSync(dirname(path), { recursive: true });
+    if (records) writeFileSync(path, [["user", `${line(run)}\n${BRIEF}`], ...records].map(([type, content, more]) => `${JSON.stringify({ isSidechain: true, agentId, type, message: { role: type, content, ...more } })}\n${JSON.stringify({ type: "api-request", agentId })}\n`).join(""));
+    return { run, path, stop: (place) => {
+      s.vars.NODE_OPTIONS = cutAt(place);
+      s.send(ended(agentId, `sage:${role}`, { stop_hook_active: false, cwd: s.dir, agent_transcript_path: path, last_assistant_message: LOWS }));
+      delete s.vars.NODE_OPTIONS;
+    } };
+  };
+  const rows = (name) => {
+    const [head, ...lines] = readFileSync(join(s.sage("logbook"), `${name}.tsv`), "utf8").trimEnd().split("\n").map((line) => line.split("\t"));
+    return lines.map((line) => Object.fromEntries(head.map((col, i) => [col, line[i]])));
+  };
+  const recorded = (run) => [rows("runs").find((r) => r.id === run).status, rows("findings").filter((f) => f.run === run).map((f) => f.summary), rows("ledger").filter((v) => v.run === run).map((v) => [v.kind, v.sha])];
+  const done = (run) => denied(s.send(bash(`node ${TOOL} run done ${run} --status done --tokens 5000`, s.dir, LEAD)));
+  return { s, start, recorded, done, whole: (kind) => ["done", ["src/a.js:1 the label is long", "src/a.js:2 the hint is long"], [[kind, s.head()]]] };
+}
+const CUTS = [
+  ["ended after it kept the report, before it told the lead (R8340, R8350)", "ended-", ["reports/", "kept/"]],
+  ["ended after reports/<R>.md, before it kept the report (R8351)", "kept/", ["reports/"]],
+  ["never ran", undefined, []],
+];
+for (const [name, place, files] of CUTS) test(`T1560: when the stop hook ${name}, the wait and run done record the whole report from the agent's own transcript, once`, () => {
+  const { s, start, recorded, done, whole } = reviewing();
+  const waited = start(says(LOWS)), endedByLead = start(handsBack(LOWS), "security-reviewer"), foreground = start(says(LOWS), "ux-reviewer");
+  for (const { run, stop } of [waited, endedByLead, foreground]) {
+    if (place) stop(place);
+    const book = s.sage("logbook");
+    assert.deepEqual([`reports/${run}.md`, `kept/${run}.json`].filter((file) => existsSync(join(book, file))).map((file) => file.replace(/R\d.*/, "")), files, "what the ended hook left");
+  }
+  s.send(resultOf(`help-${foreground.run}`, `child-${foreground.run}`, LEAD, "completed"));
+  assert.equal(done(endedByLead.run), undefined, "the lead ends the run");
+  s.sage("run", "done", endedByLead.run, "--status", "done", "--tokens", "5000");
+  s.sage("run", "done", endedByLead.run, "--status", "failed", "--why", "its helper gave no report");
+  const out = waitOut(s);
+  for (const { run } of [waited, foreground]) assert.match(out, new RegExp(`^${run} stopped · \\S+ · FINDINGS · findings low,low · .* · recorded: F-T1-\\d+ low, F-T1-\\d+ low · verdict \\S+-clean, cycle 1$`, "m"));
+  assert.match(out, /^No helper of R1 runs\.$/m, "the lead goes on");
+  waitOut(s);
+  for (const [{ run }, kind] of [[waited, "review-clean"], [endedByLead, "security-clean"], [foreground, "ux-clean"]]) {
+    assert.deepEqual(recorded(run), whole(kind), run);
+    assert.equal(readFileSync(join(s.sage("logbook"), `reports/${run}.md`), "utf8"), LOWS, "the board has the report's text");
+  }
+});
+
+const STOPPED_NOT = /'s helper has not stopped, or its own transcript shows no finished report, and its slot holds its lease for about \d+ more minute\(s\): wait for its stop, or ask your chief to end R\d+/;
+for (const [name, ...given] of [
+  ["whose last text looks like a report, and that goes on with a tool", [...says(LOWS, null), ["assistant", [{ type: "tool_use", id: "b1", name: "Bash", input: {} }], { stop_reason: "tool_use" }]]],
+  ["whose text is written before its tool call", says(LOWS, null)],
+  ["that got a new message after its report", [...says(LOWS), ["user", "your report has no BRANCH"]]],
+  ["whose handback has no result yet", handsBack(LOWS, null)],
+  ["whose handback was refused", handsBack(LOWS, { is_error: true })],
+  ["that ended its turn with no report", says("I wait for the tests.")],
+  ["whose brief names another run", says(LOWS), undefined, () => "Run R2 · task T1"],
+  ["whose brief names another task", says(LOWS), undefined, (run) => `Run ${run} · task T2`],
+  ["with no transcript", undefined],
+]) test(`T1560: nothing is recorded from an agent ${name}, and the lead gets a clear answer`, () => {
+  const { s, start, recorded, done } = reviewing(), { run } = start(...given);
+  assert.match(done(run) ?? "", STOPPED_NOT);
+  assert.match(waitOut(s), new RegExp(`^${run} still runs after `));
+  assert.deepEqual(recorded(run), ["running", [], []]);
+  assert.equal(existsSync(join(s.sage("logbook"), "kept", `${run}.json`)), false);
+});
+
+test("T1560: the real records of a handback (lost R5021) tell when its agent stopped: only the result of the accepted handback ends it", () => {
+  const { start, done, s } = reviewing(), { run, path } = start(), { message } = JSON.parse(LOST_HANDBACK[5]).message.content[0].input;
+  const kept = join(s.sage("logbook"), "kept", `${run}.json`);
+  for (const written of [5, 6]) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${LOST_HANDBACK.slice(0, written).join("\n")}\n`.replaceAll("ab57ef74be1abc046", `child-${run}`).replace("Run R5021 · task T1168", `Run ${run} · task T1`));
+    assert.match(done(run) ?? "", STOPPED_NOT);
+    assert.equal(existsSync(kept), false, `${written} of 7 records written`);
+  }
+  appendFileSync(path, `${LOST_HANDBACK[6].replaceAll("ab57ef74be1abc046", `child-${run}`)}\n`);
+  assert.equal(done(run), undefined);
+  assert.equal(JSON.parse(readFileSync(kept, "utf8")).text, message);
+});
+
+test("T1560: nothing is recorded from a damaged transcript or another agent's records, and a helper that changed a checkout leaves its report for the lead", () => {
+  const { s, start, recorded, done } = reviewing();
+  const damaged = start(says(LOWS)), foreign = start(says(LOWS), "security-reviewer"), changed = start(says(LOWS), "ux-reviewer");
+  writeFileSync(damaged.path, readFileSync(damaged.path, "utf8").replaceAll('"end_turn"', '"end_'));
+  writeFileSync(foreign.path, readFileSync(foreign.path, "utf8").replaceAll(`child-${foreign.run}`, "child-other"));
+  writeFileSync(join(s.dir, "new.txt"), "a helper wrote this");
+  for (const { run } of [damaged, foreign]) assert.match(done(run) ?? "", STOPPED_NOT);
+  assert.equal(done(changed.run), undefined, "the lead ends the run by hand");
+  assert.match(waitOut(s), new RegExp(`^${changed.run} stopped · ux-reviewer · FINDINGS · findings low,low · .* · changed .*\nEnd each of these runs`, "m"));
+  for (const { run } of [damaged, foreign, changed]) assert.deepEqual(recorded(run), ["running", [], []]);
 });
 
 const unread = (s, run, role) => `${run} stopped · ${role} · a report that the hook cannot read · sha ${s.head().slice(0, 7)}`;
@@ -7432,7 +7536,6 @@ test("T1175: when two helpers of one role start at once, the hook keeps each rep
   assert.deepEqual(kids.map(({ run }) => keptQa(s, run)), ["fail", "pass"], "each run keeps its own helper's report: the handed-back FAIL and the closing PASS");
 });
 
-const LOST_HANDBACK = readFileSync(fileURLToPath(new URL("./fixtures/t1176-lost-handback.jsonl", import.meta.url)), "utf8").trimEnd().split("\n");
 test("T1176: a handback is kept also when its records are not yet in the transcript at the stop (the real records of lost R5021)", () => {
   const [call] = JSON.parse(LOST_HANDBACK[5]).message.content, closing = "Now the sage-hook files, each alone.";
   for (const written of [5, 7]) {
