@@ -671,6 +671,45 @@ test("T1379: the gates wait as the chief runs it has no 9-minute end, so no wake
   assert.match(out, /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own: this hook applies the answer then, and tells you what it did\.\n$/);
 });
 
+for (const idle of [["claude-2"], ["claude-2", "claude-3"]]) {
+  test(`F-T1581-27: a board answer for a stopped session ends the wait of ${idle.length} idle Claude ${idle.length === 1 ? "session" : "sessions"}: each one starts its wait again, and the answer to its own question then wakes it`, async (t) => {
+    const w = shared(t), all = ["claude-1", ...idle], open = {}, waits = [];
+    const as = (session, ...args) => claude.sage([...args, "--project", w.project, "--chief", claude.chiefFor(w.project, session, w.env)], w.env);
+    const send = (session, event) => claudeEvent(w, { session_id: session, ...event }), board = (gate) => w.owner("claude", "gate", "answer", gate, "--option", "1", "--via", "board");
+    const wait = (session) => new Promise((done) => {
+      const child = spawn(process.execPath, ["--import", pathToFileURL(FAST_CLOCK).href, WAIT, "--gates", claude.chiefFor(w.project, session, w.env)], { cwd: w.project, env: w.env, stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      waits.push(child);
+      child.stdout.on("data", (d) => (out += d));
+      child.on("close", () => done(out));
+    });
+    const status = (session) => contextOf(send(session, { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "node sage.mjs status" }, tool_response: {} }));
+    const stop = (session, background_tasks) => send(session, { hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "ok", background_tasks })?.reason;
+    t.after(() => waits.forEach((child) => child.kill("SIGKILL")));
+    for (const session of all) {
+      send(session, { hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+      const task = as(session, "task", "add", "--name", tname(), "--title", "a", ...ADD).split(" ")[0];
+      open[session] = as(session, "gate", "add", "--message", QUESTION, task, "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes").split(" ")[0];
+    }
+    for (const session of idle) assert.match(stop(session, []), new RegExp(`^sage: ${open[session]} waits for the owner`));
+    const first = idle.map(wait);
+    send("claude-1", { hook_event_name: "SessionEnd", reason: "prompt_input_exit" });
+    board(open["claude-1"]);
+    for (const [k, out] of (await Promise.all(first)).entries()) {
+      assert.match(out, /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own/);
+      assert.ok(out.endsWith(`\nThen, while sage mode is on, start this wait again, in the background with the timeout 7200000: ${open[idle[k]]} still waits for the owner.\n`), out);
+    }
+    assert.deepEqual(idle.map((session) => /^- G1 \(T1\): the owner answered "yes"/m.test(status(session))), idle.map((_, k) => k === 0), "the first one applies the answer");
+    const again = idle.map(wait);
+    for (const session of idle) assert.equal(stop(session, [{ id: "b1", type: "shell", status: "running" }]), undefined, "the wait runs, so the hook asks for no other one");
+    for (const [k, session] of idle.entries()) {
+      board(open[session]);
+      assert.match(await again[k], new RegExp(`^${open[session]} \\(T\\d+\\) has the owner's answer "yes" from the board, at .*\\.\\nRun .* tells you what it did\\.\\n$`), "its own answer wakes it, and it has no question left to wait for");
+      assert.match(status(session), new RegExp(`^- ${open[session]} `, "m"));
+    }
+  });
+}
+
 for (const provider of ["claude", "codex"]) {
   test(`T1379: a ${provider} chief that has nothing new to say ends its turn with no message, and no hook makes it write one while a question waits`, (t) => {
     const w = shared(t);

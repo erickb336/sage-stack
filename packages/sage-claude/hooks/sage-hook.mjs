@@ -815,7 +815,8 @@ export async function waitForGates(chief, cwd, { ms = GATES_WAIT_MS, every = 5_0
   for (;;) {
     const seen = all(), now = mine(seen), gone = first.open.filter((id) => !now.open.includes(id) && !now.pending.some((p) => p.id === id));
     const fresh = ids ? gateIds(seen).filter((id) => !gateIds(known).includes(id)) : [];
-    if (now.pending.length) return [...now.pending.map((p) => `${p.id}${p.task ? ` (${p.task})` : ""} has the owner's answer "${p.answer}" from the board, at ${p.at}.`), `Run ${stateCommand("status")} now, as a command of its own: this hook applies the answer then, and tells you what it did.`].join("\n");
+    if (now.pending.length) return [...now.pending.map((p) => `${p.id}${p.task ? ` (${p.task})` : ""} has the owner's answer "${p.answer}" from the board, at ${p.at}.`), `Run ${stateCommand("status")} now, as a command of its own: this hook applies the answer then, and tells you what it did.`,
+      ...(now.open.length ? [`Then, while sage mode is on, start this wait again, in the background with the timeout 7200000: ${now.open.join(", ")} still ${now.open.length === 1 ? "waits" : "wait"} for the owner.`] : [])].join("\n");
     if (gone.length) return `${gone.join(", ")} ${gone.length === 1 ? "has" : "have"} an answer now. Go on with your work.`;
     if (fresh.length) return `${fresh.join(", ")} opened while this wait ran, and it watches only ${ids.join(", ")}. Start it again now, in the background with the timeout 7200000, and send the owner no message: add each new question that you asked, for example --gates ${[...ids, ...fresh].join(",")}, and leave out a question of another session.`;
     if (!now.open.length) return "No gate of yours waits for the owner, so there is nothing to wait for.";
