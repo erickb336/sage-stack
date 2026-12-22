@@ -1,7 +1,7 @@
 import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -71,6 +71,7 @@ function shared(t, orders = ORDERS) {
   writeFileSync(join(claude.storeDir(w.project, w.env), "standing.md"), orders);
   const chief = claude.chiefFor(w.project, "session-a", w.env);
   return {
+    dir: claude.storeDir(w.project, w.env),
     chief: (...args) => claude.sage([...args, "--project", w.project, "--chief", chief], w.env),
     agent: (...args) => claude.sage([...args, "--project", w.project], w.env),
     lead: (...args) => claude.sage([...args, "--project", w.project, "--lead", "R1"], w.env),
@@ -118,6 +119,25 @@ test("T1482: --for and --role take only the chief and the team's roles, and a re
   for (const roles of ["", "QA", "qa,owner", "../x"]) assert.throws(() => w.chief("standing", "add", "x", "--for", roles), /--for takes the roles that the order is for/, JSON.stringify(roles));
   assert.throws(() => w.agent("standing", "--role", "owner"), /--role takes one role/);
   assert.equal(w.agent("standing", "--all"), was);
+});
+
+test("T1586: config tests=mac puts one line first in each read of the standing orders, and tests=github clears it; with no key, the reads and the config line stay as before", (t) => {
+  const w = shared(t), roles = ["chief", "lead", "implementer", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "pe", "designer", "arena-judge", "investigate", "evidence-review"];
+  const reads = () => [w.agent("standing"), w.agent("standing", "--all"), w.chief("standing"), ...roles.map((role) => w.agent("standing", "--role", role))];
+  const LINE = "This project's full tests run on the Mac, not on GitHub (the owner's setting). There, a saved full pass of the exact commit stands for CI.";
+  assert.deepEqual(new Set(reads()), new Set([ORDERS.trimEnd()]), "no key: the orders as written");
+  assert.equal(w.chief("config", "name=x"), "name=x archived=no start=normal", "no key: the config line as before");
+  const [line, note] = w.chief("config", "tests=mac").split("\n");
+  assert.equal(line, "name=x archived=no start=normal tests=mac");
+  assert.match(note, /This changes nothing on GitHub by itself\. Only after the owner said so in this chat, .* off with gh workflow disable <workflow>\./);
+  assert.deepEqual(new Set(reads()), new Set([`${LINE}\n\n${ORDERS.trimEnd()}`]));
+  assert.throws(() => w.chief("config", "tests=cloud"), { message: 'tests is mac or github, not "cloud". Nothing changed.' });
+  assert.throws(() => w.chief("config", "tests=github", "max_agents=2"), /^Error: "max_agents" is a key for all projects, and .* tests= are keys of one logbook/);
+  writeFileSync(join(w.dir, "standing.md"), "");
+  assert.deepEqual(new Set(reads()), new Set([LINE]), "also with no orders");
+  assert.match(w.chief("config", "tests=github"), /^name=x archived=no start=normal\nFrom the next push or cycle, .* on with gh workflow enable <workflow>\./);
+  assert.deepEqual(JSON.parse(readFileSync(join(w.dir, "config.json"), "utf8")), { name: "x" });
+  assert.deepEqual(new Set(reads()), new Set([""]));
 });
 
 test("only a chief retires or marks: a command with no chief and a lead are refused, and nothing changes", (t) => {
