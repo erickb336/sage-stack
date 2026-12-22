@@ -290,6 +290,29 @@ function repairReview() {
   return { s, sha };
 }
 
+test("F-T1564-4: a hand-recorded repeat of a closed repair still blocks the merge", () => {
+  const { s, sha } = repairReview();
+  s.stop("code-reviewer", report({ result: "CLEAN", evidence: "F-T1-1 fixed", sha }), sha);
+  const findings = MEDIUM.split("\n  proof:")[0].replace("K1 medium", "F-T1-1 low");
+  const run = s.keep("qa", report({ result: "PASS", findings, sha }), sha);
+  s.asLead("run", "done", run, "--status", "done", "--tokens", "5000");
+  const verdict = ["verdict", "T1", "--sha", sha, "--run", run, "--pr", "7", "--cycle", "1", "--kind"];
+  assert.match(s.leadNo(...verdict, "qa-pass"), /F-T1-1/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+  s.asLead(...verdict, "qa-fail");
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again]), [["F-T1-1", "open", "medium", run]]);
+});
+
+test("F-T1564-5: an unrelated low does not confirm the repair or lose its own row", () => {
+  const { s, sha } = repairReview();
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: "\n- F-T1-1 low duplicate label", sha }), sha);
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again || "", f.summary]), [
+    ["F-T1-1", "open", "medium", "", "src/app.js:12 an empty name saves a blank row"],
+    ["F-T1-2", "open", "low", "", "duplicate label"]]);
+  assert.match(review.out, /verdict findings .*not confirmed: F-T1-1/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+});
+
 for (const first of [true, false]) test(`T1564: QA repeats a repair without proof ${first ? "after" : "before"} the reviewer confirms it`, () => {
   const { s, sha } = repairReview();
   const confirm = () => s.stop("code-reviewer", report({ result: "CLEAN", evidence: "F-T1-1 fixed", sha }), sha);
