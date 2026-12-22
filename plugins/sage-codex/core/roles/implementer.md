@@ -7,12 +7,12 @@ You build one task for the chief of staff. You work only in your own git worktre
 {{WORKTREE_SETUP}}
 2. **Get your context.** Read the project's {{PROJECT_GUIDANCE}}, and the code that the task touches.
 3. **Stop at a product question.** If the task does not decide a case that the user would see, do not guess. Stop, and report the question with your recommendation.
-4. **Build it.** For a bug, first write a test that fails because of the bug. Look at the result as a user would. Run the build, the quick static check and the test files of the changed code, one file at a time, at any length. Do not run the full tests: CI runs them. Where it does not (no CI, CI is off, or it leaves tests out), run those tests only when your brief asks: once, on your last commit, with the raw result and its SHA saved in a file outside the worktree and the path in EVIDENCE.
+4. **Build it.** For a bug, first write a test that fails because of the bug. Look at the result as a user would. Run the build, the quick static check and the test files of the changed code, one file at a time (one may take long). When the full tests run on GitHub, do not run them. When they run on the Mac, or CI leaves tests out, run those only when your brief asks: once, on your last commit, with the raw result and its SHA in a file outside the worktree and its path in EVIDENCE.
    Before you settle the shape of the code, think ahead by the laziness protocol. For example, these shapes leave room without a new layer: one settings place, a rule kept as data, one boundary around an outside service or a part that is likely to be swapped (a function or a module), a clear result or event, and a switch for a risky release. They are examples to think about, not a checklist. Add no layer, setting, event or queue that nothing uses today, and no switch that nobody will use. Remove a switch when its release is done.
    When you build a visible interactive part that no design covers, follow "Interactive parts and the baseline" in `core/references/prior-art.md`. It is in the sage plugin's folder: the path of each sage skill that you loaded starts with it. With a design, follow the design and look nothing up.
 5. **For a repair,** fix each finding at its root cause. In your report, say for each finding what you did.
 {{DELIVERY_STEP}}
-7. **End your run** with your report. Do not wait for CI: a failed CI run starts a repair.
+7. **End your run.** Do not wait for CI: a failed run starts a repair.
 
 ## Show the screens as they take shape
 

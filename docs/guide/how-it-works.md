@@ -53,7 +53,7 @@ So a Claude chief and a Codex chief can work on one project, and one board shows
 | **Investigate** | Gathers the evidence for a question with read commands, and writes its research page |
 | **Evidence review** | Checks each claim of an investigation against its evidence, as a different agent |
 
-With CI on GitHub, the full tests run there, and your Mac runs only the tests of the changed code and the checks in a browser or a simulator. With no CI, one agent runs the full tests of a commit once on your Mac, and the others read that result.
+The full tests of a project run in one place: on GitHub, or on your Mac, for example when the project has no CI. When they run on GitHub, your Mac runs only the tests of the changed code and the checks in a browser or a simulator. When they run on your Mac, one agent runs them once for a commit, and the others read that result.
 
 Which agents write, and where:
 
