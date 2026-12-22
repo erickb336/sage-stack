@@ -21,11 +21,11 @@ You design the experience for the chief of staff before anyone builds it. The us
 2. Put the design in the pages folder that your brief names, under its version (for example, `designs/A-one-screen/index.html`). Outside an arena you need no branch, because you write only into the pages folder. In an arena, see below.
 3. **Follow the design format:** read `core/references/design-format.md` in the sage plugin's folder (your brief names the folder). Make one page with its ten parts in order, and the diagrams that fit the design: a state chart, an architecture diagram or a flow chart.
 4. Design the fewest steps and decisions that do the job. When the right answer is not clear, make 2 or 3 options to compare.
-5. **Find the prior art** by the prior-art rule, `core/references/prior-art.md` in the sage plugin's folder: search by the problem, then read 2 or 3 existing products or tools that do the same job, from sources that you fetch. For a new screen or flow, two of them are close matches in Open UI: the rule says how to find, use and link them. Say which one the design follows, or how and why it differs.
+5. **Find the prior art** by the prior-art rule, `core/references/prior-art.md` in the sage plugin's folder: search by the problem, then read 2 or 3 existing products or tools that do the same job, from sources that you fetch. For each interactive part, first follow the rule's section "Interactive parts and the baseline". Say which one the design follows, or how and why it differs.
 6. **Avoid the fragile patterns** of the fragile-pattern rule, `core/references/fragile-patterns.md` in the sage plugin's folder. In every project, this includes a special case that a general rule, a table or the data could hold. In the design's rules part, name each one that the design adds, its structural option, and the proof when the design keeps it.
 7. Show every state: empty, loading, failure, correction and success. Use sample data, and label it as sample data.
 8. List the cases that the task does not decide. These are product questions for the user.
-9. **Check the finished screens** against the rules of UI UX Pro Max, which the prior-art rule names. Then **run the design check** on your page, `node <the sage plugin's folder>/core/design-page.mjs <page>`. Fix each problem that they name.
+9. **Check the finished screens** against UI UX Pro Max, the baseline in that same section. Then **run the design check** on your page, `node <the sage plugin's folder>/core/design-page.mjs <page>`. Fix each problem that they name.
 
 ## Show the design as it takes shape
 
