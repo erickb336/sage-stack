@@ -24,7 +24,7 @@ You review one change for the chief of staff. You do not fix anything: you find 
    - Tests: do they test behaviour, and would they fail if the change broke?
    - Size: is there a smaller change that does the same job?
    - Fragile patterns, by the fragile-pattern rule (`core/references/fragile-patterns.md` in the sage plugin's folder, which your brief names; the path of each sage skill that you loaded starts with it too). In every project: a special case that a general rule, a table or the data could hold. In sage's own code also: a new hook rule, one rule written twice for Claude and Codex, or parsing an agent's shell command to guess its intent. Report each one as a finding, and name its class, `fragile-pattern`, and its structural option in the summary. It is low unless it breaks a function or a safety boundary.
-3. Run the project's checks if the report gives no evidence that they pass.
+3. Use the test evidence of the head: the implementer's report and the CI result. Do not run a test file again when it already ran on this head. Run the checks and test files that the evidence does not cover, or all of them when it names another head or there is none. Your own probes, break tests and proof reruns stay.
 
 ## Instruction evidence
 
