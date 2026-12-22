@@ -3467,10 +3467,10 @@ function take(dir, id, to, said, project, env) {
   const { task } = taskOf(dir, id), from = task.chief ?? "", line = () => act("task", [id], {}, dir, env, [], project);
   if (from === to) return `${taskLabel(task)} is yours already.\n${line()}`;
   const facts = workFacts(dir, env), runs = facts.rows.runs.filter((r) => r.task === id), ids = (rows) => rows.map((r) => r.id);
-  if (factsOf(task, facts).held && !said) refuse(ownerBar(dir, task, to, env));
-  const providerOf = (chief) => chiefs(dir).find((r) => r.id === chief)?.provider, { record, stop } = facts.session(from);
-  const group = { from, fromProvider: providerOf(from || runs.findLast((r) => r.chief)?.chief) ?? adoptionOf(task)?.provider ?? "", toProvider: providerOf(to), reason: stop?.reason ?? "free", since: stop ? stamp(record.at) : "",
-    tasks: [id], lost: ids(runs.filter((r) => r.status === "running")), queued: ids(runs.filter((r) => r.status === "queued")), gates: ids(facts.rows.gates.filter((g) => g.task === id && !g.answer)), ...(said && { said }) };
+  const providerOf = (chief) => chiefs(dir).find((r) => r.id === chief)?.provider, { record, stop, held } = factsOf(task, facts), moves = (r) => stop && r.status === "queued";
+  if (held && !said) refuse(ownerBar(dir, task, to, env));
+  const group = { from, fromProvider: providerOf(from || runs.findLast((r) => r.chief)?.chief) ?? adoptionOf(task)?.provider ?? "", toProvider: providerOf(to), reason: stop?.reason ?? "free", since: stop ? stamp(record?.at) : "",
+    tasks: [id], lost: ids(runs.filter((r) => LIVE.includes(r.status) && !moves(r))), queued: ids(runs.filter(moves)), gates: ids(facts.rows.gates.filter((g) => g.task === id && !g.answer)), ...(said && { said }) };
   const reference = { to, at: now(), groups: [group], offers: [] }, rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)]));
   takeDelta({ reference }, rows);
   pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));

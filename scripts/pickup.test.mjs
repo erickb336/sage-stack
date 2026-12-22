@@ -158,14 +158,26 @@ test("T1581 test 4: the owner's words take a task whose agents work, and end tho
   c1("run", "add", "T1", "--role", "qa");
   w.set("runs", "R2", { status: "queued" });
   refused(w, () => c2("pickup", "T1"), /R1 \(code-reviewer\) and R2 \(qa, waits for a place\) work on it/);
-  assert.match(c2("pickup", "T1", "--why", "take T1 now, the other one hangs"), /^T1 taken by C2 \(codex\) from C1 \(claude\); R1 ended as failed; R2 came with it, queued; the owner said: take T1 now, the other one hangs\.\n/);
-  assert.deepEqual([row(w, "runs", "R1").status, row(w, "runs", "R1").failure, row(w, "runs", "R2").status, row(w, "runs", "R2").chief], ["failed", "ended when the owner gave T1 to C2", "queued", "C2"]);
+  assert.match(c2("pickup", "T1", "--why", "take T1 now, the other one hangs"), /^T1 taken by C2 \(codex\) from C1 \(claude\); R1, R2 ended as failed; the owner said: take T1 now, the other one hangs\.\n/);
+  for (const id of ["R1", "R2"]) assert.deepEqual([row(w, "runs", id).status, row(w, "runs", id).failure, row(w, "runs", id).chief], ["failed", "ended when the owner gave T1 to C2", "C1"], "F-T1581-17: a queued run of a live session ends too, so only one session starts an agent for the task");
+  assert.deepEqual(claude.queueOf(w.project, w.env).queued, []);
   const { said, ...moved } = JSON.parse(w.rows("decisions").at(-1).handover);
-  assert.deepEqual(moved, { from: "C1", to: "C2", fromProvider: "claude", toProvider: "codex", reason: "free", since: "", tasks: ["T1"], lost: ["R1"], queued: ["R2"], gates: [] }, "the typed row");
+  assert.deepEqual(moved, { from: "C1", to: "C2", fromProvider: "claude", toProvider: "codex", reason: "free", since: "", tasks: ["T1"], lost: ["R1", "R2"], queued: [], gates: [] }, "the typed row");
   assert.match(c2("pickup", "T1"), /is yours already/);
 });
 
 for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
+  test(`F-T1581-17: ${name}: a queued run of a stopped session comes with the task, also on the owner's words`, (t) => {
+    const s = two(t, other), { w, c1, c2 } = s;
+    for (const [cli, title] of [[c1, "a"], [c1, "b"], [c2, "c"]]) s.add(cli, title);
+    c1("config", "max_agents=1");
+    for (const [cli, task] of [[c2, "T3"], [c1, "T1"], [c1, "T2"]]) cli("run", "add", task, "--role", "qa");
+    w.record("C1", stopped);
+    assert.match(c2("pickup", "T1"), /^T1 taken by C2 [^\n]*; R2 came with it, queued\.\n/);
+    assert.match(c2("pickup", "T2", "--why", "take T2"), /^T2 taken by C2 [^\n]*; R3 came with it, queued; the owner said: take T2\.\n/);
+    assert.deepEqual(w.rows("runs").map((r) => [r.status, r.chief]), [["running", "C2"], ["queued", "C2"], ["queued", "C2"]]);
+  });
+
   test(`F-T1581-10, F-T1581-19: ${name}: a task on hold is not free while the owner or a live session keeps it so; the list, the refusals and the merge check say who and what moves it on`, (t) => {
     at(t, 0);
     const s = two(t, other), { w, c1, c2 } = s, OWNER = "the owner keeps it on hold (G1: keep held), so it waits for the owner's word", LIVE = "C1 keeps it on hold, so it waits for C1 or for the owner's word";
