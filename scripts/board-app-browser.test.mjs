@@ -459,7 +459,7 @@ test("F-T1186-3, F-T1186-5, F-T1186-4: the Overview renders its Pick-ups list; t
   assert.equal(list.length, 1, "F-T1186-3: one pick-up, one row");
   assert.match(list[0], / · Claude · C3 picked up 2 tasks and 1 question: 2 tasks and 1 question from Claude · C1 · 1 run lost: R2$/, "F-T1186-3");
   const card = await page.locator('[data-stopped] .meta').first().textContent();
-  assert.doesNotMatch(card, /nothing moves on its own/, "F-T1186-5");
+  assert.doesNotMatch(card, /any free session can take its tasks/, "F-T1186-5");
   assert.match(card, /its work passed on to C3 at /, "F-T1186-5");
   const row = await page.locator(".sessions li", { hasText: "C1" }).first().textContent();
   assert.match(row, /passed on to C3 at [^·]*[A-Z][a-z]{2}[^·]*\d{2}:\d{2}/, `F-T1186-4: a pick-up 13 h old shows its date: ${row}`);

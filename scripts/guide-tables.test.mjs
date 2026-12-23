@@ -42,7 +42,7 @@ test("a command's row says who runs it: anyone for a read form, the owning chief
   const text = guideTables(ROOT).get(`${GUIDE}/reference.md`);
   assert.match(text, /\| `sage status` \| anyone, also an agent \|/);
   assert.match(text, /\| `sage verdict <T>` \| the task's owning chief, or its lead \|/);
-  assert.match(text, /\| `sage gate answer\\\|undo\\\|give` \| you, or the chief for you \|/);
+  assert.match(text, /\| `sage gate answer\\\|undo` \| you, or the chief for you \|/);
 });
 
 test("a page that names an unknown table, and a table on no page, stop the build with the fix", (t) => {

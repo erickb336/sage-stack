@@ -97,7 +97,7 @@ async function openBoard(t, { write, copy = false } = {}) {
   return { page, context, origin, cli, dir, project, env, stateDir, as, pairText, pair, shot, requests, posts, settled, problems, gate: id => claude.read(dir, "gates").find(row => row.id === id) };
 }
 
-test("T1059: the owner pairs once, then answers with full context, undoes, renames a chief, filters by chief, gives a task to another chief and sees what changed, each within two clicks of the Overview", async t => {
+test("T1059: the owner pairs once, then answers with full context, undoes, renames a chief, filters by chief and sees what changed, each within two clicks of the Overview", async t => {
   const w = await openBoard(t), { page } = w;
   let clicks = 0;
   const click = async locator => { clicks++; await locator.click(); };
@@ -156,16 +156,9 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   await page.getByRole("button", { name: "All chiefs" }).click();
   await page.getByRole("link", { name: MESSAGE.title }).waitFor();
 
-  clicks = 0;
   const stopped = page.locator(`[data-stopped$="/C3"]`);
-  await click(stopped.getByRole("button", { name: "Give to another chief" }));
-  assert.equal(await stopped.getByRole("radio", { checked: true }).getAttribute("name"), await stopped.getByRole("radio").first().getAttribute("name"));
-  assert.match(await stopped.locator(".pickable").first().textContent(), /^Claude · C1.*Recommended$/, "the live chief of C3's provider comes first");
-  await click(stopped.getByRole("button", { name: "Open the takeover question" }));
-  await stopped.getByText(/^G3 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T3 · C3 \(claude\) → C1 \(claude\) /).waitFor();
-  assert.equal(clicks, 2, "give: Give to another chief, then Open the takeover question");
-  await page.locator(".needs > li[data-need] .q").filter({ hasText: /^Hand this task from/ }).waitFor();
-  await w.shot("t1059-give");
+  assert.match(await stopped.textContent(), /any free session can take its tasks/);
+  assert.equal(await stopped.getByRole("button").count(), 0, "the owner gives no task by hand");
 
   await page.goto("about:blank");
   const later = await w.context.newPage();
@@ -411,24 +404,6 @@ test("F-T1125-9: after a newer link exists, the owner still finds Unpair every b
   assert.deepEqual(w.problems, []);
 });
 
-test("F-T1059-47: after a give, the stopped chief's card shows the open takeover question in place of Give, also after a reload", async t => {
-  const w = await openBoard(t), { page } = w;
-  await w.pair();
-  let stopped = page.locator(`[data-stopped$="/C3"]`);
-  await stopped.getByRole("button", { name: "Give to another chief" }).click();
-  await stopped.getByRole("button", { name: "Open the takeover question" }).click();
-  await stopped.getByText(/^G3 open · Hand the task .* Ref: T3 · C3 /).waitFor();
-  await page.reload();
-  stopped = page.locator(`[data-stopped$="/C3"]`);
-  const open = stopped.getByRole("link", { name: "G3 open" });
-  await open.waitFor();
-  assert.equal(await stopped.getByRole("button", { name: "Give to another chief" }).count(), 0, "no second Give while G3 is open");
-  await w.shot("t1059-give-open");
-  await open.click();
-  await page.getByRole("heading", { name: /^Hand this task from Claude · C3 to Claude · C1\?/, level: 1 }).waitFor();
-  assert.deepEqual(w.problems, []);
-});
-
 test("F-T1059-26: a tab opened before the pairing picks up a pairing made in another tab, and its write keeps that tab's token", async t => {
   const w = await openBoard(t), { page } = w;
   await page.getByRole("heading", { name: "Pair this browser to act from the board" }).waitFor();
@@ -517,20 +492,9 @@ test("F-T1076-13: a write whose connection drops after the server got it says th
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the write landed");
 });
 
-test("F-T1077-13, F-T1077-12, F-T1077-9: the give form takes focus, Esc closes it and gives focus back to Give; the takeover row names the chief that takes the task; only a kept message gets the reader link", async t => {
+test("F-T1077-9: only a kept message gets the reader link", async t => {
   const w = await openBoard(t), { page } = w;
   await w.pair();
-  const stopped = page.locator(`[data-stopped$="/C3"]`);
-  await stopped.getByRole("button", { name: "Give to another chief" }).click();
-  await page.waitForFunction(() => document.activeElement?.matches('.give input[type="radio"]'));
-  await page.keyboard.press("Escape");
-  await stopped.locator(".give").waitFor({ state: "detached" });
-  await page.waitForFunction(() => document.activeElement?.matches("[data-give]"));
-  await stopped.getByRole("button", { name: "Give to another chief" }).click();
-  await stopped.getByRole("button", { name: "Open the takeover question" }).click();
-  const row = page.locator(".needs > li[data-need]").filter({ has: page.locator(".q", { hasText: /^Hand this task from/ }) });
-  await row.waitFor();
-  assert.match(await row.locator(".meta").textContent(), /^chief C1/, "C1 takes T3, as the question view says");
   rmSync(join(w.dir, "gates", "G2.json"));
   const question = id => page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/${id}`)}`);
   await question("G2");

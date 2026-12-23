@@ -291,7 +291,6 @@ test("T1219: each owner write that reaches the state tool after an archive, whil
   const recorded = await send("answer", answer);
   assert.equal(recorded.status, 200, `with no archive, the same answer records: ${recorded.text}`);
   await refusedDuringArchive("undo", { logbook: w.logbook, gate: "G1" });
-  await refusedDuringArchive("give", { logbook: w.logbook, task: "T1", to: "C2" });
   await refusedDuringArchive("name", { logbook: w.logbook, chief: "C2", name: "Codex desk" });
   assert.equal(existsSync(join(w.dir, "chief-names.json")), false, "the refused name is not kept");
   await open();
@@ -363,7 +362,7 @@ test("T1215 (C1): a write sent during the read that follows an archive gets the 
   assert.equal(w.gates(), before, "no answer reached the logbook");
 });
 
-test("the owner renames a chief and gives a task to another chief", async t => {
+test("the owner renames a chief, and the board gives no task to another chief", async t => {
   const w = await board(t), p = await pair(w);
   const named = await call(w.port, "/api/name", { headers: p.headers, body: { logbook: w.logbook, chief: "C2", name: "Codex desk" } });
   assert.equal(named.status, 200, named.text);
@@ -375,12 +374,8 @@ test("the owner renames a chief and gives a task to another chief", async t => {
   }
   assert.deepEqual(JSON.parse(readFileSync(join(w.dir, "chief-names.json"), "utf8")), { C2: "Codex desk" });
 
-  const given = await call(w.port, "/api/give", { headers: p.headers, body: { logbook: w.logbook, task: "T1", to: "C2" } });
-  assert.equal(given.status, 200, given.text);
-  assert.match(given.json.text, /^G2 open · Hand the task "[^"]*" from the Claude chief to the Codex chief\? .* Ref: T1 · C1 \(claude\) → C2 \(codex\) /);
-  assert.equal(claude.read(w.dir, "tasks").find(row => row.id === "T1").chief, "C1", "giving only opens the takeover question: nothing moves before the owner's answer");
-
-  const elsewhere = await call(w.port, "/api/give", { headers: p.headers, body: { logbook: "shared/other-abcdef", task: "T1", to: "C2" } });
+  assert.equal((await call(w.port, "/api/give", { headers: p.headers, body: { logbook: w.logbook, task: "T1", to: "C2" } })).status, 400, "the board has no such write");
+  const elsewhere = await call(w.port, "/api/name", { headers: p.headers, body: { logbook: "shared/other-abcdef", chief: "C2", name: "x" } });
   assert.equal(elsewhere.status, 409, "a logbook with no checkout on this Mac is refused");
 });
 
@@ -552,24 +547,6 @@ test("F-T1059-46: a shadow sage_board cookie that comes first does not hide the 
   assert.equal(await probe(w, { ...p.headers, Cookie: shadow }), 401, "the shadow cookie alone is still not paired");
 });
 
-test("F-T1059-47: while a takeover question for a task is open, to any chief, a give of that task to another chief is refused; after the answer, it opens", async t => {
-  const w = await board(t), p = await pair(w);
-  appendFileSync(join(w.dir, "chiefs.tsv"), `C3\tclaude\tclaude-3\t${new Date().toISOString()}\n`);
-  const give = to => call(w.port, "/api/give", { headers: p.headers, body: { logbook: w.logbook, task: "T1", to } });
-  assert.match((await give("C2")).json.text, /^G2 open · Hand the task .* Ref: T1 · C1 /);
-  const before = w.gates();
-  const second = await give("C3");
-  assert.equal(second.status, 409, second.text);
-  assert.equal(second.json.text, "G2 is open already: it asks to hand T1 to C2 (codex). A task has one open takeover question at a time: answer G2 first, then give T1 again (an answer on the board counts once the chief picks it up). Nothing changed.");
-  assert.equal(w.gates(), before, "no second takeover question");
-  assert.match((await give("C2")).json.text, /^G2 is open already · /, "the same give names the same question");
-  claude.sage(["gate", "answer", "G2", "--option", "1", "--via", "board", "--project", w.project], w.env);
-  assert.equal((await give("C3")).status, 409, "a board answer that waits for pickup still holds the task");
-  claude.sage(["gate", "undo", "G2", "--project", w.project], w.env);
-  claude.sage(["gate", "answer", "G2", "--option", "2", "--via", "chat", "--project", w.project], w.env);
-  assert.match((await give("C3")).json.text, /^G3 open · Hand the task "[^"]*" from its owning chief to another Claude chief\? .* Ref: T1 · C1 \(claude\) → C3 \(claude\) /, "after the decline, the task can be given again");
-});
-
 const LOCAL_PATH = /(?:^|[\s(])~?\/(?:Users|home|private|tmp|var|Volumes)\//;
 function holdLock(w) {
   const lock = join(w.dir, ".lock");
@@ -597,7 +574,7 @@ test("F-T1076-7: a question whose message file cannot be read opens without the 
 
 test("F-T1076-12: a write whose body holds an object or an array is refused as a bad body, not blamed on the state folder", async t => {
   const w = await board(t), p = await pair(w), before = w.gates();
-  for (const [path, body, headers] of [["pair", { code: { toString: 1 } }, w.own], ["undo", { logbook: w.logbook, gate: { toString: "G1" } }, p.headers], ["undo", { logbook: w.logbook, gate: ["G1"] }, p.headers], ["give", { logbook: w.logbook, task: "T1", to: ["C2"] }, p.headers]]) {
+  for (const [path, body, headers] of [["pair", { code: { toString: 1 } }, w.own], ["undo", { logbook: w.logbook, gate: { toString: "G1" } }, p.headers], ["undo", { logbook: w.logbook, gate: ["G1"] }, p.headers]]) {
     const got = await call(w.port, `/api/${path}`, { headers, body });
     assert.equal(got.status, 400, `${path} ${JSON.stringify(body)}: ${got.text}`);
     assert.equal(got.text, "A write is one JSON object of strings and numbers, of at most 16 KiB.\n");

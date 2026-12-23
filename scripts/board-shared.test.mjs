@@ -11,7 +11,7 @@ import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { renderBoardText, renderTaskText } from "../packages/sage-core/board-render.mjs";
-import { batchQuestion, replaceQuestion } from "../packages/sage-core/chiefs.mjs";
+import { oldTakeover } from "./fixtures/old-takeover.mjs";
 import { sharedRoot } from "../packages/sage-core/shared-root.mjs";
 import { providerRoots, readSources, standardSources } from "../packages/sage-board/cli.mjs";
 import * as view from "../packages/sage-core/board-view.mjs";
@@ -69,7 +69,7 @@ function world(t, { bindings } = {}) {
       run("R411", "T320", "implementer", "running", iso(-9 * MIN), { chief: "C1" }),
       run("R440", "T326", "implementer", "running", iso(-3 * DAY), { chief: "C2" }),
     ],
-    gates: [{ id: "G7", task: "T320", question: replaceQuestion({ from: "C1", to: "C2", task: "T320", title: "Split the sync step", runs: [{ id: "R410", role: "lead" }, { id: "R411", role: "implementer" }], label: id => `${id} (${id === "C1" ? "claude" : "codex"})` }), options: "approve|decline", recommendation: "approve", at: iso(-5 * MIN), kind: "replace" }],
+    gates: [{ id: "G7", task: "T320", question: oldTakeover({ from: "C1", to: "C2", tasks: ["T320"], runs: ["R410 (lead)", "R411 (implementer)"] }), options: "approve|decline", recommendation: "approve", at: iso(-5 * MIN), kind: "replace" }],
   }, COLS, { files: {
     "chiefs.tsv": "id\tprovider\tnative\tat\nC1\tclaude\tsession-a\t2026-10-01T00:00:00Z\nC2\tcodex\tsession-b\t2026-10-01T00:00:00Z\n",
     "sources.tsv": `provider\tpath\tat\nclaude\t${join(claudeRoot, FOLDER)}\t2026-10-02T00:00:00Z\ncodex\t${join(codexRoot, FOLDER)}\t2026-10-02T00:00:00Z\n`,
@@ -133,7 +133,7 @@ test("Needs you: an open takeover gate asks its question in one line, and a stal
   const model = modelOf(world(t).sources);
   const replace = card(model, "T320").reasons, unknown = card(model, "T319").reasons;
   assert.deepEqual(replace.map(reason => reason.text), ["Hand this task from Claude · C1 to Codex · C2? 2 runs end as failed."]);
-  assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if it stopped, ask any chief to open a takeover gate."]]);
+  assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if it stopped, any free session can take the task: sage pickup."]]);
   assert.deepEqual(card(model, "T326").reasons, []);
   const lantern = model.projects.find(project => project.name === "lantern");
   assert.deepEqual(model.needsOwner.filter(item => item.group === lantern.key).map(item => item.id).sort(), ["T319", "T320"]);
@@ -612,8 +612,8 @@ test("F-T625-2, F-T625-5 and F-T625-6: a checkout name loses bidi characters; a 
 });
 
 test("T656: the takeover gate's recommendation says that the owning chief offered the task, when its open offer names the gate's new chief; a task with no owning chief says so", t => {
-  const w = world(t), file = join(w.shared, FOLDER, "gates.tsv"), label = id => `${id} (${id === "C1" ? "claude" : "codex"})`;
-  const gate = (id, taskId, from, to, fresh = false) => [id, taskId, replaceQuestion({ from, to, task: taskId, title: "x", runs: [], label, fresh }), "approve|decline", "approve", "", "", iso(-MIN), "replace"].join("\t");
+  const w = world(t), file = join(w.shared, FOLDER, "gates.tsv");
+  const gate = (id, taskId, from, to, fresh = false) => [id, taskId, oldTakeover({ from, to, tasks: [taskId], fresh }), "approve|decline", "approve", "", "", iso(-MIN), "replace"].join("\t");
   const old = ["G11", "T324", "Replace chief C9 of T324 with C1 (claude)? Runs that end as failed: none. Replace: C1 owns T324, each of those runs ends as failed and work that it did not report may be lost, C9 can no longer write T324, and an open offer is cleared. Then C1 goes on with T324. Keep: nothing changes, and C9 stays the owning chief. Title of T324: x", "replace|keep", "replace", "", "", iso(-MIN), "replace"].join("\t");
   writeFileSync(file, `${readFileSync(file, "utf8")}${[gate("G8", "T321", "C1", "C2"), gate("G9", "T323", "C2", "C2"), gate("G10", "T322", "", "C1", true), old].join("\n")}\n`);
   const model = modelOf(w.sources), first = id => card(model, id).reasons.find(reason => reason.replace);
@@ -709,9 +709,9 @@ test("F-T633-12: a folder named lantern #2 beside two lantern folders gets its o
 });
 
 test("T1267: a takeover gate of a list shows on its first task as one question with a count, and the chat board's Ref line names every task of the list", t => {
-  const w = world(t), file = join(w.shared, FOLDER, "gates.tsv"), label = id => `${id} (${id === "C1" ? "claude" : "codex"})`;
+  const w = world(t), file = join(w.shared, FOLDER, "gates.tsv");
   assert.doesNotMatch(renderBoardText(modelOf(w.sources)).split("\n").at(-1), /\bT322\b/, "without the list, T322 is not in the Ref line");
-  const question = batchQuestion({ from: "C1", to: "C2", tasks: [{ id: "T320" }, { id: "T322" }], runs: [{ id: "R410", task: "T320", role: "lead" }, { id: "R411", task: "T320", role: "implementer" }], label, fresh: true });
+  const question = oldTakeover({ from: "C1", to: "C2", tasks: ["T320", "T322"], runs: ["R410 (T320 lead)", "R411 (T320 implementer)"], fresh: true });
   writeFileSync(file, readFileSync(file, "utf8").replace(/^G7\tT320\t[^\t]*/m, `G7\tT320\t${question}`));
   const model = modelOf(w.sources), [reason] = card(model, "T320").reasons;
   assert.deepEqual([reason.text, reason.recommendation], ["Hand this task and 1 more from Claude · C1 to Codex · C2? 2 runs end as failed. Codex · C2 runs one fresh cycle before it merges.", "approve, when you know that Claude · C1 stopped"]);

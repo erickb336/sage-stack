@@ -150,7 +150,7 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
       ...order.filter(item => item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
       ...(model.milestoneNeeds ?? []).filter(mine).map(need => problemLine(model, need, ref)),
       ...order.filter(item => !item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
-      ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "open task")}. The next chief that works in this project picks ${chief.tasks === 1 ? "it" : "them"} up.`)),
+      ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "open task")}. ${chief.tasks === 1 ? "It stays open until a free session takes it. To move it" : "They stay open until a free session takes each one. To move one"} now, tell any chat to take it.`)),
     ];
     const shown = model.columns.flatMap(column => column.tasks).filter(mine);
     const moving = shown.filter(isMoving).sort((a, b) => b.agents.some(agent => !agent.stale) - a.agents.some(agent => !agent.stale));

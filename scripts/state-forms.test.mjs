@@ -21,13 +21,13 @@ const LOGBOOK = "sage: role agents report; only the chief records the logbook. P
 
 const READ_SAMPLES = [
   ["help"], ["status"], ["logbook"], ["standing"], ["standing", "--all"], ["config"], ["task", "T1"], ["log", "T1"], ["log", "-"],
-  ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["merge-check", "--sha", SHA, "--pr", "1", "--duties"], ["board", "T1", "--view", "task"], ["stats"], ["stats", "--task", "T1"],
+  ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["merge-check", "--sha", SHA, "--pr", "1", "--duties"], ["board", "T1", "--view", "task"], ["pickup"], ["stats"], ["stats", "--task", "T1"],
   ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"], ["trial", "list"], ["scorecard"], ["stable"],
 ];
 const WRITE_SAMPLES = [
   ["preview", "--json", '{"op":"read","turn":"owner.1","key":"first"}'],
-  ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"],
-  ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"], ["stable", "move", "--sha", SHA],
+  ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"], ["pickup", "T1"], ["pickup", "T1", "--why", "a-reason"],
+  ["log", "T1", "a-decision", "--why", "a-reason"], ["log", "T1", "the-words", "--why", "a-reason", "--owner", "yes"], ["log", "T1", "--owner", "yes"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"], ["stable", "move", "--sha", SHA],
 ];
 
 function world(t) {
@@ -85,7 +85,7 @@ test("T1282: the table has one row for each read form, each command of the state
   let listed;
   try { claude.sage(["no-such-command"]); } catch (error) { listed = /Commands: (.*)$/.exec(error.message)[1].split(", "); }
   assert.deepEqual(FORM_COMMANDS.filter((c) => c !== "help").sort(), [...listed].sort());
-  assert.equal(READ_FORMS.length, 19, "the design's read list has 18 forms, and stable (T1429)");
+  assert.equal(READ_FORMS.length, 20, "the design's read list has 18 forms, stable (T1429) and pickup with no task (T1581)");
   const covered = new Set(READ_SAMPLES.map((argv) => codex.stateForm(argv)?.form));
   assert.deepEqual([...covered].sort(), [...READ_FORMS].sort(), "each read form has a sample in this file, and each sample is a read form");
   for (const argv of WRITE_SAMPLES) assert.notEqual(codex.stateForm(argv)?.kind ?? "any", "read", argv.join(" "));
@@ -113,7 +113,7 @@ test("T1282, T1563: a child's read passes in both hooks and the Codex server; it
   const { callerRefusal } = await import(GATE);
   const calls = [["status", {}, true], ["standing", {}, true], ["merge_check", { sha: SHA }, true], ["worktrees", {}, true], ["worktrees", { prune: true }, false], ["pages", { task: "T1" }, true],
     ["prior_art", {}, true], ["prior_art", { topic: "reviews" }, true], ["prior_art", { topic: "reviews", rows: "x" }, false], ["config", { settings: {} }, true], ["config", { settings: { name: "x" } }, false],
-    ["log", { task: "T1", decision: "d", why: "w" }, false], ["round", { task: "T1" }, false]];
+    ["log", { task: "T1", decision: "d", why: "w" }, false], ["round", { task: "T1" }, false], ["pickup", {}, true], ["pickup", { task: "T1" }, false]];
   const child = { role: "child", project: realpathSync(w.project) };
   for (const [name, input, reads] of calls) {
     const argv = argvFor(name, { project: w.project, ...input });

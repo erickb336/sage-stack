@@ -77,8 +77,8 @@ The same phrases, logbook and board work in Codex. You need Codex 0.164 or later
 | `show status` | The task states, the agents, what needs you, and the tasks with no priority. |
 | `autopilot on` / `autopilot off` | Verified pull requests merge by themselves after their clean cycles, or wait for you. Autopilot starts off. A phrase that you send while the chief works counts too; in Codex, such an on phrase counts once Codex's record shows its delivery ([Autopilot in Codex](docs/guide/codex.md#autopilot-in-codex)). |
 | `arena` in your request | Three designs from different agents, and a judge that combines the best parts ([The arena](docs/guide/how-it-works.md#the-arena)). |
-| "Take T12 from the other chief" | For a task of another live session, Claude or Codex: the chief asks you a takeover question. Your answer moves the task; its branch, pull request and verdicts stay. |
-| Nothing, when a session stops | Its work passes to the first live session that writes (pick-up). A session is stopped when it ended, when its program is surely gone (seen twice, then not running), or after 8 h with no action, no agent at work and no open question. That chief then tells you in one chat line what passed to it. |
+| "Take T12 now" | The chief takes T12, also while another session works on it: that session's agents on T12 end, and the branch, the pull request and the reviews stay. With no request from you, a free session takes the next free task itself. |
+| Nothing, when a session stops | Its tasks are free, except a verified one that waits for your merge. The next Claude or Codex session with time takes them. A session is stopped when it ended, when its program is surely gone (seen twice, then not running), or after 8 h with no action, no agent at work and no open question. |
 | "Move this project to a shared logbook" | The chief shows a preview and asks you once, then puts the open tasks of Claude and Codex in one logbook ([Shared logbooks](docs/guide/shared-logbooks.md)). |
 | `sage mode off` | A normal session again. Autopilot goes off too. |
 | `sage help` | Every phrase, and whether sage mode and autopilot are on. |

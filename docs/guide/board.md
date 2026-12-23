@@ -108,7 +108,6 @@ With a paired browser, you can:
 | Answer a question: pick a choice, or open the question with its full text and material, then Send | `gate answer --via board`. The chief that owns the question applies it at its next step. |
 | Undo a board answer, until the chief picks it up | `gate undo` |
 | Rename a chief | `chief name` |
-| Give a stopped chief's task to another chief | `gate give`. Nothing moves until you answer the takeover question. |
 | Archive or restore the project | `config archived=yes` or `no` ([Archive a project](#archive-a-project)) |
 | Stop the board | Nothing in a logbook. To open it again, send `show board`. |
 
@@ -134,9 +133,7 @@ Archive puts a project away when you stop work on it. Choose Archive on the proj
 
 ## A shared project on the board
 
-A project with a [shared logbook](shared-logbooks.md) shows as one project, from Claude and from Codex. Each task shows its owning chief, for example `Claude · C1`.
-
-A takeover question shows in Needs you, for example "Hand this task from Claude · C1 to Codex · C2? 2 runs end as failed."
+A project with a [shared logbook](shared-logbooks.md) shows as one project, from Claude and from Codex. Each task shows the chief that works on it, for example `Claude · C1`. Any free session takes a free task itself ([One list of work](shared-logbooks.md#one-list-of-work)).
 
 A task that the move took to the shared logbook shows its old number, for example `was Claude T640`. A finished task that stayed in its old logbook shows `Old · Claude · read-only`, and asks you nothing.
 

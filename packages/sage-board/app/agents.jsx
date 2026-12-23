@@ -161,8 +161,8 @@ function ChiefBox({ chief, runs, failedMore, tasks, now }) {
       </div>
       {stopped && (
         <div className="stopped-note">
-          <p>{running || queued.length ? "No run of this chief shows activity, although the logbook lists the runs below." : "No agent is running."} Last event {clock(chief.heartbeat)}: the heartbeat stopped. Nothing moves on its own.</p>
-          {owned.length > 0 && <p>It owns {owned.map((task, i) => <span key={task.key}>{i > 0 && ", "}<a href={taskLink(task.key)} data-task={task.key}>{task.id} · <Name item={task} /></a></span>)}. To give a task to another chief, use the Overview.</p>}
+          <p>{running || queued.length ? "No run of this chief shows activity, although the logbook lists the runs below." : "No agent is running."} Last event {clock(chief.heartbeat)}: the heartbeat stopped. Any free session can take its tasks.</p>
+          {owned.length > 0 && <p>It owns {owned.map((task, i) => <span key={task.key}>{i > 0 && ", "}<a href={taskLink(task.key)} data-task={task.key}>{task.id} · <Name item={task} /></a></span>)}.</p>}
         </div>
       )}
       {!stopped && !running && !queued.length && <p className="empty">No agent is running now.</p>}
