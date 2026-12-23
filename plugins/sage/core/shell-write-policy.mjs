@@ -29,17 +29,17 @@ function modeTargets(name, args) {
 }
 const GIT_CHANGES = /^(?:checkout|switch|restore|reset|clean|apply|am|merge|pull|rebase|cherry-pick|revert|commit|add|rm|mv)$/;
 const GIT_DRY = { clean: /^(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run)$/, add: /^(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run)$/, commit: /^--dry-run$/, apply: /^--(?:check|stat|numstat|summary)$/ };
-const BRANCH_CHANGES = /^(?:-[a-zA-Z]*[dDmMcCfu][a-zA-Z]*|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)(?:=.*)?)$/;
+const BRANCH_CHANGES = /^(?:-[a-zA-Z]*(?:[dDmMcCf][a-zA-Z]*|u.*)|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)(?:=.*)?)$/;
 const BRANCH_VALUE = /^--(?:sort|format|contains|no-contains|merged|no-merged|points-at)$/;
 const CONFIG_CHANGES = /^(?:--(?:unset|unset-all|add|replace-all|rename-section|remove-section|edit)|-e)$/;
 const CONFIG_VALUE = /^(?:-f|--file|--blob|--type|--default|--comment|--value)$/;
 const CONFIG_READS = /^--(?:get|get-all|get-regexp|get-urlmatch|get-color|get-colorbool|list|show-origin|show-scope|name-only|null)$|^-[lz]$/;
 const CHECKOUT_BRANCH = /^(?:-[a-zA-Z]*[bBt]|--(?:orphan|track))/;
 function gitDestroys(sub, rest, isFile) {
-  const options = rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined), paths = rest.length - options.length > 1;
+  const options = rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined);
   if (sub === "reset") return options.includes("--hard");
   if (sub === "checkout") {
-    if (paths || options.some((a) => a === "." || /^(?:-f|--force)$/.test(a))) return true;
+    if (rest.includes("--") || options.some((a) => a === "." || /^(?:-f|--force)$/.test(a))) return true;
     const names = options.filter((a) => !a.startsWith("-"));
     return !options.some((a) => CHECKOUT_BRANCH.test(a)) && (names.length > 1 || names.some(isFile));
   }
@@ -76,7 +76,10 @@ function gitTargets(args, destroys) {
   }
   if (tree === true || gitDir === true) return true;
   const places = [tree, ...(gitDir ? [gitDir] : [])];
-  if (destroys && args[k] === "worktree" && args[k + 1] === "remove") return args.slice(k + 2).some((a) => /^(?:-f+|--force)$/.test(a)) ? gitTargets(args) : [];
+  if (destroys && args[k] === "worktree" && args[k + 1] === "remove") {
+    const words = args.slice(k + 2);
+    return words.some((a) => /^(?:-f+|--force)$/.test(a)) ? gitTargets(words.every((a) => a.startsWith("-")) ? [...args, UNKNOWN] : args) : [];
+  }
   if (destroys) return !gitDestroys(args[k] ?? "", args.slice(k + 1), (word) => destroys(tree, word)) ? [] : places;
   const sub = args[k] ?? "", rest = args.slice(k + 1);
   if (GIT_CHANGES.test(sub)) return Object.hasOwn(GIT_DRY, sub) && rest.some((a) => GIT_DRY[sub].test(a)) ? [] : places;
@@ -397,7 +400,7 @@ function scanNames(text) {
       continue;
     }
     const word = /^[A-Za-z_]\w*/.exec(text.slice(i));
-    if (word && !/\w/.test(text[i - 1] ?? "")) { if (word[0] === "case" && states.length > 1) return undefined; add(word[0], i); i += word[0].length; continue; }
+    if (word && !/\w/.test(text[i - 1] ?? "")) { if (word[0] === "case" && state === "plain" && states.length > 1) return undefined; add(word[0], i); i += word[0].length; continue; }
     i++;
   }
   return states.length === 1 ? { bare, uses, bad } : undefined;
@@ -414,7 +417,9 @@ export function literalNames(text, known = {}) {
     const start = c.words[0] === "export" && !c.syntax[0].quoted ? 1 : 0;
     if (start === c.words.length || !c.syntax.slice(start).every((s) => s.assignment)) return;
     for (const word of c.words.slice(start)) {
-      const name = word.slice(0, word.indexOf("=")), value = word.slice(name.length + 1), at = scan.bare.get(name);
+      const name = word.slice(0, word.indexOf("=")), at = scan.bare.get(name), lead = /^(?:~|"?\$(?:(\w+)|\{(\w+)\}))(?=\/)/.exec(text.slice(at?.[0] + name.length + 1));
+      const from = lead && (lead[1] ?? lead[2] ?? "HOME"), base = values.get(from)?.value ?? (!scan.bare.has(from) && known[from]);
+      const value = lead && base ? base + word.slice(word.indexOf("/")) : word.slice(name.length + 1);
       values.set(name, at?.length === 1 && text[at[0] + name.length] === "=" && SAFE_VALUE.test(value) && !KEPT_NAMES.test(name) && !values.has(name) && !scan.bad.has(name) ? { value, at: at[0] } : null);
     }
   });
@@ -445,19 +450,20 @@ export const destroyParts = (text, cwd, options) => onePass(() => {
   const { programs, home } = evidenceOf(text, cwd, options);
   return programs.filter(({ run, wrapper }) => !wrapper && Object.hasOwn(REMOVES, programName(run.word))).map((entry) => {
     const { word, args, literals } = entry.run, name = programName(word), known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
-    const sub = name === "git" ? gitSubcommand(args, 0) : "", kept = /^(?:worktree|stash)$/.test(sub), dir = entry.run.dir ?? cwd;
-    const isFile = (tree, file) => {
-      if (/^:|[*?[]/.test(args[known.lastIndexOf(file)].slice(0, file.length))) return true;
-      const folder = resolve(dir, knownPart(tree, home) ?? "."), path = resolve(folder, file.split(GLOB)[0]);
-      return existsSync(path) && !(path !== folder && isCommit(folder, file));
-    };
-    const targets = REMOVES[name](known, isFile), unread = targets.filter((target) => {
+    const sub = name === "git" ? gitSubcommand(args, 0) : "", dir = entry.run.dir ?? cwd;
+    const isUnread = (target) => {
       const folder = knownPart(target, home);
-      return folder === undefined || (entry.uncertainDirectory && !isAbsolute(folder));
+      return folder === undefined ? "unread" : !isAbsolute(folder) && entry.uncertainDirectory;
+    };
+    const foldersOf = (target) => (isUnread(target) === "unread" ? entry.folders : [dir]);
+    const isFile = (tree, file) => /^:|[*?[]/.test(args[known.lastIndexOf(file)].slice(0, file.length)) || foldersOf(tree).some((from) => {
+      const folder = resolve(from, knownPart(tree, home) ?? "."), path = resolve(folder, file.split(GLOB)[0]);
+      return existsSync(path) && !(path !== folder && isCommit(folder, file));
     });
-    const judged = name === "git" && !kept && unread.length ? [dir] : [];
+    const targets = REMOVES[name](known, isFile), unread = targets.filter(isUnread);
+    const judged = unread.flatMap((target) => foldersOf(target).flatMap((from) => (name === "git" ? [from] : removedPaths(target, home, from).filter((path) => path !== from && existsSync(path)))));
     const paths = targets.filter((target) => !unread.includes(target)).flatMap((target) => removedPaths(target, home, dir));
-    return { part: [word, ...args].join(" "), kind: kept ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set([...judged, ...paths])], unread: judged.length > 0 };
+    return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set([...judged, ...paths])], unread: judged.length > 0 };
   });
 });
 export const PATH_LIMIT = 4096;

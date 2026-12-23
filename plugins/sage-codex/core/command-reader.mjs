@@ -44,7 +44,7 @@ const LIST = /^(?:for|select|case)$/;
 const SHELLS = /^(?:sh|bash|zsh|dash|ksh|fish)$/;
 
 export function programsRun(command, cwd, path = process.env.PATH ?? "", { executableEvidence = false, contextEvidence = false, home = process.env.HOME } = {}) {
-  const found = { redirects: [], contexts: [], home };
+  const found = { redirects: [], contexts: [], home, cwd };
   readPrograms(command, cwd, path, 0, found);
   if (contextEvidence) return { programs: found.contexts, redirects: found.redirects };
   return found.contexts.filter(entry => executableEvidence || !entry.wrapper).map(entry => entry.run);
@@ -211,7 +211,7 @@ function wrapperArguments(words, next, wrapper, path, dir) {
 }
 
 function readPrograms(command, dir, path, depth, found, uncertainDirectory = false) {
-  const emit = (run, wrapper = false, uncertain = false) => found.contexts.push({ run, wrapper, uncertainDirectory: uncertain });
+  const emit = (run, wrapper = false, uncertain = false) => found.contexts.push({ run, wrapper, uncertainDirectory: uncertain, folders: [...new Set([run.dir, found.cwd])] });
   const inner = (text, at, here, uncertain) => {
     if (depth === 3) throw new Error("commands nested 4 levels deep; the hook reads 3 levels, such as bash -c in bash -c in bash -c");
     readPrograms(text, at, here, depth + 1, found, uncertain);
@@ -285,7 +285,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
         const change = w === "cd" ? cdDirectory(to, dir, found.home, uncertain) : stackDirectory(w, to, dir, stack, found.home, uncertain);
         nextDir = change.dir; status = change.ok; nextStack = change.stack ?? stack;
         scope.directoryEffect = true;
-        nextUncertain = scope.opaque || change.uncertain;
+        nextUncertain = change.uncertain || scope.opaque;
       } else if (!viaExec && w === "export") {
         for (const word of args) if (word.startsWith("PATH=")) path = pathAssignment(word, path);
       }
@@ -358,7 +358,7 @@ function walkFlow(flow, initial, execute, opaque = false) {
     } while ((connector === "&&" || connector === "||") && k < flow.nodes.length);
     states = connector === "&" ? before : unique([...result.yes, ...result.no]);
   }
-  if (opaqueKind && scope.directoryEffect) states = unique([...initial, ...states].map(state => ({ ...state, uncertainDirectory: true })));
+  if (opaqueKind && scope.directoryEffect) states = unique([...initial, ...states].map(state => ({ ...state, uncertainDirectory: state.uncertainDirectory || true })));
   flow.directoryEffect = scope.directoryEffect;
   return states;
 }
@@ -366,7 +366,7 @@ function walkFlow(flow, initial, execute, opaque = false) {
 const tilde = (word, quoted, home) => !quoted && /^~(?:\/|$)/.test(word) && typeof home === "string" && home.startsWith("/") ? home + word.slice(1) : word;
 
 function cdDirectory(args, dir, home, uncertain) {
-  const unknown = { dir, ok: undefined, uncertain: true };
+  const unknown = { dir, ok: undefined, uncertain: "unread" };
   let physical = false, k = 0;
   for (; /^-./.test(args[k] ?? "") && args[k] !== "--"; k++) {
     if (!/^-[LPe]+$/.test(args[k])) return unknown;
@@ -389,7 +389,7 @@ function cdDirectory(args, dir, home, uncertain) {
 }
 
 function stackDirectory(name, args, dir, stack, home, uncertain) {
-  const kept = stack ?? [], unknown = { dir, ok: undefined, uncertain: true, stack: [] };
+  const kept = stack ?? [], unknown = { dir, ok: undefined, uncertain: "unread", stack: [] };
   if (name === "popd") {
     const top = kept.at(-1);
     return args.length || !top ? unknown : { dir: top.dir, ok: true, uncertain: top.uncertain, stack: kept.slice(0, -1) };

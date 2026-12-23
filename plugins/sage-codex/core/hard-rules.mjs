@@ -183,7 +183,7 @@ function gitPlace(target, cwd, c) {
   if (tree.linked) return branchOf(tree.root) || !inTemp(tree.root) || taskHome(tree.root, checkout, c) ? `the worktree ${tree.root}, which is not yours` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }
-const UNREAD = " The hook cannot read the folder of this command, so it judged the current checkout. Write the folder as a literal path.";
+const UNREAD = " The hook cannot read the folder of this command, so it judged your current folder and the last folder that it could read. Write the folder as a literal path.";
 function destroyShell(command, cwd, c) {
   for (const { part, kind, form, paths, unread } of destroyParts(command, cwd, knownOf(c))) {
     if (kind === "stash" && /^(?:drop|clear)$/.test(form)) return answer(3, "destroy", `${quoted(part)} throws away stashed work, and every worktree of a repository shares one stash list. Leave the stash, or ask the owner.`);

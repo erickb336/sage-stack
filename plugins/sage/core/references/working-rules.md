@@ -31,7 +31,7 @@ Your own place is your run's scratch folder, `<scratch>/<run id>/`. An implement
 
 ## Known limits
 
-- The hook reads the plain forms of a command. It does not read a path in a variable, code in a script, or text piped into a shell. When the folder of a push, or of a git command that throws work away, is in a variable or a `$(…)`, your current checkout counts. So does it for a push whose branch is in one. A plain value that the same command sets is read.
+- The hook reads the plain forms of a command. It does not read a path in a variable, code in a script, or text piped into a shell. When the folder of a push, or of a git command that throws work away, is in a variable or a `$(…)`, or after `cd -`, your current folder and the last folder that the hook could read both count. So they do for `git worktree remove --force` of a path in a variable, and for a literal path (not `.` or `*`) that you remove after such a `cd`. For a push whose branch is in one, your current checkout counts. A plain value that the same command sets is read, but not in a line with a `case` word in parentheses, a backtick in quotes or `$'…'`. A value that `source` changes is not seen.
 - In Claude Code, no hook sees an MCP tool, except a terminal tool.
 - The email check does not see a commit that the same line makes before its push.
 - On a logbook that is not shared, only the hard rules check a lead's writes.

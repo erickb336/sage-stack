@@ -55,10 +55,10 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
       return pushText(bare(command)) ? `${unreadable(e, "a push")} Write the push as a plain git push.` : undefined;
     }
     const earlier = { run: false, moved: false, tags: [] };
-    for (const { run, wrapper, uncertainDirectory } of programs) {
+    for (const { run, wrapper, uncertainDirectory, folders } of programs) {
       if (wrapper) continue;
       const sub = programName(run.word) === "git" ? gitSubcommand(run.args, 0).toLowerCase() : "";
-      const why = sub === "push" ? pushWhy(run, run.dir ?? cwd, uncertainDirectory, hooks, earlier) : sendsOtherwise(run.word, run.args);
+      const why = sub === "push" ? pushWhy(run, folders, uncertainDirectory, hooks, earlier) : sendsOtherwise(run.word, run.args);
       if (why) return why;
       earlier.run ||= programName(run.word) !== "cd";
       earlier.moved ||= MOVES.test(sub) && gitChanges(run.args);
@@ -66,15 +66,18 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     }
     return undefined;
   }
-  function pushWhy({ args: words, literals }, cwd, unseenFolder, hooks, earlier) {
+  function pushWhy(run, [cwd, ...others], unseenFolder, hooks, earlier) {
+    const { args: words, literals } = run;
     let k = 0, known = true, remove = false, unseenBranch = false;
     const before = [];
     for (; !/^push$/i.test(words[k]); k += GIT_VALUE.test(words[k]) ? 2 : 1) {
       known &&= words[k] === "-C" || words[k] === "--no-pager" || (words[k] === "-c" && SETTING.test(words[k + 1]));
       const folder = words[k] === "-C" && !literals?.[k + 1] ? words[k + 1].replace(/^~(?=\/|$)/, process.env.HOME ?? "~") : undefined;
-      if (folder?.includes("$")) unseenFolder = true;
+      if (folder?.includes("$")) unseenFolder = "unread";
       else before.push(...(folder ? ["-C", folder] : words.slice(k, k + (GIT_VALUE.test(words[k]) ? 2 : 1))));
     }
+    const elsewhere = unseenFolder === "unread" && others.length ? pushWhy(run, others, unseenFolder, hooks, earlier) : undefined;
+    if (elsewhere) return elsewhere;
     const rest = words.slice(k + 1), end = rest.includes("--") ? rest.indexOf("--") : rest.length;
     const names = [], kept = [];
     for (let i = 0; i < end; i++) {

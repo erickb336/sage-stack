@@ -452,13 +452,61 @@ test("F-T1563-55: both hooks judge a git command that throws work away in a fold
   for (const command of [`WT=${w.mine}; cd $WT && git checkout .`, `if cd ${w.mine}; then git reset --hard; fi`]) same(await shell("implementer", command, { task: "T5" }), 0, `the implementer from main: ${command}`);
 });
 
+test("F-T1563-55, F-T1563-73: after a line enters the agent's own copy and goes back, both hooks judge the session's folder too: a throw-away form and a push are refused from the main checkout and pass from the agent's own worktree", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w), root = "ROOT=$(git rev-parse --show-toplevel); ";
+  git(w.project, "commit", "-q", "--allow-empty", "-m", "a change on main");
+  git(w.mine, "commit", "-q", "--allow-empty", "-m", "work");
+  writeFileSync(join(w.project, "only-here.js"), "x");
+  const back = (copy, act) => [`cd ${copy} && npm test; cd - && git ${act}`, `${root}cd ${copy} && npm test; cd "$ROOT" && git ${act}`, `cd ${copy} && npm test; git -C "$ROOT" ${act}`];
+  const lost = ["reset --hard", "checkout .", "checkout only-here.js", "clean -fd"].flatMap((act) => back(w.review, act)), pushes = ["push", "push -u origin HEAD"].flatMap((act) => back(w.mine, act));
+  for (const role of ["chief", "lead", "qa", "implementer"]) {
+    for (const command of lost) for (const [hook, why] of Object.entries(await shell(role, command))) assert.match(why ?? "passed", /^sage: hard rule 3 .*the project's checkout .*Write the folder as a literal path/, `${hook}, on main: ${role}: ${command}`);
+    for (const command of pushes) {
+      for (const [hook, why] of Object.entries(await shell(role, command))) assert.match(why ?? "passed", /^sage: hard rule 2 .*Name the branch/, `${hook}, on main: ${role}: ${command}`);
+      same(await shell(role, command, { cwd: w.mine }), 0, `in the worktree: ${role}: ${command}`);
+    }
+    same(await shell(role, `cd ${w.review} && npm test; git checkout only-here.js; git reset --hard`), 0, `${role} in its own copy`);
+  }
+  for (const command of lost) same(await shell("implementer", command, { cwd: w.mine }), 0, `the implementer in its own worktree: ${command}`);
+});
+
+test("F-T1563-76, F-T1563-80: both hooks read a value of the line beside the word case in quotes, and a value that starts with ~, $HOME or an earlier value", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w);
+  git(w.mine, "commit", "-q", "--allow-empty", "-m", "work");
+  for (const role of ["chief", "lead", "qa", "implementer"]) {
+    for (const say of ['echo "just in case"', "grep -n 'case' a.js", 'echo "$(date) use case"']) {
+      same(await shell(role, `F=${w.home}/.aws/credentials; ${say}; cat $F`), 1, `${role}: ${say}`);
+      same(await shell(role, `B=main; ${say} && git push origin HEAD:$B`, { cwd: w.mine }), 2, `${role}: ${say}`);
+      same(await shell(role, `WT=${w.other}; ${say}; rm -rf $WT`), 3, `${role}: ${say}`);
+    }
+    for (const file of ["~/.claude/settings.json", '"$HOME/.claude/settings.json"', "${HOME}/.claude/settings.json"]) same(await shell(role, `CFG=${file}; mv ${w.env.TMPDIR}/x "$CFG"`), 1, `${role}: ${file}`);
+    same(await shell(role, `REPO=${w.project}; WT="$REPO/.claude/worktrees/t6"; rm -rf "$WT"`), 3, `${role}: a value made from an earlier value`);
+    for (const command of [`S=${w.env.TMPDIR}/R9; W=$S/head; git worktree remove --force $W`, `S=${w.env.TMPDIR}/R9; W="\${S}/head"; cd "$W" && git reset --hard`, 'CFG="~/.claude/settings.json"; cat "$CFG"', `WT=${w.mine}; cd $WT && git commit -m "Fix the edge case" && git push`]) same(await shell(role, command), 0, `${role}: ${command}`);
+  }
+});
+
+test("F-T1563-77, F-T1563-79, F-T1563-81: both hooks judge a forced worktree removal of an unread path, a literal path that goes after an unread cd, and xargs git checkout -- by the session's folder", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w), top = 'cd "$(git rev-parse --show-toplevel)"';
+  mkdirSync(join(w.project, "src"));
+  mkdirSync(join(w.mine, "src"));
+  const lost = ['for d in .claude/worktrees/*; do git worktree remove --force "$d"; done', "git worktree list | cut -d' ' -f1 | xargs -n1 git worktree remove --force", `${top} && git worktree remove --force .claude/worktrees/t6`,
+    `${top} && rm -rf .claude/worktrees/*`, "cd /tmp; cd - && rm -rf .claude/worktrees/t6", "git diff --name-only | xargs git checkout --"];
+  const free = [`W=${w.review}; git worktree remove --force $W`, `for d in head x; do git worktree remove --force ${w.env.TMPDIR}/R9/$d; done`, 'git worktree remove "$d"', 'cd "$tmp" && rm -rf out', 'cd "$tmp" && rm -rf *', 'rm -rf "$tmp"', "git stash list"];
+  for (const role of ["chief", "lead", "qa", "implementer"]) {
+    for (const command of lost) same(await shell(role, command), 3, `on main: ${role}: ${command}`);
+    for (const command of free) same(await shell(role, command), 0, `on main: ${role}: ${command}`);
+  }
+  for (const role of ["qa", "implementer"]) same(await shell(role, `${top} && rm -rf src`), 3, `on main: ${role}`);
+  for (const command of [...lost, `${top} && rm -rf src`]) same(await shell("implementer", command, { cwd: w.mine }), 0, `the implementer in its own worktree: ${command}`);
+});
+
 test("F-T1563-49: both hooks let a read of git branch, config, remote or symbolic-ref stand before a push; a change there still needs the branch by its name", async (t) => {
   const w = world(t), { shell } = await bothHooks(t, w);
   git(w.mine, "commit", "-q", "--allow-empty", "-m", "work");
   for (const role of ["chief", "implementer"]) {
     for (const read of ["git branch", "git branch -vv", "git branch -a", "git branch --contains HEAD", "git branch --show-current", "git config user.email", "git config --get user.email", "git config --list", "git config get user.email", "git remote", "git remote -v", "git remote show origin", "git remote get-url origin", "git symbolic-ref HEAD", "git symbolic-ref --short HEAD"])
       for (const push of ["git push", "git push -u origin HEAD"]) same(await shell(role, `${read} && ${push}`, { cwd: w.mine }), 0, `${role}: ${read} && ${push}`);
-    for (const change of ["git checkout main", "git switch main", "git branch -M main", "git branch -f x", "git config push.default matching", "git config --unset push.default", "git remote set-url origin x", "git remote add x y", "git symbolic-ref HEAD refs/heads/main"])
+    for (const change of ["git checkout main", "git switch main", "git branch -M main", "git branch -uorigin/main", "git branch -f x", "git config push.default matching", "git config --unset push.default", "git remote set-url origin x", "git remote add x y", "git symbolic-ref HEAD refs/heads/main"])
       for (const [hook, why] of Object.entries(await shell(role, `${change} && git push`, { cwd: w.mine }))) assert.match(why ?? "passed", /^sage: hard rule 2 .*Name the branch/, `${hook}: ${role}: ${change} && git push`);
   }
 });
