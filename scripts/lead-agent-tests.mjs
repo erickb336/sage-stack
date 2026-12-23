@@ -5,7 +5,7 @@ import { spawnSync as rawSpawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
+import { keepReport, leadProblem, logbookView, readsOnly } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { splitTest } from "./test-split.mjs";
@@ -171,7 +171,14 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
     const file = join(chief("logbook"), "tasks.tsv"), [header, ...rows] = readFileSync(file, "utf8").trimEnd().split("\n"), column = header.split("\t").indexOf("state");
     writeFileSync(file, [header, ...rows.map((row) => row.startsWith("T1\t") ? row.split("\t").map((cell, i) => (i === column ? state : cell)).join("\t") : row)].join("\n") + "\n");
   };
-  p.ask = (command) => denied(send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, ...p.lead }));
+  p.ask = (command) => {
+    const why = denied(send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, ...p.lead })), [cmd, ...args] = command.startsWith(`node ${TOOL} `) ? command.slice(TOOL.length + 6).split(" ") : [];
+    if (why || !cmd || readsOnly([cmd, ...args])) return why;
+    const view = logbookView(folder, env), pos = args.filter((arg, k) => !arg.startsWith("--") && !/^--[^=]+$/.test(args[k - 1] ?? ""));
+    const opt = Object.fromEntries(args.flatMap((arg, k) => (arg.startsWith("--") ? [arg.includes("=") ? [arg.slice(2, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg.slice(2), args[k + 1]]] : [])));
+    const told = leadProblem(view, view.leadRun("T1"), leadRequest(cmd, pos, opt), folder, env);
+    return told && `sage: ${told}`;
+  };
   return p;
 }
 
@@ -556,7 +563,7 @@ test("T803: a lead that the sage starts on a framed task briefs it itself as ste
   assert.match(p.chief("task", "T1"), /^T1 building /, "the lead took its framed task to building");
   const design = project({ framed: true, add: ["design"] });
   assert.match(design.chief("task", "T1"), /^T1 framed .*route design,/, "a framed task with a design step");
-  assert.match(design.ask(`node ${TOOL} task T1 set state=briefed`) ?? "", /^sage: T1 is framed, and its route has a design step: the chief runs the design before the brief\. Report to your chief\. /);
+  assert.match(design.ask(`node ${TOOL} task T1 set state=briefed`) ?? "", /^sage: T1 is framed, and its route has a design step: the chief runs the design before the brief\. Report to your chief\.$/);
   assert.match(design.chief("task", "T1"), /^T1 framed /, "it stays framed");
 });
 
@@ -570,10 +577,15 @@ test("T803: the lead's CI wait is one allowed command; it waits while CI runs on
     return r.stdout.trim().split("\n");
   };
   p.checks("pending", "pending", "pass");
-  assert.deepEqual(wait(), [`CI pass · PR 12 · ${p.head()}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it."], "it waits through two pending reads, and ends at the pass");
+  assert.deepEqual(wait(), [`CI pass · PR 12 · ${p.head()}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it. When CI leaves tests out, name their saved result in each brief."], "it waits through two pending reads, and ends at the pass");
   assert.equal(readFileSync(join(p.folder, "..", "bin", "checks"), "utf8"), "", "it read the checks three times: it ended when CI ended");
   p.checks("pending", "fail");
   assert.deepEqual(wait().slice(0, 3), [`CI fail · PR 12 · ${p.head()}`, "\"build\" fail · job 7 · the failure in its log, each log line after a |:", "    | build: not ok 1 - an empty name is refused"], "a failed check ends the wait, with the job's log from origin's repository");
+  p.chief("config", "tests=mac");
+  p.checks("fail");
+  assert.deepEqual(wait(), [`CI mac · PR 12 · ${p.head()}`, "This project's full tests run on the Mac (the owner's setting): go on, with no wait for CI. In each brief, name the head's saved full result, or say that none exists. In your report, give its path in EVIDENCE. When none exists at the end, end blocked, with Left: the checks."], "T1586: with tests=mac the wait ends at once");
+  assert.equal(readFileSync(join(p.folder, "..", "bin", "checks"), "utf8"), "fail", "T1586: it read no check");
+  p.chief("config", "tests=github");
   p.checks(...Array(200).fill("pending"));
   assert.match(wait().join("\n"), /^CI runs · PR 12 · [0-9a-f]{40}\n"build" pending\nCI still runs after 0 minutes: run this command again\.$/, "CI that runs past the wait: run it again");
   p.checks();
@@ -583,7 +595,7 @@ test("T803: the lead's CI wait is one allowed command; it waits while CI runs on
   assert.match(p.run("wait", ["T1", "--ci", "12"]).stdout, /^usage: node wait\.mjs <T> \[--ci\]/, "the wait takes no PR: it reads the task's own");
 });
 
-test("T301: the lead file's state table is the hook's: each move in it passes, and each other move of the lead is refused", () => {
+test("T301: the lead file's state table is the state tool's: each move in it passes, and each other move of the lead is refused", () => {
   const p = project();
   const moves = table("From").map(([from, to]) => `${from}>${to}`);
   assert.ok(moves.length >= 5, "the file has its state table");
@@ -599,10 +611,10 @@ test("T301: the lead file's state table is the hook's: each move in it passes, a
       if (passes !== moves.includes(`${from}>${to}`)) wrong.push(`${from} to ${to}: the hook ${passes ? "lets it pass" : "refuses it"}`);
     }
   }
-  assert.deepEqual(wrong, [], "the file's state table and the hook differ");
+  assert.deepEqual(wrong, [], "the file's state table and the state tool differ");
   assert.ok(moves.includes(clean), "the file has the move to verifying");
   p.setState("reviewing");
-  assert.match(p.ask(`node ${TOOL} task T1 set state=verifying`) ?? "", /^sage: T1's head [0-9a-f]{7} has no full clean cycle yet .* so T1 stays at reviewing: record them first\. /, "no clean cycle on the head");
+  assert.match(p.ask(`node ${TOOL} task T1 set state=verifying`) ?? "", /^sage: T1's head [0-9a-f]{7} has no full clean cycle yet .* so T1 stays at reviewing: record them first\.$/, "no clean cycle on the head");
   for (const kind of ["review-clean", "qa-pass"]) p.chief("verdict", "T1", "--sha", p.head(), "--kind", kind, "--cycle", "1");
   assert.equal(p.ask(`node ${TOOL} task T1 set state=verifying`), undefined, "a full clean cycle on the head");
 });
@@ -636,23 +648,13 @@ test("T301, T1411: the state tool records from each review or QA report the one 
   assert.deepEqual(wrong, [], "the recorded kinds and the reports differ");
 });
 
-test("T301: the lead file's helper cap is the hook's, its default agent cap is the state tool's, and with a cap of 10 one lead and its helpers fill this Mac", () => {
+test("T301: the lead file's default agent cap is the state tool's, and with a cap of 10 one lead and its helpers fill this Mac", () => {
   const cap = Number(/At most (\d) helpers run at once/.exec(TEXT)?.[1] ?? assert.fail("the file states its helper cap"));
   const stated = Number(/\(`max_agents`, (\d+) by default\)/.exec(TEXT)?.[1] ?? assert.fail("the file states the default agent cap"));
   assert.equal(stated, DEFAULT_CAP, "the file's default agent cap is the state tool's");
   const BUILD = ["$ sage task T1 set state=building branch=sage/t1-example", "$ sage run add T1 --role implementer --branch sage/t1-example", "> R2 sage:implementer", "< R2 done: none",
     "$ sage run done R2 --status done --tokens 1", "$ sage task T1 set state=reviewing pr=12"];
   const ROLES = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa"];
-  const fill = (p, n) => {
-    const role = (i) => ROLES[i % ROLES.length];
-    play(Array.from({ length: n }, (_, i) => [`$ sage run add T1 --role ${role(i)}`, `> R${i + 3} sage:${role(i)}`]).flat(), p);
-    play([`$ sage run add T1 --role ${role(n)}`], p);
-    const spawn = { subagent_type: `sage:${role(n)}`, name: `R${n + 3}`, description: "one more", prompt: BRIEF, run_in_background: true };
-    return denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: spawn, tool_use_id: "one-more", ...p.lead })) ?? "";
-  };
-  const raised = project({ size: "large", config: [`max_agents=${cap + 2}`] });
-  play(BUILD, raised);
-  assert.match(fill(raised, cap), new RegExp(`already has ${cap} children`), `helper ${cap + 1} waits for the lead's cap`);
   const FULL = cap + 1, p = project({ size: "large", config: [`max_agents=${FULL}`] });
   play(BUILD, p);
   play(Array.from({ length: FULL - 1 }, (_, i) => [`$ sage run add T1 --role ${ROLES[i % ROLES.length]}`, `> R${i + 3} sage:${ROLES[i % ROLES.length]}`]).flat(), p);
@@ -674,23 +676,14 @@ test("T301: the lead file's helper cap is the hook's, its default agent cap is t
   assert.match(ended.stdout.toString(), new RegExp(`^R3 failed\\n${id} admitted · qa on T1: `), "the chief's end of a helper run admits the lead's queued run");
   const told = p.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: done }, tool_response: { stdout: ended.stdout.toString(), stderr: "", interrupted: false } })?.hookSpecificOutput?.additionalContext ?? "";
   assert.ok(told.includes(`sage: ${id} (qa on T1) is admitted from the queue. lead-T1 added it, so the lead starts its agent: you do nothing.`), `the chief hears that its lead added ${id}, so it starts no second agent (F-T1057-16): ${told}`);
-  assert.match(spawn() ?? "", /^sage: this lead already has 9 children\./, "the queue no longer holds the admitted run, which the lead owns from its queued line: only the lead's own helper cap does, until R3's child stops");
+  assert.equal(spawn(), undefined, "the admitted run, which the lead owns from its queued line, starts at once: R3 has ended, so it does not count as a helper (T1560)");
 });
 
-test("T301: the hook refuses what the lead file says is the sage's, so the examples' passes are real", () => {
+test("T301: the state tool refuses what the lead file says is the sage's, so the examples' passes are real", () => {
   const p = project();
-  for (const args of ["finding move T1 F-T1-1 --to later", "task T1 set state=merged", "run add T1 --role lead", "run add T1 --role pe", "round T1 --project /tmp",
-    "finding add T1 --source qa --severity low --summary 'two words'", "gate add T1 --question q --options a,b --recommend a", "log T1 x --why y"]) {
+  for (const args of ["finding move T1 F-T1-1 --to later", "task T1 set state=merged", "run add T1 --role lead", "run add T1 --role pe", "gate add T1 --question q --options a,b --recommend a", "log T1 x --why y"]) {
     assert.match(p.ask(`node ${TOOL} ${args}`) ?? "", /^sage: /, `the lead's ${args}`);
   }
-  const spawn = (type, name) => denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: type, name, prompt: BRIEF, run_in_background: true }, tool_use_id: `try-${name}`, ...p.lead }));
-  assert.match(spawn("sage:pe", "R2") ?? "", /a lead starts only an implementer/);
-  assert.match(spawn("sage:qa", "lead-T2") ?? "", /never names a spawn "main" or "lead-T<n>"/);
-  assert.match(spawn("sage:qa", "R7") ?? "", /R7 is not a running qa run of T1/, "a helper's name is a run that the lead added");
-  const message = (to) => denied(p.send({ hook_event_name: "PreToolUse", tool_name: "SendMessage", tool_input: { to, message: "done" }, ...p.lead }));
-  assert.match(message("R2") ?? "", /an agent sends a message only to main/);
-  assert.equal(message("main"), undefined, "a message to the sage passes");
-  assert.match(denied(p.send({ hook_event_name: "PreToolUse", tool_name: "TaskStop", tool_input: { task_id: "child-R2" }, ...p.lead })) ?? "", /a lead stops no task, also no shell task/, "the lead's TaskStop (F-T301-14)");
 });
 
 test("T301: the lead file gets only the tools that a lead needs", () => {
@@ -714,7 +707,7 @@ test("T1239: on a docs-only head the lead's merge check says docs-only, the lead
   assert.deepEqual(ran.filter((command) => /run add T1 --role (?!implementer)/.test(command)), [], "the lead starts no review or QA on a docs-only head");
 });
 
-test("T1239: on a head that is not docs-only the merge check says nothing of docs, and the hook keeps the lead at reviewing until a clean cycle", () => {
+test("T1239: on a head that is not docs-only the merge check says nothing of docs, and the state tool keeps the lead at reviewing until a clean cycle", () => {
   const p = project({ file: "app.js" });
   const { printed } = play(DOCS_START, p);
   assert.match(printed, /^sage: T1 has 2 gaps on this SHA:\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\. .*\n- T1: chief's step: checks-pass \(no checks-pass on this SHA\)/, "the lead sees every gap of a fresh head, the chief's step last");
@@ -729,7 +722,7 @@ test("T591 R2119: the lead's cycle reads its roles from the route, so a tiny are
   assert.doesNotMatch(cycle, /and for QA/, "QA is a role of the route like the others");
   assert.match(cycle, /A tiny arena has only the code review, so it gets no QA run/);
   assert.doesNotMatch(stepOf(steps, 2), /A tiny task has no review or QA/, "a tiny arena has a review, so its size does not skip the cycle");
-  assert.match(stepOf(steps, 2), /A route with no review or QA has no cycle: go to the checks in step 6/);
+  assert.match(stepOf(steps, 2), /A route with no review or QA has no cycle: run `wait <T> --ci`, then go to the checks in step 6/);
 });
 
 test("T301 F-T301-51: the state moves that the chief bindings give the sage after a blocked report are the moves that the tests of this file play", () => {

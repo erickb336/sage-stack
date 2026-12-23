@@ -220,30 +220,6 @@ export function ChiefChips({ chiefs, filter, setFilter }) {
   );
 }
 
-export function GiveBox({ task, logbook, from, chiefs, close }) {
-  const others = chiefs.filter(chief => chief.logbook === logbook && chief.id !== from && !chief.stopped);
-  const fromProvider = chiefOf(chiefs, logbook, from)?.provider;
-  const sorted = [...others].sort((a, b) => (b.provider === fromProvider) - (a.provider === fromProvider) || (b.stopped === false) - (a.stopped === false));
-  const [to, setTo] = useState(sorted[0]?.id ?? null), [said, setSaid] = useState(null);
-  const give = async () => setSaid(await post("give", { logbook, task: task.id, to }));
-  return (
-    <div className="give" role="group" aria-label={`Give ${task.id} to another chief`} onKeyDown={event => { if (event.key === "Escape") close(); }}>
-      {sorted.length ? sorted.map((chief, i) => (
-        <label key={chief.id} className="pickable">
-          <input type="radio" name={`give-${task.key}`} checked={to === chief.id} onChange={() => setTo(chief.id)} autoFocus={!i} />
-          <span><b>{chiefName(chief.id, chief.provider)}</b> · {chiefSub(chief)}{i === 0 && <span className="badge pick">Recommended</span>}</span>
-        </label>
-      )) : <p className="hint">No other chief of this project is live. Start a chief, then give the task to it.</p>}
-      <p className="hint">The board opens the takeover question. Nothing moves until you answer it in Needs you.</p>
-      <span className="row-btns">
-        <button type="button" className="btn" onClick={close} autoFocus={!sorted.length}>Cancel</button>
-        <button type="button" className="btn primary" disabled={!to || said?.ok} onClick={give}>Open the takeover question</button>
-      </span>
-      {said && <p className={said.ok ? "done" : "refused"} role="status">{said.ok ? `${said.text.split(" Runs that end")[0]} Answer it in Needs you.` : said.text}</p>}
-    </div>
-  );
-}
-
 function Blocks({ blocks }) {
   return (blocks ?? []).map((block, i) => {
     if (block.t === "field") return <section key={i}><h3 className="lbl">{block.label}</h3><p>{block.text}</p></section>;

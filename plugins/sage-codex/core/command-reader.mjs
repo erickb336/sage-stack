@@ -43,11 +43,11 @@ const KEYWORD = /^(?:!|\{|\}|if|then|elif|else|fi|while|until|do|done|esac|copro
 const LIST = /^(?:for|select|case)$/;
 const SHELLS = /^(?:sh|bash|zsh|dash|ksh|fish)$/;
 
-export function programsRun(command, cwd, path = process.env.PATH ?? "", { executableEvidence = false, redirectEvidence = false, contextEvidence = false, uncertainDirectory = false, redirectParts = false, home = process.env.HOME } = {}) {
-  const found = { redirects: [], contexts: [], redirectParts, home };
-  readPrograms(command, cwd, path, 0, found, uncertainDirectory);
+export function programsRun(command, cwd, path = process.env.PATH ?? "", { executableEvidence = false, contextEvidence = false, home = process.env.HOME } = {}) {
+  const found = { redirects: [], contexts: [], home, cwd };
+  readPrograms(command, cwd, path, 0, found);
   if (contextEvidence) return { programs: found.contexts, redirects: found.redirects };
-  return redirectEvidence ? found.redirects : found.contexts.filter(entry => executableEvidence || !entry.wrapper).map(entry => entry.run);
+  return found.contexts.filter(entry => executableEvidence || !entry.wrapper).map(entry => entry.run);
 }
 
 const NPM_OPTIONS = new Map([
@@ -211,7 +211,7 @@ function wrapperArguments(words, next, wrapper, path, dir) {
 }
 
 function readPrograms(command, dir, path, depth, found, uncertainDirectory = false) {
-  const emit = (run, wrapper = false, uncertain = false) => found.contexts.push({ run, wrapper, uncertainDirectory: uncertain });
+  const emit = (run, wrapper = false, uncertain = false) => found.contexts.push({ run, wrapper, uncertainDirectory: uncertain, folders: [...new Set([run.dir, found.cwd])] });
   const inner = (text, at, here, uncertain) => {
     if (depth === 3) throw new Error("commands nested 4 levels deep; the hook reads 3 levels, such as bash -c in bash -c in bash -c");
     readPrograms(text, at, here, depth + 1, found, uncertain);
@@ -271,7 +271,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
         k = wrapped.next - 1;
         here = wrapped.path;
         vars.push(...(wrapped.vars ?? []));
-        if (wrapped.dir !== at && wrapped.absoluteDir) uncertain = false;
+        if (wrapped.dir !== at) uncertain = /[$`*?]|\/~/.test(wrapped.dir) ? "unread" : !wrapped.absoluteDir && uncertain;
         at = wrapped.dir;
         if (wrapped.call) {
           inner(wrapped.call, at, here, uncertain);
@@ -285,7 +285,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
         const change = w === "cd" ? cdDirectory(to, dir, found.home, uncertain) : stackDirectory(w, to, dir, stack, found.home, uncertain);
         nextDir = change.dir; status = change.ok; nextStack = change.stack ?? stack;
         scope.directoryEffect = true;
-        nextUncertain = scope.opaque || change.uncertain;
+        nextUncertain = change.uncertain || (scope.opaque && (/^\.\./.test(to.at(-1)) ? "unread" : true));
       } else if (!viaExec && w === "export") {
         for (const word of args) if (word.startsWith("PATH=")) path = pathAssignment(word, path);
       }
@@ -299,7 +299,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
       if (exec >= 0 && args[exec + 1]) {
         const end = args.findIndex((a, j) => j > exec && /^[;+]$/.test(a));
         const found = args.slice(exec + 2, end < 0 ? undefined : end);
-        emit({ word: args[exec + 1], file: program(args[exec + 1], at, here, uncertain), args: found, literals: found.map((arg, j) => arg.includes("{}") ? null : argLiterals?.[exec + 2 + j]), dir: at, path: here, stdin: [], piped: false }, false, uncertain);
+        emit({ word: args[exec + 1], file: program(args[exec + 1], at, here, uncertain), args: found, literals: found.map((arg, j) => arg.includes("{}") ? null : argLiterals?.[exec + 2 + j]), dir: at, path: here, stdin: [], piped: false }, false, /dir$/.test(args[exec]) ? "unread" : uncertain);
       }
       break;
     }
@@ -307,12 +307,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
     return { states: [{ dir: nextDir, stack: nextStack, path, uncertainDirectory: nextUncertain }], status: negate && status !== undefined ? !status : status };
   };
   execute.redirects = (redirects, states) => {
-    for (const state of states) for (let index = 0; index < redirects.length; index++) {
-      const parts = found.redirectParts ? REDIRECT_PARTS.get(redirects)[index] : {};
-      const literal = found.redirectParts && REDIRECT_LITERALS.get(redirects)?.[index] === false ? { literal: false } : {};
-      found.redirects.push({ redirect: redirects[index], ...parts, ...literal, dir: state.dir,
-        ...(state.uncertainDirectory ? { uncertainDirectory: true } : {}) });
-    }
+    for (const { dir, uncertainDirectory } of states) for (const redirect of redirects) found.redirects.push({ ...redirect, dir, uncertainDirectory });
   };
   return walkFlow(FLOWS.get(commands), [{ dir, stack: null, path, uncertainDirectory }], execute);
 }
@@ -363,7 +358,7 @@ function walkFlow(flow, initial, execute, opaque = false) {
     } while ((connector === "&&" || connector === "||") && k < flow.nodes.length);
     states = connector === "&" ? before : unique([...result.yes, ...result.no]);
   }
-  if (opaqueKind && scope.directoryEffect) states = unique([...initial, ...states].map(state => ({ ...state, uncertainDirectory: true })));
+  if (opaqueKind && scope.directoryEffect) states = unique([...initial, ...states].map(state => ({ ...state, uncertainDirectory: state.uncertainDirectory || true })));
   flow.directoryEffect = scope.directoryEffect;
   return states;
 }
@@ -371,7 +366,7 @@ function walkFlow(flow, initial, execute, opaque = false) {
 const tilde = (word, quoted, home) => !quoted && /^~(?:\/|$)/.test(word) && typeof home === "string" && home.startsWith("/") ? home + word.slice(1) : word;
 
 function cdDirectory(args, dir, home, uncertain) {
-  const unknown = { dir, ok: undefined, uncertain: true };
+  const unknown = { dir, ok: undefined, uncertain: "unread" };
   let physical = false, k = 0;
   for (; /^-./.test(args[k] ?? "") && args[k] !== "--"; k++) {
     if (!/^-[LPe]+$/.test(args[k])) return unknown;
@@ -388,13 +383,13 @@ function cdDirectory(args, dir, home, uncertain) {
       return { dir: next, ok: true, uncertain: false };
     }
   } catch (error) {
-    if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) return unknown;
+    if (/[*?[{]/.test(target) || !["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) return unknown;
   }
   return { dir, ok: false, uncertain };
 }
 
 function stackDirectory(name, args, dir, stack, home, uncertain) {
-  const kept = stack ?? [], unknown = { dir, ok: undefined, uncertain: true, stack: [] };
+  const kept = stack ?? [], unknown = { dir, ok: undefined, uncertain: "unread", stack: [] };
   if (name === "popd") {
     const top = kept.at(-1);
     return args.length || !top ? unknown : { dir: top.dir, ok: true, uncertain: top.uncertain, stack: kept.slice(0, -1) };
@@ -439,19 +434,12 @@ function program(word, dir, path, uncertain = false) {
 const FLOWS = new WeakMap();
 export const flowOf = (commands) => FLOWS.get(commands);
 const COMMAND_CONTEXT = new WeakMap();
-const REDIRECT_PARTS = new WeakMap(), REDIRECT_LITERALS = new WeakMap();
 
 export function shellCommands(src, { provenance = false } = {}) {
   const out = [], flow = { nodes: [] };
   FLOWS.set(out, flow);
   readCommands(src, 0, "", out, undefined, flow);
-  if (provenance) for (const command of out) {
-    const context = COMMAND_CONTEXT.get(command);
-    command.wordLiterals = context.wordLiterals;
-    command.bodyLiterals = context.bodyLiterals;
-    command.redirectLiterals = context.redirectLiterals;
-    command.redirectParts = REDIRECT_PARTS.get(command.redirects);
-  }
+  if (provenance) for (const command of out) command.wordLiterals = COMMAND_CONTEXT.get(command).wordLiterals;
   return out;
 }
 
@@ -467,9 +455,7 @@ function readCommands(src, i, close, out, host, flow) {
   };
   const fresh = () => {
     const command = { words: [], syntax: [], bodies: [], host, piped: false, grouped: false, writes: false, redirects: [], heredoc: false };
-    COMMAND_CONTEXT.set(command, { children: [], wordLiterals: [], bodyLiterals: [], redirectLiterals: [] });
-    REDIRECT_PARTS.set(command.redirects, []);
-    REDIRECT_LITERALS.set(command.redirects, COMMAND_CONTEXT.get(command).redirectLiterals);
+    COMMAND_CONTEXT.set(command, { children: [], wordLiterals: [] });
     return command;
   };
   let cmd = fresh();
@@ -483,15 +469,8 @@ function readCommands(src, i, close, out, host, flow) {
   const add = (text) => (word = (word ?? "") + text);
   const endWord = () => {
     if (word === undefined) return;
-    if (target === "body") {
-      cmd.bodies.push(word);
-      COMMAND_CONTEXT.get(cmd).bodyLiterals.push(literal);
-    }
-    else if (target) {
-      cmd.redirects.push(target + word);
-      REDIRECT_PARTS.get(cmd.redirects).push({ operator: target, target: word });
-      COMMAND_CONTEXT.get(cmd).redirectLiterals.push(literal);
-    }
+    if (target === "body") cmd.bodies.push(word);
+    else if (target) cmd.redirects.push({ operator: target, target: word, literal });
     else {
       if (!quoted && !cmd.words.length && /^(?:if|for|while|until|select|case)$/.test(word)) openScope("opaque");
       if (!quoted && !cmd.words.length && /^(?:fi|done|esac)$/.test(word) && flow.kind === "opaque") COMMAND_CONTEXT.get(cmd).closesScope = true;
@@ -660,7 +639,7 @@ function readExpanding(src, i, stop, out, host) {
   return { text, i: i + 1 };
 }
 
-function readDelimiter(src, i, heredocs, cmd) {
+export function readDelimiter(src, i, heredocs, cmd) {
   const strip = src[i] === "-";
   if (strip) i++;
   while (src[i] === " " || src[i] === "\t") i++;
@@ -701,8 +680,8 @@ function readBodies(src, i, heredocs, out) {
     }
     const body = lines.join("\n");
     cmd.bodies.push(body);
-    COMMAND_CONTEXT.get(cmd).bodyLiterals.push(!expand || !/[$`]/.test(body));
     if (expand) readExpanding(body, 0, "", out, { cmd, index: -1 });
   }
   return Math.min(i, src.length);
 }
+export const pastBodies = (src, i, heredocs) => readBodies(src, i, heredocs.splice(0).map((h) => ({ ...h, expand: false, cmd: { bodies: [] } })));

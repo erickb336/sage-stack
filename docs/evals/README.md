@@ -6,7 +6,7 @@ Each study read sage's own logbook (its record of tasks, runs, findings and verd
 
 ## The studies
 
-| Study | Question | Main result | Date | Status (11 Dec 2026) |
+| Study | Question | Main result | Date | Status (11 Dec 2026, or the row's own date) |
 | --- | --- | --- | --- | --- |
 | [Baseline](baseline.md) (T1402, T1409) | What does a merged pull request cost today? | 246 merged in 30 days; half needed no repair round; reviews use 43% of weighted tokens. 11 of 18 recorded CI failures came from the pull request's own change; the new pre-push command catches 8 of those 11. | 11 Dec 2026 | Concluded. Its first change is merged; its first eval is in review. |
 | [Debloat](debloat.md) (T1403) | Which work does sage do twice? | Reviews and QA use 42.7% of weighted tokens, re-checks 6.6%. A first batch of three cuts should save 8 to 14% of agent spend (estimate). | 11 Dec 2026 | Concluded. Its first batch of cuts is in review. |
@@ -14,6 +14,8 @@ Each study read sage's own logbook (its record of tasks, runs, findings and verd
 | [Speed floor](speed-floor.md) (T1425) | Where do the minutes of a small pull request go? | A median of 53 minutes from first run to merge: build 22, CI wait 6, review 7.6. A speed change stays only when each quality bar holds within its measured noise. | 11 Dec 2026 | Concluded. The quality rule is chosen; the first speed trial has not started. |
 | [Reviewer replay](reviewer-replay.md) (T1412) | How well does today's code reviewer find known problems, and how stable is it? | On 20 heads with a known problem, 7 of 34 reviews named it at medium or high (21%). Two reviews of one head differ on any medium or high finding in 8 of the 20 heads with two reports (16 known heads, 4 clean heads). A review costs a median of 169,000 weighted tokens and 6.1 minutes. Replay path D is dropped. | 11 Dec 2026 | Scored. Its harness fix is in review; T1413 to T1415 start from it. |
 | [Check first](check-first.md) (T1426) | Which review catches could a check make? | About 31% of real catches look checkable; 69% need judgment. A full check-first route saves about 3.3% of review tokens (estimate). | 11 Dec 2026 | Concluded. Its CI gate and its first lint are merged. |
+| [Throughput](throughput.md) (T1567, T1575, T1582) | What limits the useful merges of a week? | 63 useful merges a week, in sage-stack and a second, private project. Agents spend 56% of their time only on a wait for tests, and in 39% of the hours no helper agent works. No single change reaches the goal of 100. | 22 Dec 2026 | 22 Dec 2026: concluded. A rule against late repairs of rare problems is in force until 5 Jan 2027. The code reviewer now reads a test result that exists. One more change is planned. The test of a finder-only repair check said no: today's rule stays. |
+| [Tests on GitHub](tests-on-github.md) (T1583) | Do builds get shorter when GitHub runs the long tests, not the Mac? | Expected, not measured: a typical build or repair in sage-stack gets about 4 to 10 minutes shorter, for $0, and more GitHub runs fail. | 22 Dec 2026 | 22 Dec 2026: in force. The failed runs are counted again on 30 Dec. |
 
 ## How to read the numbers
 

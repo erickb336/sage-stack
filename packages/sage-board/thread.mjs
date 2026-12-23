@@ -53,7 +53,7 @@ function watchPlan(configured) {
   return [...plans.values()];
 }
 
-export function serve(port, { configured, providerRoots = [], reader = false, duringRead = null, holds = null, walks }) {
+export function serve(port, { configured, providerRoots = [], reader = false, duringRead = null, holds = null, walks, booted }) {
   const landing = landingRule(configured), render = reader ? MARKDOWN : null;
   const post = (message, transfer = []) => port.postMessage(message, transfer);
   const stop = slot => !isMainThread && holds && Atomics.exchange(holds, slot, 0) && process.exit(1);
@@ -96,7 +96,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   }
 
   function buildModel(from, now) {
-    const [next, wanted] = outsideRound(outside.known, () => buildBoardModel(from, { now, landing, cards }));
+    const [next, wanted] = outsideRound(outside.known, () => buildBoardModel(from, { now, landing, cards, booted }));
     outside.model = wanted;
     return next;
   }

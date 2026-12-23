@@ -9,12 +9,13 @@ import { fileURLToPath } from "node:url";
 
 const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/brief-hook.mjs", import.meta.url));
 const TOOL = fileURLToPath(new URL("../plugins/sage-codex/skills/sage/sage.mjs", import.meta.url));
-const { recordBrief, readBrief, briefChecked } = await import(HOOK);
+const { recordBrief, readBrief } = await import(HOOK);
 const { missingBriefFields, briefSections } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
 
 const FIELDS = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"];
 const brief = (skip = []) => FIELDS.filter((f) => !skip.includes(f)).map((f) => (f === "FORBIDDEN" ? "FORBIDDEN: never push to main.\nNever run real ps." : `${f}: the ${f.toLowerCase()} of T1.`)).join("\n");
-const NO_BRIEF = "sage: no checked brief for this task.";
+const NO_BRIEF = "sage: no checked brief is on record for this task, so the brief of your first message is your brief.";
+const NO_NAME = /^sage: your agent path names no sage role, task and run \(.*\), so sage keeps no report of you\. Follow the brief of your first message, and give your report in your reply\./;
 
 function world(t, shared) {
   const dir = tempDir("sage-codex-brief-", t);
@@ -205,6 +206,19 @@ test("T1470: the checked assignment binds its keys even when the brief changes",
   assert.equal(JSON.parse(readFileSync(join(w.book, "kept", "R1.json"))).sha, w.head);
 });
 
+test("T1566: QA keeps an incomplete report when neither supplied proof can run in a ready copy", async t => {
+  const w = proofAssignment(t);
+  w.scope(w.head, w.name, "F-T1-1\n  proof: git show origin/main:tracked\nF-T1-2\n  proof: git show origin/topic:tracked");
+  const copy = w.copy();
+  assert.ok(copy);
+  assert.equal(w.git(copy, "rev-parse", "HEAD"), w.head);
+  assert.deepEqual(await w.stop("could not run\n- F-T1-2 could not run", "INCOMPLETE"), {});
+  const kept = JSON.parse(readFileSync(join(w.book, "kept", "R1.json")));
+  assert.equal(kept.sha, w.head);
+  assert.match(kept.text, /^RESULT INCOMPLETE\nEVIDENCE\n- F-T1-1 could not run\n- F-T1-2 could not run$/m);
+  assert.ok(!existsSync(copy));
+});
+
 test("T1470: no proof outcome without a checked proof assignment", async t => {
   const w = proofAssignment(t);
   w.check(w.name);
@@ -235,10 +249,11 @@ test("T1470: checkout refuses a tracked link and a false dismissal", async t => 
 test("T1463: a checked brief alone never identifies a current assignment", t => {
   const w = assignment(t);
   assert.equal(w.add("qa"), "R1");
-  for (const name of ["sage_qa_t1", "sage_qa_t1_r9", "sage_qa_t2_r1", "sage_pe_t1_r1", "sage_unknown_t1_r1"]) {
+  for (const name of ["sage_qa_t1_r9", "sage_qa_t2_r1", "sage_pe_t1_r1"]) {
     w.check(name);
     stopped(w.note(name));
   }
+  for (const name of ["sage_qa_t1", "sage_unknown_t1_r1"]) assert.match(w.note(name), NO_NAME, name);
   w.ok("run", "done", "R1", "--status", "failed", "--why", "ended");
   w.check("sage_qa_t1_r1");
   stopped(w.note("sage_qa_t1_r1"));
@@ -291,7 +306,8 @@ test("T1463: only a current lead and its own team qualify, and neither can switc
   w.check(lead);
   w.check(qa);
   w.check("sage_pe_t1_r3");
-  for (const path of ["sage_lead_t1_r9/" + qa, "sage_lead_t2_r1/" + qa, "sage_lead_t1/" + qa, "helper/" + qa, lead + "/sage_pe_t1_r3"]) stopped(w.note(path));
+  stopped(w.note("sage_lead_t1_r9/" + qa));
+  for (const path of ["sage_lead_t2_r1/" + qa, lead + "/sage_pe_t1_r3", "helper/" + qa]) assert.match(w.note(path), NO_NAME, path);
   for (const [path, identity] of [[lead, "lead on T1 R1"], [lead + "/" + qa, "qa on T1 R2"]]) {
     const note = w.note(path);
     assert.ok(note.startsWith("sage: Your current assignment is " + identity), note);
@@ -312,11 +328,19 @@ test("T1463: only a current lead and its own team qualify, and neither can switc
   for (const name of [lead, lead + "/" + qa, qa]) stopped(w.note(name));
 });
 
-test("T1463: no current assignment without a matching project and readable child binding", t => {
+test("T1563: a helper of a lead whose name has no run still gets its assignment", t => {
+  const w = assignment(t), qa = "sage_qa_t1_r2";
+  w.add("lead");
+  w.add("qa");
+  w.check(qa);
+  assert.match(w.note("sage_lead_t1/" + qa), /^sage: Your current assignment is qa on T1 R2 /);
+});
+
+test("T1463: no current assignment without a readable child binding; a brief check that names no session is enough", t => {
   const w = assignment(t), name = "sage_qa_t1_r1";
   w.add("qa");
   recordBrief(w.project, name, brief(), w.env);
-  stopped(w.note(name));
+  assert.match(w.note(name), /^sage: Your current assignment is qa on T1 R1 /);
   w.check(name);
   const binding = join(w.book, "kept", "R1.child");
   writeFileSync(binding, "unreadable");
@@ -324,18 +348,18 @@ test("T1463: no current assignment without a matching project and readable child
   assert.equal(readFileSync(binding, "utf8"), "unreadable");
 });
 
-test("T1463: a missing, incomplete, expired, future or untimed brief cannot be current", t => {
+test("T1563: a missing, incomplete or untimed brief check stops no agent: it follows the brief of its first message, and an old check still counts", t => {
   const w = assignment(t), name = "sage_qa_t1_r1";
   w.add("qa");
-  stopped(w.note(name));
+  const works = (own) => assert.match(w.note(name), new RegExp(`^sage: Your current assignment is qa on T1 R1 for .*\\. Follow the ${own ? "checked brief" : "brief of your first message"} within`));
+  works(false);
   w.check(name, brief(["BUDGET"]));
-  stopped(w.note(name));
+  works(false);
   w.check(name);
   const path = join(w.book, "briefs", name + ".json"), saved = JSON.parse(readFileSync(path, "utf8"));
-  for (const checked of [Date.now() - 31 * 60_000, Date.now() + 60_000, undefined, "today"]) {
+  for (const checked of [Date.now() - 31 * 60_000, undefined, "today"]) {
     writeFileSync(path, JSON.stringify({ ...saved, checked }));
-    assert.equal(briefChecked(w.project, name, w.env), false);
-    stopped(w.note(name));
+    works(typeof checked === "number");
   }
 });
 
@@ -450,15 +474,17 @@ test("a line of another field that starts with a field's word, a list item or a 
 test("F-T552-9: the start note of a sage child: the standing orders, the FORBIDDEN field and the checked brief, in words true for a chief's brief and a lead's", (t) => {
   const w = world(t);
   assert.equal(w.sage("init").status, 0);
-  assert.deepEqual(recordBrief(w.project, "sage_implementer_t1", brief(), w.env), []);
-  const note = w.context(w.send(w.start("sage_implementer_t1")));
-  assert.equal(w.send(w.start("sage_implementer_t1")).hookSpecificOutput.hookEventName, "SubagentStart");
+  assert.deepEqual(recordBrief(w.project, "sage_implementer_t1_r1", brief(), w.env), []);
+  const note = w.context(w.send(w.start("sage_implementer_t1_r1")));
+  assert.equal(w.send(w.start("sage_implementer_t1_r1")).hookSpecificOutput.hookEventName, "SubagentStart");
   const [orders, forbidden, recorded] = note.split(/\n\n(?=FORBIDDEN, from|Your checked brief)/);
   stopped(note);
   assert.match(orders, /\n\nsage: the standing orders of this project, from its logbook\. Follow each one\.\n\n# Standing orders\n/);
   assert.equal(forbidden, "FORBIDDEN, from your checked brief. Never do these:\nnever push to main.\nNever run real ps.");
-  assert.equal(recorded, `Your checked brief (sage_implementer_t1), as it was recorded:\n\n${brief()}`);
+  assert.equal(recorded, `Your checked brief (sage_implementer_t1_r1), as it was recorded:\n\n${brief()}`);
   assert.doesNotMatch(note, /no checked brief/);
+  assert.equal(w.sage("config", "tests=mac").status, 0);
+  assert.match(w.context(w.send(w.start("sage_implementer_t1_r1"))), /Follow each one\.\n\nThis project's full tests run on the Mac, not on GitHub .*\n\n# Standing orders\n/, "T1586");
 });
 
 test("a second run of a role on the same task has its own task name, sage_<role>_t<n>_r<k>, and its own checked brief (R1663-2)", (t) => {
@@ -474,48 +500,39 @@ test("a second run of a role on the same task has its own task name, sage_<role>
 test("the start note says that no checked brief is on record: for no brief, and for a brief with a missing field", (t) => {
   const w = world(t);
   assert.equal(w.sage("init").status, 0);
-  const none = w.context(w.send(w.start("sage_code_reviewer_t1")));
+  const none = w.context(w.send(w.start("sage_code_reviewer_t1_r1")));
   stopped(none);
   assert.match(none, /\n\nsage: the standing orders of this project, from its logbook\./);
   assert.ok(none.endsWith(`\n\n${NO_BRIEF}`), none);
-  assert.deepEqual(recordBrief(w.project, "sage_qa_t1", brief(["VERIFY"]), w.env), ["VERIFY"]);
-  assert.ok(w.context(w.send(w.start("sage_qa_t1"))).endsWith(`\n\n${NO_BRIEF}`));
-  assert.doesNotMatch(w.context(w.send(w.start("sage_qa_t1"))), /the verify of T1/, "an unchecked brief is not given as the brief");
+  assert.deepEqual(recordBrief(w.project, "sage_qa_t1_r2", brief(["VERIFY"]), w.env), ["VERIFY"]);
+  assert.ok(w.context(w.send(w.start("sage_qa_t1_r2"))).endsWith(`\n\n${NO_BRIEF}`));
+  assert.doesNotMatch(w.context(w.send(w.start("sage_qa_t1_r2"))), /the verify of T1/, "an unchecked brief is not given as the brief");
+  const nameless = w.context(w.send(w.start("sage_qa_t1")));
+  assert.match(nameless, NO_NAME);
+  assert.match(nameless, /# Standing orders/, "a name with no run still gets the standing orders");
   assert.deepEqual(w.send(w.start("worker_1")), {}, "a child that is not a sage role agent gets no note");
   rmSync(join(w.env.CODEX_HOME, "sage"), { recursive: true, force: true });
-  const absent = w.context(w.send(w.start("sage_implementer_t1")));
+  const absent = w.context(w.send(w.start("sage_implementer_t1_r3")));
   stopped(absent);
   assert.ok(absent.endsWith(NO_BRIEF));
   assert.doesNotMatch(absent, /# Standing orders/);
 });
 
-test("after a spawn with no checked brief, the chief gets a warning that names the missing fields; a checked brief gives none", (t) => {
+test("after a spawn with no checked brief, a malformed name or no fork_turns, the chief gets a note; a checked brief gives none", (t) => {
   const w = world(t);
   assert.equal(w.sage("init").status, 0);
-  const none = w.send(w.spawned("sage_implementer_t1"));
-  assert.deepEqual(none, { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "sage: sage_implementer_t1 started with no checked brief: no brief is on record, so GOAL, SCOPE, CONTEXT, DECISIONS, ACCEPTANCE, VERIFY, BUDGET, FORBIDDEN, REPORT, STANDING are not checked. Run the brief check: the sage tool `brief` with this task name and the whole brief, fix each missing field, then send the agent the fixed brief with `send_message`." } });
-  recordBrief(w.project, "sage_implementer_t1", brief(["BUDGET", "REPORT"]), w.env);
-  assert.match(w.context(w.send(w.spawned("sage_implementer_t1"))), /^sage: sage_implementer_t1 started with no checked brief: the recorded brief has no BUDGET, REPORT\. Run the brief check/);
-  recordBrief(w.project, "sage_implementer_t1", brief(), w.env);
-  assert.deepEqual(w.send(w.spawned("sage_implementer_t1")), {}, "a checked brief");
+  const none = w.send(w.spawned("sage_implementer_t1_r1"));
+  assert.deepEqual(none, { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "sage: sage_implementer_t1_r1 started with no checked brief: no brief is on record, so GOAL, SCOPE, CONTEXT, DECISIONS, ACCEPTANCE, VERIFY, BUDGET, FORBIDDEN, REPORT, STANDING are not checked. It works from the brief of its first message. Run the brief check: the sage tool `brief` with this task name and the whole brief, fix each missing field, then send the agent the fixed brief with `send_message`." } });
+  recordBrief(w.project, "sage_implementer_t1_r1", brief(["BUDGET", "REPORT"]), w.env);
+  assert.match(w.context(w.send(w.spawned("sage_implementer_t1_r1"))), /^sage: sage_implementer_t1_r1 started with no checked brief: the recorded brief has no BUDGET, REPORT\. It works from the brief of its first message\. Run the brief check/);
+  recordBrief(w.project, "sage_implementer_t1_r1", brief(), w.env);
+  assert.deepEqual(w.send(w.spawned("sage_implementer_t1_r1")), {}, "a checked brief");
+  assert.match(w.context(w.send(w.spawned("sage_implementer_t1"))), /^sage: sage_implementer_t1 is not a sage task name \(.*\), so sage keeps no report of this agent\. Give the next agent such a name\.$/);
+  const forked = w.spawned("sage_implementer_t1_r1");
+  delete forked.tool_input.fork_turns;
+  assert.equal(w.context(w.send(forked)), 'sage: sage_implementer_t1_r1 started without fork_turns: "none", so it holds a copy of the earlier conversation. Give fork_turns: "none" at the next spawn.');
   assert.deepEqual(w.send(w.spawned("worker_1")), {}, "not a sage role agent");
-  assert.deepEqual(w.send({ ...w.spawned("sage_qa_t1"), tool_name: "Bash" }), {}, "another tool");
-});
-
-test("T950: a check with every field keeps its time and counts for 30 minutes, for its exact task name; a check with a missing field counts for none", (t) => {
-  const w = world(t);
-  assert.equal(w.sage("init").status, 0);
-  const before = Date.now();
-  assert.deepEqual(recordBrief(w.project, "sage_qa_t1_r2", brief(), w.env), []);
-  const { checked } = readBrief(w.project, "sage_qa_t1_r2", w.env);
-  assert.ok(checked >= before && checked <= Date.now(), String(checked));
-  assert.equal(briefChecked(w.project, "sage_qa_t1_r2", w.env), true);
-  assert.equal(briefChecked(w.project, "sage_qa_t1_r2", w.env, checked + 30 * 60_000), true, "at 30 minutes");
-  assert.equal(briefChecked(w.project, "sage_qa_t1_r2", w.env, checked + 30 * 60_000 + 1), false, "after 30 minutes");
-  for (const other of ["sage_qa_t1_r3", "sage_qa_t1", "sage_implementer_t1_r2"]) assert.equal(briefChecked(w.project, other, w.env), false, other);
-  assert.deepEqual(recordBrief(w.project, "sage_qa_t1_r2", brief(["VERIFY"]), w.env), ["VERIFY"]);
-  assert.equal(readBrief(w.project, "sage_qa_t1_r2", w.env).checked, undefined);
-  assert.equal(briefChecked(w.project, "sage_qa_t1_r2", w.env), false, "the last check had a missing field");
+  assert.deepEqual(w.send({ ...w.spawned("sage_qa_t1_r1"), tool_name: "Bash" }), {}, "another tool");
 });
 
 test("F-T950-1: the start note and the spawn warning read the brief in the project that brief got in this session, also when the session's folder is outside it", (t) => {

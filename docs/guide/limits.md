@@ -38,7 +38,10 @@ Fixed limits: only a change of the code changes them.
 
 - When the Mac runs as many sage agents as the limit, the next run waits in a queue, for example `R12 is queued, place 2`. A run that ends admits the oldest queued run.
 - To change the limit, ask the chief, for example "set max_agents to 30". A lower value stops no running agent: it only holds the next one. In Codex, send the raise phrase alone ([Every phrase](sage-mode.md#every-phrase)).
-- A run that still shows "running" in an old logbook holds a place until a chief of that project ends it. The line of a queued run names the other projects that hold places.
+- A run that shows "running" holds a place until it ends. When its session closed and nothing ended the run, a chief of that project ends it.
+- Two kinds of runs hold no place: a run from before this Mac's last start, and a run of an archived project. An agent that still works when you archive its project finishes its run, and it does not count.
+- After a restart of this Mac, a lead that goes on counts again from its first write in a shared logbook, and another agent that goes on does not count.
+- The line of a queued run names the other projects that hold places. After them, it names the projects with runs that do not count, so that a chief can end those runs.
 - Codex has a thread limit of its own. At startup, sage tells you when it is below `max_agents` ([What you need](codex.md#what-you-need)).
 
 ## The models
@@ -61,6 +64,9 @@ Ask the chief to set these. They are in the project's logbook, so they hold for 
 | `docs_paths=<globs>` | More paths that count as documentation ([What a merge needs](autopilot.md#what-a-merge-needs)). |
 | `lint_offer=never` or `ask` | Turns the lint offer off or on ([The lint offer](questions.md#the-lint-offer)). |
 | `stable=yes` or `no` | Moves the project's `stable` branch only past reviewed changes ([The stable branch](how-it-works.md#where-you-get-sage-the-stable-branch)). |
+| `tests=mac` or `github` | Where the project's full tests run ([The team](how-it-works.md#the-team)): on your Mac, or on GitHub when the project has CI. GitHub is the default. |
+
+GitHub runs the tests of a public project for free, and a private project has a free amount each month. When that amount is used up, the chief sets `tests=mac` and tells you. The setting changes nothing on GitHub: the chief turns the test workflows there off or on only when you say so.
 
 ## Standing orders
 

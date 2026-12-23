@@ -7,7 +7,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpath
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { FORMS, FORM_COMMANDS, LEAD_COMMANDS, READ_FORMS, READ_LIST, formOf } from "../plugins/sage/core/state-forms.mjs";
+import { FORMS, FORM_COMMANDS, LEAD_COMMANDS, READ_FORMS, formOf } from "../plugins/sage/core/state-forms.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { argvFor } from "../plugins/sage-codex/mcp/tools.mjs";
@@ -21,13 +21,13 @@ const LOGBOOK = "sage: role agents report; only the chief records the logbook. P
 
 const READ_SAMPLES = [
   ["help"], ["status"], ["logbook"], ["standing"], ["standing", "--all"], ["config"], ["task", "T1"], ["log", "T1"], ["log", "-"],
-  ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["merge-check", "--sha", SHA, "--pr", "1", "--duties"], ["board", "T1", "--view", "task"], ["stats"], ["stats", "--task", "T1"],
+  ["finding", "show", "T1", "F-T1-1"], ["pages", "T1"], ["merge-check", "--sha", SHA], ["merge-check", "--sha", SHA, "--pr", "1", "--duties"], ["board", "T1", "--view", "task"], ["pickup"], ["stats"], ["stats", "--task", "T1"],
   ["worktrees"], ["storage"], ["storage", "plan"], ["prior-art"], ["prior-art", "reviews"], ["sandbox"], ["sandbox", "entries"], ["trial", "list"], ["scorecard"], ["stable"],
 ];
 const WRITE_SAMPLES = [
   ["preview", "--json", '{"op":"read","turn":"owner.1","key":"first"}'],
-  ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"],
-  ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"], ["stable", "move", "--sha", SHA],
+  ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"], ["pickup", "T1"], ["pickup", "T1", "--why", "a-reason"],
+  ["log", "T1", "a-decision", "--why", "a-reason"], ["log", "T1", "the-words", "--why", "a-reason", "--owner", "yes"], ["log", "T1", "--owner", "yes"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"], ["stable", "move", "--sha", SHA],
 ];
 
 function world(t) {
@@ -85,7 +85,7 @@ test("T1282: the table has one row for each read form, each command of the state
   let listed;
   try { claude.sage(["no-such-command"]); } catch (error) { listed = /Commands: (.*)$/.exec(error.message)[1].split(", "); }
   assert.deepEqual(FORM_COMMANDS.filter((c) => c !== "help").sort(), [...listed].sort());
-  assert.equal(READ_FORMS.length, 19, "the design's read list has 18 forms, and stable (T1429)");
+  assert.equal(READ_FORMS.length, 20, "the design's read list has 18 forms, stable (T1429) and pickup with no task (T1581)");
   const covered = new Set(READ_SAMPLES.map((argv) => codex.stateForm(argv)?.form));
   assert.deepEqual([...covered].sort(), [...READ_FORMS].sort(), "each read form has a sample in this file, and each sample is a read form");
   for (const argv of WRITE_SAMPLES) assert.notEqual(codex.stateForm(argv)?.kind ?? "any", "read", argv.join(" "));
@@ -94,7 +94,7 @@ test("T1282: the table has one row for each read form, each command of the state
   assert.deepEqual(codex.LEAD_COMMANDS, LEAD_COMMANDS, "the lead's list is the table's lead rows");
 });
 
-test("T1282: each read form passes for an agent in the Claude hook and the Codex hook; every other form is refused in both", (t) => {
+test("T1282: each read form passes for an agent in the Claude hook and the Codex hook; another form passes too, for the state tool to answer, or both refuse it under one hard rule (T1563)", (t) => {
   const w = world(t);
   for (const argv of READ_SAMPLES) {
     assert.equal(w.claudeBash(argv), undefined, `the Claude hook: ${argv.join(" ")}`);
@@ -102,27 +102,25 @@ test("T1282: each read form passes for an agent in the Claude hook and the Codex
     assert.equal(w.codexBash(argv), undefined, `the Codex hook: ${argv.join(" ")}`);
   }
   for (const argv of WRITE_SAMPLES) {
-    const refused = w.claudeBash(argv) ?? "";
-    assert.match(refused, /writes the logbook, or is not a read command of the state tool\./, `the Claude hook: ${argv.join(" ")}`);
-    assert.ok(refused.includes(`An agent may run only node <path to skills/sage/sage.mjs> <${READ_LIST}> [--project <path>].`), `the refusal names the table's read forms: ${refused}`);
-    assert.equal(w.codexBash(argv), LOGBOOK, `the Codex hook: ${argv.join(" ")}`);
+    const claudeSays = w.claudeBash(argv), codexSays = w.codexBash(argv);
+    assert.equal(codexSays, claudeSays?.replace(/\.$/, ""), argv.join(" "));
+    if (claudeSays) assert.match(claudeSays, /^sage: hard rule [24] \(.*only the chief records the logbook/, argv.join(" "));
   }
 });
 
-test("T1282: one caller and one call get one answer from the Claude hook, the Codex hook and the Codex server, by the table", async (t) => {
+test("T1282, T1563: a child's read passes in both hooks and the Codex server; its write with a sage tool stays refused, because the server would record it as the chief's", async (t) => {
   const w = world(t);
   const { callerRefusal } = await import(GATE);
   const calls = [["status", {}, true], ["standing", {}, true], ["merge_check", { sha: SHA }, true], ["worktrees", {}, true], ["worktrees", { prune: true }, false], ["pages", { task: "T1" }, true],
     ["prior_art", {}, true], ["prior_art", { topic: "reviews" }, true], ["prior_art", { topic: "reviews", rows: "x" }, false], ["config", { settings: {} }, true], ["config", { settings: { name: "x" } }, false],
-    ["log", { task: "T1", decision: "d", why: "w" }, false], ["round", { task: "T1" }, false]];
+    ["log", { task: "T1", decision: "d", why: "w" }, false], ["round", { task: "T1" }, false], ["pickup", {}, true], ["pickup", { task: "T1" }, false]];
   const child = { role: "child", project: realpathSync(w.project) };
   for (const [name, input, reads] of calls) {
     const argv = argvFor(name, { project: w.project, ...input });
     const want = reads ? undefined : LOGBOOK;
-    const claudeHook = w.claudeHook({ tool_name: "Bash", tool_input: { command: `node ${CLAUDE_TOOL} ${argv.map((word) => `'${word}'`).join(" ")}` } });
-    const codexHook = w.codexHook({ tool_name: `mcp__sage__${name}`, tool_input: { project: w.project, ...input } });
-    const server = callerRefusal(child, name, { project: w.project, ...input }, w.env, argv);
-    assert.deepEqual([claudeHook === undefined, codexHook, server], [reads, want, want && `${want}.`], `${name} ${JSON.stringify(input)}`);
+    const codexHook = w.codexHook({ tool_name: `mcp__sage__${name}`, tool_input: { project: w.project, ...input } })?.replace(/hard rule \d \([^)]*\): /, "");
+    assert.deepEqual([codexHook, callerRefusal(child, name, argv)], [want, want && `${want}.`], `${name} ${JSON.stringify(input)}`);
+    if (reads) assert.equal(w.claudeBash(argv), undefined, name);
   }
 });
 
@@ -160,8 +158,7 @@ test("T1282: the chief names no --chief for a read form or a write outside the l
 
 test("T1282: each Markdown list of the agents' read forms is the table's list", () => {
   const list = `${READ_FORMS.slice(0, -1).map((f) => `\`${f}\``).join(", ")} and \`${READ_FORMS.at(-1)}\``;
-  for (const path of ["../plugins/sage/skills/sage/references/hook-rules.md", "../plugins/sage-codex/skills/sage/references/commands.md", "../docs/guide/reference.md"])
+  for (const path of ["../plugins/sage-codex/skills/sage/references/commands.md", "../docs/guide/reference.md"])
     assert.ok(readFileSync(at(path), "utf8").includes(list), `${path} lists the table's read forms`);
-  assert.ok(readFileSync(at("../plugins/sage/agents/lead.md"), "utf8").includes("(`skills/sage/references/hook-rules.md` lists them)"), "the lead file points to the hook-rules list");
   assert.doesNotMatch(readFileSync(at("../plugins/sage/core/references/prior-art.md"), "utf8"), /does not run the state tool/, "agents run the read forms (T1233)");
 });

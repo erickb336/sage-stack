@@ -2,11 +2,11 @@ import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chiefFor, keepReport, recordReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
+import { chiefFor, keepReport, recordReport, stopReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
 import { fixClock } from "./fixed-clock.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
@@ -21,7 +21,7 @@ const report = ({ result, findings = "none", evidence = "the test's review", sha
 const MEDIUM = "\n- K1 medium src/app.js:12 an empty name saves a blank row\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
 const LOW = "\n- K2 low src/app.js:30 the label is long";
 
-function setup({ oneSecond = false, add } = {}) {
+function setup({ oneSecond = false, add, moved } = {}) {
   const base = tempDir("sage-records-");
   temps.push(base);
   const project = join(base, "project");
@@ -46,23 +46,30 @@ function setup({ oneSecond = false, add } = {}) {
   const chief = ["--chief", chiefFor(project, "session-a", env)];
   const ok = (...args) => expect(0)(...args, ...chief), no = (...args) => expect(1)(...args, ...chief);
   ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small", ...(add ? ["--add", add, "--why", "the test needs it"] : []));
+  if (moved) {
+    ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small");
+    ok("task", "T2", "set", "state=briefed");
+    const run = ok("run", "add", "T2", "--role", "code-reviewer").split(" ")[0];
+    ok("finding", "add", "T2", "--source", "code-reviewer", "--severity", "medium", "--summary", "blank-row", "--run", run, "--class", "other");
+    ok("finding", "move", "T2", "F-T2-1", "--into", "T1");
+  }
   ok("task", "T1", "set", "state=briefed");
   const lead = ok("run", "add", "T1", "--role", "lead").split(" ")[0];
   const asLead = (...args) => expect(0)(...args, "--lead", lead), leadNo = (...args) => expect(1)(...args, "--lead", lead);
   asLead("task", "T1", "set", "state=building", "branch=sage/t1");
   const h1 = commit("first build");
   asLead("task", "T1", "set", "state=reviewing", "pr=7");
-  const keep = (role, text, sha) => {
-    const run = asLead("run", "add", "T1", "--role", role).split(" ")[0];
-    keepReport(project, { task: "T1", run, role, sha, text }, env);
+  const addRun = (role) => asLead("run", "add", "T1", "--role", role).split(" ")[0];
+  const keep = (role, text, sha, record, run = addRun(role)) => {
+    keepReport(project, { task: "T1", run, role, sha, text, record }, env);
     return run;
   };
-  const stop = (role, text, sha) => ((run) => ({ run, out: recordReport(project, { run }, env) }))(keep(role, text, sha));
+  const stop = (role, text, sha) => ((run) => ({ run, out: recordReport(project, { run }, env) }))(keep(role, text, sha, true));
   const table = (name) => {
     const [head, ...rows] = readFileSync(join(storeDir(project, env), `${name}.tsv`), "utf8").trim().split("\n"), cols = head.split("\t");
     return rows.map((row) => Object.fromEntries(row.split("\t").map((v, i) => [cols[i], v])));
   };
-  return { project, env, ok, no, asLead, leadNo, commit, keep, stop, table, h1, dir: storeDir(project, env) };
+  return { project, env, ok, no, asLead, leadNo, other: expect(0), read: expect(0), commit, addRun, keep, stop, table, h1, dir: storeDir(project, env) };
 }
 
 test("T1411 walk: a medium and a low finding, a round with only the medium, a repair commit, a cycle that confirms the fix, verifying; the lead types no run done, finding add or verdict", () => {
@@ -266,6 +273,174 @@ for (const oneSecond of [false, true]) test(`F-T1411-6${oneSecond ? ", F-T1411-1
 const STILL = "\n- F-T1-1 medium src/app.js:12 the blank row still saves\n  proof: `node test.mjs`\n  saw: `not ok 1 empty name`";
 const K7 = "\n- K7 medium src/auth.js:4 a token in a log line\n  proof: `node log.mjs`\n  saw: `token=abc`";
 
+test("T1564: QA's two low findings keep their own rows and pass when a reviewer already used both numbers", () => {
+  const s = setup();
+  const numbered = (MEDIUM + LOW).replace("K1", "F-T1-1").replace("K2", "F-T1-2");
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: numbered, sha: s.h1 }), s.h1);
+  const before = s.table("findings");
+  const findings = "\n- F-T1-1 low missing space\n- F-T1-2 low duplicate label";
+  const qa = s.stop("qa", report({ result: "PASS", findings, sha: s.h1 }), s.h1);
+  assert.match(qa.out, /findings F-T1-3 \(low\), F-T1-4 \(low\) · verdict qa-pass/);
+  assert.equal(recordReport(s.project, { run: qa.run }, s.env), "");
+  assert.deepEqual(s.table("findings").slice(0, 2), before);
+  assert.deepEqual(s.table("findings").slice(2).map(f => [f.run, f.summary]), [[qa.run, "missing space"], [qa.run, "duplicate label"]]);
+  assert.deepEqual(s.table("ledger").map(r => [r.run, r.kind]), [[qa.run, "qa-pass"]]);
+});
+
+function repairReview(summary, given) {
+  const s = setup(given);
+  const text = report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 });
+  if (summary) {
+    const run = s.keep("code-reviewer", text, s.h1);
+    s.asLead("finding", "add", "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", summary, "--run", run, "--class", "other");
+    s.asLead("run", "done", run, "--status", "done", "--tokens", "5000");
+  } else s.stop("code-reviewer", text, s.h1);
+  proofFix(s, "F-T1-1", s.h1);
+  s.asLead("round", "T1");
+  const sha = s.commit("repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  return { s, sha };
+}
+
+test("F-T1564-5: a low at the same line keeps its own row when the reviewer confirms the repair", () => {
+  const { s, sha } = repairReview();
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: "\n- F-T1-1 low src/app.js:12 duplicate label", evidence: "F-T1-1 fixed", sha }), sha);
+  assert.deepEqual(s.table("findings").map(f => [f.status, f.severity, f.summary]), [
+    ["closed", "medium", "src/app.js:12 an empty name saves a blank row"], ["open", "low", "src/app.js:12 duplicate label"]]);
+  assert.match(review.out, /verdict review-clean/);
+});
+
+test("F-T1564-5: an unrelated low does not confirm the repair or lose its own row", () => {
+  const { s, sha } = repairReview();
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: "\n- F-T1-1 low duplicate label", sha }), sha);
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again || "", f.summary]), [
+    ["F-T1-1", "open", "medium", "", "src/app.js:12 an empty name saves a blank row"],
+    ["F-T1-2", "open", "low", "", "duplicate label"]]);
+  assert.match(review.out, /verdict findings .*not confirmed: F-T1-1/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+});
+
+for (const first of [true, false]) test(`F-T1564-1, F-T1564-6: QA repeats a repair's proof at low ${first ? "after" : "before"} the reviewer confirms it: the repair stays open, also when the lead shortened its summary`, () => {
+  const { s, sha } = repairReview("blank-row");
+  const confirm = () => s.stop("code-reviewer", report({ result: "CLEAN", evidence: "F-T1-1 fixed", sha }), sha);
+  if (first) confirm();
+  const qa = s.stop("qa", report({ result: "PASS", findings: MEDIUM.replace("K1 medium", "F-T1-1 low"), sha }), sha);
+  if (!first) confirm();
+  assert.equal(recordReport(s.project, { run: qa.run }, s.env), "");
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.severity, f.again]), [["F-T1-1", "open", "medium", qa.run]]);
+  assert.match(qa.out, /verdict qa-fail/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+});
+
+for (const [reason, was, is] of [["proof", "test.mjs", "other.mjs"], ["observation", "not ok 1", "not ok 2"]]) test(`T1564: QA's low with a repair's number and a different ${reason} stays separate`, () => {
+  const { s, sha } = repairReview();
+  s.stop("code-reviewer", report({ result: "CLEAN", evidence: "F-T1-1 fixed", sha }), sha);
+  const qa = s.stop("qa", report({ result: "PASS", findings: MEDIUM.replace("K1 medium", "F-T1-1 low").replace(was, is), sha }), sha);
+  assert.match(qa.out, /findings F-T1-2 \(low\) · verdict qa-pass/);
+  assert.deepEqual(s.table("findings").map(f => f.status), ["closed", "open"]);
+});
+
+const REWORDED = "\n- F-T1-1 medium src/app.js:12 a name of two spaces saves a blank row\n  proof: `node spaces.mjs`\n  saw: `not ok 1 two spaces`";
+for (const [form, findings, evidence] of [
+  ["a new proof", REWORDED],
+  ["a new proof and a not fixed line", REWORDED, "F-T1-1 not fixed"],
+  ["no proof line", REWORDED.split("\n  proof:")[0]],
+  ["a separate medium that its proof check does not show", REWORDED + K7],
+]) test(`F-T1564-12: the reviewer names its fix key again in new words, with ${form}: the repair keeps one open row`, () => {
+  const { s, sha } = repairReview(), other = findings.endsWith(K7);
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings, evidence, sha }), sha);
+  assert.match(review.out, /reported again: F-T1-1 \(medium\)/);
+  const proof = other && s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-2 not reproduced", sha }), sha);
+  const out = other ? s.asLead("finding", "triage", "T1", "F-T1-2", "dismiss", "--proof", proof.run) : review.out;
+  assert.match(out, /verdict findings .*not confirmed: F-T1-1/);
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.status, f.again || ""]), [["F-T1-1", "open", review.run], ...(other ? [["F-T1-2", "dismissed", ""]] : [])]);
+  s.stop("qa", report({ result: "PASS", sha }), sha);
+  s.ok("verdict", "T1", "--sha", sha, "--kind", "checks-pass");
+  assert.match(s.leadNo("task", "T1", "set", "state=verifying"), /has no full clean cycle yet/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+});
+
+for (const severity of ["medium", "low"]) test(`F-T1564-12: the reviewer names a finding that moved in before the build again, in new words at ${severity}: it becomes a fix`, () => {
+  const s = setup({ moved: true });
+  assert.equal(s.table("findings")[0].triage, "brief");
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: REWORDED.replace("medium", severity), sha: s.h1 }), s.h1);
+  assert.match(review.out, /verdict findings .*F-T1-1 moved in before the build and is not confirmed: a fix now/);
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.severity, f.status, f.triage]), [["F-T1-1", "medium", "open", "fix"], ...(severity === "low" ? [["F-T1-2", "low", "open", ""]] : [])]);
+});
+
+for (const [role, result] of [["qa"], ["code-reviewer", "fixed"]]) test(`T1564: ${role} reuses a repair number for a different medium (${result ?? "no recheck"})`, () => {
+  const { s, sha } = repairReview();
+  const evidence = result && `F-T1-1 ${result}`;
+  const review = s.stop(role, report({ result: "FINDINGS", findings: K7.replace("K7", "F-T1-1"), evidence, sha }), sha);
+  assert.match(review.out, /findings F-T1-2 \(medium\) · verdict waits for the triage of F-T1-2/);
+  assert.deepEqual(s.table("findings").map(f => [f.key, f.summary, f.run === review.run]), [
+    ["F-T1-1", "src/app.js:12 an empty name saves a blank row", false], ["F-T1-2", "src/auth.js:4 a token in a log line", true]]);
+  assert.match(s.leadNo("finding", "triage", "T1", "F-T1-2", "fix"), /proof/);
+  assert.match(proofFix(s, "F-T1-2", sha), evidence ? /verdict findings/ : /verdict qa-fail/);
+  assert.equal(s.table("findings")[0].status, result ? "closed" : "open");
+});
+
+test("T1564: a manual verdict cannot use the repair row for a new QA finding", () => {
+  const { s, sha } = repairReview();
+  const run = s.keep("qa", report({ result: "FAIL", findings: K7.replace("K7", "F-T1-1"), sha }), sha);
+  const done = ["run", "done", run, "--status", "done", "--tokens", "5000"];
+  assert.match(s.leadNo(...done), /with no row on T1: F-T1-1 \(medium\)/);
+  s.ok(...done);
+  assert.match(s.leadNo("verdict", "T1", "--sha", sha, "--run", run, "--pr", "7", "--cycle", "1", "--kind", "qa-fail"), /each one needs a row/);
+});
+
+for (const check of ["same proof", "no proof", "fixed"]) test(`T1564: a low with a repair key in its review (${check}) and in an unrelated QA report`, () => {
+  const { s, sha } = repairReview(), fixed = check === "fixed";
+  const qa = s.stop("qa", report({ result: "PASS", findings: "\n- F-T1-1 low missing space", sha }), sha);
+  assert.match(qa.out, /findings F-T1-2 \(low\) · verdict qa-pass/);
+  const low = STILL.replace("medium", "low");
+  const findings = fixed ? "\n- F-T1-1 low duplicate label" : check === "same proof" ? low : low.split("\n  proof:")[0];
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings, evidence: fixed ? "\n- F-T1-1 fixed" : undefined, sha }), sha);
+  assert.equal(recordReport(s.project, { run: review.run }, s.env), "");
+  assert.deepEqual(s.table("ledger").filter(r => r.sha === sha).map(r => r.kind), ["qa-pass", fixed ? "review-clean" : "findings"]);
+  const [repair, ...lows] = s.table("findings");
+  assert.deepEqual([repair.status, repair.severity, repair.again || ""], [fixed ? "closed" : "open", "medium", check === "same proof" ? review.run : ""]);
+  assert.deepEqual(lows.map(f => f.summary), check === "same proof" ? ["missing space"] :
+    ["missing space", fixed ? "duplicate label" : "src/app.js:12 the blank row still saves"]);
+  if (!fixed) assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-1/);
+});
+
+for (const severity of ["medium", "low"]) test(`T1564: a manual verdict cannot call an unresolved repair clean when its reviewer names it again at ${severity}`, () => {
+  const { s, sha } = repairReview();
+  const run = s.keep("code-reviewer", report({ result: "FINDINGS", findings: STILL.replace("medium", severity), sha }), sha);
+  s.asLead("run", "done", run, "--status", "done", "--tokens", "5000");
+  const verdict = ["verdict", "T1", "--sha", sha, "--run", run, "--pr", "7", "--cycle", "1", "--kind"];
+  assert.match(s.leadNo(...verdict, "review-clean"), /F-T1-1/);
+  assert.match(s.asLead(...verdict, "findings"), /not confirmed: F-T1-1/);
+  assert.equal(s.table("findings")[0].again, run);
+});
+
+test("T1564: an unrelated medium with the same number on the same head keeps its own triage", () => {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  const qa = s.stop("qa", report({ result: "FAIL", findings: K7.replace("K7", "F-T1-1"), sha: s.h1 }), s.h1);
+  assert.match(qa.out, /findings F-T1-2 \(medium\) · verdict waits for the triage of F-T1-2/);
+  assert.match(proofFix(s, "F-T1-2", s.h1), /verdict qa-fail/);
+  assert.deepEqual(s.table("ledger").map(r => r.run), [qa.run]);
+  assert.ok(!s.table("findings")[0].again);
+});
+
+test("T1564: new medium findings that reuse old low numbers need proof on the new head and block the merge", () => {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "CLEAN", findings: "\n- F-T1-1 low missing space\n- F-T1-2 low duplicate label", sha: s.h1 }), s.h1);
+  const before = s.table("findings"), sha = s.commit("new code");
+  const findings = MEDIUM.replace("K1", "F-T1-1") + K7.replace("K7", "F-T1-2");
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings, sha }), sha);
+  assert.match(review.out, /findings F-T1-3 \(medium\), F-T1-4 \(medium\) · verdict waits/);
+  assert.deepEqual(s.table("findings").slice(0, 2), before);
+  assert.deepEqual(s.table("findings").slice(2).map(f => f.run), [review.run, review.run]);
+  const wrong = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-3 reproduced", sha: s.h1 }), s.h1);
+  assert.match(s.leadNo("finding", "triage", "T1", "F-T1-3", "fix", "--proof", wrong.run), /a proof check reruns the proof on that head/);
+  proofFix(s, "F-T1-3", sha);
+  assert.match(proofFix(s, "F-T1-4", sha), /verdict findings/);
+  assert.match(s.no("merge-check", "--sha", sha), /open findings: F-T1-3, F-T1-4/);
+});
+
 for (const waits of [true, false]) test(`F-T1411-20: a fix key that another role's report on the repair head names again stays open, also when its own role's clean verdict comes after (${waits ? "the other verdict waits for a triage: no medium hidden" : "the other verdict is findings: a round still has the key"})`, () => {
   const s = setup({ add: "security-review" });
   s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
@@ -348,4 +523,161 @@ test("F-T1411-66: a move of a key that two runs reported holds the finding of ea
   s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
   s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
   assert.doesNotMatch(s.leadNo("round", "T1"), /with no row on T1/, "the lead's gap rule finds each report held by the move");
+});
+
+const TWO_LOWS = "\n- K1 low src/app.js:30 the label is long\n- K2 low src/app.js:31 the hint is long";
+const RECORD_UNTIL_WRITE = `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const { keepReport, recordReport } = await import(${JSON.stringify(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url).href)});
+const [project, report, writes] = process.argv.slice(1), given = JSON.parse(report);
+let left = Number(writes);
+for (const name of ["appendFileSync", "copyFileSync", "linkSync", "mkdirSync", "renameSync", "rmSync", "rmdirSync", "symlinkSync", "unlinkSync", "writeFileSync"]) {
+  const write = fs[name];
+  fs[name] = (...args) => (left-- > 0 ? write(...args) : process.reallyExit(77));
+}
+syncBuiltinESMExports();
+keepReport(project, given);
+recordReport(project, { run: given.run });`;
+const RECORDED = ["runs", "findings", "decisions", "ledger", "tasks"];
+const otherSession = (s) => (chief => () => s.other("task", "add", "--name", "another task", "--priority", "P3", "--title", "c", "--size", "small", "--chief", chief))(chiefFor(s.project, "session-b", s.env));
+
+test("T1560: a stop that ends before any of its writes loses nothing after the report is kept: the next write of another session records the run's end, each finding, the verdict and the closed fix key once", () => {
+  const { s, sha } = repairReview(undefined, { oneSecond: true });
+  const run = s.addRun("code-reviewer"), nextWrite = otherSession(s), saved = `${s.dir}.saved`;
+  const given = { task: "T1", run, role: "code-reviewer", sha, text: report({ result: "FINDINGS", findings: TWO_LOWS, evidence: "F-T1-1 fixed", sha }), record: true };
+  cpSync(s.dir, saved, { recursive: true });
+  const stopAfter = (writes) => {
+    rmSync(s.dir, { recursive: true });
+    cpSync(saved, s.dir, { recursive: true });
+    const child = spawnSync("node", ["--input-type=module", "-e", RECORD_UNTIL_WRITE, s.project, JSON.stringify(given), String(writes)], { env: s.env, encoding: "utf8" });
+    assert.ok([0, 77].includes(child.status), child.stderr);
+    const kept = ["kept", "due"].some((folder) => existsSync(join(s.dir, folder, `${run}.json`)));
+    s.env.SAGE_TEST_PIDS = JSON.stringify({ [child.pid]: null });
+    nextWrite();
+    return { ended: child.status === 0, kept, tables: Object.fromEntries(RECORDED.map((name) => [name, s.table(name)])) };
+  };
+  const whole = stopAfter(Infinity).tables, ofRun = (rows) => rows.filter((r) => r.run === run);
+  assert.deepEqual([whole.runs.find((r) => r.id === run).status, ofRun(whole.findings).length, ofRun(whole.ledger).map((r) => r.kind), whole.findings[0].status, whole.decisions.filter((d) => d.decision === "F-T1-1 closed").length], ["done", 2, ["review-clean"], "closed", 1]);
+  let keptCuts = 0;
+  for (let writes = 0, stop; !stop?.ended; writes++) {
+    stop = stopAfter(writes);
+    if (stop.kept) assert.deepEqual(stop.tables, whole, `the stop ended after ${writes} writes`);
+    else assert.equal(stop.tables.runs.find((r) => r.id === run).status, "running", "no report is kept yet");
+    keptCuts += stop.kept && !stop.ended;
+  }
+  assert.ok(keptCuts > 12, `${keptCuts} cuts after the report is kept`);
+});
+
+test("F-T1560-1: a due file that holds its rows is finished before the others: with three waiting reports, no finding, verdict or decision of one replaces another's, wherever the first stop ended", () => {
+  const { s, sha } = repairReview(), [low, cut, high] = [1, 2, 3].map(() => s.addRun("code-reviewer")), nextWrite = otherSession(s), saved = `${s.dir}.saved`, due = join(s.dir, "due", `${cut}.json`);
+  const given = (run) => ({ task: "T1", run, role: "code-reviewer", sha, text: report({ result: "FINDINGS", findings: `\n- K1 low src/${run}.js:1 the label is long`, evidence: "F-T1-1 fixed", sha }), record: true });
+  cpSync(s.dir, saved, { recursive: true });
+  let cuts = 0;
+  for (let writes = 10, child; child?.status !== 0; writes++) {
+    rmSync(s.dir, { recursive: true });
+    cpSync(saved, s.dir, { recursive: true });
+    child = spawnSync("node", ["--input-type=module", "-e", RECORD_UNTIL_WRITE, s.project, JSON.stringify(given(cut)), String(writes)], { env: s.env, encoding: "utf8" });
+    s.env.SAGE_TEST_PIDS = JSON.stringify({ [child.pid]: null });
+    if (!existsSync(due) || !JSON.parse(readFileSync(due, "utf8")).rows) continue;
+    for (const run of [low, high]) keepReport(s.project, given(run), s.env);
+    nextWrite();
+    const own = (table) => s.table(table).filter((r) => [low, cut, high].includes(r.run));
+    assert.deepEqual(own("findings").map((f) => [f.key, f.run, f.summary]).sort(), [[2, cut], [3, low], [4, high]].map(([n, run]) => [`F-T1-${n}`, run, `src/${run}.js:1 the label is long`]), `the stop ended after ${writes} writes`);
+    assert.deepEqual(own("ledger").map((v) => [v.run, v.kind, v.cycle]).sort((a, b) => a[2] - b[2]), [cut, low, high].map((run, k) => [run, "review-clean", String(k + 1)]));
+    assert.deepEqual([low, cut, high].map((run) => s.table("runs").find((r) => r.id === run).status), ["done", "done", "done"]);
+    assert.equal(s.table("decisions").filter((d) => d.decision === "F-T1-1 closed").length, 1);
+    cuts++;
+  }
+  assert.ok(cuts > 4, `${cuts} cuts between the saved rows and the end`);
+});
+
+test("F-T1560-4: a report that sage only keeps does not say that a later write records it", () => {
+  const s = setup(), run = s.addRun("code-reviewer"), lock = join(s.dir, ".lock");
+  s.keep("qa", report({ result: "PASS", sha: s.h1 }), s.h1, true);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "held"), "another session");
+  assert.equal(stopReport(s.project, { task: "T1", run, role: "code-reviewer", sha: s.h1, text: "a report", record: false }, s.env), "");
+  rmSync(lock, { recursive: true });
+});
+
+test("T1560: run done finishes the record of a run whose stop left its end and its findings, but no verdict and an open fix key", () => {
+  const { s, sha } = repairReview();
+  const before = Object.fromEntries(["ledger", "decisions", "tasks"].map((name) => [name, readFileSync(join(s.dir, `${name}.tsv`), "utf8")]));
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: TWO_LOWS, evidence: "F-T1-1 fixed", sha }), sha);
+  for (const [name, text] of Object.entries(before)) writeFileSync(join(s.dir, `${name}.tsv`), text);
+  const findings = join(s.dir, "findings.tsv");
+  writeFileSync(findings, readFileSync(findings, "utf8").replace("\tclosed\t", "\topen\t"));
+  assert.deepEqual(s.table("findings").map((f) => f.status), ["open", "open", "open"]);
+  const done = () => s.asLead("run", "done", review.run, "--status", "done", "--tokens", "5000");
+  assert.match(done(), new RegExp(`from its report · ${review.run}'s verdict review-clean on ${sha.slice(0, 7)}, cycle 1 · fixed: F-T1-1 closed · added tokens$`));
+  assert.match(done(), /Nothing changed\.$/);
+  assert.deepEqual(s.table("ledger").filter((r) => r.run === review.run).map((r) => r.kind), ["review-clean"]);
+  assert.deepEqual([s.table("findings").map((f) => f.status), s.table("runs").find((r) => r.id === review.run).tokens, s.table("decisions").filter((d) => d.decision === "F-T1-1 closed").length], [["closed", "open", "open"], "5000", 1]);
+});
+
+test("T1560: run done of a recorded run says why no verdict comes, and what to do", () => {
+  const s = setup();
+  const review = s.stop("code-reviewer", report({ result: "CLEAN", sha: "abc1234" }), "");
+  assert.match(s.asLead("run", "done", review.run, "--status", "done", "--tokens", "5000"), /no verdict: .*names no full head SHA in BRANCH.*Run the review again under a new run\. · added tokens$/);
+});
+
+test("T1560: a report that meets a busy logbook is kept, status names it, and the next write records it", () => {
+  const s = setup();
+  const run = s.keep("code-reviewer", report({ result: "FINDINGS", findings: LOW, sha: s.h1 }), s.h1, true), lock = join(s.dir, ".lock");
+  mkdirSync(lock);
+  writeFileSync(join(lock, "held"), "another session");
+  assert.throws(() => recordReport(s.project, { run }, s.env), /the logbook is busy/);
+  assert.match(s.read("status"), new RegExp(`^report {2}${run}'s report is kept, but not recorded yet: the next write of any session records it$`, "m"));
+  rmSync(lock, { recursive: true });
+  otherSession(s)();
+  assert.deepEqual(s.table("ledger").map((r) => [r.run, r.kind]), [[run, "review-clean"]]);
+  assert.deepEqual(s.table("findings").map((f) => [f.run, f.severity]), [[run, "low"]]);
+  assert.doesNotMatch(s.read("status"), /^report/m);
+});
+
+for (const [name, ...events] of [
+  ["run done", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} run done @R --status done --tokens 5000` } }],
+  ["end of turn in the folder of another project", { hook_event_name: "Stop", stop_hook_active: true, background_tasks: [], cwd: tempDir("sage-elsewhere-") }],
+]) test(`T1560: when the stop hook of a review that the chief started never ran, the chief's ${name} records the report from the agent's own transcript, with the closed fix key`, () => {
+  const { s, sha } = repairReview(), run = s.addRun("code-reviewer"), main = join(s.dir, "transcripts", "session-a.jsonl"), agentId = "a1b2";
+  const launcher = fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url));
+  const send = (event) => {
+    const r = spawnSync("node", [launcher, "sage-hook.mjs"], { env: { ...s.env, SAGE_HOOKS_STATE: join(s.dir, "hooks") }, encoding: "utf8", input: JSON.stringify({ session_id: "session-a", transcript_path: main, cwd: s.project, ...event }).replace("@R", run) });
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /"permissionDecision":"deny"/);
+  };
+  const brief = [`Run ${run} · task T1`, ...["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((field) => `${field} x`)].join("\n");
+  const call = { tool_name: "Agent", tool_use_id: "call-1", tool_input: { subagent_type: "sage:code-reviewer", description: "review", prompt: brief } };
+  send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  send({ hook_event_name: "PreToolUse", ...call });
+  send({ hook_event_name: "PostToolUse", ...call, tool_response: { status: "async_launched", agentId } });
+  const text = report({ result: "FINDINGS", findings: TWO_LOWS, evidence: "F-T1-1 fixed", sha });
+  mkdirSync(join(s.dir, "transcripts/session-a/subagents"), { recursive: true });
+  writeFileSync(join(s.dir, `transcripts/session-a/subagents/agent-${agentId}.jsonl`), [{ type: "attachment", agentId, attachment: { type: "queued_command", prompt: "the owner waits" } }, { type: "user", agentId, message: { role: "user", content: brief } }, { type: "assistant", agentId, message: { role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" } }].map((record) => `${JSON.stringify(record)}\n`).join(""));
+  send({ hook_event_name: "Stop", stop_hook_active: true, background_tasks: [{ id: agentId, status: "running" }] });
+  assert.equal(s.table("runs").find((r) => r.id === run).status, "running", "an agent that Claude Code still lists is not read");
+  events.forEach(send);
+  assert.match(s.ok("run", "done", run, "--status", "done", "--tokens", "5000"), /the state tool recorded it at its stop, from its report · added tokens$/);
+  assert.deepEqual([s.table("ledger").filter((r) => r.run === run).map((r) => [r.kind, r.sha]), s.table("findings").map((f) => [f.status, f.severity]), s.table("decisions").filter((d) => d.decision === "F-T1-1 closed").length], [[["review-clean", sha]], [["closed", "medium"], ["open", "low"], ["open", "low"]], 1]);
+});
+
+const BAD_DUE = /^report {2}(R\d+)'s report is kept, but not recorded yet: \S+\/due\/\1\.json does not hold the kept report of \1\. Ask the user to move this file away, then end \1 by hand$/m;
+for (const [name, spoil, seen] of [
+  ["damaged", (file) => writeFileSync(file, "{"), BAD_DUE],
+  ["empty in the due file", (file, due) => (rmSync(due), writeFileSync(due, "")), BAD_DUE],
+  ["of another shape in the due file", (file, due) => (rmSync(due), writeFileSync(due, '{"rows":[["runs",null]]}')), BAD_DUE],
+  ["a link to a foreign file", (file) => (renameSync(file, `${file}.moved`), symlinkSync(`${file}.moved`, file)), /not recorded yet: .*kept/],
+  ["changed after the stop", (file) => ((kept) => (rmSync(file), writeFileSync(file, JSON.stringify({ ...kept, text: kept.text.replace("RESULT FINDINGS", "RESULT CLEAN") }))))(JSON.parse(readFileSync(file, "utf8"))), BAD_DUE],
+  ["from a helper that changed a checkout"],
+]) test(`T1560: a kept report that is ${name} records nothing by itself, and the next write records the other report`, () => {
+  const s = setup(), [bad, good] = ["code-reviewer", "qa"].map(s.addRun);
+  s.keep("code-reviewer", report({ result: "FINDINGS", findings: LOW, sha: s.h1 }), s.h1, spoil !== undefined, bad);
+  s.keep("qa", report({ result: "PASS", sha: s.h1 }), s.h1, true, good);
+  spoil?.(...["kept", "due"].map((folder) => join(s.dir, folder, `${bad}.json`)));
+  otherSession(s)();
+  assert.deepEqual([bad, good].map((id) => s.table("runs").find((r) => r.id === id).status), ["running", "done"]);
+  assert.deepEqual([s.table("ledger").map((r) => [r.run, r.kind]), s.table("findings")], [[[good, "qa-pass"]], []]);
+  if (seen) assert.match(s.read("status"), seen);
+  else assert.doesNotMatch(s.read("status"), /^report/m);
 });

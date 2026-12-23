@@ -123,9 +123,7 @@ function keep(meta, name, text, env, input) {
     const sha = WRITERS.includes(child.role) || bound.tip === head ? head : "";
     const outputs = child.role === "qa" && text.includes("Instruction {") ? caseOutputs(transcript, child.thread) : [];
     tool.keepRunActor(project, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);
-    tool.keepReport(project, { role: child.role, task: child.task, run: child.run, sha, text }, env);
-    tool.recordReport(project, { run: child.run }, env);
-    return proof.warning;
+    return [proof.warning, tool.stopReport(project, { role: child.role, task: child.task, run: child.run, sha, text, record: true }, env)].filter(Boolean).join(" ");
   } catch (error) {
     if (child.role === "lead" && error?.code === "ENOENT") return;
     return error?.code === "ENOENT" ? `sage: ${child.run}'s report is not kept: no child started for ${child.run} while it ran.` : `sage: ${child.run}'s report is not kept: ${error?.message ?? error}`;
@@ -179,7 +177,7 @@ export function reportGate(input, env = process.env) {
   let task, meta;
   try { meta = sessionMeta(input.agent_transcript_path); task = agentPathOf(meta).at(-1) ?? ""; } catch { return { systemMessage: UNREAD }; }
   const missing = sageName(task) ? missingFields(REPORT_FIELDS, message ?? "") : [];
-  const reason = !missing.length && !input.stop_hook_active && REVIEW_NAME.test(task) ? stopReason(message, typeof input.cwd === "string" ? input.cwd : process.cwd(), { who: "the report check" }) : undefined;
+  const reason = !missing.length && !input.stop_hook_active && REVIEW_NAME.test(task) ? stopReason(message, { who: "the report check" }) : undefined;
   if (reason) return { decision: "block", reason };
   const unkept = !missing.length || input.stop_hook_active ? keep(meta, task, message, env, input) : undefined;
   if (!missing.length) return unkept ? { systemMessage: unkept } : {};

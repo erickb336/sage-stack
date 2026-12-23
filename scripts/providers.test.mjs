@@ -173,10 +173,6 @@ test("T51: builtin chains retain shell lookup while native wrappers retain argv 
   for (const command of ["env command git stash", "exec command git stash", "env builtin eval 'git stash'", "command env eval 'git stash'"])
     assert.ok(!api.programsRun(command, f.dir, "").some(run => run.word === "git"), command);
   assert.ok(api.programsRun("command time git stash", f.dir, "", { contextEvidence: true }).programs.some(({ run, wrapper }) => run.word === "time" && wrapper), "time after command is an external wrapper");
-  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-  for (const command of chains) assert.match(hook.agentProblem(command, f.dir, "") ?? "", /never runs git stash/, command);
-  assert.equal(hook.agentProblem("command command git status", f.dir, ""), undefined);
-  assert.equal(hook.agentProblem("command builtin printf '%s' 'git stash'", f.dir, ""), undefined);
 });
 
 test("T51: Bash builtin spellings do not hide external executable identity", async t => {
@@ -193,9 +189,6 @@ test("T51: Bash builtin spellings do not hide external executable identity", asy
     assert.deepEqual(api.programsRun(`${name} 'git stash'`, f.dir, bin).map(run => run.word), [name], name);
   assert.deepEqual(api.programsRun("command git status", f.dir, bin).map(run => run.word), ["git"]);
   assert.ok(api.programsRun("eval 'git stash'", f.dir, bin).some(run => run.word === "git"));
-  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-  assert.equal(hook.agentProblem("COMMAND pr create", f.dir, bin), undefined, "gh under another name");
-  assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /"gh repo delete" is outside that list\.$/);
 });
 
 test("T51: built hook normalizes agent stash, process, reader and writer executable names", async t => {
@@ -205,18 +198,17 @@ test("T51: built hook normalizes agent stash, process, reader and writer executa
   t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   const decide = command => hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-    agent_id: "fixture", agent_type: "sage:implementer", tool_input: { command } }, { sage: true }, { touch() {} });
+    agent_id: "fixture", agent_type: "sage:implementer", tool_input: { command } }, { sage: true }, { bind() {} });
   for (const executable of ["GIT", "Git.exe", "/opt/homebrew/bin/GIT", "'/tools/Git.EXE'"]) {
-    assert.match(decide(`${executable} stash`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /never runs git stash/, executable);
+    assert.match(decide(`${executable} stash drop`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /throws away stashed work/, executable);
     assert.notEqual(decide(`${executable} status`)?.hookSpecificOutput?.permissionDecision, "deny", executable);
   }
-  for (const name of ["PKILL", "KILL.exe", "KiLlAll.EXE", "/tools/GET-PROCESS.exe"])
-    assert.match(decide(`${name} sample`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /never signals or controls a real process/, name);
-  for (const name of ["PS", "PGREP.exe", "/usr/sbin/LSOF"]) assert.notEqual(decide(`${name} -ax`)?.hookSpecificOutput?.permissionDecision, "deny", `a look (G233): ${name}`);
+  for (const name of ["PKILL", "KiLlAll.EXE", "/tools/PKILL.exe"])
+    assert.match(decide(`${name} sample`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /stops each process that matches/, name);
+  for (const name of ["PS", "PGREP.exe", "/usr/sbin/LSOF", "KILL.exe"]) assert.notEqual(decide(`${name} -ax`)?.hookSpecificOutput?.permissionDecision, "deny", `a look (G233): ${name}`);
   const fake = join(f.dir, "PS.EXE"); writeFileSync(fake, "#!/bin/sh\nexit 0\n"); chmodSync(fake, 0o755);
   assert.notEqual(decide(`'${fake}' sample`)?.hookSpecificOutput?.permissionDecision, "deny", "a real temporary fake remains allowed");
-  for (const command of [`CP.exe source '${logbook}/tasks.tsv'`, `RG.exe --pre cat '${logbook}/tasks.tsv'`, `FILE.exe -C '${logbook}/tasks.tsv'`])
-    assert.equal(decide(command)?.hookSpecificOutput?.permissionDecision, "deny", command);
+  assert.equal(decide(`CP.exe source '${logbook}/tasks.tsv'`)?.hookSpecificOutput?.permissionDecision, "deny");
   for (const command of [`CAT.exe '${logbook}/tasks.tsv'`, `PRINTF.exe '%s' 'GIT stash'`, `CAT.exe '${f.plugin}/skills/sage/sage.mjs'`])
     assert.notEqual(decide(command)?.hookSpecificOutput?.permissionDecision, "deny", command);
 });
@@ -236,7 +228,6 @@ test("T49: built Claude hook protects the logbook from output writers while pres
     path => `wget -O ${path} https://example.invalid`,
     path => `openssl dgst -sha256 -out ${path} source.txt`,
     path => `openssl dgst --out ${path} source.txt`,
-    path => `sqlite3 scratch.db '.output ${path}'`,
     path => `tar -xf archive.tar -C ${path}`, path => `unzip archive.zip -d ${path}`,
     path => `rsync source.txt ${path}`, path => `install source.txt ${path}`, path => `dd if=source.txt of=${path}`,
   ];
@@ -244,7 +235,7 @@ test("T49: built Claude hook protects the logbook from output writers while pres
     for (const form of forms) {
       const command = form(`${logbook}/tasks.tsv`);
       const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-        tool_input: { command }, ...actor }, { sage: true }, { touch() {} });
+        tool_input: { command }, ...actor }, { sage: true }, { bind() {} });
       assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", `${actor.agent_id ?? "chief"}: ${command}`);
       assert.match(result.hookSpecificOutput.permissionDecisionReason, /logbook/);
     }
@@ -264,12 +255,12 @@ test("T49: built Claude hook protects the logbook from output writers while pres
   for (const [actor, sage] of [[{}, false], [{ agent_id: "fixture-child", agent_type: "sage:implementer" }, true]]) {
     for (const command of commands) {
       const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-        tool_input: { command }, ...actor }, { sage }, { touch() {} });
+        tool_input: { command }, ...actor }, { sage }, { bind() {} });
       assert.notEqual(result?.hookSpecificOutput?.permissionDecision, "deny", `${actor.agent_id ?? "chief"}: ${command}: ${JSON.stringify(result)}`);
     }
   }
   const get = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-    tool_input: { command: "gh api -X GET repos/o/r/contents/file -f ref=main" } }, { sage: true }, { touch() {} });
+    tool_input: { command: "gh api -X GET repos/o/r/contents/file -f ref=main" } }, { sage: true }, { bind() {} });
   assert.notEqual(get?.hookSpecificOutput?.permissionDecision, "deny");
   for (const broken of [false, true]) {
     const f = isolated(t, "claude"), logbook = join(f.dir, "logbook"); mkdirSync(logbook);
@@ -280,133 +271,11 @@ test("T49: built Claude hook protects the logbook from output writers while pres
       for (const actor of [{}, { agent_id: "fixture-child", agent_type: "sage:implementer" }]) {
         const command = broken ? `curl -o ${logbook}/tasks.tsv https://example.invalid` : `curl -o ${logbook}/tasks.tsv 'open`;
         const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-          tool_input: { command }, ...actor }, { sage: true }, { touch() {} });
-        assert.equal(result?.hookSpecificOutput?.permissionDecision, broken || !actor.agent_id ? "deny" : undefined, `${broken}: ${JSON.stringify(result)}`);
+          tool_input: { command }, ...actor }, { sage: true }, { bind() {} });
+        assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", `${broken}: ${JSON.stringify(result)}`);
       }
     } finally { if (previous === undefined) delete process.env.SAGE_HOME; else process.env.SAGE_HOME = previous; }
   }
-});
-
-test("T45: executable spellings preserve shared writer and reader-option checks", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  for (const command of ["CP.exe source.txt target.txt", "/tools/Cp.ExE source.txt target.txt",
-    "RG.exe --pre cat sample", "/tools/RG.ExE -z sample", "FILE.exe -C", "DIFF.exe -l left right",
-    "SED.exe -i 's/a/b/' sample", "SORT.exe -o result.txt sample", "FIND.exe . -delete"])
-    assert.equal(commandWrites(command, f.dir), true, command);
-  for (const command of ["cat.exe cp", "PRINTF.exe '%s' 'cp target.txt'", "RG.exe -C 2 sample",
-    "RG.exe --regexp=--pre sample", "RG.exe -- --pre", "FILE.exe -c magic.txt", "DIFF.exe --label=-l left right"])
-    assert.equal(commandWrites(command, f.dir), false, command);
-});
-
-test("T933: a redirection into a scratch folder outside the project is no write; every other write form still is", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  const project = join(f.dir, "project"), scratch = join(f.dir, "scratch");
-  mkdirSync(project, { recursive: true });
-  mkdirSync(scratch, { recursive: true });
-  for (const command of [`echo x > ${scratch}/out.txt`, `npm test > ${scratch}/log.txt 2>&1`, `cd ${scratch} && echo x >> out.txt`,
-    `cat > ${scratch}/new/probe.mjs <<'EOF'\nx\nEOF`, "echo x > /dev/null", "npm test"])
-    assert.equal(commandWrites(command, project, [scratch]), false, command);
-  for (const command of ["echo x > out.txt", `echo x > ${project}/out.txt`, `echo x > ${scratch}/../project/out.txt`,
-    "echo x > $TMPDIR/out.txt", `echo x > ${scratch}/*.txt`, `cp a.txt ${scratch}/b.txt`, `tee ${scratch}/out.txt`,
-    `sed -i s/a/b/ ${scratch}/out.txt`, `rm -rf ${scratch}/old`])
-    assert.equal(commandWrites(command, project, [scratch]), true, command);
-  assert.equal(commandWrites(`echo x > ${scratch}/out.txt`, project), true);
-  assert.equal(commandWrites(`echo x > ${scratch}/inner/a.txt`, join(scratch, "inner"), [scratch]), true);
-  assert.equal(commandWrites(`echo x > ${scratch}/other/a.txt`, join(scratch, "inner"), [scratch]), false);
-});
-
-test("T44: output-file dispatches count as writes in the bundled core", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  for (const command of [
-    "curl -o result.txt https://example.invalid", "curl -fsSLoresult.txt https://example.invalid",
-    "CURL.exe --output=result.txt https://example.invalid", "env X=1 curl -D headers.txt https://example.invalid",
-    "curl --cookie-jar jar.txt https://example.invalid", "curl -O https://example.invalid/file",
-    "curl --trace trace.txt https://example.invalid", "curl --config settings.txt",
-    "git diff --output=result.txt", "git -C . show --output result.txt", "Git.exe log --output=result.txt",
-    "ditto source.txt target.txt", "scp source.txt target.txt", "wget -O result.txt https://example.invalid",
-    "openssl dgst -sha256 -out result.txt source.txt", "sqlite3 data.db '.output result.txt'",
-  ]) assert.equal(commandWrites(command, f.dir), true, command);
-});
-
-test("T1164: the bundled core exposes every literal Git output and keeps uncertainty", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  const checkout = "/work/home/.codex/worktrees/sample/project", safe = "/work/exports/result.patch";
-  const protectedPath = "/work/home/.codex/config.toml";
-  for (const sub of ["diff", "show", "log"]) {
-    for (const output of [`--output=${safe}`, `--output ${safe}`]) {
-      const command = `git -C ${checkout} ${sub} ${output}`;
-      assert.equal(commandWrites(command, f.dir), true, command);
-      assert.deepEqual(shellWriteEvidence(command, f.dir, ""), {
-        reads: ["git", "-C", checkout, sub, ...(output.includes("=") ? [output] : ["--output", safe])].map(word => ({ word, dir: f.dir })),
-        writes: [{ word: safe, dir: f.dir }],
-      }, command);
-    }
-    for (const targets of [[safe, protectedPath], [protectedPath, safe], [safe, safe]]) {
-      const command = `git -C ${checkout} ${sub} --output=${targets[0]} --output ${targets[1]}`;
-      assert.deepEqual(shellWriteEvidence(command, f.dir, "").writes, targets.map(word => ({ word, dir: f.dir })), command);
-    }
-    assert.deepEqual(shellWriteEvidence(`git -C ${checkout} ${sub} --output=${safe} 2> errors.txt`, f.dir, "").writes,
-      [{ word: "errors.txt", dir: f.dir }, { word: safe, dir: f.dir }]);
-    for (const suffix of [`--format '--output=${protectedPath}'`, `--format=--output=${protectedPath}`, `-- --output=${protectedPath}`]) {
-      const command = `git ${sub} ${suffix}`;
-      assert.equal(commandWrites(command, f.dir), false, command);
-      assert.deepEqual(shellWriteEvidence(command, f.dir, "").writes, [], command);
-    }
-  }
-  for (const command of [
-    `git diff --out=${safe}`, `git show --o ${safe}`, "git log --output", "git diff --output=",
-    `git diff --unknown --output=${safe}`, `git diff --unknown -- --output=${safe}`,
-    `git diff --output=${safe} --unknown`, `git -c diff.external=writer diff --output=${safe}`,
-    `git --unknown diff --output=${safe}`, `git diff --output=$DEST`, 'git diff --output="${DEST}"',
-    "git diff --output=/work/export*", "git diff --output=relative.patch",
-    `git -C ${checkout} diff --output=relative.patch`, "git -C one -C two diff --output=relative.patch",
-    "git -C '' diff --output=relative.patch", `env X=1 git diff --output=${safe}`, `X=1 git diff --output=${safe}`,
-    `cd $DEST; git diff --output=${safe}`, `git diff --output=${safe} > $DEST`,
-  ]) {
-    const evidence = shellWriteEvidence(command, f.dir, "");
-    assert.ok(evidence === undefined || evidence.uncertain === true, command);
-    assert.equal(commandWrites(command, f.dir), true, command);
-  }
-  for (const directory of ["-C one -C two", "-C ''", `-C ${checkout}`]) {
-    assert.deepEqual(shellWriteEvidence(`git ${directory} diff --output=${safe}`, f.dir, "").writes, [{ word: safe, dir: f.dir }]);
-  }
-});
-
-test("T44: reader operands and ordinary output-free commands remain data", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(commandWrites("curl -H '-o' -o result.txt https://example.invalid", f.dir), true);
-  assert.equal(commandWrites("git log --grep '--output=search' --output=result.txt", f.dir), true);
-  for (const command of [
-    "curl -fsSL https://example.invalid", "curl -H '-o' https://example.invalid",
-    "curl --header '--output=file' https://example.invalid", "curl --data '-o' https://example.invalid",
-    "curl -- https://example.invalid/-o", "git diff -- --output=file", "git show --format=--output=file",
-    "git log --grep '--output=result.txt'", "git show --format '--output=result.txt'",
-    "echo curl -o result.txt", "printf '%s' 'git diff --output=result.txt'", "openssl dgst -sha256 source.txt",
-  ]) assert.equal(commandWrites(command, f.dir), false, command);
-});
-
-test("T44: value-taking options and alternate output spellings preserve the write boundary", async t => {
-  const f = isolated(t, "claude"), root = join(f.dir, "logbook"); mkdirSync(root);
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  for (const command of [
-    `openssl dgst --out ${root}/ledger.tsv source.txt`,
-    `openssl dgst -hmac -out --out ${root}/ledger.tsv source.txt`,
-    `git diff --no-index --src-prefix '--' --output=${root}/ledger.tsv left.txt right.txt`,
-    `git show --out=${root}/ledger.tsv`,
-    `openssl dgst source.txt -out ${root}/ledger.tsv`, `openssl genpkey -algorithm RSA -out ${root}/ledger.tsv`,
-  ]) {
-    assert.equal(commandWrites(command, f.dir), true, command);
-  }
-  for (const command of ["openssl dgst -hmac -out source.txt", "openssl dgst -- --out", "openssl dgst out",
-    "openssl dgst -hmac -x -- -out",
-    "git diff --src-prefix -x -- --output=file",
-    "git diff --src-prefix --output=file", "git diff --stat -- --output=file"])
-    assert.equal(commandWrites(command, f.dir), false, command);
 });
 
 function isolated(t, provider) {
@@ -666,49 +535,11 @@ test("a mismatched core pin fails the build before replacing plugin files", (t) 
 test("check rejects a core change made only in the generated Codex plugin", (t) => {
   const dir = copyRepo("sage-stale-core-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const file = join(dir, "plugins/sage-codex/core/file-policy.mjs");
+  const file = join(dir, "plugins/sage-codex/core/hard-rules.mjs");
   writeFileSync(file, `${readFileSync(file, "utf8")}\n// A change in the built copy only.\n`);
   const checked = spawnSync(process.execPath, [join(dir, "scripts/check.mjs")], { encoding: "utf8" });
   assert.equal(checked.status, 1);
-  assert.match(checked.stderr, /plugins\/sage-codex\/core\/file-policy\.mjs: out of date/);
-});
-
-test("F-T114-3: shared write classification keeps executable stdin out of known writes and reader evidence", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites, shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  for (const command of [
-    "bash <<'EOF'\ngrep -n 'merge' *.md\nEOF",
-    "python3 - <<'EOF'\nimport subprocess\nsubprocess.run([\"gh\", \"pr\", \"merge\", \"41\"])\nEOF",
-    "cat script.txt | sh",
-  ]) {
-    assert.equal(commandWrites(command, f.dir), false, command);
-    assert.equal(shellWriteEvidence(command, f.dir, ""), undefined, "executable input is not proven reader data");
-  }
-  for (const command of ["cat <<'EOF' > src/a.mjs\nliteral\nEOF", "bash -c 'echo x > out'", "cat < input > output"])
-    assert.equal(commandWrites(command, f.dir), true, command);
-  assert.deepEqual(shellWriteEvidence("cat < input > output", f.dir, ""), {
-    reads: [{ word: "cat", dir: f.dir }, { word: "input", dir: f.dir }],
-    writes: [{ word: "output", dir: f.dir }],
-  });
-});
-
-test("F-T114-2: shared write evidence preserves redirect expansion in the isolated bundled core", async t => {
-  const f = isolated(t, "claude");
-  const { shellWriteEvidence } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  for (const target of ["~/.codex/sessions/private.jsonl", "$HOME/.codex/sage/private.json",
-    '"$HOME/.codex/sessions/private.jsonl"', "${HOME}/.codex/sage/private.json", "input*", "$(printf input)"]) {
-    assert.equal(shellWriteEvidence(`cat < ${target} > src/a.mjs`, f.dir, ""), undefined, target);
-  }
-  for (const target of ["'.codex/AGENTS.md'", "\".codex/AGENTS.md\""]) {
-    assert.deepEqual(shellWriteEvidence(`cat < ${target} > src/a.mjs`, f.dir, ""), {
-      reads: [{ word: "cat", dir: f.dir }, { word: ".codex/AGENTS.md", dir: f.dir }],
-      writes: [{ word: "src/a.mjs", dir: f.dir }],
-    });
-  }
-  assert.deepEqual(shellWriteEvidence("cat < '$HOME/input*' > src/a.mjs", f.dir, ""), {
-    reads: [{ word: "cat", dir: f.dir }, { word: "$HOME/input*", dir: f.dir }],
-    writes: [{ word: "src/a.mjs", dir: f.dir }],
-  });
+  assert.match(checked.stderr, /plugins\/sage-codex\/core\/hard-rules\.mjs: out of date/);
 });
 
 test("shared command extraction parses executable text in the isolated bundled core", async t => {
@@ -764,25 +595,23 @@ test("shared merge and push extraction applies the core push rules through the C
   for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push origin HEAD", "git push origin HEAD:topic", "git push --delete origin rewritten",
     "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
     "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
-    "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
+    "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main", "git push upstream topic", "git push origin '$BRANCH'",
+    "sh -c 'git push origin topic'", "eval git push origin topic", "git add -A && git commit -m x && git push -u origin topic"]) {
     assert.equal(policy.pushProblem(text, cwd), undefined, text);
   }
   assert.equal(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), undefined, "a cd and a -C");
   const refused = { main: /^work reaches main only through a pull request\./, force: /^sage mode never force-pushes\./, other: /\S/ };
   for (const [text, why] of [["git push origin main", "main"], ["git push origin HEAD:refs/heads/master", "main"], ["git push origin topic:main", "main"], ["sudo git push origin main", "main"],
     ["eval git push origin main", "other"], ["git push --all origin", "other"], ["git push -f origin rewritten", "force"], ["git push --force-with-lease origin rewritten", "force"],
-    ["sh -c 'git push -f origin rewritten'", "other"], ["git push origin +rewritten", "force"], ["git push --mirror origin", "other"], ["git push upstream topic", "other"],
-    ["git push -u --follow-tags origin topic", "other"], ["git push origin '$BRANCH'", "other"], ["git push 'origin", "other"], ["echo $(git push origin HEAD:main)", "main"]]) {
+    ["sh -c 'git push -f origin rewritten'", "other"], ["git push origin +rewritten", "force"], ["git push --mirror origin", "other"],    ["git push -u --follow-tags origin topic", "other"], ["git push 'origin", "other"], ["echo $(git push origin HEAD:main)", "main"]]) {
     assert.match(policy.pushProblem(text, cwd), refused[why], text);
   }
-  for (const text of ["sh -c 'git push origin topic'", "eval git push origin topic", "git switch main && git push origin HEAD"]) {
-    assert.match(policy.pushProblem(text, cwd), /command of its own/, text);
-  }
+  for (const text of ["git switch main && git push origin HEAD", "git config push.default matching && git push"]) assert.match(policy.pushProblem(text, cwd), /^the hook cannot see which branch this push sends.*Name the branch: git push -u origin <branch>\.$/, text);
   for (const text of ["git push origin topic:stable", "git push origin HEAD:refs/heads/stable", "git push origin topic:Stable", "sudo git push origin HEAD:stable"]) {
     assert.match(policy.pushProblem(text, cwd, { stable: () => true }), /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
     assert.equal(policy.pushProblem(text, cwd, { stable: () => false }), undefined, `${text}: the project's setting is off`);
   }
-  assert.match(policy.pushProblem("git push origin HEAD:stable", cwd, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
+  assert.equal(policy.pushProblem("git push origin HEAD:stable", cwd, { stable: () => { throw new Error("config.json is not a regular file"); } }), undefined, "a setting that the hook cannot read stops no push (T1563)");
   assert.equal(policy.pushProblem("git push origin HEAD:stable-notes", cwd, { stable: () => true }), undefined, "a branch whose name starts with stable");
   assert.match(api.createPushPolicy({ readGh: fakeGh, mainReason: "Use a reviewed pull request." }).pushProblem("git push origin main", cwd), /^Use a reviewed pull request\./);
   assert.equal(api.gitSubcommand(["-C", "folder", "-c", "x=y", "stash", "list"], 0), "stash");
@@ -800,12 +629,12 @@ test("T42: shared push policy recognizes executable spelling in the bundled core
   }
   assert.equal(policy.pushProblem("echo 'GIT push origin main'", cwd), undefined);
   for (const executable of ["GH", "Gh.exe", "/usr/bin/GH", "'C:\\Tools\\GH.EXE'"]) {
-    assert.match(policy.pushProblem(`${executable} repo sync`, f.dir), /gh repo sync writes a branch on GitHub/);
+    assert.match(policy.pushProblem(`${executable} repo sync acme/site`, f.dir), /gh repo sync writes a branch on GitHub/);
   }
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   for (const command of ["GIT push origin main", "Git.exe push --force origin Topic"]) {
     const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
-      tool_input: { command } }, { sage: true }, { touch() {} });
+      tool_input: { command } }, { sage: true }, { bind() {} });
     assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", command);
   }
 });
@@ -826,19 +655,12 @@ test("T815 repair: core's readers in the bundled core (F-T815-4, -6, -9, -16, -2
   const home = join(f.dir, "home"), root = join(home, ".claude", "sage"), shared = join(home, ".sage"), work = join(f.dir, "work"), link = join(f.dir, "link");
   for (const folder of [join(root, "p"), shared, work]) mkdirSync(folder, { recursive: true });
   symlinkSync(root, link);
-  const write = (command) => api.logbookWrite(command, work, [root, shared], home);
-  for (const [command, word] of [["rm -rf ~/.claude", "~/.claude"], ["mv ~/.claude ~/.claude.bak", "~/.claude"], [`rm -rf ${home}`, home], [`rm -rf ${home}/..`, `${home}/..`],
-    ["rm -rf ~/*", "~/*"], ["rm -rf /", "/"], [`find ${shared} -delete`, shared],
-    [`rsync -a --delete ${work}/ ${home}/`, `${home}/`], [`sudo rm -rf ${home}`, home],
-    ["chmod -R 000 ~/.claude/sage", "~/.claude/sage"], [`chmod -R 000 ${shared}`, shared], ["chown -R x ~/.sage", "~/.sage"],
-    [`chgrp -R staff ${root}/p`, `${root}/p`], [`cd ${shared} && chmod -R u+w .`, "u+w"]]) assert.equal(write(command), word, command);
-  for (const command of ["mv a.txt ~/", "rm -rf build", "rm *.log", `cp -R ${home}/.claude /tmp/x`, `chmod 644 ${home}/.claude`, `find ${work} -name '*.o' -delete`, "ls ~",
-    "find ~ -name '*.tmp' -delete", `find ${home} -name x -exec rm -rf {} +`, "chmod -R u+w ~", `chmod -R 000 ${home}`, `chown -R x ${home}/.claude`, `rm ${link}`, `unlink ${link}`]) {
-    assert.equal(write(command), undefined, command);
-  }
-  for (const [command, word] of [[`pushd ${root} && echo x >> tasks.json`, "tasks.json"],
-    [`pushd ${root} && rm -rf p`, "p"], [`pushd ${shared} && echo x > a.json`, "a.json"], [`pushd /usr && popd && pushd ${root} && rm x`, "x"]]) assert.equal(write(command), word, command);
-  assert.equal(write(`pushd ${root} && popd && echo x > tasks.json`), undefined, "popd goes back to the work folder");
+  const refused = (command) => api.hardRule({ kind: "shell", command, cwd: work }, { role: "chief", off: true, roots: [root, shared], folders: {}, env: { HOME: home } })?.rule;
+  for (const command of ["rm -rf ~/.claude", "mv ~/.claude ~/.claude.bak", `rm -rf ${home}`, `rm -rf ${home}/..`, "rm -rf ~/*", "rm -rf /", `find ${shared} -delete`, `rsync -a --delete ${work}/ ${home}/`, `sudo rm -rf ${home}`,
+    "chmod -R 000 ~/.claude/sage", `chmod -R 000 ${shared}`, "chown -R x ~/.sage", `chgrp -R staff ${root}/p`, `cd ${shared} && chmod -R u+w .`, `pushd ${root} && echo x >> tasks.json`, `pushd ${root} && rm -rf p`,
+    `pushd ${shared} && echo x > a.json`, `pushd /usr && popd && pushd ${root} && rm x`]) assert.equal(refused(command), "settings-write", command);
+  for (const command of ["mv a.txt ~/", "cp -R a ~/", "rsync -a a ~/", "tar -xf a.tar -C ~", "rm -rf build", "rm *.log", `cp -R ${home}/.claude /tmp/x`, `chmod 644 ${home}/.claude`, `find ${work} -name '*.o' -delete`, "ls ~", `rm ${link}`, `unlink ${link}`,
+    `pushd ${root} && popd && echo x > tasks.json`]) assert.equal(refused(command), undefined, command);
   for (const [command, method] of [["gh api -iXDELETE repos/o/r/x", "DELETE"], ["gh api -iX DELETE repos/o/r/x", "DELETE"], ["gh api -iX POST repos/o/r/x", "POST"], ["gh api -i repos/o/r", "GET"], ["gh api -f a=b repos/o/r/x", "POST"],
     ["gh api -X PATCH repos/o/r/x -t -XGET", "PATCH"], ["gh api -X DELETE repos/o/r/x -itXGET", "DELETE"], ["gh api -X PUT repos/o/r/x -H --method=GET", "PUT"],
     ["gh api repos/o/r/x -q -fa=b", "GET"], ["gh api -X PATCH repos/o/r/x --template=-XGET", "PATCH"], ["gh api -X PATCH repos/o/r/x --hostname -XGET", "PATCH"]]) {
@@ -848,6 +670,7 @@ test("T815 repair: core's readers in the bundled core (F-T815-4, -6, -9, -16, -2
   assert.equal(policy.mergeRun("gh pr merge 1 && echo 'x", work)?.problem, "the hook cannot read this command (an open quote), so it refuses it. Close each quote, substitution and heredoc. Its text names a merge. Merge only with gh pr merge <n> --squash --delete-branch --match-head-commit <sha>, as a command of its own.");
 });
 
+const FAULT = (n) => new RegExp(`^sage: the hook could not check this call .* the call can touch hard rule ${n}, so the hook refuses it\\. Reinstall or update the sage plugin`);
 test("shared merge and push extraction keeps transitive module failures closed and broken-state merge diagnostics", async t => {
   for (const missing of ["core/push-policy.mjs", "core/pull-request.mjs"]) {
     const f = isolated(t, "claude");
@@ -855,10 +678,9 @@ test("shared merge and push extraction keeps transitive module failures closed a
     const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
     for (const sage of [false, true]) for (const tool_name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run"]) {
       for (const actor of [{}, { agent_id: "fixture-child" }]) {
-        const output = hook.handle({ hook_event_name: "PreToolUse", tool_name,
-          tool_input: { command: "gh api repos/o/r/git/refs -f ref=refs/heads/main" }, ...actor }, { sage }, {});
-        assert.equal(output?.hookSpecificOutput?.permissionDecision, "deny", `${missing}: ${tool_name}`);
-        assert.match(output.hookSpecificOutput.permissionDecisionReason, /command modules could not load/);
+        const why = (command) => hook.handle({ hook_event_name: "PreToolUse", tool_name, tool_input: { command }, ...actor }, { sage }, {})?.hookSpecificOutput?.permissionDecisionReason;
+        assert.equal(why("npm test"), undefined, `${missing}: ${tool_name}`);
+        if (sage) assert.match(why("gh api repos/o/r/git/refs -f ref=refs/heads/main") ?? "passed", FAULT(2), `${missing}: ${tool_name}`);
       }
     }
   }
@@ -870,32 +692,6 @@ test("shared merge and push extraction keeps transitive module failures closed a
   assert.deepEqual(hook.mergeRun(candidate, f.dir), { pr: "012", sha }, "a broken state tool preserves the old diagnostic order");
   const output = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: candidate } }, { sage: true, autopilot: true }, {});
   assert.match(output.hookSpecificOutput.permissionDecisionReason, /the merge check refuses: it could not run \(fixture broken state tool\)/);
-});
-
-test("shared file and mode extraction applies the chief edit rule in the isolated bundled core", async t => {
-  const f = isolated(t, "claude");
-  const api = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(api.chiefEditDenied({ sage: true, chief: true }), true);
-  for (const context of [{ sage: true, chief: false }, { sage: false, chief: true }, { sage: false, chief: false }]) {
-    assert.equal(api.chiefEditDenied(context), false);
-  }
-  for (const context of [{}, { sage: true }, { sage: "on", chief: true }]) assert.throws(() => api.chiefEditDenied(context), /Invalid edit policy context/);
-  const adapter = await import(pathToFileURL(join(f.plugin, "hooks/file-policy.mjs")));
-  assert.equal(adapter.chiefEditDenied({ sage: true, chief: true }), true);
-  assert.equal(adapter.chiefEditDenied({ sage: true, chief: false }), false);
-  const hooks = join(f.dir, "hook-state");
-  mkdirSync(hooks);
-  for (const sage of [true, 1, "on", false, 0, ""]) for (const tool_name of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
-    writeFileSync(join(hooks, "fixture.json"), JSON.stringify({ sage }));
-    const result = spawnSync(process.execPath, [join(f.plugin, "hooks/sage-hook.mjs")], {
-      input: JSON.stringify({ session_id: "fixture", hook_event_name: "PreToolUse", tool_name, cwd: f.dir,
-        tool_input: { file_path: join(f.dir, "sample.txt"), notebook_path: join(f.dir, "sample.ipynb") } }),
-      encoding: "utf8", env: { ...process.env, SAGE_HOOKS_STATE: hooks, SAGE_HOME: join(f.dir, "logbooks") },
-    });
-    assert.equal(result.status, 0, result.stderr);
-    const output = JSON.parse(result.stdout || "{}");
-    assert.equal(output.hookSpecificOutput?.permissionDecision, sage ? "deny" : undefined, `${tool_name}: persisted sage=${JSON.stringify(sage)}`);
-  }
 });
 
 test("shared mode phrases match only a whole message, in the isolated bundled core (T240)", async t => {
@@ -929,27 +725,19 @@ test("shared mode phrases match only a whole message, in the isolated bundled co
   assert.equal(adapter.exactPhrase("sage mode please"), null);
 });
 
-test("shared file and mode extraction refuses active edits when the file policy is missing", async t => {
-  for (const missing of ["hooks/file-policy.mjs", "core/file-policy.mjs"]) {
-    const f = isolated(t, "claude");
-    rmSync(join(f.plugin, missing), { force: true });
-    const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-    for (const tool_name of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
-      const input = { hook_event_name: "PreToolUse", tool_name, cwd: f.dir, tool_input: { file_path: join(f.dir, "sample.txt"), notebook_path: join(f.dir, "sample.ipynb") } };
-      const output = hook.handle(input, { sage: true }, {});
-      assert.equal(output?.hookSpecificOutput?.permissionDecision, "deny", `${missing}: ${tool_name}`);
-      assert.match(output.hookSpecificOutput.permissionDecisionReason, /file policy cannot load/);
-      assert.equal(hook.handle(input, { sage: false }, {}), undefined);
-    }
-    if (missing.startsWith("core/")) {
-      const output = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "gh api repos/o/r/git/refs -f ref=refs/heads/main" } }, { sage: false }, {});
-      assert.equal(output?.hookSpecificOutput?.permissionDecision, "deny");
-      assert.match(output.hookSpecificOutput.permissionDecisionReason, /command modules could not load/);
-      const read = (file_path) => hook.handle({ hook_event_name: "PreToolUse", tool_name: "Read", cwd: f.dir, tool_input: { file_path } }, { sage: false }, {});
-      assert.match(read("~/.config/sage-board/board.json")?.hookSpecificOutput?.permissionDecisionReason ?? "passed", /^sage: the board config rule \(T229\) could not load/);
-      assert.equal(read(join(f.dir, "sample.txt")), undefined);
-    }
+test("shared core failure: with a core module missing, a call that can touch a hard rule is refused, and every other call goes on (T1563)", async t => {
+  const f = isolated(t, "claude");
+  rmSync(join(f.plugin, "core/hard-rules.mjs"));
+  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
+  const call = (tool_name, tool_input, sage) => hook.handle({ hook_event_name: "PreToolUse", tool_name, cwd: f.dir, tool_input }, { sage }, {})?.hookSpecificOutput?.permissionDecisionReason;
+  for (const tool_name of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
+    const input = (name) => ({ file_path: join(f.dir, name), notebook_path: join(f.dir, name) });
+    assert.equal(call(tool_name, input("sample.txt"), true), undefined, tool_name);
+    assert.match(call(tool_name, input(".claude/settings.json"), true) ?? "passed", FAULT(1), tool_name);
+    assert.equal(call(tool_name, input(".claude/settings.json"), false), undefined, `a plain session: ${tool_name}`);
   }
+  assert.match(call("Bash", { command: "gh api repos/o/r/git/refs -f ref=refs/heads/main" }, true) ?? "passed", FAULT(2));
+  assert.equal(call("Read", { file_path: join(f.dir, "sample.txt") }, true), undefined);
 });
 
 test("shared file and mode extraction clears cached autopilot before tool checks when the mode policy is missing", async t => {
@@ -964,7 +752,7 @@ test("shared file and mode extraction clears cached autopilot before tool checks
     assert.equal(state.autopilot, false, missing);
     assert.equal(state.sage, true, "the existing Sage restrictions stay active");
     assert.equal(output?.hookSpecificOutput?.permissionDecision, "deny");
-    assert.match(output.hookSpecificOutput.permissionDecisionReason, missing.startsWith("core/") ? /command modules could not load/ : /autopilot is off/);
+    assert.match(output.hookSpecificOutput.permissionDecisionReason, missing.startsWith("core/") ? FAULT(2) : /autopilot is off/);
     for (const sage of [false, true]) {
       const state = { sage, given: true, autopilot: true };
       const output = hook.handle({ hook_event_name: "UserPromptSubmit", prompt: "sage mode", cwd: f.dir }, state, {});
@@ -1246,7 +1034,7 @@ test("shared command reader preserves substitutions pipelines and heredoc struct
   assert.equal(rows[0].host.cmd, rows[1]);
   assert.equal(rows[0].host.index, 2);
   assert.equal(rows[1].pipeTo, rows[2]);
-  assert.deepEqual(rows[2].redirects, [">out"]);
+  assert.deepEqual(rows[2].redirects, [{ operator: ">", target: "out", literal: true }]);
   assert.deepEqual(rows[3].bodies, ["$(not-a-command)"]);
   for (const broken of ["echo 'open", "cat <<END\nmissing", "echo $(git status", "case x in a) echo hi"]) {
     assert.throws(() => api.shellCommands(broken));
@@ -1269,23 +1057,6 @@ test("shared command reader resolves fake program paths without running them", a
   assert.deepEqual(rows[0].args, ["-ax"]);
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   assert.deepEqual(hook.programsRun(text, f.dir, bin), rows);
-});
-
-test("shared command policy failures deny recognized Claude command tools before native handling", async t => {
-  for (const missing of ["hooks/command-policy.mjs", "core/command-policy.mjs"]) {
-    const f = isolated(t, "claude");
-    assert.ok(existsSync(join(f.plugin, missing)));
-    rmSync(join(f.plugin, missing));
-    const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-    for (const sage of [false, true]) for (const tool_name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run"]) {
-      for (const actor of [{}, { agent_id: "fixture-child" }]) {
-        const output = hook.handle({ hook_event_name: "PreToolUse", tool_name,
-          tool_input: { command: "echo fixture" }, ...actor }, { sage }, {});
-        assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
-      }
-    }
-    assert.ok(hook.mergeRun("gh pr merge 1", f.dir)?.problem);
-  }
 });
 
 test("shared push policy validates its GitHub reader and message, and reads a GitHub repository only from a GitHub URL", async t => {
@@ -1365,86 +1136,6 @@ test("Codex hook state refuses a folder below a foreign-owned ancestor even when
     } finally { fs.lstatSync = original; syncBuiltinESMExports(); }
     assert.equal(existsSync(base), false, "another directory owner can replace the path despite safe-looking permission bits");
   }
-});
-
-test("shared protected paths check new files, ancestors, case folding and symlink parent traversal", async t => {
-  const f = isolated(t, "claude");
-  const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof fileWriteOutsideRoots, "function");
-  const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
-  mkdirSync(root); mkdirSync(cwd); mkdirSync(join(root, "nested"));
-  symlinkSync(join(root, "nested"), join(cwd, "linked"));
-  symlinkSync(join(root, "missing"), join(cwd, "dangling"));
-  const check = paths => fileWriteOutsideRoots({ paths, cwd, roots: [root] });
-  for (const path of [root, f.dir, join(root, "new.tsv"), join(f.dir, "LOGBOOK/new.tsv"),
-    "../logbook/new.tsv", "linked/../new.tsv", "dangling/new.tsv"])
-    assert.equal(check([path]), false, path);
-  assert.equal(check(["ordinary.txt", "../logbook-other/new.tsv"]), true);
-  assert.equal(check(["ordinary.txt", "../logbook/new.tsv"]), false);
-  assert.equal(existsSync(join(root, "new.tsv")), false);
-});
-
-test("shared protected paths refuse hard links, loops and invalid path context", async t => {
-  const f = isolated(t, "claude");
-  const { fileWriteOutsideRoots } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof fileWriteOutsideRoots, "function");
-  const root = join(f.dir, "logbook"), cwd = join(f.dir, "project");
-  mkdirSync(root); mkdirSync(cwd); writeFileSync(join(root, "ledger.tsv"), "fixed");
-  linkSync(join(root, "ledger.tsv"), join(cwd, "alias"));
-  symlinkSync("loop-b", join(cwd, "loop-a")); symlinkSync("loop-a", join(cwd, "loop-b"));
-  assert.equal(fileWriteOutsideRoots({ paths: ["alias"], cwd, roots: [root] }), false);
-  assert.throws(() => fileWriteOutsideRoots({ paths: ["loop-a"], cwd, roots: [root] }));
-  for (const input of [{ paths: ["x"], cwd, roots: [] }, { paths: ["x\0"], cwd, roots: [root] },
-    { paths: ["x"], cwd: "relative", roots: [root] }, { paths: [null], cwd, roots: [root] },
-    { paths: "x", cwd, roots: [root] }, { paths: Array(4097).fill("x"), cwd, roots: [root] },
-    { paths: Object.defineProperty([], 0, { get: () => "x", enumerable: true }), cwd, roots: [root] }])
-    assert.throws(() => fileWriteOutsideRoots(input));
-  assert.equal(readFileSync(join(root, "ledger.tsv"), "utf8"), "fixed");
-});
-
-test("shared shell write classification detects writes without executing payloads in either bundle", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof commandWrites, "function");
-  for (const command of [
-    "printf fixed > ledger.tsv", "cat <> ledger.tsv", "echo fixed >& ledger.tsv",
-    "cp source target", "rm target", "ln source target", "uniq source target", "less -o target source",
-    "sed -i s/a/b/ target", "perl -pi -e x target", "awk -i inplace x target",
-    "sort --out=target source", "find . -delete", "find . -exec touch target ;",
-    "node -e 'writeFileSync(\"target\",\"fixed\")'", "python -c 'open(\"target\",\"w\")'",
-    "source script", "eval fixed", "exec fixed", "Set-Content target fixed",
-    "Out-File target", "New-Item target", "echo $(touch target)", "echo fixed | tee target",
-  ]) assert.equal(commandWrites(command, f.dir), true, command);
-  for (const command of ["cat ledger.tsv", "echo touch target", "printf rm", "grep -e tee ledger.tsv",
-    "cat < ledger.tsv", "echo fixed >/dev/null", "echo fixed >&2", "ls .", "jq . ledger.json"])
-    assert.equal(commandWrites(command, f.dir), false, command);
-  assert.equal(existsSync(join(f.dir, "target")), false);
-  assert.equal(existsSync(join(f.dir, "ledger.tsv")), false);
-});
-
-test("shared shell reader options preserve option values in either bundle", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof commandWrites, "function");
-  for (const command of ["rg --pre cat x", "rg --pre-glob '*.txt' x", "rg --search-zip x", "rg -z x",
-    "rg --hostname-bin program x", "file -C -m magic", "file --comp magic", "file -z ordinary",
-    "diff --paginate left right", "diff --pa left right", "diff -l left right",
-    "env rg --pre cat x", "LANG=C rg --pre cat x", "f() { rg --pre cat x; }; f",
-    "rg() { :; }; command rg --pre cat x"])
-    assert.equal(commandWrites(command, f.dir), true, command);
-  for (const command of ["rg -e --pre x", "rg -e--pre x", "rg --regexp=--pre x", "rg -- --pre x",
-    "rg --no-pre x", "file -m --compile ordinary", "file -- --compile", "diff -L --paginate left right",
-    "diff --label=--paginate left right", "diff -- --paginate right", "echo rg --pre cat x"])
-    assert.equal(commandWrites(command, f.dir), false, command);
-});
-
-test("shared shell write classification refuses unreadable input in either bundle", async t => {
-  const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
-  assert.equal(typeof commandWrites, "function");
-  for (const command of ["echo 'unfinished", "$(unfinished", null, {}, undefined])
-    assert.equal(commandWrites(command, f.dir), true, JSON.stringify(command));
-  assert.equal(commandWrites("", f.dir), false);
 });
 
 
@@ -1650,14 +1341,8 @@ test("shared command reader keeps structured redirection targets across executio
     ['sh -c "printf fixed > \'&name\'"', ">", "&name"],
     ["f() { printf fixed; }; f > '&name'", ">", "&name"],
   ]) {
-    const legacy = programsRun(command, f.dir, "", { redirectEvidence: true });
-    const detailed = programsRun(command, f.dir, "", { redirectEvidence: true, redirectParts: true });
-    assert.equal(detailed.length, 1, command);
-    assert.equal(detailed[0].operator, operator, command);
-    assert.equal(detailed[0].target, target, command);
-    assert.deepEqual(detailed.map(({ operator, target, ...rest }) => rest), legacy);
-    assert.equal(Object.hasOwn(legacy[0], "operator"), false);
-    assert.equal(Object.hasOwn(legacy[0], "target"), false);
+    const { redirects } = programsRun(command, f.dir, "", { contextEvidence: true });
+    assert.deepEqual(redirects.map(({ operator, target, dir }) => ({ operator, target, dir })), [{ operator, target, dir: f.dir }], command);
   }
 });
 
@@ -1679,18 +1364,19 @@ test("Codex direct patch targets refuse header whitespace that native parsing re
 
 test("shared write classification preserves numeric and device-like redirection targets", async t => {
   const f = isolated(t, "claude");
-  const { commandWrites } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
+  const { hardRule } = await import(pathToFileURL(join(f.plugin, "core/index.mjs")));
   const root = join(f.dir, "logbook"), cwd = join(f.dir, "project"); mkdirSync(root); mkdirSync(cwd);
+  const refused = (command) => Boolean(hardRule({ kind: "shell", command, cwd }, { role: "implementer", roots: [root], folders: {}, env: { HOME: join(f.dir, "home") } }));
   for (const name of ["&1", "&2", "&1-", "&-"]) {
     symlinkSync(join(root, "ledger.tsv"), join(cwd, name));
     const command = `printf fixed > '${name}'`;
-    assert.equal(commandWrites(command, cwd), true, command);
+    assert.equal(refused(command), true, command);
   }
   mkdirSync(join(cwd, ">")); symlinkSync(root, join(cwd, ">", "dev"));
   const command = "printf fixed > '>/dev/null'";
-  assert.equal(commandWrites(command, cwd), true, command);
+  assert.equal(refused(command), true, command);
   for (const command of ["printf fixed >&1", "printf fixed 2>&2", "printf fixed > /dev/null"])
-    assert.equal(commandWrites(command, cwd), false, command);
+    assert.equal(refused(command), false, command);
   assert.equal(existsSync(join(root, "ledger.tsv")), false);
   assert.equal(existsSync(join(root, "null")), false);
 });

@@ -176,8 +176,8 @@ test("the Claude hook prints its answer before the beat, so a beat that never re
     'fs.writeFileSync = function (path, ...rest) { if (String(path).includes("/live/C")) process.exit(0); return write.call(this, path, ...rest); };',
     "syncBuiltinESMExports();",
   ].join("\n"));
-  const out = claudeEvent({ ...w, env: { ...w.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` } }, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(w.project, "x"), old_string: "a", new_string: "b" } });
-  assert.equal(out?.hookSpecificOutput?.permissionDecision, "deny", "a chief in sage mode changes no files, and the deny is out before the beat");
+  const out = claudeEvent({ ...w, env: { ...w.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` } }, { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git stash drop" } });
+  assert.equal(out?.hookSpecificOutput?.permissionDecision, "deny", "hard rule 3 holds for the chief, and the deny is out before the beat");
 });
 
 test("a live folder that is a link gets no write, and the hook still allows the call", (t) => {
@@ -755,7 +755,7 @@ test("T1173: the board model marks a running run of a stopped session lost, and 
   const [headline, ...rest] = renderBoardText(model).split("\n");
   assert.equal(headline, "Problem: project: the implementer agent of task T1 stopped without a report, and no live chief starts it again.", "T1396: the first line is the one answer, about the stopped chief's agent only");
   const chiefLines = rest.filter((line) => /chief/i.test(line));
-  assert.deepEqual(chiefLines, [`- A Claude chief stopped at ${hhmm} with 1 open task. The next chief that works in this project picks it up.`], "the chat digest has one Needs you line for the stopped chief, and none for the live one (T1217)");
+  assert.deepEqual(chiefLines, [`- A Claude chief stopped at ${hhmm} with 1 open task. It stays open until a free session takes it. To move it now, tell any chat to take it.`], "the chat digest has one Needs you line for the stopped chief, and none for the live one (T1217)");
 });
 
 function modeOnWith(t, others) {
@@ -782,12 +782,12 @@ test("T1173: the sage mode on line says that no other session works here when no
 
 for (const [name, say] of [["Claude", claudeSay], ["Codex", codexSay]]) test(`T1173: ${name}: the sage mode on line names the one other live session, its tasks and agents, and the free agents`, (t) => {
   const w = modeOnWith(t, [{ provider: "claude", ago: MINUTE, tasks: 2, agents: 1 }]);
-  assert.equal(modeOnLine(say(w, "sage mode")), "sage: a Claude session C1 also works on this project: 2 tasks, 1 agent. Each session keeps its own tasks. You share 40 agents; 39 are free. Tell the user this in one line.");
+  assert.equal(modeOnLine(say(w, "sage mode")), "sage: a Claude session C1 also works on this project: 2 tasks, 1 agent. You share one list of work: sage pickup shows the tasks that are free. You share 40 agents; 39 are free. Tell the user this in one line.");
 });
 
 test("T1173: the sage mode on line names 2 other live sessions, and not an ended one", (t) => {
   const w = modeOnWith(t, [{ provider: "claude", ago: MINUTE, tasks: 14, agents: 3 }, { provider: "codex", ago: 2 * MINUTE, tasks: 2, agents: 1 }, { provider: "claude", ago: 9 * HOUR, tasks: 1 }]);
-  assert.equal(modeOnLine(claudeSay(w, "sage mode")), "sage: 2 other sessions also work on this project: Claude session C1 (14 tasks, 3 agents) and Codex session C2 (2 tasks, 1 agent). Each session keeps its own tasks. You share 40 agents; 36 are free. Tell the user this in one line.");
+  assert.equal(modeOnLine(claudeSay(w, "sage mode")), "sage: 2 other sessions also work on this project: Claude session C1 (14 tasks, 3 agents) and Codex session C2 (2 tasks, 1 agent). You share one list of work: sage pickup shows the tasks that are free. You share 40 agents; 36 are free. Tell the user this in one line.");
 });
 
 function beatsDue(w) {

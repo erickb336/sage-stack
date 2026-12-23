@@ -7,7 +7,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const PREFIX = "plugins/sage-codex/";
 const USAGE = "usage: sage.mjs verify-install --commit <full40hexSHA> --project <absolute assigned project>";
 
-export function verificationOptions(args) {
+function verificationOptions(args) {
   if (args.length !== 5 || args[0] !== "verify-install") return undefined;
   const options = {};
   for (let i = 1; i < args.length; i += 2) {

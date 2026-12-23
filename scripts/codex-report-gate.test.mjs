@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { tname } from "./task-names.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -293,7 +293,7 @@ test("T552: a reviewer under a lead has its report bound and kept, so that it ba
   assert.match(verdict(other).stderr, new RegExp(`^sage: ${other} has no kept report`), "a child under another task's lead backs no verdict");
 });
 
-test("F-T551-7: after a spawn with no checked brief, a lead gets the steps that it can take: no message, a fresh agent on a new run", () => {
+test("F-T551-7: after a spawn with no checked brief, a lead is told to check the next brief; its agent works on", () => {
   const project = mkdtempSync(join(dir, "warn-project-"));
   spawnSync("git", ["init", "-q", project]);
   assert.equal(spawnSync("node", [TOOL, "init", "--project", project], { encoding: "utf8", env: ENV }).status, 0);
@@ -303,9 +303,9 @@ test("F-T551-7: after a spawn with no checked brief, a lead gets the steps that 
   };
   const lead = warn({ agent_id: "agent-1" });
   assert.match(lead, /^sage: sage_qa_t1_r7 started with no checked brief: no brief is on record/);
-  assert.match(lead, /A lead sends no message, so this agent stays without the note\. Stop it with `interrupt_agent`, end its run as failed with the sage tool `run_done`, add a new run with `run_add`, run the sage tool `brief` with the new run's task name/);
+  assert.match(lead, /It works from the brief of its first message\. Before the next spawn, run the sage tool `brief` with the task name and the whole brief\. sage_qa_t1_r7 started without fork_turns/);
   assert.doesNotMatch(lead, /with `send_message`/);
-  assert.match(warn({}), /then send the agent the fixed brief with `send_message`\.$/, "the chief's steps stay");
+  assert.match(warn({}), /then send the agent the fixed brief with `send_message`\./, "the chief's steps stay");
 });
 
 test("T560: a review child's unreadable report gets one fix chance at its first stop, as in the Claude stop gate", () => {
@@ -318,7 +318,7 @@ test("T560: a review child's unreadable report gets one fix chance at its first 
   for (const role of ["implementer", "arena_judge"]) assert.equal(gate(stop({ agent_transcript_path: transcript(`/root/sage_${role}_t12_r40`), last_assistant_message: unreadable })).decision, undefined, `${role} backs no verdict, so it is not read`);
 });
 
-test("T947: a review or QA child's medium or high finding carries a proof that the proof check can rerun: the first stop without one, or with a refused one, gets one fix chance", () => {
+test("T947: a review or QA child's medium or high finding carries a proof that the proof check can rerun: the first stop without one gets one fix chance", () => {
   const stopOf = (message, again = false, path = "/root/sage_code_reviewer_t12") => gate(stop({ agent_transcript_path: transcript(path), last_assistant_message: message, stop_hook_active: again }));
   const report = (finding) => FULL.replace("RESULT PASS", "RESULT FINDINGS").replace("FINDINGS none", `FINDINGS\n${finding}`);
   const RULE = /\. Under each medium or high finding, give its proof on indented lines: proof: <one command, run from the repository root of the head> and saw: <the one output line that shows the problem>, or proof: screenshot <path> and steps: <the url and the actions>\./;
@@ -326,14 +326,7 @@ test("T947: a review or QA child's medium or high finding carries a proof that t
     ["- K1 medium a.js:1 an empty name saves a row", /^sage: K1 is medium and has no proof line\./],
     ["- K1 high a.js:1 a crash\n  proof: npm test", /^sage: K1's proof has no saw line\./],
     ["- K1 medium a page\n  proof: screenshot /tmp/r40/a.png", /^sage: K1's proof has no steps line\./],
-    ["- K1 medium a.js:1 a stuck job\n  proof: kill 1\n  saw: done", /^sage: K1's proof "kill 1" is refused: an agent never signals or controls a real process/],
-    ["- K1 medium a.js:1 a stuck job\n  proof: /bin/ps -ax\n  saw: node", /^sage: K1's proof "\/bin\/ps -ax" is refused: a proof never reads the real process list, so "\/bin\/ps" is refused: the proof check reruns the proof/],
-    ["- K1 medium a.js:1 a bad file\n  proof: npm test > out.txt\n  saw: not ok 1", /^sage: K1's proof "npm test > out\.txt" is refused: it writes outside the scratch folder\./],
     ["- K1 low a.js:1 a nit\n- K2 medium a.js:2 a bad value", /^sage: K2 is medium and has no proof line\./],
-    ...["git reset --hard", "git clean -fdx", "git -C /Users/x/repo log", "npm test && git branch -D claude/t12", "git worktree add /tmp/w HEAD"].map((proof) =>
-      [`- K1 medium a.js:1 a bad value\n  proof: ${proof}\n  saw: not ok 1`, /^sage: K1's proof ".*" is refused: a proof runs git only to read its own working copy: git status, log, show, diff, rev-parse, ls-files, grep, cat-file, blame, with no -C, -c, --git-dir, --work-tree or --output\./]),
-    ["- K1 medium a.js:1 a bad value\n  proof: node -e \"console.log(1)\"\n  saw: 1", /^sage: K1's proof "node -e \\"console\.log\(1\)\\"" is refused: it runs inline code \(such as node -e or sh -c\), which the gate cannot check: put the script in a file in your scratch folder, and run that file\./],
-    ["- K1 medium a.js:1 a bad file\n  proof: `npm test > out.txt`\n  saw: not ok 1", /^sage: K1's proof "npm test > out\.txt" is refused: it writes outside the scratch folder\./],
   ]) {
     for (const path of ["/root/sage_code_reviewer_t12", "/root/sage_qa_t12", "/root/sage_ux_reviewer_t12", "/root/sage_security_reviewer_t12"]) {
       const first = stopOf(report(finding), false, path);
@@ -344,6 +337,7 @@ test("T947: a review or QA child's medium or high finding carries a proof that t
     }
   }
   for (const finding of ["- K1 low a.js:1 a nit", "- K1 medium a.js:1 an empty name saves a row\n  proof: node --test test/form.test.mjs > /tmp/r40/out.txt\n  saw: not ok 3 an empty name is refused",
+    "- K1 medium a.js:1 an empty name saves a row\n  proof: node --test test/form.test.mjs\n  saw: not ok 3 an empty name is refused",
     "- K1 high a page\n  proof: screenshot /tmp/r40/a.png\n  steps: open http://localhost:5173/form, press Save",
     "- K1 medium a.js:1 a bad value\n  proof: `git --no-pager diff HEAD~1 -- a.js`\n  saw: +const a = 1", "- K1 medium a.js:1 a bad value\n  proof: git grep -n TODO a.js\n  saw: a.js:1:TODO"]) assert.deepEqual(stopOf(report(finding)), {}, finding);
   assert.deepEqual(stopOf(report("- K1 medium a.js:1 a bad value"), false, "/root/sage_implementer_t12"), {}, "an implementer's report is not read");
@@ -461,7 +455,7 @@ test("T925, T946: each role gets its principles, approval guidance and report, a
   const texts = Object.fromEntries(Object.keys(ROLE_PRINCIPLES).map(name =>
     [name, name === "chief-of-staff" ? chiefText() : renderRole(name)]));
   const { qa, lead, "chief-of-staff": chief } = texts;
-  const part = qa.slice(qa.indexOf("\n# The principles of your role\n"), qa.indexOf("\n# The sage report\n"));
+  const part = qa.slice(qa.indexOf("\n# The principles of your role\n"), qa.indexOf("\n# The review report\n"));
   assert.deepEqual([...part.matchAll(/^## (.+)$/gm)].map(([, t]) => t), ["Prove it works", "Test behaviour, not implementation", "Explain the number"]);
   assert.match(part, /^\n# The principles of your role\n\n## Prove it works\n\nVerify the result by checking the real thing directly\./);
   const all = [...new Set(Object.values(ROLE_PRINCIPLES).flat())];
@@ -503,15 +497,15 @@ test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other 
   assert.match(lead, /Call `wait_agent` again until that helper's report comes\./);
   assert.match(lead, /Save the whole report verbatim with `pages`/);
   for (const tool of ["run_add", "run_done", "brief", "finding_add", "finding_triage", "finding_close", "round", "verdict", "task_set"]) assert.ok(lead.includes(`\`${tool}\``), tool);
-  assert.match(lead, /The gate refuses `send_message`, `followup_task` and `send_input` from a lead/);
+  assert.doesNotMatch(lead, /The gate refuses `(?:send_message|resume_agent)`|30 minutes/);
   const ciRepair = join(ROOT, "plugins/sage-codex/core/references/ci-repair.md");
   assert.ok(lead.includes("give `checks-fail` with `task`, `sha` (that head), `cycle` and `pr`, and no `run` " +
     `(see [the CI repair](<${ciRepair}>)). The \`checks-pass\` verdict is the chief's.`));
   assert.match(lead, /the findings with `finding_add` [^\n]*, then `run_done`, then the `verdict` after the proof check and the triage/, "F-T1488-4: the order of helper-gaps");
-  assert.match(lead, /the gate refuses your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
+  assert.match(lead, /the sage tools refuse your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
   assert.match(lead, /`collab spawn failed: agent thread limit reached` means that no thread is free/);
   assert.doesNotMatch(lead, /\{\{|<role\.mjs>/);
-  assert.deepEqual(named(lead).filter((name) => !V2.includes(name) && !MCP.includes(name)), ["send_input", "resume_agent"], "each tool that the steps name exists on v2");
+  assert.deepEqual(named(lead).filter((name) => !V2.includes(name) && !MCP.includes(name)), [], "each tool that the steps name exists on v2");
   assert.match(lead, /stop it with `interrupt_agent`, end its run as failed/);
   assert.match(lead, /wait for a helper that runs, then call `spawn_agent` again/);
   assert.match(lead, /For an implementer, also give `branch`, the task's branch\./);
@@ -539,7 +533,7 @@ test("T553: the helper name of a lead's steps is one that keeps the helper's rep
   const under = (child) => reviewChild({ id: "thread-1", agent_path: `/root/sage_lead_t12_r40/${child}` });
   assert.deepEqual(under(name), { role: "code-reviewer", task: "T12", run: "R41", thread: "thread-1" });
   assert.equal(under(name.replace(/_r\d+$/, "")), undefined, "the warning in the steps: no run, no kept report");
-  assert.match(text, /A name with no run still starts, but sage keeps no report for that run, and no verdict can use it/);
+  assert.match(text, /A name in another form, or with no run, still starts, but sage keeps no report for that run, and no verdict can use it/);
 });
 
 test("T83 public role allowlist rejects aliases and file paths without reading them", () => {
@@ -727,4 +721,20 @@ test("T969: a later stop whose record ends in a half-written line keeps the coun
   assert.deepEqual(gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: FULL })), {});
   ok("run", "done", lead, "--status", "blocked", "--report", "pages/report.md");
   assert.deepEqual(tokensOf(lead), ["25811", "measured"]);
+});
+
+test("T1560: a review child that stops while the logbook is busy says that its report is kept but not recorded yet, and the next write records it", () => {
+  const { ok, head, child, clean, begin, end } = reviewProject("codex/t1-a"), book = ok("logbook"), lock = join(book, ".lock");
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
+  ok("task", "T1", "set", "branch=codex/t1-a", "state=briefed");
+  for (const state of ["building", "reviewing"]) ok("task", "T1", "set", `state=${state}`);
+  const run = ok("run", "add", "T1", "--role", "code-reviewer").split(" ")[0], file = child(`/root/sage_code_reviewer_t1_${run.toLowerCase()}`);
+  begin(file);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "held"), "another session");
+  assert.match(end(file, `${clean} head ${head}`).systemMessage ?? "", new RegExp(`^sage: ${run}'s report is kept, but not recorded yet \\(the next write of any session records it\\): the logbook is busy: `));
+  rmSync(lock, { recursive: true });
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small");
+  assert.match(ok("run", "done", run, "--status", "done", "--tokens", "5000"), /recorded it at its stop, from its report · added tokens$/);
+  assert.deepEqual(readFileSync(join(book, "ledger.tsv"), "utf8").trim().split("\n").slice(1).map((row) => row.split("\t")).map((row) => [row[3], row[5]]), [["review-clean", run]]);
 });

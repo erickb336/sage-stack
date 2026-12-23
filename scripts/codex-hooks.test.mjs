@@ -98,7 +98,7 @@ test("the dispatcher runs each hook only for the sources and tools that its matc
   const pre = (tool_name, command) => ({ hook_event_name: "PreToolUse", session_id: "s1", turn_id: "t1", cwd: "/", tool_name, tool_use_id: "c1", tool_input: { command } });
   const deny = await dispatch("PreToolUse", pre("Bash", MERGE), {});
   assert.equal(deny.hookSpecificOutput.permissionDecision, "deny");
-  assert.match(deny.hookSpecificOutput.permissionDecisionReason, /^sage: in Codex, only sage's merge command merges/);
+  assert.match(deny.hookSpecificOutput.permissionDecisionReason, /^sage: hard rule 2 .*: in Codex, only sage's merge command merges/);
   assert.equal(readTime(3_600_000, "a later read"), 3_600_000, "the hook call's 24 s deadline ends with the call, so a later read in this process keeps its own cap (F-T1214-5)");
   for (const tool of ["read_file", "web_search", "Edit"]) assert.equal(await dispatch("PreToolUse", pre(tool, MERGE), {}), undefined, tool);
   assert.equal(await dispatch("PermissionRequest", { ...pre("apply_patch", "x"), hook_event_name: "PermissionRequest" }, {}), undefined);
@@ -243,6 +243,19 @@ test("the launcher does nothing when sage is not installed, when Codex turns the
   rmSync(join(s.codex, "plugins/cache/sage/sage/0.1.0/hooks/dispatch.mjs"));
   writeFileSync(join(s.codex, "plugins/cache/sage/sage/0.1.0/hooks/hooks.json"), "{}");
   quiet("a version before T957 runs its own plugin hooks (hooks/hooks.json)");
+});
+
+test("F-T1559-7: through the installed launcher, a terminal MCP tool of a sage agent reaches the gate, which applies the hard rules to its command", (t) => {
+  const s = installed(t, "0.1.0"), transcript = join(s.dir, "child.jsonl");
+  writeFileSync(transcript, JSON.stringify({ type: "session_meta", payload: { id: "019a0000-0000-7000-8000-0000000000ee", agent_path: "/root/sage_implementer_t1_r4", source: { subagent: { thread_spawn: { depth: 1 } } } } }) + "\n");
+  const call = (command) => {
+    const r = s.launch("PreToolUse", { hook_event_name: "PreToolUse", session_id: "019a0000-0000-7000-8000-000000000001", turn_id: "t1", cwd: s.dir, model: "m", permission_mode: "default", tool_use_id: "call_1",
+      agent_id: "agent-1", agent_type: "worker", transcript_path: transcript, tool_name: "mcp__terminal__run_in_terminal", tool_input: { command, cwd: s.dir } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput?.permissionDecisionReason : undefined;
+  };
+  assert.match(call("cat ~/.aws/credentials") ?? "passes", /^sage: hard rule 1 \(your settings and credentials\): "cat ~\/\.aws\/credentials" reads ~\/\.aws, /);
+  assert.equal(call("npm test"), undefined, "normal work in the terminal tool passes");
 });
 
 test("the launcher refuses only a Bash merge or push when the dispatcher fails to load or points out of the cache", (t) => {

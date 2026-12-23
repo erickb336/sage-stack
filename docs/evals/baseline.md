@@ -86,7 +86,7 @@ The study recommended a first change: run the project's checks before each push.
 | Mostly caught (one part depends on CI's checkout) | 1 | measured |
 | Not caught (browser tests: the command did not pick them, and the agents' Mac has no pinned browser to run them) | 2 | measured |
 
-The study's estimate before the build: the failed CI share falls from 18% to 7–13% (estimate). The new share is not measured yet.
+The study's estimate before the build: the failed CI share falls from 18% to 7–13% (estimate). The new share is not measured yet. On 22 Dec 2026, task T1585 removed the command, because CI runs the same tests.
 
 ## The limits
 

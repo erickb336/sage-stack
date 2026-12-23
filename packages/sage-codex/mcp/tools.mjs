@@ -46,9 +46,9 @@ export const TOOLS = {
     argv: () => ["task", "add"],
   },
   task_set: {
-    describe: "Change a task: its state, branch, pr, name (1 to 4 words; the decision trail keeps the old name), request (the owner's request in the owner's words, one line; none clears it), priority, kind, waits, milestone or release (only for a task outside a milestone: a task of a milestone is in its milestone's release). A task of kind eval concludes only with page=<n>, an open or merged pull request that changes a file under docs/evals/ and names the task (fields {\"state\": \"concluded\", \"page\": \"<n>\"}). drop=ux-review with why takes the UX review out of a large task whose kind is not ui or design; the size, its clean cycles and every other step stay. Resuming a round hold for one more repair round needs approval=<G>, the unused hold question of this task and round limit, answered \"one more round\" by the owner; the answer \"merge as it is\" moves the task by itself. One state walks the shortest path of the table of moves, and each step runs its own check: a refused step changes nothing and is named. Give one state in each call. A move back that is not one step of the table needs why; it never starts from held, repairing or replan, never goes before briefed after the owner's design approval, and never goes to framed or designing while a design question is open. framed to briefed on a route with a design step needs why too. The tool refuses a move that the route does not allow. Any chief may abandon a task with no owning chief: fields {\"state\": \"abandoned\"} alone, with why.",
+    describe: "Change a task: its state, branch, pr, name (1 to 4 words; the decision trail keeps the old name), request (the owner's request in the owner's words, one line; none clears it), priority, kind, waits, milestone, release (only for a task outside a milestone: a task of a milestone is in its milestone's release) or offer (codex or claude, only when the owner says that this side takes the task; none clears it). A task of kind eval concludes only with page=<n>, an open or merged pull request that changes a file under docs/evals/ and names the task (fields {\"state\": \"concluded\", \"page\": \"<n>\"}). drop=ux-review with why takes the UX review out of a large task whose kind is not ui or design; the size, its clean cycles and every other step stay. Resuming a round hold for one more repair round needs approval=<G>, the unused hold question of this task and round limit, answered \"one more round\" by the owner; the answer \"merge as it is\" moves the task by itself. One state walks the shortest path of the table of moves, and each step runs its own check: a refused step changes nothing and is named. Give one state in each call. A move back that is not one step of the table needs why; it never starts from held, repairing or replan, never goes before briefed after the owner's design approval, and never goes to framed or designing while a design question is open. framed to briefed on a route with a design step needs why too. The tool refuses a move that the route does not allow.",
     input: { task, fields: z.record(z.string().regex(/^[a-z]+$/), z.string()).describe('the keys and values to set, for example {"state": "building", "branch": "codex/t7-name"}'),
-      why: optional("the reason of an abandon, only with the state abandoned (needed to abandon a task with no owning chief), of drop=ux-review, of a move back that is not one step of the table, or of a skip from framed to briefed on a route with a design step; the last three need it, and the decision row keeps it") },
+      why: optional("the reason of an abandon, only with the state abandoned, of drop=ux-review, of a move back that is not one step of the table, or of a skip from framed to briefed on a route with a design step; the last three need it, and the decision row keeps it") },
     pos: ["task", "fields"],
     argv: (i) => ["task", i.task, "set", ...Object.entries(i.fields).map(([k, v]) => `${k}=${v}`)],
   },
@@ -78,13 +78,13 @@ export const TOOLS = {
     pos: ["milestone", "release"], argv: (i) => ["milestone", i.milestone, "set", `release=${i.release}`],
   },
   config: {
-    describe: "Set config keys, only when the owner asks, and print the values. name (the project's name on the board; an empty value removes it), archived (yes or no) and start (sage-mode: each new session of the project starts in sage mode, also in Claude when the two share the logbook; normal: it starts off) and lint_offer (never: the lint offer does not come back; ask: it may), commit_email and commit_name (the identity that each agent commit must carry on its command; an empty value removes it) docs_paths (globs, joined by a comma, that also count as documentation for the docs-only merge rule; it refuses globs that together match every file) team_review (yes: the merge check waits for a teammate's approval of the head on GitHub; no: it does not) and stable (yes: the stable rule, the stable move and the push guard of the stable branch apply to this project; no, the default: they do not) are keys of this project's logbook: set them in a call of their own. archived only for this chat's own project: an archived project takes no task or run, starts no agent and merges nothing; when the owner asks in this chat, after the archive, for new work there, set archived no first and tell the owner in one line. "
+    describe: "Set config keys, only when the owner asks, and print the values. name (the project's name on the board; an empty value removes it), archived (yes or no) and start (sage-mode: each new session of the project starts in sage mode, also in Claude when the two share the logbook; normal: it starts off) and lint_offer (never: the lint offer does not come back; ask: it may), commit_email and commit_name (the identity that each agent commit must carry on its command; an empty value removes it) docs_paths (globs, joined by a comma, that also count as documentation for the docs-only merge rule; it refuses globs that together match every file) team_review (yes: the merge check waits for a teammate's approval of the head on GitHub; no: it does not), stable (yes: the stable rule, the stable move and the push guard of the stable branch apply to this project; no, the default: they do not) and tests (mac: the project's full tests run on the Mac; github, the default: on GitHub when the project has CI; also set mac, and tell the owner, when the free GitHub minutes of a private project are used up) are keys of this project's logbook: set them in a call of their own. archived only for this chat's own project: an archived project takes no task or run, starts no agent and merges nothing; when the owner asks in this chat, after the archive, for new work there, set archived no first and tell the owner in one line. "
       + "cycles.small, cycles.large, cycles.risk, max_rounds, arena and the model keys are for all projects. max_agents is the most sage agents that run at once on this Mac, for all projects. For max_agents alone, the owner must send one direct message such as “Raise this project's Sage agent limit to 12” with a higher number through 50. Use this checkout and the exact number.",
     input: { settings: z.record(z.string().regex(/^[a-z][a-z0-9_.-]*$/), z.string()).describe('the keys and values to set, for example {"cycles.large": "3"} or {"name": "Council Record"}') },
     pos: ["settings"], argv: (i) => ["config", ...Object.entries(i.settings).map(([k, v]) => `${k}=${v}`)],
   },
   task_adopt: {
-    describe: "Adopt another provider's task and PR from a separate logbook into an unstarted task of this project. Preserve spent repairs and provenance; require fresh destination reviews and QA. Read the source logbook without changing it. In a shared logbook it refuses and changes nothing: there, take another chief's task only through the owner's takeover gate (gate_replace, or accept for an offer to you).",
+    describe: "Adopt another provider's task and PR from a separate logbook into an unstarted task of this project. Preserve spent repairs and provenance; require fresh destination reviews and QA. Read the source logbook without changing it. In a shared logbook it refuses and changes nothing: there, take a free task with pickup.",
     input: { task, "source-logbook": z.string().refine(isAbsolute, "an absolute path"), "source-provider": z.string(), "source-task": task,
       pr: z.string().regex(/^[1-9]\d*$/), branch: z.string() },
     pos: ["task"], argv: i => ["task-adopt", i.task],
@@ -148,13 +148,11 @@ export const TOOLS = {
     describe: "Lint a head SHA of a task with the rules of the tip of origin/main: it scans the lines that the commit adds since its merge base with origin/main, with the root sgconfig.yml of origin/main, and records lint-pass or lint-fail. It prints each problem with its file and line, and the files that it did not check. When origin/main has no sgconfig.yml, lint records nothing, and its first run opens the lint offer, a gate for the owner (add the rules, not now, never for this project): ask it as any gate. The answer add frames a small task with its brief in the task's pages folder. Run it before merge_check; a lead may run it on its own task.",
     input: { task, sha }, pos: ["task"], argv: (i) => ["lint", i.task],
   },
-  unclaim: {
-    describe: "Give up your task: the next pick-up of another chief takes it, and you get it back only through the owner's takeover gate. The task needs no active run. Its work and reports stay.",
-    input: { task }, pos: ["task"], argv: (i) => ["unclaim", i.task],
-  },
   pickup: {
-    describe: "Take the work of each stopped session (open tasks, runs, queued runs, open gates) and the tasks with no owning chief, in one locked write. Every write of yours does this first; call it alone to see what passes to you. Tell the owner in one line what you picked up, and start each lost run again.",
-    argv: () => ["pickup"],
+    describe: "The one work list of this project, for its Claude and Codex sessions. With no task, it only reads: the first tasks that are free, the nearest to its merge first, and what keeps the others. With task, it takes that task, with its open questions, and prints its state, the owner's words on it (a later one counts before an earlier one), its branch and its worktree. "
+      + "A task is not free while an agent works on it, a question waits for the owner, it is on hold, it changed in the last 30 minutes, the owner gave it to the other side, or it is verified and autopilot is off in its session. Then only the owner's word in this chat takes it: give why, the owner's words. That ends its running and queued agents as failed.",
+    input: { task: task.optional(), why: optional("the owner's words in this chat, when the owner says to take a task that is not free") },
+    pos: ["task"], argv: (i) => ["pickup", ...(i.task ? [i.task] : [])],
   },
   round: { describe: "Start a repair round on the open medium and high findings marked fix; a low finding never joins a round. It names the roles of the next cycle, which confirms each fix. Past max_rounds it holds the task; while autopilot is on, the chief gives the next round itself with why, up to 5 rounds in all, also from that hold.",
     input: { task, why: optional("the chief's reason for an extra round past max_rounds") }, pos: ["task"], argv: (i) => ["round", i.task] },
@@ -166,8 +164,9 @@ export const TOOLS = {
     argv: () => ["merge-check"],
   },
   log: {
-    describe: "Add a line to the decision trail. Put the id that the decision is about first.",
-    input: { task: z.union([task, z.literal("-")]).describe("the task id, or - for none"), decision: word.describe("the decision"), why: z.string().describe("the reason") },
+    describe: "Add a line to the decision trail. With owner yes it is a note of the owner's words, such as wait with the task: the task does not merge until the session that has it answers with log, also when that session is this one or takes the task later. A line on a task of another session is always such a note. Put the id that the decision is about first.",
+    input: { task: z.union([task, z.literal("-")]).describe("the task id, or - for none"), decision: word.describe("the decision"), why: z.string().describe("the reason"),
+      owner: z.literal("yes").optional().describe("yes: decision is the owner's words, and the merge waits for an answer to them") },
     pos: ["task", "decision"], argv: (i) => ["log", i.task, i.decision],
   },
   worktrees: {
@@ -221,10 +220,6 @@ export const TOOLS = {
       run: id("R", "the run of this task that asked the question, for the board").optional() },
     pos: ["task"], argv: (i) => ["gate", "add", i.task],
   },
-  gate_replace: {
-    describe: "The takeover gate: ask the owner to give a task of another, live chief, or a task that you unclaimed, to a chief (to). The gate names each run that ends as failed. The owner's answer does the takeover, through gate_answer. task may be a list of task ids joined by commas, such as T4,T7,T9, all of one owning chief: one question moves them all on approve and none on decline.",
-    input: { task: z.string().regex(/^T[1-9]\d*(?:,T[1-9]\d*)*$/, "a task id, or task ids joined by commas, for example T7 or T4,T7").describe("the task id, or task ids joined by commas"), to: chief }, pos: ["task"], argv: (i) => ["gate", "replace", i.task],
-  },
   gate_answer: {
     describe: "Record the owner's answer to a gate: the option's number, or the owner's own words as the hex of their UTF-8 bytes, and via, where the owner answered: codex-card for your choice card, chat for the chat. board only records the owner's board answer as pending: it acts when the owning chief's hook picks it up, and gate_undo takes it back before that. The first answer wins: a gate with an answer refuses, and names that answer, its place and its time. "
       + "confirm is the text of the chosen option: the answer is refused when it is another option's text. The answer merge as it is to a hold question needs confirm \"merge as it is\".",
@@ -236,10 +231,6 @@ export const TOOLS = {
   gate_undo: {
     describe: "Only when the owner asks: take back the owner's board answer to a gate before a chief picks it up. After the pickup, or for an answer from a card or the chat, it refuses and says why.",
     input: { gate: id("G", "the gate id") }, pos: ["gate"], argv: (i) => ["gate", "undo", i.gate],
-  },
-  gate_give: {
-    describe: "Only when the owner asks: open the takeover gate that gives a task to a chief (to), the same one-recipient gate as gate_replace, as the owner's act. The receiving chief applies the owner's answer.",
-    input: { task, to: chief }, pos: ["task"], argv: (i) => ["gate", "give", i.task],
   },
   chief_name: {
     describe: "Only when the owner asks: give a chief (chief) the owner's name for it on the board (name), as the owner's act. With no name, it clears the name, and the board shows the default name: provider · folder · start time.",

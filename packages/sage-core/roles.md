@@ -11,10 +11,10 @@ security reviewer, UX reviewer, QA, investigate and evidence review. `renderChie
 separate packaged provider bindings. It does not register a child role. The lead text describes the approved task workflow; it does
 not add a lead registration or nested hooks to another provider.
 
-`renderReportInstructions(bindings)` provides the common report fields and
-evidence rules. A provider supplies its own report-gate statement.
-`renderReviewReportInstructions(bindings)` adds the finding form, fix keys and
-proofs, only for `VERDICT_ROLES`: the roles whose kept report backs a verdict. Instructions
+`renderReportInstructions(bindings)` provides the common report fields, the
+evidence rules and the one definition of where the full tests run. A provider supplies its own report-gate statement.
+`renderReviewReportInstructions(bindings)` adds the finding form, fix keys,
+proofs and the test evidence rule, only for `VERDICT_ROLES`: the roles whose kept report backs a verdict. Instructions
 alone do not enforce completion, accept a report, or release capacity.
 
 The build resolves specialist and report markers in provider sources. Provider

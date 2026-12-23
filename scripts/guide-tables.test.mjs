@@ -32,7 +32,7 @@ test("the tables on the guide's pages hold every phrase, every command form and 
 
 test("a table fills only between its two lines, and the page text around it stays", (t) => {
   const pages = guideTables(guide(t, ALL)), b = pages.get(`${GUIDE}/b.md`);
-  assert.ok(b.startsWith(`# B\n\n${tableStart("commands")}\n\nAn agent runs only the read forms: `), b.slice(0, 200));
+  assert.ok(b.startsWith(`# B\n\n${tableStart("commands")}\n\nAny agent may run the read forms: `), b.slice(0, 200));
   assert.ok(b.includes(`${tableEnd("commands")}\n\nText after.\n\n${tableStart("limits")}`));
   assert.ok(b.includes("| `max_agents` | 40 | 1 to 50 |"));
   assert.equal(guideTables(guide(t, Object.fromEntries([...pages].map(([f, s]) => [f.split("/").pop(), s])))).get(`${GUIDE}/b.md`), b, "a second build gives the same page");
@@ -42,7 +42,7 @@ test("a command's row says who runs it: anyone for a read form, the owning chief
   const text = guideTables(ROOT).get(`${GUIDE}/reference.md`);
   assert.match(text, /\| `sage status` \| anyone, also an agent \|/);
   assert.match(text, /\| `sage verdict <T>` \| the task's owning chief, or its lead \|/);
-  assert.match(text, /\| `sage gate answer\\\|undo\\\|give` \| you, or the chief for you \|/);
+  assert.match(text, /\| `sage gate answer\\\|undo` \| you, or the chief for you \|/);
 });
 
 test("a page that names an unknown table, and a table on no page, stop the build with the fix", (t) => {

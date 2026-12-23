@@ -14,9 +14,10 @@ When autopilot turns on, sage checks once whether GitHub requires a pull request
 
 The merge check holds a pull request until all of these are true, on its exact head commit:
 
-- **CI passes,** and the chief recorded it. No review or QA starts on a head before CI passes there.
+- **CI passes,** and the chief recorded it. No review or QA starts on a head before CI passes there. When [the full tests run on your Mac](limits.md#the-settings-of-a-project), their saved pass on that commit stands for CI.
 - **The clean cycles:** each review and QA of the task's [route](how-it-works.md#routes) is clean on the head. A new commit starts again from cycle 1. A clean merge of main that keeps the pull request's own changes the same carries the cycles.
 - **No open medium or high finding.** A low finding never blocks a merge.
+- **No note on the task waits for an answer.** When you tell a session to wait with the task, or say something about it in another chat, that session writes your words on the task. The session that has the task must read them and answer them ([One list of work](shared-logbooks.md#one-list-of-work)).
 - **The lint check passes,** when the repository has lint rules. It checks only the lines that the pull request adds.
 - **Evidence for changed agent instructions:** a change to a text that steers agents (a `CLAUDE.md`, `AGENTS.md`, a skill or a rule) needs an independent review of each changed duty. The merge check names each one ([the agents' reference](../../packages/sage-claude/skills/sage/references/merge-check-and-config.md)).
 - **A teammate's approval,** when the project has `team_review=yes` ([Team review on GitHub](team-review.md)).
@@ -45,7 +46,11 @@ In sage mode, the hook checks each `git push` of the chief and of the agents, in
 - writes a branch of a live task of another chief ([Shared logbooks](shared-logbooks.md));
 - sends a tag, or writes `stable` when the project has `stable=yes`;
 - sends a commit whose email is not the project's `commit_email` (see below);
-- goes to a place that is not a GitHub remote of the checkout, or fails in git's dry run.
+- names no branch, when the hook cannot see which branch it sends. The refusal says: "Name the branch: git push -u origin <branch>".
+
+When the branch is in a variable or a `$(…)`, the hook judges the push by the current checkout. When the folder is in one, or after `cd -`, it judges the current folder and the last folder that it could read ([rule 3](how-it-works.md#the-four-hard-rules) refuses a git command that throws work away there). So `git push origin "$(git branch --show-current)"` is refused in a checkout on main, and passes in a task's worktree.
+
+A push of a task's branch to a local folder passes, and so does a push that fails in git's dry run, because git prints its own error.
 
 The dry run sends no push option (`-o`, or the git setting `push.pushOption`): the remote reads none in a dry run.
 
@@ -66,6 +71,8 @@ sage config commit_email=12345+name@users.noreply.github.com commit_name="Your N
 
 ## When a check is slow
 
-Claude Code and Codex stop a hook at its time limit, so sage keeps each hook call inside a shorter deadline (on the [limits page](limits.md#the-limits)). A GitHub or git read that runs out refuses the push or the merge, and never lets it through. The refusal says what to do: "Run the merge again in a minute", or "Push again in a minute".
+Claude Code and Codex stop a hook at its time limit, so sage keeps each hook call inside a shorter deadline (on the [limits page](limits.md#the-limits)). A GitHub or git read that runs out refuses the merge, and the refusal says: "Run the merge again in a minute".
+
+A push that names its branch goes on, when the name is not main. A push that names no branch is refused, and the refusal says to name it.
 
 When the checkout does not have the newest merge into main, the merge check refuses with "Run git fetch origin, then merge again".

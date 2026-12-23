@@ -156,9 +156,28 @@ test("T1008: a finding lined up under the one on the FINDINGS line is its own fi
 });
 
 test("T1512: the stop reason names the problem and the way out, and each medium finding without a proof; a readable low report has none", () => {
-  const unread = stopReason(found("\n- K1 low noisy log, K2 high SQL injection"), process.cwd(), { who: "the hook" });
+  const unread = stopReason(found("\n- K1 low noisy log, K2 high SQL injection"), { who: "the hook" });
   assert.match(unread, /^sage: the hook cannot read your report: the line "- K1 low noisy log, K2 high SQL injection" under FINDINGS has the severity word "high" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./);
   assert.match(unread, /Start RESULT with CLEAN, PASS, FINDINGS, FAIL\..*where the key has a digit \(K1\)/, "F-T289-39, F-T289-58: the rule lists the four RESULT words and the key form");
-  assert.match(stopReason(found(lines("", "- K1 medium a.js:1 a bad value")), process.cwd(), { who: "the hook" }) ?? "", /^sage: K1 is medium and has no proof line\. Under each medium or high finding, give its proof/);
-  assert.equal(stopReason(underLow("    steps: load a high row count", "- K1 low the list is slow"), process.cwd(), { who: "the hook" }), undefined, "F-T289-62");
+  assert.match(stopReason(found(lines("", "- K1 medium a.js:1 a bad value")), { who: "the hook" }) ?? "", /^sage: K1 is medium and has no proof line\. Under each medium or high finding, give its proof/);
+  assert.equal(stopReason(underLow("    steps: load a high row count", "- K1 low the list is slow"), { who: "the hook" }), undefined, "F-T289-62");
 });
+
+for (const core of ["packages/sage-core", "plugins/sage/core", "plugins/sage-codex/core"]) {
+  test(`T1561: ${core} reads a fixed and a reproduced line after any number of list marks, and a key inside a sentence is no result`, async () => {
+    const { fixResults, proofResults } = await import(`../${core}/report-reader.mjs`);
+    const read = (results, ...evidence) => [...results(report("PASS").replace("EVIDENCE x", lines("EVIDENCE", ...evidence)))];
+    for (const marks of ["", "- ", "- - ", "- * ", "  -  - ", "1. - ", "- 2) + "]) {
+      assert.deepEqual(read(fixResults, `${marks}F-T1-20 fixed: the empty name is refused`), [["F-T1-20", "fixed"]], marks);
+      assert.deepEqual(read(fixResults, `${marks}**F-T1-20** not fixed`), [["F-T1-20", "not fixed"]], marks);
+      assert.deepEqual(read(proofResults, `${marks}F-T1-20 reproduced`), [["F-T1-20", "reproduced"]], marks);
+      assert.deepEqual(read(proofResults, `${marks}F-T1-20 not reproduced`), [["F-T1-20", "not reproduced"]], marks);
+      for (const sentence of ["the repair of F-T1-1 fixed it", "F-T1-1 is fixed", "F-T1-1 seems reproduced"]) {
+        assert.deepEqual([...read(fixResults, marks + sentence), ...read(proofResults, marks + sentence)], [], marks + sentence);
+      }
+    }
+    for (const marks of ["- ", "- - "]) {
+      assert.deepEqual(read(proofResults, "- F-T1-2 reproduced", `${marks}F-T1-1 seems reproduced`), [["F-T1-2", "reproduced"], ["F-T1-1", undefined]], `${marks}a proof line that does not parse is never silent`);
+    }
+  });
+}

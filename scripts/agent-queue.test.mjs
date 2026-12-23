@@ -3,6 +3,7 @@ import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,7 +13,7 @@ import { gate, takeProof, verifyCapacity } from "../plugins/sage-codex/hooks/gat
 import { capacityRequest } from "./fixtures/capacity-request.mjs";
 import { briefHook, recordBrief } from "../plugins/sage-codex/hooks/brief-hook.mjs";
 import { handle as codexMode } from "../plugins/sage-codex/hooks/sage-codex-hook.mjs";
-import { buildBoardModel, readBoardSources } from "../packages/sage-core/index.mjs";
+import { boardOverview, buildBoardModel, readBoardSources } from "../packages/sage-core/index.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 
 const CLAUDE_TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
@@ -170,6 +171,27 @@ test("T1057: a queued Claude chief is told once at its stop to wait in the backg
   assert.match(w.hook({ hook_event_name: "Stop", last_assistant_message: "The QA run starts." })?.reason ?? "", /^sage: R4 \(qa on T1\) is admitted from the queue: start its agent now/, "an untold admission blocks the stop, so the chief starts the agent");
 });
 
+test("T1573: the stop asks for a slot wait only for the queued runs that no live wait covers, and once until a wait covers them", (t) => {
+  const w = world(t);
+  shared(w);
+  for (let i = 0; i < 3; i++) w.claude("run", "add", "T1", "--role", "qa");
+  w.hook({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  const queue = () => w.hook({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "sage run add" }, tool_response: { stdout: w.claude("run", "add", "T1", "--role", "qa") } });
+  const wait = (runs, status = "running") => ({ id: `b-${runs}`, type: "shell", status, description: "Wait for a free place", command: `node "${WAIT}" --slot ${runs}` });
+  const asks = (tasks, more = {}) => /Before you stop, run .* --slot ((?:R\d+ ?)+) in the project's folder/.exec(w.hook({ hook_event_name: "Stop", last_assistant_message: "Waiting.", ...(tasks && { background_tasks: tasks }), ...more })?.reason)?.[1];
+  queue();
+  assert.equal(asks([wait("R4")]), undefined, "the chief's own wait runs, so the hook asks for none");
+  assert.equal(asks([wait("R4", "completed")]), "R4", "the wait ended and the run still waits");
+  assert.equal(asks([], { stop_hook_active: true }), undefined, "it never asks twice in a row for the same runs");
+  assert.equal(asks([wait("R4")]), undefined);
+  assert.equal(asks([wait("R40"), wait("R5"), { id: "b1", type: "shell", status: "running", command: "npm test" }]), "R4", "a live wait of another run covers nothing, also when its id starts with the same digits");
+  queue();
+  assert.equal(asks([wait("R4")]), "R5", "it names only the run that no wait covers");
+  assert.equal(asks([wait("R4 R5")]), undefined, "one wait can cover more runs");
+  assert.equal(asks(undefined), "R4 R5", "a Claude Code with no background_tasks: the hook asks once, as before");
+  assert.equal(asks(undefined), undefined);
+});
+
 test("T1057: an admitted run whose agent does not start within 10 minutes ends as failed, and the next queued run takes its place", (t) => {
   const w = world(t);
   shared(w);
@@ -193,7 +215,7 @@ test("T1057: run add and run done racing in separate processes, from both provid
   w.claude("config", "max_agents=4");
   for (let i = 0; i < 4; i++) w.claude("run", "add", "T1", "--role", "qa");
   w.codex("status");
-  const cli = (path, chief, ...args) => new Promise((done) => execFile("node", [path, ...args, "--project", w.project, "--chief", chief], { env: w.env, timeout }, (error, stdout, stderr) => done({ code: error ? error.code : 0, stdout, stderr })));
+  const cli = (path, chief, ...args) => new Promise((done) => execFile("node", [path, ...args, "--project", w.project, "--chief", chief], { env: w.env, timeout }, (error, stdout, stderr) => done({ code: error ? error.code : 0, stdout, stderr }))).then((r) => (/logbook is busy/.test(r.stderr) ? cli(path, chief, ...args) : r));
   const file = join(storeDir(w.project, w.env), "runs.tsv");
   let most = 0, reads = 0;
   const watch = setInterval(() => {
@@ -226,7 +248,7 @@ test("T1057: an older runs.tsv without the admitted column still reads and takes
   const w = world(t);
   shared(w);
   const file = join(storeDir(w.project, w.env), "runs.tsv"), cols = [...TABLES.runs, "chief"];
-  const row = { id: "R1", task: "T1", role: "qa", round: "0", status: "running", started: "2026-11-13T09:00:00Z", chief: "C1" };
+  const row = { id: "R1", task: "T1", role: "qa", round: "0", status: "running", started: new Date().toISOString(), chief: "C1" };
   writeFileSync(file, [cols, cols.map((c) => row[c] ?? "")].map((cells) => cells.join("\t")).join("\n") + "\n");
   assert.match(w.codex("status"), /^agents  1 runs · 1 running · /m, "an older file reads");
   w.claude("run", "add", "T1", "--role", "qa");
@@ -273,7 +295,7 @@ test("T1057: the board model shows each project's running count against its limi
   const { queues } = buildBoardModel(readBoardSources(roots)).agents;
   assert.equal(queues.length, 1);
   assert.deepEqual({ ...queues[0], key: undefined, group: undefined, queued: queues[0].queued.map(({ since, ...q }) => q) }, {
-    key: undefined, group: undefined, shared: true, running: 3, mac: 3, limit: 3, text: "3 of 3 agents on this Mac · 2 queued",
+    key: undefined, group: undefined, shared: true, held: ["R1", "R2", "R3"], running: 3, mac: 3, limit: 3, text: "3 of 3 agents on this Mac · 2 queued",
     queued: [{ run: "R4", task: "T2", role: "qa", chief: "C2", chiefProvider: "codex", place: 1 }, { run: "R5", task: "T1", role: "qa", chief: "C1", chiefProvider: "claude", place: 2 }],
   });
 });
@@ -381,11 +403,12 @@ test("T1515: configs that still hold max_leads, cap_total, cap.<project> or a lo
   assert.throws(() => w.claude("config", "max_leads=4"), /config takes max_agents, cycles\.small, /, "a removed key takes no new write");
 });
 
-const oldLogbook = (folder, running, { moved = false } = {}) => {
+const oldLogbook = (folder, running, { moved = false, archived = false, started = "" } = {}) => {
   const cols = [...TABLES.runs];
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, "runs.tsv"), [cols, ...Array.from({ length: running }, (_, i) => cols.map((c) => ({ id: `R${i + 1}`, task: "T1", role: "qa", round: "0", status: "running" })[c] ?? ""))].map((cells) => cells.join("\t")).join("\n") + "\n");
+  writeFileSync(join(folder, "runs.tsv"), [cols, ...Array.from({ length: running }, (_, i) => cols.map((c) => ({ id: `R${i + 1}`, task: "T1", role: "qa", round: "0", status: "running", started })[c] ?? ""))].map((cells) => cells.join("\t")).join("\n") + "\n");
   if (moved) writeFileSync(join(folder, "moved.json"), "{}\n");
+  if (archived) writeFileSync(join(folder, "config.json"), '{"archived": true}\n');
 };
 
 test("T1515: run add counts the running agents of every shared project on this Mac, a moved provider-root logbook adds none, and a sweep in the other project admits its queued run when a place frees", (t) => {
@@ -430,6 +453,47 @@ test("T1515 F-T1515-1: projects whose logbooks are in a provider root share the 
   assert.deepEqual([queue.mac, queue.limit], [4, 4], "the board counts the same agents against the same limit");
   oldLogbook(join(w.env.CODEX_HOME, "sage", "codex-moved-0c0c0c"), 5, { moved: true });
   assert.equal(queueOf(w.project, w.env).running, 4, "the moved logbook's 5 running runs take no place: they went to the shared logbook");
+});
+
+test("T1573: a run from before this Mac's last start, or of an archived project, takes no place; a run that can be alive always does; the queued run's line and the board say the same", (t) => {
+  const w = world(t), old = (name, ...rest) => oldLogbook(join(w.env.SAGE_SHARED_HOME, name), ...rest);
+  const at = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z", boot = Date.now() - uptime() * 1000, before = at(boot - 2 * 3600_000);
+  shared(w);
+  w.claude("config", "max_agents=6");
+  old("oak-0a0a0a", 3, { started: before });
+  old("elm-0b0b0b", 5, { started: before });
+  old("ash-0c0c0c", 1, { started: before });
+  old("fir-0d0d0d", 3, { started: at(Date.now()), archived: true });
+  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R1 running /);
+  assert.equal(queueOf(w.project, w.env).running, 1, "the 12 runs of the 4 old projects take no place");
+  old("bay-1a1a1a", 1, { started: at(Date.now()) });
+  old("yew-1b1b1b", 1, { started: at(boot - 30_000) });
+  old("box-1c1c1c", 1, { started: "yesterday" });
+  old("may-1d1d1d", 1);
+  assert.equal(queueOf(w.project, w.env).running, 5, "a run from after the start, one inside the minute before it, and a run whose start cannot be read each hold a place");
+  assert.match(w.codex("run", "add", "T2", "--role", "qa"), /^R2 running /);
+  const line = w.claude("run", "add", "T1", "--role", "qa");
+  assert.match(line, /^R3 is queued, place 1 · .*this Mac runs 6 of its 6 sage agents \(max_agents, for all projects; 4 of them in other projects: bay-1a1a1a 1, box-1c1c1c 1, may-1d1d1d 1, yew-1b1b1b 1; runs that do not count \(from before this Mac's last start, or in an archived project\): elm-0b0b0b 5, fir-0d0d0d 3, oak-0a0a0a 3, ash-0c0c0c 1\)\. Start its agent only/);
+  const model = buildBoardModel(readBoardSources(boardRoots(w))), { limits } = model.agents, own = limits.find((book) => book.shared && book.queued.length);
+  assert.deepEqual([own.mac, own.running, limits.find((book) => book.key.includes("elm")).running], [6, 2, 0], "the board counts the same agents");
+  assert.equal(boardOverview(model).agents.reduce((n, book) => n + book.byChief.reduce((sum, chief) => sum + chief.count, 0), 0), 2, "and gives no chief a run that does not count");
+  const noUptime = `--import=data:text/javascript,${encodeURIComponent('import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; os.uptime = () => { throw new Error("EPERM"); }; syncBuiltinESMExports();')}`;
+  const blind = execFileSync("node", [CLAUDE_TOOL, "run", "add", "T1", "--role", "qa", "--project", w.project, "--chief", "C1"], { encoding: "utf8", env: { ...w.env, NODE_OPTIONS: noUptime }, timeout });
+  assert.match(blind, /this Mac runs 15 of its 6 sage agents .*; runs that do not count \([^)]*\): fir-0d0d0d 3\)\./, "with no start time of the Mac, each run counts as before; only the archived project's do not");
+});
+
+test("T1573 F-T1573-4: a lead that goes on after a restart of the Mac holds its place again from its first write; no other write renews it, and a dead run stays out of the count", (t) => {
+  const w = world(t), before = new Date(Date.now() - (uptime() + 3600) * 1000).toISOString().slice(0, 19) + "Z";
+  const lead = (sage, ...args) => sage([...args, "--project", w.project, "--lead", "R1"], w.env), stale = () => w.runs().rows.filter((r) => r.started === before).map((r) => r.id);
+  shared(w);
+  for (const task of ["T3", "T4"]) for (const args of [["task", "add", "--name", tname(), "--title", task, "--size", "small", "--priority", "P2"], ["task", task, "set", "state=briefed"], ["run", "add", task, "--role", "lead"]]) w.claude(...args);
+  w.claude("run", "add", "T3", "--role", "qa");
+  for (const id of ["R1", "R2", "R3"]) setColumn(w, id, "started", before);
+  w.claude("log", "T3", "the Mac restarted", "--why", "the chief writes");
+  assert.throws(() => lead(claudeRun, "task", "T4", "set", "state=building"), /Nothing changed/);
+  assert.deepEqual([queueOf(w.project, w.env).running, stale()], [0, ["R1", "R2", "R3"]], "a write of the chief and a refused write renew nothing");
+  assert.deepEqual([claudeRun, tool.sage, claudeRun].map((sage) => lead(sage, "run", "add", "T3", "--role", "qa").split(/[ ,]/, 3).join(" ")), ["R4 running ·", "R5 running ·", "R6 is queued"], "the lead and two helpers are the 3 agents of the limit");
+  assert.deepEqual([queueOf(w.project, w.env).running, buildBoardModel(readBoardSources(boardRoots(w))).agents.limits.find((book) => book.shared).running, stale()], [3, 3, ["R2", "R3"]], "the tool and the board agree; the other lead and the dead helper hold no place");
 });
 
 test("T1057 F-T1057-32: waiters with nothing to change take no lock, so they do not wake each other in a loop", async (t) => {

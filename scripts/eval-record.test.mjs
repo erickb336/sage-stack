@@ -65,30 +65,31 @@ function helper(p, by, run, type) {
   return { agent_id: `child-${run}`, agent_type: type };
 }
 
-test("the Claude hook keeps each refusal in the logbook with its time, rule, role, task and run, and with no word of the refused call", (t) => {
+test("the Claude hook keeps each refusal in the logbook with its time, rule, hard rule, first program word, role, task and run, and with no other word of the refused call (F-T1559-1)", (t) => {
   const p = project(t), by = lead(p);
-  assert.ok(denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} log T1 ${MARK}-1 --why ${MARK}-2` }, ...by })));
+  assert.ok(denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} verdict T1 --kind checks-pass --sha ${MARK}-1 --why ${MARK}-2` }, ...by })));
   const add = `node ${TOOL} run add T1 --role implementer --branch sage/t1-example`;
   const asked = p.send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: add }, ...by });
   assert.ok(!denied(asked), asked?.hookSpecificOutput?.permissionDecisionReason);
   const added = spawnSync("node", [TOOL, "run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-example"], { cwd: p.folder, env: p.env });
   p.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: add }, tool_response: { stdout: added.stdout, stderr: added.stderr, interrupted: false }, ...by });
   const child = helper(p, by, "R2", "sage:implementer");
-  assert.ok(denied(p.send({ hook_event_name: "PreToolUse", tool_name: "SendMessage", tool_input: { to: "lead-1", message: `${MARK}-3 the words of a message` }, ...child })));
-  assert.ok(denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "sage:qa", name: "main", description: `main ${MARK}-4`, prompt: BRIEF }, agent_id: "other-1", agent_type: "sage:qa" })));
+  assert.ok(!denied(p.send({ hook_event_name: "PreToolUse", tool_name: "SendMessage", tool_input: { to: "lead-1", message: `${MARK}-3 the words of a message` }, ...child })), "a message passes");
+  assert.ok(denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "sage:lead", name: "lead-T9", description: `lead-T9 ${MARK}-4`, prompt: BRIEF } })), "no lead run");
   assert.ok(!denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git status" }, ...child })), "an allowed call keeps no row");
+  assert.ok(denied(p.send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `cd /tmp && cat ~/.aws/${MARK}-5 > /tmp/${MARK}-6` }, ...child })), "hard rule 1");
   const kept = rows(p.logbook, "refusals.jsonl");
   assert.deepEqual(kept.map(({ at, ...row }) => row), [
-    { provider: "claude", event: "PreToolUse", tool: "Bash", rule: "logbook-write-lead", role: "lead", task: "T1", run: "R1" },
-    { provider: "claude", event: "PreToolUse", tool: "SendMessage", rule: "agent-message", role: "implementer", task: "T1", run: "R2" },
-    { provider: "claude", event: "PreToolUse", tool: "Agent", rule: "reserved-name", role: "qa", task: "", run: "" },
+    { provider: "claude", event: "PreToolUse", tool: "Bash", rule: "chief-only-form", hard: "2", program: "node", role: "lead", task: "T1", run: "R1" },
+    { provider: "claude", event: "PreToolUse", tool: "Agent", rule: "lead-no-run", hard: "", program: "", role: "main", task: "", run: "" },
+    { provider: "claude", event: "PreToolUse", tool: "Bash", rule: "settings-read", hard: "1", program: "cat", role: "implementer", task: "T1", run: "R2" },
   ]);
   for (const row of kept) assert.ok(Math.abs(Date.parse(row.at) - Date.now()) < 10 * 60_000, "the time of the refusal");
   t.diagnostic(`refusals.jsonl:\n${readFileSync(join(p.logbook, "refusals.jsonl"), "utf8")}`);
   assert.ok(!readFileSync(join(p.logbook, "refusals.jsonl"), "utf8").includes(MARK), "no word of a refused call");
 });
 
-test("the Codex gate keeps each refusal in the logbook with its rule, role, task and run from the agent's name, and with no word of the refused call", (t) => {
+test("the Codex gate keeps each refusal in the logbook with its rule, hard rule, first program word, role, task and run from the agent's name, and with no other word of the refused call (F-T1559-1)", (t) => {
   const p = project(t);
   const transcript = join(p.dir, "child.jsonl");
   writeFileSync(transcript, `${JSON.stringify({ type: "session_meta", payload: { id: "child", agent_path: "/root/sage_qa_t1_r1" } })}\n`);
@@ -98,10 +99,16 @@ test("the Codex gate keeps each refusal in the logbook with its rule, role, task
     assert.equal(r.status, 0, r.stderr);
     return r.stdout ? JSON.parse(r.stdout) : undefined;
   };
-  assert.ok(denied(gate({ tool_name: "Bash", tool_input: { command: `${process.execPath} ${CODEX_TOOL} log T1 ${MARK}-1 --why ${MARK}-2 --project ${p.folder}` } })));
+  assert.ok(denied(gate({ tool_name: "Bash", tool_input: { command: `${process.execPath} ${CODEX_TOOL} verdict T1 --kind qa-pass --sha ${MARK}-1 --why ${MARK}-2 --project ${p.folder}` } })));
   assert.equal(gate({ tool_name: "Bash", tool_input: { command: "git status" } }), undefined, "an allowed call keeps no row");
+  assert.ok(denied(gate({ tool_name: "Bash", tool_input: { command: `cd /tmp && cat ~/.aws/${MARK}-5 > /tmp/${MARK}-6` } })), "hard rule 1");
+  assert.ok(denied(gate({ tool_name: "mcp__terminal__run_in_terminal", tool_input: { command: `cat ~/.aws/${MARK}-7`, cwd: p.folder } })), "hard rule 1 in a terminal tool");
   const kept = rows(p.logbook, "refusals.jsonl");
-  assert.deepEqual(kept.map(({ at, ...row }) => row), [{ provider: "codex", event: "PreToolUse", tool: "Bash", rule: "logbook-write-agent", role: "qa", task: "T1", run: "R1" }]);
+  assert.deepEqual(kept.map(({ at, ...row }) => row), [
+    { provider: "codex", event: "PreToolUse", tool: "Bash", rule: "chief-only-form", hard: "2", program: "node", role: "qa", task: "T1", run: "R1" },
+    { provider: "codex", event: "PreToolUse", tool: "Bash", rule: "settings-read", hard: "1", program: "cat", role: "qa", task: "T1", run: "R1" },
+    { provider: "codex", event: "PreToolUse", tool: "mcp__terminal__run_in_terminal", rule: "settings-read", hard: "1", program: "cat", role: "qa", task: "T1", run: "R1" },
+  ], "F-T1559-30: a terminal tool's row names the role, task and run");
   assert.ok(!readFileSync(join(p.logbook, "refusals.jsonl"), "utf8").includes(MARK), "no word of a refused call");
 });
 

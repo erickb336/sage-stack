@@ -1416,8 +1416,10 @@ test("T1003: the move takes the releases by name, each name once with the first 
   w.codex("release", "add", "--name", "1.0", "--goal", "The Codex goal");
   w.codex("release", "add", "--name", "Beta");
   w.codex("task", "T1", "set", "release=Beta");
+  w.codex("config", "tests=mac");
   w.claude("move", "--gate", w.ask().id);
   const dir = join(w.shared, w.folder());
+  assert.match(w.claude("standing"), /^This project's full tests run on the Mac/, "T1586: the move keeps the setting of an old logbook");
   assert.deepEqual(rowsIn(join(dir, "releases.tsv")).map((r) => [r.name, r.goal]), [["1.0", "The Claude goal"], ["Beta", ""]]);
   assert.deepEqual(rowsIn(join(dir, "tasks.tsv")).filter((r) => r.release).map((r) => [r.id, r.title, r.release]), [["T4", "claude open", "1.0"], ["T6", "codex open", "Beta"]]);
   assert.deepEqual(w.claude("status").split("\n").filter((l) => l.startsWith("release ")), ["release 1.0 · in progress · 0 of 1 task done · single tasks T4 · goal: The Claude goal", "release Beta · not started · 0 of 1 task done · single tasks T6"]);
@@ -1501,7 +1503,7 @@ test("the move takes the open tasks of both old logbooks into one shared logbook
   const tasks = rowsIn(join(dir, "tasks.tsv"));
   assert.deepEqual(tasks.map((r) => [r.id, r.title, r.state, r.waits, JSON.parse(r.adoption).provider, JSON.parse(r.adoption).task]), [
     ["T4", "claude open", "framed", "", "claude", "T2"], ["T5", "claude verified", "reviewing", "", "claude", "T3"], ["T6", "codex open", "framed", "", "codex", "T1"]]);
-  assert.equal(Object.hasOwn(tasks[0], "chief"), false, "each moved task starts unclaimed");
+  assert.equal(Object.hasOwn(tasks[0], "chief"), false, "each moved task starts with no chief");
   assert.deepEqual(rowsIn(join(dir, "findings.tsv")).map((f) => [f.task, f.key, f.summary, f.run]), [["T4", "F-T4-1", "a loose end (was Claude F-T2-1)", ""]]);
   assert.deepEqual(rowsIn(join(dir, "gates.tsv")).map((g) => [g.id, g.task, g.question, g.answer]), [["G3", "T4", "Ship it?", ""]]);
   const decisions = rowsIn(join(dir, "decisions.tsv")).map((d) => [d.task, d.decision]);
@@ -1650,6 +1652,7 @@ test("an adopted task moves with the task that adopted it: its old row gets that
   assert.deepEqual(rowsIn(join(w.codexDir, "tasks.tsv")).map((r) => [r.id, r.moved]), [["T1", "T4"], ["T2", ""]], "the adopted row names the task that adopted it (F7)");
   const moved = rowsIn(join(w.shared, w.folder(), "tasks.tsv"))[0], record = JSON.parse(moved.adoption);
   assert.deepEqual([moved.id, moved.branch, moved.pr, record.version, record.provider, record.task, record.pr, record.branch, record.from], ["T4", "sage/t1-shared", "7", 2, "claude", "T2", "7", "sage/t1-shared", v1]);
+  w.claude("pickup", "T4");
   assert.match(w.claude("run", "add", "T4", "--role", "implementer", "--branch", "sage/t1-shared"), /^R1 /, "the branch of from is the moved task's own");
   assert.throws(() => w.claude("task", "T4", "set", "pr=8"), /T4's adoption keeps PR 7/);
 });
@@ -1723,7 +1726,7 @@ test("a writer that found an old logbook before the move and waited on its lock 
   const old = rowsIn(join(w.claudeDir, "tasks.tsv"));
   if (moved.code === 0) {
     assert.equal(wrote.code, 1, wrote.out);
-    assert.match(wrote.out, /this logbook moved to the shared root/);
+    assert.match(wrote.out, /this logbook moved to the shared root|the logbook is busy/, "on a busy Mac the writer can give up on the lock before the move ends: it still writes nothing");
     assert.equal(old.some((r) => r.title === "late"), false);
   } else {
     assert.equal(wrote.code, 0, wrote.out);
@@ -1819,6 +1822,7 @@ test("a moved repair approval gate names the new task, so the owner's approve an
   const dir = join(w.shared, w.folder()), moved = rowsIn(join(dir, "gates.tsv")).find((g) => g.kind === "hold");
   assert.deepEqual([moved.id, moved.task, moved.question], ["G3", "T3", "T3 is held after 3 repair rounds (limit 3). What next?"]);
   w.claude("gate", "answer", "G3", "--option", "2");
+  w.claude("pickup", "T3");
   w.claude("task", "T3", "set", "state=building", "approval=G3");
   assert.equal(rowsIn(join(dir, "tasks.tsv"))[0].state, "building");
 });
@@ -2169,6 +2173,7 @@ test("a task moved after a key of its repair round closed keeps that key, so its
   w.claude("move", "--gate", w.ask().id);
   const moved = rowsIn(join(dir, "tasks.tsv")).find((r) => r.id === "T4");
   assert.deepEqual([moved.round, moved.keys], ["1", "F-T4-2,F-T4-1"], "the closed key F-T2-1 is F-T4-2, and the open F-T2-2 is F-T4-1");
+  w.claude("pickup", "T4");
   assert.match(w.claude("round", "T4"), /^T4 repairing · round 2 of \d+ · fix F-T4-1 /, "as before the move: F-T2-1 closed, so the round fixed one key");
   assert.equal(rowsIn(join(dir, "tasks.tsv")).find((r) => r.id === "T4").keys, "F-T4-1", "round 2 holds only the open key");
   assert.match(w.claude("finding", "add", "T4", "--source", "sage", "--severity", "low", "--summary", "new"), /^F-T4-3 /, "a new finding never takes the carried key F-T4-2");
@@ -2187,6 +2192,7 @@ test("a repair of the decisions keeps a carried round key taken, so a finding af
   writeFileSync(join(dir, "decisions.tsv"), "");
   w.claude("logbook", "repair", "--accept-loss", "decisions");
   assert.ok(rowsIn(join(dir, "decisions.tsv")).some((d) => d.task === "T4" && d.decision === "F-T4-2 is a round key of T4 with no finding"));
+  w.claude("pickup", "T4");
   assert.match(w.claude("round", "T4"), /^T4 repairing · round 2 of \d+ · fix F-T4-1 /);
   assert.match(w.claude("finding", "add", "T4", "--source", "sage", "--severity", "low", "--summary", "new"), /^F-T4-3 /, "a new finding never takes the carried key F-T4-2");
 });
@@ -2536,6 +2542,7 @@ function carriedWorld(t) {
 
 test("a repair of the decisions after round 2 started keeps the carried round key taken, from the task's adoption record (F-T648-7)", (t) => {
   const w = carriedWorld(t);
+  w.claude("pickup", "T4");
   assert.match(w.claude("round", "T4"), /^T4 repairing · round 2 of \d+ · fix F-T4-1 /);
   assert.equal(rowsIn(join(w.dir, "tasks.tsv")).find((r) => r.id === "T4").keys, "F-T4-1", "the carried key left the keys cell");
   writeFileSync(join(w.dir, "decisions.tsv"), "");

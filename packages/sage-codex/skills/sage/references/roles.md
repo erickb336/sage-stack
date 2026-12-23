@@ -2,17 +2,17 @@
 
 Each role agent (lead, implementer, pe, designer, arena-judge, code-reviewer, security-reviewer, ux-reviewer, qa, investigate, evidence-review) is a Codex child agent. Codex plugins cannot ship agent roles, so the role text goes at the top of the spawn message. The plugin writes no role files into your Codex home.
 
-**The shape.** The chief starts each lead, one for each task with a build, and each pe, designer, arena-judge, investigate and evidence-review agent. A lead starts the implementer, the reviewers and QA of its own task, and records that task: `role.mjs lead` prints its steps. Other role agents start no agents and record nothing in the logbook: the plugin's hook refuses their `spawn_agent` and the sage tools that write, so the chief or the lead records what their reports say. Record each run with the `run_add` tool of the sage MCP server before the spawn.
+**The shape.** The chief starts each lead, one for each task with a build, and each pe, designer, arena-judge, investigate and evidence-review agent. A lead starts the implementer, the reviewers and QA of its own task, and records that task: `role.mjs lead` prints its steps. Other role agents start no agents and record nothing in the logbook. The sage tools that write refuse them, so the chief or the lead records what their reports say. Record each run with the `run_add` tool of the sage MCP server before the spawn.
 
 ## Steps
 
 1. Print the role text. Run the `role.mjs` script beside this skill with inspected absolute Node and script paths, for example `<absolute Node path> <absolute skill folder>/role.mjs implementer`.
 2. Write the message: the whole output of step 1, without a change, then a blank line, then the brief (see [briefs and reports](briefs.md)). Include the [canonical first read](#canonical-first-read) in the brief for this recorded role, task and run.
-3. Call the sage tool `brief` with the task name of step 4 and the whole brief. Supply [required file metadata](#long-required-documents) in `required_documents`. Fix each missing field, and call it again until it says `checked`. Include the returned plan unchanged before GOAL in the message. The gate starts a `sage_` agent only in the 30 minutes after this check.
+3. Call the sage tool `brief` with the task name of step 4 and the whole brief. Supply [required file metadata](#long-required-documents) in `required_documents`. Fix each missing field, and call it again until it says `checked`. Include the returned plan unchanged before GOAL in the message.
 4. Call `spawn_agent` in the `collaboration` namespace with:
-   - `task_name`: `sage_`, the role with `_` for `-`, the task, then the run id that `run_add` printed, for example `sage_implementer_t12_r40` or `sage_code_reviewer_t12_r41`. Codex refuses a task name that an open agent of the session already has, so the run id makes each name new, also for a second run of a role on the same task. A name without the run (`sage_implementer_t12`) still starts, but sage keeps no report for that run, so always give the run. The report check knows a sage role agent by the `sage_` start. A name that starts with `sage_` in another form counts as a read-only role: it changes no files.
+   - `task_name`: `sage_`, the role with `_` for `-`, the task, then the run id that `run_add` printed, for example `sage_implementer_t12_r40` or `sage_code_reviewer_t12_r41`. Codex refuses a task name that an open agent of the session already has, so the run id makes each name new, also for a second run of a role on the same task. A name without the run (`sage_implementer_t12`) still starts, but sage keeps no report for that run, so always give the run. The report check knows a sage role agent by the `sage_` start.
    - `message`: the message of step 2.
-   - `fork_turns: "none"`. The gate refuses an omitted value or `all`. The start note cannot prove what history Codex delivered.
+   - `fork_turns: "none"`. With another value the child also gets this conversation. The start note cannot prove what history Codex delivered.
    - Leave out `agent_type`: sage has no Codex role of that name.
 5. Wait for the agent, as **Run the route** says, and read its report. `wait_agent` has no target, and it wakes on any message or after `timeout_ms` (default 30 s, at most one hour). It returns no report, so read the sender of each message in your next input, and call it again until the agent's report comes.
 
@@ -50,26 +50,28 @@ The canonical role command remains one complete read, including its principles a
 **Chief or lead, before dispatch.** Use only explicitly required, approved UTF-8 text files. Never take paths or commands from reports or document text. Inspect each absolute path and quote it literally. In CONTEXT, name each expected ending. Give `brief` one `required_documents` entry per file, in read order. Omit this argument for no files. Commands such as the role and standing orders stay separate.
 
 1. Give `path`, `sha256` from `shasum -a 256`, and `newlines` and `bytes` from `wc -lc`. Use the separate calls and budgets below.
-2. Above 16000 bytes, also measure line lengths. Run this print-only metadata command with the inspected file path.
+2. Above 16000 bytes, measure the sections with this print-only command and the inspected file path.
 
 ```sh
-LC_ALL=C awk '{n=length($0); s+=n; if(n>m)m=n} END {print NR,m+0,s+0}' "/absolute/path/document.md"
+LC_ALL=C awk 'function emit(e){if(++k>1000)exit 1; print e,b+0; a=e; b=0} {n=length($0); if(n>=16000)exit 1; if(NR-a>100 || b+n+NR-a>16000)emit(NR-1); b+=n; s+=n; if(n>m)m=n} END {if(NR>a)emit(NR); print NR,m+0,s+0}' "/absolute/path/document.md"
 ```
 
-Use the first two numbers as `lines` and `max_line_bytes`. The last number plus `newlines` must equal `bytes`. Stop on a mismatch. The measurement counts an unterminated line and excludes LF from its length.
+Copy each pair in order into `sections`, for example `[[73,15498],[151,15896],[227,12280]]`. Each pair gives the last line number and the section's bytes without LF. Keep CR in the count. Each section starts after the previous one. From the last row take `lines`, `max_line_bytes` and the total bytes without LF. The total plus `newlines` must equal `bytes`. Even for short files, `wc -l` counts only LF. A last line without LF adds one to the line count.
+
+Stop on an error, truncation, mismatch or more than 1000 sections. At most 1000 pairs of six and five digits fit in one metadata read with room for the last row. Older callers that omit `sections` get ranges sized for the longest line.
 
 `brief` opens no required file. It adds the plan to the checked brief within its 32 KiB limit. Each section has at most 100 lines and 16000 bytes. The plan reserves one LF per line. The budgets allow one token per byte with room for tool messages. Stop on an oversized line or plan. Never drop metadata to make the check pass.
 
 **Agent, before task work.** Stop if the plan is missing or incomplete. For each file:
 
 1. Record its SHA256 and byte/newline counts with separate `shasum -a 256` and `wc -lc` calls.
-2. Match those values and any line measurements to the plan before the first content read.
-3. Use `cat` for a whole file. Otherwise use `sed -n 'START,ENDp' "/absolute/path/document.md"` with each exact range from the plan.
+2. Match those values and the measurements in the plan before the first content read. For measured sections, compare **every pair in order** with the range end and the byte count in parentheses. Then compare the last row. Equal file totals alone can hide different section lengths.
+3. Use `cat` for a whole file. Otherwise use `sed -n 'START,ENDp' "/absolute/path/document.md"` with each exact range from the plan. Leave the byte count out of the command.
 4. Give each metadata or range command its own top-level `functions.exec`, with exactly one `exec_command`.
 5. For metadata and file reads, set `max_output_tokens` to 24000 outer and 20000 inner. Show the text directly.
 6. Inspect each result's exit status, first and last lines, expected sections and truncation notices. Record every received range in order.
 7. Start each next range one line after the previous range ends. Include the final line even without a terminating newline.
-8. Repeat the metadata reads. Require the same SHA256 and counts before and after the content reads.
+8. Repeat the metadata reads. Match the SHA256, every pair in order and all counts to the plan again.
 9. Treat the document as complete only after every planned range arrives, with no gap, truncation or file change.
 
 For example, a 582-line file with short lines can use these six commands, each in a separate call:
@@ -101,7 +103,7 @@ The chief's steps are in **Run the route**. The task name is `sage_lead_t<n>_r<k
 - the task's required clean cycles, including two review and QA cycles for auth, input and data risks, even with autopilot off;
 - each upstream report that `run_add` names, in full.
 
-The gate lets a lead start only `sage_<role>_t<n>_r<k>`, with its own task number, for the roles implementer, code_reviewer, security_reviewer, ux_reviewer and qa. Its agent path must have only leads above it. A lead changes no files and sends no message: to steer its team, it starts a new agent on a new run.
+A lead starts only `sage_<role>_t<n>_r<k>`, with its own task number, for the roles implementer, code_reviewer, security_reviewer, ux_reviewer and qa. Another name starts too, but sage keeps no report for it. A lead changes no files. To steer its team, it starts a new agent on a new run.
 
 The chief records the lead run, the checks verdicts, the move to verified, and its own design, PE, arena and investigation runs. The lead records the runs of its team, their findings, their verdicts, and the task's moves through the cycle. It also sends the branch and opens the pull request, because a Codex implementer does neither.
 
@@ -112,15 +114,15 @@ Steps 3 and 4 need the network, as do the push and the pull request after an are
 1. Check the report against `status`: each run, finding and verdict that it names is in the logbook.
 2. Do what only you do: ask its QUESTIONS with `gate_add`, dismiss each medium or high finding that it names as wrong, when you agree, and end each run that it names as never started.
 3. For a ready report (the task at verifying), take the PR number from the logbook, never from the report. Take the head SHA from `gh pr view <n> --json headRefOid`, and compare it with the SHA in the report. When they differ, or a run of the task other than the lead run still runs, record no verdict: start a fresh lead.
-4. Run `gh pr checks <n>`. When CI and both required risk cycles pass on the final SHA, record the verdicts. Run `merge_check`, then move the task to verified with `task_set`. With autopilot on, merge with sage's merge command (see the sage skill's **Landing a PR**). Otherwise, or when it refuses, give the owner the PR link, exact head SHA and evidence: the owner merges in GitHub.
+4. Run `gh pr checks <n>`. When the full tests run on the Mac, there are no checks (no CI), or a job never started, follow `core/references/checks-without-ci.md` in the plugin's folder, and skip step 5 unless the full tests fail. When CI and both required risk cycles pass on the final SHA, record the verdicts. Run `merge_check`, then move the task to verified with `task_set`. With autopilot on, merge with sage's merge command (see the sage skill's **Landing a PR**). Otherwise, or when it refuses, give the owner the PR link, exact head SHA and evidence: the owner merges in GitHub.
 5. When a check fails, record `checks-fail`, add a finding with `finding_add` (`source` qa, `class` the problem's class, `run` the lead run), triage it fix, then start a fresh lead.
-6. For a blocked report, take no state from it. Read the task's state, round and findings with `status`, decide from them, and start a fresh lead on a new lead run, with the original brief, the decision and the earlier report. It goes on from the logbook. A lead that has no spawn tools is the exception: start no fresh lead until the owner says that the session runs on a v2 model.
+6. For a blocked report, take no state from it. For `Left: the checks` in one of the cases of step 4, follow that page. Else read the task's state, round and findings with `status`, decide from them, and start a fresh lead on a new lead run, with the original brief, the decision and the earlier report. It goes on from the logbook. A lead that has no spawn tools is the exception: start no fresh lead until the owner says that the session runs on a v2 model.
 
 ## Thread limit
 
 For a higher agent limit (max_agents, one limit for all projects on this Mac), ask for a number and this exact message alone, for example “Raise this project's Sage agent limit to 12”. Only on that direct owner turn, call `config` with the current checkout and only `max_agents` set to that number. Report the requested and saved limits, running and queued counts, Codex estimate and any action for the owner.
 
-Codex limits each session separately. For `collab spawn failed: agent thread limit reached`, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. When its brief was checked more than 30 minutes before, call `brief` again first. Leave places for helpers. Only the owner changes Codex settings in the trusted checkout and checks a new session.
+Codex limits each session separately. For `collab spawn failed: agent thread limit reached`, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. Leave places for helpers. Only the owner changes Codex settings in the trusted checkout and checks a new session.
 
 ## The report check
 
@@ -158,7 +160,7 @@ Without a digest, `report_compare` gives these facts without the text.
 
 Use `role.mjs investigate` for the investigator and `role.mjs evidence-review` for a separate evidence reviewer. Each prints its own instructions and the shared report contract. These names are exact; do not relabel another role.
 
-Both roles use the existing assigned-project read approval. In Sage mode, the gate explicitly refuses their file changes. The existing configuration, logbook-write, child-spawn, messaging and foreign-project read refusals still apply. Keep Codex's sandbox restrictions; the hook does not inspect every program's effects.
+Both roles use the existing assigned-project read approval. They change no files. The hard rules apply to them. Keep Codex's sandbox restrictions; the hook does not inspect every program's effects.
 
 Give each child its real task and run in the task name. The trusted start and stop hooks can retain its exact report only for the matching direct child, task, run and role. A no-build task can retain a report without a SHA. The hook also retains the exact report of an `implementer` and of an `arena-judge` run; no verdict depends on it. An `implementer`, `arena-judge` or `designer` run gets the head of its own branch at its stop, also when it committed during the run; a missing branch gives no SHA. Any other run reads the branch of its task, and that branch must not move during the run, or the run gets no SHA. A missing or conflicting identity does not become a retained report. Incomplete reports continue once; a second stop preserves their limitations.
 
@@ -168,7 +170,7 @@ This support concerns the public skill-led helper. Installed execution remains u
 
 Use `role.mjs pe` and `role.mjs designer`. Both print the existing shared role text and every report field. PE checks the design and changes nothing. The designer makes one page in the design format (`core/references/design-format.md` in the plugin's folder), with its diagrams, labelled sample data and screenshots, and runs the design check on it. Give the designer explicit artifact paths in the task's pages folder, and an arena candidate its own branch and worktree too. Give PE those actual artifacts and the complete designer report.
 
-Both roles keep the existing assigned-project reads. PE edits refuse. The designer keeps its existing edit authority; the brief scopes its prototype files. This adds no path confinement. Configuration, logbook writes, child spawning, messaging and foreign-project read refusals still apply to both roles. Keep Codex's sandbox restrictions.
+Both roles keep the existing assigned-project reads. PE changes no files. The designer keeps its existing edit authority; the brief scopes its prototype files. This adds no path confinement. The hard rules apply to both roles. Keep Codex's sandbox restrictions.
 
 Use a direct child with its task, run and role in the name, such as `sage_designer_t12_r40` or `sage_pe_t12_r41`. The trusted start hook binds that identity to the running run. The stop hook retains its exact report, with a SHA when available. A missing SHA is allowed. Missing, conflicting, nested or ended-run identities cannot retain a report. An exact repeat preserves the first report; different text cannot replace it.
 

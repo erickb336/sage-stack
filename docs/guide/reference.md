@@ -8,7 +8,7 @@ The state tool is `skills/sage/sage.mjs` in the plugin's folder; the chief runs 
 
 <!-- The commands table comes from the code (scripts/guide-tables.mjs): change the code, then run npm run build. -->
 
-An agent runs only the read forms: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable`. Every other form writes the logbook.
+Any agent may run the read forms: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `pickup`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable`. Every other form writes the logbook: only the chief and a lead record there.
 
 | Command | Who runs it |
 | --- | --- |
@@ -24,6 +24,7 @@ An agent runs only the read forms: `help`, `status`, `logbook`, `standing [--all
 | `sage pages <T>` | anyone, also an agent |
 | `sage merge-check --sha <sha>` | anyone, also an agent |
 | `sage board <T> --view task` | anyone, also an agent |
+| `sage pickup` | anyone, also an agent |
 | `sage stats [--task <T>]` | anyone, also an agent |
 | `sage worktrees` | anyone, also an agent |
 | `sage storage [plan]` | anyone, also an agent |
@@ -55,17 +56,15 @@ An agent runs only the read forms: `help`, `status`, `logbook`, `standing [--all
 | `sage milestone propose [<M>]` | a chief |
 | `sage release add` | a chief |
 | `sage gate add [<T>]` | a chief |
-| `sage gate answer\|undo\|give` | you, or the chief for you |
-| `sage gate replace <T>` | a chief |
-| `sage log <T> <decision> --why <why>` | the task's owning chief |
+| `sage gate answer\|undo` | you, or the chief for you |
+| `sage log <T> <decision> --why <why> [--owner yes]` | a chief |
 | `sage observe <T>` | a chief |
 | `sage config archived=<yes\|no>` | you, or the chief for you |
 | `sage config <key=value>` | a chief |
 | `sage projects rebuild` | you, or the chief for you |
 | `sage move` | you, or the chief for you |
 | `sage link` | you, or the chief for you |
-| `sage unclaim <T>` | the task's owning chief |
-| `sage pickup` | a chief |
+| `sage pickup <T>` | a chief |
 | `sage chief name <C> [<name>]` | you, or the chief for you |
 | `sage storage clean <token>` | a chief |
 | `sage message <T>` | a chief, with no chief id |

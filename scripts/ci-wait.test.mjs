@@ -246,7 +246,7 @@ test("T1431: a pull request whose earlier head had CI waits for CI on its new he
   assert.equal(runs.lines[0], `CI runs · PR 12 · ${SHA}`);
   assert.match(runs.lines.at(-1), /^CI still runs after 9 minutes: run this command again\.$/);
   const quick = await gateWait([NO_CHECKS, [actions("build", "pass", 7)]], { commits: [ran, head] });
-  assert.deepEqual(quick.lines, [`CI pass · PR 12 · ${SHA}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it."], "CI that starts within the minute that the old wait gave it: no gate line");
+  assert.deepEqual(quick.lines, [`CI pass · PR 12 · ${SHA}`, "\"build\" pass", "CI passed on this head: start the reviews and QA on it. When CI leaves tests out, name their saved result in each brief."], "CI that starts within the minute that the old wait gave it: no gate line");
 });
 
 test("T1431: a pull request with no CI on any head answers CI none after the minute's grace, and goes on", async () => {

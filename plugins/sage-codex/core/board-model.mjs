@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, isAbsolute } from "node:path";
 import { githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
-import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
+import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
 import { MOVED_COPY, chiefName, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
@@ -10,6 +10,7 @@ import { boardChiefs } from "./chief-live.mjs";
 import { pickupsOf } from "./pickup.mjs";
 import { checkoutLabel, plainName } from "./shared-root.mjs";
 import { DESIGN_GATE } from "./design-copy.mjs";
+import { WRITERS } from "./role-policy.mjs";
 import { createStateTool } from "./state.mjs";
 import { taskNames } from "./task-name.mjs";
 const COLUMNS = [
@@ -59,7 +60,6 @@ const standIn = source => source.provider ?? source.label ?? source.id;
 const standInOf = (source, project) => project.old?.provider ?? (project.shared ? "unknown" : standIn(source));
 export const projectName = project => project.displayName ?? [project.upstream, project.repository].map(url => githubRepository(url)?.split("/").at(-1)).find(Boolean)
   ?? (project.checkout ? plainName(basename(project.checkout)) : project.name.replace(/-[0-9a-f]{6}$/, ""));
-const WRITERS = ["implementer", "designer", "arena-judge"];
 const rank = task => task.priority ? PRIORITIES.indexOf(task.priority) : PRIORITIES.length;
 const positive =value => /^([1-9]\d*)$/.test(String(value)) ? Number(value) : null;
 
@@ -417,7 +417,7 @@ function holderOf(project, task, label) {
 
 function unknownChief(task, runs, label) {
   const run = task.chief ? runs.find(run => run.status === "running" && run.chief === task.chief && run.clock.stale) : null;
-  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if it stopped, ask any chief to open a takeover gate." } : null;
+  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if it stopped, any free session can take the task: sage pickup." } : null;
 }
 
 const title = value => String(value ?? "").charAt(0).toUpperCase() + String(value ?? "").slice(1);
@@ -540,7 +540,7 @@ function slotOf(slot) {
     bound: hex(mark("bound-")), parent: hex(mark("parent-")), logbook: hex(mark("logbook-")), lead: helper?.[1] ?? null };
 }
 
-function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs, flags) {
+function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs, flags, booted) {
   const rows = [], problems = [];
   const bare = name => name.replace(/-[0-9a-f]{6}$/, "");
   const groupNamed = name => groups.find(group => group.books.some(book => bare(book.project.name) === name));
@@ -610,7 +610,7 @@ function agentsOf(sources, groups, groupOf, cards, at, stoppedChiefs, flags) {
   const order = agent => flagRank(agent.flag) * 2 + (agent.state === "wait" ? 0 : 1);
   const sort = list => list.sort((a, b) => order(a) - order(b) || (b.running ?? 0) - (a.running ?? 0));
   for (const agent of rows) sort(agent.children);
-  const byGroup = new Map(), limits = limitsOf(sources, groups);
+  const byGroup = new Map(), limits = limitsOf(sources, groups, booted);
   for (const agent of rows) byGroup.set(agent.group, [...(byGroup.get(agent.group) ?? []), agent]);
   const projects = [...byGroup.entries()].map(([key, list]) => {
     const name = list[0].groupName, group = groups.find(item => item.key === key);
@@ -628,14 +628,14 @@ const durationsOf = memo(runs => {
   return byRole;
 });
 
-function limitsOf(sources, groups) {
-  const books = groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(book => ({ ...book, group: group.key })));
-  const mac = books.reduce((n, { project }) => n + runningIn(project.tables.runs ?? NONE).length, 0), limit = maxAgents(sources.find(source => source.shared)?.config);
-  return books.map(({ group, project }) => {
-    const runs = project.tables.runs ?? NONE, running = runningIn(runs).length;
+function limitsOf(sources, groups, booted) {
+  const books = groups.flatMap(group => group.books.filter(({ project }) => !project.old).map(({ project }) => ({ project, group: group.key, held: (project.tables.runs ?? NONE).filter(run => mayRun(run, booted)).map(run => run.id) })));
+  const live = books.reduce((n, { project, held }) => n + (project.archived ? 0 : held.length), 0), limit = maxAgents(sources.find(source => source.shared)?.config);
+  return books.map(({ group, project, held }) => {
+    const runs = project.tables.runs ?? NONE, mac = live + (project.archived ? held.length : 0);
     const chiefOf = run => (project.chiefs ?? NONE).find(chief => chief.id === run.chief);
     const queued = queueOf(runs).map((run, i) => ({ run: run.id, task: run.task, role: run.role, chief: run.chief || null, chiefProvider: chiefOf(run)?.provider ?? null, place: i + 1, since: run.started || null }));
-    return { key: project.key, group, shared: !!project.shared, running, mac, limit, queued, text: `${mac} of ${limit} agents on this Mac${queued.length ? ` · ${queued.length} queued` : ""}` };
+    return { key: project.key, group, shared: !!project.shared, held, running: held.length, mac, limit, queued, text: `${mac} of ${limit} agents on this Mac${queued.length ? ` · ${queued.length} queued` : ""}` };
   });
 }
 
@@ -788,7 +788,7 @@ function changingOf(sources, groupOf) {
 export const cardCache = () => ({ entries: new Map(), contexts: new Map(), built: 0 });
 const recent = memo(task => task.lastActivity ? Date.parse(task.lastActivity) : 0);
 const byShown = (a, b) => (b.reasons.length > 0) - (a.reasons.length > 0) || rank(a) - rank(b) || recent(b) - recent(a);
-export function buildBoardModel(input, { now = new Date().toISOString(), landing = null, cards = null } = {}) {
+export function buildBoardModel(input, { now = new Date().toISOString(), landing = null, cards = null, booted } = {}) {
   const at = time(now);
   if (at === null) throw new TypeError("board time must be an ISO date");
   scope = cards ?? {};
@@ -811,7 +811,7 @@ export function buildBoardModel(input, { now = new Date().toISOString(), landing
   }).sort((a, b) => LISTS.indexOf(a.list) - LISTS.indexOf(b.list) || (a.list === "needs" ? b.needsOwner - a.needsOwner : 0) || (Date.parse(b.lastActivity ?? 0) || 0) - (Date.parse(a.lastActivity ?? 0) || 0) || a.name.localeCompare(b.name));
   const archived = projects.filter(project => project.archived).map(project => ({ key: project.key, name: project.name, tasks: project.tasks, needsOwner: project.needsOwner }));
   const flags = new Map();
-  const agents = agentsOf(sources, groups, groupOf, byKey, at, new Set(projects.flatMap(project => project.chiefs.filter(chief => chief.stopped).map(chief => chief.key))), flags);
+  const agents = agentsOf(sources, groups, groupOf, byKey, at, new Set(projects.flatMap(project => project.chiefs.filter(chief => chief.stopped).map(chief => chief.key))), flags, booted);
   const tasks = entries.map(entry => finished(entry, flags)), shown = tasks.filter(task => task.visible && task.column).sort(byShown), visible = shown.filter(task => !task.archived);
   const needsOwner = visible.filter(task => rowState(task) === "needs");
   const moved = sources.flatMap(source => source.projects.filter(project => project.movedAt && at - Date.parse(project.movedAt) >= 0 && at - Date.parse(project.movedAt) <= 7 * 86400000 && !groupOf.get(project.key)?.archived)

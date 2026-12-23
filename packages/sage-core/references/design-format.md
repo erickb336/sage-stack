@@ -20,7 +20,7 @@ The page's `<h1>` is part 1. Each other part starts with an `<h2>` heading that 
 1. **Title**, and one sentence: what changes for the owner.
 2. **The problem**: the real story as a picture (a timeline, a chart). Only real, checked numbers.
 3. **After**: the same story with the design in place, as a second picture. Mark where the design steps in. Label it sample.
-4. **How it works**: one diagram, at most 6 boxes, with one plain sentence under each box. No code. Under it, the prior art in one line: each source that the design follows or differs from, with a link (`<a href>`) to the page that you read. Link at least 2 different pages of other products or tools. The check counts only `http` and `https` links, so a link to a local file or to an anchor does not count. The full prior-art table goes in the rationale (see the prior-art rule, `core/references/prior-art.md`).
+4. **How it works**: one diagram, at most 6 boxes, with one plain sentence under each box. No code. Under it, the prior art: one line for each source that the design follows or differs from, with a link (`<a href>`) to the page that you read. Link at least 2 different pages of other products or tools. The check counts only `http` and `https` links, so a link to a local file or to an anchor does not count. The full prior-art table goes in the rationale (see the prior-art rule, `core/references/prior-art.md`).
 5. **What you will see**: realistic mockups in the product's real style.
    - A design with screens: the screens, each with its states side by side (normal, asking, empty, failure, success).
    - A process design: only the surfaces the owner meets (for example a board page, a "Needs you" row, a chat message), each with its states side by side.
@@ -28,7 +28,7 @@ The page's `<h1>` is part 1. Each other part starts with an `<h2>` heading that 
 6. **What the agents do**: one short plain line per role or step. No command output and no file names.
 7. **Rules**: a plain list of the rules and the edge cases.
 8. **Your choices**: each open question with its options side by side. The recommendation is first and marked. Each option says what happens next and its cost in plain words, and the question says the default.
-9. **Cost and plan**: the pull requests as a simple picture with their order. The total cost with its basis and range: agent time with tokens, and human time apart.
+9. **Cost and plan**: the pull requests as a simple picture with their order. The total cost with its basis and range: agent time with tokens, and human time apart. When a next change is likely, end with one line in plain words: what may change next, and how to add it. It is a note, not a choice for the owner.
 10. **Under the hood**: for engineers only. One short paragraph and links to the rationale and the engineering check. Nothing technical goes above this part.
 
 ## Diagrams

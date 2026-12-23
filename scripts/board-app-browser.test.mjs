@@ -274,7 +274,7 @@ test("T1135: the link's project opens first; each page shows that project only; 
   const { page, problems } = await open(t, { edit: fourProjects, path: "/app/#overview?project=garden-log-aaaaaa" });
   await until(() => picker(page).textContent(), "garden-log ▾");
   await until(() => hash(page), "#overview?project=garden-log-aaaaaa");
-  assert.match(await page.locator("header.top").textContent(), /Agents 3 of 40 · no chief 13 in progress in all projects/, "R8: the running agents of every project on this Mac against the limit, this project's agents of each chief, and the running agents of every project");
+  assert.match(await page.locator("header.top").textContent(), /Agents 2 of 40 · no chief 13 in progress in all projects/, "R8, T1573: the archived project's run is in progress and holds no place; the running agents of every project on this Mac against the limit, this project's agents of each chief, and the running agents of every project");
   assert.equal(await page.locator("button.signal").textContent(), "1 other project needs you", "sample-app asks too; the archived and the older project never count");
   await page.locator("a[href='#tasks']").click();
   await until(() => hash(page), "#tasks?project=garden-log-aaaaaa");
@@ -459,7 +459,7 @@ test("F-T1186-3, F-T1186-5, F-T1186-4: the Overview renders its Pick-ups list; t
   assert.equal(list.length, 1, "F-T1186-3: one pick-up, one row");
   assert.match(list[0], / · Claude · C3 picked up 2 tasks and 1 question: 2 tasks and 1 question from Claude · C1 · 1 run lost: R2$/, "F-T1186-3");
   const card = await page.locator('[data-stopped] .meta').first().textContent();
-  assert.doesNotMatch(card, /nothing moves on its own/, "F-T1186-5");
+  assert.doesNotMatch(card, /any free session can take its tasks/, "F-T1186-5");
   assert.match(card, /its work passed on to C3 at /, "F-T1186-5");
   const row = await page.locator(".sessions li", { hasText: "C1" }).first().textContent();
   assert.match(row, /passed on to C3 at [^·]*[A-Z][a-z]{2}[^·]*\d{2}:\d{2}/, `F-T1186-4: a pick-up 13 h old shows its date: ${row}`);

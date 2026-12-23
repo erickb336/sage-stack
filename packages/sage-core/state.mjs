@@ -7,20 +7,20 @@ import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pending
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { hostname, platform, tmpdir, uptime } from "node:os";
+import { hostname, platform, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
-import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, validProof } from "./report-reader.mjs";
+import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, unreadFix, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
-import { TEAM, article } from "./role-policy.mjs";
+import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
@@ -33,12 +33,12 @@ import { placeLines, protectedPlaces, showHome } from "./protected-places.mjs";
 import { sandboxStatus } from "./sandbox-state.mjs";
 import { storageClean, storagePlan, storageView } from "./storage.mjs";
 import { STABLE, STABLE_OFF, stableMove, stableView } from "./stable.mjs";
-import { CHIEF, TAKEOVER_OPTIONS, batchQuestion, chiefOnly, createChiefs, crossed, offerOf, replaceOf, replaceQuestion } from "./chiefs.mjs";
+import { CHIEF, createChiefs, crossed } from "./chiefs.mjs";
 import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { preview } from "./preview.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { missesText } from "./message-misses.mjs";
-import { PICKUP_TABLES, handoverOf, pickupDelta, pickupPlan, pickupText, stoppedState } from "./pickup.mjs";
+import { PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, workList } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
 import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
@@ -49,7 +49,7 @@ import { DESIGN_OPTIONS, WORDS_MAX, answerOption, taskWord, withWords } from "./
 import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lintChange } from "./lint.mjs";
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
-import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
+import { BRANCH, ofTask, TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 import { updateLine } from "./plugin-update.mjs";
@@ -63,7 +63,7 @@ export const balancedModels = (strong, light) => ({
   "model.implementer.tiny": light, "model.code-reviewer.tiny": light, "model.qa.tiny": light, "model.qa.small": light,
 });
 
-export function createStateTool({ defaultRoot, legacyRoots: namedRoots = () => [], provider, models = ["inherit"], modelDefaults = {}, spawnFields = (model) => (model ? { model } : {}), usageInterfaces = [], replaceStep = (task, chief) => `run sage gate replace ${task} --to ${chief} --chief ${chief}`, takeoverCycle, queueWait = () => "", autopilot = () => false, sandboxPlaces, sandboxPlugin, updatePlaces = () => undefined }) {
+export function createStateTool({ defaultRoot, legacyRoots: namedRoots = () => [], provider, models = ["inherit"], modelDefaults = {}, spawnFields = (model) => (model ? { model } : {}), usageInterfaces = [], takeoverCycle, queueWait = () => "", autopilot = () => false, sandboxPlaces, sandboxPlugin, updatePlaces = () => undefined }) {
 if (typeof defaultRoot !== "function") throw new TypeError("defaultRoot must be a function");
 if (typeof namedRoots !== "function") throw new TypeError("legacyRoots must be a function");
 const rootsOf = (env) => namedRoots(env).map((root) => {
@@ -84,8 +84,6 @@ const NOT_CLEAN = ["checks-fail", ...FOUND];
 const CLEAN = Object.values(VERDICT).filter((k) => k !== "checks-pass");
 const REVIEWED = [...CLEAN, ...FOUND];
 const KINDS = [...Object.values(VERDICT), ...NOT_CLEAN];
-const CANDIDATES = ["implementer", "designer"];
-const WRITERS = [...CANDIDATES, "arena-judge"];
 const RUN_ROLES = [...ROLES];
 const CHECKERS = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review"];
 const STATES = Object.keys(NEXT);
@@ -121,15 +119,13 @@ const SPARSE = { tasks: ["name", CHIEF_COLUMN, "offer", RELEASE_COLUMN, "request
 const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...PLAIN_TABLES[t], ...cols]])) };
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
-const GONE = ["claim", "offer", "cancel", "accept"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "unclaim", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable", "preview"];
+const GONE = ["claim", "offer", "cancel", "accept", "unclaim", "gate replace", "gate give"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable", "preview"];
 const OPTIONS = {
   preview: ["json"],
   "logbook repair": ["accept-loss", "accept-change-loss"],
   link: ["to", "separate"],
   move: ["preview", "plan", "gate"],
-  "gate replace": ["to"],
-  "gate give": ["to"],
   "projects rebuild": ["accept-listing"],
   "task add": ["title", "name", "size", "risk", "add", "no-arena", "why", "priority", "kind", "waits", "milestone"],
   "task names": ["file"],
@@ -150,7 +146,8 @@ const OPTIONS = {
   "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
   "gate answer": ["option", "other-hex", "via", "seen", "confirm"],
-  log: ["why"],
+  log: ["why", "owner"],
+  pickup: ["why"],
   "merge-check": ["sha", "pr", "cycles", "head", "duties", "ready"],
   board: ["name-hex", "view"],
   stats: ["task"],
@@ -236,8 +233,6 @@ const pagesDir = (project, task, env) => join(pagesRoot(project, env), task);
 const MESSAGE_MAX = 1024 * 1024;
 const FAILURE_MAX = 200;
 
-const BRANCH = /^(?![-./])(?!(?:refs|heads|remotes|origin)\/)(?!(?:main|master|HEAD)$)(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)|[/.]$))[A-Za-z0-9._/-]+$/i;
-const ofTask = (task, name) => BRANCH.test(name) && new RegExp(`^(?:[A-Za-z0-9_-]+/)?${task}(?:-[A-Za-z0-9._-]+)?$`, "i").test(name);
 const sameBranch = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
 const isCandidate = (run) => !!run.candidate && !!run.branch && CANDIDATES.includes(run.role);
 const arenaOpen = (task, runs) => task.state !== "abandoned"
@@ -445,11 +440,12 @@ function renameLogbook(dir, skip) {
 function programColumn(dir) {
   try { return sheetText(readRegular(join(dir, "tasks.tsv")) ?? "").cols.includes("program"); } catch { return false; }
 }
+let batch;
 function fileSheet(dir, table, also = [], max = Infinity) {
   const file = join(dir, `${table}.tsv`);
   let text;
   try {
-    text = readRegular(file, { max });
+    text = batch?.get(file) ?? readRegular(file, { max });
   } catch (e) {
     if (e instanceof Refusal || !e.code) throw e;
     refuse(`${file} cannot be read (${e.code}). ${fixIt(file, e.code)}`);
@@ -488,7 +484,7 @@ const rowsIn = (table, text) => rowsOf(text).map((row) => ({ ...row, ...Object.f
 const read = (dir, table) => rowsIn(table, sheet(dir, table));
 
 const check = (dir, skip = [], max = Infinity) => {
-  const receipts = () => replaceWrites.readVersion(dir);
+  const receipts = () => pickupWrites.readVersion(dir);
   const version = receipts();
   const tables = Object.fromEntries(Object.keys(TABLES).filter((t) => !skip.includes(t)).map((t) => [t, sheet(dir, t, skip, max)]));
   const seen = new Set();
@@ -497,7 +493,7 @@ const check = (dir, skip = [], max = Infinity) => {
   const names = new Set();
   const same = (tables.releases ? rowsOf(tables.releases) : []).find(({ name }) => names.has(releaseKey(name)) || !names.add(releaseKey(name)));
   if (same) refuse(`${join(dir, "releases.tsv")} has two rows for the release ${visible(same.name)} (case and width do not count), but a release's name is on one row. Ask the user to fix the file: keep one row of it.`);
-  if (receipts() !== version) refuse("A Replace receipt was created while this logbook was read. Retry the read.");
+  if (receipts() !== version) refuse("A session took a task while this logbook was read. Retry the read.");
   return tables;
 };
 
@@ -514,6 +510,8 @@ function ready(dir, env, skip = []) {
     return;
   }
   for (const [table, { cols }] of Object.entries(check(dir, skip))) knownColumns(dir, table, cols);
+  const due = env && !skip.length ? dueRuns(dir) : undefined;
+  return due && Object.fromEntries([...new Set([...due.filter((run) => dueOf(dir, run).rows), ...due])].map((run) => [run, recordDue(dir, env, run)]));
 }
 function knownColumns(dir, table, cols) {
   const extra = cols.filter((c) => c && !TABLES[table].includes(c));
@@ -565,21 +563,24 @@ function runFrame(dir, project, task, role, branch, candidate, env) {
 }
 
 const LIVE = ["running", "queued"];
-const runningOf = (runs) => runs.filter((r) => r.status === "running");
+const runningOf = (runs) => runs.filter((r) => mayRun(r));
 const agentCap = (dir, env) => (archivedIn(dir) ? 0 : config(env, dir).max_agents);
+const placesOf = (book, runs, live) => ({ name: basename(book), live, idle: runs.filter((r) => r.status === "running").length - live });
 function otherRunning(dir, env) {
   return [...new Set([sharedRoot(env), sageRoot(env), ...legacyRoots(env)].map((root) => resolve(root)))].flatMap(folders).flatMap((book) => {
     if (book === resolve(dir) || lstatSync(join(book, "moved.json"), NO) || !lstatSync(join(book, "runs.tsv"), NO)) return [];
     try {
-      const n = runningOf(read(book, "runs")).length;
-      return n ? [{ name: basename(book), n }] : [];
+      const runs = read(book, "runs"), live = runningOf(runs).length;
+      return [placesOf(book, runs, live && archivedIn(book) ? 0 : live)];
     } catch { return []; }
   });
 }
-const macRunning = (dir, env, runs) => otherRunning(dir, env).reduce((n, book) => n + book.n, runningOf(runs).length);
+const macRunning = (dir, env, runs) => otherRunning(dir, env).reduce((n, book) => n + book.live, runningOf(runs).length);
 const heldElsewhere = (dir, env) => {
-  const books = otherRunning(dir, env).sort((a, b) => b.n - a.n);
-  return books.length ? `; ${books.reduce((n, book) => n + book.n, 0)} of them in other projects: ${books.map((book) => `${book.name} ${book.n}`).join(", ")}` : "";
+  const others = otherRunning(dir, env), runs = read(dir, "runs");
+  const named = (books, key) => books.filter((book) => book[key]).sort((a, b) => b[key] - a[key]).map((book) => `${book.name} ${book[key]}`).join(", ");
+  const live = named(others, "live"), idle = named([...others, placesOf(dir, runs, runningOf(runs).length)], "idle");
+  return `${live && `; ${others.reduce((n, book) => n + book.live, 0)} of them in other projects: ${live}`}${idle && `; runs that do not count (from before this Mac's last start, or in an archived project): ${idle}`}`;
 };
 const startMark = (dir, id) => join(dir, "kept", `${id}.start.json`);
 const started = (dir, run) => !!lstatSync(startMark(dir, run.id), { throwIfNoEntry: false });
@@ -714,6 +715,11 @@ function enrichUsage(dir, id, opt) {
 
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 const recordedRef = (run) => `kept/${run}.json`;
+const dueFile = (dir, run) => join(dir, "due", `${run}.json`);
+const dueRuns = (dir) => (existsSync(join(dir, "due")) ? readdirSync(join(dir, "due")) : []).flatMap((name) => /^(R[1-9]\d*)\.json$/.exec(name)?.[1] ?? []);
+const tableRows = (parts) => Array.isArray(parts) && parts.every((part) => Object.hasOwn(TABLES, part?.[0]) && Array.isArray(part[1]) && part[1].every((row) => row && typeof row === "object"));
+const dueOf = (dir, run, due = jsonObject(dueFile(dir, run)) ?? {}) => (tableRows(due.rows) ? due : { ...due, rows: undefined });
+const dueLine = (dir, run) => `${run}'s report is kept, but not recorded yet: ${dueOf(dir, run).problem ?? "the next write of any session records it"}`;
 const IN_CYCLE = ["reviewing", "repairing", "verifying", "verified", "pr-ready"];
 
 function testedTree(checkout, sha, started) {
@@ -849,7 +855,8 @@ function recordInstruction(dir, project, task, opt, env) {
     (duty.places.length > 1 ? ": one record for the " + duty.places.length + " places of this text" : "");
 }
 
-function keepReport(project, { task, run, role, sha = "", text } = {}, env = process.env) {
+const linkOnce = (from, to) => { try { linkSync(from, to); } catch (e) { if (e.code !== "EEXIST") throw e; } };
+function keepReport(project, { task, run, role, sha = "", text, record } = {}, env = process.env) {
   const dir = storeDir(project, env);
   if (!existsSync(join(dir, "tasks.tsv"))) refuse(`no logbook for the project ${visible(project)}, so no report is kept.`);
   if (lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) refuse(`this logbook moved to the shared root (${join(dir, "moved.json")}), so no report is kept.`);
@@ -859,12 +866,11 @@ function keepReport(project, { task, run, role, sha = "", text } = {}, env = pro
   const row = read(dir, "runs").find((r) => r.id === run);
   if (row?.task !== task || row.role !== role) refuse(`${run} is not ${article(role)} run of ${task}, so no report is kept.`);
   if (!["running", "blocked", "failed"].includes(row.status) && row.report !== recordedRef(run)) refuse(`${run} ended as ${row.status} before this stop, so no report is kept.`);
-  const folder = join(dir, "kept"), file = keptFile(dir, run), temporary = join(folder, `.kept-${randomUUID()}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const file = keptFile(dir, run), temporary = join(dir, "kept", `.kept-${randomUUID()}`);
+  for (const folder of [file, dueFile(dir, run)].map(dirname)) mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
-  let kept = true;
-  try { linkSync(temporary, file); } catch (e) { if (e.code !== "EEXIST") throw e; kept = false; } finally { unlinkSync(temporary); }
-  if (!kept && keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
+  try { for (const to of record && !existsSync(file) ? [dueFile(dir, run), file] : [file]) linkOnce(temporary, to); } finally { unlinkSync(temporary); }
+  if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
   return file;
 }
 
@@ -964,7 +970,7 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
   const values = SPEND_FIELDS.map((c) => spend?.[c.slice(6)]);
   if (!/^R[1-9]\d*$/.test(String(run)) || !values.every((v) => Number.isSafeInteger(v) && v >= 0 && v < 1e15)) refuse("kept spend needs its run id and a whole number of 0 or more for each of input, cache_write, cache_read, output and weighted. No spend is kept.");
   return withLock(dir, () => {
-    assertNoPendingWrite(dir);
+    ready(dir, env);
     const runs = read(dir, "runs"), row = runs.find((r) => r.id === run);
     if (!row) refuse(`no run ${run}, so no spend is kept.`);
     SPEND_FIELDS.forEach((c, i) => { row[c] = String(values[i]); });
@@ -972,7 +978,7 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
     return run;
   });
 }
-const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
+const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, hard: /^[1-4]?$/, program: /^(?:[a-z0-9][a-z0-9._+-]{0,31})?$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
 function keepRefusal(project, fields = {}, env = process.env) {
   const dir = storeDir(project, env);
   if (!existsSync(join(dir, "tasks.tsv")) || lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) return undefined;
@@ -1225,13 +1231,15 @@ function backingProblem(dir, task, kind, opt) {
   if (seen !== sha) return `${run.id}'s report is on ${seen.slice(0, 7)}, not on ${sha.slice(0, 7)}: a verdict names the commit that its helper reviewed. Record it on ${seen}, or review ${sha.slice(0, 7)} under a new run.`;
   const said = `RESULT ${report.result}${report.severities.length ? ` with ${report.severities.join(", ")} findings` : ""}`;
   const clean = cleanReport(report), [cleanKind, problemKind] = BACKS[run.role], found = FOUND.includes(kind);
-  if (clean) return found ? `${run.id}'s report is clean (${said}), so it backs only ${cleanKind}.` : undefined;
-  const rows = read(dir, "findings").filter((f) => f.task === task.id && ofRun(f, run.id) && f.severity !== "low");
+  const all = read(dir, "findings"), repeat = namedAgain(dir, task, all, kept, report);
+  if (repeat && !found) return `${run.id}'s report names ${repeat.key} again. It is still open, so it backs ${problemKind}.`;
+  if (clean) return found && !repeat ? `${run.id}'s report is clean (${said}), so it backs only ${cleanKind}.` : undefined;
+  const rows = all.filter((f) => f.task === task.id && ofRun(f, run.id) && f.severity !== "low");
   const open = rows.filter((f) => f.status === "open");
   if (open.length && !found) return `${run.id}'s report has findings (${said}), and ${open.map((f) => `${f.key} (${f.severity})`).join(", ")} ${open.length === 1 ? "is" : "are"} still open: so it backs ${problemKind}, or ${cleanKind} after each one is dismissed with a reason, moved or closed.`;
   const decisions = read(dir, "decisions"), needed = report.severities.filter((s) => s !== "low");
   const held = heldOf(rows, decisions, task, run.id);
-  if (!unheld(held, onRecord(report.findings, read(dir, "findings"), decisions, task, kept)).length) return undefined;
+  if (!unheld(held, onRecord(dir, report.findings, all, decisions, task, kept)).length) return undefined;
   const tally = ["high", "medium"].map((s) => [held.filter((f) => f.severity === s).length, s]).filter(([n]) => n).map(([n, s]) => `${n} ${s}`).join(" and ") || "none";
   const record = `record each one first (sage finding add ${task.id} --source ${run.role} --run ${run.id} --key ${run.id}-<its key> --class <class> --severity <its severity> --summary "<the problem>")`;
   return `${run.id}'s report has ${needed.length} medium or high finding${needed.length === 1 ? "" : "s"} (${said}), and ${task.id} holds ${tally} of ${run.id}, but each one needs a row at its severity or above: ${found ? `${record}, then record ${kind}.` : `so it backs ${problemKind}. For ${cleanKind}, ${record}, then dismiss it with a reason, move it or close it.`}`;
@@ -1244,12 +1252,21 @@ function unfinishedReport(text, report) {
   return RESULT_WORDS.includes(report.result) ? "" : `says RESULT ${visible(report.result || "none")}: a check that could not run`;
 }
 const afterReport = (d, i, kept) => (Number.isSafeInteger(kept.decisions) ? i >= kept.decisions : d.at > kept.at);
-const holds = (g, f, decisions, task, kept) => g.task === task.id && g.key === f.key && LEVEL[g.severity] >= LEVEL[f.severity]
+const owesRecheck = (g, task, kept) => g.source === kept.role && (roundKeys(task).includes(g.key) || g.triage === "brief") && fixResults(kept.text).get(g.key) !== "fixed";
+function refersTo(dir, g, f, task, kept) {
+  if (g.task !== task.id || g.key !== f.key || g.severity === "low" || ofRun(g, kept.run)) return false;
+  if (f.severity !== "low" && (!g.key.startsWith(`F-${task.id}-`) || owesRecheck(g, task, kept))) return true;
+  const source = f.proof && g.run && keptOf(dir, g.run);
+  return source && !source.damaged && readReport(source.text).findings.some((old) => old.severity !== "low" && old.proof === f.proof && old.saw === f.saw && old.steps === f.steps);
+}
+const namedAgain = (dir, task, findings, kept, report) => findings.find((g) => g.task === task.id && g.status === "open" && g.severity !== "low"
+  && report.findings.some((f) => f.key === g.key && (owesRecheck(g, task, kept) || ofRun(g, kept.run) || refersTo(dir, g, f, task, kept))));
+const holds = (dir, g, f, decisions, task, kept) => LEVEL[g.severity] >= LEVEL[f.severity] && refersTo(dir, g, f, task, kept)
   && (g.status === "open" || decisions.some((d, i) => d.task === task.id && afterReport(d, i, kept) && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])));
-const onRecord = (reported, findings, decisions, task, kept) => reported.filter((f) => !findings.some((g) => holds(g, f, decisions, task, kept)));
+const onRecord = (dir, reported, findings, decisions, task, kept) => reported.filter((f) => !findings.some((g) => holds(dir, g, f, decisions, task, kept)));
 function linkReported(dir, task, run, all) {
   const kept = keptOf(dir, run), report = kept && !kept.damaged ? readReport(kept.text) : undefined, decisions = report ? read(dir, "decisions") : [];
-  const rows = all.filter((g) => !ofRun(g, run) && report?.findings.some((f) => f.severity !== "low" && holds(g, f, decisions, task, kept)));
+  const rows = all.filter((g) => report?.findings.some((f) => holds(dir, g, f, decisions, task, kept)));
   for (const g of rows) g.again = g.again ? `${g.again},${run}` : run;
   return rows;
 }
@@ -1267,15 +1284,16 @@ function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
   const namedAgainOnHead = new Map();
   for (const r of due.length ? read(dir, "runs") : []) {
     if (r.task !== task.id || (r.id !== run && (String(r.round) !== String(task.round) || !sha || headOf(r.id) !== sha))) continue;
-    const text = readableKept(r.id)?.text ?? "", results = [...fixResults(text)];
-    for (const key of [...readReport(text).findings.map((f) => f.key), ...results.filter(([, v]) => v === "not fixed").map(([key]) => key)]) if (!namedAgainOnHead.has(key)) namedAgainOnHead.set(key, r.id);
+    const kept = readableKept(r.id), report = kept && readReport(kept.text);
+    for (const g of kept ? due : []) if (!namedAgainOnHead.has(g.key) && (fixResults(kept.text).get(g.key) === "not fixed" || namedAgain(dir, task, [g], kept, report))) namedAgainOnHead.set(g.key, r.id);
   }
   const said = fixResults(readableKept(run)?.text ?? "");
   for (const f of due) {
     const by = namedAgainOnHead.get(f.key), fixed = !by && (!found || said.get(f.key) === "fixed");
+    const unread = fixed || by ? undefined : unreadFix(readableKept(run)?.text ?? "", f.key);
     if (fixed) f.status = "closed";
     else f.round = task.round;
-    decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : `did not confirm the fix${by && by !== run ? ` (${by}'s report on this head names it again)` : ""}: it joins the next round`}` });
+    decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : `did not confirm the fix${by && by !== run ? ` (${by}'s report on this head names it again)` : ""}${unread ? ` (the report's line ${visibleJSON(unread)} is not in the form - ${f.key} fixed)` : ""}: it joins the next round`}` });
   }
   return due;
 }
@@ -1317,12 +1335,12 @@ function reportVerdict(dir, tasks, task, run) {
   if (unfinished) return `no verdict: ${run.id}'s report ${unfinished}. Run the check again under a new run.`;
   const head = builds(task) ? reportHead(kept, run.id) : { sha: "" };
   if (!head.sha && builds(task)) return `no verdict: ${head.problem ?? `${run.id}'s report names no full head SHA in BRANCH, and the hook saw none`}. Run the review again under a new run.`;
-  const findings = read(dir, "findings"), decisions = read(dir, "decisions"), named = new Set(report.findings.map((f) => f.key));
-  if (unheld(heldOf(findings, decisions, task, run.id), onRecord(report.findings, findings, decisions, task, kept)).length) return "";
-  const rows = findings.filter((f) => f.task === task.id && f.severity !== "low" && (ofRun(f, run.id) || named.has(f.key)));
+  const findings = read(dir, "findings"), decisions = read(dir, "decisions");
+  if (unheld(heldOf(findings, decisions, task, run.id), report.findings).length) return "";
+  const rows = findings.filter((f) => f.task === task.id && f.severity !== "low" && ofRun(f, run.id));
   const waiting = rows.filter((f) => f.status === "open" && !f.triage);
   if (waiting.length) return `verdict waits for the triage of ${waiting.map((f) => `${f.key} (${f.severity})`).join(", ")}, after the proof check`;
-  const [clean, problem] = BACKS[run.role], kind = rows.some((f) => f.status === "open") ? problem : clean, runs = read(dir, "runs");
+  const [clean, problem] = BACKS[run.role], kind = rows.some((f) => f.status === "open") || namedAgain(dir, task, findings, kept, report) ? problem : clean, runs = read(dir, "runs");
   const cycle = String(1 + ledger.filter((r) => r.task === task.id && r.sha === head.sha && r.run && runs.find((x) => x.id === r.run)?.role === run.role).length);
   return `verdict ${kind}${head.sha ? ` on ${head.sha.slice(0, 7)}` : ""}, cycle ${cycle}${addVerdict(dir, tasks, task, { kind, sha: head.sha, cycle, run: run.id }, [])}`;
 }
@@ -1335,9 +1353,17 @@ function settled(dir, id, runIds) {
   }).join("");
 }
 
-function recordStop(dir, project, env, id) {
+const takesRecord = (task) => (builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state));
+function finishRecord(dir, run) {
+  const { task } = taskOf(dir, run.task), kind = BACKS[run.role]?.[0], kept = keptOf(dir, run.id), late = takesRecord(task) ? settled(dir, task.id, [run.id]) : "";
+  if (late || !kind || read(dir, "ledger").some((r) => r.run === run.id && !r.kind.startsWith("checks-"))) return late;
+  const why = takesRecord(task) && backingProblem(dir, task, kind, { run: run.id, sha: kept?.text && reportHead(kept, run.id).sha });
+  return ` · no verdict: ${why || `${run.id}'s report backs none while ${task.id} is ${task.state} in round ${task.round}. If ${task.id} still needs it, run the check again under a new run.`}`;
+}
+
+function recordStop(dir, env, id) {
   const runs = read(dir, "runs"), run = runs.find((r) => r.id === id), tasks = read(dir, "tasks"), task = tasks.find((t) => t.id === run?.task);
-  if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !(builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state))) return "";
+  if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !takesRecord(task)) return "";
   const kept = keptOf(dir, run.id), text = kept && !kept.damaged && kept.task === task.id && kept.role === run.role ? kept.text : undefined;
   if (text === undefined) return "";
   const report = readReport(text, { requireComplete: true }), proof = proofCheck(dir, run, text);
@@ -1350,7 +1376,7 @@ function recordStop(dir, project, env, id) {
   const notFixed = (g) => g.status === "closed" && g.triage === "fix" && roundKeys(task).includes(g.key) && String(run.round) === String(task.round);
   let n = BigInt(nextId(dir, prefix).slice(prefix.length));
   for (const f of report.findings) {
-    const known = findings.find((g) => g.task === task.id && g.key === f.key && (g.status === "open" || (f.severity !== "low" && notFixed(g))));
+    const known = findings.find((g) => refersTo(dir, g, f, task, kept) && (g.status === "open" || notFixed(g)));
     if (known?.status === "closed") {
       Object.assign(known, { status: "open", round: task.round });
       reopened.push({ at: now(), task: task.id, decision: `${known.key} not confirmed`, why: `${run.id}'s report in round ${task.round} names it again after a verdict closed it: it joins the next round` });
@@ -1367,15 +1393,47 @@ function recordStop(dir, project, env, id) {
   return [`${run.id} done · recorded from its report: ${added.length ? `findings ${list(added)}` : "no new finding"}${again.length ? ` · reported again: ${list(again)}` : ""}${((v) => (v ? ` · ${v}` : ""))(reportVerdict(dir, tasks, task, run))}`, ...admitted].join("\n");
 }
 
+const ROW_KEYS = { tasks: ["id"], runs: ["id"], findings: ["task", "key"] };
+const sameCells = (was, row, cols = Object.keys(row)) => cols.every((c) => (was?.[c] ?? "") === row[c]);
+const putRow = (all, row, cols, at = all.findIndex((was) => sameCells(was, row, cols))) => (at < 0 ? [...all, row] : all.with(at, row));
+function recordRows(dir, env, run) {
+  const texts = (batch = new Map());
+  let out;
+  try { out = recordStop(dir, env, run); } finally { batch = undefined; }
+  const changed = (table, text, before = read(dir, table)) => [table, rowsIn(table, sheetText(text)).filter((row, i) => !sameCells(before[i], row))];
+  return { out, rows: [...texts].map(([file, text]) => changed(basename(file, ".tsv"), text)).sort(([a], [b]) => (a === "runs") - (b === "runs")) };
+}
+function recordDue(dir, env, run) {
+  const file = dueFile(dir, run);
+  let due = dueOf(dir, run);
+  if (!due.rows) {
+    try {
+      if (typeof due.text === "string") linkOnce(file, keptFile(dir, run));
+      if (typeof due.text !== "string" || keptOf(dir, run)?.text !== due.text) refuse(`${file} does not hold the kept report of ${run}. Ask the user to move this file away, then end ${run} by hand`);
+      due = recordRows(dir, env, run);
+    } catch (error) { due.problem = error.message; }
+    swap(file, JSON.stringify(due));
+  }
+  if (!due.rows) return undefined;
+  for (const [table, rows] of due.rows) write(dir, table, rows.reduce((all, row) => putRow(all, row, ROW_KEYS[table]), read(dir, table)));
+  unlinkSync(file);
+  return due.out;
+}
 function recordReport(project, { run } = {}, env = process.env) {
   const dir = storeDir(project, env);
-  if (!existsSync(join(dir, "tasks.tsv"))) return "";
-  return withLock(dir, () => {
-    ready(dir, env);
-    const out = recordStop(dir, project, env, run);
-    if (out) status(dir, true);
-    return out;
-  });
+  return dueRuns(dir).length ? withLock(dir, () => {
+    const out = ready(dir, env)?.[run];
+    status(dir, true);
+    return dueRuns(dir).includes(run) ? refuse(dueOf(dir, run).problem) : out ?? "";
+  }) : "";
+}
+function stopReport(project, report, env = process.env, release = () => {}) {
+  let line = "";
+  const tried = (how, step) => { try { step(project, report, env); } catch (error) { line = `sage: ${report.run}'s report is ${how}: ${error?.message ?? error}`; } };
+  tried("not kept", keepReport);
+  release(line);
+  if (!line && report.record) tried("kept, but not recorded yet (the next write of any session records it)", recordReport);
+  return line;
 }
 
 function recordedFrom(dir, run, findings) {
@@ -1384,49 +1442,20 @@ function recordedFrom(dir, run, findings) {
   return own.length ? own.map((f) => `${f.key} (${f.severity})`).join(", ") : "no finding";
 }
 
-function replaceDelta({ reference: { gate, task, tasks = [task], to, runs, offer, handover }, result: { at, answer, answered, picked } }, rows) {
-  const moved = tasks.map((id) => rows.tasks.find((t) => t.id === id)), asked = rows.gates.find((g) => g.id === gate);
-  if (moved.some((row) => !row) || !asked || runs.some((id) => !rows.runs.some((r) => r.id === id))) return false;
-  if (offer !== undefined) {
-    if (moved.length !== 1 || offerOf(moved[0])?.id !== offer) return false;
-    moved[0].offer = "";
-  } else for (const row of moved) Object.assign(row, { chief: to, ...(row.offer ? { offer: "" } : {}) });
-  for (const run of rows.runs) if (runs.includes(run.id)) Object.assign(run, { status: "failed", ended: at, failure: `ended when you gave ${run.task} to ${to} (${gate})` });
-  Object.assign(asked, { answer, ...(answered === undefined ? {} : { answered }), ...(picked === undefined ? {} : { picked }) });
-  rows.decisions.push({ at, task, decision: `${asked.question} → ${answer}`, why: "the user's answer", ...(handover ? { handover: JSON.stringify({ ...handover, to, tasks }) } : {}) });
-  return true;
-}
-function validateReplaceWrite(receipt, tables) {
-  const deny = () => refuse("The saved Replace is damaged. No table changed.");
-  const { reference, result } = receipt;
-  if (typeof reference?.gate !== "string" || typeof reference.task !== "string" || !CHIEF.test(reference.to) || !Array.isArray(reference.runs)
-    || (reference.tasks !== undefined && !(Array.isArray(reference.tasks) && reference.tasks.length && reference.tasks.every((id) => typeof id === "string")))
-    || !["undefined", "string"].includes(typeof reference.offer) || (reference.handover !== undefined && !["from", "fromProvider", "toProvider"].every((key) => typeof reference.handover?.[key] === "string")) || typeof result?.at !== "string" || typeof result.answer !== "string"
-    || ["answered", "picked"].some((key) => !["undefined", "string"].includes(typeof result[key]))) deny();
-  if (!tables) return;
-  const columns = savedWriteColumns(tables, deny);
-  const rows = Object.fromEntries(Object.entries(tables).map(([table, { before }]) => [table, rowsOf(sheetText(before))]));
-  if (!replaceDelta(receipt, rows) || Object.keys(tables).some((table) => tables[table].after !== tableText(table, rows[table], columns[table]))) deny();
-}
-const REPLACE_TABLES = ["tasks", "runs", "gates", "decisions"];
-const replaceWrites = recordedWrites({ schema: 9, tables: REPLACE_TABLES, folder: "replace-requests",
-  name: /^[0-9a-f]{64}\.json$/, receiptName: reference => createHash("sha256").update(JSON.stringify(reference)).digest("hex") + ".json", validate: validateReplaceWrite });
-
 function validatePickupWrite(receipt, tables) {
   const deny = () => refuse("The saved pick-up is damaged. No table changed.");
   const { reference, result } = receipt, ids = (value) => Array.isArray(value) && value.every((id) => typeof id === "string");
-  if (!CHIEF.test(reference?.to ?? "") || typeof reference.at !== "string" || result?.at !== reference.at || !Array.isArray(reference.groups) || !Array.isArray(reference.offers)
-    || !reference.groups.every((g) => ["from", "fromProvider", "toProvider", "reason", "since"].every((k) => typeof g?.[k] === "string") && ["tasks", "lost", "queued", "gates"].every((k) => ids(g[k])))
-    || !reference.offers.every((o) => ["task", "id", "to"].every((k) => typeof o?.[k] === "string"))) deny();
+  if (!CHIEF.test(reference?.to ?? "") || typeof reference.at !== "string" || result?.at !== reference.at || reference.groups?.length !== 1 || !Array.isArray(reference.offers)
+    || !reference.groups.every((g) => ["from", "fromProvider", "toProvider", "reason", "since"].every((k) => typeof g?.[k] === "string") && ["tasks", "lost", "queued", "gates"].every((k) => ids(g[k])))) deny();
   if (!tables) return;
   const columns = savedWriteColumns(tables, deny);
   const rows = Object.fromEntries(Object.entries(tables).map(([table, { before }]) => [table, rowsOf(sheetText(before))]));
-  if (!pickupDelta(receipt, rows) || Object.keys(tables).some((table) => tables[table].after !== tableText(table, rows[table], columns[table]))) deny();
+  if (!takeDelta(receipt, rows) || Object.keys(tables).some((table) => tables[table].after !== tableText(table, rows[table], columns[table]))) deny();
 }
 const pickupWrites = recordedWrites({ schema: 10, tables: PICKUP_TABLES, folder: "pickup-requests",
   name: /^[0-9a-f]{64}\.json$/, receiptName: reference => createHash("sha256").update(JSON.stringify(reference)).digest("hex") + ".json", validate: validatePickupWrite });
 
-const SAVED = { 7: usageWrites, 9: replaceWrites, 10: pickupWrites };
+const SAVED = { 7: usageWrites, 10: pickupWrites };
 function settle(dir) {
   let settled;
   try { settled = settlePendingWrite(dir, SAVED); }
@@ -1500,7 +1529,8 @@ function tableText(table, rows, cols = columnsOf(table, rows)) {
   return [cols.join("\t"), ...rows.map((r) => cols.map((c) => cell(r[c])).join("\t"))].join("\n") + "\n";
 }
 function write(dir, table, rows) {
-  put(join(dir, `${table}.tsv`), tableText(table, rows));
+  const file = join(dir, `${table}.tsv`), text = tableText(table, rows);
+  return batch ? batch.set(file, text) : put(file, text);
 }
 
 const now = () => new Date().toISOString().slice(0, 19) + "Z";
@@ -2052,6 +2082,7 @@ const lostName = (file) => {
 const list = (s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []);
 const builds = (task) => list(task.route).includes("build");
 
+const TESTS_ON_MAC = "This project's full tests run on the Mac, not on GitHub (the owner's setting). There, a saved full pass of the exact commit stands for CI.";
 const ORDER = /^(\d+)\. /, RETIRED = /^\d+\. \[retired /, CHIEF_ONLY = /^\d+\. (?:\[retired [^\]]*\] )?\[chief only\] /;
 const FOR = /^\d+\. (?:\[retired [^\]]*\] )?\[(?:chief only|for: ([a-z, -]+))\] /;
 const ORDER_ROLES = ["chief", ...ROLES];
@@ -2099,6 +2130,8 @@ function markOrder(dir, text, sub, n, more, why) {
 }
 
 function parse(cmd, args) {
+  const gone = GONE.find((name) => name === cmd || name === `${cmd} ${args[0]}`);
+  if (gone) refuse(`${gone} is gone: a session that is free takes a free task with sage pickup <T>, and any task on the owner's word with sage pickup <T> --why "<the owner's words>". Nothing changed.`);
   const pos = [];
   const opt = Object.create(null);
   const spaced = [];
@@ -2135,10 +2168,6 @@ function stateForm([cmd, ...args]) {
   } catch { return undefined; }
 }
 const readsOnly = (argv) => stateForm(argv)?.kind === "read";
-function roleReadProject(argv) {
-  const form = stateForm(argv), project = form?.opt?.project;
-  return form?.scoped && typeof project === "string" && isAbsolute(project) ? project : undefined;
-}
 
 const need = (value, what) => value || refuse(`missing ${what}`);
 const shell = (word) => (/^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
@@ -2339,7 +2368,7 @@ function taskNameOf(value, tasks, self) {
   return name;
 }
 
-function nameTasks(dir, file, chief) {
+function nameTasks(dir, file, chief, env) {
   let text;
   const path = resolve(file);
   try { text = readRegular(path, { link: false, max: 1 << 20 }); } catch { text = undefined; }
@@ -2349,7 +2378,7 @@ function nameTasks(dir, file, chief) {
     const line = raw.trim(), at = `line ${i + 1}`, [, id, given] = /^(\S+)\s+(.+)$/u.exec(line) ?? [];
     if (!line) return;
     if (!id) return bad.push(`${at}: give a task id, a space and its name, such as T12 Board names`);
-    const task = byId.get(id), name = given.normalize("NFC"), why = task && taskNameProblem(name), bar = task && chief !== undefined && ownerBar(dir, task, chief);
+    const task = byId.get(id), name = given.normalize("NFC"), why = task && taskNameProblem(name), bar = task && chief !== undefined && ownerBar(dir, task, chief, env);
     if (!task) bad.push(`${at}: this logbook has no task ${visible(id)}`);
     else if (lines.has(id)) bad.push(`${at}: ${id} is on ${lines.get(id).at} too: give each task once`);
     else if (why || bar) bad.push(`${at}: ${why ? `the name "${visible(name)}" of ${id} ${why}` : bar}`);
@@ -2513,7 +2542,14 @@ function planTaskChanges(before, id, changes, at, facts) {
         task.release = to;
         decided.push({ at, task: task.id, decision: `release ${was || "none"} → ${to || "none"}`, why: "task set" });
       }
-    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, drop=, approval= or page=`);
+    } else if (k === "offer") {
+      const was = task.offer ?? "", to = v === "none" ? "" : v;
+      if (to && !SIDES.includes(to)) refuse(`offer= names the one side that takes ${task.id}, when the owner says so: ${SIDES.join(" or ")}; none clears it. Not "${visible(v)}". Nothing changed.`);
+      if (to !== was) {
+        task.offer = to;
+        decided.push({ at, task: task.id, decision: `offer ${was || "none"} → ${to || "none"}`, why: "task set" });
+      }
+    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, offer=, drop=, approval= or page=`);
   }
   for (let i = 1; i < walked.length; i++) {
     const bar = moveBar(walked[i], task, runs);
@@ -2606,7 +2642,7 @@ function scorecard(dir, project, env) {
   }
   return trials.map((t) => { const data = trialData(tables, t, { failed, reverts }); return resultLine(t, trialName(tables.tasks, t.task), data, decide(data)); }).join("\n");
 }
-const tagsOf = (task) => `${task.priority ? ` · ${task.priority}` : ""}${task.kind ? ` · kind ${task.kind}` : ""}${task.milestone ? ` · milestone ${task.milestone}` : task.release ? ` · release ${oneLine(task.release)}` : ""}${task.chief ? ` · chief ${task.chief}` : ""}`;
+const tagsOf = (task) => `${task.priority ? ` · ${task.priority}` : ""}${SIDES.includes(task.offer) ? ` · only for ${title(task.offer)}` : ""}${task.kind ? ` · kind ${task.kind}` : ""}${task.milestone ? ` · milestone ${task.milestone}` : task.release ? ` · release ${oneLine(task.release)}` : ""}${task.chief ? ` · chief ${task.chief}` : ""}`;
 const armNote = (dir, id) => read(dir, "decisions").filter((d) => d.task === id && ARM_ROW.test(d.decision)).map((d) => { const [, trial, arm] = ARM_ROW.exec(d.decision);
   return ` · trial ${trial}: ${arm} arm, so brief it ${arm === "trial" ? "with" : "without"} the change of ${trial}`; }).join("");
 const framed = (dir, task) => `${task.id} framed · ${task.size}${task.risk ? ` · risk ${task.risk}` : ""} · route ${task.route}${tagsOf(task)}${task.waits ? ` · waits ${task.waits.replaceAll(",", ", ")}` : ""}${armNote(dir, task.id)}`;
@@ -2722,6 +2758,11 @@ function carryOver(checkout, task, head, all) {
 function takenAt(decisions, id) {
   return decisions.findLast((d) => ((h) => h && crossed(h) && (d.task === id || h.tasks.includes(id)))(handoverOf(d)))?.at ?? "";
 }
+function openNotes(task, decisions) {
+  const rows = ENDED.includes(task.state) ? [] : decisions.filter((d) => d.task === task.id), answered = rows.findLastIndex((d) => d.by === `own ${task.chief}`);
+  return rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "")).map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
+}
+const answerNotes = (id, notes) => `answer each open note on ${id}. ${notes}. Read it, do what it asks, then write your answer: sage log ${id} "<answer>" --why "<reason>".`;
 const olderThan = (since, runs) => (r) => !(Date.parse(r.at) > Date.parse(since)) || (!!r.run && !(Date.parse(runs.find((x) => x.id === r.run)?.started) > Date.parse(since)));
 
 const group = (rows) => rows.reduce((m, r) => (m.has(r.task) ? m.get(r.task).push(r) : m.set(r.task, [r]), m), new Map());
@@ -2944,12 +2985,13 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const busy = near && live.length > 0 && { ok: false, reason: `${id} has a review or QA run that still runs: ${live.join(", ")}. End it with its report's findings recorded, then check again.` };
         const bar = candidateBar(task ?? { id }, head ?? task?.branch, candidates, runsOf.get(id) ?? []), arena = bar && { ok: false, reason: bar };
         const since = near && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
-        const fresh = since && !cleanCycles(task, own.filter((r) => !older(r)), docs) && { ok: false, reason: `${id} came from a chief of another provider (${since}, by a takeover gate or a pick-up), so the cycles before that do not merge it alone: ${takeoverCycle ? takeoverCycle(id) : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict"}.` };
-        const notOwn = chief && task && liveBar(dir, task, chief), owner = notOwn && { ok: false, reason: notOwn };
+        const fresh = since && !cleanCycles(task, own.filter((r) => !older(r)), docs) && { ok: false, reason: `${id} came from a session of another provider (${since}), so the cycles before that do not merge it alone: ${takeoverCycle ? takeoverCycle(id) : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict"}.` };
+        const notOwn = chief && task && liveBar(dir, task, chief, env), owner = notOwn && { ok: false, reason: notOwn };
+        const notes = task && openNotes(task, decisionsOf.get(id) ?? []), noted = notes && { chief: true, reason: `${id}: ${CHIEF_STEP}: ${answerNotes(id, notes)}` };
         const archived = shut && { ok: false, reason: mine !== undefined && basename(dir) !== mine
           ? `${id} is in the logbook ${visible(basename(dir))}, and that project is archived, so ${id} does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat.`
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
-        const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, archived].filter(Boolean).map((g) => ({ text: g.reason }))];
+        const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, noted, archived].filter(Boolean).map((g) => ({ chief: g.chief, text: g.reason }))];
         return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, done, gaps };
       });
       if (instructionReason) {
@@ -3064,6 +3106,7 @@ function status(dir, save) {
     `gates   ${gates.length} open${gates.map((g) => ` · ${g.id} ${gateShort(g, graph)} (default: ${g.default || "none"})`).join("")}${board.length ? ` · ${board.length} answered on the board, not picked up yet${board.map((g) => ` · ${g.id} ${gateShort(g, graph)} (board answer: ${visible(pendingOf(g).answer)})`).join("")}` : ""}`,
     `agents  ${runs.length} runs · ${runs.filter((r) => r.status === "running").length} running${queueOrder(runs).length ? ` · ${queueOrder(runs).length} queued` : ""} · about ${spendText(runs, (n) => `${Math.round(n / 1000)}k`)} · ${usageSummary(runs)}`,
   ];
+  lines.push(...dueRuns(dir).map((run) => `report  ${dueLine(dir, run)}`));
   const waiting = tasks.filter((t) => !ENDED.includes(t.state)).map((t) => [t, shownOpen(t, graph)]).filter(([, open]) => open.length);
   if (waiting.length) lines.push(`waits   ${waiting.length} waiting${waiting.map(([t, open]) => ` · ${t.id} for ${waitList(open)}`).join("")}`);
   const none = tasks.filter((t) => !ENDED.includes(t.state) && !t.priority).map((t) => t.id);
@@ -3139,8 +3182,8 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       const task = one(rows("tasks").filter((t) => t.id === id));
       return !task ? [] : rows("runs").filter((r) => r.task === id && Object.hasOwn(BACKS, r.role)).flatMap((run) => {
         const kept = keptOf(dir, run.id);
-        if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role) return [];
-        const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, onRecord(report.findings, rows("findings"), rows("decisions"), task, kept));
+        if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role || dueRuns(dir).includes(run.id)) return [];
+        const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, onRecord(dir, report.findings, rows("findings"), rows("decisions"), task, kept));
         if (report.unreadable) return run.status === "running" ? [{ run: run.id, role: run.role, problem: report.problem }] : [];
         const low = rows("findings").filter((f) => f.task === id && ofRun(f, run.id) && f.severity === "low");
         return missing.length ? [{ run: run.id, role: run.role, missing, held, low }] : [];
@@ -3148,6 +3191,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     },
     shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha).map((r) => r.sha)),
     verdicts: (task) => rows("ledger").filter((r) => r.task === task),
+    due: (run) => (dueRuns(dir).includes(run) ? dueLine(dir, run) : ""),
     recordedAtStop: (run) => rows("runs").some((r) => r.id === run && r.report === recordedRef(run)),
     fixes: (task, run) => rows("decisions").filter((d) => d.task === task && d.why.startsWith(`${run}'s `)).map((d) => /^(F-T\d+-\d+) (closed|not confirmed)$/.exec(d.decision)).filter(Boolean).map(([, key, outcome]) => ({ key, closed: outcome === "closed" })),
     cleanCycles: (id, sha) => {
@@ -3168,7 +3212,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable|tests)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -3244,13 +3288,14 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review=, stable= and tests= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
       if (why) refuse(`the name "${visible(name)}" ${why}. Nothing changed.`);
       set.name = name || undefined;
     } else if (k === "lint_offer") set.lint_offer = v === "never" ? v : v === "ask" ? undefined : refuse(`lint_offer is never or ask, not "${visible(v)}". Nothing changed.`);
+    else if (k === "tests") set.tests = v === "mac" ? v : v === "github" ? undefined : refuse(`tests is mac or github, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_email") set.commit_email = !v ? undefined : COMMIT_EMAIL.test(v) ? v : refuse(`commit_email is one email address with no space, quote or $, such as 12345+name@users.noreply.github.com, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_name") set.commit_name = !v.trim() ? undefined : COMMIT_NAME.test(v.trim()) ? v.trim() : refuse(`commit_name is 1 to 100 characters with no control character, single quote, < or >, not "${visible(v)}". Nothing changed.`);
     else if (k === "docs_paths") {
@@ -3263,9 +3308,10 @@ function logbookConfig(dir, pairs) {
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}`;
-  return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}${next.tests === "mac" ? " tests=mac" : ""}`;
+  return [line, Object.hasOwn(set, "tests") && testsNote(set.tests === "mac"), Object.hasOwn(set, "archived") && archiveChange(dir, was.archived === true, set.archived === true)].filter(Boolean).join("\n");
 }
+const testsNote = (mac) => `From the next push or cycle, this project's full tests run on ${mac ? "the Mac" : "GitHub, or on the Mac when it has no CI"}. A result that a commit has stays valid. This changes nothing on GitHub by itself. Only after the owner said so in this chat, turn the repository's test workflows ${mac ? "off" : "on"} with gh workflow ${mac ? "disable" : "enable"} <workflow>. The money: GitHub runs the tests of a public project for free, and a private project has a free amount each month.`;
 function archiveChange(dir, was, archiving) {
   if (was === archiving) return `The project ${was ? "is archived already" : "is not archived"}, so archived=${was ? "yes" : "no"} changes nothing.`;
   const at = now(), runs = read(dir, "runs"), ended = archiving ? runs.filter((r) => r.status === "queued" || awaiting(dir, r)) : [];
@@ -3304,7 +3350,7 @@ const sandboxRows = (env) => {
 function sageCommand(argv, env) {
   const [cmd, ...rest] = argv;
   if (HELP.includes(cmd)) return `Commands: ${COMMANDS.join(", ")}. The sage skill's references/commands.md gives the rules of each command.`;
-  if (!COMMANDS.includes(cmd)) refuse(`unknown command "${cmd ?? ""}". Commands: ${COMMANDS.join(", ")}${GONE.includes(cmd) ? `\n${cmd} is gone: give up your own task with unclaim <T>; the work of a stopped session and a task with no owning chief pass on by the pick-up; a task of a live chief moves only through the owner's takeover gate (gate replace <T> --to C<n>).` : ""}`);
+  if (!COMMANDS.includes(cmd) && !GONE.includes(cmd)) refuse(`unknown command "${cmd ?? ""}". Commands: ${COMMANDS.join(", ")}`);
   const { pos, opt } = parse(cmd, rest);
   if (cmd === "prior-art") return priorArtCommand(pos, opt, env, refuse);
   const kind = formOf(cmd, pos, opt).kind, readMode = kind === "read";
@@ -3329,7 +3375,7 @@ function sageCommand(argv, env) {
     if (pos.length) refuse("misses takes no words. It counts, by reason, the messages to the owner that the message check caught, from the hook folders of each sage root. It reads only the reason names and changes nothing.");
     return missesText([...new Set([sageRoot(env), ...legacyRoots(env)])], env.SAGE_HOOKS_STATE ? [resolve(env.SAGE_HOOKS_STATE)] : []);
   }
-  if ((opt.chief !== undefined || opt.lead !== undefined || chiefOnly(cmd, pos)) && !locate(project, env).shared) refuse(chiefOnly(cmd, pos) ? `${visible(project)} has no shared logbook, so it has no chiefs to hand a task to. Nothing changed.` : `${visible(project)} has no shared logbook, and only a shared logbook has chiefs: leave out --chief and --lead. Nothing changed.`);
+  if ((opt.chief !== undefined || opt.lead !== undefined || cmd === "pickup") && !locate(project, env).shared) refuse(cmd === "pickup" ? `${visible(project)} has no shared logbook, so its sessions share no work list. Nothing changed.` : `${visible(project)} has no shared logbook, and only a shared logbook has chiefs: leave out --chief and --lead. Nothing changed.`);
   if (cmd === "board") {
     const hex = opt["name-hex"];
     if (pos.length > 1 || (hex !== undefined && unhex(hex) === undefined))
@@ -3441,44 +3487,77 @@ function lostChangeLine(dir, { request, aside }) {
   }
 }
 
-function pickup(dir, to, env) {
-  if (!CHIEF.test(to ?? "") || !chiefs(dir).some((r) => r.id === to)) return "";
+function sessionsIn(dir, env, rows) {
+  const nowMs = Date.now(), seen = new Map();
   let probe;
-  const plan = pickupPlan({ to, chiefs: chiefs(dir), rows: Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)])), now: now(),
-    records: (chief) => readLiveRecord(dir, chief), probe: () => (probe === undefined ? (probe = sessionProbe(dir, env)) : probe),
-    released: (task) => heldLast(dir, task).released, moved: (task) => heldLast(dir, task).moved });
-  if (!plan) return "";
-  const rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)])), receipt = { reference: plan, result: { at: plan.at } };
-  pickupDelta(receipt, rows);
-  pickupWrites.commit(dir, receipt, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
-  const lost = plan.groups.flatMap((g) => g.lost);
-  return [...plan.groups.map((g) => `sage: ${pickupText(g, to)}.`), ...(plan.offers.length ? [`sage: open offers ended: ${plan.offers.map((o) => `${o.task} (${o.id})`).join(", ")}.`] : []),
-    `sage: tell the owner in one line what passed to ${to}${lost.length ? `, and start each lost run again now (${lost.join(", ")}), within the agent limit` : ""}.`].join("\n");
+  return (id) => {
+    if (!seen.has(id)) {
+      const record = readLiveRecord(dir, id);
+      seen.set(id, { record, stop: stoppedState({ id, rows, record, nowMs, probe: () => (probe ??= sessionProbe(dir, env)) }) });
+    }
+    return seen.get(id);
+  };
+}
+function sweepStopped(dir, me, env) {
+  if (!chiefs(dir).some((r) => r.id === me)) return "";
+  const rows = { runs: read(dir, "runs"), gates: read(dir, "gates") }, session = sessionsIn(dir, env, rows), at = now(), due = dueRuns(dir);
+  const left = (r) => r.chief && r.chief !== me && session(r.chief).stop;
+  const lost = rows.runs.filter((r) => r.status === "running" && !due.includes(r.id) && left(r)), asked = rows.gates.filter((g) => !g.task && !g.answer && left(g));
+  for (const r of lost) Object.assign(r, { status: "failed", ended: at, failure: `lost: its session stopped at ${stamp(session(r.chief).record.at) || at}` });
+  for (const g of asked) g.chief = "";
+  if (lost.length) write(dir, "runs", rows.runs);
+  if (asked.length) write(dir, "gates", rows.gates);
+  return lost.length ? `sage: ${lost.map((r) => `${r.id} (${r.role} of ${r.task}, ${chiefLabel(dir, r.chief)})`).join(", ")} ended as lost, because the session of ${lost.length === 1 ? "that run" : "those runs"} stopped.` : "";
+}
+const stamp = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 19) + "Z" : "");
+const taskLabel = (task) => `${task.id} "${task.name || oneLine(task.title)}" (${stateText(task)})`;
+function workFacts(dir, env) {
+  const rows = Object.fromEntries(["tasks", "runs", "gates", "decisions", "ledger"].map((t) => [t, read(dir, t)]));
+  return { rows, session: sessionsIn(dir, env, rows), provider, nowMs: Date.now() };
+}
+function wordsOn({ id, request }, { gates, decisions }, max = 2 * WORDS_MAX) {
+  const words = [...(request ? [["", `The request: "${request}"`]] : []),
+    ...gates.filter((g) => g.task === id && g.answer).map((g) => [answeredOf(g)?.at ?? "", `${g.id}: the owner answered "${g.answer}" ${placeOf(answeredOf(g))}, to "${g.question}"`]),
+    ...decisions.filter((d) => d.task === id).flatMap(takeWords)].sort(([a], [b]) => (a > b) - (a < b)).map(([, text]) => [...visible(`- ${text}`)]);
+  return [...(words.length ? [`The owner's words on ${id} before this take still hold, and a later word counts before an earlier one. Read them before you go on:`] : []),
+    ...words.map((line) => `${line.slice(0, max).join("")}${line.length > max ? "…" : ""}`), `Read sage log ${id} too: it has each decision in full, and the notes of the other sessions.`];
+}
+function take(dir, id, to, said, project, env) {
+  const { task } = taskOf(dir, id), from = task.chief ?? "", line = () => act("task", [id], {}, dir, env, [], project);
+  if (from === to) return `${taskLabel(task)} is yours already.\n${line()}`;
+  const facts = workFacts(dir, env), runs = facts.rows.runs.filter((r) => r.task === id), due = dueRuns(dir), ids = (rows) => rows.map((r) => r.id);
+  const providerOf = (chief) => chiefs(dir).find((r) => r.id === chief)?.provider, { record, stop, held } = factsOf(task, facts), moves = (r) => stop && r.status === "queued";
+  if (held && !said) refuse(ownerBar(dir, task, to, env));
+  const group = { from, fromProvider: providerOf(from || runs.findLast((r) => r.chief)?.chief) ?? adoptionOf(task)?.provider ?? "", toProvider: providerOf(to), reason: stop?.reason ?? "free", since: stop ? stamp(record?.at) : "",
+    tasks: [id], lost: ids(runs.filter((r) => LIVE.includes(r.status) && !due.includes(r.id) && !moves(r))), queued: ids(runs.filter(moves)), gates: ids(facts.rows.gates.filter((g) => g.task === id && !g.answer)), ...(said && { said }) };
+  const reference = { to, at: now(), groups: [group], offers: [] }, rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)]));
+  const notes = openNotes({ ...task, chief: to }, facts.rows.decisions);
+  takeDelta({ reference }, rows);
+  pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
+  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), notes && `Before ${id} merges, ${answerNotes(id, notes)}`, crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
 }
 
 function stoppedSessions(project, env = process.env) {
   const { dir, shared } = locate(project, env);
   if (!shared) return [];
-  const rows = { runs: read(dir, "runs"), gates: read(dir, "gates") }, nowMs = Date.now();
-  let probe;
-  const once = () => (probe === undefined ? (probe = sessionProbe(dir, env)) : probe);
-  return chiefs(dir).filter((r) => r.provider === provider && stoppedState({ id: r.id, rows, record: readLiveRecord(dir, r.id), nowMs, probe: once })).map((r) => r.native);
+  const session = sessionsIn(dir, env, { runs: read(dir, "runs"), gates: read(dir, "gates") });
+  return chiefs(dir).filter((r) => r.provider === provider && session(r.id).stop).map((r) => r.native);
 }
 
 function change(cmd, pos, opt, dir, env, skip, project, guarded) {
   const changeLoss = opt["accept-change-loss"] !== undefined;
   return withLock(dir, () => {
-    if (!changeLoss) ready(dir, env, skip);
-    const picked = guarded && !changeLoss && !skip.length && opt.lead === undefined && !namesNoChief(writerClass(cmd, pos, opt).kind) ? pickup(dir, opt.chief, env) : "";
+    const late = !changeLoss && ready(dir, env, skip)?.[pos[1]];
+    const swept = guarded && !changeLoss && !skip.length && opt.lead === undefined ? sweepStopped(dir, opt.chief, env) : "";
     try {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
       if (shutByArchive(dir, cmd, pos)) refuse(ARCHIVED_OWNER);
-      const out = picked && cmd === "pickup" ? picked : act(cmd, pos, opt, dir, env, skip, project);
+      const out = act(cmd, pos, opt, dir, env, skip, project);
       checkout(dir, project, env);
       if (!changeLoss) status(dir, true);
-      return picked && cmd !== "pickup" ? `${out}\n${picked}` : out;
+      return [out, swept, late].filter(Boolean).join("\n");
     } catch (error) {
-      if (picked && error instanceof Refusal) error.message = `${error.message}\n${picked}`;
+      if (swept && error instanceof Refusal) error.message = `${error.message}\n${swept}`;
       throw error;
     }
   });
@@ -3488,41 +3567,25 @@ function chiefLabel(dir, id) {
   const row = chiefs(dir).find((r) => r.id === id);
   return row ? `${id} (${row.provider})` : id;
 }
-function ownerBar(dir, task, chief, lead = false) {
+function ownerBar(dir, task, chief, env, lead = false) {
   if (task.chief === chief) return "";
-  const report = "Report this to your chief: a lead writes only while its chief owns the task.";
-  const moved = !task.chief && !lead && heldLast(dir, task).moved;
-  if (!task.chief) return `${task.id} has no owning chief, so ${chief} cannot change it. ${lead ? `Nothing changed. ${report}` : moved ? `Nothing changed. It came in the move from the ${moved} logbook, so the next pick-up of a ${moved} chief takes it. To take it, open a takeover gate for the owner to answer: ${replaceStep(task.id, chief)}.` : `Nothing changed. ${chief} unclaimed it, so the next pick-up of another chief takes it. To get it back, open a takeover gate for the owner to answer: ${replaceStep(task.id, chief)}.`}`;
-  return `${task.id} belongs to chief ${chiefLabel(dir, task.chief)}, not to ${chief}. Nothing changed. ${lead ? report : `Change only your own tasks. A live chief keeps its work; to take ${task.id}, open a takeover gate for the owner to answer: ${replaceStep(task.id, chief)}.`}`;
+  const owner = task.chief ? `${task.id} belongs to chief ${chiefLabel(dir, task.chief)}, not to ${chief}.` : `${task.id} has no chief.`;
+  if (lead) return `${owner} Nothing changed. Report this to your chief: a lead writes only while its chief owns the task.`;
+  const { held } = factsOf(task, workFacts(dir, env));
+  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>".`
+    : `${task.id} is free: take it with sage pickup ${task.id}. Nothing changed. It is ${taskLabel(task)}, ${task.chief ? `last with chief ${chiefLabel(dir, task.chief)}` : "with no chief"}.`;
 }
-const liveBar = (dir, task, chief) => (ENDED.includes(task.state) ? "" : ownerBar(dir, task, chief));
-function sessionBar(project, id, native, env = process.env) {
-  const { dir, shared } = locate(project, env), task = shared && read(dir, "tasks").find((t) => t.id === id);
-  return task ? ownerBar(dir, task, chiefFor(project, native, env)) : "";
-}
+const liveBar = (dir, task, chief, env) => (ENDED.includes(task.state) ? "" : ownerBar(dir, task, chief, env));
 function branchBar(project, branch, native, env = process.env) {
   if (!locate(project, env).shared) return "";
   const view = logbookView(project, env), tasks = [...view.branchTasks(branch)].map(view.task).filter(Boolean);
   if (!tasks.length) return "";
   const chief = chiefFor(project, native, env);
   for (const task of tasks) {
-    const bar = liveBar(view.dir, task, chief);
+    const bar = liveBar(view.dir, task, chief, env);
     if (bar) return `${branch} is a branch of ${task.id}, so only its owning chief pushes it. ${bar}`;
   }
   return "";
-}
-
-const activeRuns = (dir, id) => read(dir, "runs").filter((r) => r.task === id && !RUN_ENDS.includes(r.status));
-function runsBar(dir, task, what, chief) {
-  const active = activeRuns(dir, task.id).map((r) => r.id);
-  const replace = `open one that names the chief that goes on with ${task.id}`;
-  if (active.length) refuse(`${task.id} has ${active.join(", ")} active, so it takes no ${what} yet: a transfer waits for each active run to end. Nothing changed. Run this again after they end. A run that never ends, such as one of unknown status, ends only through a takeover gate that the owner answers: ${replace}.`);
-}
-const ownership = (dir, task, decision, why) => write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task, decision: `${task} ${decision}`, why }]);
-function chiefNamed(dir, to) {
-  need(to, "--to with a chief id, for example --to C2");
-  if (!chiefs(dir).some((r) => r.id === to)) refuse(`${visible(to)} is not a chief of this logbook (${join(dir, "chiefs.tsv")}). A session gets its id at its first write. Nothing changed. Use an id from that file: each row is one chief, with its provider.`);
-  return to;
 }
 
 const VIA = { board: "the board", "claude-card": "a Claude card", "codex-card": "a Codex card", chat: "the chat" };
@@ -3537,17 +3600,21 @@ const jsonCell = (text) => {
 const answeredOf = (g) => ((a) => (a && typeof a.at === "string" && Object.hasOwn(VIA, a.via) ? a : undefined))(jsonCell(g.answered));
 const pickedOf = (g) => ((p) => (p && typeof p.at === "string" ? p : undefined))(jsonCell(g.picked));
 const pendingOf = (g) => boardAnswer(g) ?? undefined;
-const gateChief = (dir, g, tasks, task = tasks.find((t) => t.id === g.task)) => (g.kind === "replace" && (g.chief || replaceOf(g)?.to)) || task?.chief || (task && heldLast(dir, task).released) || g.chief || "";
+const gateChief = (dir, g, tasks, task = tasks.find((t) => t.id === g.task)) => (g.kind === "replace" && g.chief) || task?.chief || g.chief || "";
 const placeOf = (a) => (a ? `from ${VIA[a.via]} at ${a.at}` : "from a place and at a time that sage did not record");
-function pickerText(dir, g) {
-  const chief = gateChief(dir, g, read(dir, "tasks")), row = chief && chiefs(dir).find((r) => r.id === chief);
+function pickerOf(dir, gates, env) {
+  const tasks = read(dir, "tasks"), session = sessionsIn(dir, env, { runs: gates.some(pendingOf) ? read(dir, "runs") : [], gates });
+  return (g, chief = gateChief(dir, g, tasks)) => (chief && pendingOf(g) && session(chief).stop ? "" : chief);
+}
+function pickerText(dir, g, gates, env) {
+  const chief = pickerOf(dir, gates, env)(g), row = chief && chiefs(dir).find((r) => r.id === chief);
   if (!chief) return "the next chief of this logbook picks it up";
   return row?.provider === "codex" ? `${chief} (codex) picks it up at its next turn: a message in its chat, or its next tool call` : `${chief}${row ? ` (${row.provider})` : ""} picks it up at its next step`;
 }
 function firstAnswer(g) {
   const pending = pendingOf(g), answer = g.answer || pending?.answer;
   if (!answer) return undefined;
-  const after = pending ? ` No chief has picked it up yet, so the owner can take it back first: sage gate undo ${g.id}.` : g.kind === "replace" ? " To change the chief, open a new takeover gate." : moveOf(g) ? " To move later, run the preview again: sage move --preview."
+  const after = pending ? ` No chief has picked it up yet, so the owner can take it back first: sage gate undo ${g.id}.` : moveOf(g) ? " To move later, run the preview again: sage move --preview."
     : breakdownLine(g) ? ` ${g.id} is a breakdown gate, and a breakdown gate answers once: for a change of mind, the chief proposes the milestone again (sage milestone propose <M>) and the owner answers the new gate. A dropped milestone does not come back: propose a new one.` : "";
   return `${g.id} has the answer "${visible(answer)}" already, ${placeOf(answeredOf(g))}: the first answer wins, so this answer is not recorded.${after} Nothing changed.`;
 }
@@ -3566,22 +3633,16 @@ function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, 
     const question = stops.findLast(r => r.status === "question");
     if (question && g.at >= question.ended) picked.question = question.id;
   }
-  const options = optionsOf(g), marks = { answered: JSON.stringify(answered), picked: JSON.stringify(picked) };
-  if (g.kind === "replace" && answer === options[0]) return replaceChief(dir, g, answer, project, env, marks);
-  const ended = g.kind === "replace" && answer === options[1] && declineOffer(dir, g, answer, marks);
-  if (ended) return ended;
-  Object.assign(g, { answer, ...marks });
+  const handover = g.kind === "replace";
+  Object.assign(g, { answer, answered: JSON.stringify(answered), picked: JSON.stringify(picked) });
   const adopted = g.kind === LINT_GATE && answer === OFFER_OPTIONS[0] ? adoptTask(dir, g, opt, project, env) : "";
   if (g.kind === LINT_GATE && answer === OFFER_OPTIONS[2]) logbookConfig(dir, ["lint_offer=never"]);
   const designed = g.kind === DESIGN_GATE ? designOutcome(dir, g, answer, picked.at, env) : undefined, lifted = holdOutcome(dir, gates, g, answer, project, env);
   write(dir, "gates", gates);
   const own = answer.startsWith("other: ") || answerOption(DESIGN_OPTIONS, answer) === 1;
-  write(dir, "decisions", [...read(dir, "decisions"), { at: picked.at, task: g.task, decision: `${g.question} → ${answer}`, why: own ? "the user's own words" : "the user's answer" }, ...(designed ? [{ at: picked.at, task: g.task, decision: `${g.id} design: ${designed}`, why: "the user's answer to a design question" }] : []),
+  write(dir, "decisions", [...read(dir, "decisions"), { at: picked.at, task: g.task, decision: `${g.question} → ${answer}${handover ? " · nothing moved" : ""}`, why: own ? "the user's own words" : "the user's answer" }, ...(designed ? [{ at: picked.at, task: g.task, decision: `${g.id} design: ${designed}`, why: "the user's answer to a design question" }] : []),
     ...(lifted ? [{ at: picked.at, task: g.task, decision: `${g.id} hold: ${lifted}`, why: "the user's answer to a hold question" }] : [])]);
-  const listed = g.kind === "replace" ? replaceOf(g)?.tasks ?? [] : [];
-  if (listed.length > 1) return `${g.id} answered · ${answer} · nothing replaced: none of the ${listed.length} tasks changes its chief, and no run ended. ${g.id} is spent: to change the chief, open a new takeover gate.`;
-  const kept = g.kind === "replace" && read(dir, "tasks").find((t) => t.id === g.task);
-  if (kept) return `${g.id} answered · ${answer} · nothing replaced: ${kept.id} keeps ${kept.chief ? `its chief ${kept.chief}` : "no owning chief"}, and no run ended. ${g.id} is spent: to change the chief, open a new takeover gate.`;
+  if (handover) return `${g.id} answered · ${answer} · nothing moved: this question is of an older sage. To take ${g.task} as the owner says, run sage pickup ${g.task} --why "<the owner's words>".`;
   return `${g.id} answered · ${answer}${adopted}${designed ? ` · ${designed}` : ""}${lifted ? ` · ${lifted}` : ""}`;
 }
 const lastDesignGate = (gates, task) => gates.filter((g) => g.kind === DESIGN_GATE && g.task === task).at(-1);
@@ -3620,77 +3681,35 @@ function undoAnswer(dir, gates, g) {
   if (answered?.via === "board" && picked) refuse(`${g.id} has the board answer "${visible(g.answer)}", and ${picked.chief || "the chief"} picked it up at ${picked.at}, so it acted already: an undo works only before the pickup. Nothing changed.`);
   refuse(`${g.id} has the answer "${visible(g.answer)}" ${placeOf(answered)}. An answer acts at once unless it comes from the board, so only a board answer that no chief picked up yet has an undo. Nothing changed.`);
 }
-function openOf(dir, me) {
-  const gates = read(dir, "gates"), tasks = gates.some((g) => !g.answer) ? read(dir, "tasks") : [];
-  return gates.filter((g) => !g.answer && [me, ""].includes(gateChief(dir, g, tasks)));
+function openOf(dir, me, env) {
+  const all = read(dir, "gates"), gates = all.filter((g) => !g.answer), picker = gates.length ? pickerOf(dir, all, env) : undefined;
+  return gates.filter((g) => [me, ""].includes(picker(g)));
 }
 function ownGates(project, { native, chief } = {}, env = process.env) {
   const place = locate(project, env), { dir } = place;
   const me = !place.shared ? "" : chief !== undefined ? (CHIEF.test(chief) ? chief : undefined) : rowOf(dir, native)?.id;
-  const gates = me === undefined || !existsSync(join(dir, "tasks.tsv")) ? [] : openOf(dir, me);
-  return { dir, me, gates, open: gates.filter((g) => !pendingOf(g)).map((g) => g.id), pending: pickable(dir, gates).map((g) => ({ id: g.id, task: g.task, ...pendingOf(g) })) };
+  const gates = me === undefined || !existsSync(join(dir, "tasks.tsv")) ? [] : openOf(dir, me, env);
+  return { dir, me, gates, open: gates.filter((g) => !pendingOf(g)).map((g) => g.id), pending: pickable(dir, gates).map((g) => ({ id: g.id, task: g.task, ...pendingOf(g) })),
+    said: (id) => read(dir, "gates").filter((g) => g.id === id && g.answer).map((g) => `${id}${g.task ? ` (${g.task})` : ""} has the owner's answer "${visible(g.answer)}" ${placeOf(answeredOf(g))}.`)[0] };
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
-
-function nextSlot(task, peDone) {
-  if (task.pr && ["verified", "pr-ready"].includes(task.state)) return "chief";
-  const route = list(task.route);
-  if (!route.includes("build") || task.state === "designing") return "agent";
-  if (task.state === "framed" && route.includes("design")) return "agent";
-  if (["framed", "briefed"].includes(task.state) && route.includes("pe") && !route.includes("design")
-    && !peDone.has(task.id)) return "agent";
-  return "lead";
-}
-
-function workBeforeWait(input, state, env = process.env, { holdsTurn } = {}) {
-  if (!state.sage || !state.autopilot || input.stop_hook_active || !input.session_id || !input.cwd) return "";
-  try {
-    const project = realpathSync.native(input.cwd);
-    const { dir, me, open } = ownGates(project, { native: input.session_id }, env);
-    if (!me || archivedIn(dir)) return "";
-    const runs = read(dir, "runs"), live = runs.filter(r => LIVE.includes(r.status));
-    if (holdsTurn && live.some(r => r.chief === me)) return "A run of yours still needs this turn.";
-    const peDone = new Set(runs.filter(r => r.role === "pe" && r.status === "done").map(r => r.task));
-    const room = macRunning(dir, env, runs) + queueOrder(runs).length < agentCap(dir, env);
-    const canStart = role => role === "chief" || room;
-    const tasks = read(dir, "tasks"), gates = read(dir, "gates");
-    const decisions = read(dir, "decisions");
-    const graph = waitGraph(tasks, read(dir, "milestones"), gates, decisions);
-    const waiting = new Set(gates.filter(g => !g.answer).map(g => g.task));
-    const stopped = new Set(live.map(r => r.task));
-    for (const r of latestStops(runs)) {
-      if (r.status === "blocked" && r.role === "lead" && decisions.some(d =>
-        d.task === r.task && d.at === r.ended && d.decision === rebriefEnd(r))) continue;
-      if (r.status === "question" && gates.some(g => g.task === r.task && g.answer &&
-        (g.run || pickedOf(g)?.question) === r.id)) continue;
-      stopped.add(r.task);
-    }
-    const available = tasks.filter(t => t.chief === me && STATES.includes(t.state) && t.priority !== "P3"
-      && (t.state !== "framed" || graph.milestones.get(t.milestone)?.state === "active")
-      && !STOP_STATES.includes(t.state) && t.state !== "awaiting-you" && !offerOf(t)
-      && !waiting.has(t.id) && !openTakeovers(gates, t).length && !unmetWaits(t, graph).length
-      && !stopped.has(t.id) && canStart(nextSlot(t, peDone)));
-    if (!available.length || !autopilotOf(dir, me, env, input.turn_id)) return "";
-    const pending = open.length ? `Keep ${open.join(", ")} open until answered. ` : "";
-    return `sage: ${pending}Check your independent tasks (${available.map(t => t.id).join(", ")}) before you wait. Respect the owner's stop. Skip any step that lacks approval, a required read, a tool or room under the host limits. Never retry a refusal or repeat a repair. Continue only agreed work in this turn. Keep all approvals, reviews and merge checks. If nothing can proceed, end the turn.`;
-  } catch { return ""; }
-}
 
 function pickupAnswers(project, native, env = process.env) {
   const { dir, me, pending } = ownGates(project, { native }, env);
   if (!pending.length) return [];
   return withLock(dir, () => {
     ready(dir, env);
-    const lines = pickable(dir, openOf(dir, me)).map((g) => pickOne(dir, g.id, me, project, env));
+    const lines = pickable(dir, openOf(dir, me, env)).map((g) => pickOne(dir, g.id, me, project, env));
     status(dir, true);
     return lines;
   });
 }
 function pickOne(dir, id, me, project, env) {
   const gates = read(dir, "gates"), g = gates.find((x) => x.id === id), { at: asked, answer } = pendingOf(g), at = now();
+  const before = gateChief(dir, g, read(dir, "tasks")), left = g.task && before && before !== me ? ` · ${g.task} was with ${before}, whose session stopped: to go on with it, run sage pickup ${g.task}` : "";
   const head = `${g.id}${g.task ? ` (${g.task})` : ""}: the owner answered "${visible(answer)}" on the board at ${asked}`;
   try {
-    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}`;
+    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}${left}`;
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     const fresh = read(dir, "gates");
@@ -3826,82 +3845,19 @@ function keepGateMessage(dir, g, { message, text, design }) {
   renameSync(temp, file);
 }
 
-function replaceChief(dir, g, answer, project, env, marks) {
-  const plan = replaceOf(g), rows = read(dir, "tasks"), tasks = (plan?.tasks ?? []).map((id) => rows.find((t) => t.id === id));
-  if (!plan || tasks.some((task) => !task) || (tasks.length === 1 && tasks[0].id !== g.task)) refuse(`${g.id} does not name a task and two chiefs, so it replaces nobody. Answer ${optionsOf(g)[1] ?? "decline"}. Nothing changed.`);
-  const active = tasks.flatMap((task) => activeRuns(dir, task.id).map((r) => r.id)), added = active.filter((id) => !plan.runs.includes(id));
-  const again = `Answer ${optionsOf(g)[1] ?? "decline"}, then open a new takeover gate. Nothing changed.`, changed = tasks.filter((task) => task.chief !== plan.from);
-  if (changed.length) refuse(`${changed.map((task) => `${task.id} now belongs to ${task.chief ? `chief ${task.chief}` : "no chief"}`).join(", ")}, not to ${plan.from || "no chief"}, so ${g.id} is out of date. ${again}`);
-  if (added.length) refuse(`${added.join(", ")} started after ${g.id} opened, so ${g.id} does not name each run that ends as failed. ${again}`);
-  const handover = { from: plan.from, fromProvider: plan.fromProvider ?? "", toProvider: plan.toProvider ?? chiefs(dir).find((r) => r.id === plan.to)?.provider ?? "" };
-  commitReplace(dir, { reference: { gate: g.id, task: g.task, ...(tasks.length > 1 && { tasks: plan.tasks }), to: plan.to, runs: active, handover }, result: { at: now(), answer, ...marks } });
-  return `${g.id} answered · ${answer} · ${plan.tasks.join(", ")} chief ${plan.to}${active.length ? ` · ${active.join(", ")} failed` : ""}${tasks.map((task) => branchHeld(project, task.branch, plan.to, env)).join("")}`;
-}
-function declineOffer(dir, g, answer, marks) {
-  const plan = replaceOf(g), task = read(dir, "tasks").find((t) => t.id === g.task), open = task && offerOf(task);
-  if (!plan?.offered || !open || task.chief !== plan.from || open.from !== plan.from || open.to !== plan.to) return undefined;
-  commitReplace(dir, { reference: { gate: g.id, task: task.id, to: plan.to, runs: [], offer: open.id }, result: { at: now(), answer, ...marks } });
-  return `${g.id} answered · ${answer} · nothing replaced: ${task.id} keeps its chief ${task.chief}, and no run ended. The offer ${open.id} to ${plan.to} ended. ${g.id} is spent: to change the chief, open a new takeover gate.`;
-}
-function commitReplace(dir, receipt) {
-  const rows = Object.fromEntries(REPLACE_TABLES.map((table) => [table, read(dir, table)]));
-  replaceDelta(receipt, rows);
-  replaceWrites.commit(dir, receipt, Object.fromEntries(REPLACE_TABLES.map((table) => [table, tableText(table, rows[table])])));
-}
 function branchHeld(project, branch, to, env) {
   if (!branch) return "";
   let list = "";
   try { list = git(["-C", project, "worktree", "list", "--porcelain", "-z"], env); } catch { return ""; }
   const holder = list.split("\0\0").map((record) => record.split("\0")).find((lines) => lines.includes(`branch refs/heads/${branch}`))?.find((line) => line.startsWith("worktree "))?.slice("worktree ".length);
   if (!holder) return "";
+  const count = (...args) => { try { return git(["-C", holder, ...args], env).split("\n").filter(Boolean).length; } catch { return 0; } };
+  const files = count("status", "--porcelain"), commits = count("rev-list", "HEAD", "--not", "--remotes");
+  const work = [files && `${files} uncommitted ${files === 1 ? "file" : "files"}`, commits && `${commits} ${commits === 1 ? "commit that is" : "commits that are"} not pushed`].filter(Boolean).join(" and ");
   const then = `Then ${to} checks out ${branch} in its own worktree.`;
   if (/[\x00-\x1f\x7f]/.test(holder)) return `\n${branch} is checked out in another worktree, and git checks out a branch in one worktree only. That worktree's path has a control character, so sage prints no command for it: find it with git worktree list, and run git switch --detach in it, which keeps its files. ${then}`;
-  return `\n${branch} is checked out in the worktree ${holder}, and git checks out a branch in one worktree only. To free it, with its files kept, run this command:\ngit -C '${holder.replaceAll("'", "'\\''")}' switch --detach\n${then}`;
+  return `\n${branch} is checked out in the worktree ${holder}${work && `, with ${work}`}, and git checks out a branch in one worktree only. To free it, with its files kept, run this command:\ngit -C '${holder.replaceAll("'", "'\\''")}' switch --detach\n${then}`;
 }
-function heldLast(dir, task) {
-  const released = read(dir, "decisions").filter((d) => d.task === task.id).map((d) => /^T[1-9]\d* (?:unclaimed|released) by (C[1-9]\d*)$/.exec(d.decision)?.[1]).filter(Boolean).at(-1);
-  const moved = adoptionOf(task);
-  return released ? { released } : moved?.version === 2 ? { moved: moved.provider } : {};
-}
-const nextAnswer = (id) => `Ask the owner to answer ${id}, in either chat. Nothing changes until then.`;
-const prCell = (task) => (PR.test(prNumber(task.pr)) ? prNumber(task.pr) : "");
-const openTakeovers = (gates, task) => gates.filter((g) => g.kind === "replace" && !g.answer).map((g) => ({ g, p: replaceOf(g) })).filter(({ p }) => p?.tasks.includes(task.id) && p.from === task.chief);
-function takeoverGate(dir, task, to, offered = false) {
-  const open = openTakeovers(read(dir, "gates"), task).find(({ p }) => p.to === to)?.g;
-  if (open) return `${open.id} is open already · ${open.question}\n${nextAnswer(open.id)}`;
-  return openGate(dir, task, to, (fresh) => replaceQuestion({ from: task.chief, to, task: task.id, pr: prCell(task), title: oneLine(task.title), runs: activeRuns(dir, task.id), label: (chief) => chiefLabel(dir, chief), ...(!task.chief && heldLast(dir, task)), fresh, offered }));
-}
-function openGate(dir, task, to, ask) {
-  const p = replaceOf({ question: ask(false) }), fresh = !!p && crossed(p);
-  const g = { id: nextId(dir, "G"), task: task.id, question: ask(fresh), options: TAKEOVER_OPTIONS, recommendation: "approve", default: "", at: now(), kind: "replace", chief: to };
-  write(dir, "gates", [...read(dir, "gates"), g]);
-  return `${g.id} open · ${g.question}\n${nextAnswer(g.id)}`;
-}
-function batchGate(dir, gates, ids, to) {
-  const rows = read(dir, "tasks"), found = ids.map((id) => rows.find((t) => t.id === id));
-  const from = found.find((t) => t && !ENDED.includes(t.state) && t.chief && t.chief !== to)?.chief;
-  const open = gates.find((g) => g.kind === "replace" && !g.answer && ((p) => p && p.to === to && p.tasks.length === ids.length && p.tasks.every((id) => ids.includes(id) && rows.find((t) => t.id === id)?.chief === p.from))(replaceOf(g)));
-  if (open) return `${open.id} is open already · ${open.question}\n${nextAnswer(open.id)}`;
-  const problems = ids.map((id, i) => {
-    const task = found[i], held = task && openTakeovers(gates, task)[0];
-    if (ids.indexOf(id) !== i) return `${visible(id)} is in the list twice`;
-    if (!task) return `${visible(id || "an empty id")} is not a task of this logbook`;
-    if (ENDED.includes(task.state)) return `${id} is ${task.state}`;
-    if (task.chief === to) return `${id} already belongs to ${to}`;
-    if (!task.chief) return `${id} has no owning chief, so it needs a question of its own (gate replace ${id} --to ${to})`;
-    if (task.chief !== from) return `${id} belongs to ${task.chief}, not to ${from}`;
-    return held ? `${id} is in the open takeover question ${held.g.id}` : "";
-  }).filter(Boolean);
-  if (problems.length) refuse(`one takeover question moves the tasks of one chief, and ${problems.length} of the ${ids.length} tasks in the list cannot move: ${problems.join("; ")}. Take them out of the list, and run it again. Nothing changed.`);
-  return openGate(dir, found[0], to, (fresh) => batchQuestion({ from, to, tasks: found.map((t) => ({ id: t.id, pr: prCell(t) })), runs: found.flatMap((t) => activeRuns(dir, t.id)), label: (chief) => chiefLabel(dir, chief), fresh }));
-}
-
-function abandonsUnclaimed(task, [, set, ...changes], opt, lead) {
-  if (task.chief || lead || set !== "set" || changes.length !== 1 || changes[0] !== "state=abandoned") return false;
-  if (!cell(opt.why)) refuse(`${task.id} has no owning chief. Any chief may abandon it, with a reason: add --why "<reason>". Nothing changed.`);
-  return true;
-}
-
 function leadProblem(view, lead, request, project, env = process.env) {
   const head = () => { const branch = view.task(lead.task)?.branch; return branch ? branchTip(project, branch, env) : ""; };
   return leadPolicy(request, { lead, view, ofTask, branchOfTask, head, proof: (finding) => proofOf(view.dir, finding, "fix", undefined, head) });
@@ -3922,18 +3878,10 @@ function guard(dir, cmd, pos, opt, project, env) {
   if (why) refuse(`${why} Nothing changed.`);
   const chief = lead?.chief ?? opt.chief ?? refuse(`this logbook is shared, and a command with no chief only reads: add --chief <your C id> to ${name}. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, and the hook adds your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads.`);
   if (!lead) known(chief);
-  const tasks = need.kind === "any" ? [] : read(dir, "tasks");
-  const old = need.kind === "milestone" ? read(dir, "milestones").find((p) => p.id === askedMilestone(pos[1], renamedIds(read(dir, "decisions")))) : undefined;
-  const ids = need.kind === "milestone"
-    ? [opt.pilot, old?.pilot, ...tasks.filter((t) => old && t.milestone === old.id).map((t) => t.id), ...(opt.tasks === undefined || opt.tasks === "none" ? [] : waitWords(opt.tasks))]
-      .filter((id) => !ENDED.includes(tasks.find((t) => t.id === id)?.state))
-    : [need.task ?? (need.run && read(dir, "runs").find((r) => r.id === need.run)?.task)];
-  const named = ids.filter(Boolean);
-  if (need.kind !== "any") for (const id of new Set(named)) {
-    const task = tasks.find((t) => t.id === id);
-    const bar = task && !(cmd === "task" && abandonsUnclaimed(task, pos, opt, lead)) && ownerBar(dir, task, chief, !!lead);
-    if (bar) throw Object.assign(new Refusal(bar), { code: "other-chief" });
-  }
+  const id = need.kind === "task" && (need.task ?? read(dir, "runs").find((r) => r.id === need.run)?.task), task = id && read(dir, "tasks").find((t) => t.id === id);
+  const bar = task && ownerBar(dir, task, chief, env, !!lead);
+  if (bar) throw Object.assign(new Refusal(bar), { code: "other-chief" });
+  if (lead && !mayRun(lead)) write(dir, "runs", read(dir, "runs").map((r) => (r.id === lead.id ? { ...r, started: now() } : r)));
   return chief;
 }
 
@@ -4013,7 +3961,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
   switch (cmd) {
     case "task-adopt": {
       if (pos.length !== 1) refuse("task-adopt takes one destination task id.");
-      if (isShared(dir, env)) refuse(`this logbook is shared, so task-adopt takes in no task: the other provider's tasks are in it already. A task of another chief comes to you only through the owner's takeover gate: ${replaceStep("<task>", opt.chief)}. Nothing changed.`);
+      if (isShared(dir, env)) refuse(`this logbook is shared, so task-adopt takes in no task: the other provider's tasks are in it already. A session takes a free task with sage pickup <T>. Nothing changed.`);
       const { tasks, task } = taskOf(dir, need(sub, "the destination task id"));
       const provider = need(opt["source-provider"], "--source-provider"), sourceTask = need(opt["source-task"], "--source-task");
       const path = need(opt["source-logbook"], "--source-logbook"), pr = need(opt.pr, "--pr"), branch = branchOf(need(opt.branch, "--branch"));
@@ -4066,17 +4014,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     }
     case "config":
       return logbookConfig(dir, pos);
-    case "unclaim": {
-      const { tasks, task } = taskOf(dir, need(sub, "the task id"));
-      runsBar(dir, task, "unclaim", opt.chief);
-      const last = read(dir, "decisions").filter(d => d.task === task.id).at(-1);
-      if (last?.decision !== `${task.id} unclaimed by ${opt.chief}` || last.why !== "unclaim") ownership(dir, task.id, `unclaimed by ${opt.chief}`, "unclaim");
-      task.chief = "";
-      write(dir, "tasks", tasks);
-      return `${task.id} unclaimed · no owning chief. The next pick-up of another chief takes it; ${opt.chief} gets it back only through the owner's takeover gate.`;
+    case "pickup": {
+      if (sub !== undefined) return take(dir, taskOf(dir, sub).task.id, opt.chief, cell(opt.why), project, env);
+      return workList({ ...workFacts(dir, env), graph: graphOf(dir), label: taskLabel, holder: (chief) => chiefLabel(dir, chief) });
     }
-    case "pickup":
-      return "nothing to pick up";
     case "init":
       for (const t of Object.keys(TABLES).reverse()) if (!existsSync(join(dir, `${t}.tsv`))) write(dir, t, []);
       if (!existsSync(join(dir, "standing.md"))) put(join(dir, "standing.md"), STANDING);
@@ -4151,7 +4092,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       if (sub === "retire" || sub === "chief") return markOrder(dir, text, sub, id, more, opt.why);
       if (sub !== undefined) refuse(`standing takes add, retire or chief, not ${visible(sub)}. To read the orders, run sage standing with no word after it.`);
-      return opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text;
+      return [testsOnMac(dir) && TESTS_ON_MAC, opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text].filter(Boolean).join("\n\n");
     }
     case "task": {
       if (sub === "add") {
@@ -4185,12 +4126,12 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       if (sub === "names") {
         if (id !== undefined || opt.file === undefined) refuse(`task names takes --file <a file with one task id and its name on each line, such as T12 Board names>. Nothing changed.`);
-        return nameTasks(dir, opt.file, opt.chief);
+        return nameTasks(dir, opt.file, opt.chief, env);
       }
       const { tasks, task } = taskOf(dir, need(sub, "the task id"));
       let note = "";
       if (opt.why !== undefined && (id !== "set" || !more.some((kv) => kv.startsWith("state=") || kv.startsWith("drop=")) || !cell(opt.why))) refuse(whyBar(task.id));
-      const why = opt.why === undefined ? undefined : [cell(opt.why), opt.chief && `abandoned by ${opt.chief}${task.chief ? "" : ", with no owning chief"}`].filter(Boolean).join(" · ");
+      const why = opt.why === undefined ? undefined : [cell(opt.why), opt.chief && `abandoned by ${opt.chief}`].filter(Boolean).join(" · ");
       if (id === "set") {
         const before = { tasks, runs: read(dir, "runs"), decisions: read(dir, "decisions") };
         const planned = planTaskChanges(before, task.id, more, now(), { ...Object.fromEntries(["findings", "ledger", "gates", "milestones", "releases"].map((t) => [t, read(dir, t)])), maxRounds: config(env, dir).max_rounds, why, reason: cell(opt.why ?? ""), project, env });
@@ -4363,10 +4304,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (whyProblem) refuse(`--why is one line of at most ${FAILURE_MAX} characters, the reason why ${run.id} failed; it ${whyProblem}. Nothing changed.`);
         if (opt.tokens !== undefined && !/^[1-9]\d{0,11}$/.test(opt.tokens)) refuse(`--tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not ${JSON.stringify(opt.tokens)}. Nothing changed.`);
         if (run.report === recordedRef(run.id) && st === run.status) {
-          if (opt.tokens === undefined || run.tokens) return `${run.id} ${st} · the state tool recorded it at its stop, from its report. Nothing changed.`;
-          Object.assign(run, { tokens: opt.tokens, usage_status: "measured" });
-          write(dir, "runs", runs);
-          return `${run.id} ${st} · the state tool recorded it at its stop, from its report · added tokens`;
+          const late = finishRecord(dir, run), counts = opt.tokens !== undefined && !run.tokens;
+          if (counts) write(dir, "runs", (Object.assign(run, { tokens: opt.tokens, usage_status: "measured" }), runs));
+          return `${run.id} ${st} · the state tool recorded it at its stop, from its report${late}${counts ? " · added tokens" : late ? "" : ". Nothing changed."}`;
         }
         const unavailable = opt.usage === "unavailable";
         if (opt.tokens !== undefined && run.usage_interface && (!usageText(opt["usage-source"]) || !usageText(opt["usage-evidence"]))) refuse("A declared interface needs its measured source and evidence. Nothing changed.");
@@ -4481,7 +4421,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           ({ task: to, tasks } = taskOf(dir, into));
           if (to.id === id) refuse(`${f.key} is on ${id} already: --into names another open task. Nothing changed.`);
           if (ENDED.includes(to.state)) refuse(`${to.id} is ${to.state}: a finding moves only into an open task. Nothing changed.`);
-          const bar = opt.chief === undefined ? "" : ownerBar(dir, to, opt.chief);
+          const bar = opt.chief === undefined ? "" : ownerBar(dir, to, opt.chief, env);
           if (bar) throw Object.assign(new Refusal(bar), { code: "other-chief" });
         }
         const was = f.key, from = reportersOf(f);
@@ -4596,17 +4536,6 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         write(dir, "gates", [...gates, g]);
         return `${g.id} open · ${g.question}`;
       }
-      if (sub === "replace" || sub === "give") {
-        const ids = need(id, "the task id").split(",");
-        if (sub === "give" && (more.length || ids.length > 1)) refuse("gate give takes one task id and --to <C id>: sage gate give <T> --to C<n>. Nothing changed.");
-        if (more.length) refuse("gate replace takes one task id, or a list of task ids joined by commas with no spaces, and --to <C id>: sage gate replace T1,T2,T3 --to C<n>. Nothing changed.");
-        if (ids.length > 1) return batchGate(dir, gates, ids, chiefNamed(dir, opt.to));
-        const { task } = taskOf(dir, id), to = chiefNamed(dir, opt.to);
-        if (task.chief === to) refuse(`${task.id} already belongs to ${to}. Nothing changed.`);
-        const other = openTakeovers(gates, task).find(({ p }) => p.to !== to)?.g;
-        if (other) refuse(`${other.id} is open already: it asks to hand ${task.id} to ${chiefLabel(dir, replaceOf(other).to)}. A task has one open takeover question at a time: ${sub === "give" ? `answer ${other.id} first, then give ${task.id} again (an answer on the board counts once the chief picks it up)` : `ask the owner to answer ${other.id} first, then ask for ${task.id} again`}. Nothing changed.`);
-        return takeoverGate(dir, task, to);
-      }
       if (sub === "answer" || sub === "undo") {
         const g = gates.find((x) => x.id === id) ?? missing(`gate ${id}`, gates.map((x) => x.id));
         if (sub === "undo") {
@@ -4632,20 +4561,23 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (via === "board") {
           g.answered = JSON.stringify({ at, via, answer });
           write(dir, "gates", gates);
-          return `${g.id} recorded · ${answer} · from the board, at ${at}. It acts when ${pickerText(dir, g)}; until then, sage gate undo ${g.id} takes it back.`;
+          return `${g.id} recorded · ${answer} · from the board, at ${at}. It acts when ${pickerText(dir, g, gates, env)}; until then, sage gate undo ${g.id} takes it back.`;
         }
         return applyAnswer(dir, gates, g, answer, { answered: { at, via }, picked: { chief: opt.chief ?? "", at } }, opt, project, env);
       }
-      refuse("gate add, gate replace, gate give, gate answer or gate undo");
+      refuse("gate add, gate answer or gate undo");
     }
     case "log": {
-      if (id === undefined && opt.why === undefined) {
-        const task = sub === "-" ? "" : taskOf(dir, need(sub, "the task id, or - for the decisions with no task")).task.id;
-        const rows = read(dir, "decisions").filter((d) => d.task === task);
-        return rows.length ? rows.map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`).join("\n") : `no decisions ${task ? `on ${task}` : "with no task"}`;
+      const named = sub === "-" ? undefined : taskOf(dir, need(sub, "the task id, or - for the decisions with no task")).task, on = named?.id ?? "", rows = read(dir, "decisions");
+      if (id === undefined && opt.why === undefined && opt.owner === undefined) {
+        const lines = rows.filter((d) => d.task === on).map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`);
+        return lines.join("\n") || `no decisions ${on ? `on ${on}` : "with no task"}`;
       }
-      write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: sub === "-" ? "" : sub, decision: need(id, "the decision"), why: need(opt.why, "--why") }]);
-      return "logged";
+      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && !opt.owner, notes = own && openNotes(task, rows);
+      if (opt.owner !== undefined && (opt.owner !== "yes" || !task)) refuse("--owner takes only yes, on a task of a shared logbook: the merge of that task then waits until the session that has it answers. Without --owner, the line is written and holds no merge. Nothing changed.");
+      write(dir, "decisions", [...rows, { at: now(), task: on, decision: need(id, "the decision"), why: need(opt.why, "--why"), ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
+      if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
+      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
     }
     case "status":
       return [status(dir), updateLine(updatePlaces(env), runningOf(read(dir, "runs")).length)].filter(Boolean).join("\n");
@@ -4779,14 +4711,6 @@ function sessionProbe(dir, given = process.env) {
   return { alive: (pid) => map[pid] !== null, started: (pid) => map[pid] ?? NaN, machine, boot: Number.isFinite(Number(env.SAGE_TEST_BOOT)) && env.SAGE_TEST_BOOT ? Number(env.SAGE_TEST_BOOT) : bootTime() };
 }
 
-function bootTime() {
-  try {
-    return Date.now() - uptime() * 1000;
-  } catch {
-    return null;
-  }
-}
-
 function gone(h, boot, checkStart, probe, machineId) {
   if (Object.hasOwn(h, "machineId")) {
     if (!machineId || h.machineId !== machineId) return false;
@@ -4904,5 +4828,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, workBeforeWait, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

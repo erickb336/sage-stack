@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { uptime } from "node:os";
 import { basename, join } from "node:path";
 import { readLocalGit } from "./local-git.mjs";
 
@@ -62,6 +63,16 @@ export const slug = name => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-
 export const logbookFolder = checkout => `${slug(basename(checkout))}-${createHash("sha1").update(checkout).digest("hex").slice(0, 6)}`;
 export const ADMIT_LEASE_MS = 10 * 60_000;
 export const LAPSED = `no agent started within ${ADMIT_LEASE_MS / 60_000} minutes of its admission`;
+export function bootTime() {
+  try {
+    const up = uptime();
+    return up > 0 ? Date.now() - up * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+const BOOTED = bootTime(), BOOT_MARGIN_MS = 60_000;
+export const mayRun = (run, booted = BOOTED) => run.status === "running" && !(Date.parse(run.started) < booted - BOOT_MARGIN_MS);
 export const queueOrder = runs => runs.filter(run => run.status === "queued").sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
 
 export const HIDDEN = /[\0-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2060\ufeff\ufe00-\ufe0e\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]|(?<![\p{Extended_Pictographic}0-9#*])\ufe0f|(?<![\p{L}\p{M}](?=[\u200c\u200d]\p{L})|[\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?(?=\u200d\p{Extended_Pictographic}))[\u200c\u200d]/gu;
@@ -138,6 +149,7 @@ export function startsInSageMode(logbook) {
 export const COMMIT_EMAIL = /^[^\s<>"'`$\\@]+@[^\s<>"'`$\\@]+$/;
 export const COMMIT_NAME = /^[^\p{Cc}\p{Cf}'<>]{1,100}$/u;
 export const stableOn = (logbook) => logbookConfigFile(logbook, { strict: true })?.stable === true;
+export const testsOnMac = (logbook) => logbookConfigFile(logbook)?.tests === "mac";
 export function commitIdentity(logbook) {
   const config = logbookConfigFile(logbook, { strict: true });
   const email = config?.commit_email, name = config?.commit_name;

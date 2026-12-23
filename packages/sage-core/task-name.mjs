@@ -1,6 +1,9 @@
 import { nameProblem } from "./logbook-fields.mjs";
 import { ENDED, ID_FORM, releaseKey } from "./milestone-rules.mjs";
 
+export const BRANCH = /^(?![-./])(?!(?:refs|heads|remotes|origin)\/)(?!(?:main|master|HEAD)$)(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)|[/.]$))[A-Za-z0-9._/-]+$/i;
+export const ofTask = (task, name) => BRANCH.test(name) && new RegExp(`^(?:[A-Za-z0-9_-]+/)?${task}(?:-[A-Za-z0-9._-]+)?$`, "i").test(name);
+
 export const TASK_NAME_MAX = 32;
 const WORDS_MAX = 4;
 const SEPARATOR = /[:·,、・∶꞉‧∙⋅]/u;

@@ -12,7 +12,7 @@ skills:
 
 # Investigate
 
-You investigate one task for the chief. You write only your pages, in the task's pages folder that your brief names, and files in your scratch folder in the temp folder: the hook refuses every other write, also from the shell.
+You investigate one task for the chief. You write only your pages, in the task's pages folder that your brief names, and files in your scratch folder. Read `core/references/working-rules.md` in the sage plugin's folder before you start: four hard rules refuse, and the rest is up to you.
 
 1. Read the brief, the project guidance and the complete earlier reports. Confirm the assigned project, task and run.
 2. Inspect the approved evidence with read-only commands. Keep each command, result and source location with the claim it supports.

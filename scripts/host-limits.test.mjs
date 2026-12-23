@@ -16,7 +16,12 @@ test("T1214: the host-limit table of sage-core matches Claude's hook timeouts, t
   assert.deepEqual(hostLimitProblems(CLAUDE, TIMEOUTS, DEADLINE_SHARE), []);
   const shell = CLAUDE.PreToolUse.find((g) => /Bash/.test(g.matcher));
   assert.deepEqual(shell.hooks.map((h) => h.onFailure), ["block"], "the shell tools' entry blocks when the hook fails");
-  assert.ok(CLAUDE.PreToolUse.filter((g) => g !== shell).every((g) => g.hooks.every((h) => h.onFailure === undefined) && !/Bash/.test(g.matcher)), "file reads and edits go on when the hook fails (choice 1 A)");
+  const writes = CLAUDE.PreToolUse.find((g) => /Edit/.test(g.matcher));
+  assert.deepEqual(writes.hooks.map((h) => h.onFailure), ["block"], "a file write is refused when the hook fails (T1559, the owner's pick)");
+  assert.ok(CLAUDE.PreToolUse.filter((g) => g !== shell && g !== writes).every((g) => g.hooks.every((h) => h.onFailure === undefined) && !/Bash|Edit|Write/.test(g.matcher)), "file reads and the agent tools go on when the hook fails (choice 1 A)");
+  const loose = copy(CLAUDE);
+  delete loose.PreToolUse.find((g) => /Edit/.test(g.matcher)).hooks[0].onFailure;
+  assert.match(hostLimitProblems(loose, TIMEOUTS, DEADLINE_SHARE).join("\n"), /the file writes .* need one entry of their own with "onFailure": "block"/);
   const slow = copy(CLAUDE);
   slow.PreToolUse[1].hooks[0].timeout = 20;
   assert.match(hostLimitProblems(slow, TIMEOUTS, DEADLINE_SHARE).join("\n"), /timeout 20, but the host-limit table .* says 10 s for Claude/);
@@ -24,7 +29,7 @@ test("T1214: the host-limit table of sage-core matches Claude's hook timeouts, t
   delete open.PreToolUse.find((g) => /Bash/.test(g.matcher)).hooks[0].onFailure;
   assert.match(hostLimitProblems(open, TIMEOUTS, DEADLINE_SHARE).join("\n"), /the shell tools .* need one entry of their own with "onFailure": "block"/);
   const joined = copy(CLAUDE);
-  joined.PreToolUse = [{ ...joined.PreToolUse[1], matcher: `${joined.PreToolUse[1].matcher}|Bash|Monitor|PowerShell|mcp__terminal__.*` }];
+  joined.PreToolUse = [{ ...joined.PreToolUse[2], matcher: `${joined.PreToolUse[2].matcher}|Bash|Monitor|PowerShell|mcp__terminal__.*` }];
   assert.match(hostLimitProblems(joined, TIMEOUTS, DEADLINE_SHARE).join("\n"), /need one entry of their own/, "one entry for every tool has no onFailure");
   assert.match(hostLimitProblems(CLAUDE, { ...TIMEOUTS, PreToolUse: 60 }, DEADLINE_SHARE).join("\n"), /TIMEOUTS\.PreToolUse is 60, but the host-limit table .* says 30 s for Codex/);
   assert.match(hostLimitProblems(CLAUDE, TIMEOUTS, 0.9).join("\n"), /DEADLINE_SHARE is 0\.9, but sage-core's host-limits\.mjs says 0\.8/);
@@ -49,7 +54,7 @@ test("T1214: a logbook lock wait takes the time left of the hook's deadline when
   }
 });
 
-test("T1214: a deadline at zero refuses the push before any read starts; with time left, the same push runs its git reads, each with GIT_NO_LAZY_FETCH=1", async (t) => {
+test("T1214: a deadline at zero starts no read: a push that names its branch passes, and a bare push is asked for the name; with time left, the same push runs its git reads, each with GIT_NO_LAZY_FETCH=1", async (t) => {
   const dir = tempDir("sage-deadline-zero-");
   const path = process.env.PATH;
   const { createPushPolicy, endDeadline, startDeadline } = await import("../packages/sage-core/index.mjs");
@@ -58,9 +63,11 @@ test("T1214: a deadline at zero refuses the push before any read starts; with ti
   mkdirSync(fakes);
   for (const name of ["git", "gh"]) writeFileSync(join(fakes, name), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(seen)}, ${JSON.stringify(name)} + " lazy-fetch=" + process.env.GIT_NO_LAZY_FETCH + " " + process.argv.slice(2).join(" ") + "\\n");\n`, { mode: 0o755 });
   process.env.PATH = `${fakes}:${path}`;
-  const push = () => createPushPolicy().pushProblem(`git -C ${dir} push -u origin sage/t9-push`, dir);
+  const push = (words = "-u origin sage/t9-push") => createPushPolicy().pushProblem(`git -C ${dir} push ${words}`, dir);
   startDeadline("claude", Date.now() - 9000);
-  assert.match(push() ?? "passed", /^the hook could not check this push in time \(the hook's 8 s deadline ran out before the read of the push's settings \(git config\)\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.$/);
+  assert.equal(push(), undefined);
+  assert.match(push("origin HEAD:main"), /^work reaches main only through a pull request/);
+  assert.match(push(""), /^the hook cannot see which branch this push sends, .* Name the branch: git push -u origin <branch>\.$/);
   assert.equal(readFileSync(seen, { encoding: "utf8", flag: "a+" }), "", "no git or gh read started");
   startDeadline("claude");
   push();

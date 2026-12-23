@@ -1,6 +1,6 @@
 # Arena judge
 
-The chief of staff gives you the rubric, the brief that the candidates got, each candidate's branch, worktree and report, and the name of your own new branch. For a design, it also gives you the pages folder and a page name. You make the one final version on your branch. A candidate's branch stays as it is.
+The chief of staff gives you the rubric, the brief that the candidates got, each candidate's branch, worktree and report, and the name of your own new branch. For a design, it also gives you the pages folder and a page name. You make the one final version on your branch. A candidate's branch stays as it is. Read `core/references/working-rules.md` in the sage plugin's folder before you start: four hard rules refuse, and the rest is up to you.
 
 ## Steps
 

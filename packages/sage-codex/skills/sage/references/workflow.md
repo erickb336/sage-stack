@@ -12,7 +12,7 @@ For a local prototype or an edit to one, first read `core/references/playbooks/p
 2. Frame a task through the CLI. Follow its route and risks. Resolve product decisions before dependent implementation.
 3. Confirm the host supports the required hierarchy and roles. Use its actual agent tools and capacity, not tool names from another provider.
 4. Keep one active build team per task. Give each writer exclusive paths or a separate worktree. Known checks do not provide atomic exclusion across sessions.
-5. The chief starts one lead for each task with a build, and starts designers, PE, arena judges and investigators itself. The lead starts the implementers, code reviewers, security reviewers, UX reviewers and QA of its task, as [start a role agent](roles.md) says. Other role agents start no agents and record nothing in the logbook; the plugin's hook refuses both. Keep at most nine helpers for one lead. Every lead and helper counts toward max_agents (default 40), one cap for all projects on this Mac, within the lower host and owner limit.
+5. The chief starts one lead for each task with a build, and starts designers, PE, arena judges and investigators itself. The lead starts the implementers, code reviewers, security reviewers, UX reviewers and QA of its task, as [start a role agent](roles.md) says. Other role agents start no agents and record nothing in the logbook. Keep at most nine helpers for one lead. Every lead and helper counts toward max_agents (default 40), one cap for all projects on this Mac, within the lower host and owner limit.
 6. The chief or the lead records each run before its work starts and sends the complete brief. Other role agents never write logbook tables or invoke state mutations.
 7. The implementer makes the scoped change and runs appropriate checks. An independent reviewer examines the change; the implementer cannot certify its own review.
 8. The report gate records each review and QA run at its stop: its end, its findings and its verdict, which waits for the triage of each medium or high finding. Repair only medium and high findings, on the same task branch; the next full cycle confirms each fix. Use the CLI's repair/held/replan rules, not a new task to hide unresolved findings.
@@ -41,7 +41,7 @@ Never use the manual CLI as a workaround for a refusal. Preserve the chosen Code
 
 Use Codex's `apply_patch` tool for a permitted project edit. Give each target a literal path inside the assigned worktree. Put program text inside the patch body. Do not wrap the patch in a shell command or an interpreter.
 
-The shell guard reads the programs that a command runs and the literal paths in the words of a write: program arguments and redirection targets. It refuses a write into the logbook roots, a `.codex` folder or Codex's config; a read of them runs. A written word counts by its literal part, the text before its first `$`, backtick or pattern character, as written, not through a link. A variable, a substitution or a pattern does not make the guard refuse a word, and a path that only such a form names is a documented limit, not a permission. The guard does not run a program to find what it writes.
+The hook reads the programs that a command runs and the literal paths in the words of a write: program arguments and redirection targets. It refuses a write into the logbook roots, a `.codex` folder or Codex's settings. A read of them runs, but not of Codex's login and settings files. A word counts by its literal part, the text before its first `$`, backtick or pattern character. A path that only a variable, a substitution or a pattern names is a documented limit, not a permission. The hook does not run a program to find what it writes.
 
 For program text, prefer this form for an authorized implementer:
 
@@ -54,7 +54,7 @@ For program text, prefer this form for an authorized implementer:
 *** End Patch
 ```
 
-After an edit, read the target files and inspect the diff. Run only the checks authorized by the brief. The patch guard still checks paths, protected folders and the agent's role. Literal patch targets grant no permission to change settings, credentials, logbooks or another task's files.
+After an edit, read the target files and inspect the diff. Run only the checks authorized by the brief. The hook checks each path of a patch against [hard rule 1](../../../core/references/working-rules.md). Literal patch targets grant no permission to change settings, credentials, logbooks or another task's files.
 
 If a protected action refuses, stop and report the action and refusal. Do not retry it through a shell, interpreter, CLI or another tool. Keep private payloads local. A later authorized task can establish a permitted project edit with explicit targets; it cannot override a protected denial.
 
@@ -62,11 +62,7 @@ Fictional gate inputs check source behavior only. They do not establish which in
 
 ### A managed worktree receives a protected-folder refusal
 
-Successful worktree creation and task lookup do not prove that a later patch is permitted. Stop when the sage hook refuses it. Assignment and Git linkage do not override protected targets.
-
-The current source checks `.codex` segments below the detected project root, or the whole target path outside that root. Existing coverage allows ordinary files inside a detected project under `.codex/worktrees`. A linked checkout under `.codex` can still refuse when the event's working folder identifies another project root. This distinction does not establish the cause of a refusal without its event and executing revision.
-
-The T111 evidence has two separate limits. R24 lacks the original payload and cannot establish its refusal's cause. R27 reports an actual structured-patch refusal naming `.codex`, after managed worktree creation and task lookup succeeded. The earlier demonstration outside `.codex` resolves neither case. Synthetic linked-worktree inputs demonstrate source behavior only.
+Successful worktree creation and task lookup do not prove that a later patch is permitted. Hard rule 1 refuses a write into `~/.codex` and into a `.codex` folder of the project. A checkout under `~/.codex/worktrees` stays open.
 
 For a later task, the owner can keep the task blocked while investigating the installed behavior, or authorize a separate ordinary linked worktree. Recommend the ordinary worktree outside `.codex`, with a fresh branch and explicit owner/chief assignment. Leave the managed checkout untouched. These are proposed steps, not permission to retry an active denial:
 

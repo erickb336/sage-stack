@@ -36,22 +36,58 @@ So a Claude chief and a Codex chief can work on one project, and one board shows
 </picture>
 </a>
 
+## The four hard rules
+
+In sage mode, four rules hold for the chief and for every agent, in Claude Code and in Codex. One core module (`packages/sage-core/hard-rules.mjs`) holds them, and the hooks of both providers call it. The hooks check the shell, the file tools and the terminal MCP tools: no hook checks another MCP tool.
+
+Each refusal by a hard rule starts with `hard rule <n>` and gives the way forward. Everything else is guidance, on one page that every agent reads at its start: `core/references/working-rules.md` in each plugin. So an agent can run a script, stop a process that it started or push after a commit in one line.
+
+Three answers have no rule number. The hook answers a start that the record cannot take, such as a run that waits in the queue, and gives the command to run. In Codex, a sage tool that writes answers an agent whose role may not use it; in Claude Code, a state tool write that names another chief gets the session's own chief.
+
+| Rule | What the hooks refuse | Who it binds |
+| --- | --- | --- |
+| 1. Your settings and credentials | A write into a protected place: the 17 places of the sandbox table (`sage sandbox entries`), `~/.config/gh`, the board's state, Claude's and Codex's settings and credential files, the sage plugin's folder, and the project's `.codex` folder and `.claude/settings*.json`. A read of a credential place: `~/.ssh`, `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.docker/config.json`, `~/.gnupg`, `~/.git-credentials`, `~/.kube/config`, `~/.config/gh/hosts.yml`, `~/.claude.json`, `~/.claude/.credentials.json`, `~/.claude/settings*.json`, `~/.codex/auth.json`, `~/.codex/config.toml` and the board's state (`board.json`, `state/` and its temporary `.board-*.json` files; `board.log` stays readable, and the board's own command may name its config with `--config`). | Everyone |
+| 2. Main and the merge | A push to main, a force-push, a merge by an agent, and the gh forms that merge or move a branch (`gh api -X PUT .../merge`, `gh api -X PATCH .../refs/heads/main`). An agent's verdict, unless it is the task's lead. The move of stable. | Everyone for a push; agents for the rest. The chief's `gh pr merge` needs the merge check, but no hook stops its merge through `gh api` |
+| 3. No destroyed work | A removal or a move of the project's checkout, of a git folder (`.git`, which holds the history; one file in it, such as `index.lock`, may go), of the sage worktrees folder, of a pages folder or of a worktree that is not your own; a removal of a folder tree in the project's checkout; `git reset --hard`, `git clean`, `git checkout <path>` (with or without `--`), `git restore` and `git rm -f` in a checkout that is not your own, or in a folder that the hook cannot read (a variable, a `$(…)`, `cd -`); `git stash drop` and `git stash clear`; and, for agents, a kill by a name or a pattern (`pkill`, `killall`, `kill-port`, `fkill`, `launchctl`). | Everyone, in a place that is not their own |
+| 4. Your yes | The first upload of a blank repository, the move of its default branch, gh publishing forms, a message to the session's main thread in Codex, `codex resume`, `fork` and `queue`, and the state tool's forms that record your words (gate answers, config, moves). | Agents. The chief asks you first (in Codex, it gives you the command to run). In Codex, no thread sends to the main thread |
+
+Each role has its own place. Rule 3 refuses no work there when the hook can read the folder, so write it out: `git -C <the folder> …`.
+
+| Role | Own place |
+| --- | --- |
+| Chief and lead | the temp folder (`/tmp` and `TMPDIR`), the chief's memory folder, and the chief's plan files of Claude Code (`~/.claude/plans/*.md`) |
+| Implementer | its task's worktrees (a branch of its task, by the state tool's branch rule), the worktree that it works in, and its run's scratch folder. When the hook does not know its task, no other worktree is its own |
+| Designer and arena judge | the worktree of its run's branch, or, when the hook does not know that branch, the linked worktree that it works in; and its run's scratch folder. Another candidate's worktree is not its own |
+| Other agents | the run's scratch folder in the temp folder (`<scratch>/<run id>/`), with its worktrees, and a detached review copy |
+
+Rule 3 protects the project, its worktrees and the pages. It does not protect every folder on your Mac: `rm -rf ~/Documents/x` passes.
+
+Rule 1 checks the place that a command writes or reads, never a name in its text. So the state tool and the sage plugin's references under `~/.claude/plugins` and `~/.codex/plugins`, the chief's memory and the logbook's files stay readable.
+
+A command on the whole home folder (for example `chmod -R u+w ~`) is refused, and the refusal names the home folder. A copy or an unpack into it is refused only when the command names the settings file (`cp x ~/.zshrc`, not `cp .zshrc ~/`). The logbook is one row of the places table: only the state tool writes it.
+
+A refused command keeps one row in the logbook's `refusals.jsonl`: the rule, the hard rule's number, and the first program word of the command (for example `rm`), with no other word of it. In Claude Code, a file write fails closed: when the hook does not answer, Claude Code refuses the write.
+
 ## The team
 
 | Agent | What it does |
 | --- | --- |
 | **Chief of staff** | Frames the work, picks routes, writes briefs, records results, asks you the questions |
 | **Lead** | Runs one task's pull request from the build to its clean cycles, with its own implementer, reviewers and QA |
-| **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, every state with sample data, and your choices |
+| **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, links to the products and real apps that it learns from, every state with sample data, and your choices |
 | **PE** (principal engineer) | Checks a plan or a design before the build: feasibility, data, risks, cost |
-| **Implementer** | Builds one task, runs the checks, opens the pull request, repairs findings |
-| **Code reviewer** | Correctness, data safety, regressions, test evidence |
+| **Implementer** | Builds one task, runs the checks, opens the pull request, repairs findings. For an interactive part with no design, it first looks for an idea in recordings of real apps |
+| **Code reviewer** | Correctness, data safety, regressions, tests; uses the implementer's test evidence |
 | **Security reviewer** | Input at the boundaries, injection, secrets, access; uses the implementer's test evidence |
 | **UX reviewer** | The flow, the states, the copy and accessibility |
 | **QA** | Uses the implementer's test evidence, runs the real app, walks each changed flow as a person on a real project and reports each stuck point, and tries to break it |
 | **Arena judge** | Scores an arena's candidates and grafts the best parts into one |
 | **Investigate** | Gathers the evidence for a question with read commands, and writes its research page |
 | **Evidence review** | Checks each claim of an investigation against its evidence, as a different agent |
+
+The full tests of a project run in one place: on GitHub, or on your Mac when the project has no CI or when you choose it. When they run on GitHub, your Mac runs the tests of the changed code, the tests that CI leaves out, and the checks in a browser or a simulator. When they run on your Mac, one agent runs them once for a commit, and the others read that result.
+
+To choose, tell the chief, for example "Run this project's tests on my Mac" or "Run this project's tests on GitHub" ([the `tests` setting](limits.md#the-settings-of-a-project)).
 
 Which agents write, and where:
 

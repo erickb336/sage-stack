@@ -3,7 +3,7 @@ const task = (word) => TASK.test(word ?? "");
 const none = (opt, ...keys) => keys.every((key) => opt[key] === undefined);
 const one = (pos) => pos.length === 1;
 
-const READ = { kind: "read" }, ANY = { kind: "any" }, NEW = { kind: "new" }, OWNER = { kind: "owner" }, MILESTONE = { kind: "milestone" };
+const READ = { kind: "read" }, ANY = { kind: "any" }, NEW = { kind: "new" }, OWNER = { kind: "owner" };
 const FREE = { kind: "free" };
 const onTask = (id) => ({ kind: "task", task: id });
 
@@ -13,13 +13,14 @@ export const FORMS = [
   { form: "status", when: (pos) => !pos.length, need: READ },
   { form: "logbook", when: (pos) => !pos.length, need: READ },
   { form: "standing [--all]", when: (pos) => !pos.length, need: READ },
-  { form: "config", when: (pos) => !pos.length, need: READ, scoped: true },
-  { form: "task <T>", when: (pos, opt) => one(pos) && task(pos[0]) && none(opt, "why"), need: READ, scoped: true },
-  { form: "log <T>", when: (pos, opt) => one(pos) && (task(pos[0]) || pos[0] === "-") && none(opt, "why"), need: READ },
+  { form: "config", when: (pos) => !pos.length, need: READ },
+  { form: "task <T>", when: (pos, opt) => one(pos) && task(pos[0]) && none(opt, "why"), need: READ },
+  { form: "log <T>", when: (pos, opt) => one(pos) && (task(pos[0]) || pos[0] === "-") && none(opt, "why", "owner"), need: READ },
   { form: "finding show <T> <key>", when: ([sub, id, key, ...more]) => sub === "show" && task(id) && key !== undefined && !more.length, need: READ },
   { form: "pages <T>", when: (pos, opt) => one(pos) && task(pos[0]) && none(opt, "run", "text"), need: READ },
   { form: "merge-check --sha <sha>", when: (pos) => !pos.length, need: READ },
-  { form: "board <T> --view task", when: (pos, opt) => one(pos) && task(pos[0]) && opt.view === "task" && none(opt, "name-hex"), need: READ, scoped: true },
+  { form: "board <T> --view task", when: (pos, opt) => one(pos) && task(pos[0]) && opt.view === "task" && none(opt, "name-hex"), need: READ },
+  { form: "pickup", when: (pos) => !pos.length, need: READ },
   { form: "stats [--task <T>]", when: (pos) => !pos.length, need: READ },
   { form: "worktrees", when: (pos) => !pos.length, need: READ },
   { form: "storage [plan]", when: (pos) => !pos.length || (one(pos) && pos[0] === "plan"), need: READ },
@@ -49,20 +50,18 @@ export const FORMS = [
   { form: "logbook repair", when: ([sub]) => sub === "repair", need: OWNER },
   { form: "standing add|retire|chief", when: ([sub]) => ["add", "retire", "chief"].includes(sub), need: ANY },
   { form: "milestone <M> set release=<name>", when: ([, sub]) => sub === "set", need: ANY },
-  { form: "milestone propose [<M>]", when: ([sub]) => sub === "propose", need: MILESTONE },
+  { form: "milestone propose [<M>]", when: ([sub]) => sub === "propose", need: ANY },
   { form: "release add", when: ([sub]) => sub === "add", need: ANY },
   { form: "gate add [<T>]", when: ([sub]) => sub === "add", need: ([, id]) => (id === undefined ? ANY : onTask(id)) },
-  { form: "gate answer|undo|give", when: ([sub]) => ["answer", "undo", "give"].includes(sub), need: OWNER },
-  { form: "gate replace <T>", when: ([sub]) => sub === "replace", need: ANY },
-  { form: "log <T> <decision> --why <why>", when: () => true, need: ([id]) => (task(id) ? onTask(id) : ANY) },
+  { form: "gate answer|undo", when: ([sub]) => ["answer", "undo"].includes(sub), need: OWNER },
+  { form: "log <T> <decision> --why <why> [--owner yes]", when: () => true, need: ANY },
   { form: "observe <T>", when: () => true, need: ([id]) => ({ ...ANY, task: id }) },
   { form: "config archived=<yes|no>", when: (pos) => one(pos) && pos[0].startsWith("archived="), need: OWNER },
   { form: "config <key=value>", when: () => true, need: ANY },
   { form: "projects rebuild", when: () => true, need: OWNER },
   { form: "move", when: () => true, need: OWNER },
   { form: "link", when: () => true, need: OWNER },
-  { form: "unclaim <T>", when: () => true, need: ([id]) => onTask(id) },
-  { form: "pickup", when: () => true, need: ANY },
+  { form: "pickup <T>", when: () => true, need: ANY },
   { form: "chief name <C> [<name>]", when: ([sub]) => sub === "name", need: OWNER },
   { form: "storage clean <token>", when: ([sub]) => sub === "clean", need: ANY },
   { form: "message <T>", when: () => true, need: FREE },
@@ -89,6 +88,5 @@ export const writerClass = formOf;
 export const namesNoChief = (kind) => kind === "read" || kind === "free";
 
 export const READ_FORMS = FORMS.filter((r) => r.need === READ).map((r) => r.form);
-export const READ_LIST = `${READ_FORMS.slice(0, -1).join(", ")} or ${READ_FORMS.at(-1)}`;
 export const LEAD_COMMANDS = [...new Set(FORMS.flatMap((r) => (r.lead ? [r.lead] : [])))];
 export const FORM_COMMANDS = [...new Set(FORMS.map(commandOf))];

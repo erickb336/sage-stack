@@ -10,7 +10,7 @@ Claude Code's sandbox is a boundary of the operating system around each Bash com
 
 A plugin cannot turn it on: you set it in your settings file, and the agents of the session get the same sandbox ([Claude Code: Sandboxing](https://code.claude.com/docs/en/sandboxing.md)). For Codex, see [Codex](#codex).
 
-sage reads your settings and tells you the state of the sandbox. The hook keeps all its rules in this version, also with the sandbox on.
+sage reads your settings and tells you the state of the sandbox. The [four hard rules](how-it-works.md#the-four-hard-rules) hold also with the sandbox on.
 
 ### What the Claude sandbox breaks today
 
@@ -75,7 +75,7 @@ What each line does:
 | `"WebFetch(domain:*)"` in `permissions.allow` | Lets a sandboxed command reach any host, so the network stays open as before. It also lets the WebFetch tool fetch any page with no prompt. Needs Claude Code v2.1.186 or later. |
 | `"enabled": true` | Runs each Bash command of every session and its agents in the sandbox. |
 | `"failIfUnavailable": true` | When the sandbox cannot start, Claude Code stops with an error. Without it, commands run with no sandbox, and nothing tells sage. |
-| `"allowUnsandboxedCommands": false` | Claude cannot run a blocked command again outside the sandbox. |
+| `"allowUnsandboxedCommands": false` | Claude cannot run a blocked command again outside the sandbox. Only this line holds a command that asks to leave the sandbox: no sage hook checks that request. |
 | `"autoAllowBashIfSandboxed": true` | A sandboxed command runs with no permission prompt. Your ask and deny rules still apply. |
 | `"excludedCommands"` | These commands run outside the sandbox, with your full access: `gh` (it needs your login and the network), the state tool (it writes the logbook, which the sandbox keeps closed) and the board start (it reads its own config). They still go through your permission rules. |
 | `"allowWrite"` | Lets commands write in the sage worktrees folder (the task worktrees and the pages) and in `/tmp`. On macOS, `/tmp` is a link to `/private/tmp`, so the list names both. The project's folder and Claude's own temp folder are writable without a line. |
@@ -233,7 +233,9 @@ sage's hooks guard ordinary commands against honest mistakes: a push to main, a 
 
 - a command built at run time: a variable in a program or a path, a script file, or code in `node -e` or `python -c`;
 - a wrapper program, an alias, a git alias or hook, or a gh extension that the hook does not know;
-- a merge or a branch write through GitHub's API (`gh api`, `curl`);
-- text piped into a shell, and a path through a link.
+- a merge or a branch write through GitHub's API with `curl`, or with the chief's `gh api`;
+- text piped into a shell.
+
+A path with a literal start still counts by that start: `rm -rf ~/sage-worktrees/*` is refused.
 
 Against these, the guards are GitHub's protection of main, the merge check, the sandbox and your own phrases. [SECURITY.md](../../SECURITY.md#known-limits) gives the known limits, and [The rules in Codex](codex.md#the-rules-in-codex) gives the limits that only Codex has.

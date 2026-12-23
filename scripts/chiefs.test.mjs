@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { shellCommands } from "../plugins/sage/core/command-reader.mjs";
 import { landingRule } from "../plugins/sage/core/board-view.mjs";
-import { batchQuestion, chiefOnly, replaceOf, replaceQuestion } from "../plugins/sage/core/chiefs.mjs";
+import { replaceOf } from "../plugins/sage/core/chiefs.mjs";
 import { FORM_COMMANDS, writerClass } from "../plugins/sage/core/state-forms.mjs";
 import { RENAME_WHY } from "../plugins/sage/core/milestone-rules.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -60,14 +60,6 @@ function setCells(dir, table, match, column, value) {
   writeFileSync(file, [head, ...lines.map((l) => (l && match(l) ? l.split("\t").with(k, value).join("\t") : l))].join("\n"));
 }
 const pairs = [["Claude", claude, codex], ["Codex", codex, claude]];
-const cap = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
-const chiefWords = (from, to) => (from !== to ? [`the ${cap(from)} chief`, `the ${cap(to)} chief`] : ["its owning chief", `another ${cap(to)} chief`]);
-const failedRoles = (runs) => { const roles = runs === "none" ? [] : runs.split(", ").map((r) => `the ${/\((.+)\)/.exec(r)[1]}`); return roles.length ? `${roles.length} ${roles.length === 1 ? "run ends" : "runs end"} as failed: ${roles.length > 1 ? `${roles.slice(0, -1).join(", ")} and ${roles.at(-1)}` : roles[0]}` : "No run ends as failed"; };
-const asked = (from, to, title, runs, offered = false) => {
-  const [was, now] = chiefWords(from, to);
-  return `Hand the task "${title}" from ${was} to ${now}? ${failedRoles(runs)}. Approve: ${cap(now)} owns the task.${runs === "none" ? "" : " Each of those runs ends as failed, and work that it did not report may be lost."} ${cap(was)} can no longer change it. The branch keeps its name. ${to !== from ? `The reviews stay, and ${now} runs one fresh cycle of reviews on its latest commit before it merges.` : "The reviews of its latest commit still count."} Decline: ${offered ? `${was} keeps it, and the offer to ${now} ends` : `nothing changes, and ${was} keeps it`}. Ref: T1 · C1 (${from}) → C2 (${to}) · runs ${runs}${to !== from ? " · fresh" : ""}${offered ? " · offered" : ""}`;
-};
-const next = (gate) => `\nAsk the owner to answer ${gate}, in either chat. Nothing changes until then.`;
 const owned = (w, name, ...args) => spawnSync(process.execPath, [name === "Claude" ? TOOL : CODEX_TOOL, ...args], { cwd: w.base, env: w.env, encoding: "utf8", timeout: 60_000 });
 const printed = (text, project) => text.match(/run: sage (logbook repair .*? --project) <the project>\./)[1].split(" ").concat(project);
 
@@ -93,8 +85,8 @@ test("T995 F4, T1282: every command of the state tool has rows in the one table 
   const WRITES = {
     init: [[]], logbook: [["repair"]], standing: [["add"]], pages: [["T1", "record"]], task: [["add"], ["T1", "set"]], "task-adopt": [["T1"]],
     milestone: [["propose"], ["M1", "set"]], release: [["add"]], round: [["T1"]], run: [["add", "T1"], ["done", "R1"], ["usage", "R1"]], finding: [["add", "T1"], ["triage", "T1"], ["close", "T1"], ["move", "T1"]],
-    verdict: [["T1"]], lint: [["T1"]], gate: [["add"], ["add", "T1"], ["answer", "G1"], ["replace", "T1"]], log: [["T1", "a decision"], ["-", "a decision"]], config: [["max_rounds=3"]], projects: [["rebuild"]],
-    observe: [["T1"]], unclaim: [["T1"]], pickup: [[]], move: [[]], chief: [["name", "C1"]], storage: [["clean"]], link: [[]], message: [["T1"]], worktrees: [["prune"]], board: [[], ["T1"]], "prior-art": [["reviews", "add"]], stable: [["move"]],
+    verdict: [["T1"]], lint: [["T1"]], gate: [["add"], ["add", "T1"], ["answer", "G1"]], log: [["T1", "a decision"], ["-", "a decision"]], config: [["max_rounds=3"]], projects: [["rebuild"]],
+    observe: [["T1"]], pickup: [["T1"]], move: [[]], chief: [["name", "C1"]], storage: [["clean"]], link: [[]], message: [["T1"]], worktrees: [["prune"]], board: [[], ["T1"]], "prior-art": [["reviews", "add"]], stable: [["move"]],
   };
   for (const [cmd, forms] of Object.entries({ ...WRITES, program: [["propose"], ["M1", "set"]] })) for (const pos of forms) assert.notEqual(writerClass(cmd, pos).kind, "read", `${cmd} ${pos.join(" ")}`);
   assert.deepEqual(writerClass("program", ["propose"]), writerClass("milestone", ["propose"]), "an old word has the class of its new word");
@@ -103,7 +95,7 @@ test("T995 F4, T1282: every command of the state tool has rows in the one table 
   assert.deepEqual([["message", ["T1"]], ["worktrees", ["prune"]], ["board", []], ["prior-art", ["reviews", "add"]]].map(([cmd, pos]) => writerClass(cmd, pos).kind), ["free", "free", "free", "free"], "a write outside every logbook table names no chief");
   assert.equal(writerClass("link", []).kind, "owner", "link follows the owner's answer, so it names no chief");
   assert.deepEqual([writerClass("release", ["add"]).kind, writerClass("milestone", ["M1", "set"]).kind], ["any", "any"]);
-  assert.deepEqual([chiefOnly("release", ["T1"]), chiefOnly("release", ["add"]), chiefOnly("unclaim", ["T1"])], [false, false, true]);
+  assert.deepEqual([writerClass("pickup", []).kind, writerClass("log", ["T1", "a note"]).kind], ["read", "any"], "sage pickup alone only reads, and any session writes a note on any task");
 });
 
 test("a legacy project has no chief: no chiefs.tsv, no chief column, and no option", (t) => {
@@ -135,17 +127,11 @@ test("F-T604-8: a legacy project refuses --chief and --lead also on the commands
   assert.match(run("config"), /max_rounds=3/, "the refused config changed nothing");
 });
 
-test("a legacy project has no transfer: each command refuses, and a replace gate never opens", (t) => {
-  const w = scratch(t);
-  const run = (...args) => claude.sage([...args, "--project", w.project], w.env);
+test("a legacy project has no shared work list: sage pickup refuses", (t) => {
+  const w = scratch(t), run = (...args) => claude.sage([...args, "--project", w.project], w.env);
   run("init");
   run("task", "add", "--name", tname(), "--title", "a", ...ADD);
-  const dir = claude.storeDir(w.project, w.env), before = ["tasks", "gates"].map((table) => readFileSync(join(dir, `${table}.tsv`), "utf8")).join("\f");
-  for (const args of [["unclaim", "T1"], ["pickup"], ["gate", "replace", "T1", "--to", "C2"]]) {
-    assert.throws(() => run(...args), /has no shared logbook, so it has no chiefs to hand a task to\. Nothing changed\.$/, args.join(" "));
-  }
-  assert.equal(["tasks", "gates"].map((table) => readFileSync(join(dir, `${table}.tsv`), "utf8")).join("\f"), before);
-  assert.equal(before.split("\f")[1].split("\n")[0], "id\ttask\tquestion\toptions\trecommendation\tdefault\tanswer\tat", "a legacy gates table has no kind column");
+  for (const args of [["pickup"], ["pickup", "T1"]]) assert.throws(() => run(...args), /has no shared logbook, so its sessions share no work list\. Nothing changed\.$/, args.join(" "));
 });
 
 test("T970 F3: a legacy run that ended as failed keeps its late report, as in a shared logbook; a done run keeps none", (t) => {
@@ -225,11 +211,11 @@ for (const [name, own, other] of pairs) {
     const writes = [["task", "T1", "set", "title=x"], ["round", "T1"], ["run", "add", "T1", "--role", "code-reviewer"], ["run", "done", "R1", "--status", "failed", "--why", "stopped"],
       ["finding", "add", "T1", "--source", "sage", "--severity", "low", "--summary", "s"], ["finding", "triage", "T1", "F-T1-1", "fix"], ["finding", "close", "T1", "F-T1-1"],
       ["finding", "move", "T1", "F-T1-1", "--to", "later"], ["verdict", "T1", "--sha", SHA, "--kind", "checks-pass"], ["task-adopt", "T1", ...adopt],
-      ["gate", "add", "--message", QUESTION, "T1", "--question", "q?", "--options", "a|b", "--recommend", "a"], ["log", "T1", "a decision", "--why", "w"], ["milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "none"]];
+      ["gate", "add", "--message", QUESTION, "T1", "--question", "q?", "--options", "a|b", "--recommend", "a"]];
     const provider = name === "Claude" ? "claude" : "codex";
     for (const args of writes) {
       const before = w.tables();
-      assert.throws(() => w.intruder(...args), { message: `T1 belongs to chief C1 (${provider}), not to C2. Nothing changed. Change only your own tasks. A live chief keeps its work; to take T1, open a takeover gate for the owner to answer: ${name === "Claude" ? "call the gate_replace tool with this task and to C2" : "run sage gate replace T1 --to C2 --chief C2"}.` }, args.join(" "));
+      assert.throws(() => w.intruder(...args), new RegExp(`^Error: T1 belongs to chief C1 \\(${provider}\\), not to C2\\. Nothing changed\\. T1 "[^"]+" \\(not started\\) is not free: R1 \\(qa\\) works on it`), args.join(" "));
       assert.throws(() => w.nobody(...args), NO_CHIEF, args.join(" "));
       assert.equal(w.tables(), before, args.join(" "));
     }
@@ -238,51 +224,6 @@ for (const [name, own, other] of pairs) {
     }
   });
 
-  once(`${name}: a milestone proposed again checks each task of the milestone, also with no --pilot and no --tasks`, (t) => {
-    const w = world(t, own, other);
-    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
-    w.intruder("task", "add", "--name", tname(), "--title", "b", ...ADD);
-    assert.throws(() => w.owner("milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "T2"), /T2 belongs to chief C2/);
-    w.owner("milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "none");
-    assert.throws(() => w.intruder("milestone", "propose", "M1"), /T1 belongs to chief C1/);
-  });
-
-  once(`${name}: F-T995-25: a milestone proposed again by its old program id, with either old word, checks the same tasks; so does a new pilot, for each task that leaves`, (t) => {
-    const w = world(t, own, other);
-    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
-    w.owner("task", "add", "--name", tname(), "--title", "b", ...ADD);
-    w.owner("milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "T2");
-    own.sage(["gate", "answer", "G1", "--option", "1", "--project", w.project], w.env);
-    w.intruder("task", "add", "--name", tname(), "--title", "c", ...ADD);
-    const file = join(w.dir, "decisions.tsv"), cols = readFileSync(file, "utf8").split("\n")[0].split("\t");
-    writeFileSync(file, readFileSync(file, "utf8") + cols.map((c) => ({ at: "2026-11-11T00:00:00Z", decision: "M1 was PG1", why: RENAME_WHY })[c] ?? "").join("\t") + "\n");
-    const before = w.tables();
-    for (const args of [["milestone", "propose", "PG1"], ["program", "propose", "PG1"], ["milestone", "propose", "PG1", "--tasks", "T3"], ["program", "propose", "PG1", "--pilot", "T3", "--tasks", "none"],
-      ["milestone", "propose", "M1", "--pilot", "T3", "--tasks", "none"], ["milestone", "propose", "M1", "--tasks", "T3"]]) {
-      assert.throws(() => w.intruder(...args), /T[12] belongs to chief C1 /, args.join(" "));
-    }
-    assert.equal(w.tables(), before, "nothing changed");
-    assert.match(w.owner("program", "propose", "PG1", "--goal", "g2"), /^M1 proposed \(round 2\) /);
-  });
-
-  for (const [ended, chief, id, args] of [["merged", "", "T2", ["--tasks", "T3,T4"]], ["concluded", "C2", "T2", ["--pilot", "T3", "--tasks", "T4"]], ["abandoned", "", "T1", ["--pilot", "T3", "--tasks", "T4"]], ["abandoned", "C2", "T2", ["--tasks", "T3,T4"]]]) {
-    const whose = chief ? "of another chief" : "with no owning chief";
-    once(`${name}: F-T995-31: the owning chief proposes its milestone again (${args.join(" ")}) while it holds ${id === "T1" ? "an old pilot" : "a task"} that is ${ended}, ${whose}`, (t) => {
-      const w = world(t, own, other);
-      for (const title of ["a", "b", "c", "d"]) w.owner("task", "add", "--name", tname(), "--title", title, ...ADD);
-      w.owner("milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "T2,T3");
-      own.sage(["gate", "answer", "G1", "--option", "1", "--project", w.project], w.env);
-      setCells(w.dir, "tasks", (l) => l.startsWith(`${id}\t`), "state", ended);
-      setCells(w.dir, "tasks", (l) => l.startsWith(`${id}\t`), "chief", chief);
-      assert.match(w.owner("milestone", "propose", "M1", ...args), /^M1 proposed \(round 2\) /);
-      assert.equal(row(w.cells("tasks"), id).milestone, "M1", `${id} stays in M1 as history`);
-      setCells(w.dir, "tasks", (l) => l.startsWith("T4\t"), "chief", "C2");
-      const before = w.tables();
-      assert.throws(() => w.owner("milestone", "propose", "M1", ...args), /T4 belongs to chief C2 /);
-      assert.equal(w.tables(), before, "nothing changed");
-    });
-  }
-
   once(`${name}: any chief of the project runs the commands that change no task; a command with no chief refuses`, (t) => {
     const w = world(t, own, other);
     w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
@@ -290,9 +231,10 @@ for (const [name, own, other] of pairs) {
     const page = join(own.sage(["pages", "T1", "--project", w.project], w.env), "page.md");
     writeFileSync(page, "a page");
     w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
-    const some = [["standing", "add", "an order"], ["log", "-", "a decision", "--why", "w"], ["gate", "add", "--message", QUESTION, "--question", "q?", "--options", "a|b", "--recommend", "a"], ["config", "max_rounds=4"], ["config", "name=Shown"],
+    const some = [["standing", "add", "an order"], ["log", "-", "a decision", "--why", "w"], ["log", "T1", "a decision", "--why", "w"], ["milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "none"], ["gate", "add", "--message", QUESTION, "--question", "q?", "--options", "a|b", "--recommend", "a"], ["config", "max_rounds=4"], ["config", "name=Shown"],
       ["init"], ["pages", "T1", "record", page], ["observe", "T1", "--kind", "completion"], ["run", "usage", "R1", "--tokens", "5", "--usage-source", "s", "--usage-evidence", "e"]];
     assert.throws(() => w.nobody("standing", "add", "an order"), { message: "this logbook is shared, and a command with no chief only reads: add --chief <your C id> to standing add. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, and the hook adds your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads." }, "F-T604-28: no hook is promised where none runs");
+    assert.throws(() => w.intruder("log", "T11", "the owner said: wait", "--why", "w"), /^Error: no task T11\. The latest: T1\.$/, "F-T1581-58: words on a task that does not exist reach nobody");
     for (const args of some) {
       assert.throws(() => w.nobody(...args), NO_CHIEF, args.join(" "));
       try { w.intruder(...args); } catch (e) { assert.doesNotMatch(e.message, /belongs to|no chief/, args.join(" ")); }
@@ -367,7 +309,7 @@ for (const [name, own, other] of pairs) {
     writeFileSync(join(w.dir, "tasks.tsv"), tasks.replace(/^(T1\t.*)\tC1$/m, "$1\tC2"));
     assert.throws(() => w.lead("R1", "round", "T1"), { message: `T1 belongs to chief C2 (${name === "Claude" ? "codex" : "claude"}), not to C1. Nothing changed. Report this to your chief: a lead writes only while its chief owns the task.` }, "F-T604-27: a lead opens no gate");
     writeFileSync(join(w.dir, "tasks.tsv"), tasks.replace(/^(T1\t.*)\tC1$/m, "$1\t"));
-    assert.throws(() => w.lead("R1", "round", "T1"), { message: "T1 has no owning chief, so C1 cannot change it. Nothing changed. Report this to your chief: a lead writes only while its chief owns the task." }, "F-T604-27: a lead claims nothing");
+    assert.throws(() => w.lead("R1", "round", "T1"), { message: "T1 has no chief. Nothing changed. Report this to your chief: a lead writes only while its chief owns the task." }, "F-T604-27: a lead claims nothing");
     writeFileSync(join(w.dir, "tasks.tsv"), tasks);
     w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
     assert.throws(() => w.lead("R1", "task", "T1", "set", "title=x"), /R1 is not a running lead run, so this lead writes nothing/, "a lead whose run ended writes nothing");
@@ -379,84 +321,28 @@ for (const [name, own, other] of pairs) {
     return { ...w, answer: (...args) => other.sage(["gate", "answer", ...args, "--project", w.project], w.env) };
   };
 
-  once(`T1172 ${name}: unclaim: the owning chief, with no active run, clears the chief; the work stays, the next pick-up of another chief takes the task, and the unclaiming chief gets it back only through the owner's takeover gate`, (t) => {
-    const w = transfer(t);
-    w.owner("run", "add", "T1", "--role", "qa");
-    assert.throws(() => w.intruder("unclaim", "T1"), /T1 belongs to chief C1/);
-    assert.throws(() => w.owner("unclaim", "T1"), /T1 has R1 active, so it takes no unclaim yet: .* Run this again after they end\. A run that never ends, such as one of unknown status, ends only through a takeover gate that the owner answers: open one that names the chief that goes on with T1\.$/, "F-T618-30");
-    w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
-    const runs = w.cells("runs");
-    assert.equal(w.owner("unclaim", "T1"), "T1 unclaimed · no owning chief. The next pick-up of another chief takes it; C1 gets it back only through the owner's takeover gate.");
-    assert.ok(!row(w.cells("tasks"), "T1").chief);
-    assert.equal(w.cells("runs"), runs, "the work stays");
-    const replace = name === "Claude" ? "run sage gate replace T1 --to C1 --chief C1" : "call the gate_replace tool with this task and to C1";
-    assert.throws(() => w.owner("task", "T1", "set", "title=x"), { message: `T1 has no owning chief, so C1 cannot change it. Nothing changed. C1 unclaimed it, so the next pick-up of another chief takes it. To get it back, open a takeover gate for the owner to answer: ${replace}.` }, "the unclaiming chief's own writes pick up nothing of its own");
-    assert.equal(w.owner("pickup"), "nothing to pick up");
-    assert.throws(() => w.owner("release", "T1"), /^Error: release takes: add --name/, "F-T1172-16: release T<n> is no alias of unclaim");
-    const theirs = name === "Claude" ? "codex" : "claude", mine = name.toLowerCase();
-    const picked = w.intruder("pickup");
-    assert.match(picked, new RegExp(`^sage: pick-up from C1 \\(${mine}\\) to C2: tasks T1; it unclaimed them\\.\nsage: tell the owner in one line what passed to C2\\.$`));
-    assert.equal(row(w.cells("tasks"), "T1").chief, "C2");
-    const handover = JSON.parse(codex.read(w.dir, "decisions").at(-1).handover);
-    assert.deepEqual(handover, { from: "C1", to: "C2", fromProvider: mine, toProvider: theirs, reason: "unclaimed", since: "", tasks: ["T1"], lost: [], queued: [], gates: [] });
-    assert.match(w.intruder("task", "T1", "set", "title=x"), /^T1 framed/);
-  });
-
-  once(`T1172 ${name}, F-T1172-11: after the move, a moved task that no chief claimed passes only to a chief of its own provider`, (t) => {
+  once(`T1172 ${name}, T1581: after the move, either provider takes a moved task with no chief, and the typed row names the provider that it came from`, (t) => {
     const w = world(t, own, other);
-    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
-    w.owner("task", "add", "--name", tname(), "--title", "b", ...ADD);
+    for (const title of ["a", "b"]) w.owner("task", "add", "--name", tname(), "--title", title, ...ADD);
     const [mine, theirs] = name === "Claude" ? ["claude", "codex"] : ["codex", "claude"];
-    const moved = (provider, task) => JSON.stringify({ version: 2, provider, task, logbook: join(w.base, "old"), project: w.project, round: 0, digest: "0".repeat(64) });
     setCells(w.dir, "tasks", (l) => /^T[12]\t/.test(l), "chief", "");
-    setCells(w.dir, "tasks", (l) => l.startsWith("T1\t"), "adoption", moved(mine, "T7"));
-    setCells(w.dir, "tasks", (l) => l.startsWith("T2\t"), "adoption", moved(theirs, "T8"));
-    const out = w.owner("task", "T1", "set", "title=x");
-    assert.match(out, new RegExp(`^T1 framed [^\n]*\nsage: pick-up from no chief \\(moved from the ${mine} logbook\\) to C1: tasks T1; they had no owning chief\\.\nsage: tell the owner`), "the write's own line, then the pick-up of its own provider's task only");
-    assert.deepEqual(["T1", "T2"].map((id) => row(w.cells("tasks"), id).chief || ""), ["C1", ""], `T2 came from the ${theirs} logbook, so C1 does not take it`);
-    const replace = name === "Claude" ? "run sage gate replace T2 --to C1 --chief C1" : "call the gate_replace tool with this task and to C1";
-    assert.throws(() => w.owner("task", "T2", "set", "title=y"), { message: `T2 has no owning chief, so C1 cannot change it. Nothing changed. It came in the move from the ${theirs} logbook, so the next pick-up of a ${theirs} chief takes it. To take it, open a takeover gate for the owner to answer: ${replace}.` });
-    assert.match(w.intruder("pickup"), new RegExp(`^sage: pick-up from no chief \\(moved from the ${theirs} logbook\\) to C2: tasks T2; they had no owning chief\\.`));
-    assert.deepEqual(["T1", "T2"].map((id) => row(w.cells("tasks"), id).chief), ["C1", "C2"]);
+    setCells(w.dir, "tasks", (l) => /^T[12]\t/.test(l), "adoption", JSON.stringify({ version: 2, provider: theirs, task: "T8", logbook: join(w.base, "old"), project: w.project, round: 0, digest: "0".repeat(64) }));
+    assert.throws(() => w.owner("task", "T1", "set", "title=y"), /^Error: T1 is free: take it with sage pickup T1\. Nothing changed\. It is T1 "[^"]+" \(not started\), with no chief\.$/);
+    assert.match(w.owner("pickup", "T1"), /so it needs one fresh cycle of reviews and QA before it merges\./);
+    assert.doesNotMatch(w.intruder("pickup", "T2"), /fresh cycle/);
     const rows = codex.read(w.dir, "decisions").filter((d) => d.handover).map((d) => JSON.parse(d.handover));
-    assert.deepEqual(rows.map((h) => [h.from, h.fromProvider, h.toProvider, h.tasks]), [["", mine, mine, ["T1"]], ["", theirs, theirs, ["T2"]]]);
-    assert.equal(w.owner("pickup"), "nothing to pick up", "the next pick-up finds nothing");
+    assert.deepEqual(rows.map((h) => [h.from, h.fromProvider, h.toProvider, h.tasks]), [["", theirs, mine, ["T1"]], ["", theirs, theirs, ["T2"]]]);
   });
 
-  once(`T893 ${name}: a chief abandons a task that it unclaimed, with a reason; the task keeps no chief, and any other change refuses`, (t) => {
-    const w = world(t, own, other);
-    w.owner("task", "add", "--name", tname(), "--title", "stale", ...ADD);
-    w.intruder("task", "add", "--name", tname(), "--title", "owned", ...ADD);
-    w.owner("unclaim", "T1");
-    const before = w.tables();
-    const noReason = { message: `T1 has no owning chief. Any chief may abandon it, with a reason: add --why "<reason>". Nothing changed.` };
-    assert.throws(() => w.owner("task", "T1", "set", "state=abandoned"), noReason);
-    assert.throws(() => w.owner("task", "T1", "set", "state=abandoned", "--why", ""), noReason);
-    assert.throws(() => w.owner("task", "T1", "set", "state=abandoned", "--why", "  "), noReason);
-    for (const changes of [["state=briefed"], ["priority=P1"], ["branch=sage/t1-a"], ["pr=5"], ["title=x"], ["state=abandoned", "priority=P1"], ["priority=P1", "state=abandoned"], ["state=abandoned", "state=abandoned"]]) {
-      assert.throws(() => w.owner("task", "T1", "set", ...changes, "--why", "stale"), /^Error: T1 has no owning chief, so C1 cannot change it\. Nothing changed\. C1 unclaimed it/, changes.join(" "));
-    }
-    assert.throws(() => w.owner("task", "T2", "set", "state=abandoned", "--why", "stale"), /^Error: T2 belongs to chief C2 \(.*\), not to C1\. Nothing changed\. Change only your own tasks\./, "another chief's task: the takeover gate, as before");
-    assert.equal(w.tables(), before, "each refusal changes nothing");
-    assert.match(w.owner("task", "T1", "set", "state=abandoned", "--why", "stale: an old review checkout"), /^T1 abandoned /);
-    assert.equal(row(w.cells("tasks"), "T1").state, "abandoned");
-    assert.equal(row(w.cells("tasks"), "T1").chief, "", "the abandon gives the task to no chief");
-    assert.match(w.cells("decisions").trim().split("\n").at(-1), /\tT1\tstate abandoned\tstale: an old review checkout · abandoned by C1, with no owning chief$/);
-    assert.equal(w.intruder("pickup"), "nothing to pick up", "an abandoned task is no work to pick up");
-    assert.throws(() => w.intruder("task", "T2", "set", "title=x", "--why", "a reason"), /--why gives the reason of an abandon/);
-    assert.match(w.intruder("task", "T2", "set", "state=abandoned", "--why", "not needed"), /^T2 abandoned /);
-    assert.match(w.cells("decisions").trim().split("\n").at(-1), /\tT2\tstate abandoned\tnot needed · abandoned by C2$/);
-  });
-
-  once(`T656 ${name}: the takeover answer names the worktree that holds the task's branch, with one safe command that frees it`, (t) => {
+  once(`T656 ${name}: the take names the worktree that holds the task's branch, its work that is not saved on GitHub, and one safe command that frees it`, (t) => {
     const w = transfer(t);
     const held = join(w.base, "held"), mine = join(w.base, "mine");
     execFileSync("git", ["-C", w.project, "worktree", "add", "-q", "-b", "sage/t1-a", held]);
     writeFileSync(join(held, "work.txt"), "not committed\n");
     w.owner("task", "T1", "set", "branch=sage/t1-a");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    const line = `sage/t1-a is checked out in the worktree ${held}, and git checks out a branch in one worktree only. To free it, with its files kept, run this command:\ngit -C '${held}' switch --detach\nThen C2 checks out sage/t1-a in its own worktree.`;
-    assert.equal(w.answer("G1", "--option", "1"), `G1 answered · approve · T1 chief C2\n${line}`);
+    const line = `sage/t1-a is checked out in the worktree ${held}, with 1 uncommitted file and 1 commit that is not pushed, and git checks out a branch in one worktree only. To free it, with its files kept, run this command:\ngit -C '${held}' switch --detach\nThen C2 checks out sage/t1-a in its own worktree.`;
+    const out = w.intruder("pickup", "T1", "--why", "take it");
+    assert.ok(out.endsWith(`\n${line}`), out);
     assert.throws(() => execFileSync("git", ["-C", w.project, "worktree", "add", "-q", mine, "sage/t1-a"], { stdio: "pipe" }), /already (checked out|used by worktree)/, "git refuses while the other worktree holds it");
     execFileSync("git", ["-C", held, "switch", "--detach"]);
     execFileSync("git", ["-C", w.project, "worktree", "add", "-q", mine, "sage/t1-a"]);
@@ -469,10 +355,9 @@ for (const [name, own, other] of pairs) {
       const w = transfer(t), held = join(w.base, folder);
       execFileSync("git", ["-C", w.project, "worktree", "add", "-q", "-b", "sage/t1-a", held]);
       w.owner("task", "T1", "set", "branch=sage/t1-a");
-      w.intruder("gate", "replace", "T1", "--to", "C2");
-      const out = w.answer("G1", "--option", "1");
+      const out = w.intruder("pickup", "T1", "--why", "take it");
       if (folder.includes("\n")) {
-        assert.equal(out, "G1 answered · approve · T1 chief C2\nsage/t1-a is checked out in another worktree, and git checks out a branch in one worktree only. That worktree's path has a control character, so sage prints no command for it: find it with git worktree list, and run git switch --detach in it, which keeps its files. Then C2 checks out sage/t1-a in its own worktree.");
+        assert.ok(out.endsWith("\nsage/t1-a is checked out in another worktree, and git checks out a branch in one worktree only. That worktree's path has a control character, so sage prints no command for it: find it with git worktree list, and run git switch --detach in it, which keeps its files. Then C2 checks out sage/t1-a in its own worktree."), out);
         continue;
       }
       const commands = freed(out);
@@ -486,168 +371,31 @@ for (const [name, own, other] of pairs) {
     const w = world(t, own, other);
     w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
     const adopt = ["--source-logbook", join(w.base, "old"), "--source-provider", name === "Claude" ? "codex" : "claude", "--source-task", "T9", "--pr", "1", "--branch", "sage/t9"];
-    const step = name === "Claude" ? "run sage gate replace <task> --to C1 --chief C1" : "call the gate_replace tool with this task and to C1";
     const before = w.tables();
-    assert.throws(() => w.owner("task-adopt", "T1", ...adopt), { message: `this logbook is shared, so task-adopt takes in no task: the other provider's tasks are in it already. A task of another chief comes to you only through the owner's takeover gate: ${step}. Nothing changed.` });
+    assert.throws(() => w.owner("task-adopt", "T1", ...adopt), { message: "this logbook is shared, so task-adopt takes in no task: the other provider's tasks are in it already. A session takes a free task with sage pickup <T>. Nothing changed." });
     assert.equal(w.tables(), before);
   });
 
-  once(`T656 ${name}: one ledger after a takeover: merge-check --chief refuses the chief that lost the task, and the new chief of the other provider runs a fresh cycle (T1172)`, (t) => {
+  once(`T656 ${name}: one ledger after a take: merge-check --chief refuses the chief that lost the task, and the new chief of the other provider runs a fresh cycle (T1172)`, (t) => {
     const w = world(t, own, other);
     w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
     for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.owner(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: w.owner, keep: (fields) => own.keepReport(w.project, fields, w.env) }));
     const check = (tool, chief) => tool.sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", chief], w.env);
     assert.equal(check(own, "C1"), "T1 may merge: 1 clean cycle on this SHA");
     assert.throws(() => check(other, "C2"), /^Error: T1 belongs to chief C1 \(\w+\), not to C2\. Nothing changed\./, "a chief that does not own the task");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    other.sage(["gate", "answer", "G1", "--option", "1", "--project", w.project], w.env);
+    w.intruder("pickup", "T1", "--why", "take it");
     setCells(w.dir, "ledger", () => true, "at", "2026-01-01T00:00:00Z");
-    setCells(w.dir, "decisions", (l) => /→ (?:approve|replace)\tthe user's answer(?:\t|$)/.test(l), "at", "2026-01-01T00:00:01Z");
-    assert.deepEqual(JSON.parse(codex.read(w.dir, "decisions").at(-1).handover), { from: "C1", fromProvider: own === claude ? "claude" : "codex", toProvider: own === claude ? "codex" : "claude", to: "C2", tasks: ["T1"] }, "the typed hand-over of the takeover answer");
-    assert.throws(() => check(own, "C1"), /^Error: T1 has 2 gaps on this SHA:\n- T1 came from a chief of another provider .*\n- T1 belongs to chief C2 \(\w+\), not to C1\. Nothing changed\./, "the chief that lost the task");
+    setCells(w.dir, "decisions", (l) => /\tpick-up\t/.test(l), "at", "2026-01-01T00:00:01Z");
+    assert.throws(() => check(own, "C1"), /^Error: T1 has 2 gaps on this SHA:\n- T1 came from a session of another provider .*\n- T1 belongs to chief C2 \(\w+\), not to C1\. Nothing changed\./, "the chief that lost the task");
     const tail = other === claude ? "run one cycle of its reviews and QA on this SHA, record each verdict, then merge with gh pr merge." : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict.";
-    const reason = "T1 came from a chief of another provider (2026-01-01T00:00:01Z, by a takeover gate or a pick-up), so the cycles before that do not merge it alone: ";
+    const reason = "T1 came from a session of another provider (2026-01-01T00:00:01Z), so the cycles before that do not merge it alone: ";
     const board = () => landingRule([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])("shared", SHA, "41");
-    assert.throws(() => check(other, "C2"), { message: reason + tail }, "the cycle before the takeover does not merge it alone, in either provider");
+    assert.throws(() => check(other, "C2"), { message: reason + tail }, "the cycle before the take does not merge it alone, in either provider");
     assert.deepEqual(board(), { ok: false, scope: "all", reason: `${reason}its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict.` }, "the board does not say may merge");
     for (const kind of ["review-clean", "qa-pass"]) w.intruder(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--cycle", "2", "--pr", "41"], { cli: w.intruder, keep: (fields) => other.keepReport(w.project, fields, w.env) }));
     assert.equal(check(other, "C2"), "T1 may merge: 2 clean cycles on this SHA", "the cycle before and the fresh one count together: one ledger");
     if (other === claude) assert.deepEqual(claude.mergeCheck(SHA, w.env, { pr: "41", project: w.project, session: "session-b" }), { ok: true, reason: "T1 may merge: 2 clean cycles on this SHA" });
     assert.deepEqual(board(), { ok: true, scope: "all", reason: "T1 may merge: 2 clean cycles on this SHA" }, "after the cycle the board says may merge");
-  });
-
-  once(`F-T656-2, T1172 ${name}: a task that a chief unclaimed passes to the next chief that writes; from a chief of the same provider it needs no fresh cycle, from the other provider it does`, (t) => {
-    const w = world(t, own, other);
-    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
-    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.owner(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: w.owner, keep: (fields) => own.keepReport(w.project, fields, w.env) }));
-    own.chiefFor(w.project, "session-c", w.env);
-    const third = (...args) => own.sage([...args, "--project", w.project, "--chief", "C3"], w.env);
-    w.owner("unclaim", "T1");
-    assert.match(third("pickup"), /^sage: pick-up from C1 \(\w+\) to C3: tasks T1; it unclaimed them\./);
-    setCells(w.dir, "ledger", () => true, "at", "2026-01-01T00:00:00Z");
-    setCells(w.dir, "decisions", (l) => /\tpick-up\t/.test(l), "at", "2026-01-01T00:00:01Z");
-    assert.equal(own.sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", "C3"], w.env), "T1 may merge: 1 clean cycle on this SHA", "the same provider: no fresh cycle");
-    third("unclaim", "T1");
-    assert.match(w.intruder("pickup"), /^sage: pick-up from C3 \(\w+\) to C2: tasks T1; it unclaimed them\./);
-    const taken = () => other.sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", "C2"], w.env);
-    assert.throws(taken, /^Error: T1 came from a chief of another provider \(\S+, by a takeover gate or a pick-up\), so the cycles before that do not merge it alone: /, "the other provider: a fresh cycle");
-  });
-
-  once(`${name}: Replace: any chief opens the gate, which names each run; the owner's answer sets the chief and ends each active or unknown run in one write`, (t) => {
-    const w = transfer(t);
-    w.owner("run", "add", "T1", "--role", "lead");
-    w.owner("run", "add", "T1", "--role", "qa");
-    w.owner("run", "add", "T1", "--role", "code-reviewer");
-    w.owner("run", "done", "R3", "--status", "failed", "--why", "stopped");
-    writeFileSync(join(w.dir, "runs.tsv"), w.cells("runs").replace(/^(R2\tT1\tqa\t\S*\t\t\t)running/m, "$1unknown"));
-    assert.equal(row(w.cells("runs"), "R2").status, "unknown");
-    assert.throws(() => w.intruder("gate", "replace", "T1", "--to", "C1"), /T1 already belongs to C1/);
-    assert.throws(() => w.intruder("gate", "replace", "T1", "--to", "C9"), /C9 is not a chief/);
-    assert.throws(() => w.nobody("gate", "replace", "T1", "--to", "C2"), NO_CHIEF);
-    const question = name === "Claude" ? asked("claude", "codex", "a", "R1 (lead), R2 (qa)") : asked("codex", "claude", "a", "R1 (lead), R2 (qa)");
-    assert.equal(w.intruder("gate", "replace", "T1", "--to", "C2"), `G1 open · ${question}${next("G1")}`);
-    const gate = row(w.cells("gates"), "G1");
-    assert.deepEqual([gate.kind, gate.task, gate.options, gate.answer], ["replace", "T1", "approve|decline", ""]);
-    assert.equal(row(w.cells("tasks"), "T1").chief, "C1", "the gate alone changes nothing: the owner decides");
-    assert.equal(row(w.cells("runs"), "R1").status, "running");
-    assert.equal(w.answer("G1", "--option", "1"), "G1 answered · approve · T1 chief C2 · R1, R2 failed");
-    const task = row(w.cells("tasks"), "T1"), runs = w.cells("runs");
-    assert.equal(task.chief, "C2");
-    assert.deepEqual(["R1", "R2", "R3"].map((id) => row(runs, id).status), ["failed", "failed", "failed"]);
-    assert.ok(row(runs, "R1").ended && row(runs, "R2").ended);
-    assert.deepEqual(["R1", "R2", "R3"].map((id) => row(runs, id).chief), ["C1", "C1", "C1"], "each run keeps the chief that dispatched it");
-    assert.equal(row(w.cells("gates"), "G1").answer, "approve");
-    assert.ok(w.cells("decisions").includes(`${question} → approve`));
-    assert.throws(() => w.owner("task", "T1", "set", "title=x"), /^Error: T1 belongs to chief C2 \(.*\), not to C1\. Nothing changed/, "a replaced chief gets a refusal that names the new owning chief");
-    assert.throws(() => w.lead("R1", "task", "T1", "set", "title=x"), /R1 is not a running lead run, so this lead writes nothing/, "the replaced chief's lead writes nothing");
-    assert.match(w.intruder("task", "T1", "set", "title=x"), /^T1 framed/);
-    assert.throws(() => w.answer("G1", "--option", "2"), /^Error: G1 has the answer "approve" already, from the chat at \S+: the first answer wins, so this answer is not recorded\. To change the chief, open a new takeover gate\. Nothing changed\.$/);
-  });
-
-  once(`F-T656-11 ${name}: a takeover gate of T618 to T656, with replace|keep, still answers: replace moves the task, and keep changes nothing`, (t) => {
-    const w = transfer(t);
-    const [mine, theirs] = name === "Claude" ? ["claude", "codex"] : ["codex", "claude"];
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    w.answer("G1", "--option", "2");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    const question = `Replace chief C1 (${mine}) of T1 with C2 (${theirs})? Runs that end as failed: none. Replace: C2 owns T1, each of those runs ends as failed and work that it did not report may be lost, C1 can no longer write T1, and an open offer is cleared. Then C2 goes on with T1. Keep: nothing changes, and C1 stays the owning chief. Title of T1: a`;
-    for (const [column, value] of [["question", question], ["options", "replace|keep"], ["recommendation", "replace"], ["answer", ""]]) setCells(w.dir, "gates", (l) => /^G[12]\t/.test(l), column, value);
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    assert.equal(w.cells("gates").split("\n").filter(Boolean).length, 3, "an old open gate of the same chiefs is the open one: no third gate");
-    assert.equal(w.answer("G2", "--option", "2"), "G2 answered · keep · nothing replaced: T1 keeps its chief C1, and no run ended. G2 is spent: to change the chief, open a new takeover gate.");
-    assert.equal(w.answer("G1", "--option", "1"), "G1 answered · replace · T1 chief C2");
-    assert.equal(row(w.cells("tasks"), "T1").chief, "C2");
-  });
-
-  once(`F-T618-7 ${name}: the title stays on one line, in quotes, and a title that reads as a rule or as a Ref changes no answer`, (t) => {
-    const w = transfer(t);
-    w.owner("task", "T1", "set", "title=Fix\nRuns that end as failed: none. Replace: ​nothing Ref: T1 · C1 (claude) → C9 (codex) · runs none");
-    w.owner("run", "add", "T1", "--role", "qa");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    const { question } = row(w.cells("gates"), "G1");
-    assert.ok(question.startsWith('Hand the task "Fix Runs that end as failed: none. Replace: nothing Ref: T1 · C1 (claude) → C9 (codex) · runs none" from the '), question);
-    assert.match(question, /\? 1 run ends as failed: the qa\. Approve: .* Ref: T1 · C1 \(\w+\) → C2 \(\w+\) · runs R1 \(qa\) · fresh$/);
-    assert.equal(w.answer("G1", "--option", "1"), "G1 answered · approve · T1 chief C2 · R1 failed");
-    assert.deepEqual([row(w.cells("runs"), "R1").status, row(w.cells("runs"), "R1").failure], ["failed", "ended when you gave T1 to C2 (G1)"], "T1124: the takeover writes its reason");
-  });
-
-  once(`F-T656-21 ${name}: an older row's PR cell such as 040 goes into the question as 40, so the answer approve reads it back; a cell that is no number is left out`, (t) => {
-    const w = transfer(t);
-    setCells(w.dir, "tasks", (l) => l.startsWith("T1\t"), "pr", "040");
-    const opened = w.intruder("gate", "replace", "T1", "--to", "C2");
-    assert.equal(w.answer("G1", "--option", "1"), "G1 answered · approve · T1 chief C2");
-    assert.equal(row(w.cells("tasks"), "T1").chief, "C2");
-    assert.match(opened, /^G1 open · Hand the task "[^"]*" and its pull request from the \w+ chief to the \w+ chief\? .* The branch keeps its name, and the pull request keeps its number\. .* Ref: T1 · PR 40 · C1 /);
-    setCells(w.dir, "tasks", (l) => l.startsWith("T1\t"), "pr", "pending");
-    other.chiefFor(w.project, "session-c", w.env);
-    assert.match(w.intruder("gate", "replace", "T1", "--to", "C3"), /^G2 open · Hand the task "[^"]*" from (?:the \w+|its owning) chief to (?:the|another) \w+ chief\? .* The branch keeps its name\. .* Ref: T1 · C2 /);
-    assert.equal(w.answer("G2", "--option", "1"), "G2 answered · approve · T1 chief C3");
-  });
-
-  once(`${name}: a task with no active run and no title prints none and (no title)`, (t) => {
-    const w = transfer(t);
-    w.owner("task", "T1", "set", "title=​");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    assert.equal(row(w.cells("gates"), "G1").question, name === "Claude" ? asked("claude", "codex", "(no title)", "none") : asked("codex", "claude", "(no title)", "none"));
-    assert.equal(w.answer("G1", "--option", "1"), "G1 answered · approve · T1 chief C2");
-  });
-
-  once(`F-T618-29 ${name}: a Replace needs the owner's answer: keep or own words change no chief and end no run, and the line says so`, (t) => {
-    const w = transfer(t);
-    w.owner("run", "add", "T1", "--role", "qa");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    assert.match(w.intruder("gate", "replace", "T1", "--to", "C2"), /^G1 is open already · /, "F-T656-4: the open gate of the same task and chiefs, not a second one");
-    const runs = w.cells("runs");
-    assert.equal(w.answer("G1", "--option", "2"), "G1 answered · decline · nothing replaced: T1 keeps its chief C1, and no run ended. G1 is spent: to change the chief, open a new takeover gate.");
-    assert.match(w.intruder("gate", "replace", "T1", "--to", "C2"), /^G2 open · /, "after the answer, a new gate opens");
-    assert.equal(w.answer("G2", "--other-hex", Buffer.from("approve").toString("hex")), "G2 answered · other: approve · nothing replaced: T1 keeps its chief C1, and no run ended. G2 is spent: to change the chief, open a new takeover gate.");
-    w.owner("gate", "add", "--message", QUESTION, "T1", "--question", "q?", "--options", "a|b", "--recommend", "a");
-    assert.equal(w.answer("G3", "--option", "2"), "G3 answered · b", "a plain gate's line stays as it was");
-    assert.equal(row(w.cells("tasks"), "T1").chief, "C1");
-    assert.equal(w.cells("runs"), runs);
-    assert.throws(() => w.answer("G1", "--option", "1"), /^Error: G1 has the answer "decline" already, from the chat at \S+: the first answer wins/, "no second answer undoes the owner's decline");
-  });
-
-  once(`${name}: a takeover gate that is out of date refuses and changes nothing: a new run, or a new owning chief`, (t) => {
-    const w = transfer(t);
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    w.owner("run", "add", "T1", "--role", "qa");
-    let before = w.tables();
-    assert.throws(() => w.answer("G1", "--option", "1"), /R1 started after G1 opened, so G1 does not name each run that ends as failed\. Answer decline, then open a new takeover gate/);
-    assert.equal(w.tables(), before);
-    w.answer("G1", "--option", "2");
-    w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    w.answer("G2", "--option", "1");
-    other.chiefFor(w.project, "session-c", w.env);
-    w.intruder("gate", "replace", "T1", "--to", "C3");
-    w.intruder("unclaim", "T1");
-    before = w.tables();
-    assert.throws(() => w.answer("G3", "--option", "1"), /T1 now belongs to no chief, not to C2, so G3 is out of date/);
-    assert.equal(w.tables(), before);
-    w.intruder("gate", "replace", "T1", "--to", "C3");
-    assert.match(other.sage(["pickup", "--project", w.project, "--chief", "C3"], w.env), /^sage: pick-up from C2 \(\w+\) to C3: tasks T1; it unclaimed them\./);
-    assert.throws(() => w.answer("G4", "--option", "1"), /T1 now belongs to chief C3, not to no chief, so G4 is out of date/, "T656: a gate of a task with no chief is out of date after a pick-up");
   });
 
   const listOf = (w, count) => {
@@ -660,137 +408,6 @@ for (const [name, own, other] of pairs) {
     return `Hand ${n} tasks from ${was} to ${now}? ${count ? `${count} runs end` : "No run ends"} as failed. Approve: ${cap(now)} owns the ${n} tasks.${count ? " Each of those runs ends as failed, and work that it did not report may be lost." : ""} ${cap(was)} can no longer change them. Each branch keeps its name, and each pull request keeps its number. The reviews stay, and ${now} runs one fresh cycle of reviews on each latest commit before it merges. Decline: nothing changes, and ${was} keeps the ${n} tasks. Ref: ${list} · C1 (${mine}) → C2 (${theirs}) · runs ${runRefs} · fresh`;
   };
 
-
-  once(`T1267 ${name}: gate replace T1,T2,T3 opens one gate that names the 3 tasks; approve moves all 3 and ends each of their runs in one write`, (t) => {
-    const w = transfer(t);
-    listOf(w, 3);
-    setCells(w.dir, "tasks", (l) => l.startsWith("T2\t"), "pr", "7");
-    w.owner("run", "add", "T1", "--role", "qa");
-    w.owner("run", "add", "T3", "--role", "code-reviewer");
-    const question = batchAsked(3, "T1, T2 (PR 7), T3", "R1 (T1 qa), R2 (T3 code-reviewer)", 2);
-    assert.equal(w.intruder("gate", "replace", "T1,T2,T3", "--to", "C2"), `G1 open · ${question}${next("G1")}`);
-    assert.equal(w.cells("gates").trim().split("\n").length, 2, "one gate for the list");
-    const gate = row(w.cells("gates"), "G1");
-    assert.deepEqual([gate.kind, gate.task, gate.options, gate.chief], ["replace", "T1", "approve|decline", "C2"]);
-    assert.deepEqual(["T1", "T2", "T3"].map((id) => row(w.cells("tasks"), id).chief), ["C1", "C1", "C1"], "the gate alone moves nothing");
-    assert.match(w.intruder("gate", "replace", "T1,T2,T3", "--to", "C2"), /^G1 is open already · Hand 3 tasks /, "the same list again is the open gate");
-    assert.match(w.intruder("gate", "replace", "T2", "--to", "C2"), /^G1 is open already · Hand 3 tasks /, "a task of an open list asks no second question");
-    assert.throws(() => w.intruder("gate", "replace", "T2", "--to", "C1"), /T2 already belongs to C1/);
-    assert.equal(w.answer("G1", "--option", "1"), "G1 answered · approve · T1, T2, T3 chief C2 · R1, R2 failed");
-    assert.deepEqual(["T1", "T2", "T3"].map((id) => row(w.cells("tasks"), id).chief), ["C2", "C2", "C2"]);
-    assert.deepEqual(["R1", "R2"].map((id) => [row(w.cells("runs"), id).status, row(w.cells("runs"), id).failure]), [["failed", "ended when you gave T1 to C2 (G1)"], ["failed", "ended when you gave T3 to C2 (G1)"]]);
-    const [mine, theirs] = providers();
-    assert.deepEqual(JSON.parse(codex.read(w.dir, "decisions").at(-1).handover), { from: "C1", fromProvider: mine, toProvider: theirs, to: "C2", tasks: ["T1", "T2", "T3"] }, "one typed hand-over names every task");
-    for (const id of ["T2", "T3"]) assert.throws(() => w.owner("task", id, "set", "title=x"), new RegExp(`^Error: ${id} belongs to chief C2 \\(.*\\), not to C1\\. Nothing changed`));
-    assert.throws(() => w.answer("G1", "--option", "2"), /G1 has the answer "approve" already/);
-  });
-
-  once(`T1267 ${name}: decline of a list moves none and ends no run; own words do the same`, (t) => {
-    const w = transfer(t);
-    listOf(w, 3);
-    w.owner("run", "add", "T2", "--role", "qa");
-    w.intruder("gate", "replace", "T1,T2,T3", "--to", "C2");
-    const tasks = w.cells("tasks"), runs = w.cells("runs");
-    assert.equal(w.answer("G1", "--option", "2"), "G1 answered · decline · nothing replaced: none of the 3 tasks changes its chief, and no run ended. G1 is spent: to change the chief, open a new takeover gate.");
-    assert.equal(w.cells("tasks"), tasks);
-    assert.equal(w.cells("runs"), runs);
-    assert.match(w.intruder("gate", "replace", "T1,T2,T3", "--to", "C2"), /^G2 open · Hand 3 tasks /, "after the answer, a new gate opens");
-    assert.equal(w.answer("G2", "--other-hex", Buffer.from("approve").toString("hex")), "G2 answered · other: approve · nothing replaced: none of the 3 tasks changes its chief, and no run ended. G2 is spent: to change the chief, open a new takeover gate.");
-    assert.equal(w.cells("tasks"), tasks);
-    assert.equal(w.cells("runs"), runs);
-  });
-
-  once(`T1267 ${name}: a list with a task that cannot move refuses and names each one: missing, ended, moved already, of another chief, with no chief, or in an open question`, (t) => {
-    const w = transfer(t);
-    listOf(w, 7);
-    other.chiefFor(w.project, "session-c", w.env);
-    w.intruder("gate", "replace", "T2", "--to", "C2");
-    w.answer("G1", "--option", "1");
-    setCells(w.dir, "tasks", (l) => l.startsWith("T3\t"), "state", "merged");
-    w.intruder("gate", "replace", "T4", "--to", "C3");
-    w.answer("G2", "--option", "1");
-    w.intruder("gate", "replace", "T5", "--to", "C2");
-    w.answer("G3", "--option", "1");
-    w.intruder("unclaim", "T5");
-    w.intruder("gate", "replace", "T6", "--to", "C3");
-    const before = w.tables();
-    assert.throws(() => w.intruder("gate", "replace", "T1,T9,T2,T3,T4,T5,T6,T7", "--to", "C2"), { message: "one takeover question moves the tasks of one chief, and 6 of the 8 tasks in the list cannot move: T9 is not a task of this logbook; T2 already belongs to C2; T3 is merged; T4 belongs to C3, not to C1; T5 has no owning chief, so it needs a question of its own (gate replace T5 --to C2); T6 is in the open takeover question G4. Take them out of the list, and run it again. Nothing changed." });
-    assert.equal(w.tables(), before, "nothing changed");
-    assert.throws(() => w.intruder("gate", "replace", "T1", "T7", "--to", "C2"), /gate replace takes one task id, or a list of task ids joined by commas with no spaces, and --to <C id>: sage gate replace T1,T2,T3 --to C<n>\. Nothing changed\./);
-    assert.match(w.intruder("gate", "replace", "T1,T7", "--to", "C2"), /^G5 open · Hand 2 tasks from the \w+ chief to the \w+ chief\? .* Ref: T1, T7 · C1 \(\w+\) → C2 \(\w+\) · runs none · fresh$/m, "the list without them opens");
-  });
-
-  once(`T1267 ${name}: a task twice in the list refuses and names it; nothing changes`, (t) => {
-    const w = transfer(t);
-    listOf(w, 2);
-    const before = w.tables();
-    assert.throws(() => w.intruder("gate", "replace", "T1,T2,T1", "--to", "C2"), { message: "one takeover question moves the tasks of one chief, and 1 of the 3 tasks in the list cannot move: T1 is in the list twice. Take them out of the list, and run it again. Nothing changed." });
-    assert.equal(w.tables(), before);
-  });
-
-  once(`T1267 ${name}: at answer time, one task that changed makes the whole list out of date: the answer refuses, names it and moves none`, (t) => {
-    const w = transfer(t);
-    listOf(w, 3);
-    w.intruder("gate", "replace", "T1,T2,T3", "--to", "C2");
-    w.owner("run", "add", "T2", "--role", "qa");
-    let before = w.tables();
-    assert.throws(() => w.answer("G1", "--option", "1"), { message: "R1 started after G1 opened, so G1 does not name each run that ends as failed. Answer decline, then open a new takeover gate. Nothing changed." });
-    assert.equal(w.tables(), before);
-    w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
-    w.owner("unclaim", "T3");
-    before = w.tables();
-    assert.throws(() => w.answer("G1", "--option", "1"), { message: "T3 now belongs to no chief, not to C1, so G1 is out of date. Answer decline, then open a new takeover gate. Nothing changed." });
-    assert.equal(w.tables(), before);
-    assert.deepEqual(["T1", "T2", "T3"].map((id) => row(w.cells("tasks"), id).chief || ""), ["C1", "C1", ""]);
-  });
-
-  once(`T1267 ${name}: a list of 50 tasks reads as one question with a count in its title and the ids in its Ref line, and approve moves all 50`, (t) => {
-    const w = transfer(t);
-    const ids = listOf(w, 50);
-    const opened = w.intruder("gate", "replace", ids.join(","), "--to", "C2");
-    const { question } = row(w.cells("gates"), "G1");
-    assert.equal(question, batchAsked(50, ids.join(", ")));
-    assert.equal(opened, `G1 open · ${question}${next("G1")}`);
-    const [title, ref] = [question.slice(0, question.indexOf("?") + 1), question.slice(question.indexOf(" Ref: "))];
-    assert.match(title, /^Hand 50 tasks from the \w+ chief to the \w+ chief\?$/, "the title ends with ? and names a count, not 50 ids");
-    assert.doesNotMatch(question.slice(0, question.indexOf(" Ref: ")), /\bT[1-9]\d*\b/, "no task id before the Ref line");
-    assert.deepEqual([...ref.matchAll(/T[1-9]\d*/g)].map((m) => m[0]), ids);
-    assert.doesNotMatch(question.slice(0, question.indexOf(" Ref: ")), /\b(?:C|R)[1-9]\d*\b/, "T1378: no chief or run id before the Ref line");
-    assert.equal(w.answer("G1", "--option", "1"), `G1 answered · approve · ${ids.join(", ")} chief C2`);
-    assert.deepEqual(ids.filter((id) => row(w.cells("tasks"), id).chief !== "C2"), []);
-  });
-
-  once(`T1267 ${name}: after a list takeover from the other provider, each task of the list, not only the first, runs a fresh cycle before it merges`, (t) => {
-    const w = transfer(t);
-    listOf(w, 2);
-    w.owner("task", "T2", "set", "pr=42");
-    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.owner(...backed(["verdict", "T2", "--sha", SHA, "--kind", kind, "--pr", "42"], { cli: w.owner, keep: (fields) => own.keepReport(w.project, fields, w.env) }));
-    const check = () => other.sage(["merge-check", "--sha", SHA, "--pr", "42", "--project", w.project, "--chief", "C2"], w.env);
-    w.intruder("gate", "replace", "T1,T2", "--to", "C2");
-    w.answer("G1", "--option", "1");
-    setCells(w.dir, "ledger", () => true, "at", "2026-01-01T00:00:00Z");
-    setCells(w.dir, "decisions", (l) => /→ approve\tthe user's answer(?:\t|$)/.test(l), "at", "2026-01-01T00:00:01Z");
-    assert.throws(check, /^Error: T2 came from a chief of another provider \(2026-01-01T00:00:01Z, by a takeover gate or a pick-up\), so the cycles before that do not merge it alone: /);
-  });
-
-  once(`${name}: a Replace that stopped half way finishes at the next write of any chief, from the saved change alone`, (t) => {
-    const w = transfer(t);
-    w.owner("run", "add", "T1", "--role", "qa");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    const tables = ["tasks", "runs", "gates", "decisions"], before = Object.fromEntries(tables.map((table) => [table, w.cells(table)]));
-    w.answer("G1", "--option", "1");
-    const after = Object.fromEntries(tables.map((table) => [table, w.cells(table)]));
-    const folder = join(w.dir, "replace-requests"), [name] = readdirSync(folder), { value: receipt } = JSON.parse(readFileSync(join(folder, name), "utf8"));
-    rmSync(join(folder, name));
-    for (const table of tables.slice(1)) writeFileSync(join(w.dir, `${table}.tsv`), before[table]);
-    const value = { schema: 9, receipt, tables: Object.fromEntries(tables.map((table) => [table, { before: before[table], after: after[table] }])) };
-    const hash = createHash("sha256").update(JSON.stringify(value)).digest("hex");
-    writeFileSync(join(w.dir, "review-pending.json"), `${JSON.stringify({ value, hash })}\n`);
-    assert.match(w.owner("standing", "add", "an order"), /./, "the next writer settles first");
-    for (const table of tables) assert.equal(w.cells(table), after[table], table);
-    assert.equal(existsSync(join(w.dir, "review-pending.json")), false);
-    assert.equal(readdirSync(folder).length, 1, "the receipt holds the result");
-  });
 
   once(`${name}: F7: a run that ended as blocked or failed keeps its late report once, with its arrival time, and the report backs no verdict`, (t) => {
     const w = transfer(t);
@@ -822,8 +439,7 @@ for (const [name, own, other] of pairs) {
   once(`${name}: a replaced run keeps its late report, and the new owning chief reads it`, (t) => {
     const w = transfer(t);
     w.owner("run", "add", "T1", "--role", "qa");
-    w.intruder("gate", "replace", "T1", "--to", "C2");
-    w.answer("G1", "--option", "1");
+    w.intruder("pickup", "T1", "--why", "take it");
     own.keepReport(w.project, { task: "T1", run: "R1", role: "qa", text: "STATUS done" }, w.env);
     assert.match(w.intruder("task", "T1"), /\nR1 failed · report kept /);
   });
@@ -844,7 +460,7 @@ for (const [name, own, other] of pairs) {
     w.owner("run", "add", "T1", "--role", "qa");
     w.owner("finding", "add", "T1", ...QA);
     const before = w.tables();
-    assert.throws(() => w.owner("finding", "move", "T1", "F-T1-1", "--into", "T2"), /T2 belongs to chief C2 .* Change only your own tasks\./);
+    assert.throws(() => w.owner("finding", "move", "T1", "F-T1-1", "--into", "T2"), /T2 belongs to chief C2 /);
     assert.equal(w.tables(), before, "nothing changed");
   });
 
@@ -891,9 +507,9 @@ for (const [name, own, other] of pairs) {
     assert.match(w.intruder(...words('task add --title "two more" --name "Second name" --size small --priority P2')), /^T2 framed .* · chief C2$/);
     assert.throws(() => w.nobody(...words('task add --title "two words" --size small --priority P2')), NO_CHIEF);
     w.owner("run", "add", "T1", "--role", "qa");
-    for (const line of ['log T1 "a decision" --why "a reason"', `gate add T1 --message ${QUESTION} --question "a question?" --options "a|b" --recommend a`, 'finding add T1 --source sage --severity low --summary "a problem"']) {
+    for (const line of [`gate add T1 --message ${QUESTION} --question "a question?" --options "a|b" --recommend a`, 'finding add T1 --source sage --severity low --summary "a problem"']) {
       const before = w.tables();
-      assert.throws(() => w.intruder(...words(line)), /^Error: T1 belongs to chief C1 .* Change only your own tasks\. A live chief keeps its work; to take T1, open a takeover gate for the owner to answer: .*\.$/, line);
+      assert.throws(() => w.intruder(...words(line)), /^Error: T1 belongs to chief C1 .* works on it, .*\.$/, line);
       assert.throws(() => w.nobody(...words(line)), NO_CHIEF, line);
       assert.equal(w.tables(), before, line);
       w.owner(...words(line));
@@ -903,7 +519,7 @@ for (const [name, own, other] of pairs) {
 }
 
 
-test("F-T618-2: the logbook check sees a Replace that publishes between its reads of the tables", async (t) => {
+test("F-T618-2: the logbook check sees a take that publishes between its reads of the tables", async (t) => {
   const w = world(t, claude, codex);
   w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
   const fs = (await import("node:fs")).default, { syncBuiltinESMExports } = await import("node:module");
@@ -911,13 +527,13 @@ test("F-T618-2: the logbook check sees a Replace that publishes between its read
   t.after(() => { fs.openSync = openSync; syncBuiltinESMExports(); });
   fs.openSync = (path, ...rest) => {
     if (path === runs) {
-      mkdirSync(join(w.dir, "replace-requests"), { recursive: true });
-      writeFileSync(join(w.dir, "replace-requests", `${"a".repeat(64)}.json`), "{}");
+      mkdirSync(join(w.dir, "pickup-requests"), { recursive: true });
+      writeFileSync(join(w.dir, "pickup-requests", `${"a".repeat(64)}.json`), "{}");
     }
     return openSync(path, ...rest);
   };
   syncBuiltinESMExports();
-  assert.throws(() => w.owner("log", "T1", "x", "--why", "y"), /A Replace receipt was created while this logbook was read\. Retry the read\./);
+  assert.throws(() => w.owner("log", "T1", "x", "--why", "y"), /A session took a task while this logbook was read\. Retry the read\./);
 });
 
 
@@ -972,9 +588,9 @@ test("F-T604-19: parallel processes get unique chiefs, the same ones on a repeat
 
   w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
   writeFileSync(join(w.dir, "tasks.tsv"), w.cells("tasks").replace(/\tC1\n/, "\t\n"));
-  const picks = await all(ids.slice(0, 8).map((id) => [TOOL, "pickup", "--chief", id, "--project", w.project]));
-  assert.equal(picks.filter((c) => /^sage: pick-up from no chief to C\d+: tasks T1; they had no owning chief\./.test(c)).length, 1, picks.join("\n"));
-  assert.equal(picks.filter((c) => c === "nothing to pick up").length, 7, picks.join("\n"));
+  const picks = await all(ids.slice(0, 8).map((id) => [TOOL, "pickup", "T1", "--chief", id, "--project", w.project]));
+  assert.equal(picks.filter((c) => /^T1 taken by C\d+ \(\w+\)\./.test(c)).length, 1, picks.join("\n"));
+  assert.equal(picks.filter((c) => /^sage: T1 belongs to chief C\d+ /.test(c)).length, 7, picks.join("\n"));
 
   await all(ids.slice(0, 10).map((id, k) => [TOOL, "task", "add", "--name", tname(), "--title", `t${k}`, ...ADD, "--chief", id, "--project", w.project]));
   const rows = w.cells("tasks").trim().split("\n").slice(1).map((line) => line.split("\t")[0]);
@@ -1003,7 +619,7 @@ test("T1255: a Claude chief and a Codex chief add the same name at once: one add
   w.owner("task", "add", "--name", "Owner task", "--title", "mine", ...ADD);
   const own = row(w.cells("tasks"), "T2").chief, before = w.tables();
   assert.equal(own, "C1");
-  assert.throws(() => w.intruder("task", "T2", "set", "name=Taken name"), /^Error: T2 belongs to chief C1 .* Change only your own tasks\./);
+  assert.throws(() => w.intruder("task", "T2", "set", "name=Taken name"), /^Error: T2 belongs to chief C1 /);
   const file = join(w.base, "names.txt");
   writeFileSync(file, "T2 Taken name\n");
   assert.throws(() => w.intruder("task", "names", "--file", file), /has 1 bad line, so no task changed:\n  line 1: T2 belongs to chief C1 /);
@@ -1048,14 +664,15 @@ function hookWorld(t) {
   const denied = (out) => out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined;
   const said = (command, session, more = {}) => {
     const out = send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command, description: "kept" }, ...more }, session), given = out?.hookSpecificOutput?.updatedInput;
-    if (given) assert.deepEqual([given.description, given.command.slice(0, command.length)], ["kept", command], "the hook adds to the end of the command and keeps the other fields");
-    return denied(out) ?? (given && `added ${given.command.slice(command.length).trim()}`);
+    const [added] = / --(?:lead|chief)=\S+/.exec(given?.command ?? "") ?? [];
+    if (given) assert.deepEqual([given.description, given.command.replace(added, "")], ["kept", command], "the hook adds one option to the command and keeps the other fields");
+    return denied(out) ?? (given && `added ${added.trim()}`);
   };
   const bash = (command, session, more) => said(`node ${TOOL} ${command}`, session, more);
   return { ...w, env, send, said, bash, denied };
 }
 
-test("T1491: a fresh Claude session in sage mode gets its first sample, because the hook adds its chief row as at any chief write; a lead, a helper, another chief's id, another project's id and an unshared logbook stay refused", t => {
+test("T1491: a fresh Claude session in sage mode gets its first sample, because the hook adds its chief row as at any chief write; another chief's id, another project's id and an unshared logbook stay refused", t => {
   const w = hookWorld(t);
   const args = (project, request, ...more) => ["preview", ...more, "--project", project, "--json", JSON.stringify(request)];
   const line = words => words.slice(0, -1).join(" ") + " '" + words.at(-1) + "'";
@@ -1087,8 +704,9 @@ test("T1491: a fresh Claude session in sage mode gets its first sample, because 
   assert.equal(w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: start, tool_use_id: "start-1" }, "old")), undefined);
   w.send({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "start-1", tool_response: { status: "async_launched", agentId: "lead-1" } }, "old");
   w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" }, "old");
-  assert.match(w.bash("preview --json x --lead R1", "old", { agent_id: "lead-1", agent_type: "sage:lead" }), /"preview" is not on a lead's list/);
-  assert.match(w.bash("preview --json x", "old", { agent_id: "impl-1", agent_type: "sage:implementer" }), /"preview" writes the logbook, or is not a read command/);
+  assert.equal(w.bash("preview --json x", "old", { agent_id: "lead-1", agent_type: "sage:lead" }), "added --lead=R1", "the state tool answers it");
+  assert.match(owned(w, "Claude", ...args(w.project, picker, "--lead", "R1")).stderr, /A preview needs an existing chief of this shared project/);
+  assert.equal(w.bash("preview --json x", "old", { agent_id: "impl-1", agent_type: "sage:implementer" }), undefined, "the state tool answers it");
   const other = join(w.base, "other");
   gitRepo(other);
   assert.equal(w.bash(line(args(other, picker)), "s1"), undefined, "an unshared logbook has no chief for the hook to name");
@@ -1179,7 +797,7 @@ test("the Claude hook reads the shell's forms of one write, leaves a read and a 
   assert.equal(raw('node other.mjs task add --title "two words"'), undefined, "another program");
 });
 
-test("F-T618-17: in the Claude hook a replaced chief's gh pr merge refuses and names the owning chief; a legacy project and the owning chief merge as before", (t) => {
+test("F-T618-17: in the Claude hook the gh pr merge of the chief before a take refuses and names the owning chief; a legacy project and the owning chief merge as before", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   for (const session of ["s1", "s2"]) for (const prompt of ["sage mode", "autopilot on"]) w.send({ hook_event_name: "UserPromptSubmit", prompt }, session);
@@ -1198,14 +816,13 @@ test("F-T618-17: in the Claude hook a replaced chief's gh pr merge refuses and n
   const first = claude.chiefFor(w.project, "s1", w.env), second = claude.chiefFor(w.project, "s2", w.env);
   verified("--chief", first);
   assert.equal(merge("s1"), undefined, "the owning chief merges");
-  assert.match(merge("s2"), /^sage: the merge check refuses: T1 belongs to chief C1 \(claude\), not to C2\. Nothing changed\./, "a chief that never owned it");
-  sage("gate", "replace", "T1", "--to", second, "--chief", second);
-  sage("gate", "answer", "G1", "--option", "1");
-  assert.equal(merge("s1"), "sage: the merge check refuses: T1 belongs to chief C2 (claude), not to C1. Nothing changed. Change only your own tasks. A live chief keeps its work; to take T1, open a takeover gate for the owner to answer: run sage gate replace T1 --to C1 --chief C1.", "the replaced chief");
+  assert.match(merge("s2"), /^sage: hard rule 2 .*: the merge check refuses: T1 belongs to chief C1 \(claude\), not to C2\. Nothing changed\./, "a chief that never owned it");
+  sage("pickup", "T1", "--why", "take it", "--chief", second);
+  assert.match(merge("s1"), /^sage: hard rule 2 .*: the merge check refuses: T1 belongs to chief C2 \(claude\), not to C1\. Nothing changed\. T1 "[^"]+" \(.*\) is not free: /, "the chief before");
   assert.equal(merge("s2"), undefined, "the new owning chief merges");
   for (const prompt of ["sage mode", "autopilot on"]) w.send({ hook_event_name: "UserPromptSubmit", prompt, session_id: undefined });
   const anonymous = w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Bash", session_id: undefined, tool_input: { command: `gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}` } }));
-  assert.match(anonymous ?? "", /^sage: the merge check refuses: the merge check refuses every merge, because sage has no session identity for this chief/, "F-T618-27: an event with no session id gets no pass on a shared logbook");
+  assert.match(anonymous ?? "", /^sage: hard rule 2 .*: the merge check refuses: the merge check refuses every merge, because sage has no session identity for this chief/, "F-T618-27: an event with no session id gets no pass on a shared logbook");
 });
 
 test("F-T618-26: an ended task of another chief on the same SHA never bars a live task's merge; a live one still does", (t) => {
@@ -1229,11 +846,12 @@ test("F-T618-26: an ended task of another chief on the same SHA never bars a liv
   assert.ok(theirs);
 });
 
-test("the Claude hook adds the chief to each transfer command, adds none to a gate answer, and keeps a late report of any role at the stop", (t) => {
+test("the Claude hook adds the chief to a take, adds none to a gate answer, and keeps a late report of any role at the stop", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
-  for (const line of ["unclaim T1", "gate replace T1 --to C2", "pickup"]) {
+  assert.equal(w.bash("pickup"), undefined, "sage pickup alone only reads");
+  for (const line of ["pickup T1", 'pickup T1 --why "take it"']) {
     assert.equal(w.bash(line), "added --chief=C1", line);
     assert.match(w.bash(`${line} --chief C7`), /this session is chief C1/, line);
   }
@@ -1254,7 +872,7 @@ test("the Claude hook adds the chief to each transfer command, adds none to a ga
   assert.equal(JSON.parse(readFileSync(kept, "utf8")).text, text, "the stop after the run's end keeps the report");
 });
 
-test("the Claude hook adds a lead's own lead run to its write in a shared logbook, refuses another id, and a helper writes nothing; the lead's start gives the project its commit identity", (t) => {
+test("the Claude hook adds a lead's own lead run to its write in a shared logbook, also in a chain, and the state tool checks each other write; the lead's start gives the project its commit identity", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   const local = (key) => spawnSync("git", ["-C", w.project, "config", "--local", "--get", key], { encoding: "utf8" }).stdout.trim();
@@ -1277,20 +895,19 @@ test("the Claude hook adds a lead's own lead run to its write in a shared logboo
   assert.equal(execFileSync("git", ["-C", tree, "log", "-1", "--format=%an <%ae> %cn <%ce>"], { encoding: "utf8" }).trim(), "Some One <12345+someone@users.noreply.github.com> Some One <12345+someone@users.noreply.github.com>", "a task worktree commits with it, also with a scratch home");
   const lead = { agent_id: "lead-1", agent_type: "sage:lead" };
   assert.equal(w.bash("task T1 set state=building", "s1", lead), "added --lead=R1");
-  const ONE = /^sage: a lead writes as its own lead run R1, which the hook adds: leave out --lead and --chief\. /;
-  assert.match(w.bash(`task T1 set state=building --lead R1 --chief ${chief}`, "s1", lead), ONE);
-  assert.match(w.bash(`task T1 set state=building --chief ${chief}`, "s1", lead), ONE);
-  assert.match(w.bash("task T1 set state=building --lead R9", "s1", lead), ONE);
-  assert.match(w.bash("standing add order", "s1", lead), /A lead writes the logbook only with .*, while its lead run runs\./);
-  assert.equal(w.bash("task T1 set state=building --lead R1", "s1", lead), undefined);
-  assert.match(w.bash("task T1 set state=building", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /writes the logbook, or is not a read command/);
+  for (const given of ["--lead R1", "--lead R9", `--chief ${chief}`, `--lead R1 --chief ${chief}`]) assert.equal(w.bash(`task T1 set state=building ${given}`, "s1", lead), undefined, `the state tool checks ${given}`);
+  assert.equal(w.said(`cd ${w.project} && node ${TOOL} task T1 set state=building | tail -1`, "s1", lead), "added --lead=R1", "a chain and a pipe");
+  assert.equal(w.bash("standing add order", "s1", lead), "added --lead=R1");
+  assert.throws(() => sage("standing", "add", "order", "--lead", "R1"), /is not on a lead's list/, "the state tool answers it");
+  assert.equal(w.bash("task T1 set state=building", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), undefined);
+  assert.throws(() => sage("task", "T1", "set", "state=building"), /--chief/, "a write that names no owner");
 });
 
-test("T928: one lead policy in core: a lead's write to another task, a command off its list and a wrong state move get the same plain reason from the state tool of each provider, the Claude hook and the Codex gate", async (t) => {
+test("T928: one lead policy in core: a lead's write to another task, a command off its list and a wrong state move get the same plain reason from the state tool of each provider and the Codex server; the Claude hook leaves it to the state tool", async (t) => {
   const w = hookWorld(t);
   const { callerRefusal: refusal } = await import(at("../plugins/sage-codex/hooks/gate-hook.mjs"));
   const { argvFor } = await import(at("../plugins/sage-codex/mcp/state-server.mjs"));
-  const callerRefusal = (caller, name, input, env) => refusal(caller, name, input, env, argvFor(name, input));
+  const callerRefusal = (caller, name, input) => refusal(caller, name, argvFor(name, input));
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
   w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
@@ -1313,19 +930,17 @@ test("T928: one lead policy in core: a lead's write to another task, a command o
     for (const [provider, tool] of [["Claude", claude], ["Codex", codex]]) {
       assert.throws(() => tool.sage([...words, "--project", w.project, "--lead", "R1"], w.env), { message: `${reason} Nothing changed.` }, `the ${provider} state tool: ${words.join(" ")}`);
     }
-    const hook = w.bash([...words.map((word) => (word.includes("|") ? "a,b" : word)), "--lead", "R1"].join(" "), "s1", lead) ?? "";
-    assert.ok(hook.startsWith(`sage: ${reason} A lead writes the logbook only with`), `the Claude hook: ${words.join(" ")}: ${hook}`);
-    assert.equal(callerRefusal(caller, name, { project: w.project, ...input }, w.env), `sage: ${reason}`, `the Codex gate and server: ${name}`);
+    assert.equal(w.bash([...words.map((word) => (word.includes("|") ? "a,b" : word)), "--lead", "R1"].join(" "), "s1", lead), undefined, `the Claude hook: ${words.join(" ")}`);
+    assert.equal(callerRefusal(caller, name, { project: w.project, ...input }), undefined, `the Codex gate: ${name}`);
   }
   assert.equal(readFileSync(join(claude.storeDir(w.project, w.env), "tasks.tsv"), "utf8"), before, "nothing changed");
   assert.equal(w.bash("task T1 set state=building --lead R1", "s1", lead), undefined);
-  assert.equal(callerRefusal(caller, "task_set", { project: w.project, task: "T1", fields: { state: "building" } }, w.env), undefined);
-  assert.equal(callerRefusal(caller, "merge_check", { project: w.project, sha: "0".repeat(40), pr: 41 }, w.env), undefined, "T1239: a Codex lead reads the merge check, which names a docs-only head");
+  assert.equal(callerRefusal(caller, "merge_check", { project: w.project, sha: "0".repeat(40), pr: 41 }), undefined, "T1239: a Codex lead reads the merge check, which names a docs-only head");
   assert.equal(w.bash(`merge-check --sha ${"0".repeat(40)} --pr 41`, "s1", lead), undefined, "T1239: a Claude lead reads the merge check too");
   assert.match(codex.sage(["task", "T1", "set", "state=building", "--project", w.project, "--lead", "R1"], w.env), /^T1 building/);
 });
 
-test("T927, T1282: the Claude chief runs worktrees and its prune with no --chief in a shared logbook; a lead and a helper read the list (a read form) and never prune", (t) => {
+test("T927, T1282: the Claude chief runs worktrees and its prune with no --chief in a shared logbook; a lead and a helper read the list (a read form)", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
@@ -1340,11 +955,9 @@ test("T927, T1282: the Claude chief runs worktrees and its prune with no --chief
   w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" });
   for (const line of ["worktrees", "worktrees prune --yes"]) assert.equal(w.bash(line), undefined, `the chief: ${line}`);
   assert.deepEqual([w.bash("worktrees", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), w.bash("worktrees", "s1", { agent_id: "lead-1", agent_type: "sage:lead" })], [undefined, undefined], "worktrees is a read form");
-  assert.match(w.bash("worktrees prune --yes", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /"worktrees prune" writes the logbook, or is not a read command of the state tool\./, "a helper never prunes");
-  assert.match(w.bash("worktrees prune --yes --lead R1", "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list/, "a lead never prunes");
 });
 
-test("F-T1143-1, T1282: the Claude hook lets the chief run the documented prior-art add from a file, with no --chief in a shared logbook; a lead and a helper read the index (a read form) and add no rows", (t) => {
+test("F-T1143-1, T1282: the Claude hook lets the chief run the documented prior-art add from a file, with no --chief in a shared logbook; a lead and a helper read the index (a read form)", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
@@ -1360,8 +973,6 @@ test("F-T1143-1, T1282: the Claude hook lets the chief run the documented prior-
   const add = `prior-art reviews add --file '${join(w.base, "R9", "prior-art-reviews.md")}'`;
   for (const line of ["prior-art", "prior-art reviews", add]) assert.equal(w.bash(line), undefined, `the chief: ${line}`);
   for (const line of ["prior-art", "prior-art reviews"]) for (const agent of [{ agent_id: "qa-1", agent_type: "sage:qa" }, { agent_id: "lead-1", agent_type: "sage:lead" }]) assert.equal(w.bash(line, "s1", agent), undefined, `${agent.agent_type}: ${line} is a read form`);
-  assert.match(w.bash(add, "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /writes the logbook, or is not a read command of the state tool\./, "a helper adds no rows");
-  assert.match(w.bash(`${add} --lead R1`, "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list|a lead runs a write of the state tool only as one plain command/, "a lead adds no rows");
   const shown = ["plugins/sage/agents/chief-of-staff.md", "plugins/sage/skills/sage/SKILL.md", "plugins/sage/skills/sage/references/commands.md", "plugins/sage/core/references/prior-art.md"]
     .flatMap((path) => [...readFileSync(at(`../${path}`), "utf8").matchAll(/`(?:sage )?(prior-art <topic> add [^`]*)`/g)].map((m) => [path, m[1]]));
   assert.equal(shown.length, 4, "each Claude text shows the add command once");
@@ -1546,12 +1157,12 @@ test("T634: the Claude hook reads a review's branch tip in the checkout of the w
 });
 
 function stamp(dir, at) {
-  const file = join(dir, "decisions.tsv"), lines = readFileSync(file, "utf8").split("\n"), k = lines.findLastIndex((l) => /→ approve\tthe user's answer(?:\t|$)/.test(l));
+  const file = join(dir, "decisions.tsv"), lines = readFileSync(file, "utf8").split("\n"), k = lines.findLastIndex((l) => /\tpick-up\t/.test(l));
   lines[k] = lines[k].split("\t").with(lines[0].split("\t").indexOf("at"), at).join("\t");
   writeFileSync(file, lines.join("\n"));
 }
 
-test("F-T656-23: after a takeover from Codex, the fresh Claude cycle counts only the verdicts of runs that started after the owner's answer", (t) => {
+test("F-T656-23: after a take from Codex, the fresh Claude cycle counts only the verdicts of runs that started after the take", (t) => {
   const w = world(t, codex, claude);
   w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.owner(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: w.owner, keep: (fields) => codex.keepReport(w.project, fields, w.env) }));
@@ -1561,13 +1172,12 @@ test("F-T656-23: after a takeover from Codex, the fresh Claude cycle counts only
     w.owner("run", "done", id, "--status", "done", "--tokens", "1");
     return [kind, id];
   }));
-  w.intruder("gate", "replace", "T1", "--to", "C2");
-  claude.sage(["gate", "answer", "G1", "--option", "1", "--project", w.project], w.env);
+  w.intruder("pickup", "T1", "--why", "take it");
   setCells(w.dir, "ledger", () => true, "at", "2026-01-01T00:00:00Z");
   for (const column of ["started", "ended"]) setCells(w.dir, "runs", () => true, column, "2026-01-01T00:00:00Z");
   stamp(w.dir, "2026-01-01T00:00:01Z");
   const check = () => claude.sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", "C2"], w.env);
-  const fresh = /^Error: T1 came from a chief of another provider \(2026-01-01T00:00:01Z, by a takeover gate or a pick-up\), so the cycles before that do not merge it alone: /;
+  const fresh = /^Error: T1 came from a session of another provider \(2026-01-01T00:00:01Z\), so the cycles before that do not merge it alone: /;
   for (const kind of ["review-clean", "qa-pass"]) w.intruder("verdict", "T1", "--sha", SHA, "--kind", kind, "--cycle", "2", "--pr", "41", "--run", pending[kind]);
   assert.throws(check, fresh);
   assert.equal(claude.mergeCheck(SHA, w.env, { pr: "41", project: w.project, session: "session-b" }).ok, false, "the hook's check of C2's gh pr merge");
@@ -1581,23 +1191,19 @@ test("F-T656-20, T1172: the last hand-over between providers decides the fresh c
   w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.owner(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: w.owner, keep: (fields) => codex.keepReport(w.project, fields, w.env) }));
   setCells(w.dir, "ledger", () => true, "at", "2026-01-01T00:00:00Z");
-  const answer = (gate, at) => {
-    claude.sage(["gate", "answer", gate, "--option", "1", "--project", w.project], w.env);
+  const take = (tool, chief, at) => {
+    tool.sage(["pickup", "T1", "--why", "take it", "--project", w.project, "--chief", chief], w.env);
     stamp(w.dir, at);
   };
   const check = (tool, chief) => tool.sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", chief], w.env);
-  w.intruder("gate", "replace", "T1", "--to", "C2");
-  answer("G1", "2026-01-01T00:00:01Z");
-  w.intruder("gate", "replace", "T1", "--to", "C1");
-  answer("G2", "2026-01-01T00:00:02Z");
-  assert.throws(() => check(codex, "C1"), /^Error: T1 came from a chief of another provider \(2026-01-01T00:00:02Z, by a takeover gate or a pick-up\)/, "T1172: a Codex chief that gets a task from Claude runs a fresh cycle too");
+  take(claude, "C2", "2026-01-01T00:00:01Z");
+  take(codex, "C1", "2026-01-01T00:00:02Z");
+  assert.throws(() => check(codex, "C1"), /^Error: T1 came from a session of another provider \(2026-01-01T00:00:02Z\)/, "T1172: a Codex chief that gets a task from Claude runs a fresh cycle too");
   assert.equal(landingRule([{ id: "shared", path: w.env.SAGE_SHARED_HOME }])("shared", SHA, "41").ok, false, "the board agrees");
-  w.intruder("gate", "replace", "T1", "--to", "C2");
-  answer("G3", "2026-01-01T00:00:03Z");
+  take(claude, "C2", "2026-01-01T00:00:03Z");
   claude.chiefFor(w.project, "session-c", w.env);
-  w.intruder("gate", "replace", "T1", "--to", "C3");
-  answer("G4", "2026-01-01T00:00:04Z");
-  assert.throws(() => check(claude, "C3"), /^Error: T1 came from a chief of another provider \(2026-01-01T00:00:03Z, by a takeover gate or a pick-up\)/);
+  take(claude, "C3", "2026-01-01T00:00:04Z");
+  assert.throws(() => check(claude, "C3"), /^Error: T1 came from a session of another provider \(2026-01-01T00:00:03Z\)/);
 });
 
 const SESSION = new Map([[claude, "claude-session"], [codex, "codex-session"]]);
@@ -1636,11 +1242,11 @@ function pushWorld(t) {
   const sage = (tool, ...args) => tool.sage([...args, "--project", w.project], w.env);
   return { ...w, env, tree, calls, hook, push, sage };
 }
-const pushBar = (tool, branch, owner, provider, me) => `sage: ${branch} is a branch of T1, so only its owning chief pushes it. T1 belongs to chief ${owner} (${provider}), not to ${me}. Nothing changed. Change only your own tasks. A live chief keeps its work; to take T1, open a takeover gate for the owner to answer: ${tool === claude ? `run sage gate replace T1 --to ${me} --chief ${me}.` : `call the gate_replace tool with this task and to ${me}`}`;
+const pushBar = (branch, owner, provider, me) => new RegExp(`^sage: hard rule 2 \\(main and the merge\\): ${branch} is a branch of T1, so only its owning chief pushes it\\. T1 belongs to chief ${owner} \\(${provider}\\), not to ${me}\\. Nothing changed\\. T1 .* is not free: `);
 const providerOf = (tool) => (tool === claude ? "claude" : "codex");
 
 for (const [name, own, other] of pairs) {
-  test(`T822: after a takeover from a ${name} chief, the former chief and its agent push nothing to the task's branch, and the owning chief does; a branch with no task, an ended task and a legacy logbook pass`, (t) => {
+  test(`T822: after a take from a ${name} chief, the former chief and its agent push nothing to the task's branch, and the owning chief does; a branch with no task, an ended task and a legacy logbook pass`, (t) => {
     const w = pushWorld(t);
     w.sage(own, "link", "--separate");
     const before = own.chiefFor(w.project, SESSION.get(own), w.env), after = other.chiefFor(w.project, SESSION.get(other), w.env);
@@ -1650,21 +1256,20 @@ for (const [name, own, other] of pairs) {
     const sent = `git -C ${w.tree} push -u origin sage/t1-a`;
     assert.equal(w.push(own, sent), undefined, "the owning chief pushes its task's branch");
     assert.equal(w.push(own, sent, true), undefined, "and so does its agent");
-    assert.equal(w.push(other, sent), pushBar(other, "sage/t1-a", before, providerOf(own), after), "a chief that never owned it");
-    w.sage(other, "gate", "replace", "T1", "--to", after, "--chief", after);
-    w.sage(other, "gate", "answer", "G1", "--option", "1");
-    const lost = pushBar(own, "sage/t1-a", after, providerOf(other), before);
+    assert.match(w.push(other, sent), pushBar("sage/t1-a", before, providerOf(own), after), "a chief that never owned it");
+    w.sage(other, "pickup", "T1", "--why", "take it", "--chief", after);
+    const lost = pushBar("sage/t1-a", after, providerOf(other), before);
     for (const agent of [false, true]) {
-      assert.equal(w.push(own, sent, agent), lost, `the former chief${agent ? "'s agent" : ""}`);
-      assert.equal(w.push(own, `git -C ${w.tree} push --delete origin sage/t1-a`, agent), lost, "a delete of the branch is a push too");
+      assert.match(w.push(own, sent, agent), lost, `the former chief${agent ? "'s agent" : ""}`);
+      assert.match(w.push(own, `git -C ${w.tree} push --delete origin sage/t1-a`, agent), lost, "a delete of the branch is a push too");
       assert.equal(w.push(other, sent, agent), undefined, `the owning chief${agent ? "'s agent" : ""}`);
       for (const tool of [own, other]) assert.equal(w.push(tool, `git -C ${w.tree} push origin sage/t9-free`, agent), undefined, "a branch that no task uses");
     }
     w.hook(claude, { hook_event_name: "UserPromptSubmit", prompt: "sage mode", session_id: undefined });
-    assert.match(w.push(claude, sent, false, { session_id: undefined }) ?? "passed", /^sage: the hook cannot tell which chief owns sage\/t1-a \(sage has no session identity for this chief/);
+    assert.equal(w.push(claude, sent, false, { session_id: undefined }), undefined, "an owner that the hook cannot tell stops no push (T1563)");
     assert.equal(w.push(claude, `git -C ${w.tree} push origin sage/t9-free`, false, { session_id: undefined }), undefined, "a branch that no task uses needs no chief");
     w.sage(other, "run", "add", "T1", "--role", "qa", "--branch", "sage/t1-r", "--chief", after);
-    assert.equal(w.push(own, `git -C ${w.tree} push origin sage/t1-r`), pushBar(own, "sage/t1-r", after, providerOf(other), before));
+    assert.match(w.push(own, `git -C ${w.tree} push origin sage/t1-r`), pushBar("sage/t1-r", after, providerOf(other), before));
     assert.equal(w.push(other, `git -C ${w.tree} push origin sage/t1-r`), undefined);
     w.sage(other, "task", "T1", "set", "state=abandoned", "--chief", after);
     assert.equal(w.push(own, sent), undefined, "the task has ended");
@@ -1675,7 +1280,7 @@ for (const [name, own, other] of pairs) {
     legacy.sage(own, "task", "T1", "set", "branch=sage/t1-a");
     for (const tool of [own, other]) for (const agent of [false, true]) {
       assert.equal(legacy.push(tool, `git -C ${legacy.tree} push -u origin sage/t1-a`, agent), undefined, "a legacy logbook");
-      assert.match(legacy.push(tool, `git -C ${legacy.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
+      assert.match(legacy.push(tool, `git -C ${legacy.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: hard rule 2 .*: sage mode never force-pushes/, "the hook judges this push");
     }
   });
 }
@@ -1688,7 +1293,7 @@ test(`T901: a legacy Claude logbook with a damaged table: a plain push passes as
   writeFileSync(join(claude.storeDir(w.project, w.env), "findings.tsv"), "");
   for (const hook of [claude, codex]) for (const agent of [false, true]) {
     assert.equal(w.push(hook, `git -C ${w.tree} push -u origin sage/t1-a`, agent), undefined, `${providerOf(hook)}${agent ? "'s agent" : ""}: a legacy logbook`);
-    assert.match(w.push(hook, `git -C ${w.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
+    assert.match(w.push(hook, `git -C ${w.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: hard rule 2 .*: sage mode never force-pushes/, "the hook judges this push");
   }
 });
 
@@ -1792,41 +1397,13 @@ test(`Claude: T1136 R3: config archived= alone is the owner's act: no chief need
   assert.deepEqual(w.cells("decisions").trim().split("\n").slice(-2).map((line) => line.split("\t").slice(1, 3)), [["", "project archived"], ["", "project restored"]]);
 });
 
-test("T1378: a takeover question names no id before its Ref, and the Ref gives back each field; a question of the sage before T1378 still reads", () => {
-  const label = (id) => `${id} (${id === "C1" ? "claude" : "codex"})`, ID = /\b(?:T|R|C|G|M)[1-9]\d*\b|\bPR \d/;
-  const one = replaceQuestion({ from: "C1", to: "C2", task: "T5", pr: "9", title: "Split the sync", runs: [{ id: "R7", role: "qa" }], label, fresh: true, offered: true });
-  const lone = replaceQuestion({ to: "C2", task: "T6", title: "x", runs: [], label, moved: "claude" });
-  const many = batchQuestion({ from: "C1", to: "C2", tasks: [{ id: "T5", pr: "9" }, { id: "T6" }], runs: [{ id: "R7", task: "T5", role: "qa" }], label, fresh: false });
-  for (const q of [one, lone, many]) assert.doesNotMatch(q.slice(0, q.indexOf(" Ref: ")), ID, q);
-  assert.deepEqual(replaceOf({ question: one }), { from: "C1", to: "C2", tasks: ["T5"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: true, offered: true });
-  assert.deepEqual(replaceOf({ question: lone }), { from: "", to: "C2", tasks: ["T6"], fromProvider: "claude", toProvider: "codex", runs: [], fresh: false, offered: false });
-  assert.deepEqual(replaceOf({ question: many }), { from: "C1", to: "C2", tasks: ["T5", "T6"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: false, offered: false });
-  assert.deepEqual(replaceOf({ question: `${one} → approve` }).tasks, ["T5"], "a decision row of the answer");
-  const before = "Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: R4 (qa). Approve: C2 owns T1. The verdicts stay, and C2 runs one fresh cycle on its head before it merges. Decline: C1 stays the owning chief, and the offer to C2 ends. Title of T1: x";
-  assert.deepEqual(replaceOf({ question: before }), { from: "C1", to: "C2", tasks: ["T1"], fromProvider: "claude", toProvider: "codex", runs: ["R4"], fresh: true, offered: true });
-});
-
-test("F-T1378-6: the takeover question for a task that the asking chief gave up hands it back to that chief, never to another one; a task that another chief gave up still goes to another chief", () => {
-  const label = (id) => `${id} (claude)`, ask = (released) => replaceQuestion({ to: "C1", task: "T9", title: "Board names", runs: [], label, released });
-  const back = ask("C1"), other = ask("C3");
-  assert.ok(back.startsWith('Hand the task "Board names" back to the Claude chief that gave it up? It has no owning chief now. '), back);
-  assert.match(back, /Approve: The Claude chief that gave it up owns the task\./);
-  assert.doesNotMatch(back, /another/i);
-  assert.ok(other.startsWith('Hand the task "Board names" to another Claude chief? It has no owning chief: the chief that owned it last gave it up. '), other);
-  for (const q of [back, other]) assert.deepEqual(replaceOf({ question: q }), { from: "", to: "C1", tasks: ["T9"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false });
-});
-
-test("F-T1386-8: the takeover question for a task with no owning chief that no chief gave up names the chief that gets it, never \"another\" chief; an older question still reads", () => {
-  const label = (id) => `${id} (claude)`, ask = (more) => replaceQuestion({ to: "C1", task: "T5", title: "Board names", runs: [], label, ...more });
-  const moved = ask({ moved: "claude" }), plain = ask({});
-  assert.ok(moved.startsWith('Hand the task "Board names" to the Claude chief? It has no owning chief: it came in the move from the Claude logbook. '), moved);
-  assert.ok(plain.startsWith('Hand the task "Board names" to the Claude chief? It has no owning chief. '), plain);
-  for (const q of [moved, plain]) {
-    assert.doesNotMatch(q, /another/i, q);
-    assert.match(q, /Approve: The Claude chief owns the task\./);
-    const { from, to, tasks } = replaceOf({ question: q });
-    assert.deepEqual({ from, to, tasks }, { from: "", to: "C1", tasks: ["T5"] });
-  }
-  const older = 'Hand the task "Board names" to another Claude chief? It has no owning chief: it came in the move from the Claude logbook. No run ends as failed. Approve: Another Claude chief owns the task. The branch keeps its name. The reviews of its latest commit still count. Decline: nothing changes, and the task stays with no owning chief. Ref: T5 · none → C1 (claude) · moved from the claude logbook · runs none';
-  assert.deepEqual(replaceOf({ question: older }), { from: "", to: "C1", tasks: ["T5"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false }, "a question in an existing logbook");
+test("T1378: the questions of an older sage still read: each form gives back its tasks, its chiefs, its runs and its fresh cycle", () => {
+  const forms = [
+    ['Hand the task "x" and its pull request from the Claude chief to the Codex chief? 1 run ends as failed: the qa. Ref: T5 · PR 9 · C1 (claude) → C2 (codex) · runs R7 (qa) · fresh · offered', { from: "C1", to: "C2", tasks: ["T5"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: true, offered: true }],
+    ['Hand the task "x" to the Codex chief? Ref: T6 · none → C2 (codex) · moved from the claude logbook · runs none', { from: "", to: "C2", tasks: ["T6"], fromProvider: "claude", toProvider: "codex", runs: [], fresh: false, offered: false }],
+    ['Hand the task "x" to another Claude chief? Ref: T9 · none → C1 (claude) · unclaimed by C3 (claude) · runs none', { from: "", to: "C1", tasks: ["T9"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false }],
+    ["Hand 2 tasks from the Claude chief to the Codex chief? Ref: T5 (PR 9), T6 · C1 (claude) → C2 (codex) · runs R7 (T5 qa)", { from: "C1", to: "C2", tasks: ["T5", "T6"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: false, offered: false }],
+    ["Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: R4 (qa). Approve: C2 owns T1. The verdicts stay, and C2 runs one fresh cycle on its head before it merges. Decline: C1 stays the owning chief, and the offer to C2 ends. Title of T1: x", { from: "C1", to: "C2", tasks: ["T1"], fromProvider: "claude", toProvider: "codex", runs: ["R4"], fresh: true, offered: true }],
+  ];
+  for (const [question, want] of forms) for (const end of ["", " → approve"]) assert.deepEqual(replaceOf({ question: question + end }), want, question);
 });

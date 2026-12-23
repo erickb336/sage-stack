@@ -3,7 +3,7 @@ import { isAbsolute, join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { checkoutLine, createStateTool } from "../sage-core/index.mjs";
 
-const OWNER = [["gate", "answer"], ["gate", "undo"], ["gate", "give"], ["chief", "name"]];
+const OWNER = [["gate", "answer"], ["gate", "undo"], ["chief", "name"]];
 export const ARCHIVE_JOBS = { archive: ["config", "archived=yes"], restore: ["config", "archived=no"] };
 const WRITE_MS = 30_000;
 const UNEXPECTED = { code: 2, pending: true, text: "The logbook write stopped with an unexpected error, so the board cannot say whether it landed. Reload the board to see it before you try again." };
@@ -39,7 +39,7 @@ function refusal({ unnamed, at }, argv) {
 }
 
 export function ownerWrite({ shared, folder, argv, root = null }, env = process.env) {
-  if (!ownerCommand(argv)) return { code: 1, text: "The board sends only the owner's commands: gate answer, gate undo, gate give, chief name, archive and restore." };
+  if (!ownerCommand(argv)) return { code: 1, text: "The board sends only the owner's commands: gate answer, gate undo, chief name, archive and restore." };
   if (root !== null && !archiveCommand(argv)) return { code: 1, text: "The board writes a Claude or Codex logbook only to archive or restore its project. Answer in the chief's chat." };
   const settings = { ...env, SAGE_SHARED_HOME: shared, ...(root !== null && { SAGE_HOME: root }) };
   const tool = createStateTool({ defaultRoot: () => root ?? join(shared, ".board-has-no-provider-root") });

@@ -16,15 +16,15 @@
   "ux-reviewer": {},
   "qa": {},
   "investigate": {
-    "WRITE_SCOPE": "You write only your pages, in the task's pages folder that your brief names, and files in your scratch folder in the temp folder: the hook refuses every other write, also from the shell."
+    "WRITE_SCOPE": "You write only your pages, in the task's pages folder that your brief names, and files in your scratch folder."
   },
   "evidence-review": {
-    "WRITE_SCOPE": "This role is read-only: you have no file tools, and the hook refuses a shell write outside your scratch folder in the temp folder."
+    "WRITE_SCOPE": "This role is read-only: write only in your scratch folder."
   },
   "report": {
     "REPORT_GATE": "When a field does not start a line, the sage hook stops you once and names the field. Your next stop ends your run with the report as it is.",
     "REPORT_FINDINGS": "none, or one line for each problem: - <key> <severity> <summary>, where the severity is high, medium or low and the summary gives the location and the steps that show it",
-    "BACKGROUND_WORK": "Start a server, a watcher or another command that keeps running only as a background task (the Bash tool with `run_in_background` true), never with `&`, `nohup`, `disown` or `setsid`: the hook refuses `kill`, so a process that you start another way runs on after you and holds its port until the chief stops it. Stop it with TaskStop and the task id from its start's result: the hook refuses a stop of any task that you did not start. A lead asks the sage to stop it."
+    "BACKGROUND_WORK": "Start a server, a watcher or another command that keeps running only as a background task (the Bash tool with `run_in_background` true), never with `&`, `nohup`, `disown` or `setsid`. Stop it with TaskStop and the task id from its start's result. A lead asks the sage to stop it."
   },
   "review-report": {
     "REPORT_FINDING_RULES": "The hook reads your report with one strict reader, and this form always reads:\n\n- RESULT starts with CLEAN, PASS, FINDINGS or FAIL. FINDINGS and FAIL need at least one finding.\n- Under FINDINGS, write `none` alone, or one line for each problem: a dash, a key with a digit, the severity, then the summary, for example `- F1 medium src/app.js:12 an empty name saves a blank row`.\n- Put each detail on an indented line under its finding.\n- Keep the severity words (`high`, `medium`, `low`, `critical`, `severe` and `blocker`) out of the summaries and the detail lines, except in quoted output in backticks. A finding gets its severity only from its own line.\n\nWhen the hook cannot read the report, it stops you once and names the line, and a lead records no verdict from it."

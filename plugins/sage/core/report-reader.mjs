@@ -1,8 +1,4 @@
 import { REPORT_FIELDS } from "./report.mjs";
-import { agentCommandProblem, TEMP } from "./agent-rules.mjs";
-import { commandWrites, inlineCode } from "./shell-write-policy.mjs";
-import { programsRun } from "./command-reader.mjs";
-import { programName } from "./command-policy.mjs";
 
 const SP = String.raw`[^\S\r\n  ]`;
 const LINE_END = /(\r\n|[\n\r\v\f\u0085\u2028\u2029])/;
@@ -113,45 +109,30 @@ function proofLine(finding, text) {
   const [, name, value] = /^(?:[-*+][ \t]+)?(proof|saw|steps):[ \t]*(\S.*)$/i.exec(text) ?? [];
   if (name && !Object.hasOwn(finding, name.toLowerCase())) finding[name.toLowerCase()] = value.trim().replace(/^`([^`]+)`$/, "$1").trim();
 }
-const PROOF_GIT = ["status", "log", "show", "diff", "rev-parse", "ls-files", "grep", "cat-file", "blame"];
-function gitProblem(proof, cwd) {
-  let runs;
-  try { runs = programsRun(proof, cwd); } catch { return undefined; }
-  for (const { word, args } of runs) {
-    if (programName(word) !== "git") continue;
-    const at = args.findIndex((a) => !/^(?:--no-pager|-P)$/.test(a)), sub = args[at] ?? "";
-    const bad = !PROOF_GIT.includes(sub) || args.slice(at + 1).some((a) => /^(?:--output|-O|--open-files-in-pager)/.test(a));
-    if (bad) return `a proof runs git only to read its own working copy: git ${PROOF_GIT.join(", ")}, with no -C, -c, --git-dir, --work-tree or --output`;
-  }
-  return undefined;
-}
-function proofProblem(text, cwd, scratch = TEMP) {
-  const { findings = [] } = readReport(text);
-  for (const { key, severity, proof, saw, steps } of findings.filter((f) => f.severity !== "low")) {
+function proofProblem(text) {
+  for (const { key, severity, proof, saw, steps } of readReport(text).findings.filter((f) => f.severity !== "low")) {
     if (!proof) return `${key} is ${severity} and has no proof line`;
     const shot = /^screenshot[ \t]+\S/i.test(proof);
     if (shot ? !steps : !saw) return `${key}'s proof has no ${shot ? "steps" : "saw"} line`;
-    const refused = !shot && (agentCommandProblem(proof, cwd, undefined, { looks: false }) ?? gitProblem(proof, cwd) ??
-      (inlineCode(proof) ? "it runs inline code (such as node -e or sh -c), which the gate cannot check: put the script in a file in your scratch folder, and run that file" :
-        commandWrites(proof, cwd, scratch) ? "it writes outside the scratch folder" : undefined));
-    if (refused) return `${key}'s proof ${JSON.stringify(proof.slice(0, 80))} is refused: ${refused}`;
   }
   return undefined;
 }
-const PROOF_RULE = "Under each medium or high finding, give its proof on indented lines: proof: <one command, run from the repository root of the head> and saw: <the one output line that shows the problem>, or proof: screenshot <path> and steps: <the url and the actions>. The command only reads, or writes only into your scratch folder in the temp folder; it runs no process program, no inline code and git only to read (status, log, show, diff, rev-parse, ls-files, grep, cat-file or blame). It runs from a fresh copy of the head after the project's dependency install (such as npm ci --ignore-scripts). Put long output in a scratch file, and name its path. A low finding needs no proof. Put output such as a test name in backticks. This stop gate stops you once.";
+const PROOF_RULE = "Under each medium or high finding, give its proof on indented lines: proof: <one command, run from the repository root of the head> and saw: <the one output line that shows the problem>, or proof: screenshot <path> and steps: <the url and the actions>. Use an existing test or fixture on this head with a path relative to the repository root. QA repeats the action on a fresh copy after the project's dependency install. A source match proves only a source claim. Write only to the current run's permitted scratch folder. Never depend on a previous run's files. Name long logs as supporting evidence only. Run no process program and no inline code (such as node -e or sh -c) in it, and git only to read its own copy (status, log, show, diff, rev-parse, ls-files, grep, cat-file or blame): the proof check does not run another proof. A low finding needs no proof. Put output such as a test name in backticks. This stop gate stops you once.";
 const READ_RULE = `Give each field once, at the start of a line that is not in a list or a code block. Start RESULT with ${RESULT_WORDS.join(", ")}. Under FINDINGS write none alone, or one line for each finding in the form ${FINDING_FORM}, where the key has a digit (K1) and the severity is high, medium or low, with any detail on indented lines under it that do not start with a severity word. A line whose first word after any marks is a key, and that has a severity word, is a finding line, at any indent. A finding line has no severity word above its own severity, also in a sentence: write that problem as its own finding line. A finding's severity comes only from its finding line, so a severity word in a detail line is text. Only a span in backticks or double quotes and a word after not or no are text. RESULT FINDINGS or FAIL needs a finding.`;
-export function stopReason(text, cwd, { who, proof = true }) {
-  const { problem } = readReport(text), unproved = proof ? proofProblem(text, cwd) : undefined;
+export function stopReason(text, { who, proof = true }) {
+  const { problem } = readReport(text), unproved = proof ? proofProblem(text) : undefined;
   return [problem && `sage: ${who} cannot read your report: ${problem}. ${READ_RULE}`, unproved && `sage: ${unproved}. ${PROOF_RULE}`].filter(Boolean).join(" ") || undefined;
 }
-const PROOF_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run)(?![\p{L}\p{N}])/iu;
-const FIX_LINE = /^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)?[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*(not[ \t]+fixed|fixed)(?![\p{L}\p{N}])/iu;
+const keyLine = (outcome) => new RegExp(/^[ \t]*(?:(?:[-*+|]|\d+[.)])[ \t]+)*[`*_[(]*([^\s`*_[\]():|]+)[`*_\])]*:?[ \t]+(?:[-–—:|][ \t]+)?[`*_]*/.source + String.raw`(${outcome})(?![\p{L}\p{N}])`, "iu");
+const PROOF_LINE = keyLine(String.raw`not[ \t]+reproduced|reproduced|could[ \t]+not[ \t]+run`);
+const FIX_LINE = keyLine(String.raw`not[ \t]+fixed|fixed`);
+const evidenceOf = (text) => fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines]).map((line) => line.slice(0, LINE_MAX));
 function outcomes(text, form, strict) {
   const results = new Map();
   let malformed;
-  for (const line of fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "EVIDENCE").flatMap((f) => [f.rest, ...f.lines])) {
-    const [, key, outcome] = form.exec(line.slice(0, LINE_MAX)) ?? [];
-    if (!/\d/.test(key)) { if (strict) malformed ??= /^(?:[-*+]\s+)?(F-T\d+-\d+)\b/.exec(line)?.[1]; }
+  for (const line of evidenceOf(text)) {
+    const [, key, outcome] = form.exec(line) ?? [];
+    if (!/\d/.test(key)) { if (strict) malformed ??= /^(?:[-*+]\s+)*(F-T\d+-\d+)\b/.exec(line)?.[1]; }
     else if (!results.has(key)) results.set(key, outcome.toLowerCase().replace(/[ \t]+/g, " "));
     else if (strict) results.set(key, undefined);
   }
@@ -160,6 +141,10 @@ function outcomes(text, form, strict) {
 }
 export const proofResults = (text) => outcomes(text, PROOF_LINE, true);
 export const fixResults = (text) => outcomes(text, FIX_LINE, false);
+export const unreadFix = (text, key) => evidenceOf(text).find((line) => {
+  const words = line.split(/[^\w-]+/);
+  return words.includes(key) && words.includes("fixed") && !words.includes("not");
+})?.trim().slice(0, 80);
 
 export function branchCommits(text) {
   const branch = fieldsOf(text, REPORT_FIELDS).filter((f) => f.name === "BRANCH").flatMap((f) => [f.rest, ...f.lines]).join("\n");
