@@ -6407,8 +6407,9 @@ function reviewing() {
       starts: () => s.send({ ...agent, hook_event_name: "SubagentStart" }), call: () => s.send(tool("Read", { file_path: join(s.dir, "a.txt") }, agent)),
       stop: (place, text = LOWS) => {
         if (place) s.vars.NODE_OPTIONS = cutAt(place);
-        s.send(ended(agentId, `sage:${role}`, { stop_hook_active: false, cwd: s.dir, transcript_path: main, agent_transcript_path: path, last_assistant_message: text }));
+        const out = s.send(ended(agentId, `sage:${role}`, { stop_hook_active: false, cwd: s.dir, transcript_path: main, agent_transcript_path: path, last_assistant_message: text }));
         delete s.vars.NODE_OPTIONS;
+        return out;
       } };
   };
   const start = (records, role, line = (run) => `Run ${run} · task T1`) => {
@@ -6462,22 +6463,25 @@ test("F-T1560-3: the stop of an agent whose handback the wait has already read i
 });
 
 const CLEAN_QA = report("PASS");
-for (const when of ["at the start", "only at the first tool call", "only at the stop"]) test(`F-T1560-9: when an agent's brief is readable ${when}, the agent takes no place of another run, also when only that place waits, and the run's own agent takes it`, () => {
+const NO_SLOT = (role, run) => `sage: the report of this sage:${role} is not kept: ${run}, the run of its brief, holds no slot for this agent, for example because ${run} ended before the agent started. If ${run} gets no verdict, end ${run} and run the check again under a new run.`;
+for (const when of ["at the start", "only at the first tool call", "only at the stop"]) test(`F-T1560-9: when an agent's brief is readable ${when}, the agent takes no place of another run, also when only that place waits, its stop says once that its report is not kept, and the run's own agent takes the place`, () => {
   const { s, spawn, recorded } = reviewing(), late = spawn("qa"), own = spawn("qa"), runOf = ({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run;
   s.sage("run", "done", late.run, "--status", "failed", "--why", "its start seemed dead");
   spawn("ux-reviewer");
   assert.equal(helperSlots(s).length, 2, "the place of the ended run is free, so only one QA place waits");
   const works = (helper, text) => {
     const steps = { "at the start": helper.starts, "only at the first tool call": helper.call, "only at the stop": () => helper.stop(undefined, text) };
-    for (const [name, step] of Object.entries(steps)) {
+    return Object.entries(steps).map(([name, step]) => {
       if (name === when) helper.write(says(text));
-      step();
+      const out = step();
       if (helper === late) assert.equal(runOf(late), undefined, `after its step "${name}"`);
-    }
+      return out?.systemMessage;
+    }).filter(Boolean);
   };
-  works(late, CLEAN_QA);
+  assert.deepEqual(works(late, CLEAN_QA), [NO_SLOT("qa", late.run)]);
+  assert.equal(late.stop(undefined, CLEAN_QA), undefined, "a message woke the agent, and it stops again");
   assert.deepEqual([late, own].map(({ run }) => recorded(run)), [["failed", [], []], ["running", [], []]], "the report of the other run's agent gives no verdict");
-  works(own, LOWS.replace("RESULT FINDINGS", "RESULT PASS"));
+  assert.deepEqual(works(own, LOWS.replace("RESULT FINDINGS", "RESULT PASS")), []);
   assert.deepEqual(recorded(own.run), ["done", ["src/a.js:1 the label is long", "src/a.js:2 the hint is long"], [["qa-pass", s.head()]]]);
 });
 
@@ -6491,6 +6495,28 @@ for (const [name, launched] of [["in the background", true], ["in the foreground
   s.send(startEvent("rev-1", "sage:code-reviewer", brief));
   assert.equal(s.send(ended("rev-1", "sage:code-reviewer", { cwd: s.dir, stop_hook_active: false, last_assistant_message: LOWS })), undefined);
   assert.deepEqual(recorded(run), whole("review-clean"), "with the head that the second start saw");
+});
+
+for (const [name, ...seen] of [["records the whole report when the hook saw no start and no stop"], ["records the whole report when the stop hook never ran", "start"], ["changes nothing after the stop hook ran", "start", "stop"], ["names the run when the transcript shows no finished report", "start", "unfinished"]]) test(`T1560: the completed result of the chief's review in the foreground ${name}`, () => {
+  const { s, recorded, whole } = reviewing(), run = s.sage("run", "add", "T1", "--role", "code-reviewer").split(" ")[0], main = join(tempDir("sage-foreground-"), "s1.jsonl"), path = join(dirname(main), "s1/subagents/agent-rev-1.jsonl");
+  const brief = `${firstLine(run)}\n${BRIEF}`, where = { cwd: s.dir, transcript_path: main }, agent = { agent_id: "rev-1", agent_type: "sage:code-reviewer", ...where };
+  assert.equal(denied(s.send(spawnAgent("sage:code-reviewer", brief, "front", where))), undefined);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, transcriptOf("rev-1", brief, seen.includes("unfinished") ? says(LOWS, null) : says(LOWS)));
+  if (seen.includes("start")) s.send({ ...agent, hook_event_name: "SubagentStart" });
+  if (seen.includes("stop")) assert.equal(s.send(ended("rev-1", agent.agent_type, { ...agent, stop_hook_active: false, agent_transcript_path: path, last_assistant_message: LOWS })), undefined);
+  const line = `sage: no report of ${run} is kept: its agent ended, but the agent's transcript shows no finished report. If ${run} gets no verdict, end ${run} and run the check again under a new run.`;
+  assert.deepEqual([s.send(resultOf("front", "rev-1", where, "completed"))?.systemMessage, recorded(run)], seen.includes("unfinished") ? [line, ["running", [], []]] : [undefined, whole("review-clean")]);
+  assert.deepEqual(slotsOf(s).runStarts().filter((start) => start.run === run), [], "its slot is free");
+});
+
+test("T1560: the stop of an agent with no slot says nothing when its role gives no review report, when its brief names no run, or when it is not an agent of sage", () => {
+  const { s } = reviewing(), folder = tempDir("sage-no-slot-");
+  for (const [type, line, said] of [["sage:code-reviewer", firstLine("R2"), NO_SLOT("code-reviewer", "R2")], ["sage:designer", firstLine("R2")], ["sage:code-reviewer", "Review the head"], ["code-reviewer", firstLine("R2")]]) {
+    const id = `alone-${type.replace(":", "-")}-${line.length}`, path = join(folder, `${id}.jsonl`);
+    writeFileSync(path, transcriptOf(id, `${line}\n${BRIEF}`, says(LOWS)));
+    assert.equal(s.send(ended(id, type, { cwd: s.dir, agent_transcript_path: path, last_assistant_message: LOWS }))?.systemMessage, said, `${type}: ${line}`);
+  }
 });
 
 test("T1560: two leads in one session: a dead place of lead A takes no report of the three QA agents of lead B, each of them gets its own run's verdict, and the dead place goes after its ten minutes", () => {

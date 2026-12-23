@@ -223,7 +223,7 @@ function handleEvent(input, state, slots) {
     const release = (notKept) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(notKept && { notKept }) }, helper?.key);
     let stop, problem = "";
     try {
-      stop = !helper ? directStop(input, slots) : typeof text === "string" && (review || text.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
+      stop = !helper ? ours && directStop(input, slots) : typeof text === "string" && (review || text.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
     } catch (error) { problem = `sage: the report of this ${input.agent_type} is not kept: ${error?.message ?? error}`; }
     if (stop) problem = stateTool.stopReport(stop.folder, { ...stop, text }, process.env, release);
     else release(problem);
@@ -241,7 +241,13 @@ function handleEvent(input, state, slots) {
     const picked = pickupNote(input, state);
     return picked ? context(event, picked) : undefined;
   }
-  if (event === "PostToolUse" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.result(input.tool_use_id, main ? undefined : input.agent_id, input.tool_response);
+  if (event === "PostToolUse" && AGENT_TOOLS.test(input.tool_name ?? "")) {
+    const response = input.tool_response, ended = response?.status === "completed" && response.agentId, result = (given) => slots.result(input.tool_use_id, main ? undefined : input.agent_id, given);
+    if (ended) result({ ...response, status: "async_launched" }), chiefStops(input, slots, (start) => start.agent === ended);
+    const unread = ended && slots.runStarts().find((start) => start.agent === ended && !start.key && REVIEWERS.includes(start.role))?.run;
+    result(response);
+    return unread ? { systemMessage: `sage: no report of ${unread} is kept: its agent ended, but the agent's transcript shows no finished report. If ${unread} gets no verdict, end ${unread} and run the check again under a new run.` } : undefined;
+  }
   if (event === "PostToolUseFailure" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.drop(input.tool_use_id, main ? undefined : input.agent_id);
   if (event === "PreToolUse" && main && input.tool_name === "AskUserQuestion" && state.sage && state.autopilot && !input.stop_hook_active && input.session_id && input.cwd) {
     let live;
@@ -488,7 +494,9 @@ function keepActor(input, folder, { role, task, run }, sha) {
 
 function directStop(input, slots) {
   const role = String(input.agent_type ?? "").replace(/^sage:/, ""), mark = slots.runOf(input.agent_id);
-  if (!OURS.test(input.agent_type ?? "") || !mark || [mark.folder ?? input.cwd, input.last_assistant_message].some((v) => typeof v !== "string")) return;
+  const lost = !mark && REVIEWERS.includes(role) && briefOfTranscript(input.agent_transcript_path)?.run;
+  if (lost && !slots.stopped(input.agent_id)) throw Error(`${lost}, the run of its brief, holds no slot for this agent, for example because ${lost} ended before the agent started. If ${lost} gets no verdict, end ${lost} and run the check again under a new run.`);
+  if (!mark || [mark.folder ?? input.cwd, input.last_assistant_message].some((v) => typeof v !== "string")) return;
   if (mark.shared) throw Error(`another agent works on ${mark.run} too, and a run takes the report of one agent only. ${mark.run} takes the report of that agent when it stops. If it gives none, run the check again under a new run.`);
   const folder = mark.folder ?? realpathSync.native(input.cwd), view = logbookOf(folder), run = view.row(mark.run);
   if (run?.role !== role || run.task !== mark.task) return;
@@ -1372,6 +1380,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     tell: (key) => note(`told-${key}`, "", helpers),
     own: (key) => note(`owned-${key}`, "", helpers),
     lease,
+    stopped,
     running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && lease(key) > 0).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
     endedLead: (to) => {
       const name = agentName(to), live = (slot) => mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true);
