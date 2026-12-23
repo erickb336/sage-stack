@@ -219,7 +219,9 @@ test("a shared logbook through the server: the root's session is one chief, a le
   await s.call("gate_answer", { gate: "G1", option: 2 });
   assert.match(await s.call("pickup", { task: "T1", why: "take it, but not before Friday" }, { sessionId: other }), /^T1 taken by C2 \(codex\) from C1 \(codex\); R1, R2 ended as failed; the owner said: take it, but not before Friday\.\nT1 [^\n]*\nThe owner's words on T1 before this take still hold, and a later word counts before an earlier one\. Read them before you go on:\n- G1: the owner answered "no, wait for Friday" from [^\n]* at \S+Z, to "Merge it now\?"\nRead sage log T1 too: /, "F-T1581-32");
   assert.match(await s.call("pickup", { task: "T1", why: "go on" }), /\n- G1: [^\n]*\n- The owner said "take it, but not before Friday" in the chat of C2 at \S+Z\nRead sage log T1 too: /, "F-T1581-46");
-  await s.call("pickup", { task: "T1", why: "take it back" }, { sessionId: other });
+  assert.equal(await s.call("log", { task: "T1", decision: "the owner said: do not merge it", why: "chat", owner: "yes" }), "logged. The merge of T1 now waits until the session that has it answers this note (chief C1 (codex)).");
+  assert.match(await s.call("pickup", { task: "T1", why: "take it back" }, { sessionId: other }), /\nBefore T1 merges, answer each open note on T1\. C1 wrote "the owner said: do not merge it" \(chat\) at \S+\. Read it, /, "F-T1581-78");
+  assert.match(await s.call("log", { task: "T1", decision: "the owner said: go on", why: "chat" }, { sessionId: other }), /^logged\. It counts as your answer to this: C1 wrote /);
   await s.call("task_set", { task: "T1", fields: { offer: "claude" } }, { sessionId: other });
   assert.match((await s.call("pickup", { task: "T1" })).error, /the owner gave it to Claude/);
   writeFileSync(join(dir, "chiefs.tsv"), "id\tother\n");
@@ -1366,6 +1368,8 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage and close them first.\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
 
   assert.equal(await call("log", { task: "T1", decision: "T1 kept", why: "a test" }), "logged");
+  assert.match((await call("log", { task: "T1", decision: "the owner said: wait", why: "chat", owner: "yes" })).error, /^sage: --owner takes only yes, on a task of a shared logbook: .* Without --owner, the line is written and holds no merge\. Nothing changed\.$/, "F-T1581-78: a legacy logbook has no session that could answer");
+  assert.match((await call("log", { task: "T1", decision: "x", why: "y", owner: "no" })).error, /^Input validation error: /);
   assert.match((await call("log", { task: "T1", decision: "--why=x", why: "y" })).error, /^Input validation error: .*does not start with --/);
   assert.match(await call("standing"), /^# Standing orders\n/);
   assert.equal(await call("standing_add", { order: "Run the checks." }), "standing order 5 added");

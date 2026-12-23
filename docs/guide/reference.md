@@ -57,7 +57,7 @@ An agent runs only the read forms: `help`, `status`, `logbook`, `standing [--all
 | `sage release add` | a chief |
 | `sage gate add [<T>]` | a chief |
 | `sage gate answer\|undo` | you, or the chief for you |
-| `sage log <T> <decision> --why <why>` | a chief |
+| `sage log <T> <decision> --why <why> [--owner yes]` | a chief |
 | `sage observe <T>` | a chief |
 | `sage config archived=<yes\|no>` | you, or the chief for you |
 | `sage config <key=value>` | a chief |

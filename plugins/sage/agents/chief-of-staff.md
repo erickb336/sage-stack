@@ -77,6 +77,7 @@ For a local prototype or edit, read `core/references/playbooks/preview.md` first
 9. **Show the board** when a message of the user starts with "show board": follow the hook's note. Ref, the board's last line, keys each gate by project: record the answer in that project's logbook, with the command that the hook gives for that key (`gate answer <G> --option <n> --project <that project's folder>`, where n is the option's number on the board, or `--other-hex <hex>` for the user's own words), never in the session's logbook by the bare id. Never put a gate's text into a command, except the fixed `--confirm "merge as it is"` of a hold question. A gate whose project has no folder in the hook's note is answered in a session of that project.
 10. **A big goal:** at a quiet moment (no lead of yours runs, no question waits), read `core/references/big-goal.md` in the plugin's folder for the steps, and propose one.
 11. Work that the owner asks for here comes first. When you are free, run `sage pickup` and take the first line that fits your area.
+12. When the owner says to wait with a task or its merge, write those words on it at once: `sage log <T> "<the owner's words>" --why "<reason>" --owner yes`. Answer such a note only when its condition is met or the owner says to go on.
 
 ## The brief
 

@@ -146,7 +146,7 @@ const OPTIONS = {
   "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
   "gate answer": ["option", "other-hex", "via", "seen", "confirm"],
-  log: ["why"],
+  log: ["why", "owner"],
   pickup: ["why"],
   "merge-check": ["sha", "pr", "cycles", "head", "duties", "ready"],
   board: ["name-hex", "view"],
@@ -2764,8 +2764,9 @@ function takenAt(decisions, id) {
 }
 function openNotes(task, decisions) {
   const rows = ENDED.includes(task.state) ? [] : decisions.filter((d) => d.task === task.id), answered = rows.findLastIndex((d) => d.by === `own ${task.chief}`);
-  return rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "") && d.by !== task.chief).map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
+  return rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "")).map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
 }
+const answerNotes = (id, notes) => `answer each open note on ${id}. ${notes}. Read it, do what it asks, then write your answer: sage log ${id} "<answer>" --why "<reason>".`;
 const olderThan = (since, runs) => (r) => !(Date.parse(r.at) > Date.parse(since)) || (!!r.run && !(Date.parse(runs.find((x) => x.id === r.run)?.started) > Date.parse(since)));
 
 const group = (rows) => rows.reduce((m, r) => (m.has(r.task) ? m.get(r.task).push(r) : m.set(r.task, [r]), m), new Map());
@@ -2990,7 +2991,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const since = near && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
         const fresh = since && !cleanCycles(task, own.filter((r) => !older(r)), docs) && { ok: false, reason: `${id} came from a session of another provider (${since}), so the cycles before that do not merge it alone: ${takeoverCycle ? takeoverCycle(id) : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict"}.` };
         const notOwn = chief && task && liveBar(dir, task, chief, env), owner = notOwn && { ok: false, reason: notOwn };
-        const notes = task && openNotes(task, decisionsOf.get(id) ?? []), noted = notes && { chief: true, reason: `${id}: ${CHIEF_STEP}: answer a note of another session. ${notes}. Read it, do what it asks, then write your answer: sage log ${id} "<answer>" --why "<reason>".` };
+        const notes = task && openNotes(task, decisionsOf.get(id) ?? []), noted = notes && { chief: true, reason: `${id}: ${CHIEF_STEP}: ${answerNotes(id, notes)}` };
         const archived = shut && { ok: false, reason: mine !== undefined && basename(dir) !== mine
           ? `${id} is in the logbook ${visible(basename(dir))}, and that project is archived, so ${id} does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat.`
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
@@ -3534,9 +3535,10 @@ function take(dir, id, to, said, project, env) {
   const group = { from, fromProvider: providerOf(from || runs.findLast((r) => r.chief)?.chief) ?? adoptionOf(task)?.provider ?? "", toProvider: providerOf(to), reason: stop?.reason ?? "free", since: stop ? stamp(record?.at) : "",
     tasks: [id], lost: ids(runs.filter((r) => LIVE.includes(r.status) && !due.includes(r.id) && !moves(r))), queued: ids(runs.filter(moves)), gates: ids(facts.rows.gates.filter((g) => g.task === id && !g.answer)), ...(said && { said }) };
   const reference = { to, at: now(), groups: [group], offers: [] }, rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)]));
+  const notes = openNotes({ ...task, chief: to }, facts.rows.decisions);
   takeDelta({ reference }, rows);
   pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
-  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
+  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), notes && `Before ${id} merges, ${answerNotes(id, notes)}`, crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
 }
 
 function stoppedSessions(project, env = process.env) {
@@ -4577,14 +4579,15 @@ function act(cmd, pos, opt, dir, env, skip, project) {
     }
     case "log": {
       const named = sub === "-" ? undefined : taskOf(dir, need(sub, "the task id, or - for the decisions with no task")).task, on = named?.id ?? "", rows = read(dir, "decisions");
-      if (id === undefined && opt.why === undefined) {
+      if (id === undefined && opt.why === undefined && opt.owner === undefined) {
         const lines = rows.filter((d) => d.task === on).map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`);
         return lines.join("\n") || `no decisions ${on ? `on ${on}` : "with no task"}`;
       }
-      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief, notes = own && openNotes(task, rows);
+      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && !opt.owner, notes = own && openNotes(task, rows);
+      if (opt.owner !== undefined && (opt.owner !== "yes" || !task)) refuse("--owner takes only yes, on a task of a shared logbook: the merge of that task then waits until the session that has it answers. Without --owner, the line is written and holds no merge. Nothing changed.");
       write(dir, "decisions", [...rows, { at: now(), task: on, decision: need(id, "the decision"), why: need(opt.why, "--why"), ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
       if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
-      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. ${task.chief ? `Chief ${chiefLabel(dir, task.chief)} has ${sub}` : `No session has ${sub} now`}: the session that merges it must read this note and answer it first.`;
+      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
     }
     case "status":
       return [status(dir), updateLine(updatePlaces(env), runningOf(read(dir, "runs")).length)].filter(Boolean).join("\n");

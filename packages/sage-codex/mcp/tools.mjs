@@ -164,8 +164,9 @@ export const TOOLS = {
     argv: () => ["merge-check"],
   },
   log: {
-    describe: "Add a line to the decision trail, also on a task of another session, which must then answer it with log before the task merges. Put the id that the decision is about first.",
-    input: { task: z.union([task, z.literal("-")]).describe("the task id, or - for none"), decision: word.describe("the decision"), why: z.string().describe("the reason") },
+    describe: "Add a line to the decision trail. With owner yes it is a note of the owner's words, such as wait with the task: the task does not merge until the session that has it answers with log, also when that session is this one or takes the task later. A line on a task of another session is always such a note. Put the id that the decision is about first.",
+    input: { task: z.union([task, z.literal("-")]).describe("the task id, or - for none"), decision: word.describe("the decision"), why: z.string().describe("the reason"),
+      owner: z.literal("yes").optional().describe("yes: decision is the owner's words, and the merge waits for an answer to them") },
     pos: ["task", "decision"], argv: (i) => ["log", i.task, i.decision],
   },
   worktrees: {

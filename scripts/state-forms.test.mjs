@@ -27,7 +27,7 @@ const READ_SAMPLES = [
 const WRITE_SAMPLES = [
   ["preview", "--json", '{"op":"read","turn":"owner.1","key":"first"}'],
   ["worktrees", "prune", "--yes"], ["message", "T1", "--json", "{}"], ["misses"], ["link", "--separate"], ["prior-art", "reviews", "add", "--rows", "x"], ["board", "T1"], ["board", "T1", "--view", "status"], ["pickup", "T1"], ["pickup", "T1", "--why", "a-reason"],
-  ["log", "T1", "a-decision", "--why", "a-reason"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"], ["stable", "move", "--sha", SHA],
+  ["log", "T1", "a-decision", "--why", "a-reason"], ["log", "T1", "the-words", "--why", "a-reason", "--owner", "yes"], ["log", "T1", "--owner", "yes"], ["task", "T1", "set", "state=building"], ["pages", "T1", "record", "/p.html"], ["release", "T1"], ["gate", "list"], ["status", "now"], ["trial", "start", "T1"], ["trial", "stop", "T1", "--why", "a-reason"], ["scorecard", "now"], ["stable", "move", "--sha", SHA],
 ];
 
 function world(t) {

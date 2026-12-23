@@ -409,39 +409,85 @@ for (const [name, from, fresh] of [["a Codex session", codex, true], ["another C
   });
 }
 
+const WAIT = "the owner said: do not merge T1 before Friday", CLEAN = "T1 may merge: 1 clean cycle on this SHA", SAID = ["--why", "said in the chat"], NOTE = [...SAID, "--owner", "yes"];
+const wrote = (id, words, minutes) => `${id} wrote "${words}" (said in the chat) at ${ran(minutes)}`;
+const open = (...notes) => `answer each open note on T1. ${notes.join("; ")}. Read it, do what it asks, then write your answer: sage log T1 "<answer>" --why "<reason>".`, bar = (...notes) => `T1: chief's step: ${open(...notes)}`;
+const waits = (id, provider) => `logged. The merge of T1 now waits until the session that has it answers this note (chief ${id} (${provider})).`, answered = (notes) => `logged. It counts as your answer to this: ${notes}. Do what it asks before T1 merges.`;
+function merging(w, tools, cli) {
+  const cycle = (id, kinds = ["checks-pass", "review-clean", "qa-pass"], ...more) => { for (const kind of kinds) cli[id](...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41", ...more], { cli: cli[id], keep: (fields) => tools[id].keepReport(w.project, fields, w.env) })); };
+  const check = (id) => { try { return tools[id].sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", id], w.env); } catch (e) { return e.message; } };
+  return { cycle, check };
+}
 for (const [name, hears, has, other] of [["a Claude session hears the owner, a Codex session has the task", "C1", "C2", codex], ["a Codex session hears the owner, a Claude session has the task", "C2", "C1", codex], ["two Claude sessions", "C1", "C2", claude]]) {
-  test(`F-T1581-51: ${name}: a note of another session holds the merge until the session that has the task answers it, also after a take`, (t) => {
+  test(`F-T1581-51: ${name}: a note of a session holds the merge until the session that has the task answers it, also after a take, and also a note that this session wrote before the take`, (t) => {
     at(t, 0);
-    const s = two(t, other), { w } = s, tools = { C1: claude, C2: other, C3: claude }, cli = { C1: s.c1, C2: s.c2, C3: w.as(claude, w.chief(claude, "s-c")) }, writer = cli[hears], holder = cli[has];
-    const check = (id) => tools[id].sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", id], w.env), clean = "T1 may merge: 1 clean cycle on this SHA";
-    const wrote = (id, words, minutes) => `${id} wrote "${words}" (said in the chat) at ${ran(minutes)}`, WAIT = "the owner said: do not merge T1 before Friday";
-    const bar = (...notes) => `T1: chief's step: answer a note of another session. ${notes.join("; ")}. Read it, do what it asks, then write your answer: sage log T1 "<answer>" --why "<reason>".`;
-    const refusal = (id) => { try { return check(id); } catch (e) { return e.message; } };
+    const s = two(t, other), { w } = s, tools = { C1: claude, C2: other, C3: claude }, cli = { C1: s.c1, C2: s.c2, C3: w.as(claude, w.chief(claude, "s-c")) }, writer = cli[hears], holder = cli[has], { cycle, check } = merging(w, tools, cli);
     s.add(holder, "a");
-    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) holder(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: holder, keep: (fields) => tools[has].keepReport(w.project, fields, w.env) }));
+    cycle(has);
     assert.equal(holder("log", "T1", "a decision of its own session", "--why", "w"), "logged");
-    assert.equal(check(has), clean, "its own lines never hold it");
+    assert.equal(check(has), CLEAN, "its own lines never hold it");
     at(t, 1);
-    assert.equal(writer("log", "T1", WAIT, "--why", "said in the chat"), `logged. Chief ${has} (${has === "C1" || other === claude ? "claude" : "codex"}) has T1: the session that merges it must read this note and answer it first.`);
+    assert.equal(writer("log", "T1", WAIT, ...SAID), waits(has, has === "C1" || other === claude ? "claude" : "codex"));
     const trail = w.rows("decisions").length;
     for (const side of ["claude", "none"]) holder("task", "T1", "set", `offer=${side}`);
     assert.equal(w.rows("decisions").length, trail + 2);
-    assert.equal(refusal(has), bar(wrote(hears, WAIT, 1)), "with the words; the changes of the task that the tool wrote are no answer");
-    writer("log", "T1", "and ask me on Friday", "--why", "said in the chat");
+    assert.equal(check(has), bar(wrote(hears, WAIT, 1)), "with the words; the changes of the task that the tool wrote are no answer");
+    writer("log", "T1", "and ask me on Friday", ...SAID);
     const both = `${wrote(hears, WAIT, 1)}; ${wrote(hears, "and ask me on Friday", 1)}`;
-    assert.equal(refusal(has), bar(both), "each note, not only the newest");
-    assert.equal(holder("log", "T1", "it waits until Friday", "--why", "the owner's word"), `logged. It counts as your answer to this: ${both}. Do what it asks before T1 merges.`, "a line that did not know of the note shows it");
-    assert.equal(check(has), clean);
+    assert.equal(check(has), bar(both), "each note, not only the newest");
+    assert.equal(holder("log", "T1", "it waits until Friday", "--why", "the owner's word"), answered(both), "a line that did not know of the note shows it");
+    assert.equal(check(has), CLEAN);
     at(t, 40);
     s.alive("C1", "C2", "C3");
-    cli.C3("log", "T1", "my own note before the take", "--why", "w");
+    cli.C3("log", "T1", "the owner said: not on Monday", ...SAID);
     cli.C3("pickup", "T1", "--why", "take T1");
-    assert.ok(refusal("C3").includes(bar(both)), "the answer of the session before is not the answer of this one; its own note holds nothing");
-    cli.C3("log", "T1", "it is Friday, and the owner said yes", "--why", "said in the chat");
-    assert.doesNotMatch(refusal("C3"), /a note of another session/);
+    assert.ok(check("C3").includes(bar(both, wrote("C3", "the owner said: not on Monday", 40))), "the answer of the session before is not the answer of this one, and its own note from before the take holds too");
+    cli.C3("log", "T1", "it is Friday, and the owner said yes", ...SAID);
+    assert.doesNotMatch(check("C3"), /open note/, "one line answers them all");
     w.set("tasks", "T1", { state: "merged" });
-    assert.equal(writer("log", "T1", "thank you", "--why", "said in the chat"), "logged", "a note on an ended task asks for no answer");
-    assert.doesNotMatch(refusal("C3"), /a note of another session/);
+    assert.equal(writer("log", "T1", "thank you", ...SAID), "logged", "a note on an ended task asks for no answer");
+    assert.doesNotMatch(check("C3"), /open note/);
+  });
+}
+
+for (const [name, has, takes, other] of [["a Claude session, then a Codex session", "C1", "C2", codex], ["a Codex session, then a Claude session", "C2", "C1", codex], ["two Claude sessions", "C1", "C2", claude]]) {
+  test(`F-T1581-78: ${name}: the owner tells the session that has the task to wait; that session stops, and the next one sees the words at the take and does not merge before it answers them`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w } = s, cli = { C1: s.c1, C2: s.c2 }, { cycle, check } = merging(w, { C1: claude, C2: other }, cli);
+    s.add(cli[has], "a");
+    cycle(has);
+    cli[has]("log", "T1", WAIT, ...NOTE);
+    cli[has]("log", "T1", "an ordinary line", "--why", "w");
+    w.record(has, stopped);
+    at(t, 1);
+    const taken = cli[takes]("pickup", "T1").split("\n");
+    assert.ok(taken.includes(`Before T1 merges, ${open(wrote(has, WAIT, 0))}`), `the take shows the words, and not the ordinary line: ${taken.join("\n")}`);
+    at(t, 2);
+    if (other === codex) cycle(takes, ["review-clean", "qa-pass"], "--cycle", "2");
+    assert.equal(check(takes), bar(wrote(has, WAIT, 0)));
+    assert.equal(cli[takes]("log", "T1", "the owner said: go on", ...SAID), answered(wrote(has, WAIT, 0)));
+    assert.equal(check(takes), other === codex ? "T1 may merge: 2 clean cycles on this SHA" : CLEAN);
+  });
+}
+
+for (const [name, id, other] of [["Claude", "C1", claude], ["Codex", "C2", codex]]) for (const state of ["reviewing", "verified"]) {
+  test(`F-T1581-78: ${name}: a task in ${state}: the owner's words hold the merge of the session that wrote them, until its answer`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w } = s, cli = { C1: s.c1, C2: s.c2 }, { cycle, check } = merging(w, { C1: claude, C2: other }, cli), say = cli[id];
+    s.add(say, "a");
+    cycle(id);
+    w.set("tasks", "T1", { state });
+    say("log", "T1", "an ordinary line", "--why", "w");
+    assert.equal(check(id), CLEAN);
+    refused(w, () => say("log", "T1", WAIT, ...SAID, "--owner", "no"), /^Error: --owner takes only yes, on a task of a shared logbook: .* Nothing changed\.$/);
+    refused(w, () => say("log", "-", WAIT, ...NOTE), /^Error: --owner takes only yes, on a task of a shared logbook: /);
+    refused(w, () => say("log", "T1", "--owner", "yes"), /^Error: missing the decision$/);
+    assert.equal(say("log", "T1", WAIT, ...NOTE), waits(id, name.toLowerCase()));
+    say("log", "T1", "and ask me on Friday", ...NOTE);
+    const both = `${wrote(id, WAIT, 0)}; ${wrote(id, "and ask me on Friday", 0)}`;
+    assert.equal(check(id), bar(both), "a second note of the owner is no answer to the first one");
+    assert.equal(say("log", "T1", "the owner said: go on", ...SAID), answered(both));
+    assert.equal(check(id), CLEAN);
   });
 }
 
@@ -564,8 +610,7 @@ test("T1172 F-T1172-4, -13, -20: the hook, the board and the list agree on which
   assert.deepEqual(look({ ago: 5 * MIN, ended: "off" }), ["stopped", true, true], "after the off phrase, with no agent");
 });
 
-test("T1172 rule 8: autopilot does not travel: a task taken from a session with autopilot on does not merge by itself in the session that took it, whose autopilot is off", (t) => {
-  const w = world(t);
+function hookOf(w) {
   const bin = join(w.base, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in *headRefName*) printf '{"headRefName":"sage/t1-a","isCrossRepository":false}';; *) exec '${fileURLToPath(new URL("fixtures/fake-gh/gh", import.meta.url))}' "$@";; esac\n`, { mode: 0o755 });
@@ -575,11 +620,30 @@ test("T1172 rule 8: autopilot does not travel: a task taken from a session with 
     assert.equal(r.status, 0, r.stderr);
     return r.stdout ? JSON.parse(r.stdout) : undefined;
   };
+  const merge = (session) => send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}` } }, session)?.hookSpecificOutput?.permissionDecisionReason;
+  return { merge, say: (prompt, session) => send({ hook_event_name: "UserPromptSubmit", prompt }, session) };
+}
+
+test("F-T1581-78: the merge hook of Claude refuses with the owner's words until the session that took the task answers them", (t) => {
+  const s = two(t, claude), { w, c1, c2 } = s, { merge, say } = hookOf(w);
+  for (const prompt of ["sage mode", "autopilot on"]) say(prompt, "s-b");
+  s.add(c1, "a");
+  merging(w, { C1: claude }, { C1: c1 }).cycle("C1");
+  c1("log", "T1", WAIT, ...NOTE);
+  c1("log", "T1", "an ordinary line", "--why", "w");
+  w.record("C1", stopped);
+  c2("pickup", "T1");
+  assert.match(merge("s-b"), /T1: chief's step: answer each open note on T1\. C1 wrote "the owner said: do not merge T1 before Friday" \(said in the chat\) at \S+\. Read it/);
+  c2("log", "T1", "the owner said: go on", ...SAID);
+  assert.equal(merge("s-b"), undefined);
+});
+
+test("T1172 rule 8: autopilot does not travel: a task taken from a session with autopilot on does not merge by itself in the session that took it, whose autopilot is off", (t) => {
+  const w = world(t), { merge, say } = hookOf(w);
   const a = w.chief(claude, "s-a"), b = w.chief(claude, "s-b");
   assert.deepEqual([a, b], ["C1", "C2"]);
-  const merge = (session) => send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}` } }, session)?.hookSpecificOutput?.permissionDecisionReason;
-  for (const prompt of ["sage mode", "autopilot on"]) send({ hook_event_name: "UserPromptSubmit", prompt }, "s-b");
-  send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" }, "s-a");
+  for (const prompt of ["sage mode", "autopilot on"]) say(prompt, "s-b");
+  say("sage mode", "s-a");
   const c1 = w.as(claude, w.chief(claude, "s-a")), c2 = w.as(claude, w.chief(claude, "s-b"));
   c2("task", "add", "--name", tname(), "--title", "a", ...ADD);
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) c2(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: c2, keep: (fields) => claude.keepReport(w.project, fields, w.env) }));
