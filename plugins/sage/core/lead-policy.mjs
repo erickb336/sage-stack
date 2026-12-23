@@ -24,6 +24,7 @@ export function leadRequest(cmd, pos, opt) {
   return { ...opt, command, task: first, odd: odd || command === "task set" || (command === "pages" && pos.length > 3) };
 }
 
+export const notOnList = ({ command, odd }) => `"${command}" is not on a lead's list${odd ? ", or it has other words" : ""}. ${LIST}`;
 export function leadStopped(own, task) {
   if (!task) return `the logbook has no task ${own}, so its lead records nothing and starts no agent. Report to your chief.`;
   return STOP_STATES.includes(task.state) ? `${own} is ${task.state}, so its lead records nothing and starts no agent. Report to your chief.` : undefined;
@@ -31,7 +32,7 @@ export function leadStopped(own, task) {
 
 export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, proof }) {
   const own = lead.task, { command } = request;
-  if (!LEAD_COMMANDS.includes(command) || request.odd) return `"${command}" is not on a lead's list${request.odd ? ", or it has other words" : ""}. ${LIST}`;
+  if (!LEAD_COMMANDS.includes(command) || request.odd) return notOnList(request);
   const notOwn = (id, what) => (id === undefined || id === "" ? `"${command}" names no ${what}: a lead names ${what === "task" ? `its own task, ${own}` : `a ${what} of ${own}`}.`
     : `${id} is not of ${own}, and a lead records only its own task. Report to your chief what ${id} needs.`);
   const named = command === "finding close" || command === "finding triage", run = request.run ? view.row(String(request.run)) : undefined, finding = named ? view.row(String(request.key)) : undefined;
@@ -58,7 +59,7 @@ export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, p
       return request.key === undefined ? undefined : "only the chief opens a known finding again: leave out the key.";
     case "finding close":
       if (finding.triage !== "fix") return `${finding.key} is not triaged fix, so a lead does not close it.`;
-      if (proof(finding)) return `${finding.key}'s checks failed on the head of ${own}'s branch: close it after the repair's commit, when wait ${own} --ci prints CI pass on the new head.`;
+      if (proof(finding)) return `${finding.key}'s checks failed on the head of ${own}'s branch: close it after the repair's commit, when wait ${own} --ci prints CI pass or CI mac on the new head.`;
       return task.state === "repairing" && !roundKeys.includes(finding.key) ? `${finding.key} is not a fix of ${own}'s round: it waits for the next round.` : undefined;
     case "finding triage":
       if (finding.triage === "ask") return `${finding.key} is triaged ask: only the chief changes it, with the owner's answer.`;

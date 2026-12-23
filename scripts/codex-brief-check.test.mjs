@@ -472,6 +472,8 @@ test("F-T552-9: the start note of a sage child: the standing orders, the FORBIDD
   assert.equal(forbidden, "FORBIDDEN, from your checked brief. Never do these:\nnever push to main.\nNever run real ps.");
   assert.equal(recorded, `Your checked brief (sage_implementer_t1), as it was recorded:\n\n${brief()}`);
   assert.doesNotMatch(note, /no checked brief/);
+  assert.equal(w.sage("config", "tests=mac").status, 0);
+  assert.match(w.context(w.send(w.start("sage_implementer_t1"))), /Follow each one\.\n\nThis project's full tests run on the Mac, not on GitHub .*\n\n# Standing orders\n/, "T1586");
 });
 
 test("a second run of a role on the same task has its own task name, sage_<role>_t<n>_r<k>, and its own checked brief (R1663-2)", (t) => {

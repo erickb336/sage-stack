@@ -56,7 +56,9 @@ Do this check after the install, after an update that asks you to run `hooks ins
 
 ## Update and remove
 
-- **Update** at a quiet moment, when no agent runs: run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session. An update needs no new trust, unless the start status asks you to run `hooks install` again.
+- **Update** at a quiet moment, when no agent runs: run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
+
+  **Warning:** after each plugin update, Codex runs no sage hook until you trust the hooks again. No hard rule holds, and Codex shows no warning in the session. Type `/hooks` in the Codex CLI and trust each sage hook, then start a new session. When the start status asks you to run `hooks install`, run it first.
 - **An old pin:** when the start status says that the marketplace does not take sage from `stable`, or the upgrade fails, run these 3 commands once:
 
   ```sh
@@ -152,12 +154,13 @@ The hook `hooks/gate-hook.mjs` holds the same rules as in Claude Code, from the 
 - the chief changes no project files, and a reviewer or QA changes no files outside its scratch folder;
 - only the chief and a lead write the logbook, and only a lead starts agents, each with a checked brief;
 - no agent runs Codex from the shell, and no thread sends a message to the session's main thread;
-- no one changes Codex's config file, its hooks file, sage's launcher or a `.codex` folder of the project.
+- no one changes Codex's config file, its hooks file, sage's launcher or a `.codex` folder of the project;
+- the [four hard rules](how-it-works.md#the-four-hard-rules) hold, from the same core module as in Claude Code. A Codex hook cannot ask you, so for a first upload of a blank repository or a move of its default branch the chief gets a refusal with the command, and gives you the command to run in a terminal.
 
 Limits that only Codex has:
 
 - A `js` call of the desktop app's REPL runs with no sage rule, so the chief keeps its browser previews. Its code can run a shell command that no hook sees.
-- Every tool other than sage's own (app tools, other MCP servers) runs with no sage rule.
+- Every tool other than sage's own (app tools, other MCP servers) runs with no sage rule. The one exception is a terminal MCP tool (`mcp__terminal__*`): its command meets the four hard rules and the merge steps, as a shell command does, because it runs commands as the shell does. sage's merge command runs only in the shell tool, where Codex asks for its permit.
 - Text that an agent types into a shell that still runs (`write_stdin`) passes every sage rule. Refuse a prompt to run an interactive shell, such as `zsh -i`, outside the sandbox.
 - Under full access (`danger-full-access`), sage mode gives no guarantee: an agent can write any file, also the logbook and the mode files.
 - When a hook fails or times out, Codex runs the tool call. sage's launcher still refuses a shell merge or push when sage's hooks do not answer in time.

@@ -15,14 +15,9 @@ const commandReader = await import("./command-reader.mjs").catch((error) => ({ e
 const spendReader = await import("./transcript-spend.mjs").catch((error) => ({ error }));
 const TOOL = join(ROOT, "skills/sage/sage.mjs");
 const BOARD = join(ROOT, "board/cli.mjs");
-const FIRST_FORM = "gh api --hostname github.com -X POST repos/<owner>/<repo>/git/refs -f ref=refs/heads/main -f sha=<full commit id>";
-const MOVE_FORM = "gh repo edit github.com/<owner>/<repo> --default-branch main";
-const MOVE_NOTE = ` When the first push to a blank GitHub repository made a task's branch the default branch, the main session creates main with that form, then moves the default branch with ${MOVE_FORM}, as a command of its own that asks the user. An agent reports this to the chief.`;
-const TO_MAIN = `work reaches main only through a pull request. Push the task's branch and open a pull request. (Only the first creation of main in a blank GitHub repository asks the user, from the main session, as a command of its own: ${FIRST_FORM}, for a commit with no parent that is already on GitHub. After it, the chief tries to turn on branch protection for that branch.)${MOVE_NOTE}`;
 const commandPolicy = await import("./command-policy.mjs")
   .then((module) => ({ ...module,
     commands: module.createCommandPolicy({ prPattern: stateTool.PR ?? null }),
-    pushes: module.createPushPolicy({ mainReason: TO_MAIN, moveNote: MOVE_NOTE }),
   }))
   .catch((error) => ({ error }));
 const SP = String.raw`[^\S\r\n  ]`;
@@ -271,6 +266,9 @@ function handleEvent(input, state, slots) {
   if (event === "PreToolUse" && main && state.sage && input.tool_name === "SendMessage" && slots.endedLead(input.tool_input?.to)) {
     return deny(event, "message-ended-lead", `${input.tool_input.to} has ended or holds no lead slot, so a message would wake it with no slot, and the hook would refuse its writes. End its lead run, record a new one (${stateCommand("run add <T> --role lead")}) and start a fresh lead with the note in its brief.`);
   }
+  const hard = event === "PreToolUse" ? hardCheck(input, state, main, slots) : undefined;
+  if (hard?.hookSpecificOutput?.permissionDecision === "deny") return hard;
+  const asked = hard;
   const checked = event === "PreToolUse" ? (main ? chiefProblem(input) : agentWriteProblem(input, slots)) : undefined;
   const [cmd, sub, done] = event === "PreToolUse" && main ? optionsOf(chiefWriteWords(input)?.words ?? []).pos : [];
   if (cmd === "run" && sub === "done") chiefStops(input, slots, (start) => start.run === done);
@@ -291,10 +289,6 @@ function handleEvent(input, state, slots) {
     const ti = input.tool_input ?? {};
     const cwd = /^mcp__terminal__/.test(input.tool_name) && typeof ti.cwd === "string" ? ti.cwd : input.cwd ?? process.cwd();
     const commands = runFields(ti);
-    if (state.sage) for (const command of commands) {
-      const result = gitGate(event, command, state, cwd, false);
-      if (result?.hookSpecificOutput?.permissionDecision === "deny") return result;
-    }
     const problem = commands.map(command => agentProblem(command, cwd)).find(Boolean);
     if (problem) return deny(event, "agent-command", problem);
     const write = state.sage && ours ? readOnlyWrite(input.agent_type, commands, cwd) ?? helperRemoval(input, commands, cwd, slots) : undefined;
@@ -386,145 +380,26 @@ function handleEvent(input, state, slots) {
   if (SHELL_TOOLS.test(tool)) {
     const cwd = /^mcp__terminal__/.test(tool) && ti.cwd !== undefined ? ti.cwd : input.cwd ?? process.cwd();
     if (typeof cwd !== "string" || !cwd) return deny(event, "command-folder", "the command folder is not a path, so the hook cannot check this command.");
-    if (main && [...new Set(commandFields(ti))].filter(command => firstUpload(command) || firstMove(command)).length > 1) {
-      return deny(event, "first-upload-many", "the input names more than one first-upload command. Send one command so the user approves one destination.");
-    }
-    let answer;
     for (const command of new Set(runFields(ti))) {
-      const result = gitGate(event, command, state, cwd, main, input.session_id ?? null);
+      const result = main ? gitGate(event, command, state, cwd, input.session_id ?? null) : undefined;
       if (result?.hookSpecificOutput?.permissionDecision === "deny") return result;
-      answer ??= result;
     }
     const chief = main ? runFields(ti).map((command) => { try { return core.chiefShellProblem(command, cwd); } catch { return "the sage core cannot load, so the hook refuses this shell command of the chief. Reinstall or update the sage plugin."; } }).find(Boolean) : undefined;
     if (chief) return deny(event, "chief-command", chief);
-    return answer;
+    return asked;
   }
-  return undefined;
+  return asked;
 }
 
-function pushProblem(command, cwd, extra) {
-  if (commandPolicy.error) return "the command policy cannot load, so this push is refused.";
-  return commandPolicy.pushes.pushProblem(command, cwd, extra);
-}
 const gitThen = (text, word) => new RegExp(`\\b${word}\\b`, "i").test(/\bgit\b([\s\S]*)/i.exec(text)?.[1] ?? "");
 const pushText = (text) => gitThen(text, "push");
 const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
-
-function firstUpload(command) {
-  if (!/^[\w./= -]+$/.test(command)) return undefined;
-  const words = command.trim().split(/ +/);
-  if (words[0] !== "gh" || words[1] !== "api") return undefined;
-  const f = {};
-  for (let k = 2; k < words.length; k++) {
-    const w = words[k];
-    let key;
-    let value;
-    if (w === "--hostname") [key, value] = ["host", words[++k]];
-    else if (w === "-X" || w === "--method") [key, value] = ["method", words[++k]];
-    else if (w.startsWith("--method=")) [key, value] = ["method", w.slice(9)];
-    else if (w === "-f") [, key, value] = /^(ref|sha)=(.*)$/.exec(words[++k] ?? "") ?? [];
-    else if (!w.startsWith("-")) [key, value] = ["endpoint", w];
-    if (!key || key in f || value === undefined) return undefined;
-    f[key] = value;
-  }
-  const [, owner, repo] = /^repos\/((?!\.+\/)[\w.-]+)\/((?!\.+\/)[\w.-]+)\/git\/refs$/.exec(f.endpoint ?? "") ?? [];
-  const [, branch] = /^refs\/heads\/(main|master)$/.exec(f.ref ?? "") ?? [];
-  if (!repo || !branch || f.host !== "github.com" || f.method !== "POST" || !/^[0-9a-f]{40}$/.test(f.sha ?? "")) return undefined;
-  return { owner, repo, branch, sha: f.sha };
-}
-
-function githubGet(path) {
-  if (core.error) throw core.error;
-  const what = `gh api ${path}`, timeout = core.readTime(core.GH_READ_MS, what);
-  const env = { ...process.env, GH_HOST: undefined, GH_REPO: undefined, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
-  const r = spawnSync("gh", ["api", "--hostname", "github.com", "--include", path], { encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 256 * 2 ** 20, stdio: ["ignore", "pipe", "ignore"], env });
-  if (r.error) throw r.error.code === "ETIMEDOUT" ? core.timedOut(what, core.GH_READ_MS, timeout) : r.error;
-  const status = /^HTTP\/\S+ (\d{3})/.exec(r.stdout)?.[1];
-  if (!status) throw new Error("gh gave no HTTP status");
-  const at = r.stdout.search(/\r?\n\r?\n/);
-  return { status: Number(status), body: at < 0 ? "" : r.stdout.slice(at).trim() };
-}
 
 const quoted = (name) => `"${[...String(name).replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`‘-‟＂]/gu, "")].slice(0, 60).join("")}"`;
 const quotedWord = (word) => {
   const text = [...String(word).replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`‘-‟＂]/gu, "")];
   return `"${text.length <= 160 ? text.join("") : `${text.slice(0, 60).join("")}…${text.slice(-90).join("")}`}"`;
 };
-
-function json({ status, body }) {
-  if (status !== 200) return {};
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw new Error("GitHub's answer was not JSON");
-  }
-}
-
-const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-
-function firstCreation({ owner, repo, branch, sha }) {
-  const where = `github.com/${owner}/${repo}`;
-  const no = (why) => ({ decision: "deny", reason: `this command creates ${branch} on ${where}, and the hook asks the user only when GitHub shows that it is the first creation of ${branch} at one root commit: ${why}. ${TO_MAIN}` });
-  try {
-    const api = `repos/${owner}/${repo}/git`;
-    const ref = githubGet(`${api}/ref/heads/${branch}`);
-    if (ref.status !== 404) return no(`GitHub answered ${ref.status} for ${branch}, not 404 (no such branch)`);
-    const commit = githubGet(`${api}/commits/${sha}`);
-    const c = json(commit);
-    if (c.sha !== sha || !/^[0-9a-f]{40}$/.test(c.tree?.sha ?? "")) return no(`GitHub has no commit ${sha} in ${owner}/${repo} (answer ${commit.status}). Push it on a task branch first`);
-    if (!String(c.url).toLowerCase().startsWith(`https://api.github.com/repos/${owner}/${repo}/`.toLowerCase())) return no(`GitHub answered for another repository than ${owner}/${repo}, as for a renamed or moved repository. Use its current name`);
-    if (!Array.isArray(c.parents)) return no(`GitHub's answer for commit ${sha} has no list of parents`);
-    if (c.parents.length) return no(`commit ${sha} has a parent, so it is not one root commit`);
-    const tree = c.tree.sha === EMPTY_TREE ? { status: 200, body: '{"tree":[]}' } : githubGet(`${api}/trees/${c.tree.sha}?recursive=1`);
-    const t = json(tree);
-    if (!Array.isArray(t.tree)) return no(`GitHub did not give the files of commit ${sha} (answer ${tree.status})`);
-    const files = t.tree.filter((e) => e.type === "blob").length;
-    const top = t.tree.map((e) => String(e.path)).filter((p) => !p.includes("/"));
-    const more = top.length > 10 ? ` and ${t.truncated ? "more" : `${top.length - 10} more`}` : t.truncated ? " and more" : "";
-    const names = top.length ? `; top level: ${top.slice(0, 10).map(quoted).join(", ")}${more}` : "";
-    const count = files || t.truncated ? `${t.truncated ? "more than " : ""}${files} file${files === 1 && !t.truncated ? "" : "s"}` : "no files";
-    return { decision: "ask", reason: `this is the first creation of ${branch} on ${where}: GitHub has no ${branch}, and commit ${sha} is one root commit with ${count}${names}. The user must approve it. After this, sage tries to turn on branch protection for ${branch} (GitHub offers it for public repos, and for private repos on paid plans).` };
-  } catch (e) {
-    return no(`the check on GitHub failed (${e.message})`);
-  }
-}
-
-function firstMove(command) {
-  const [, owner, repo, branch] = /^gh repo edit github\.com\/((?!\.+\/)[\w.-]+)\/((?!\.+\/)[\w.-]+) --default-branch (main|master)$/.exec(command.trim()) ?? [];
-  return repo && { owner, repo, branch };
-}
-const MOVE_MOST = { commits: 20, branches: 5, pulls: 3 };
-function moveCheck({ owner, repo, branch }) {
-  const where = `github.com/${owner}/${repo}`;
-  const no = (why) => ({ decision: "deny", reason: `this command moves the default branch of ${where} to ${branch}, and the hook asks the user only when GitHub shows that ${branch} is one root commit, that another branch is the default branch, and that the repository is nearly empty: ${why}.` });
-  try {
-    const about = json(githubGet(`repos/${owner}/${repo}`));
-    if (typeof about.default_branch !== "string" || !about.default_branch) return no("GitHub gave no default branch");
-    if (String(about.full_name).toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return no(`GitHub answered for another repository than ${owner}/${repo}, as for a renamed or moved repository. Use its current name`);
-    if (/^(?:main|master)$/i.test(about.default_branch)) return no(`the default branch is already ${quoted(about.default_branch)}`);
-    const sha = json(githubGet(`repos/${owner}/${repo}/git/ref/heads/${branch}`)).object?.sha;
-    if (!/^[0-9a-f]{40}$/.test(sha ?? "")) return no(`GitHub has no ${branch}. Create it first: ${FIRST_FORM}`);
-    const { parents } = json(githubGet(`repos/${owner}/${repo}/git/commits/${sha}`));
-    if (!Array.isArray(parents)) return no(`GitHub's answer for commit ${sha} has no list of parents`);
-    if (parents.length) return no(`commit ${sha} has a parent, so ${branch} has history`);
-    const count = {};
-    for (const [name, path, most] of [
-      [`commits on ${quoted(about.default_branch)}`, `commits?sha=${encodeURIComponent(about.default_branch)}&`, MOVE_MOST.commits],
-      ["branches", "branches?", MOVE_MOST.branches],
-      ["open pull requests", "pulls?state=open&", MOVE_MOST.pulls],
-    ]) {
-      const list = json(githubGet(`repos/${owner}/${repo}/${path}per_page=${most + 1}`));
-      if (!Array.isArray(list)) return no(`GitHub gave no list of ${name}`);
-      if (list.length > most) return no(`the repository has more than ${most} ${name}, so it has history`);
-      count[name] = list.length;
-    }
-    const counts = Object.entries(count).map(([name, n]) => `${n} ${name}`).join(", ");
-    return { decision: "ask", reason: `this moves the default branch of ${where} from ${quoted(about.default_branch)} to ${branch}: ${branch} is one root commit, ${sha}, and GitHub shows ${counts}. The user must approve it. After it, the task's branch can be pushed and can open a pull request into ${branch}.` };
-  } catch (e) {
-    return no(`the check on GitHub failed (${e.message})`);
-  }
-}
-
 const READ_FORM = `node <path to skills/sage/sage.mjs> <${core.READ_LIST}> [--project <path>]`;
 const PLAIN = /^[\w./=:@,+-]+(?:[ \t]+[\w./=:@,+-]+)*$/;
 const fields = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(fields) : []);
@@ -558,9 +433,10 @@ function chiefMemoryWrite(input) {
   try {
     const config = resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"));
     const file = resolve(from(input.cwd ?? process.cwd(), path));
-    const [projects, project, memory, name, ...rest] = file.slice(config.length + 1).split(sep);
-    if (!file.startsWith(config + sep) || projects !== "projects" || memory !== "memory" || rest.length || !/^[^/\\]+\.md$/.test(name ?? "")) return false;
-    const real = realpathSync.native(config), parts = ["projects", project, "memory"];
+    const parts = file.slice(config.length + 1).split(sep), name = parts.pop();
+    const own = parts.length === 1 ? parts[0] === "plans" : parts.length === 3 && parts[0] === "projects" && parts[2] === "memory";
+    if (!file.startsWith(config + sep) || !own || !/^[^/\\]+\.md$/.test(name ?? "")) return false;
+    const real = realpathSync.native(config);
     for (let k = parts.length; k > 0; k--) {
       let at;
       try { at = realpathSync.native(join(config, ...parts.slice(0, k))); } catch { continue; }
@@ -872,6 +748,55 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
     });
   }
 }
+const READ_TOOLS = /^(?:Read|Grep)$/;
+const AGENT_STATE = ({ words, lead, text }) => lead ? `${text} A lead writes the logbook only with ${LEAD_FORM}. Report to the sage what else the logbook needs.`
+  : `"${words}" writes the logbook, or is not a read command of the state tool. Only the chief writes the logbook. An agent may run only ${READ_FORM}. Report what the logbook needs, and the chief records it.`;
+function hardCaller(input, main, slots) {
+  if (main || CHIEF.test(input.agent_type ?? "")) return { role: "chief", subagent: !main };
+  const helper = slots.helperFor(input.agent_id);
+  if (helper) return { role: helper.role, task: helper.task, run: helper.run };
+  if (input.agent_type === "sage:lead") return { role: "lead", ...(slots.leadOf(input.agent_id) ?? {}) };
+  const run = slots.runOf(input.agent_id)?.run, row = () => run && logbookOf(input.cwd).row(run);
+  return { role: OURS.test(input.agent_type ?? "") ? String(input.agent_type).slice(5).toLowerCase() : "agent", run, task: () => row()?.task, branch: () => row()?.branch };
+}
+function hardActs(input) {
+  const tool = input.tool_name ?? "", ti = input.tool_input ?? {}, cwd = input.cwd ?? process.cwd();
+  if (SHELL_TOOLS.test(tool)) {
+    const at = /^mcp__terminal__/.test(tool) && typeof ti.cwd === "string" && ti.cwd ? from(cwd, ti.cwd) : cwd;
+    return [...new Set(runFields(ti))].map((command) => ({ kind: "shell", command, cwd: at }));
+  }
+  if (FILE_TOOLS.test(tool)) return [{ kind: "write", paths: filePaths(ti), cwd }];
+  if (READ_TOOLS.test(tool)) return [{ kind: "read", paths: [tool === "Grep" ? ti.path || cwd : ti.file_path], cwd, search: tool === "Grep" }];
+  return [];
+}
+function hardCheck(input, state, main, slots) {
+  const ours = OURS.test(input.agent_type ?? ""), acts = (main ? state.sage : ours || state.sage) ? hardActs(input) : [];
+  if (!acts.length) return undefined;
+  const event = input.hook_event_name, writes = !READ_TOOLS.test(input.tool_name ?? "");
+  if (core.error) return writes ? deny(event, "hard-rules-missing", `the sage core cannot load (${core.error?.message ?? core.error}), so the hook cannot check the owner's four hard rules, and it refuses this call. Reinstall or update the sage plugin.`) : undefined;
+  const memory = (main || CHIEF.test(input.agent_type ?? "")) && chiefMemoryWrite(input) ? [dirname(from(input.cwd ?? process.cwd(), input.tool_input.file_path))] : [];
+  const session = input.session_id ?? null;
+  let caller;
+  try { caller = hardCaller(input, main, slots); } catch { caller = { role: main ? "chief" : "agent" }; }
+  const ctx = {
+    ...caller, env: process.env, roots: rootsOf(false), folders: { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }, plugin: ROOT, own: memory, ask: true, stateFix: AGENT_STATE,
+    pushHooks: { owner: session === undefined ? undefined : (dir, branch) => stateTool.branchBar(realpathSync.native(dir), branch, session), identity: (dir) => core.commitIdentity(stateTool.storeDir(dir)), stable: (dir) => core.stableOn(stateTool.storeDir(dir)) },
+  };
+  if (main && SHELL_TOOLS.test(input.tool_name ?? "") && [...new Set(commandFields(input.tool_input ?? {}))].filter((command) => core.firstUpload(command) || core.firstMove(command)).length > 1)
+    return deny(event, "first-upload-many", "the input names more than one first-upload command. Send one command so the user approves one destination.", 4);
+  let asked;
+  try {
+    for (const act of acts) {
+      const found = core.hardRule(act, ctx);
+      if (found?.decision === "deny") return deny(event, found.rule, found.reason, found.hard);
+      if (found) asked ??= decide(event, found.decision, found.reason);
+    }
+  } catch (e) {
+    const file = FILE_TOOLS.test(input.tool_name ?? "");
+    return writes ? deny(event, "hook-error", `the hook could not check this ${main ? "" : "agent's "}${file ? "file change" : "command"} (${e?.message ?? e}), so it refuses it.`) : undefined;
+  }
+  return asked;
+}
 function agentWriteProblem(input, slots) {
   const file = FILE_TOOLS.test(input.tool_name ?? "");
   if (!file && !SHELL_TOOLS.test(input.tool_name ?? "")) return undefined;
@@ -964,25 +889,10 @@ function commandFields(ti) {
 
 const runFields = (ti) => commandFields({ ...ti, description: undefined });
 
-function gitGate(event, command, state, cwd, main, session) {
-  const first = main ? firstUpload(command) : undefined;
-  if (first) {
-    const { decision, reason } = firstCreation(first);
-    return decision === "deny" ? deny(event, "first-upload", reason) : decide(event, decision, reason);
-  }
-  const move = main ? firstMove(command) : undefined;
-  if (move) {
-    const { decision, reason } = moveCheck(move);
-    return decision === "deny" ? deny(event, "default-branch-move", reason) : decide(event, decision, reason);
-  }
-  const owner = session === undefined ? undefined : (dir, branch) => stateTool.branchBar(realpathSync.native(dir), branch, session);
-  const identity = (dir) => core.commitIdentity(stateTool.storeDir(dir)), stable = (dir) => core.stableOn(stateTool.storeDir(dir));
-  const push = pushProblem(command, cwd, { owner, identity, stable });
-  if (push) return deny(event, "push", push);
+function gitGate(event, command, state, cwd, session) {
   const merge = mergeRun(command, cwd);
   if (!merge) return undefined;
   if (merge.problem) return deny(event, "merge-form", merge.problem);
-  if (!main) return deny(event, "agent-merge", "an agent never merges. Report the pull request as ready.");
   if (!state.autopilot) return deny(event, "autopilot-off", 'autopilot is off, so the user merges. Report the pull request as ready. The user turns it on with the message "autopilot on", alone.');
   if (stateTool.error) return deny(event, "merge-check-error", `the merge check refuses: it could not run (${stateTool.error?.message ?? stateTool.error}), so it refuses every merge. Tell the user.`);
   let verdict;
@@ -996,18 +906,7 @@ function gitGate(event, command, state, cwd, main, session) {
 }
 
 const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
-export function agentProblem(command, cwd, path = process.env.PATH ?? "") {
-  const rules = { pluginHomes: PLUGIN_HOMES };
-  try {
-    programsRun(command, cwd, path);
-  } catch (e) {
-    if (/\bgh(?:\.exe)?\b/i.test(bare(command))) return `${core.unreadable(e, "gh")} An agent runs gh reads, and of the writes only gh pr create, comment and edit.`;
-    return core.agentCommandProblem(command, cwd, path, rules);
-  }
-  const gh = core.ghRuns(command, cwd, path).find((run) => !core.agentGh(run));
-  if (gh) return core.agentGhWhy(gh);
-  return core.agentCommandProblem(command, cwd, path, rules);
-}
+export const agentProblem = (command, cwd, path = process.env.PATH ?? "") => core.agentGhProblem(command, cwd, path)?.text ?? core.agentCommandProblem(command, cwd, path, { pluginHomes: PLUGIN_HOMES });
 
 function readOnlyRole(agentType) {
   const role = String(agentType).replace(/^sage:/i, "").toLowerCase();
@@ -1080,16 +979,18 @@ const agentName = (raw) => String(raw ?? "").normalize("NFKC").replace(/\p{Cf}/g
 
 const decide = (event, decision, reason) => ({ hookSpecificOutput: { hookEventName: event, permissionDecision: decision, permissionDecisionReason: `sage: ${String(reason).replace(/\p{Cc}/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}` } });
 const RULES = new WeakMap();
-const deny = (event, rule, reason) => {
+const deny = (event, rule, reason, hard) => {
   const out = decide(event, "deny", reason);
-  RULES.set(out, rule);
+  RULES.set(out, { rule, hard });
   return out;
 };
 function keepRefusal(input, out, slots) {
   try {
     const helper = slots.helperFor(input.agent_id), lead = !helper && slots.leadOf(input.agent_id), mine = helper || lead || undefined;
     const role = helper ? helper.role : lead ? "lead" : agentEvent(input) ? String(input.agent_type ?? "").replace(OURS, "") : "main";
-    stateTool.keepRefusal(realpathSync.native(mine?.folder ?? input.cwd), { provider: "claude", event: input.hook_event_name, tool: input.tool_name, rule: RULES.get(out), role: /^[a-z][a-z-]{0,31}$/.test(role) ? role : "", task: mine?.task, run: mine?.run });
+    const { rule, hard } = RULES.get(out), command = SHELL_TOOLS.test(input.tool_name ?? "") ? runFields(input.tool_input ?? {})[0] : undefined;
+    const program = command === undefined || core.error ? "" : core.programWord(command, input.cwd ?? process.cwd());
+    stateTool.keepRefusal(realpathSync.native(mine?.folder ?? input.cwd), { provider: "claude", event: input.hook_event_name, tool: input.tool_name, rule, hard, program, role: /^[a-z][a-z-]{0,31}$/.test(role) ? role : "", task: mine?.task, run: mine?.run });
   } catch {}
 }
 
@@ -1624,14 +1525,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     try { commands = commandFields(input?.tool_input ?? {}); } catch {}
     const tools = (re) => re.test(input?.tool_name ?? "");
     const agentWrite = agentEvent(input) && (tools(FILE_TOOLS) || tools(SHELL_TOOLS));
-    const chiefFile = !agentEvent(input) && CHIEF.test(input?.agent_type ?? "") && tools(FILE_TOOLS);
+    const fileWrite = tools(FILE_TOOLS);
     let chiefWrite;
     try {
       chiefWrite = tools(SHELL_TOOLS) && shellWrite(input.tool_input ?? {}, input.cwd ?? process.cwd()) !== undefined;
     } catch {
       chiefWrite = tools(SHELL_TOOLS);
     }
-    if (input?.hook_event_name === "PreToolUse" && ((!commands && tools(SHELL_TOOLS)) || commands?.some(command => mentionsMerge(command) || pushText(command)) || agentWrite || chiefFile || chiefWrite || tools(AGENT_TOOLS) || (agentEvent(input) && tools(/^SendMessage$/)))) {
+    if (input?.hook_event_name === "PreToolUse" && ((!commands && tools(SHELL_TOOLS)) || commands?.some(command => mentionsMerge(command) || pushText(command)) || agentWrite || fileWrite || chiefWrite || tools(AGENT_TOOLS) || (agentEvent(input) && tools(/^SendMessage$/)))) {
       process.stdout.write(JSON.stringify(deny("PreToolUse", "hook-error", `the hook could not check this command (${e?.message ?? e}), so it refuses it. Tell the user.`)));
     } else if (input && ["SubagentStart", "SubagentStop", "PostToolUse", "PostToolUseFailure", "Stop"].includes(input.hook_event_name)) {
       process.stderr.write(`sage: agent slots could not be updated (${e?.message ?? e}); reserved capacity stays charged.\n`);

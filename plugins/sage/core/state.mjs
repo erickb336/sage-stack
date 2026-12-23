@@ -11,7 +11,7 @@ import { hostname, platform, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -20,7 +20,7 @@ import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, unreadFix, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
-import { TEAM, article } from "./role-policy.mjs";
+import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
@@ -49,7 +49,7 @@ import { DESIGN_OPTIONS, WORDS_MAX, answerOption, taskWord, withWords } from "./
 import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lintChange } from "./lint.mjs";
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
-import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
+import { BRANCH, ofTask, TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 import { updateLine } from "./plugin-update.mjs";
@@ -84,8 +84,6 @@ const NOT_CLEAN = ["checks-fail", ...FOUND];
 const CLEAN = Object.values(VERDICT).filter((k) => k !== "checks-pass");
 const REVIEWED = [...CLEAN, ...FOUND];
 const KINDS = [...Object.values(VERDICT), ...NOT_CLEAN];
-const CANDIDATES = ["implementer", "designer"];
-const WRITERS = [...CANDIDATES, "arena-judge"];
 const RUN_ROLES = [...ROLES];
 const CHECKERS = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review"];
 const STATES = Object.keys(NEXT);
@@ -236,8 +234,6 @@ const pagesDir = (project, task, env) => join(pagesRoot(project, env), task);
 const MESSAGE_MAX = 1024 * 1024;
 const FAILURE_MAX = 200;
 
-const BRANCH = /^(?![-./])(?!(?:refs|heads|remotes|origin)\/)(?!(?:main|master|HEAD)$)(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)|[/.]$))[A-Za-z0-9._/-]+$/i;
-const ofTask = (task, name) => BRANCH.test(name) && new RegExp(`^(?:[A-Za-z0-9_-]+/)?${task}(?:-[A-Za-z0-9._-]+)?$`, "i").test(name);
 const sameBranch = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
 const isCandidate = (run) => !!run.candidate && !!run.branch && CANDIDATES.includes(run.role);
 const arenaOpen = (task, runs) => task.state !== "abandoned"
@@ -983,7 +979,7 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
     return run;
   });
 }
-const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
+const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, hard: /^[1-4]?$/, program: /^(?:[a-z0-9][a-z0-9._+-]{0,31})?$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
 function keepRefusal(project, fields = {}, env = process.env) {
   const dir = storeDir(project, env);
   if (!existsSync(join(dir, "tasks.tsv")) || lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) return undefined;
@@ -2116,6 +2112,7 @@ const lostName = (file) => {
 const list = (s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []);
 const builds = (task) => list(task.route).includes("build");
 
+const TESTS_ON_MAC = "This project's full tests run on the Mac, not on GitHub (the owner's setting). There, a saved full pass of the exact commit stands for CI.";
 const ORDER = /^(\d+)\. /, RETIRED = /^\d+\. \[retired /, CHIEF_ONLY = /^\d+\. (?:\[retired [^\]]*\] )?\[chief only\] /;
 const FOR = /^\d+\. (?:\[retired [^\]]*\] )?\[(?:chief only|for: ([a-z, -]+))\] /;
 const ORDER_ROLES = ["chief", ...ROLES];
@@ -3234,7 +3231,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable|tests)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -3310,13 +3307,14 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review=, stable= and tests= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
       if (why) refuse(`the name "${visible(name)}" ${why}. Nothing changed.`);
       set.name = name || undefined;
     } else if (k === "lint_offer") set.lint_offer = v === "never" ? v : v === "ask" ? undefined : refuse(`lint_offer is never or ask, not "${visible(v)}". Nothing changed.`);
+    else if (k === "tests") set.tests = v === "mac" ? v : v === "github" ? undefined : refuse(`tests is mac or github, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_email") set.commit_email = !v ? undefined : COMMIT_EMAIL.test(v) ? v : refuse(`commit_email is one email address with no space, quote or $, such as 12345+name@users.noreply.github.com, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_name") set.commit_name = !v.trim() ? undefined : COMMIT_NAME.test(v.trim()) ? v.trim() : refuse(`commit_name is 1 to 100 characters with no control character, single quote, < or >, not "${visible(v)}". Nothing changed.`);
     else if (k === "docs_paths") {
@@ -3329,9 +3327,10 @@ function logbookConfig(dir, pairs) {
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}`;
-  return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}${next.tests === "mac" ? " tests=mac" : ""}`;
+  return [line, Object.hasOwn(set, "tests") && testsNote(set.tests === "mac"), Object.hasOwn(set, "archived") && archiveChange(dir, was.archived === true, set.archived === true)].filter(Boolean).join("\n");
 }
+const testsNote = (mac) => `From the next push or cycle, this project's full tests run on ${mac ? "the Mac" : "GitHub, or on the Mac when it has no CI"}. A result that a commit has stays valid. This changes nothing on GitHub by itself. Only after the owner said so in this chat, turn the repository's test workflows ${mac ? "off" : "on"} with gh workflow ${mac ? "disable" : "enable"} <workflow>. The money: GitHub runs the tests of a public project for free, and a private project has a free amount each month.`;
 function archiveChange(dir, was, archiving) {
   if (was === archiving) return `The project ${was ? "is archived already" : "is not archived"}, so archived=${was ? "yes" : "no"} changes nothing.`;
   const at = now(), runs = read(dir, "runs"), ended = archiving ? runs.filter((r) => r.status === "queued" || awaiting(dir, r)) : [];
@@ -4180,7 +4179,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       if (sub === "retire" || sub === "chief") return markOrder(dir, text, sub, id, more, opt.why);
       if (sub !== undefined) refuse(`standing takes add, retire or chief, not ${visible(sub)}. To read the orders, run sage standing with no word after it.`);
-      return opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text;
+      return [testsOnMac(dir) && TESTS_ON_MAC, opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text].filter(Boolean).join("\n\n");
     }
     case "task": {
       if (sub === "add") {

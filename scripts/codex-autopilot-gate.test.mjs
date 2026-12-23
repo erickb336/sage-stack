@@ -324,7 +324,7 @@ test("F-T663-21: the gate treats every run of merge.mjs as a merge: only the exa
     `"${process.execPath}" "${join(SCRATCH, "copy", "skills", "sage", "merge.mjs")}" 41 ${SHA}`]) {
     assert.equal(denied(await w.run(w.input(command))), FORM, command);
   }
-  assert.equal(denied(await w.run(w.input(COMMAND, { agent_id: "agent-1" }))), "sage: only the chief merges, not an agent. Report the pull request as ready", "a child");
+  assert.equal(denied(await w.run(w.input(COMMAND, { agent_id: "agent-1" }))), "sage: an agent never merges. Report the pull request as ready", "a child");
   assert.deepEqual([w.checks, permits()], [[], []]);
   assert.equal(denied(await w.run(w.input(`cat "${script}"`))), undefined, "a read of the file is no merge");
   assert.equal(denied(await w.run(w.input(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`))),

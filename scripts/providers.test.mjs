@@ -938,7 +938,7 @@ test("shared file and mode extraction refuses active edits when the file policy 
       const input = { hook_event_name: "PreToolUse", tool_name, cwd: f.dir, tool_input: { file_path: join(f.dir, "sample.txt"), notebook_path: join(f.dir, "sample.ipynb") } };
       const output = hook.handle(input, { sage: true }, {});
       assert.equal(output?.hookSpecificOutput?.permissionDecision, "deny", `${missing}: ${tool_name}`);
-      assert.match(output.hookSpecificOutput.permissionDecisionReason, /file policy cannot load/);
+      assert.match(output.hookSpecificOutput.permissionDecisionReason, missing.startsWith("core/") ? /file policy cannot load|^sage: the sage core cannot load .*so the hook cannot check the owner's four hard rules/ : /file policy cannot load/);
       assert.equal(hook.handle(input, { sage: false }, {}), undefined);
     }
     if (missing.startsWith("core/")) {
