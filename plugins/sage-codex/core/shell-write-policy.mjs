@@ -1,128 +1,16 @@
 import { flowOf, shellCommands, programsRun } from "./command-reader.mjs";
-import { OUTPUT_TARGETS, curlTargets, ghTargets, given, gitOutputEvidence, optionsOf, outputDispatchWrites } from "./output-writes.mjs";
+import { OUTPUT_TARGETS, curlTargets, ghTargets, given, gitOutputTargets, optionsOf } from "./output-writes.mjs";
 import { GIT_VALUE, gitSubcommand, programName } from "./command-policy.mjs";
-import { pythonRead } from "./python-read.mjs";
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-const CODE = /^-(?:[a-z]*[ce]|p|-eval|-print|command)$/;
 const POWERSHELL_WRITES = ["set-content", "out-file", "add-content", "copy-item", "move-item", "remove-item", "rename-item", "new-item", "ni", "sc", "ac", "del"];
-const WRITE_NAMES = new Set(["less", "tee", "cp", "mv", "rm", "rmdir", "ln", "link", "install", "touch", "dd", "truncate", "rsync", "sponge", "patch", "unlink", "shred", "tar", "unzip", ...POWERSHELL_WRITES]);
-const IN_PLACE = ["sed", "gsed", "perl", "ruby"], AWKS = ["awk", "gawk", "mawk", "nawk"], SORTS = ["sort", "gsort"];
-const READERS = /^(?:cat|grep|egrep|fgrep|rg|head|tail|wc|echo|printf|ls|diff|cut|stat|file|jq|cd|pushd)$/;
-const READER_OPTIONS = {
-  rg: {
-    shortRun: "z", shortValue: "ABCEdefgjmMrtT",
-    run: "pre pre-glob search-zip hostname-bin",
-    value: "regexp file dfa-size-limit encoding engine max-count regex-size-limit threads glob iglob ignore-file max-depth max-filesize type type-not type-add type-clear after-context before-context color colors context context-separator field-context-separator field-match-separator hyperlink-format max-columns path-separator replace sort sortr generate",
-  },
-  file: {
-    shortRun: "CzZ", shortValue: "efFmMP", prefixes: true,
-    run: "compile uncompress uncompress-noreport",
-    value: "magic-file exclude exclude-quiet files-from separator parameter",
-    flag: "help version brief checking-printout mime apple extension mime-type mime-encoding keep-going list dereference no-dereference no-buffer no-pad print0 preserve-date raw special-files no-sandbox debug",
-  },
-  diff: {
-    shortRun: "l", shortValue: "ACDFILSUWxX", prefixes: true,
-    run: "paginate",
-    value: "algorithm changed-group-format exclude exclude-from from-file horizon-lines ifdef ignore-matching-lines label line-format new-group-format new-line-format old-group-format old-line-format palette show-function-line starting-file tabsize to-file unchanged-group-format unchanged-line-format width",
-    flag: "color context unified binary brief ed expand-tabs forward-ed help ignore-all-space ignore-blank-lines ignore-case ignore-file-name-case ignore-space-change ignore-tab-expansion ignore-trailing-space inhibit-hunk-merge initial-tab left-column minimal new-file no-dereference no-ignore-file-name-case normal rcs recursive report-identical-files sdiff-merge-assist show-c-function side-by-side speed-large-files strip-trailing-cr suppress-blank-empty suppress-common-lines text unidirectional-new-file version -no-directory -presume-output-tty",
-  },
-};
-for (const options of Object.values(READER_OPTIONS)) {
-  options.run = new Set(options.run.split(" "));
-  options.value = new Set(options.value.split(" "));
-  options.names = [...options.run, ...options.value, ...(options.flag ?? "").split(" ")];
-}
-function readerRuns(name, args) {
-  if (!Object.hasOwn(READER_OPTIONS, name)) return false;
-  const options = READER_OPTIONS[name];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === "--") break;
-    if (arg.startsWith("--")) {
-      const equals = arg.indexOf("="), raw = arg.slice(2, equals < 0 ? undefined : equals);
-      let option = raw;
-      if (options.prefixes && !options.names.includes(raw)) {
-        const matches = options.names.filter(candidate => candidate.startsWith(raw));
-        if (matches.length === 1) option = matches[0];
-        else if (name === "diff" && (raw === "p" || raw === "pa")) option = "paginate";
-      }
-      if (options.run.has(option)) return true;
-      if (options.value.has(option) && equals < 0) i++;
-    } else if (arg.startsWith("-")) {
-      for (let k = 1; k < arg.length; k++) {
-        if (options.shortRun.includes(arg[k])) return true;
-        if (options.shortValue.includes(arg[k])) { if (k === arg.length - 1) i++; break; }
-      }
-    }
-  }
-  return false;
-}
-export const readerDispatch = entry => !entry.wrapper &&
-  readerRuns(programName(entry.run.word), entry.run.args);
+const AWKS = ["awk", "gawk", "mawk", "nawk"], SORTS = ["sort", "gsort"];
 function toFile({ operator: op, target: to }) {
   if (op === "<" || op === "<&" || (op === ">&" && /^(?:\d+-?|-)$/.test(to))) return false;
   return !/^\/dev\/(?:null|stdout|stderr)$/.test(to);
 }
-export function uniqWrites(words, base) {
-  const at = base.indexOf("uniq");
-  if (at < 0) return false;
-  if (at !== words.findIndex((w) => !FLOW_WORD.test(w) && !/^\w+=/.test(w)) || base.indexOf("uniq", at + 1) >= 0) return true;
-  let operands = 0, options = true;
-  for (let k = at + 1; k < words.length; k++) {
-    const w = words[k];
-    if (options && w === "--") options = false;
-    else if (options && /^(?:-[cdDiuz]*[fsw]|--(?:skip-fields|skip-chars|check-chars))$/.test(w)) k++;
-    else if (options && /^-./.test(w)) continue;
-    else if (/[$`*?[{]/.test(w)) return true;
-    else { operands++; options = false; }
-  }
-  return operands > 1;
-}
-const INTERPRETER = /^(?:node|deno|bun|python[\d.]*|perl|ruby|php|osascript|sh|bash|zsh|dash|ksh|fish|pwsh|powershell)$/;
-const runsCode = (words) => words.some((word, i) => INTERPRETER.test(programName(word)) && words.slice(i + 1).some((arg) => CODE.test(arg.toLowerCase())));
-const writesCode = (words) => words.some((word, i) => INTERPRETER.test(programName(word)) && words.slice(i + 1).some((arg) => CODE.test(arg.toLowerCase())) && !pythonRead(programName(word), words.slice(i + 1)));
-export function inlineCode(text) {
-  try {
-    return shellCommands(text).some(({ words }) => runsCode(words));
-  } catch {
-    return false;
-  }
-}
-const PLACED = new Set(["rm", "rmdir", "touch", "tee", "cp", "mv"]);
-function placedTargets(name, args) {
-  const end = args.indexOf("--"), options = end < 0 ? args : args.slice(0, end);
-  const operands = [...options.filter((a) => !a.startsWith("-")), ...(end < 0 ? [] : args.slice(end + 1))];
-  if (!operands.length || options.some((a) => /^-[^-]*t|^--t/.test(a))) return true;
-  return name === "cp" ? operands.slice(-1) : operands;
-}
-function writesIn({ words }, runs, placed) {
-  const low = words.map((w) => w.toLowerCase());
-  const base = words.map(programName);
-  const at = low.findIndex((w) => !/^\w+=/.test(w)), program = base[at] ?? "";
-  if (READERS.test(program) || program === "gh") return false;
-  if (program === "git") return /^(?:rm|mv)$/.test(gitSubcommand(words, at + 1));
-  const has = (names) => base.some((w) => names.includes(w) && runs.has(w));
-  return (
-    base.some((w) => WRITE_NAMES.has(w) && runs.has(w) && !(placed && PLACED.has(w))) || (runs.has("uniq") && uniqWrites(words, base)) ||
-    (has(IN_PLACE) && low.some((w) => /^-[a-z]*i|^--in-place/.test(w))) ||
-    (has(AWKS) && (low.includes("inplace") || words.some(awkWrites))) ||
-    (has(SORTS) && low.some((w) => /^-[a-z]*o|^--o/.test(w))) ||
-    (has(["find"]) && low.some((w, k) => /^-(?:delete|fprint|fprint0|fprintf|fls)$/.test(w) || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && !FIND_READS.test(programName(low[k + 1] ?? ""))))) ||
-    writesCode(words) ||
-    /^(?:eval|source|\.|exec)$/.test(base[low.findIndex((w) => !/^\w+=/.test(w))] ?? "")
-  );
-}
 const FIND_READS = /^(?:ls|cat|head|tail|wc|stat|grep|egrep|fgrep|echo|printf|jq|cut)$/;
-const AWK_RUNS = /\|&?\s*getline\b|\bsystem\s*\(/;
-const AWK_PRINTS = /\bprintf?\b[^;{}\n]*[>|]/;
-const awkWrites = (word) => {
-  const code = word.replace(/>>?\s*"\/dev\/(?:stdout|stderr|null)"/g, "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  let printed = code;
-  for (let last; last !== printed;) [last, printed] = [printed, printed.replace(/\([^()]*\)/g, "")];
-  return AWK_RUNS.test(code) || AWK_PRINTS.test(printed);
-};
 function modeTargets(name, args) {
   const operands = [];
   let reference = false;
@@ -260,20 +148,14 @@ function walkPath(path, links) {
 }
 const under = (path, folder) => path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 const meets = (path, folder) => path === folder || under(path, folder) || under(folder, path);
-function targetPaths({ target, dir, uncertainDirectory }, cwd, home) {
-  const word = home && /^~(?:\/|$)/.test(target) ? home + target.slice(1) : target;
-  if (uncertainDirectory || /[$`*?[\]{}~!]/.test(word)) return undefined;
-  return pathsOf(word, dir ?? cwd);
-}
 function pathsOf(word, dir, follow = true) {
   const written = isAbsolute(word) ? word : `${resolve(dir)}/${word}`;
   return [...new Set([resolve(written), written].flatMap((absolute) => [join(realPath(dirname(absolute)), basename(absolute)), ...(follow ? [realPath(absolute)] : [])]))];
 }
-function intoScratch(target, cwd, scratch, { home, guard = [] } = {}) {
-  const paths = scratch.length ? targetPaths(target, cwd, home) : undefined;
-  if (!paths) return false;
+export function scratchTarget(path, cwd, scratch) {
+  if (/[$`*?[\]{}~!]/.test(path)) return false;
   const project = mainCheckout(realPath(resolve(cwd)));
-  return paths.every((path) => !meets(path, project) && scratch.some((folder) => under(path, realPath(resolve(folder)))) && !inWorkTree(path, guard));
+  return pathsOf(path, cwd).every((at) => !meets(at, project) && scratch.some((folder) => under(at, realPath(resolve(folder)))));
 }
 const placesOf = (cwd, scratch, protect, project) => ({
   open: scratch.map((folder) => realPath(resolve(folder))),
@@ -302,10 +184,7 @@ function checkouts(cwd, scratch) {
   return folders;
 }
 const WALK_MAX = 2000;
-function inWorkTree(path, guard) {
-  const root = guard.map((folder) => realPath(resolve(folder))).find((folder) => path === folder || path.startsWith(folder + sep));
-  if (!root) return false;
-  for (let dir = path; dir.startsWith(root + sep); dir = dirname(dir)) if (existsSync(join(dir, ".git"))) return true;
+export function holdsWorkTree(path) {
   const folders = [path];
   for (let i = 0; i < folders.length; i++) {
     if (i === WALK_MAX) return true;
@@ -320,7 +199,6 @@ function inWorkTree(path, guard) {
 }
 export const projectCheckouts = (cwd, scratch = []) => checkouts(cwd, scratch).filter((dir) => existsSync(join(dir, ".git")));
 export const projectCheckout = (cwd) => { const main = mainCheckout(realPath(resolve(cwd))); return existsSync(join(main, ".git")) ? main : undefined; };
-export const holdsWorkTree = (path) => inWorkTree(path, [path]);
 function mainCheckout(folder) {
   for (let dir = folder; ; dir = dirname(dir)) {
     const marker = join(dir, ".git"), stat = statSync(marker, { throwIfNoEntry: false });
@@ -331,21 +209,6 @@ function mainCheckout(folder) {
     if (stat) return dir;
     if (dirname(dir) === dir) return folder;
   }
-}
-function inProject({ target, dir, uncertainDirectory }, cwd) {
-  if (/^~(?:\/|$)/.test(target)) return false;
-  if (/[$`]/.test(target) || (uncertainDirectory && !isAbsolute(target))) return true;
-  const cut = target.search(/[*?[{]/), literal = cut < 0 ? target : target.slice(0, target.lastIndexOf("/", cut) + 1);
-  const path = realPath(resolve(dir ?? cwd, literal || ".")), project = realPath(resolve(cwd));
-  return path === project || path.startsWith(project.endsWith(sep) ? project : project + sep);
-}
-export const commandWrites = (...args) => commandWritePart(...args) !== undefined;
-export const commandWritePart = (...args) => onePass(() => commandWriteHit(...args));
-function commandWriteHit(text, cwd, scratch = [], { readOnly = false, placed = false, home, guard, protect, known, project } = {}) {
-  if (typeof text === "string" && HOME_SET.test(text)) home = null;
-  if (protect) return protectedWrite(text, cwd, scratch, { home, protect, known, project });
-  const place = { home, guard }, part = writePart(text, cwd, scratch, { readOnly, placed, home, known }, place);
-  return part === undefined ? undefined : { part, ...(place.error ? { error: place.error } : {}) };
 }
 const inside = (dir, path) => (isAbsolute(path) || path.startsWith("~") ? path : join(dir, path));
 const each = (short, long) => (args) => { const { operands } = optionsOf(args, short, long); return operands.length ? operands : true; };
@@ -372,18 +235,15 @@ function patchTargets(args) {
   const output = given(values.o, values.output), dir = given(values.d, values.directory) ?? ".";
   return output !== undefined ? [output] : [operands.length ? inside(dir, operands[0]) : dir];
 }
-function findTargets(args) {
+function findStarts(args) {
   let k = 0;
   while (/^-[HLPO]/.test(args[k] ?? "") || args[k] === "-D") k += args[k] === "-D" ? 2 : 1;
-  const starts = [];
-  for (; k < args.length && !/^(?:-.|[(!])/.test(args[k]); k++) starts.push(args[k]);
-  const targets = [];
-  for (let i = k; i < args.length; i++) {
-    if (/^-(?:fprint|fprint0|fprintf|fls)$/.test(args[i])) targets.push(args[i + 1] ?? ".");
-    if (args[i] === "-delete" || (/^-(?:exec|execdir|ok|okdir)$/.test(args[i]) && !FIND_READS.test(programName(args[i + 1] ?? "")))) targets.push(...(starts.length ? starts : ["."]));
-  }
-  return targets;
+  const end = args.findIndex((arg, i) => i >= k && /^(?:-.|[(!])/.test(arg)), starts = args.slice(k, end < 0 ? undefined : end);
+  return starts.length ? starts : ["."];
 }
+const FIND_RUNS = /^-(?:exec|execdir|ok|okdir)$/;
+const findTargets = (args) => args.flatMap((arg, i) => /^-(?:fprint|fprint0|fprintf|fls)$/.test(arg) ? [args[i + 1] ?? "."]
+  : arg === "-delete" || (FIND_RUNS.test(arg) && !FIND_READS.test(programName(args[i + 1] ?? ""))) ? findStarts(args) : []);
 function inPlaceTargets(args) {
   let inPlace = false, code = false, k = 0;
   for (; k < args.length && args[k].startsWith("-") && args[k] !== "-"; k++) {
@@ -423,10 +283,9 @@ const WRITES = {
   ...Object.fromEntries(POWERSHELL_WRITES.map((name) => [name, name === "copy-item" ? copies("") : each()])),
   gh: ghTargets, curl: curlTargets, ...OUTPUT_TARGETS,
 };
-export const WRITE_PROGRAMS = [...new Set([...WRITE_NAMES, ...IN_PLACE, ...AWKS, ...SORTS, "find", "uniq", "git", ...Object.keys(WRITES)])].sort();
 const GLOB = "\u0001", UNKNOWN = "\u0002";
 function marked(arg, literal) {
-  if (literal === null) return UNKNOWN;
+  if (literal === null || arg.startsWith("{}")) return UNKNOWN;
   if (literal) return arg.startsWith("~") ? `./${arg}` : arg;
   const cut = arg.search(/[*?[{$`]/);
   return cut < 0 ? arg : arg.slice(0, cut) + (/[$`]/.test(arg[cut]) ? UNKNOWN : GLOB);
@@ -443,54 +302,29 @@ function knownPart(target, home) {
 function namedTargets(entry) {
   const { word, args, literals } = entry.run, name = programName(word);
   const known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
-  if (name === "git") return [...[gitTargets(known)].flat().map((target) => (target === true ? "." : target)), ...(gitOutputEvidence(entry)?.targets ?? [])];
+  if (name === "git") return [...[gitTargets(known)].flat().map((target) => (target === true ? "." : target)), ...gitOutputTargets(known)];
   const targets = Object.hasOwn(WRITES, name) ? WRITES[name](known) : [];
   return Array.isArray(targets) ? targets : [];
 }
-function protectedWrite(text, cwd, scratch, { home, protect, known, project = true }) {
-  if (typeof text !== "string") return undefined;
-  let evidence;
-  try {
-    evidence = programsRun(known ? literalNames(text, known) : text, cwd, undefined, { contextEvidence: true, redirectParts: true, ...(home !== undefined ? { home } : {}) });
-  } catch (error) {
-    return { part: text, error };
+function evidenceOf(text, cwd, { home, known }) {
+  if (HOME_SET.test(text)) home = null;
+  try { return { ...programsRun(literalNames(text, known), cwd, undefined, { contextEvidence: true, home }), home }; } catch { return { redirects: [], programs: [], home }; }
+}
+const WHOLE_WRITES = (name, args) => /^(?:g?rm|rmdir|g?mv|shred|find)$/.test(name) || (/^ch(?:mod|own|grp|flags)$/.test(name) && args.some((a) => /^-[^-]*R|^--recursive$/.test(a))) ||
+  (name === "rsync" && args.some((a) => /^--(?:del|delete|remove-source-files)/.test(a)));
+export const protectedWrite = (text, cwd, open, options) => onePass(() => writeHit(text, cwd, open, options));
+function writeHit(text, cwd, open, { protect, ...options }) {
+  const { redirects, programs, home } = evidenceOf(text, cwd, options), ready = placesOf(cwd, open, protect, false);
+  for (const redirect of redirects.filter(toFile)) {
+    const place = protectedHit({ ...redirect, target: marked(redirect.target, redirect.literal) }, cwd, open, { home, holds: false, ready });
+    if (place) return { part: `${redirect.operator} ${redirect.target}`, place };
   }
-  const place = (target) => protectedHit(target, cwd, scratch, { home, protect, project });
-  for (const redirect of evidence.redirects.filter(toFile)) {
-    const hit = place({ ...redirect, target: marked(redirect.target, redirect.literal !== false) });
-    if (hit) return { part: `${redirect.operator} ${redirect.target}`, place: hit };
-  }
-  for (const entry of evidence.programs) {
-    const link = /^(?:rm|unlink|grm|gunlink)$/.test(programName(entry.run.word));
-    const hit = namedTargets(entry).map((target) => place({ ...at(entry, target), link })).find(Boolean);
-    if (hit) return { part: [entry.run.word, ...entry.run.args].join(" "), place: hit };
+  for (const entry of programs) {
+    const { word, args } = entry.run, name = programName(word), link = /^(?:rm|unlink|grm|gunlink)$/.test(name), whole = WHOLE_WRITES(name, args);
+    const place = namedTargets(entry).map((target, i, all) => protectedHit({ ...at(entry, target), link }, cwd, open, { home, holds: whole && !(/^g?mv$/.test(name) && i === all.length - 1), ready })).find(Boolean);
+    if (place) return { part: [word, ...args].join(" "), place };
   }
   return undefined;
-}
-function writePart(text, cwd, scratch, { readOnly, placed, home, known }, place) {
-  const whole = String(text);
-  if (typeof text !== "string") return whole;
-  try {
-    if (known) text = literalNames(text, known);
-    const commands = shellCommands(text);
-    const evidence = programsRun(text, cwd, undefined, { contextEvidence: true, redirectParts: true, ...(home !== undefined ? { home } : {}) });
-    const runs = new Set(evidence.programs.map(({ run }) => programName(run.word)));
-    const command = commands.find((command) => writesIn(command, runs, placed));
-    if (command) return command.words.join(" ");
-    const placeWrites = (entry, i) => {
-      const name = programName(entry.run.word), wrapped = Boolean(evidence.programs[i - 1]?.wrapper);
-      if (placed && PLACED.has(name)) return wrapped || outsideScratch(placedTargets(name, entry.run.args), entry, cwd, scratch, place);
-      if (/^(?:chmod|chown|chgrp|chflags)$/.test(name)) return modeTargets(name, entry.run.args).some((target) => inProject(at(entry, target), cwd));
-      return outsideScratch(name === "gh" ? ghTargets(entry.run.args) : name === "curl" ? curlTargets(entry.run.args) : readOnly && name === "git" ? gitTargets(entry.run.args) : [], entry, cwd, scratch, place);
-    };
-    const redirect = evidence.redirects.find(r => toFile(r) && !intoScratch(r, cwd, scratch, place));
-    if (redirect) return `${redirect.operator} ${redirect.target}`;
-    const entry = evidence.programs.find((entry, i) => readerDispatch(entry) || writesCode([entry.run.word, ...entry.run.args]) || outputDispatchWrites(entry) || placeWrites(entry, i));
-    return entry && [entry.run.word, ...entry.run.args].join(" ");
-  } catch (error) {
-    place.error = error;
-    return whole;
-  }
 }
 const SED_FLAGS = new Set(["--quiet", "--silent", "--regexp-extended", "--separate", "--unbuffered", "--null-data", "--posix", "--debug", "--sandbox", "--follow-symlinks", "--binary"]);
 function sedTargets(args, bsd) {
@@ -576,123 +410,57 @@ export function literalNames(text, known = {}) {
   return out;
 }
 const at = ({ run, uncertainDirectory }, target) => ({ target, dir: run.dir, uncertainDirectory });
-export const scratchTarget = (path, cwd, scratch, guard = []) => intoScratch({ target: path }, cwd, scratch, { guard });
-const outsideScratch = (targets, entry, cwd, scratch, place) => targets === true || targets.some((target) => !intoScratch(at(entry, target), cwd, scratch, place));
-const RECURSIVE = /^-[^-]*[rR]|^--recursive$/;
-function inRunFolder({ target, dir, uncertainDirectory }, cwd, run, temp) {
-  if (!run || uncertainDirectory || /[$`*?[\]{}~!]/.test(target)) return false;
-  const absolute = resolve(dir ?? cwd, target);
-  return [join(realPath(dirname(absolute)), basename(absolute)), realPath(absolute)].every((path) => temp.some((folder) => {
-    const root = realPath(resolve(folder));
-    return under(path, root) && path.slice(root.length).split(sep).includes(run);
-  }));
-}
-export function removalOutsideRun(text, cwd, run, temp) {
-  let programs;
-  try { programs = programsRun(text, cwd, undefined, { contextEvidence: true }).programs; } catch { return String(text); }
-  for (const entry of programs) {
-    const name = programName(entry.run.word), args = entry.run.args, end = args.indexOf("--");
-    const targets = name === "rm" && (end < 0 ? args : args.slice(0, end)).some((a) => RECURSIVE.test(a)) ? placedTargets(name, args)
-      : name === "git" && gitSubcommand(args, 0) === "worktree" ? gitTargets(args, true) : [];
-    if (targets === true || targets.some((target) => !inRunFolder(at(entry, target), cwd, run, temp))) return [entry.run.word, ...args].join(" ");
-  }
-  return undefined;
-}
-export const destroyParts = (text, cwd, home, known) => onePass(() => destroyHit(text, cwd, home, known));
-function destroyHit(text, cwd, home, known) {
-  if (HOME_SET.test(text)) home = null;
-  let programs;
-  try { programs = programsRun(known ? literalNames(text, known) : text, cwd, undefined, { contextEvidence: true, ...(home !== undefined ? { home } : {}) }).programs; } catch (error) { return { error }; }
-  const parts = [];
-  for (const entry of programs) {
-    if (entry.wrapper) continue;
-    const { word, args, literals } = entry.run, name = programName(word), end = args.indexOf("--");
-    const known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
+const REMOVES = {
+  rm: (args) => { const { operands, values } = optionsOf(args); return values.r || values.R || values.recursive ? operands : []; },
+  mv: (args) => { const { operands, values } = optionsOf(args, "St", ["target-directory", "suffix"]); return given(values.t, values["target-directory"]) === undefined ? operands.slice(0, -1) : operands; },
+  find: (args) => args.some((arg, i) => arg === "-delete" || (FIND_RUNS.test(arg) && programName(args[i + 1] ?? "") === "rm")) ? findStarts(args) : [],
+  git: (args) => [gitTargets(args, true)].flat().filter((target) => target !== true),
+};
+export const destroyParts = (text, cwd, options) => onePass(() => {
+  const { programs, home } = evidenceOf(text, cwd, options);
+  return programs.filter(({ run, wrapper }) => !wrapper && Object.hasOwn(REMOVES, programName(run.word))).map((entry) => {
+    const { word, args, literals } = entry.run, name = programName(word), known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
     const sub = name === "git" ? gitSubcommand(args, 0) : "";
-    const targets = name === "rm" ? ((end < 0 ? args : args.slice(0, end)).some((a) => RECURSIVE.test(a)) ? placedTargets(name, known) : [])
-      : name === "mv" ? placedTargets(name, known) : name === "git" ? gitTargets(known, true) : [];
-    if (Array.isArray(targets) && !targets.length) continue;
-    const paths = targets === true ? [null] : targets.map((target) => {
-      const literal = knownPart(target, home);
-      return literal === undefined || (entry.uncertainDirectory && !isAbsolute(literal)) ? null : resolve(entry.run.dir ?? cwd, literal);
-    });
-    parts.push({ part: [word, ...args].join(" "), git: name === "git" && sub !== "worktree", paths: paths.includes(null) ? null : paths });
-  }
-  return { parts };
-}
+    const paths = REMOVES[name](known).map((target) => knownPart(target, home)).filter((path) => path !== undefined && (!entry.uncertainDirectory || isAbsolute(path)));
+    return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set(paths.map((path) => resolve(entry.run.dir ?? cwd, path)))] };
+  });
+});
 export const PATH_LIMIT = 4096;
 const WHOLE_READS = (name, args) => /^(?:rg|ag|ack|tar|bsdtar|zip|rsync|ditto)$/.test(name) ||
   (name === "find" && args.some((a) => /^-(?:exec|execdir|ok|okdir)$/.test(a))) ||
   (/^(?:e|f)?grep$/.test(name) && args.some((a) => /^-[^-]*[rR]|^--(?:recursive|dereference-recursive|directories=recurse)$/.test(a))) ||
   (/^(?:cp|gcp|scp)$/.test(name) && args.some((a) => /^-[^-]*[rRa]|^--(?:recursive|archive)$/.test(a)));
+const SEARCHES = /^(?:(?:e|f)?grep|rg)$/;
+function textWords(name, args) {
+  if (name === "git") return args.includes("commit") ? (i) => /^(?:-[a-zA-Z]*m|--message)$/.test(args[i - 1] ?? "") || args[i].startsWith("--message=") : () => false;
+  if (!SEARCHES.test(name)) return () => false;
+  const pattern = args.some((arg) => /^-[^-]*[ef]|^--(?:regexp|file)/.test(arg)) ? -1 : args.findIndex((arg) => !arg.startsWith("-"));
+  return (i) => i === pattern || /^(?:-[^-]*e|--regexp)$/.test(args[i - 1] ?? "");
+}
 export const protectedRead = (text, cwd, open, options) => onePass(() => readHit(text, cwd, open, options));
-function readHit(text, cwd, open, { home, protect, known, skip }) {
-  if (typeof text !== "string") return undefined;
-  if (HOME_SET.test(text)) home = null;
-  let evidence;
-  try {
-    evidence = programsRun(known ? literalNames(text, known) : text, cwd, undefined, { contextEvidence: true, redirectParts: true, ...(home !== undefined ? { home } : {}) });
-  } catch (error) {
-    return { part: text, error };
-  }
+function readHit(text, cwd, open, { protect, skip, ...options }) {
+  const { redirects, programs, home } = evidenceOf(text, cwd, options);
   const ready = placesOf(cwd, open, protect, false), seen = new Map();
   const hit = (target, holds) => {
     const key = JSON.stringify([target.target, target.dir, target.uncertainDirectory, holds]);
     if (!seen.has(key)) seen.set(key, protectedHit(target, cwd, open, { home, holds, ready }));
     return seen.get(key);
   };
-  for (const redirect of evidence.redirects) {
+  for (const redirect of redirects) {
     if (!/^(?:<|<>)$/.test(redirect.operator)) continue;
-    const place = hit({ ...redirect, target: marked(redirect.target, redirect.literal !== false) }, false);
+    const place = hit({ ...redirect, target: marked(redirect.target, redirect.literal) }, false);
     if (place) return { part: `${redirect.operator} ${redirect.target}`, place };
   }
-  for (const entry of evidence.programs) {
+  for (const entry of programs) {
     const { word, args, literals } = entry.run, name = programName(word);
-    if (entry.wrapper || /^(?:echo|printf|rm|grm|unlink|gunlink|rmdir)$/.test(name)) continue;
-    const whole = WHOLE_READS(name, args);
+    if (entry.wrapper || /^(?:echo|printf|rm|grm|unlink|gunlink|rmdir|test|\[|\[\[|ls|stat)$/.test(name)) continue;
+    const whole = WHOLE_READS(name, args), written = new Set(whole ? namedTargets(entry) : []), isText = textWords(name, args);
     for (const [i, arg] of args.entries()) {
       const value = /^--?[\w-]+=(.+)$/s.exec(arg)?.[1] ?? (arg.startsWith("-") ? undefined : arg);
-      if (value === undefined || value.length > PATH_LIMIT || skip?.(entry.run, i)) continue;
-      const place = hit(at(entry, marked(value, literals ? literals[i] : !/[*?[{$`~]/.test(value))), whole);
+      if (value === undefined || value.length > PATH_LIMIT || isText(i) || skip?.(entry.run, i)) continue;
+      const target = marked(value, literals ? literals[i] : !/[*?[{$`~]/.test(value)), place = hit(at(entry, target), whole && !written.has(target));
       if (place) return { part: [word, ...args].join(" "), place };
     }
   }
   return undefined;
-}
-export function gitDestroysWork(text, cwd, scratch = [], guard = []) {
-  try {
-    return programsRun(text, cwd, undefined, { contextEvidence: true }).programs.some((entry) => programName(entry.run.word) === "git" && outsideScratch(gitTargets(entry.run.args, true), entry, cwd, scratch, { guard }));
-  } catch {
-    return false;
-  }
-}
-
-const FLOW_WORD = /^(?:if|then|elif|else|fi|for|while|until|do|done|select|case|esac|function|time|coproc|\{|\}|\[\[|!)$/;
-const REDEFINES = /^(?:export|unset|readonly|declare|typeset|local|set|shopt|setopt|alias|unalias|hash|enable|builtin|command|eval|source|\.)$/;
-const GIT_READS = /^(?:log|show|status|diff|rev-parse)$/;
-const shellQuoted = (word) => (/^[\w./=:@%+,-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`);
-const plainReader = ({ words }, cwd, output) => output ? output.targets !== undefined :
-  (words[0] === "git" ? GIT_READS.test(words[1] ?? "") : READERS.test(words[0] ?? "") && !/^(?:cd|pushd)$/.test(words[0])) &&
-  !commandWrites(words.map(shellQuoted).join(" "), cwd);
-
-export function shellWriteEvidence(text, cwd, path) {
-  try {
-    const commands = shellCommands(text, { provenance: true });
-    const outputs = commands.map(({ words }) => gitOutputEvidence({ run: { word: words[0] ?? "", args: words.slice(1) } }));
-    const evidence = programsRun(text, cwd, path, { contextEvidence: true, redirectParts: true });
-    const writes = evidence.redirects.filter(toFile);
-    if (writes.some(r => r.uncertainDirectory || /[$`*?\[\]{}~!]/.test(r.target))) return { uncertain: true };
-    if (!commands.length || commands.some((c, i) => c.host || c.grouped || FLOW_WORD.test(c.words[0] ?? "") ||
-      REDEFINES.test(c.words[0] ?? "") || c.syntax.some(s => s.assignment) ||
-      c.wordLiterals.some(literal => !literal) || c.bodyLiterals.some(literal => !literal) || c.redirectLiterals.some(literal => !literal) ||
-      (c.words.length && !plainReader(c, cwd, outputs[i]) && !/^(?:cd|pushd)$/.test(c.words[0])) ||
-      (c.words[0] === "printf" && (c.words.slice(1).some(word => /^-v/.test(word)) ||
-        /%[^%]*n/.test(c.words[c.words[1] === "--" ? 2 : 1] ?? ""))))) return undefined;
-    if (evidence.programs.some(p => p.wrapper || p.uncertainDirectory)) return undefined;
-    const reads = evidence.programs.flatMap(({ run }) => /^(?:echo|printf)$/.test(run.word) ? [] :
-      [run.word, ...run.args].map(word => ({ word, dir: run.dir ?? cwd })));
-    reads.push(...evidence.redirects.filter(r => !toFile(r)).map(r => ({ word: r.target, dir: r.dir ?? cwd })));
-    return { reads, writes: [...writes.map(r => ({ word: r.target, dir: r.dir ?? cwd })),
-      ...outputs.flatMap(output => (output?.targets ?? []).map(word => ({ word, dir: cwd })))] };
-  } catch { return undefined; }
 }

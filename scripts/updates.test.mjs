@@ -100,7 +100,7 @@ test("in sage mode, the Claude hook lets the implementer and the designer save a
   }
   const watcher = `node /plugins/sage/core/updates.mjs ${pages} --since 1765720000000.5 --wait`;
   assert.equal(refusal("Bash", { command: watcher, run_in_background: true, timeout: 3600000 }, {}), undefined, "the chief's watcher");
-  assert.match(refusal("Write", { file_path: join(CWD, "a.txt"), content: "x" }, { agent_id: "a1", agent_type: "sage:ux-reviewer" }) ?? "", /changes no project files/, "the hook still reads these calls: a read-only role's write is refused");
+  assert.match(refusal("Write", { file_path: join(process.env.HOME, ".zshrc"), content: "x" }, { agent_id: "a1", agent_type: "sage:ux-reviewer" }) ?? "", /^sage: hard rule 1 /, "the hook still reads these calls: a write into the owner's settings is refused");
 });
 
 test("in sage mode, the Codex gate lets the implementer and the designer save an update in the pages folder, and the chief run its watcher", async (t) => {
@@ -121,5 +121,5 @@ test("in sage mode, the Codex gate lets the implementer and the designer save an
     assert.equal(await refusal("Bash", `cp /tmp/R12/shot.png ${pages}/updates/R12-1.png`, child(name)), undefined, `${name}: the picture`);
   }
   assert.equal(await refusal("Bash", `node /plugins/sage-codex/core/updates.mjs ${pages} --since 1765720000000.5`), undefined, "the chief's watcher");
-  assert.match(await refusal("apply_patch", note.replace(join(pages, "updates", "R12-1.txt"), "src/a.js"), child("sage_ux_reviewer_t1_r13")) ?? "", /changes no project files/, "the gate still reads these calls: a read-only role's edit is refused");
+  assert.match(await refusal("apply_patch", note.replace(join(pages, "updates", "R12-1.txt"), join(process.env.HOME, ".zshrc")), child("sage_ux_reviewer_t1_r13")) ?? "", /^sage: hard rule 1 /, "the gate still reads these calls: an edit of the owner's settings is refused");
 });

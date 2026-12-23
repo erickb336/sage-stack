@@ -176,8 +176,8 @@ test("the Claude hook prints its answer before the beat, so a beat that never re
     'fs.writeFileSync = function (path, ...rest) { if (String(path).includes("/live/C")) process.exit(0); return write.call(this, path, ...rest); };',
     "syncBuiltinESMExports();",
   ].join("\n"));
-  const out = claudeEvent({ ...w, env: { ...w.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` } }, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(w.project, "x"), old_string: "a", new_string: "b" } });
-  assert.equal(out?.hookSpecificOutput?.permissionDecision, "deny", "a chief in sage mode changes no files, and the deny is out before the beat");
+  const out = claudeEvent({ ...w, env: { ...w.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` } }, { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git stash drop" } });
+  assert.equal(out?.hookSpecificOutput?.permissionDecision, "deny", "hard rule 3 holds for the chief, and the deny is out before the beat");
 });
 
 test("a live folder that is a link gets no write, and the hook still allows the call", (t) => {

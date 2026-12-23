@@ -1,14 +1,14 @@
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { agentCommandProblem, BOARD_RUN, NO_PROCESS, TEMP } from "./agent-rules.mjs";
+import { agentCommandProblem, NO_PROCESS, TEMP } from "./agent-rules.mjs";
 import { programsRun } from "./command-reader.mjs";
 import { createCommandPolicy, programName, unreadable } from "./command-policy.mjs";
 import { agentGh, agentGhWhy, ghRuns, stateToolRun } from "./command-runs.mjs";
 import { firstCreation, firstMove, firstUpload, moveCheck, MOVE_NOTE, TO_MAIN } from "./first-upload.mjs";
-import { hardPlaces } from "./protected-places.mjs";
+import { BOARD, hardPlaces, LOGBOOK } from "./protected-places.mjs";
 import { createPushPolicy } from "./push-policy.mjs";
-import { commandWritePart, destroyParts, PATH_LIMIT, holdsWorkTree, placeHit, projectCheckout, projectCheckouts, protectedRead } from "./shell-write-policy.mjs";
+import { destroyParts, PATH_LIMIT, holdsWorkTree, placeHit, projectCheckout, projectCheckouts, protectedRead, protectedWrite } from "./shell-write-policy.mjs";
 import { leadRequest, notOnList } from "./lead-policy.mjs";
 import { WRITERS } from "./role-policy.mjs";
 import { formOf } from "./state-forms.mjs";
@@ -38,8 +38,9 @@ const ROOT_SEND = "no thread sends input to the session's main thread, because C
 const NO_ASK = (what, command) => `${what} comes only from the owner, and a Codex hook cannot ask the owner. Give the owner this command to run in a terminal: ${command.trim()}`;
 const KILLS = /^(?:pkill|killall|kill-port|fkill|launchctl)$/i;
 const SCRATCH_ROLES = new Set(["chief", "lead"]);
-const BOARD = "the board's state (~/.config/sage-board)", BOARD_FIX = "The board command's own output (board --ensure, the chat board) says what you need.";
-const OWNER_ONLY = (place) => place === "the logbook" ? "which only the state tool changes. The chief records it with the state tool; an agent puts it in its report."
+const BOARD_FIX = "The board command's own output (board --ensure, the chat board) says what you need.";
+const BOARD_PAIR = "it pairs the owner's browser with the board: --pair prints a one-time code for the owner's eyes only, and --link prints a one-time link that only the chief shows, in the chat. The owner runs --pair in a terminal, so give the owner the command. Run board --ensure without --link.";
+const OWNER_ONLY = (place) => place === LOGBOOK ? "which only the state tool changes. The chief records it with the state tool; an agent puts it in its report."
   : place === BOARD ? `which only the owner and the board command change. ${BOARD_FIX}` : "which only the owner changes. Ask the owner to make this change.";
 const NO_READ = (place) => `which holds a credential or a setting of the owner, so no agent and no chief reads it. ${place === BOARD ? BOARD_FIX : "Ask the owner for what you need; the state tool's sandbox command reads the sandbox settings."}`;
 
@@ -63,24 +64,31 @@ function setup(ctx) {
   return {
     ...ctx, env, home, own: (ctx.own ?? []).map((path) => realOf(resolve(path))),
     task: fact(ctx.task), branch: fact(ctx.branch),
-    rows: (cwd) => (rows ??= hardPlaces(ctx.roots ?? [], env, ctx.folders, { plugin: ctx.plugin, checkouts: checkoutsOf(cwd) })),
+    rows: (cwd) => (rows ??= hardPlaces(ctx.roots ?? [], env, ctx.folders, { plugin: ctx.plugin, checkouts: ctx.off ? [] : checkoutsOf(cwd) }).filter(({ place }) => !ctx.off || [LOGBOOK, BOARD].includes(place))),
   };
 }
 const checkoutsOf = (cwd) => { try { return projectCheckouts(cwd); } catch { return []; } };
 const asNames = (rows) => rows.map(({ place, path, name = place, prefix, inner }) => ({ path, name, prefix, inner }));
 const openOf = (rows, c) => [...rows.filter((row) => row.open).map((row) => row.path), ...c.own];
 
+const BOARD_RUN = ({ word, args }) => (basename(word) === "cli.mjs" || args.some((a) => /(?:^|\/)cli\.mjs$/i.test(a)) || /^(?:npm|pnpm|yarn|bun)$/.test(programName(word))) && args.includes("board");
 const boardRuns = new WeakMap();
 const boardConfig = (run, i) => {
   if (!boardRuns.has(run)) boardRuns.set(run, BOARD_RUN(run));
   return boardRuns.get(run) && (run.args[i - 1] === "--config" || run.args[i].startsWith("--config="));
 };
+const knownOf = (c) => ({ home: c.home, known: { HOME: c.home, TMPDIR: c.env.TMPDIR } });
 function settingsShell(command, cwd, c) {
-  const rows = c.rows(cwd), open = openOf(rows, c), known = { HOME: c.home, TMPDIR: c.env.TMPDIR };
-  const write = commandWritePart(command, cwd, open, { protect: asNames(rows.filter((row) => !row.open)), home: c.home, known, project: false });
-  if (write && !write.error) return answer(1, "settings-write", named(1, `${quoted(target(write.part))} writes into ${write.place}, ${OWNER_ONLY(write.place)}`));
-  const read = protectedRead(command, cwd, open, { home: c.home, protect: asNames(rows.filter((row) => row.read)), known, skip: boardConfig });
-  if (read && !read.error) return answer(1, "settings-read", named(1, `${quoted(target(read.part))} reads ${read.place}, ${NO_READ(read.place)}`));
+  const secret = c.role === "chief" && !c.subagent ? /^--pair(?:=|$)/ : /^--(?:pair|link)(?:=|$)/;
+  let runs = [];
+  try { runs = programsRun(command, cwd, c.env.PATH ?? ""); } catch {}
+  const pair = runs.find((run) => BOARD_RUN(run) && run.args.some((arg) => secret.test(arg)));
+  if (pair) return answer(1, "board-pair", named(1, `${quoted([pair.word, ...pair.args].join(" "))} is refused: ${BOARD_PAIR}`));
+  const rows = c.rows(cwd), open = openOf(rows, c);
+  const write = protectedWrite(command, cwd, open, { ...knownOf(c), protect: asNames(rows.filter((row) => !row.open)) });
+  if (write) return answer(1, "settings-write", named(1, `${quoted(target(write.part))} writes into ${write.place}, ${OWNER_ONLY(write.place)}`));
+  const read = protectedRead(command, cwd, open, { ...knownOf(c), protect: asNames(rows.filter((row) => row.read)), skip: boardConfig });
+  if (read) return answer(1, "settings-read", named(1, `${quoted(target(read.part))} reads ${read.place}, ${NO_READ(read.place)}`));
   return undefined;
 }
 function settingsFiles({ kind, paths = [], cwd, search = false }, c) {
@@ -144,11 +152,17 @@ const scratchTree = (root, checkout, c) => inScratch(root, c) && !taskHome(root,
 const scratchRepo = (tree, checkout, c) => Boolean(tree) && !(checkout && tree.root === realOf(checkout)) && scratchTree(tree.root, checkout, c);
 const ownPlace = (tree, checkout, cwd, c) => ownTree(tree, cwd, c) || scratchRepo(tree, checkout, c);
 const folderAt = (path) => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
-function removalPlace(target, cwd, c) {
+function pagesPlace(path, c) {
+  const folder = realOf(worktreeRoot(c.env)), [logbook, inner] = path === folder ? [] : within(path, folder) ? relative(folder, path).split(sep) : [];
+  return inner === "pages" || (logbook && !inner && existsSync(join(path, "pages"))) ? `the pages folder ${join(folder, logbook, "pages")}, which holds the owner's saved designs` : undefined;
+}
+function removalPlace(target, cwd, c, whole) {
   const path = realOf(target), checkout = projectCheckout(cwd), main = checkout && realOf(checkout), tree = workTreeOf(path), roots = checkoutsOf(cwd).map(realOf);
   if (main && within(main, path)) return `the project's checkout ${main}`;
   const git = [scratchRepo(tree, checkout, c) ? undefined : tree?.root, ...roots].filter(Boolean).map(commonDirOf).find((dir) => dir && (within(path, dir) ? folderAt(path) : within(dir, path)));
   if (git) return `the git folder ${git}, which holds the project's history`;
+  const pages = whole && pagesPlace(path, c);
+  if (pages) return pages;
   if (ownTree(tree, cwd, c)) return undefined;
   for (const root of roots) {
     if (root === main || ownTree({ root, linked: true }, cwd, c) || scratchTree(root, checkout, c)) continue;
@@ -158,23 +172,22 @@ function removalPlace(target, cwd, c) {
   if (within(folder, path)) return `the sage worktrees folder ${folder}`;
   if (inScratch(path, c)) return undefined;
   if (tree?.root === path) return `the work tree ${path}, which is not yours`;
+  if (whole && tree && !tree.linked && !roots.some((root) => within(path, root) && ownTree({ root, linked: true }, cwd, c))) return `files of the checkout ${tree.root}`;
   return holdsWorkTree(path) ? `${path}, which holds a work tree` : undefined;
 }
 function gitPlace(target, cwd, c) {
   const tree = workTreeOf(realOf(target)), checkout = projectCheckout(cwd);
   if (!tree || ownPlace(tree, checkout, cwd, c)) return undefined;
   if (checkout && tree.root === realOf(checkout)) return `the project's checkout ${tree.root}`;
-  if (tree.linked) return branchOf(tree.root) ? `the worktree ${tree.root}, which is not yours` : undefined;
+  if (tree.linked) return branchOf(tree.root) || !inTemp(tree.root) || taskHome(tree.root, checkout, c) ? `the worktree ${tree.root}, which is not yours` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }
 function destroyShell(command, cwd, c) {
-  const { parts = [] } = destroyParts(command, cwd, c.home, { HOME: c.home, TMPDIR: c.env.TMPDIR });
-  for (const { part, git, paths } of parts) {
-    const verb = git ? "throws away uncommitted work in" : "removes";
-    if (!paths) return answer(3, "destroy", named(3, `${quoted(part)} ${verb} a folder that the hook cannot tell (a variable, a pattern or a folder after a cd that it cannot follow), and it may hold the owner's work. Give each folder as a literal absolute path.`));
+  for (const { part, kind, form, paths } of destroyParts(command, cwd, knownOf(c))) {
+    if (kind === "stash" && /^(?:drop|clear)$/.test(form)) return answer(3, "destroy", named(3, `${quoted(part)} throws away stashed work, and every worktree of a repository shares one stash list. Leave the stash, or ask the owner.`));
     for (const path of paths) {
-      const place = git ? gitPlace(path, cwd, c) : removalPlace(path, cwd, c);
-      if (place) return answer(3, "destroy", named(3, `${quoted(part)} ${verb} ${place}. You may do this only in your own place: ${OWN(c)}. To remove a worktree, run git worktree remove <path> without --force: git refuses a worktree with changes. Else ask the owner.`));
+      const place = kind === "git" ? gitPlace(path, cwd, c) : removalPlace(path, cwd, c, kind === "rm");
+      if (place) return answer(3, "destroy", named(3, `${quoted(part)} ${kind === "git" ? "throws away uncommitted work in" : "removes"} ${place}. You may do this only in your own place: ${OWN(c)}. To remove a worktree, run git worktree remove <path> without --force: git refuses a worktree with changes. Else ask the owner.`));
     }
   }
   if (c.role === "chief") return undefined;
@@ -259,7 +272,7 @@ function shellRule(command, cwd, c) {
 
 export function hardRule(act, ctx = {}) {
   const c = setup(ctx);
-  if (act?.kind === "shell") return shellRule(act.command, act.cwd, c);
+  if (act?.kind === "shell") return ctx.off ? settingsShell(act.command, act.cwd, c) : shellRule(act.command, act.cwd, c);
   if (act?.kind === "write" || act?.kind === "read") return settingsFiles(act, c);
   if (act?.kind === "state") return stateRule(act.argv, c);
   if (act?.kind === "send") return act.owner ? answer(4, "root-send", ROOT_SEND) : undefined;

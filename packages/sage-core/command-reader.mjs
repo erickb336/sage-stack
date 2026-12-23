@@ -43,11 +43,11 @@ const KEYWORD = /^(?:!|\{|\}|if|then|elif|else|fi|while|until|do|done|esac|copro
 const LIST = /^(?:for|select|case)$/;
 const SHELLS = /^(?:sh|bash|zsh|dash|ksh|fish)$/;
 
-export function programsRun(command, cwd, path = process.env.PATH ?? "", { executableEvidence = false, redirectEvidence = false, contextEvidence = false, uncertainDirectory = false, redirectParts = false, home = process.env.HOME } = {}) {
-  const found = { redirects: [], contexts: [], redirectParts, home };
-  readPrograms(command, cwd, path, 0, found, uncertainDirectory);
+export function programsRun(command, cwd, path = process.env.PATH ?? "", { executableEvidence = false, contextEvidence = false, home = process.env.HOME } = {}) {
+  const found = { redirects: [], contexts: [], home };
+  readPrograms(command, cwd, path, 0, found);
   if (contextEvidence) return { programs: found.contexts, redirects: found.redirects };
-  return redirectEvidence ? found.redirects : found.contexts.filter(entry => executableEvidence || !entry.wrapper).map(entry => entry.run);
+  return found.contexts.filter(entry => executableEvidence || !entry.wrapper).map(entry => entry.run);
 }
 
 const NPM_OPTIONS = new Map([
@@ -307,12 +307,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
     return { states: [{ dir: nextDir, stack: nextStack, path, uncertainDirectory: nextUncertain }], status: negate && status !== undefined ? !status : status };
   };
   execute.redirects = (redirects, states) => {
-    for (const state of states) for (let index = 0; index < redirects.length; index++) {
-      const parts = found.redirectParts ? REDIRECT_PARTS.get(redirects)[index] : {};
-      const literal = found.redirectParts && REDIRECT_LITERALS.get(redirects)?.[index] === false ? { literal: false } : {};
-      found.redirects.push({ redirect: redirects[index], ...parts, ...literal, dir: state.dir,
-        ...(state.uncertainDirectory ? { uncertainDirectory: true } : {}) });
-    }
+    for (const { dir, uncertainDirectory } of states) for (const redirect of redirects) found.redirects.push({ ...redirect, dir, uncertainDirectory });
   };
   return walkFlow(FLOWS.get(commands), [{ dir, stack: null, path, uncertainDirectory }], execute);
 }
@@ -439,19 +434,12 @@ function program(word, dir, path, uncertain = false) {
 const FLOWS = new WeakMap();
 export const flowOf = (commands) => FLOWS.get(commands);
 const COMMAND_CONTEXT = new WeakMap();
-const REDIRECT_PARTS = new WeakMap(), REDIRECT_LITERALS = new WeakMap();
 
 export function shellCommands(src, { provenance = false } = {}) {
   const out = [], flow = { nodes: [] };
   FLOWS.set(out, flow);
   readCommands(src, 0, "", out, undefined, flow);
-  if (provenance) for (const command of out) {
-    const context = COMMAND_CONTEXT.get(command);
-    command.wordLiterals = context.wordLiterals;
-    command.bodyLiterals = context.bodyLiterals;
-    command.redirectLiterals = context.redirectLiterals;
-    command.redirectParts = REDIRECT_PARTS.get(command.redirects);
-  }
+  if (provenance) for (const command of out) command.wordLiterals = COMMAND_CONTEXT.get(command).wordLiterals;
   return out;
 }
 
@@ -467,9 +455,7 @@ function readCommands(src, i, close, out, host, flow) {
   };
   const fresh = () => {
     const command = { words: [], syntax: [], bodies: [], host, piped: false, grouped: false, writes: false, redirects: [], heredoc: false };
-    COMMAND_CONTEXT.set(command, { children: [], wordLiterals: [], bodyLiterals: [], redirectLiterals: [] });
-    REDIRECT_PARTS.set(command.redirects, []);
-    REDIRECT_LITERALS.set(command.redirects, COMMAND_CONTEXT.get(command).redirectLiterals);
+    COMMAND_CONTEXT.set(command, { children: [], wordLiterals: [] });
     return command;
   };
   let cmd = fresh();
@@ -483,15 +469,8 @@ function readCommands(src, i, close, out, host, flow) {
   const add = (text) => (word = (word ?? "") + text);
   const endWord = () => {
     if (word === undefined) return;
-    if (target === "body") {
-      cmd.bodies.push(word);
-      COMMAND_CONTEXT.get(cmd).bodyLiterals.push(literal);
-    }
-    else if (target) {
-      cmd.redirects.push(target + word);
-      REDIRECT_PARTS.get(cmd.redirects).push({ operator: target, target: word });
-      COMMAND_CONTEXT.get(cmd).redirectLiterals.push(literal);
-    }
+    if (target === "body") cmd.bodies.push(word);
+    else if (target) cmd.redirects.push({ operator: target, target: word, literal });
     else {
       if (!quoted && !cmd.words.length && /^(?:if|for|while|until|select|case)$/.test(word)) openScope("opaque");
       if (!quoted && !cmd.words.length && /^(?:fi|done|esac)$/.test(word) && flow.kind === "opaque") COMMAND_CONTEXT.get(cmd).closesScope = true;
@@ -701,7 +680,6 @@ function readBodies(src, i, heredocs, out) {
     }
     const body = lines.join("\n");
     cmd.bodies.push(body);
-    COMMAND_CONTEXT.get(cmd).bodyLiterals.push(!expand || !/[$`]/.test(body));
     if (expand) readExpanding(body, 0, "", out, { cmd, index: -1 });
   }
   return Math.min(i, src.length);

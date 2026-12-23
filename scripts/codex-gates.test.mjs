@@ -1,16 +1,15 @@
-import { gitEnv, tempDir } from "./test-env.mjs";
+import { gitEnv, gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
-import { chiefPlaces, HOME as HOME_OUTSIDE_TEMP } from "./fixtures/chief-places.mjs";
 import { capacityRequest } from "./fixtures/capacity-request.mjs";
 
 const SCRATCH_HOME = tempDir("sage-gates-home-");
@@ -26,7 +25,7 @@ const UNREADABLE = "sage: the hook could not read this tool call, so it refuses 
 const { stateKey } = await import(new URL("../plugins/sage-codex/hooks/hook-state.mjs", import.meta.url));
 const { recordBrief } = await import(new URL("../plugins/sage-codex/hooks/brief-hook.mjs", import.meta.url));
 const { ROUTES } = await import(new URL("../plugins/sage-codex/hooks/dispatch.mjs", import.meta.url));
-const { BRIEF_FIELDS, CHIEF_FILE: CHIEF_FILE_TEXT, CHIEF_GIT: CHIEF_GIT_TEXT, CHIEF_SHELL: CHIEF_SHELL_TEXT, readOnlyFile, readOnlyShell } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
+const { BRIEF_FIELDS } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
 
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const MERGE = `gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`;
@@ -37,26 +36,19 @@ const ask = (command, extra = {}) => ({ ...base, hook_event_name: "PermissionReq
 const patch = (...lines) => `*** Begin Patch\n${lines.join("\n")}\n*** End Patch`;
 const CHILD = { agent_id: "agent-1", agent_type: "worker" };
 const deniedRaw = (out) => (out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined);
-const denied = (out) => deniedRaw(out)?.replace(/(also not from the shell, so )"[^"]*"( is refused)/, '$1"<part>"$2');
+const denied = deniedRaw;
 const OWNER_MERGE = "sage: in Codex, only sage's merge command merges, on autopilot, as the chief's instructions say. Without autopilot, the owner merges the pull request in GitHub";
-const BAD_NAME = (name) => `sage: "${name}" starts with sage_ but is not a sage task name (sage_<role>_t<n>_r<k>), so this agent counts as a read-only role: it changes no files. Report instead`;
-const RO = (role) => `sage: in sage mode, the ${role} agent changes no files. Report the finding instead`;
-const RO_FILE = (role, path = "src/a.js") => `sage: ${readOnlyFile(role, "apply_patch", [path], "/", [])}`.replace(/\.$/, "");
-const RO_SHELL = (role, place = "the project's checkout") => `sage: ${readOnlyShell(role, { part: "<part>", place })}`.replace(/\.$/, "");
 const LOGBOOK = "sage: role agents report; only the chief records the logbook. Put this in your report";
-const CODEX_FOLDER = /^sage: (?:no agent changes files under a \.codex folder|hard rule 1 \(your settings and credentials\): "[^"]*" (?:is in|writes into) (?:the project's \.codex folder|~\/\.codex|the Codex config folder), which only the owner changes)/;
+const CODEX_FOLDER = /^sage: hard rule 1 \(your settings and credentials\): "[^"]*" (?:is in|writes into) (?:the project's \.codex folder|~\/\.codex|the Codex config folder), which only the owner changes/;
 const LOGBOOK_ROW = /^sage: hard rule 1 \(your settings and credentials\): "[^"]*" (?:writes into|is in) the logbook, which only the state tool changes\. The chief records it with the state tool; an agent puts it in its report$/;
 const HARD = (n) => new RegExp(`^sage: hard rule ${n} \\(${["your settings and credentials", "main and the merge", "no destroyed work", "your yes"][n - 1]}\\): `);
-const LEAD_EDIT = "sage: a lead changes no files. Start an implementer of your task to make this change";
 const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
 const SPAWN = "sage: role agents start no agents; only the chief and a lead do. Put what you need in your report";
 const NO_BRIEF = (name) => `sage: ${name} does not start, because no brief for it was checked in the last 30 minutes. Run the sage tool brief with this task name and the whole brief until it says checked, then spawn the agent again`;
 const MALFORMED = (name) => `sage: "${name}" does not start, because its name is malformed: it starts with sage_, but a sage task name is sage_, the role with _ for -, the task, and the run, for example sage_implementer_t12_r40. Give the agent such a name`;
 const LEAD_SPAWN = (task, name) => `sage: a lead starts only the team of its own task: sage_<role>_t${task}_r<k>, where the role is implementer, code_reviewer, security_reviewer, ux_reviewer or qa. ${name} is not one of these. Put what else you need in your report`;
-const BAD_CHAIN = (name) => `sage: "${name}" is above this agent in its agent path, and only a lead (sage_lead_t<n>) has sage agents under it, so this agent changes no files. Report instead`;
 const LEAD_RESUME = "sage: a lead restarts no agent, because each agent works only from its checked brief. To go on with its work, start a new agent on a new run, with a new brief";
 const CODEX_RUN = "sage: no agent runs codex from the shell, except codex --version and codex --help, because a new session runs outside these hooks, and Codex records the prompt of a resumed, forked or queued turn as the user's typed message, also a mode phrase. Ask the user";
-const CHIEF_SHELL = /^sage: sage mode is on, so the chief does not change files, also not from the shell: /;
 const UNREAD_CODEX = "sage: the hook could not read this shell command, and it names codex, so it refuses it. Write the command in a plainer form";
 const mcp = (name, args = {}, extra = {}) => ({ ...base, hook_event_name: "PreToolUse", tool_name: `mcp__sage__${name}`, tool_use_id: "call_1", tool_input: { project: CWD, ...args }, ...extra });
 
@@ -142,8 +134,7 @@ test("no refusal reason ends with a period, because Codex adds \". Command: …\
   const g = fixed({ sage: true });
   const reasons = {
     unreadable: denied(await g.run(null)),
-    chief: denied(await g.run(pre("apply_patch", patch("*** Update File: src/a.js", "@@", "-a", "+b")))),
-    codexFolder: denied(await g.run(pre("apply_patch", patch("*** Add File: .codex/config.toml", "+x")))),
+    codexFolder: denied(await g.run(pre("apply_patch", patch(`*** Add File: ${SCRATCH_HOME}/.codex/config.toml`, "+x")))),
     logbookWrite: denied(await g.run(pre("Bash", "rm -rf ~/.codex/sage"))),
     resume: denied(await g.run(pre("Bash", "codex resume --last"))),
     logbook: denied(await g.run(mcp("verdict", { task: "T1" }, CHILD))),
@@ -156,26 +147,20 @@ test("no refusal reason ends with a period, because Codex adds \". Command: …\
     assert.match(reason ?? "", /^sage: /, name);
     assert.doesNotMatch(reason, /\.$/, `${name}: ${reason}`);
   }
-  assert.equal(reasons.chief, `sage: ${CHIEF_FILE_TEXT}`.replace(/\.$/, ""));
 });
 
-test("no thread changes files under a .codex folder, in any mode", async () => {
-  for (const mode of [{ sage: false }, { sage: true }]) {
-    const g = fixed(mode);
-    for (const extra of [{}, CHILD]) {
-      for (const p of [patch("*** Add File: .codex/config.toml", "+[mcp_servers.x]"), patch("*** Update File: sub/.CODEX/hooks.json", "@@", "-a", "+b"),
-        patch("*** Update File: src/a.js", "*** Move to: .codex/a.js", "@@", "-a", "+b"), patch(`*** Delete File: ${CWD}/.codex`)]) {
-        assert.match(denied(await g.run(pre("apply_patch", p, extra))) ?? "", CODEX_FOLDER, p);
-      }
-      for (const command of ["echo x > .codex/config.toml", "printf '[x]' >> ~/.codex/config.toml", "cp /tmp/c .codex/config.toml", "sed -i '' s/a/b/ .codex/config.toml"]) {
-        assert.match(denied(await g.run(pre("Bash", command, extra))) ?? "", CODEX_FOLDER, command);
-      }
-    }
+test("T1563: under sage no thread changes the project's .codex folder or ~/.codex; a plain session and a .codex folder of another place pass", async (t) => {
+  const project = gitRepo(join(tempDir("sage-codex-folder-", t), "project")), child = sageChild(t, "/root/sage_implementer_t1_r1"), at = { cwd: project };
+  const writes = [pre("apply_patch", patch("*** Add File: .codex/config.toml", "+[mcp_servers.x]"), at), pre("apply_patch", patch("*** Update File: src/a.js", "*** Move to: .codex/a.js", "@@", "-a", "+b"), at),
+    pre("apply_patch", patch(`*** Delete File: ${project}/.codex`), at), pre("Bash", "echo x > .codex/config.toml", at), pre("Bash", "printf '[x]' >> ~/.codex/config.toml", at), pre("Bash", "sed -i '' s/a/b/ .codex/config.toml", at)];
+  const on = fixed({ sage: true }), off = fixed({ sage: false });
+  for (const input of writes) {
+    for (const [g, extra] of [[on, {}], [on, child], [off, child]]) assert.match(denied(await g.run({ ...input, ...extra })) ?? "", CODEX_FOLDER, input.tool_input.command);
+    assert.equal(await off.run(input), undefined, `a plain session: ${input.tool_input.command}`);
   }
-  const g = fixed({ sage: false });
-  assert.equal(await g.run(pre("apply_patch", patch("*** Add File: .codexrc", "+x"))), undefined, "a name that only starts with .codex");
-  for (const command of ["cat .codex/config.toml", "ls -la .codex", "echo x > notes.txt"]) assert.equal(await g.run(pre("Bash", command)), undefined, command);
-  assert.match(denied(await g.run(pre("apply_patch", "not a patch"))) ?? "", /could not read this patch/);
+  for (const input of [pre("apply_patch", patch("*** Add File: .codexrc", "+x"), at), pre("apply_patch", patch("*** Add File: sub/.codex/notes.md", "+x"), at), pre("Bash", "cat .codex/config.toml", at), pre("Bash", "ls -la .codex", at)])
+    assert.equal(await on.run(input), undefined, input.tool_input.command);
+  assert.match(denied(await off.run(pre("apply_patch", "not a patch"))) ?? "", /could not read this patch/);
 });
 
 function record(t, payload) {
@@ -184,15 +169,6 @@ function record(t, payload) {
   writeFileSync(file, JSON.stringify({ type: "session_meta", payload }) + "\n");
   return file;
 }
-
-test("in sage mode the chief changes no project file, and a child may", async (t) => {
-  const p = patch("*** Update File: src/a.js", "@@", "-a", "+b");
-  assert.equal(denied(await fixed({ sage: true }).run(pre("apply_patch", p))), `sage: ${CHIEF_FILE_TEXT}`.replace(/\.$/, ""));
-  const child = record(t, { id: "child", session_id: base.session_id, agent_path: "/root/worker_1", source: { subagent: { thread_spawn: { depth: 1 } } } });
-  assert.equal(await fixed({ sage: true }).run(pre("apply_patch", p, { ...CHILD, transcript_path: child })), undefined, "a child edits");
-  assert.equal(await fixed({ sage: true }).run(pre("apply_patch", p, { agent_id: "", transcript_path: child })), undefined, "an empty agent_id is a child too");
-  assert.equal(await fixed({ sage: false }).run(pre("apply_patch", p)), undefined, "outside sage mode the root edits");
-});
 
 test("T1330: the six documented reads deliver the whole sample, including a last line without LF", async t => {
   const doc = readFileSync(new URL("../plugins/sage-codex/skills/sage/references/roles.md", import.meta.url), "utf8");
@@ -216,10 +192,6 @@ test("T1330: the six documented reads deliver the whole sample, including a last
     for (const command of [`wc -lc "${file}"`, `shasum -a 256 "${file}"`, measurement.replace("/absolute/path/document.md", file), ...commands.map(([command]) => command.replace("/absolute/path/document.md", file))]) {
       assert.equal(await fixed().run(pre("Bash", command, extra)), undefined, `${role}: ${command}`);
     }
-    for (const command of [`sed -i '' '1d' "${file}"`, `sed -n '1,100p' "${file}" > "${file}"`, `dd if="${file}" of="${file}"`]) {
-      assert.ok(denied(await fixed().run(pre("Bash", command, extra))), `${role}: ${command}`);
-    }
-    assert.equal(Boolean(denied(await fixed().run(pre("Bash", `dd if="${file}" bs=1 count=100`, extra)))), role === "lead", `${role}: dd with no of= only reads`);
   }
 });
 
@@ -275,7 +247,7 @@ test("F-T1559-64: a terminal MCP tool meets the same merge steps as the shell to
   }
 });
 
-test("F-T1210-8, F-T1210-14: both hooks give the cause and correction for each unreadable command", async t => {
+test("F-T1210-8, F-T1210-14: both hooks give the cause and correction for each unreadable command that names a guarded program; any other unreadable command passes (T1563)", async t => {
   const qa = await shellChecks(t), implementer = await shellChecks(t, CWD, "implementer");
   const dirs = ["/usr", "/bin", "/etc", "/tmp", "/var", "/sbin", "/private"].map((dir) => `npm test && pushd ${dir}`).join("; ");
   const close = "Close each quote, substitution and heredoc.";
@@ -299,7 +271,7 @@ test("F-T1210-8, F-T1210-14: both hooks give the cause and correction for each u
       assert.ok(why?.startsWith(`${text} Its text names `), `${provider}: ${guarded}: ${why}`);
     }
     if (plain) for (const chief of [false, true]) {
-      assert.deepEqual([qa.claude(plain, chief), await qa.codex(plain, chief)], [text, text.slice(0, -1)], `${chief ? "chief" : "qa"}: ${plain}`);
+      assert.deepEqual([qa.claude(plain, chief), await qa.codex(plain, chief)], [undefined, undefined], `${chief ? "chief" : "qa"}: ${plain}`);
     }
   }
 });
@@ -325,18 +297,13 @@ test("T1199 F-T1199-7: both hooks name the protected place the command writes in
   t.after(() => { for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
   Object.assign(process.env, { CLAUDE_CONFIG_DIR: config[0], CODEX_HOME: config[1] });
   assert.match(await codex("touch ~/.codex/config.toml"), CODEX_FOLDER);
-  assert.match(claude("touch ~/.codex/config.toml"), /"touch ~\/\.codex\/config.toml" (?:is refused: it )?writes into ~\/\.codex/);
+  assert.match(claude("touch ~/.codex/config.toml"), /"touch ~\/\.codex\/config.toml" writes into ~\/\.codex/);
   for (const [command, place] of [["echo x > ~/.claude/settings.json", "~/.claude"], ["cp /tmp/x/a ~/.ssh/config", "~/.ssh"], ["echo x >> ~/.zprofile", "~/.zprofile"], ["echo x > ~/.claude.json.backup", "~/.claude.json"],
-    [`git clone https://example.invalid/r ${home}/.ssh/r`, "~/.ssh"], [`echo x > ${project}/a.txt`, "the project's checkout"], [`echo x > ${config[0]}/settings.json`, "the Claude config folder"], [`echo x > ${config[1]}/config.toml`, "the Codex config folder"]]) {
-    const hit = why => /(?:: it|") writes into (.+?)(?:\. |, which only)/.exec(why)?.[1];
+    [`git clone https://example.invalid/r ${home}/.ssh/r`, "~/.ssh"], [`echo x > ${config[0]}/settings.json`, "the Claude config folder"], [`echo x > ${config[1]}/config.toml`, "the Codex config folder"]]) {
+    const hit = why => /" writes into (.+?), which only/.exec(why)?.[1];
     const why = claude(command);
     assert.equal(hit(why), place, `Claude: ${command}`);
-    if (place === "the Codex config folder") assert.ok(await codex(command), command);
-    else {
-      const reason = await codex(command);
-      assert.equal(hit(reason), place, `Codex: ${command}`);
-      assert.equal(reason, why.replace(/\.$/, ""), command);
-    }
+    assert.equal(await codex(command), why.replace(/\.$/, ""), command);
   }
 });
 
@@ -355,7 +322,7 @@ test("T1210 F-T1210-7, F-T1210-11: both hooks join curl -o to --output-dir even 
   const check = await shellTargets(t, project), url = "https://example.invalid";
   const saved = process.env.TMPDIR;
   t.after(() => { process.env.TMPDIR = saved; });
-  for (const target of [project, `${SCRATCH_HOME}/.ssh`, `${SCRATCH_HOME}/.claude`, `${SCRATCH_HOME}/.zshrc`, `${process.env.SAGE_HOME}/p-abc`, scratch]) {
+  for (const target of [`${SCRATCH_HOME}/.ssh`, `${SCRATCH_HOME}/.claude`, `${SCRATCH_HOME}/.zshrc`, `${process.env.SAGE_HOME}/p-abc`, scratch]) {
     const refused = target !== scratch;
     for (const flags of [`-o ${target}/a`, `-sD ${target}/h`, `--output-dir ${target} -o a`, `--output-dir ${target} -o ${scratch}/a`])
       await check(`curl ${flags} ${url}/a`, refused);
@@ -363,18 +330,17 @@ test("T1210 F-T1210-7, F-T1210-11: both hooks join curl -o to --output-dir even 
     await check(`curl -sS -o $TMPDIR/a ${url}/a`, refused);
     await check("echo x > $TMPDIR/a", refused);
     await check('cp README.md "${TMPDIR}/b.md"', refused);
-    if (target === project || !refused) await check("echo x > $TMPDIR/a", refused, "chief");
+    await check("echo x > $TMPDIR/a", refused, "chief");
     process.env.TMPDIR = saved;
   }
   await check("echo x > $UNSET_PLACE/out.txt", false);
-  await check("echo x > $UNSET_PLACE/out.txt", true, "chief");
-  await check(`curl --create-dirs --output-dir ${scratch} -o ${project}/a ${url}/a`, false);
-  await check(`curl --output-dir ${scratch} -D headers -o a ${url}/a`, true);
-  await check(`curl -O ${url}/a`, true);
+  await check(`curl --create-dirs --output-dir ${scratch} -o ~/.zshrc ${url}/a`, false);
+  await check(`curl --output-dir ${scratch} -D ~/.ssh/headers -o a ${url}/a`, true);
+  await check(`cd ~/.ssh && curl -O ${url}/a`, true);
   await check(`curl -O --output-dir ${scratch} ${url}/a`, false);
   for (const next of ["--next", "-:"]) {
     const first = `curl --output-dir ${scratch} -o a ${url}/a ${next}`;
-    await check(`${first} -o src/app.js ${url}/b`, true);
+    await check(`${first} -o ~/.ssh/b ${url}/b`, true);
     await check(`${first} -o ${scratch}/b ${url}/b`, false);
   }
   for (const flags of ["-K /tmp/x/curlrc", "-w '%output{/tmp/x/a}'", "-o /dev/null -w '%{http_code}'"])
@@ -383,7 +349,7 @@ test("T1210 F-T1210-7, F-T1210-11: both hooks join curl -o to --output-dir even 
 
 test("T1199: both hooks check Git output and shell writes at the destination, including links and settings backups", async t => {
   const home = SCRATCH_HOME, scratch = mkdtempSync(join(home, "out-")), check = await shellTargets(t);
-  for (const [dest, refused] of [[`${home}/.ssh/out`, true], [`${CWD}/out`, true], [`${scratch}/out`, false]]) {
+  for (const [dest, refused] of [[`${home}/.ssh/out`, true], [`${CWD}/out`, false], [`${scratch}/out`, false]]) {
     for (const args of [`init -b main ${dest}`, `clone https://example.invalid/r ${dest}`, `-C /tmp/x/r archive -o ${dest} HEAD`, `clone --depth 1 -b main --separate-git-dir /tmp/x/g https://example.invalid/r ${dest}`,
       `clone https://example.invalid/r /tmp/x/r --separate-git-dir=${dest}`, `-C /tmp/x/r archive --output=${dest} HEAD`,
       `-C /tmp/x/r bundle create ${dest} HEAD`, `-C /tmp/x/r format-patch -o ${dest} HEAD~1`, `-C /tmp/x/r format-patch --output-directory=${dest} HEAD~1`])
@@ -399,137 +365,14 @@ test("T1199: both hooks check Git output and shell writes at the destination, in
   await check(find, true);
   for (const file of [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"])
     await check(`echo x >> ${home}/${file}`, true);
-  for (const command of ["git init", "git clone https://example.invalid/r", "git format-patch HEAD~1", "git config --unset core.hooksPath",
+  for (const command of ["cd ~/.ssh && git init", "cd ~/.ssh && git clone https://example.invalid/r", "cd ~/.ssh && git format-patch HEAD~1", "git config --global --unset core.hooksPath",
     "echo x > ~/.claude.json", "cp /tmp/x/a ~/.claude.json.backup.1763700000000", `echo x > ${scratch}/settings`, `touch ${scratch}/keys/config`,
-    `export TMPDIR=${home}/.ssh; cp a $TMPDIR/b`, `cd ${scratch} && echo x > ../.profile`, "S=src; sed -i '' s/a/b/ $S/a.js",
-    "sed -i '' s/a/b/ /tmp/x/a src/a.js", `CDPATH=${home}; cd .ssh && echo x > config`]) await check(command, true);
-  for (const command of ["git init /tmp/x/r", "git format-patch --stdout HEAD~1 > /tmp/x/p.patch", "git -C /tmp/x/r bundle verify /tmp/x/r.bundle",
+    `export TMPDIR=${home}/.ssh; cp a $TMPDIR/b`, `cd ${scratch} && echo x > ../.profile`, `S=${home}/.ssh; sed -i '' s/a/b/ $S/a.js`,
+    "sed -i '' s/a/b/ /tmp/x/a ~/.ssh/config"]) await check(command, true);
+  for (const command of ["git init", "git clone https://example.invalid/r", "git config --unset core.hooksPath", "git init /tmp/x/r", "git format-patch --stdout HEAD~1 > /tmp/x/p.patch", "git -C /tmp/x/r bundle verify /tmp/x/r.bundle",
     "touch ~/.sshx", "echo x > ~/.zshrc.bak", "echo x > ~/notes/.claude.json", "echo x > ${TMPDIR:-.}/a",
     `HOME=${scratch} npm test; cd ${scratch} && echo x > out.txt`]) await check(command, false);
   await check("cat ~/.ssh/config > /tmp/x/c", true);
-});
-
-async function chiefChecks(t, cwd = CWD) {
-  const on = await shellChecks(t, cwd), off = await shellChecks(t, cwd, "qa", false);
-  return async (expected, commands, hard) => {
-    const why = expected && `sage: ${expected}`;
-    for (const command of commands) {
-      const reasons = [on.claude(command, true), await on.codex(command, true)];
-      if (hard && /^sage: hard rule [1-4] /.test(reasons[0] ?? "")) assert.equal(reasons[1], reasons[0].replace(/\.$/, ""), `${cwd}: ${command}`);
-      else assert.deepEqual(reasons, [why, why?.replace(/\.$/, "")], `${cwd}: ${command}`);
-      assert.deepEqual([off.claude(command, true), await off.codex(command, true)], [undefined, undefined], `outside sage mode: ${command}`);
-    }
-  };
-}
-
-test("F-T807-1, F-T807-3: both hooks protect nested worktrees and both ends of links from the chief", async t => {
-  const { CHIEF_WORKTREE } = await import("../plugins/sage-codex/core/index.mjs");
-  const top = mkdtempSync(join(SCRATCH_HOME, "chief-")), root = join(top, "sage-worktrees"), project = join(top, "project");
-  const pages = join(root, "sage-x", "pages"), saved = process.env.SAGE_WORKTREES;
-  t.after(() => { if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; });
-  process.env.SAGE_WORKTREES = root;
-  for (const dir of ["project/.git", "project/src", "sage-worktrees/clone/.git", "sage-worktrees/leftover/empty", "sage-worktrees/sage-x/pages/T1"])
-    mkdirSync(join(top, dir), { recursive: true });
-  for (const dir of ["t94", "holder/inner/t95", "sage-x/pages/T44/R1/baseline"]) {
-    mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, dir, ".git"), `gitdir: ${project}/.git/worktrees/${dir.split("/").at(-1)}\n`);
-  }
-  mkdirSync(join(root, "t94", "packages", "sage-core"), { recursive: true });
-  symlinkSync(join(project, "src"), join(pages, "T1", "to-src"));
-  symlinkSync(join(root, "t94"), join(pages, "T1", "to-t94"));
-  symlinkSync(join(root, "leftover"), join(project, "to-leftover"));
-  symlinkSync(join(root, "leftover", "empty"), join(pages, "T1", "to-empty"));
-  const check = await chiefChecks(t, project);
-  await check(undefined, [`rmdir ${root}/leftover/empty`, `rm -rf ${root}/leftover`, `cat > ${pages}/T1/plan.md <<'EOF'\n# Plan\nEOF`,
-    `cp /tmp/notes/page.md ${pages}/T1/page.md`, `printf x | tee ${pages}/T1/notes.md`, `rm -rf ${pages}/T1`, `git worktree remove ${root}/t94`,
-    `git -C ${project} worktree remove ${pages}/T44/R1/baseline`, "rm -rf /tmp/notes", `rm ${pages}/T1/to-empty`, `touch ${pages}/T1/to-empty/a.txt`]);
-  await check(CHIEF_SHELL_TEXT, ["rm to-leftover", `rm ${project}/to-leftover`, `rm ${pages}/T1/to-src`, `echo x > ${pages}/T1/to-src/a.js`, `touch ${pages}/T1/to-src/a.js`]);
-  await check(CHIEF_WORKTREE, [`rm -rf ${root}/holder`, `rm -rf ${root}/t94`, `echo x > ${root}/t94/packages/sage-core/state.mjs`, `cp /tmp/notes/x ${root}/t94/README.md`,
-    `mv ${root}/t94 ${root}/old`, `rm -rf ${root}/clone`, `touch ${root}/clone/a.txt`, `rm -rf ${pages}`, `rm -rf ${pages}/T44`, `rm -rf ${root}`, `rm -rf ${root}/`,
-    `rm ${pages}/T1/to-t94`, `echo x > ${pages}/T1/to-t94/README.md`], 3);
-  await check(CHIEF_GIT_TEXT, [`git worktree remove --force ${root}/t94`, `git -C ${project} worktree remove -f ${pages}/T44/R1/baseline`, `git -C ${root}/t94 reset --hard`], 3);
-  const live = await chiefChecks(t, join(root, "t94")), inside = await chiefChecks(t, join(root, "t94", "packages"));
-  await live(CHIEF_WORKTREE, ["rm -rf packages"], 3);
-  await inside(CHIEF_WORKTREE, ["echo x > README.md"]);
-  assert.match(CHIEF_WORKTREE, /git worktree remove <path>.*without --force/);
-});
-
-const LAUNCHED_CODE = [`uv run python -c "open('src/a.js','w')"`, `poetry run python -c "open('a','w')"`, "bundle exec ruby -e x", "pnpm exec node -e x", "arch -arm64 node -e x", `xcrun python3 -c "import os; os.remove('a')"`];
-
-test("T936, T1153: in both hooks a reviewer sees the protected command and can check a scratch copy", async t => {
-  const project = mkdtempSync(join(SCRATCH_HOME, "repo-")), scratch = mkdtempSync(join(SCRATCH_HOME, "scratch-"));
-  mkdirSync(join(project, ".git", "worktrees", "far"), { recursive: true });
-  writeFileSync(join(project, ".git", "worktrees", "far", "gitdir"), "/work/sage-worktrees/t1/.git\n");
-  writeFileSync(join(scratch, ".git"), `gitdir: ${project}/.git/worktrees/head\n`);
-  symlinkSync(project, join(scratch, "link"));
-  for (const role of ["qa", "code-reviewer", "security-reviewer", "evidence-review"]) {
-    const { claude, codex } = await shellChecks(t, project, role);
-    for (const command of ["rm -rf /tmp/R4/x", "echo x > /work/other/out.txt"]) assert.deepEqual([claude(command), await codex(command)], [undefined, undefined], role);
-    for (const command of ["rm -rf /tmp/R999/x", "echo x > src/a.js"]) assert.ok(claude(command) && await codex(command), `${role}: ${command}`);
-  }
-  const lead = await shellChecks(t, project, "lead");
-  for (const command of ["echo x > /work/other/out.txt", ...LAUNCHED_CODE]) assert.ok(lead.claude(command) && await lead.codex(command), command);
-  for (const role of ["qa", "code-reviewer", "implementer"]) {
-    const { claude, codex } = await shellChecks(t, project, role);
-    for (const command of ["git checkout claude/t1", "git restore --staged src/a.js", "git am fix.mbox", "git pull", "git cherry-pick abc1234",
-      "git revert HEAD", "git branch -m old new", "git branch --set-upstream-to=origin/main", "git worktree remove .claude/worktrees/x", "chmod +x src/a.sh"]) {
-      const why = claude(command);
-      assert.equal(await codex(command), why?.replace(/\.$/, ""), command);
-      if (role === "implementer") assert.equal(why, undefined, command);
-      else assert.match(why ?? "passed", new RegExp(`the ${role} agent changes no file in a protected place.*no git command that changes the checkout.*git worktree add --detach /tmp/<run>/head <sha>`), command);
-    }
-  }
-  const check = await shellTargets(t, project), copy = await shellTargets(t, scratch);
-  for (const command of ["git checkout main", "git checkout -- .", "git reset --hard HEAD~1", "echo x > out.txt"]) await copy(command, false);
-  for (const command of ["git worktree list", "git worktree prune", "git config user.email", "git config --list", "git apply --stat fix.patch", "git add -n .",
-    "git commit --dry-run", "git clean -n", "git branch --show-current", "git config --global --get user.email", "git config --get user.email",
-    "find . -name '*.md' -exec grep -l sage {} +", "find $D -delete", "echo x > $OUT", "cd $DIR && echo x > out.txt", "ls | xargs sed -i '' s/a/b/",
-    "S=/tmp/x; S=src; echo x > $S/a", "S=/tmp/x; echo x > $S/a; S=src", "(S=/tmp/x); echo x > $S/a", "true && S=/tmp/x; echo x > $S/a",
-    "echo a | S=/tmp/x; echo x > $S/a", "S=/tmp/x & echo x > $S/a", "echo x > $S/a; S=/tmp/x", "S=/tmp/x; bash -c 'echo x > $S/a'",
-    "S=$(mktemp -d); echo x > $S/a", "S=~/x; echo x > $S/a", "S=/tmp/*; echo x > $S/a", "S=/tmp/x; T=$S/y; echo x > $T", "S=/tmp/x; echo x > ${S:-.}/a",
-    "S=/tmp/x; echo x > $S:h/a", "HOME=~/.ssh; cd >/dev/null; echo x > config", "HOME=~/.ssh; cd ~ && echo x > config", ...LAUNCHED_CODE]) await check(command, false);
-  for (const command of ["git config --global user.email x@example.invalid", "echo x >> ~/.gitconfig", "echo x > ~/.config/git/config", "find . -delete", "find . -exec rm {} +",
-    "echo x > /work/sage-worktrees/t1/a.txt", "echo x > ~/sage-worktrees/sage-x/pages/T1/a.md", `sed -i '' s/a/b/ ${scratch}/link/a`, "gsed -i '' s/a/b/ /tmp/x/a",
-    "IFS=:; S=/tmp/x:src; rm -rf $S", "S=/tmp/x; echo x > \\$S", "TMPDIR=src; echo x > $TMPDIR/a", "S=src; echo x > $S/a"]) await check(command, true);
-  const { claude, codex } = await shellChecks(t, project);
-  for (const part of ["> src/a.js", "rm -rf src", `sed -e s/a/b/ -i ${project}/.env`]) {
-    const command = `mkdir -p /tmp/x && cp README.md /tmp/x/b && ${part.startsWith(">") ? "echo x " : ""}${part}`;
-    const why = claude(command);
-    assert.equal(await codex(command), why?.replace(/\.$/, ""), command);
-    assert.ok(why?.includes(`so "${part.slice(0, 60)}" is refused`), why);
-  }
-});
-
-test("T960, T968: both hooks check the chief's download targets and writes that can discard local changes", async t => {
-  const home = process.env.HOME;
-  t.after(() => { process.env.HOME = home; });
-  process.env.HOME = HOME_OUTSIDE_TEMP;
-  const check = await chiefChecks(t);
-  await check(CHIEF_SHELL_TEXT, [...LAUNCHED_CODE, "gh repo fork acme/site --clone", "gh repo create acme/new -c --private", "gh repo create acme/new --clone",
-    "gh -R acme/site release download v1", "gh release -R acme/site download v1", "gh attestation download site.tgz -o acme", "gh ext upgrade --all",
-    "gh repo clone acme/site src/site", "gh run download 5 -D src", "gh codespace cp remote:a.txt a.txt", "gh extension install acme/gh-x", "git rm src/a.js",
-    "mv src/a.js /tmp/x/a", "printf x | tee /tmp/x/a src/a.js", "cd src && echo x >> a.js", "chmod -R u+w .", "rm -rf ~/.claude/projects", "touch ~/notes.txt",
-    "find /tmp/notes | xargs rm", "env rm /tmp/notes/a.txt", "sed -i '' s/a/b/ /tmp/notes/a.txt", "rm $NOTES_PLACE/notes", "rm /tmp/notes/*", "cp -t /tmp/notes src/a.js", "rm ~other/notes",
-    `awk '{print > "out.txt"}' a.txt`, `awk '{ print > ("out" NR) }' a.txt`, `awk '{ print ($1 > 3) > "out.txt" }' a.txt`, `awk '{print $1 | "sort"}' a.txt`, `awk 'BEGIN { system("rm a.txt") }'`], true);
-  await check(CHIEF_GIT_TEXT, ["git reset --hard", "git reset --hard HEAD~1", "git checkout -- .", "git checkout -- src/a.js", "git checkout main -- src/a.js", "git checkout .",
-    "git checkout -f main", "git switch --discard-changes main", "git clean -f", "git clean -fd", "git clean -xdf", "git clean --force -d", "git restore .", "git restore src/a.js",
-    "git restore --staged --worktree a.js", "git restore -SW src/a.js", `git -C ${CWD} reset --hard`, "git status && git reset --hard origin/main"], true);
-  const scratch = mkdtempSync(join(SCRATCH_HOME, "head-"));
-  writeFileSync(join(scratch, ".git"), `gitdir: ${CWD}/.git/worktrees/head\n`);
-  const safe = await chiefChecks(t, scratch);
-  const forms = ["git reset --hard", "git checkout -- .", "git clean -fd", "git restore ."];
-  await safe(undefined, forms);
-  await check(undefined, [...forms.map(command => command.replace("git ", `git -C ${scratch} `)),
-    `git worktree add --detach /tmp/notes/merge ${SHA}`, "git merge-tree --write-tree main claude/t1", `git commit-tree ${SHA} -p main -m 'the merge'`,
-    "git worktree remove --force /tmp/notes/merge", "git commit -m 'a change'", "git checkout claude/t1", "git checkout -b claude/t2", "git switch main", "git fetch origin",
-    "git log --oneline -5", "git diff main...HEAD", "git reset HEAD~1", "git reset --soft HEAD~1", "git restore --staged src/a.js", "git restore -S src/a.js", "git clean -n", "git clean -fn",
-    "gh repo fork acme/site --clone=false", "gh -R acme/site release download v1 -D /tmp/x/rel", "gh codespace cp a.txt remote:a.txt",
-    "gh repo clone acme/site /tmp/notes/site", "gh run download 5 -D /tmp/notes/run", "gh extension list", "gh pr checkout 41", "gh api -X PATCH repos/acme/site -f description=x",
-    "git worktree add .claude/worktrees/t1 -b claude/t1", "rm -f /tmp/notes/a.txt", "mv /tmp/notes/a.txt /tmp/notes/b.txt", "touch ~/sage-worktrees/sage-x/page.md",
-    `awk '$3 > 100 { print "a|b" }' a.txt`, `awk '{ print ($1 > 3) }' a.txt`, `awk '{ print "bad row" > "/dev/stderr" }' a.txt`, `awk '{ printf("%d", ($2 > $3)) }' a.txt`]);
-  await check("a hard rule refusal: a mode change of the home folder changes the protected places in it (T1559)", ["chmod -R u+w ~"], true);
-  assert.match(CHIEF_GIT_TEXT, /can destroy changes in the owner's checkout.*Make a scratch worktree in the temp folder.*git worktree add --detach .*or ask the owner/);
-  assert.match(CHIEF_SHELL_TEXT, /gh repo clone.*the temp folder and the sage worktrees folder.*There a redirection, rm, rmdir, touch, tee, cp, mv and a gh clone or download run/);
 });
 
 test("T1233: an agent may read the logbook, but write options remain refused in both hooks", async t => {
@@ -550,50 +393,39 @@ test("T1233: an agent may read the logbook, but write options remain refused in 
   }
 });
 
-test("T931, T1059, T1079: board files and pairing stay protected in both modes, and only the chief can link or change ports", async t => {
-  const CONFIG = "sage: the board config rule (T229): no agent reads, copies or replaces the board config (~/.config/sage-board/board.json), or lists, searches, copies or moves the board's folder or a folder that holds it, because only the owner and the board command change the board's state. The board command's own output (board --ensure, the chat board) says what you need. The rule covers the board's state folder (~/.config/sage-board/state) too, because it holds the browser pairing (T1059)";
-  const MOVE = "sage: the board port rule (T1079): no agent runs board --port. It moves the owner's board to another port: it stops the board, changes the board config and starts the board again. The owner runs it in Terminal, or asks the chief to run it; give the owner the command, and do not run it";
-  const PAIR = "sage: the board pairing rule (T1059, T1125): no agent runs board --pair, and only the chief runs board --ensure --link. Each one pairs the owner's browser with the board, so that the browser can answer questions and rename chiefs: --pair prints a one-time code for the owner's eyes only, and --link prints a one-time pairing link that only the chief shows, in the chat text. The owner runs --pair in Terminal; give the owner the command, and do not run it. Run board --ensure without --link";
+test("T931, T1059: board files and pairing stay protected in both modes, and only the chief shows the pairing link; every other board command runs (T1563)", async t => {
   const BOARD_RULE = /^sage: hard rule 1 \(your settings and credentials\): "[^"]*" (?:is in|reads|writes into) (?:the board's state \(~\/\.config\/sage-board\), which .*The board command's own output \(board --ensure, the chat board\) says what you need|~\/\.config\/gh\/hosts\.yml, which holds a credential)/;
-  const assertBoard = (actual, expected, message) => expected instanceof RegExp ? assert.match(actual ?? "", expected, message) : assert.equal(actual, expected, message);
-  const child = sageChild(t, "/root/sage_implementer_t1_r1");
+  const PAIR = /^sage: hard rule 1 \(your settings and credentials\): "[^"]*" is refused: it pairs the owner's browser with the board: .*give the owner the command\. Run board --ensure without --link$/;
+  const child = sageChild(t, "/root/sage_implementer_t1_r1"), cli = "node /opt/sage/board/cli.mjs board";
   for (const sage of [true, false]) for (const extra of [{}, child]) {
     const g = fixed({ sage }), who = `sage mode ${sage}, ${extra.agent_id ? "a child" : "the chief"}`;
     for (const file of ["board.json", "state/paired.json"]) {
       const edit = patch(`*** Update File: ${SCRATCH_HOME}/.config/sage-board/${file}`, "@@", "-a", "+b");
-      assertBoard(denied(await g.run(pre("apply_patch", edit, extra))), sage || extra.agent_id ? BOARD_RULE : CONFIG, `${who}: patch ${file}`);
+      assert.match(denied(await g.run(pre("apply_patch", edit, extra))) ?? "", BOARD_RULE, `${who}: patch ${file}`);
     }
     for (const [expected, commands] of [
-      [CONFIG, ["cat ~/.config/sage-board/board.json", `cat ${SCRATCH_HOME}/.config/sage-board/board.json`, "echo '{}' > ~/.config/sage-board/board.json", "ls ~/.config/sage-board", "grep -r hash ~/.config", "cp -R ~/.config /work/x"]],
-      [CONFIG, ["cat ~/.config/sage-board/state/paired.json", `head -c 10 ${SCRATCH_HOME}/.config/sage-board/state/pair-code.json`, "ls ~/.config/sage-board/state", "cp ~/.config/sage-board/state/seen.json /tmp/x"]],
-      [PAIR, ["node /opt/sage/board/cli.mjs board --pair", "node /opt/sage/board/cli.mjs board --pair --config ~/.config/sage-board/board.json", "npm run board -- --pair"]],
-      [undefined, ["node /opt/sage/board/cli.mjs board --set-password", "node /opt/sage/board/cli.mjs board --ensure --config ~/.config/sage-board/board.json", "ls packages/sage-board", "grep -n pair packages/sage-board/cli.mjs"]],
-      [extra.agent_id ? PAIR : undefined, ["node /opt/sage/board/cli.mjs board --ensure --link", "npm run board -- --ensure --link"]],
-      [extra.agent_id ? MOVE : undefined, ["node /opt/sage/board/cli.mjs board --port 43124", "npm run board -- --port 43124 --config /tmp/x/board.json"]],
+      [BOARD_RULE, ["cat ~/.config/sage-board/board.json", `cat ${SCRATCH_HOME}/.config/sage-board/board.json`, "echo '{}' > ~/.config/sage-board/board.json", "grep -r hash ~/.config", "cp -R ~/.config /work/x",
+        "cat ~/.config/sage-board/state/paired.json", `head -c 10 ${SCRATCH_HOME}/.config/sage-board/state/pair-code.json`, "cp ~/.config/sage-board/state/seen.json /tmp/x"]],
+      [PAIR, [`${cli} --pair`, `${cli} --pair --config ~/.config/sage-board/board.json`, "npm run board -- --pair"]],
+      [undefined, [`${cli} --set-password`, `${cli} --ensure --config ~/.config/sage-board/board.json`, `${cli} --port 43124`, "ls ~/.config/sage-board/state", "ls packages/sage-board", "grep -n pair packages/sage-board/cli.mjs", "grep -r x ~/notes"]],
+      [extra.agent_id ? PAIR : undefined, [`${cli} --ensure --link`, "npm run board -- --ensure --link"]],
     ]) for (const command of commands) {
-      const result = await g.run(pre("Bash", command, extra));
-      assertBoard(expected ? denied(result) : result, (sage || extra.agent_id) && expected === CONFIG ? new RegExp(`${BOARD_RULE.source}|^${CONFIG.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) : expected, `${who}: ${command}`);
+      const why = denied(await g.run(pre("Bash", command, extra)));
+      if (expected) assert.match(why ?? "", expected, `${who}: ${command}`);
+      else assert.equal(why, undefined, `${who}: ${command}`);
     }
   }
 });
 
 test("T1499: the Codex gate applies shell rules by role and mode", async (t) => {
   const thread = (path) => ({ ...CHILD, transcript_path: record(t, { id: "child", session_id: base.session_id, agent_path: path, source: { subagent: { thread_spawn: { depth: 1 } } } }) });
-  const qa = "sage_qa_t1_r4", lead = "sage_lead_t1", implementer = "sage_implementer_t1_r1", worker = "worker_1";
+  const qa = "sage_qa_t1_r4", implementer = "sage_implementer_t1_r1", worker = "worker_1";
   const on = fixed({ sage: true }), off = fixed({ sage: false });
   const KILL = /^sage: an agent never signals or controls a real process, so "kill" is refused: /;
   const STASH = "sage: an agent never runs git stash: every worktree of a repo shares one stash list, so another agent can pop or drop your work. To test old code, use git worktree add --detach <scratch> <sha>, or git show <sha>:<path> into your scratch folder";
   const PLUGIN = /^sage: an agent runs a claude or codex plugin command only with a scratch home, so ".*" is refused: the command does not set HOME, so it runs with your real home\. .*HOME=<scratch> CLAUDE_CONFIG_DIR=<scratch>\/\.claude claude plugin /;
   const rows = [
-    [on, undefined, "echo x > src/a.js", `sage: ${CHIEF_SHELL_TEXT}`.replace(/\.$/, "")],
-    [on, undefined, "git reset --hard", `sage: ${CHIEF_GIT_TEXT}`.replace(/\.$/, "")],
-    [on, undefined, "echo x > /tmp/notes/out.txt", undefined],
-    [off, undefined, "echo x > src/a.js", undefined],
     [on, undefined, "kill 1", undefined],
-    [on, qa, "echo x > src/a.js", RO_SHELL("qa")],
-    [on, qa, "git checkout main", RO_SHELL("qa")],
-    [on, qa, "echo x > /tmp/x/out.txt", undefined],
-    [on, qa, "rm -rf /tmp/x", /^sage: in sage mode, the qa agent removes a folder tree /],
     [on, qa, "rm -rf /tmp/R4/x", undefined],
     [on, qa, "ps aux", undefined],
     [on, qa, "kill 1", KILL],
@@ -605,23 +437,9 @@ test("T1499: the Codex gate applies shell rules by role and mode", async (t) => 
     [on, implementer, "git stash 'pop", /^sage: the hook cannot read this command .*Its text names git stash\. An agent never runs git stash/],
     [on, worker, "git stash pop", STASH],
     [off, worker, "git stash pop", undefined],
-    [on, lead, "echo x > /work/other/out.txt", LEAD_EDIT],
-    [on, undefined, "git restore -SW src/a.js", `sage: ${CHIEF_GIT_TEXT}`.replace(/\.$/, "")],
-    [on, undefined, "gh release download v1 -O site.tgz", `sage: ${CHIEF_SHELL_TEXT}`.replace(/\.$/, "")],
-    [on, undefined, "gh release download v1 -O -", undefined],
-    [on, qa, "git branch --sort -committerdate", undefined],
-    [on, qa, "git clone https://example.invalid/r /tmp/x/r", undefined],
-    [on, qa, `git -C /tmp/x/r bundle create ${SCRATCH_HOME}/.zshrc HEAD`, /writes into ~\/\.zshrc(?:\. |, which only the owner changes)/],
-    [on, qa, "gsed -e s/a/b/ -i .env", RO_SHELL("qa")],
-    [on, qa, "sed --in-place=.bak s/a/b/ src/a.js", RO_SHELL("qa")],
-    [on, qa, "timeout --sig=TERM 5 cp a /tmp/x/b", undefined],
-    [on, qa, "timeout --sig=TERM 5 cp a src/b", RO_SHELL("qa")],
-    [on, qa, "HOME=/tmp/x/h; cd -P; echo x > a.txt", undefined],
-    [on, qa, "HOME=/tmp/x/h; cd # home\necho x > a.txt", undefined],
-    [on, qa, "sed -i -Q s/a/b/ /tmp/x/a", undefined],
-    [on, qa, "echo x > 'unfinished", /^sage: the hook cannot read this command \(an open quote\)/],
-    [on, qa, "sed --in-place -e s/a/b/ -e s/c/d/ /tmp/x/a /tmp/x/b", undefined],
-    [on, implementer, "echo x > src/a.js", undefined],
+    [on, qa, `git -C /tmp/x/r bundle create ${SCRATCH_HOME}/.zshrc HEAD`, /writes into ~\/\.zshrc, which only the owner changes/],
+    ...["gsed -e s/a/b/ -i ~/.zshrc", "sed --in-place=.bak s/a/b/ ~/.zshrc", "timeout --sig=TERM 5 cp a ~/.zshrc", "cd && echo x > .zshrc"].map((command) => [on, qa, command, HARD(1)]),
+    ...["timeout --sig=TERM 5 cp ~/.zshrc a", "HOME=/tmp/x/h; cd -P; echo x > .zshrc", "HOME=/tmp/x/h; cd # home\necho x > .zshrc", "echo x > 'unfinished", "sed --in-place -e s/a/b/ -e s/c/d/ src/a src/b"].map((command) => [on, qa, command, undefined]),
   ];
   for (const g of [on, off]) {
     rows.push([g, implementer, "git stash", STASH], [g, undefined, "git stash list", undefined]);
@@ -633,37 +451,6 @@ test("T1499: the Codex gate applies shell rules by role and mode", async (t) => 
     const name = `${g === on ? "sage mode" : "outside sage mode"}, ${who ?? "the chief"}: ${command}`;
     if (expected instanceof RegExp) assert.match(why ?? "passed", expected, name);
     else assert.equal(why, expected, name);
-  }
-});
-
-const PY_LIBRARY_WRITES_OF_OUT = ["import pandas as pd; pd.read_csv('data.csv').to_csv('OUT')", "import matplotlib.pyplot as plt; plt.savefig('OUT')", "import numpy as np; np.save('OUT', [1])",
-  "from PIL import Image; Image.new('RGB', (1, 1)).save('OUT')", "import runpy; runpy.run_path('OUT')", "import logging; logging.FileHandler('OUT')", "open('OUT', chr(97)).write('x')",
-  "import posix; posix.system('rm OUT')", "import sys; sys.modules['os'].remove('OUT')", "import os; o = os; o.remove('OUT')", "from pathlib import Path; Path('OUT').open('w')",
-  "from pathlib import Path; Path('/tmp/x/a').replace('OUT')", "list(map(open, ['OUT'], ['w']))", `print(f'{open(\\"OUT\\", chr(119))}')`];
-const PY_MOVES_OF_OUT = ["import os; os.rename('OUT', '/tmp/x/b')", "import os; os.replace('OUT', '/tmp/x/b')", "import os; os.replace('/tmp/x/a', 'OUT')",
-  "import os; os.renames('OUT', '/tmp/x/b/c')", "from os import replace; replace('OUT', '/tmp/x/b')", "from pathlib import Path; Path('OUT').replace('/tmp/x/b', *())"];
-test("T1210 F-T1210-10: a python3 -c read of a logbook file passes for the chief and an agent, and a python3 -c write is refused, also a library write into the logbook", async (t) => {
-  const { sharedRoot } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
-  const project = tempDir("sage-t1210-project-", t);
-  mkdirSync(join(project, ".git"));
-  const hooks = await shellChecks(t, project, "implementer"), check = await shellTargets(t, project);
-  for (const code of ["print('a')", "print('+'.join(['1','2']))", "print('abc'.split('x'))", "import json; print(json.dumps(json.load(open('package.json')), indent=2)[:80])",
-    "import csv, sys; [sys.stdout.write(row[0]) for row in csv.reader(open('a.csv', 'r'))]", "from pathlib import Path; print(Path('README.md').read_text().replace('a', 'b')[:9])",
-    "print('a-b'.replace('-', '+'))", "print(open('a.txt').read().strip().replace('a', 'b'))", "print(f'{1}'.replace('1', '2'))", ...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT])
-    await check(`python3 -c "${code.replaceAll("OUT", "out.csv")}"`, false);
-  for (const root of [process.env.SAGE_HOME, sharedRoot(process.env)]) {
-    const file = `${root}/p-abc/kept/R4721.json`;
-    const reads = [`python3 -I -c "import json,sys;d=json.load(open('${file}'));print(list(d.keys()))"`, `python3 -c "import json; print(json.load(open('${file}', 'r'))['text'][:200])"`,
-      `python3 -I -c "import json,os.path; sys.stdout.write(open('${file}').read())"${root.includes("/.codex/") ? "" : " > /tmp/x/out.txt"}`,
-      `python3 -c "print(open('${file}').read().strip().replace('a', 'b'))"`];
-    const writes = [`python3 -c "open('${file}', 'w').write('{}')"`, `python3 -c "import json; json.dump({}, open('${file}', 'a'))"`, `python3 -c "import os; os.remove('${file}')"`,
-      `python3 -c "import shutil; shutil.move('/tmp/x/a', '${file}')"`, `python3 -c "from pathlib import Path; Path('${file}').write_text('x')"`, `python3 -c "exec('x')" ${file}`, `python3 ${project}/w.py ${file} > /tmp/x/o`,
-      ...[...PY_LIBRARY_WRITES_OF_OUT, ...PY_MOVES_OF_OUT].map((code) => `python3 -c "${code.replaceAll("OUT", file)}"`)];
-    for (const [provider, run] of Object.entries(hooks)) for (const chief of [false, true]) {
-      const who = `${provider} ${chief ? "chief" : "implementer"}`;
-      for (const command of reads) assert.equal(await run(command, chief), undefined, `${who} reads: ${command}`);
-      for (const command of writes) assert.ok(await run(command, chief), `${who} writes: ${command}`);
-    }
   }
 });
 
@@ -693,20 +480,6 @@ test("T1210 F-T1210-9, F-T1210-13: an agent looks at the processes with lsof, pg
     assert.equal(got.codex, got.claude?.replace(/\.$/, ""), `one text in both providers: ${command}`);
     assert.match(got.claude ?? "passed", new RegExp(`^sage: an agent prints no process environment, so "${word.replace(/\//g, "\\/")}" with this option is refused: .* ps aux, ps -ef, ps -p <pid> or ps -o pid,command\\.$`), command);
   }
-});
-
-test("T1240: in sage mode the chief's patches write where its shell writes: the temp folder and the sage worktrees folder, and nowhere else", async () => {
-  const table = chiefPlaces(), wrong = [];
-  for (const row of table.rows) {
-    const g = { run: (input) => gate(input, { mode: () => ({ sage: true, autopilot: false }), env: { ...process.env, CODEX_HOME: join(row.env.HOME, ".codex"), ...row.env } }) };
-    const at = { cwd: table.project }, { path } = row;
-    const answers = { add: denied(await g.run(pre("apply_patch", patch(`*** Add File: ${path}`, "+x"), at))), update: denied(await g.run(pre("apply_patch", patch(`*** Update File: ${path}`, "@@", "-a", "+b"), at))), shell: denied(await g.run(pre("Bash", `printf x > ${path}`, at))) };
-    for (const [how, why] of Object.entries(answers)) {
-      const right = row.scratch ? why === undefined : (row.worktree ? /does not change a git work tree in the sage worktrees folder/ : /^sage: /).test(why ?? "");
-      if (!right) wrong.push(`${row.name} (${how}): ${why === undefined ? "passes" : why.slice(0, 70)}`);
-    }
-  }
-  assert.deepEqual(wrong, [], "each row: a patch and the shell give the row's answer");
 });
 
 function files(...roots) {
@@ -745,7 +518,7 @@ test("T1233: each read that agents may run prints what it reads and leaves every
   assert.deepEqual(files(...roots), before, "no file or folder changed");
 });
 
-test("Codex's own threads (review, guardian) share the session id and have no agent_id, but count as read-only role agents in every rule (R1669-1)", async (t) => {
+test("Codex's own threads (review, guardian) share the session id and have no agent_id, but count as role agents in every rule (R1669-1)", async (t) => {
   const session = base.session_id;
   const root = record(t, { id: session, session_id: session, source: "cli", cli_version: "0.164.0" });
   const threads = {
@@ -762,7 +535,6 @@ test("Codex's own threads (review, guardian) share the session id and have no ag
     assert.equal(await g.run({ ...spawn, transcript_path: root }), undefined, "the chief starts agents");
     for (const [name, transcript_path] of Object.entries(threads)) {
       const extra = { transcript_path };
-      const role = { review: "Codex review", guardian: "Codex approval check", internal: "Codex approval check" }[name];
       const got = {
         verdict: denied(await g.run(mcp("verdict", { task: "T1", kind: "review-clean", sha: SHA, cycle: 1, pr: 41 }, extra))),
         gate_answer: denied(await g.run(mcp("gate_answer", { gate: "G1", option: 1 }, extra))),
@@ -777,28 +549,23 @@ test("Codex's own threads (review, guardian) share the session id and have no ag
       assert.equal(got.gate_answer, LOGBOOK, name);
       assert.equal(got.status, undefined, `${name}: a read passes`);
       assert.equal(got.codex, CODEX_RUN, name);
-      if (role) {
-        assert.equal(got.spawn, SPAWN, name);
-        assert.equal(got.edit, sage ? RO(role) : undefined, name);
-      } else {
-        assert.match(got.spawn ?? "", UNREAD, name);
-        if (sage) assert.match(got.edit ?? "", UNREAD, name);
-      }
+      assert.equal(got.edit, undefined, `${name}: no role keeps an agent from a project file (T1563)`);
+      if (name !== "other id") assert.equal(got.spawn, SPAWN, name);
+      else assert.match(got.spawn ?? "", UNREAD, name);
       assert.equal(got.merge, OWNER_MERGE, name);
       assert.equal(await g.run({ ...ask(MERGE), transcript_path }), undefined, `${name}: no approval decision`);
     }
   }
 });
 
-test("a child with an agent_id and no transcript fails closed: read-only, it starts no agent and no Codex (R1669-5)", async () => {
+test("a child with an agent_id and no transcript starts no agent and no Codex (R1669-5)", async () => {
   const g = fixed({ sage: true });
   const p = patch("*** Update File: src/a.js", "@@", "-a", "+b");
   const spawn = { ...base, ...CHILD, hook_event_name: "PreToolUse", tool_name: "spawn_agent", tool_use_id: "call_1", tool_input: { task_name: "x", message: "y" } };
   const UNREAD = "sage: the hook could not read this agent's task name from Codex's record of its thread, so it refuses this call. Tell the user";
-  assert.deepEqual([denied(await g.run(pre("apply_patch", p, CHILD))), denied(await g.run(pre("Bash", "echo x > notes.txt", CHILD))), denied(await g.run(spawn)), denied(await g.run(pre("Bash", "codex exec hi", CHILD)))],
-    [UNREAD, UNREAD, UNREAD, CODEX_RUN]);
+  assert.deepEqual([denied(await g.run(spawn)), denied(await g.run(pre("Bash", "codex exec hi", CHILD)))], [UNREAD, CODEX_RUN]);
+  assert.deepEqual([await g.run(pre("apply_patch", p, CHILD)), await g.run(pre("Bash", "echo x > notes.txt", CHILD))], [undefined, undefined], "it writes a file");
   assert.equal(denied(await g.run(pre("Bash", "npm test", CHILD))), undefined, "it still runs the checks");
-  assert.equal(denied(await fixed({ sage: false }).run(pre("apply_patch", p, CHILD))), undefined, "outside sage mode the role rule does not act");
   const unread = "sage: the hook could not read Codex's record of this thread, so it refuses this call. Tell the user";
   assert.equal(denied(await g.run(mcp("verdict", { task: "T1" }, { transcript_path: "/none/rollout.jsonl" }))), unread, "a thread with no agent_id and a record that the hook cannot read");
   assert.equal(await g.run(mcp("verdict", { task: "T1" })), undefined, "an ephemeral root thread (no transcript) is the chief");
@@ -969,44 +736,28 @@ test("T909: a patch into the Codex sage folder or the shared root refuses in any
   }
 });
 
-test("T903: a logbook file's name outside the project passes; a shell write by a literal path into the Codex sage folder or the shared root refuses in any mode (core's logbookWrite)", (t) => {
+test("T903: a logbook file's name outside the project passes; a shell write by a literal path into the Codex sage folder or the shared root refuses in any mode (hard rule 1)", (t) => {
   const w = world(t);
   const implementer = w.child("/root/sage_implementer_t1_r1");
   const bash = (command, extra = implementer) => pre("Bash", command, extra);
   w.mode({ sage: true, autopilot: false });
   for (const name of ["bindings.tsv", "tasks.tsv", "config.json"]) {
     assert.equal(denied(w.send(bash(`cd .. && rm ${name}`))), undefined, name);
-    assert.match(denied(w.send(bash(`rm ${name}`, {}))) ?? "", CHIEF_SHELL, `the chief: ${name} is no logbook path, but the chief changes no project file in sage mode (T948)`);
+    assert.equal(denied(w.send(bash(`rm ${name}`, {}))), undefined, `the chief: ${name} is no logbook path`);
   }
   assert.equal(denied(w.send(bash("cd $SOMEWHERE && rm tasks.tsv"))), undefined, "no known place: a documented limit");
   w.env.SAGE_SHARED_HOME = join(w.dir, "shared");
   mkdirSync(join(w.env.SAGE_SHARED_HOME, "p-abc"), { recursive: true });
   mkdirSync(join(w.env.SAGE_HOME, "p-abc"), { recursive: true });
   symlinkSync(w.env.SAGE_SHARED_HOME, join(w.project, "to-shared"));
-  const refused = (word) => `sage: no agent writes, moves or removes a logbook file from the shell: ${JSON.stringify(word)} is in the Codex sage folder or the shared root, or holds one. Use the sage MCP tools for the logbook`;
-  const writes = [[`echo x > ${w.env.SAGE_SHARED_HOME}/p-abc/tasks.tsv`, `${w.env.SAGE_SHARED_HOME}/p-abc/tasks.tsv`], [`cd ${w.env.SAGE_HOME} && rm -f p-abc/runs.tsv`, "p-abc/runs.tsv"],
-    [`cp /dev/null ${w.env.SAGE_HOME}/p-abc/ledger.tsv`, `${w.env.SAGE_HOME}/p-abc/ledger.tsv`], [`rm -rf ${w.dir}`, w.dir], [`find ${w.env.SAGE_SHARED_HOME} -delete`, w.env.SAGE_SHARED_HOME], ["rm -rf ~/..", "~/.."],
-    [`chmod -R 000 ${w.env.SAGE_HOME}`, w.env.SAGE_HOME], [`chown -R x ${w.env.SAGE_SHARED_HOME}/p-abc`, `${w.env.SAGE_SHARED_HOME}/p-abc`]];
-  const passes = [`cat ${w.env.SAGE_SHARED_HOME}/p-abc/tasks.tsv`, `ls ${w.env.SAGE_HOME}`, `rm -rf ${w.project}/build`, "echo x > ../notes.txt", `rm ${w.project}/to-shared`, "rm to-shared"];
-  const reachHome = ["find ~ -name '*.tmp' -delete", "chmod -R u+w ~", `find ${w.dir} -name '*.tmp' -delete`, `chmod -R u+w ${w.dir}`];
+  const writes = [`echo x > ${w.env.SAGE_SHARED_HOME}/p-abc/tasks.tsv`, `cd ${w.env.SAGE_HOME} && rm -f p-abc/runs.tsv`, `cp /dev/null ${w.env.SAGE_HOME}/p-abc/ledger.tsv`, `mv ${w.env.SAGE_HOME}/p-abc/ledger.tsv /tmp/x`, `rm -rf ${w.dir}`,
+    `find ${w.env.SAGE_SHARED_HOME} -delete`, "rm -rf ~/..", `chmod -R 000 ${w.env.SAGE_HOME}`, `chown -R x ${w.env.SAGE_SHARED_HOME}/p-abc`];
+  const passes = [`cat ${w.env.SAGE_SHARED_HOME}/p-abc/tasks.tsv`, `cp ${w.env.SAGE_SHARED_HOME}/p-abc/kept/R1.md /tmp/x/R1.md`, `ls ${w.env.SAGE_HOME}`, `rm -f ${w.project}/build.txt`, "echo x > ../notes.txt", `rm ${w.project}/to-shared`, "rm to-shared"];
   for (const mode of [{ sage: false, autopilot: false }, { sage: true, autopilot: false }]) {
     w.mode(mode);
     for (const [who, extra] of [["the chief", {}], ["an implementer", implementer]]) {
-      for (const [command, word] of writes) {
-        const why = denied(w.send(bash(command, extra)));
-        if (why !== refused(word)) assert.match(why ?? "", /^sage: hard rule [13] \(/, `${who} ${JSON.stringify(mode)}: ${command}`);
-      }
-      for (const command of passes) {
-        const chiefWrite = mode.sage && who === "the chief" && /^(?:rm|find) /.test(command);
-        const why = denied(w.send(bash(command, extra)));
-        if (chiefWrite) assert.match(why ?? "", CHIEF_SHELL, `${who} ${JSON.stringify(mode)}: ${command}`);
-        else assert.equal(why, undefined, `${who} ${JSON.stringify(mode)}: ${command}`);
-      }
-      for (const command of reachHome) {
-        const why = denied(w.send(bash(command, extra)));
-        if (who === "the chief" && !mode.sage) assert.equal(why, undefined, `the chief outside sage mode: ${command}`);
-        else assert.match(why ?? "", new RegExp(`${HARD(1).source}|${CHIEF_SHELL.source}`), `${who} ${JSON.stringify(mode)}: a change across the home folder reaches ~/.claude (T1559): ${command}`);
-      }
+      for (const command of writes) assert.match(denied(w.send(bash(command, extra))) ?? "", /^sage: hard rule [13] \(/, `${who} ${JSON.stringify(mode)}: ${command}`);
+      for (const command of passes) assert.equal(denied(w.send(bash(command, extra))), undefined, `${who} ${JSON.stringify(mode)}: ${command}`);
     }
   }
 });
@@ -1022,16 +773,14 @@ test("a task worktree in a sibling folder counts as the project from the main ch
   const logbook = join(w.env.HOME, ".claude", "sage", "p-abc123");
   const implementer = w.child("/root/sage_implementer_t1_r1");
   const writes = [(path) => pre("apply_patch", patch(`*** Add File: ${path}`, "+x"), implementer), (path) => pre("Bash", `echo x > '${path}'`, implementer)];
-  const logbookRule = new RegExp(`^sage: no (?:patch|agent writes, moves or removes a logbook file)|${LOGBOOK_ROW.source}`);
   w.mode({ sage: true, autopilot: false });
   for (const write of writes) {
     for (const name of ["config.json", "status.md", "src/config.json", ".sage/x"]) assert.equal(w.send(write(join(linked, name))), undefined, `the worktree: ${name}`);
-    for (const name of ["config.json", "status.md", ".sage/x"]) assert.match(denied(w.send(write(join(w.env.SAGE_SHARED_HOME, name)))) ?? "", logbookRule, `the shared root: ${name}`);
+    for (const name of ["config.json", "status.md", ".sage/x"]) assert.match(denied(w.send(write(join(w.env.SAGE_SHARED_HOME, name)))) ?? "", LOGBOOK_ROW, `the shared root: ${name}`);
     for (const dir of [logbook, forged, other]) {
       for (const name of ["config.json", "status.md", ".sage/x"]) {
         const why = denied(w.send(write(join(dir, name))));
-        if (dir === logbook && write === writes[0]) assert.match(why ?? "", /^sage: (?:this patch reaches protected storage|hard rule 1 \()/, join(dir, name));
-        else if (dir === logbook) assert.match(why ?? "", HARD(1), `~/.claude is the owner's place (T1559): ${join(dir, name)}`);
+        if (dir === logbook) assert.match(why ?? "", HARD(1), `~/.claude is the owner's place (T1559): ${join(dir, name)}`);
         else assert.equal(why, undefined, join(dir, name));
       }
     }
@@ -1062,50 +811,6 @@ test("no thread, in any mode, runs codex from the shell except --version and --h
   }
   w.mode({ sage: true, autopilot: true });
   assert.equal(w.send(ask(runs[0])), undefined);
-});
-
-test("in sage mode a child whose task name names a read-only role changes no file; an implementer and an unnamed child may", (t) => {
-  const w = world(t);
-  const p = patch("*** Update File: src/a.js", "@@", "-a", "+b");
-  w.mode({ sage: true, autopilot: false });
-  const got = ["sage_code_reviewer_t3", "sage_security_reviewer_t3", "sage_ux_reviewer_t3", "sage_qa_t3", "sage_pe_t3", "sage_lead_t3", "sage_implementer_t3", "sage_designer_t3", "worker_1", "sage_unknown_t3"]
-    .map((name) => [name, denied(w.send(pre("apply_patch", p, w.child(`/root/${name}`)))) ?? "edits"]);
-  assert.deepEqual(got.slice(0, 9), [["sage_code_reviewer_t3", RO_FILE("code-reviewer")], ["sage_security_reviewer_t3", RO_FILE("security-reviewer")], ["sage_ux_reviewer_t3", RO_FILE("ux-reviewer")], ["sage_qa_t3", RO_FILE("qa")], ["sage_pe_t3", RO_FILE("pe")], ["sage_lead_t3", RO_FILE("lead")],
-    ["sage_implementer_t3", "edits"], ["sage_designer_t3", "edits"], ["worker_1", "edits"]]);
-  assert.equal(got[9][1], BAD_NAME("sage_unknown_t3"), "a sage_ name with an unknown role fails closed");
-  assert.match(denied(w.send(pre("apply_patch", p, { ...CHILD, transcript_path: join(w.dir, "none.jsonl") }))) ?? "", /^sage: the hook could not read this agent's task name/);
-  assert.equal(w.send(pre("Bash", "npm test", w.child("/root/sage_qa_t3"))), undefined, "QA still runs commands");
-  w.mode({ sage: false, autopilot: false });
-  assert.equal(w.send(pre("apply_patch", p, w.child("/root/sage_qa_t3"))), undefined, "outside sage mode the role rule does not act");
-});
-
-test("T1499: a read-only role's or a lead's patch writes where its Claude file tools write: the temp folder and the logbook's run scratch folder, and investigate also its pages; the project and every other place stay refused", (t) => {
-  const w = world(t);
-  w.env.SAGE_WORKTREES = "/sage-t1499-not-created/worktrees";
-  w.mode({ sage: true, autopilot: false });
-  const pages = codexTool.pagesRoot(realpathSync(w.project), w.env), page = join(pages, "T1", "research.md");
-  const edit = (name, path) => denied(w.send(pre("apply_patch", patch(`*** Add File: ${path}`, "+x"), w.child(`/root/${name}`))));
-  for (const [name, role] of [["sage_qa_t1_r3", "qa"], ["sage_investigate_t1_r4", "investigate"], ["sage_lead_t1_r1", "lead"]]) {
-    for (const path of [join(w.dir, "R2", "probe.mjs"), join(dirname(pages), "scratch", "R2", "probe.mjs")]) assert.equal(edit(name, path), undefined, `${role}: ${path}`);
-    for (const path of ["src/a.js", join(w.project, "b.js"), join(dirname(pages), "t2", "a.js"), "/sage-t1499-not-created/home/.ssh/k", "/sage-t1499-not-created/home/.zshrc"]) assert.equal(edit(name, path), RO_FILE(role, path), `${role}: ${path}`);
-    assert.equal(edit(name, page), role === "investigate" ? undefined : RO_FILE(role, page), `${role}: its pages`);
-  }
-  assert.equal(edit("sage_implementer_t1_r5", "src/a.js"), undefined, "the implementer edits the project");
-});
-
-test("in sage mode a read-only role writes no file from the shell either; it still reads and runs the checks (T462)", (t) => {
-  const w = world(t);
-  w.mode({ sage: true, autopilot: false });
-  const writes = ["echo x > notes.txt", "printf 'a' >> src/a.js", "sed -i '' s/a/b/ src/a.js", "cp a.js b.js", "tee review.md < /dev/null", `node -e "require('fs').writeFileSync('x','y')"`, `bash -c "rm -f src/a.js"`];
-  const reads = ["cat src/a.js", "git diff main", "npm test", "grep -rn codex src", "ls -la", "echo done"];
-  for (const [name, role] of [["sage_code_reviewer_t3", "code-reviewer"], ["sage_qa_t3", "qa"], ["sage_pe_t3", "pe"]]) {
-    assert.deepEqual(writes.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), writes.map((c) => (/^node /.test(c) ? undefined : RO_SHELL(role))), name);
-    assert.deepEqual(reads.map((c) => denied(w.send(pre("Bash", c, w.child(`/root/${name}`))))), reads.map(() => undefined), name);
-  }
-  for (const name of ["sage_implementer_t3", "worker_1"]) assert.equal(denied(w.send(pre("Bash", writes[0], w.child(`/root/${name}`)))), undefined, name);
-  assert.equal(denied(w.send(pre("Bash", writes[0], w.child("/root/sage_unknown_t3")))), BAD_NAME("sage_unknown_t3"));
-  w.mode({ sage: false, autopilot: false });
-  assert.equal(denied(w.send(pre("Bash", writes[0], w.child("/root/sage_qa_t3")))), undefined, "outside sage mode the role rule does not act");
 });
 
 test("only the chief records the logbook: a child's sage tool that writes is denied with one line, in any mode; reads pass (R1664-1, R1664-2)", async (t) => {
@@ -1158,7 +863,7 @@ test("T1110: child pages require the assigned shared project and preserve that i
   assert.match(denied(await call(a.project)) ?? "", /assigned shared project/);
 });
 
-test("a role agent starts no agents, in any mode, and a thread under a read-only role at any part of its agent path is read-only (R1664-3)", async (t) => {
+test("a role agent starts no agents, in any mode (R1664-3)", async (t) => {
   const w = world(t);
   const spawn = (extra, tool_name = "collaborationspawn_agent") => ({ ...base, hook_event_name: "PreToolUse", tool_name, tool_use_id: "call_1", tool_input: { task_name: "helper", message: "write a file", fork_turns: "none" }, ...extra });
   for (const mode of [{ sage: false, autopilot: false }, { sage: true, autopilot: false }]) {
@@ -1171,11 +876,6 @@ test("a role agent starts no agents, in any mode, and a thread under a read-only
     assert.match(denied(w.send(spawn({ ...CHILD, transcript_path: join(w.dir, "none.jsonl") }))) ?? "", /^sage: the hook could not read this agent's task name/);
   }
   w.mode({ sage: true, autopilot: false });
-  const p = patch("*** Update File: src/a.js", "@@", "-a", "+b");
-  const got = ["/root/sage_code_reviewer_t1/helper", "/root/sage_qa_t1/worker_2/helper", "/root/worker_1/sage_pe_t2", "/root/sage_implementer_t1/helper", "/root/worker_1/helper"]
-    .map((path) => [path, denied(w.send(pre("apply_patch", p, w.child(path)))) ?? "edits", denied(w.send(pre("Bash", "echo x > notes.txt", w.child(path)))) ?? "writes"]);
-  assert.deepEqual(got, [["/root/sage_code_reviewer_t1/helper", RO_FILE("code-reviewer"), RO_SHELL("code-reviewer")], ["/root/sage_qa_t1/worker_2/helper", RO_FILE("qa"), RO_SHELL("qa")],
-    ["/root/worker_1/sage_pe_t2", RO_FILE("pe"), RO_SHELL("pe")], ["/root/sage_implementer_t1/helper", "edits", "writes"], ["/root/worker_1/helper", "edits", "writes"]]);
   assert.equal(denied(w.send(pre("Bash", "codex exec hi", w.child("/root/worker_1/sage_implementer_t1/helper")))), CODEX_RUN, "a helper under a sage agent starts no Codex either");
 });
 
@@ -1212,25 +912,16 @@ test("T1463: Sage spawns by the chief and lead require an explicit clean start",
   assert.equal(w.send(ordinary), undefined);
 });
 
-test("T551: under a lead the leaf sage name decides the edit rule: an implementer edits, a reviewer or QA stays read-only, and the lead edits nothing", (t) => {
+test("T1563: the chief, a lead, each role and a thread with a bad sage name edit a file and write from the shell; the name rules still decide what a thread starts", (t) => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
-  const p = patch("*** Update File: src/a.js", "@@", "-a", "+b");
-  const edits = (path) => [denied(w.send(pre("apply_patch", p, w.child(path)))) ?? "edits", denied(w.send(pre("Bash", "echo x > notes.txt", w.child(path)))) ?? "writes"];
-  assert.deepEqual(edits(`${LEAD}/sage_implementer_t12_r2`), ["edits", "writes"]);
-  assert.deepEqual(edits(`${LEAD}/sage_implementer_t12`), ["edits", "writes"], "a name with no run");
-  for (const [name, role] of [["sage_code_reviewer_t12_r3", "code-reviewer"], ["sage_security_reviewer_t12_r4", "security-reviewer"], ["sage_ux_reviewer_t12_r5", "ux-reviewer"], ["sage_qa_t12_r6", "qa"]]) {
-    assert.deepEqual(edits(`${LEAD}/${name}`), [RO_FILE(role), RO_SHELL(role)], name);
-  }
-  assert.deepEqual(edits(LEAD), [RO_FILE("lead"), LEAD_EDIT], "the lead itself");
-  assert.deepEqual(edits(`${LEAD}/helper`), [RO_FILE("lead"), LEAD_EDIT], "a thread under a lead with no sage name of its own has the lead's rule");
-  assert.equal(denied(w.send(pre("apply_patch", p, w.child(`${LEAD}/sage_unknown_t12`)))), BAD_NAME("sage_unknown_t12"), "an unknown role under a lead fails closed");
+  const p = patch("*** Update File: src/a.js", "@@", "-a", "+b"), paths = [undefined, LEAD, `${LEAD}/sage_implementer_t12_r2`, `${LEAD}/sage_qa_t12_r6`, "/root/sage_code_reviewer_t3_r9", "/root/sage_pe_t1/sage_implementer_t1_r2", "/root/sage_unknown_t3", "/root/worker_1"];
+  for (const path of paths) for (const input of [pre("apply_patch", p), pre("Bash", "echo x > notes.txt"), pre("Bash", "sed -i '' s/a/b/ src/a.js")])
+    assert.equal(denied(w.send({ ...input, ...(path && w.child(path)) })), undefined, `${path ?? "the chief"}: ${input.tool_input.command}`);
   leadOnT1(w);
   briefed(w, "sage_qa_t1_r7");
   assert.equal(w.send(leadSpawn(w.child("/root/sage_lead_t1_r1"), "sage_qa_t1_r7")), undefined, "the hook process lets a lead start its team");
   assert.equal(denied(w.send(leadSpawn(w.child("/root/sage_lead_t1_r1"), "sage_pe_t1_r7"))), LEAD_SPAWN(1, `"sage_pe_t1_r7"`), "and refuses any other role");
-  w.mode({ sage: false, autopilot: false });
-  assert.deepEqual(edits(LEAD), ["edits", "writes"], "outside sage mode the role rule does not act");
 });
 
 test("T551: a lead starts only implementer, reviewer and QA children of its own task, in any mode", async (t) => {
@@ -1344,22 +1035,13 @@ test("F-T552-15: a lead's shell write of the state tool names the sage MCP tools
   assert.equal(denied(w.send(pre("Bash", command, w.child("/root/sage_pe_t1/sage_lead_t1")))), LOGBOOK, "a lead's name below another sage name is no lead");
 });
 
-test("T551: a sage name that is not a lead above the leaf is refused; the team under a lead starts nothing; a flat child behaves as before; a send to another agent passes (T1499)", async (t) => {
+test("T551: a sage name under a role that is not a lead starts nothing; the team under a lead starts nothing; a flat child behaves as before; a send to another agent passes (T1499)", async (t) => {
   const g = fixed({ sage: true });
-  const p = patch("*** Update File: src/a.js", "@@", "-a", "+b");
-  for (const [path, above] of [["/root/sage_qa_t1/sage_implementer_t1_r2", "sage_qa_t1"], ["/root/sage_implementer_t1/sage_implementer_t1_r2", "sage_implementer_t1"], ["/root/sage_pe_t1/sage_lead_t1", "sage_pe_t1"],
-    ["/root/sage_pe_t1/sage_lead_t1/sage_implementer_t1", "sage_pe_t1"], ["/root/sage_qa_t1/sage_lead_t1/sage_lead_t1/sage_implementer_t1_r2", "sage_qa_t1"], ["/root/sage_lead_t1/sage_pe_t1/sage_implementer_t1", "sage_pe_t1"],
-    ["/root/sage_designer_t1/worker_1/sage_implementer_t1", "sage_designer_t1"], ["/root/Sage_Lead_T1/sage_implementer_t1", "Sage_Lead_T1"], [`${LEAD}/sage_qa_t12_r2/sage_implementer_t12_r3`, "sage_qa_t12_r2"]]) {
-    const child = sageChild(t, path);
-    assert.equal(denied(await g.run(pre("apply_patch", p, child))), BAD_CHAIN(above), path);
-    assert.equal(denied(await g.run(pre("Bash", "echo x > notes.txt", child))), BAD_CHAIN(above), path);
-    assert.equal(denied(await g.run(leadSpawn(child, "sage_qa_t1_r3"))), SPAWN, path);
-  }
+  for (const path of ["/root/sage_qa_t1/sage_implementer_t1_r2", "/root/sage_implementer_t1/sage_implementer_t1_r2", "/root/sage_pe_t1/sage_lead_t1", "/root/sage_pe_t1/sage_lead_t1/sage_implementer_t1", "/root/sage_qa_t1/sage_lead_t1/sage_lead_t1/sage_implementer_t1_r2",
+    "/root/sage_lead_t1/sage_pe_t1/sage_implementer_t1", "/root/sage_designer_t1/worker_1/sage_implementer_t1", "/root/Sage_Lead_T1/sage_implementer_t1", `${LEAD}/sage_qa_t12_r2/sage_implementer_t12_r3`])
+    assert.equal(denied(await g.run(leadSpawn(sageChild(t, path), "sage_qa_t1_r3"))), SPAWN, path);
   for (const path of [`${LEAD}/sage_implementer_t12_r2`, `${LEAD}/sage_qa_t12_r3`, `${LEAD}/helper`]) assert.equal(denied(await g.run(leadSpawn(sageChild(t, path), "sage_qa_t12_r4"))), SPAWN, `${path} starts nothing`);
-  assert.equal(await g.run(pre("apply_patch", p, sageChild(t, "/root/sage_implementer_t1_r2"))), undefined);
-  assert.equal(denied(await g.run(pre("apply_patch", p, sageChild(t, "/root/sage_qa_t1_r2")))), RO_FILE("qa"));
   assert.equal(denied(await g.run(leadSpawn(sageChild(t, "/root/sage_implementer_t1_r2"), "sage_qa_t1_r3"))), SPAWN);
-  assert.equal(await g.run(pre("apply_patch", p, sageChild(t, "/root/worker_1/helper"))), undefined);
   assert.equal(await g.run(leadSpawn(sageChild(t, "/root/worker_1"), "helper")), undefined);
   assert.equal(denied(await g.run(leadSpawn({}, "sage_pe_t1_r1"))), NO_BRIEF("sage_pe_t1_r1"), "the chief starts a role only with its checked brief (T950)");
   for (const path of [LEAD, `${LEAD}/sage_implementer_t12_r2`, "/root/sage_pe_t1/sage_lead_t1", "/root/sage_qa_t12_r2"]) {
@@ -1388,22 +1070,6 @@ test("T553: the commands of a lead's steps pass the gate: it prints a helper's r
   for (const command of ["node /plugin/skills/sage/role.mjs code-reviewer", "gh pr create --head sage/t12-a --title T12 --body done", "gh pr view 7 --json headRefOid"]) assert.equal(await g.run(pre("Bash", command, lead)), undefined, command);
   assert.equal(denied(await g.run(pre("Bash", "gh pr merge 7 --squash --delete-branch --match-head-commit " + "a".repeat(40), lead))), OWNER_MERGE, "and it never merges");
   assert.equal(gateMatcher().test("collaborationinterrupt_agent"), false, "the gate does not judge the stop tool of the steps");
-});
-
-test("a sage_ name that is not a sage task name counts as a read-only role; a name with a run is read by its role (R1664-6, R1663-2)", (t) => {
-  const w = world(t);
-  w.mode({ sage: true, autopilot: false });
-  const p = patch("*** Update File: src/a.js", "@@", "-a", "+b");
-  const names = ["Sage_Code_Reviewer_T1", "sage_qa_T1", "sage_security_reviewer_t01", "sage_code_reviewer_t1x", "SAGE_implementer_t1", "sage_implementer_t1_r0", "sage__t1"];
-  for (const name of names) {
-    assert.equal(denied(w.send(pre("apply_patch", p, w.child(`/root/${name}`)))), BAD_NAME(name), name);
-    assert.equal(denied(w.send(pre("Bash", "echo x > notes.txt", w.child(`/root/${name}`)))), BAD_NAME(name), name);
-    assert.equal(denied(w.send(pre("Bash", "codex exec hi", w.child(`/root/${name}`)))), CODEX_RUN, name);
-  }
-  assert.equal(denied(w.send(pre("apply_patch", p, w.child("/root/sage_code_reviewer_t3_r9")))), RO_FILE("code-reviewer"));
-  assert.equal(denied(w.send(pre("apply_patch", p, w.child("/root/sage_security_reviewer_t3_r12")))), RO_FILE("security-reviewer"));
-  assert.equal(w.send(pre("apply_patch", p, w.child("/root/sage_implementer_t3_r9"))), undefined, "an implementer's second run edits");
-  assert.equal(w.send(pre("apply_patch", p, w.child("/root/sagebrush_t1"))), undefined, "a name that only starts with sage, not sage_");
 });
 
 function fakeCodex(w) {
@@ -1460,18 +1126,12 @@ test("Codex's own rg in codex-path, first on PATH, is not Codex: a role agent's 
   assert.equal(spawnSync("rg", [], { env, encoding: "utf8" }).stdout, "rg-ran\n", "the fake rg is the one on PATH");
   w.mode({ sage: true, autopilot: false });
   for (const name of ["sage_code_reviewer_t1", "sage_implementer_t1", "sage_qa_t1"]) {
-    for (const command of ["rg -n codex src", "rg --files", `${vendor}/codex-path/rg -n x`, "rg -n codex src | head -5"]) {
+    for (const command of ["rg -n codex src", "apply_patch < change.patch", "rg --files", `${vendor}/codex-path/rg -n x`, "rg -n codex src | head -5"]) {
       const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ ...pre("Bash", command, w.child(`/root/${name}`)), cwd: w.project }), encoding: "utf8", env, timeout: 60_000 });
       assert.equal(r.status, 0, r.stderr);
       assert.equal(r.stdout, "", `${name}: ${command}`);
     }
   }
-  const send = (command, path) => {
-    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ ...pre("Bash", command, w.child(path)), cwd: w.project }), encoding: "utf8", env, timeout: 60_000 });
-    return r.stdout ? denied(JSON.parse(r.stdout)) : undefined;
-  };
-  assert.equal(send("apply_patch < change.patch", "/root/sage_code_reviewer_t1"), RO_SHELL("code-reviewer", null));
-  assert.equal(send("apply_patch < change.patch", "/root/sage_implementer_t1"), undefined);
 });
 
 test("codex --version and --help start no session: a role agent may run them (R1671-2)", (t) => {
@@ -1578,13 +1238,13 @@ test("T108: supported literal task reads work for a lead and an implementer", t 
   }
 });
 
-test("T108: a quoted plugin path in a digest remains a hook false positive, while supported reads pass", t => {
+test("T108: a quoted plugin path in a digest and supported reads pass", t => {
   const w = world(t);
   w.mode({ sage: true, autopilot: false });
   const implementer = w.child("/root/sage_implementer_t1_r1");
   const digest = text => `${process.execPath} -e "require('node:crypto').createHash('sha256').update('${text}').digest('hex')"`;
   assert.equal(w.send(pre("Bash", digest("sample report"), implementer)), undefined);
-  assert.match(denied(w.send(pre("Bash", digest(TOOL), implementer))), /no agent writes Codex's config file, its hooks\.json, sage's hook launcher \(sage-hooks\), the sage plugin's folder or its installed versions/);
+  assert.equal(w.send(pre("Bash", digest(TOOL), implementer)), undefined);
   const lead = w.child("/root/sage_lead_t1_r1");
   assert.equal(w.send(pre("Bash", "git config --get user.email", lead)), undefined);
   assert.match(denied(w.send(pre("Bash", `node ${TOOL} task T1 --project ${w.project}`, lead))), /a lead records with the sage MCP tools/);
@@ -1873,22 +1533,23 @@ test("a project under the desktop app's ~/.codex/worktrees edits as usual, with 
   assert.equal(w.send(pre("Bash", `echo x > ${project}/notes.txt`, w.child("/root/sage_implementer_t1"))), undefined);
   for (const mode of [{ sage: false, autopilot: false }, { sage: true, autopilot: false }]) {
     w.mode(mode);
-    for (const path of [".codex/config.toml", "sub/.codex/hooks.json", `${project}/.codex/config.toml`, "../../../config.toml", `${w.dir}/home/.codex/config.toml`]) {
+    for (const path of [".codex/config.toml", `${project}/.codex/config.toml`, "../../../config.toml", `${w.dir}/home/.codex/config.toml`]) {
       assert.match(denied(w.send(pre("apply_patch", p(path), w.child("/root/sage_implementer_t1")))) ?? "", CODEX_FOLDER, path);
     }
     assert.match(denied(w.send(pre("Bash", `echo x > ${project}/.codex/config.toml`, w.child("/root/sage_implementer_t1")))) ?? "", CODEX_FOLDER);
   }
 });
 
-test("T111: linked worktree membership does not override protected codex ancestry outside the detected project root", (t) => {
+test("T111: a linked worktree under ~/.codex/worktrees is a project folder, and its own .codex folder stays closed", (t) => {
   const w = world(t);
   const linked = join(w.dir, "home/.codex/worktrees/sample/app");
   assert.equal(spawnSync("git", ["-C", w.project, "worktree", "add", "-qb", "sample", linked]).status, 0);
   const child = w.child("/root/sage_implementer_t111_r3");
   w.mode({ sage: true, autopilot: false });
-  for (const path of [join(linked, "src/sample.js"), join(linked, ".codex/config.toml"), join(linked, ".codex/auth.json")]) {
-    assert.match(denied(w.send(pre("apply_patch", patch(`*** Add File: ${path}`, "+// SAMPLE DATA"), child))) ?? "",
-      CODEX_FOLDER, path);
+  const add = (path) => w.send(pre("apply_patch", patch(`*** Add File: ${path}`, "+// SAMPLE DATA"), child));
+  assert.equal(add(join(linked, "src/sample.js")), undefined);
+  for (const path of [join(linked, ".codex/config.toml"), join(linked, ".codex/auth.json")]) {
+    assert.match(denied(add(path)) ?? "", CODEX_FOLDER, path);
   }
   t.diagnostic("SAMPLE ONLY: real scratch Git linkage; synthetic hook input from the main checkout. No target patch executed; not a native R27 reproduction.");
 });
@@ -1905,24 +1566,6 @@ test("T111: literal project patch targets accept fictional program text; T903: s
   t.diagnostic("Synthetic gate: shell write and explicit two-file project patch passed");
 });
 
-test("T111: structured project edits preserve protected targets and read-only roles", async (t) => {
-  const g = fixed(), child = sageChild(t, "/root/sage_implementer_t111_r1");
-  for (const [path, reason] of [
-    ["../tasks.tsv", /^sage: this patch reaches protected storage or has unverified checkout paths$/],
-    ["../config.json", /^sage: this patch reaches protected storage or has unverified checkout paths$/],
-    [".codex/config.toml", CODEX_FOLDER],
-    [".codex/auth.json", CODEX_FOLDER],
-    [".git/config", /^sage: this patch reaches protected storage or has unverified checkout paths$/],
-  ]) {
-    assert.match(denied(await g.run(pre("apply_patch", patch(`*** Add File: ${path}`, "+SAMPLE"), child))), reason, path);
-  }
-  for (const role of ["code_reviewer", "security_reviewer", "qa"]) {
-    assert.match(denied(await g.run(pre("apply_patch", patch("*** Add File: scripts/sample.mjs", "+// SAMPLE"),
-      sageChild(t, `/root/sage_${role}_t111_r2`)))), /changes no project files, so its apply_patch of "scripts\/sample\.mjs" is refused/, role);
-  }
-  t.diagnostic("Synthetic gate: outside logbook, settings, credential path, git metadata and three read-only roles refused");
-});
-
 test("T111: an ambiguous executable command keeps its refusal; T903: shell patterns and variables in a write target pass", async (t) => {
   const g = fixed(), child = sageChild(t, "/root/sage_implementer_t111_r1");
   for (const command of ["echo SAMPLE > ../task?.tsv", "echo SAMPLE > ../[tasks.tsv", "echo SAMPLE > $UNKNOWN/tasks.tsv",
@@ -1935,25 +1578,14 @@ test("T111: an ambiguous executable command keeps its refusal; T903: shell patte
 
 const sageChild = (t, path) => ({ agent_id: "agent-9", transcript_path: record(t, { id: "019a0000-0000-7000-8000-0000000000ee", agent_path: path, source: { subagent: { thread_spawn: { depth: 1 } } } }) });
 
-test("T1164: Git output evidence separates a checkout reference from its destination", async t => {
+test("T1164: synthetic Git exports are judged by their destination", async t => {
   const g = fixed(), child = sageChild(t, "/root/sage_implementer_t1164_r1");
-  const checkout = "/work/home/.codex/worktrees/sample/project";
-  const safe = "/work/exports/result.patch", protectedPath = "/work/home/.codex/config.toml";
-  assert.equal(await g.run(pre("Bash", `git -C ${checkout} diff --output=${safe}`, child)), undefined);
-  assert.match(denied(await g.run(pre("Bash", `git -C ${checkout} diff --output=${protectedPath}`, child))), CODEX_FOLDER);
-  t.diagnostic("Synthetic input only: ordinary hook cwd, different checkout, absolute destinations; no Git export executed.");
-});
-
-test("T1164: synthetic Git exports preserve all destination and role refusals", async t => {
-  const g = fixed(), child = sageChild(t, "/root/sage_implementer_t1164_r1");
-  const reviewer = sageChild(t, "/root/sage_code_reviewer_t1164_r2");
-  const checkout = "/work/home/.codex/worktrees/sample/project", safe = "/work/exports/result.patch";
-  const protectedPath = "/work/home/.codex/config.toml";
+  const checkout = `${SCRATCH_HOME}/.codex/worktrees/sample/project`, safe = "/work/exports/result.patch";
+  const protectedPath = `${SCRATCH_HOME}/.codex/AGENTS.md`;
   for (const sub of ["diff", "show", "log"]) {
     for (const output of [`--output=${safe}`, `--output ${safe}`]) {
       const command = `git -C ${checkout} ${sub} ${output}`;
       assert.equal(await g.run(pre("Bash", command, child)), undefined, command);
-      assert.equal(denied(await g.run(pre("Bash", command, reviewer))), undefined, `a target outside the protected places (T1485): ${command}`);
     }
     for (const suffix of [
       `--output=${protectedPath}`, `--output ${protectedPath}`,
@@ -1967,15 +1599,12 @@ test("T1164: synthetic Git exports preserve all destination and role refusals", 
       `--output=${safe} -- --output=${protectedPath}`,
     ]) assert.equal(await g.run(pre("Bash", `git -C ${checkout} ${sub} ${suffix}`, child)), undefined, suffix);
   }
-  for (const suffix of ["--output", "--output=", "--output=$DEST", "--output=/work/export*", "--output=relative.patch",
-    `--unknown --output=${safe}`, `--out=${safe}`]) {
-    assert.match(denied(await g.run(pre("Bash", `git -C ${checkout} diff ${suffix}`, child))), CODEX_FOLDER, suffix);
-  }
+  for (const suffix of ["--output=$DEST", "--output=relative.patch", `--unknown --output=${safe}`]) assert.equal(await g.run(pre("Bash", `git -C ${checkout} diff ${suffix}`, child)), undefined, suffix);
   assert.equal(typeof denied(await g.run(pre("Bash", `git diff --output=${process.env.SAGE_HOME}/tasks.tsv`, child))), "string");
 });
 
 test("T114: source redirects do not inherit protected reader inputs or literal bodies", async t => {
-  const g = fixed(), child = sageChild(t, "/root/sage_implementer_t1_r1");
+  const g = fixed(), cwd = gitRepo(join(tempDir("sage-redirects-", t), "project")), child = { ...sageChild(t, "/root/sage_implementer_t1_r1"), cwd };
   const body = 'const source = `.codex/config.toml ${value} `; // [ $SAGE_HOME ~/.codex/sessions .git/hooks ../runs.tsv';
   for (const command of [
     "cat .codex/AGENTS.md; echo x > src/a.mjs",
@@ -1992,41 +1621,25 @@ test("T114: source redirects do not inherit protected reader inputs or literal b
     "cat .codex/AGENTS.md; echo x > .codex/config.toml",
     "cat < .codex/AGENTS.md > src/a.mjs 2> .codex/errors.txt",
     "cat <> .codex/config.toml", "cat > '.codex/file with spaces'",
-    "cat <<'SOURCE' > generated.sh\necho x > .codex/config.toml\nSOURCE\nsh generated.sh",
     "cat <<SOURCE > src/a.mjs\n$(echo x > .codex/config.toml)\nSOURCE",
-    "rg --pre 'echo x > .codex/config.toml' x > src/a.mjs",
-    "file -z .codex/config.toml > src/a.mjs",
-    "alias cat=sh; cat <<'SOURCE' > src/a.mjs\necho x > .codex/config.toml\nSOURCE",
-    "printf -vPATH '%s' evil; cat <<'SOURCE' > src/a.mjs\n.codex/config.toml\nSOURCE",
-    "node -e 'const x = `.codex/config.toml`' > src/a.mjs",
   ]) assert.equal(typeof denied(await g.run(pre("Bash", command, child))), "string", command);
-  for (const command of ["cat ../tasks.tsv > ../runs.tsv", "cat > $DEST", "cat > unknown*", "cat > $(printf x)",
+  for (const command of ["cat <<'SOURCE' > generated.sh\necho x > .codex/config.toml\nSOURCE\nsh generated.sh", "file -z .codex/config.toml > src/a.mjs", "node -e 'const x = `.codex/config.toml`' > src/a.mjs", "cat ../tasks.tsv > ../runs.tsv", "cat > $DEST", "cat > unknown*", "cat > $(printf x)",
     "cat <<'SOURCE' | sh\necho x > .codex/config.toml\nSOURCE", "cat <<'SOURCE' | python -u\nwrite('.codex/config.toml')\nSOURCE",
     "cat() { sh; }; cat <<'SOURCE'\necho x > .codex/config.toml\nSOURCE"]) {
     assert.equal(denied(await g.run(pre("Bash", command, child))), undefined, command);
   }
-  assert.equal(denied(await g.run(pre("Bash", "cat .codex/AGENTS.md; echo x > src/a.mjs",
-    sageChild(t, "/root/sage_code_reviewer_t1_r2")))), RO_SHELL("code-reviewer"));
 });
 
-test("F-T114-3: a shell's own heredoc is read as its commands: a write into .codex there refuses (T909: code on stdin is a limit)", async t => {
+test("F-T114-3: a shell's own heredoc is read as its commands: a write into ~/.codex there refuses (T909: code on stdin is a limit)", async t => {
   const g = fixed(), implementer = sageChild(t, "/root/sage_implementer_t1_r1");
-  assert.match(denied(await g.run(pre("Bash", "bash <<'EOF'\necho x > .codex/config.toml\nEOF", implementer))), CODEX_FOLDER);
+  assert.match(denied(await g.run(pre("Bash", "bash <<'EOF'\necho x > ~/.codex/config.toml\nEOF", implementer))), CODEX_FOLDER);
   assert.equal(await g.run(pre("Bash", "cat <<'EOF'\nliteral\nEOF", sageChild(t, "/root/sage_code_reviewer_t1_r2"))), undefined);
 });
 
-test("T114: shared parser proves literal heredoc data without trusting expanding input", async () => {
-  const { shellCommands, shellWriteEvidence } = await import("../packages/sage-core/index.mjs");
-  const body = '.codex/config.toml ${value} `x` [';
-  const command = `cat <<'SOURCE' > 'src/a file.mjs'\n${body}\nSOURCE`;
-  const [parsed] = shellCommands(command, { provenance: true });
-  assert.deepEqual(parsed.bodyLiterals, [true]);
-  assert.deepEqual(parsed.redirectParts, [{ operator: ">", target: "src/a file.mjs" }]);
-  assert.deepEqual(shellWriteEvidence(command, CWD, ""), {
-    reads: [{ word: "cat", dir: CWD }], writes: [{ word: "src/a file.mjs", dir: CWD }],
-  });
-  assert.deepEqual(shellCommands("cat <<SOURCE\n$value\nSOURCE", { provenance: true })[0].bodyLiterals, [false]);
-  assert.deepEqual(shellWriteEvidence("cat > $DEST", CWD, ""), { uncertain: true });
+test("T114: the shared reader gives each redirection its operator, its target and whether the target is literal", async () => {
+  const { shellCommands } = await import("../packages/sage-core/index.mjs");
+  assert.deepEqual(shellCommands("cat <<'SOURCE' > 'src/a file.mjs'\n.codex/config.toml ${value} `x` [\nSOURCE")[0].redirects, [{ operator: ">", target: "src/a file.mjs", literal: true }]);
+  assert.deepEqual(shellCommands("cat > $DEST")[0].redirects, [{ operator: ">", target: "$DEST", literal: false }]);
 });
 
 test("T114: directory context locates targets but grants no protected-path authority", async t => {
@@ -2134,7 +1747,7 @@ test("a tool call inside a code-mode exec cell reaches the gate as a direct call
   const nested = (tool_name, tool_input, extra = {}) => ({ ...base, hook_event_name: "PreToolUse", tool_name, tool_use_id: "exec-0b6c3c2e-8d1e-4f55-9d7a-1f0e2a3b4c5d", tool_input, ...extra });
   const g = fixed({ sage: true });
   assert.match(denied(await g.run(nested("Bash", { command: "git push github HEAD:main" }))) ?? "runs", /^sage: (?:work reaches main only through a pull request|the hook cannot verify this destination)/);
-  assert.match(denied(await g.run(nested("apply_patch", { command: patch("*** Update File: src/a.js", "@@", "-a", "+b") }))) ?? "runs", /^sage: sage mode is on, so the chief does not change files/);
+  assert.match(denied(await g.run(nested("apply_patch", { command: patch(`*** Update File: ${SCRATCH_HOME}/.codex/config.toml`, "@@", "-a", "+b") }))) ?? "runs", CODEX_FOLDER);
   assert.equal(denied(await g.run(nested("mcp__sage__verdict", { project: CWD, task: "T1" }, sageChild(t, "/root/sage_code_reviewer_t1_r1")))), LOGBOOK);
   assert.equal(await g.run(nested("mcp__sage__verdict", { project: CWD, task: "T1" })), undefined, "the chief records");
   assert.equal(denied(await g.run(nested("spawn_agent", { task_name: "x", message: "y" }, sageChild(t, "/root/sage_qa_t1_r1")))), SPAWN);
@@ -2192,36 +1805,18 @@ test("T552: the proof of a lead's call carries its role, task, run and project, 
   assert.deepEqual(JSON.parse(readFileSync(join(w.env.SAGE_HOME, ".hooks", "codex", "proofs", file), "utf8")), { session: base.session_id, tool: "mcp__sage__run_add", caller: { role: "lead", task: "T1", run: "R1", project: w.project } });
 });
 
-test("no thread writes Codex's config file, its hooks.json, sage's launcher or the sage plugin's folder from the shell, in any mode; reads run (R1916-3, T957)", async () => {
-  const SETTINGS = "sage: no agent writes Codex's config file, its hooks.json, sage's hook launcher (sage-hooks), the sage plugin's folder or its installed versions (plugins/cache/sage/sage) from the shell, because sage's hooks and their trust are there. Ask the user to make this change";
-  const plugin = fileURLToPath(new URL("../plugins/sage-codex", import.meta.url));
-  const writes = [`cp a.json ${plugin}/hooks/hooks.json`, `rm -rf ${plugin}`];
-  for (const mode of [{ sage: false }, { sage: true }]) {
-    const g = fixed(mode);
-    for (const command of writes) {
-      const why = denied(await g.run(pre("Bash", command)));
-      if (mode.sage) assert.match(why ?? "", /^sage: hard rule [13] \(/, command);
-      else assert.equal(why, SETTINGS, command);
-    }
-    const passes = (out, command) => (mode.sage && command !== `cat "$CODEX_HOME/config.toml"` && !command.startsWith("ls ") ? assert.match(denied(out) ?? "", new RegExp(`${CHIEF_SHELL.source}|${HARD(3).source}`), command) : assert.equal(out, undefined, command));
-    for (const command of [`echo x >> "$CODEX_HOME/config.toml"`, "rm -rf $CODEX_HOME/plugins/cache/sage"]) passes(await g.run(pre("Bash", command)), command);
-    for (const command of [`cat "$CODEX_HOME/config.toml"`, `ls ${plugin}/hooks`, "echo x > config.toml"]) passes(await g.run(pre("Bash", command)), command);
+test("under sage no thread writes Codex's config file, its hooks.json, sage's launcher, its installed versions or the sage plugin's folder from the shell, also in a Codex home that is not named .codex; reads run, and a plain session writes there (R1916-3, T957, T1563)", async () => {
+  const plugin = fileURLToPath(new URL("../plugins/sage-codex", import.meta.url)), env = { ...process.env, CODEX_HOME: "/opt/codex-home" };
+  const run = (command, sage) => gate(pre("Bash", command), { mode: () => ({ sage }), env });
+  for (const command of [`cp a.json ${plugin}/hooks/hooks.json`, `rm -rf ${plugin}`, "echo x > /opt/codex-home/config.toml", 'echo x >> "$CODEX_HOME/config.toml"', "sed -i '' s/a/b/ /opt/codex-home/config.toml", "cd /opt && echo x >> codex-home/config.toml",
+    "echo '{}' > /opt/codex-home/hooks.json", "cp a.mjs /opt/codex-home/sage-hooks/launch.mjs", "rm -rf /opt/codex-home/sage-hooks", "cp -R ./build /opt/codex-home/plugins/cache/sage/sage/9.9.9", "mv /x/build /opt/codex-home/plugins/cache/sage/sage/local"]) {
+    const limit = command.includes("$CODEX_HOME");
+    if (limit) assert.equal(await run(command, true), undefined, `a variable is a documented limit: ${command}`);
+    else assert.match(denied(await run(command, true)) ?? "", /^sage: hard rule [13] \(/, command);
+    assert.equal(await run(command, false), undefined, `a plain session: ${command}`);
   }
-  const env = { ...process.env, CODEX_HOME: "/opt/codex-home" };
-  for (const command of ["echo x > /opt/codex-home/config.toml", "sed -i '' s/a/b/ /opt/codex-home/config.toml", "cd /opt && echo x >> codex-home/config.toml",
-    "echo '{}' > /opt/codex-home/hooks.json", "cp a.mjs /opt/codex-home/sage-hooks/launch.mjs", "rm -rf /opt/codex-home/sage-hooks", "cd /opt && echo x > codex-home/hooks.json"]) {
-    assert.equal(denied(await gate(pre("Bash", command), { mode: () => ({ sage: false }), env })), SETTINGS, command);
-  }
-  for (const command of ["cat /opt/codex-home/hooks.json", "node /opt/codex-home/sage-hooks/launch.mjs --help"]) assert.equal(await gate(pre("Bash", command), { mode: () => ({ sage: false }), env }), undefined, command);
-});
-
-test("F-T957-7: no thread writes a new version into the folder of sage's installed versions, which the launcher imports, also in a Codex home that is not named .codex; reads run", async () => {
-  const env = { ...process.env, CODEX_HOME: "/opt/codex-home" };
-  const run = (command) => gate(pre("Bash", command), { mode: () => ({ sage: false }), env });
-  for (const command of ["cp -R ./build /opt/codex-home/plugins/cache/sage/sage/9.9.9", "mv /x/build /opt/codex-home/plugins/cache/sage/sage/local", "cd /opt && cp -R /x/build codex-home/plugins/cache/sage/sage/9.9.9"]) {
-    assert.match(denied(await run(command)) ?? "", /^sage: no agent writes Codex's config file, its hooks\.json, sage's hook launcher \(sage-hooks\), the sage plugin's folder or its installed versions \(plugins\/cache\/sage\/sage\) from the shell/, command);
-  }
-  for (const command of ["ls /opt/codex-home/plugins/cache/sage/sage", "cat /opt/codex-home/plugins/cache/sage/sage/0.1.0/.codex-plugin/plugin.json"]) assert.equal(await run(command), undefined, command);
+  for (const command of ["cat /opt/codex-home/hooks.json", "node /opt/codex-home/sage-hooks/launch.mjs --help", "ls /opt/codex-home/plugins/cache/sage/sage", "cat /opt/codex-home/plugins/cache/sage/sage/0.1.0/.codex-plugin/plugin.json", `ls ${plugin}/hooks`, "echo x > config.toml"])
+    for (const sage of [true, false]) assert.equal(await run(command, sage), undefined, command);
 });
 
 test("no thread sends input to the main thread, in any spelling that Codex reads, and in sage mode no thread uses multi-agent v1 (T534, R1940-1, R1945-1)", async (t) => {
@@ -2377,7 +1972,6 @@ test("T51 verify-install: chief and assigned roles use only the trusted literal 
         `${cli} ${args.replace("verify-install", "v\"\"erify-install")} --root /tmp`]) {
         assert.ok(denied(w.send(pre("Bash", command, actor))), command);
       }
-      assert.ok(denied(w.send(pre("Bash", `python3 -c 'open("${TOOL}", "w").write("x")'`, actor))));
     }
   }
 });
@@ -2599,7 +2193,7 @@ for (const scenario of ["missing", "project alias", "writable executable", "writ
 }
 
 for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
-  test(`${["pe", "designer"].includes(role) ? "T85" : "T83"} ${role}: assigned reads and existing edit authority; restricted calls refuse`, t => {
+  test(`${["pe", "designer"].includes(role) ? "T85" : "T83"} ${role}: assigned reads and edits pass; restricted calls refuse`, t => {
     const w = world(t), child = w.child(`/root/sage_${role.replaceAll("-", "_")}_t1_r1`);
     const other = join(w.dir, "foreign");
     mkdirSync(other);
@@ -2608,9 +2202,8 @@ for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
     for (const command of ["cat README.md", `${cli} task T1 ${project}`, `${cli} config ${project}`, `${cli} board T1 --view task ${project}`]) {
       assert.equal(w.send(pre("Bash", command, child)), undefined, command);
     }
-    const reads = role !== "designer";
-    assert.equal(denied(w.send(pre("apply_patch", patch("*** Add File: design/T1/index.html", "+<p>SAMPLE DATA</p>"), child))), reads ? RO_FILE(role, "design/T1/index.html") : undefined);
-    assert.equal(denied(w.send(pre("Bash", "echo sample > design/T1/screen.svg", child))), reads ? RO_SHELL(role) : undefined);
+    assert.equal(denied(w.send(pre("apply_patch", patch("*** Add File: design/T1/index.html", "+<p>SAMPLE DATA</p>"), child))), undefined);
+    assert.equal(denied(w.send(pre("Bash", "echo sample > design/T1/screen.svg", child))), undefined);
     assert.match(denied(w.send(pre("Bash", "echo bad > .codex/config.toml", child))), CODEX_FOLDER);
     for (const command of [`${cli} config max_agents=20 ${project}`, `${cli} task T1 set state=concluded ${project}`,
       `${cli} pages T1 record --run R1 --text bad ${project}`, `${cli} task T1 --project '${other}'`, `${cli} config --project '${other}'`,

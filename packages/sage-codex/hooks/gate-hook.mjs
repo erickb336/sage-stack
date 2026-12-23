@@ -2,22 +2,18 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, existsSync, linkSync, mkdirSync, readdirSync, realpathSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { agentCommandProblem, commitIdentity, boardCommandProblem, boardPathProblem, chiefEditDenied, commandWritePart, commandWrites, createCommandPolicy, hardRule, leadStopped as coreLeadStopped, logbookWrite, PR, programName, programsRun, programWord, readModeFile, readOnlyPlace, readTime, ROLE_LOGBOOK, roleEditDenied, setCommitIdentity, sharedRoot, shellCommands, shellWriteEvidence, stableOn, TEAM } from "sage-core";
+import { agentCommandProblem, commitIdentity, createCommandPolicy, hardRule, leadStopped as coreLeadStopped, PR, programName, programsRun, programWord, toolCommands, readModeFile, readTime, ROLE_LOGBOOK, setCommitIdentity, sharedRoot, shellCommands, stableOn, TEAM } from "sage-core";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { verificationOptions } from "../skills/sage/verify-install.mjs";
 import { briefProject, markFile, privateDirectory, readState } from "./hook-state.mjs";
 import { briefChecked, NAME_RULE } from "./brief-hook.mjs";
 import { patchTargets } from "../runtime/patch-targets.mjs";
-import { managedPatchPath } from "../runtime/managed-worktree.mjs";
 import { agentPathOf, sageName, sessionMeta, TASK_NAME } from "./report-gate.mjs";
 import { modeDirectory } from "./sage-codex-hook.mjs";
 import { autopilotSwitch, capacityOwner, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
-import { launcherFolder, versionsFolder } from "./launch.mjs";
 import { ASK_INSTALL } from "./entries.mjs";
-import { CHIEF_SHELL, chiefFileProblem, chiefShellProblem, helperRemovalProblem, READ_ONLY_SHELL_WAY, readOnlyFile, readOnlyScratch, readOnlyShell } from "sage-core";
 import { mergeCommand, permitFile, permitFolder } from "../skills/sage/merge.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,16 +22,8 @@ const SERVER = join(ROOT, "mcp/state-server.mjs");
 const policy = createCommandPolicy({ prPattern: PR });
 
 const UNREADABLE = "sage: the hook could not read this tool call, so it refuses it. Codex may have changed its hook input: update the sage plugin, or tell the user.";
-const CODEX_FOLDER = "sage: no agent changes files under a .codex folder, because Codex reads its project settings there. Ask the user to make this change.";
-const CODEX_SETTINGS = "sage: no agent writes Codex's config file, its hooks.json, sage's hook launcher (sage-hooks), the sage plugin's folder or its installed versions (plugins/cache/sage/sage) from the shell, because sage's hooks and their trust are there. Ask the user to make this change.";
 const OWNER_MERGE = "sage: in Codex, only sage's merge command merges, on autopilot, as the chief's instructions say. Without autopilot, the owner merges the pull request in GitHub";
-const LOGBOOK_WRITE = (word) => `sage: no agent writes, moves or removes a logbook file from the shell: ${JSON.stringify(word)} is in the Codex sage folder or the shared root, or holds one. Use the sage MCP tools for the logbook.`;
-const LOGBOOK_PATCH = (path) => `sage: no patch changes a logbook file: ${JSON.stringify(path)} is in the Codex sage folder or the shared root. Use the sage MCP tools for the logbook.`;
 const CODEX_RUN = "sage: no agent runs codex from the shell, except codex --version and codex --help, because a new session runs outside these hooks, and Codex records the prompt of a resumed, forked or queued turn as the user's typed message, also a mode phrase. Ask the user.";
-const READ_ONLY = (role, way) => `sage: in sage mode, the ${role} agent changes no files. Report the finding instead.${way ? ` ${way}` : ""}`;
-const LEAD_EDIT = "sage: a lead changes no files. Start an implementer of your task to make this change.";
-const BAD_NAME = (name) => `sage: "${name}" starts with sage_ but is not a sage task name (sage_<role>_t<n>_r<k>), so this agent counts as a read-only role: it changes no files. Report instead.`;
-const BAD_CHAIN = (name) => `sage: "${name}" is above this agent in its agent path, and only a lead (sage_lead_t<n>) has sage agents under it, so this agent changes no files. Report instead.`;
 const UNREAD_ROLE = "sage: the hook could not read this agent's task name from Codex's record of its thread, so it refuses this call. Tell the user.";
 const UNREAD_CODEX = "sage: the hook could not read this shell command, and it names codex, so it refuses it. Write the command in a plainer form.";
 const CHILD_LOGBOOK = `sage: ${ROLE_LOGBOOK}`;
@@ -103,7 +91,6 @@ export function callerRefusal(caller, name, input, env = process.env, argv) {
   }
 }
 
-const CODEX_SEGMENT = /(?:^|[\s/\\'"`=:<>])\.codex(?=$|[\s/\\'"`<>;|&)])/i;
 const text = (value) => typeof value === "string" && value.length > 0 && value.length <= 4096;
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -126,32 +113,12 @@ export function threadOf(f) {
   return { child: true, ...(/^[a-z][\w-]{0,39}$/i.test(name ?? "") ? { codex: name.replaceAll("_", " ") } : {}) };
 }
 
-const CODEX_THREADS = { guardian: "approval check" };
-
 const underSage = (t) => (t.codex ? true : t.parts?.some(sageName));
 
 const isLead = (name) => taskRole(name) === "lead";
 const notLeadAbove = (parts) => parts.filter(sageName).slice(0, -1).find((name) => !isLead(name));
 const realLead = (t) => isLead(t.parts?.at(-1)) && !notLeadAbove(t.parts);
 
-function childChange(t, sage, way) {
-  if (!sage || !t.child) return undefined;
-  if (t.codex) return READ_ONLY(`Codex ${CODEX_THREADS[t.codex] ?? t.codex}`, way);
-  if (!t.parts) return UNREAD_ROLE;
-  const leaf = t.parts.findLast(sageName);
-  if (leaf === undefined) return undefined;
-  const above = notLeadAbove(t.parts);
-  if (above) return BAD_CHAIN(above);
-  const role = taskRole(leaf);
-  if (role === "lead") return LEAD_EDIT;
-  let denied;
-  try { denied = role !== null && roleEditDenied({ sage, role }); } catch { denied = undefined; }
-  if (denied === undefined || role === null) return BAD_NAME(leaf);
-  return denied ? READ_ONLY(role, way) : undefined;
-}
-
-const leafRole = (t) => (t.parts && !t.codex ? taskRole(t.parts.findLast(sageName) ?? "") : null);
-const scratchOf = (role, cwd, env) => readOnlyScratch(role, () => tool.pagesRoot(real(cwd) ?? cwd, env));
 const taskParts = (name) => /_t(\d+)(?:_r(\d+))?$/.exec(name).slice(1);
 const taskNumber = (name) => taskParts(name)[0];
 const leadOf = (name) => {
@@ -194,37 +161,8 @@ function chiefSpawn(name, cwd, session, env) {
   return refused;
 }
 
-const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function wordsOf(command, cwd, env) {
-  try {
-    const runs = programsRun(command, cwd, env.PATH ?? "");
-    const targets = programsRun(command, cwd, env.PATH ?? "", { redirectEvidence: true, redirectParts: true });
-    return [...runs.flatMap((p) => [p.word, ...p.args, ...p.stdin].map((word) => ({ word, dir: p.dir ?? cwd }))), ...targets.map((r) => ({ word: r.target ?? r.redirect, dir: r.dir ?? cwd }))];
-  } catch { return []; }
-}
-
-const codexHome = (env) => resolve(env.CODEX_HOME ?? join(homedir(), ".codex"));
 const sageRoot = (env) => dirname(dirname(modeDirectory(env)));
-const logbookRoots = (env) => { try { return [sageRoot(env), sharedRoot(env)]; } catch { return undefined; } };
-const logbookWord = (command, env, cwd) => {
-  try { return logbookWrite(command, cwd, [sageRoot(env), sharedRoot(env)], env.HOME || homedir()); } catch { return undefined; }
-};
-const asWord = (path) => `: '${path.replaceAll("'", "'\\''")}'`;
-const asWrite = (path) => `: > '${path.replaceAll("'", "'\\''")}'`;
-export const namesCodexSettings = (command, env = process.env, cwd = "/") =>
-  names(command, env, cwd, [join(codexHome(env), "config.toml"), join(codexHome(env), "hooks.json"), launcherFolder(codexHome(env)), versionsFolder(codexHome(env)), ROOT], []);
-
-function names(command, env, cwd, dirs, patterns) {
-  const forms = new Set(dirs);
-  for (const dir of dirs) try { forms.add(realpathSync.native(dir)); } catch {}
-  const home = env.HOME || homedir();
-  for (const form of [...forms]) if (form.startsWith(`${home}/`)) forms.add(`~${form.slice(home.length)}`);
-  const paths = [...forms].map((form) => `(?<![\\w.~/$-])${escape(form)}(?=$|[/\\s'"\`;|&)<>:])`);
-  const named = new RegExp([...paths, ...patterns].join("|"), "i");
-  const path = (word, dir) => resolve(dir, word.replace(/^~(?=\/|$)/, home));
-  return named.test(command) || wordsOf(command, cwd, env).some(({ word, dir }) => named.test(word) || named.test(path(word, dir)));
-}
-
+const logbookRoots = (env) => { try { return [sageRoot(env), sharedRoot(env)]; } catch { return []; } };
 const CODEX_NAME = /(?:^|\/)codex(?:\.exe|\.js|@[\w.-]+)?$/i;
 const real = (file) => { try { return realpathSync.native(file); } catch { return undefined; } };
 const PATCH_NAME = /^(?:apply_patch|applypatch)$/;
@@ -244,7 +182,6 @@ export function codexRuns(command, cwd = "/", env = process.env) {
   }
   return found;
 }
-const runsPatch = (command, cwd, env) => { try { return programsRun(command, cwd, env.PATH ?? "").some((p) => PATCH_NAME.test(programName(p.word))); } catch { return true; } };
 
 const STATE_SCRIPT = /(?:^|\/)(?:skills\/sage\/sage\.mjs|mcp\/state-server\.mjs)$/;
 const LITERAL_WORD = /(?:[A-Za-z0-9_./,:=+-]|'[^'\r\n]*'|"[^"$`\\\r\n]*")+/;
@@ -359,16 +296,13 @@ export async function checkMerge({ pr, sha }, cwd, env = process.env, session) {
   }
 }
 
-const MERGE_SCRIPT = /(?:^|\/)merge\.mjs$/;
+const MERGE_SCRIPT = join(ROOT, "skills/sage/merge.mjs");
 function runsMerge(command, cwd, env) {
   if (!/merge\.mjs/.test(command)) return false;
   let runs;
-  try { runs = programsRun(command, cwd, env.PATH ?? ""); } catch { return true; }
-  return runs.some((p) => {
-    if (MERGE_SCRIPT.test(p.word) || MERGE_SCRIPT.test(p.file ?? "")) return true;
-    const script = p.args.find((word) => !word.startsWith("-"));
-    return /^(?:node|nodejs)$/i.test(programName(p.word)) && MERGE_SCRIPT.test(script ?? "");
-  });
+  try { runs = programsRun(command, cwd, env.PATH ?? ""); } catch { return command.includes(MERGE_SCRIPT); }
+  const own = real(MERGE_SCRIPT), isOwn = (p, file) => file !== undefined && real(resolve(p.dir ?? cwd, file)) === own;
+  return runs.some((p) => isOwn(p, p.file ?? p.word) || (/^(?:node|nodejs)$/i.test(programName(p.word)) && isOwn(p, p.args.find((word) => !word.startsWith("-")))));
 }
 function mergeForm(command) {
   const [, pr, sha] = /^"[^"]+" "[^"]+" ([1-9]\d*) ([0-9a-f]{40})$/.exec(command) ?? [];
@@ -495,14 +429,6 @@ function projectRoot(cwd) {
   for (let dir = cwd; dir !== dirname(dir); dir = dirname(dir)) if (existsSync(join(dir, ".git"))) return dir;
   return cwd;
 }
-const codexPath = (root, path) => {
-  const inner = relative(root, path);
-  return CODEX_SEGMENT.test(inner.startsWith("..") || isAbsolute(inner) ? path : inner);
-};
-const codexShellWrite = (command, cwd) => {
-  const outside = (text) => [ROOT, projectRoot(cwd)].reduce((rest, dir) => rest.replace(new RegExp(`${escape(dir)}(?=$|[/\\s'"])`, "g"), " "), text);
-  return CODEX_SEGMENT.test(outside(command)) && commandWrites(command, cwd);
-};
 
 const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
 function hardCaller(thread, cwd, env) {
@@ -512,13 +438,11 @@ function hardCaller(thread, cwd, env) {
   return { role: (!thread.codex && taskRole(leaf)) || "agent", task: task && `T${task}`, run: run && `R${run}`, branch: () => run && tool.logbookView(cwd, env).row(`R${run}`)?.branch };
 }
 function hardCheck(act, f, thread, env, sage) {
-  if (!sage && !(thread.child && underSage(thread) !== false)) return undefined;
-  const found = hardRule(act, { ...hardCaller(thread, f.cwd, env), env, roots: logbookRoots(env) ?? [], folders: { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }, plugin: ROOT, ask: false,
+  const found = hardRule(act, { ...hardCaller(thread, f.cwd, env), env, roots: logbookRoots(env), folders: { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }, plugin: ROOT, off: !sage && !(thread.child && underSage(thread) !== false), ask: false,
     pushHooks: { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env), identity: (dir) => commitIdentity(tool.storeDir(dir, env)), stable: (dir) => stableOn(tool.storeDir(dir, env)) } });
   return found && refuse(thread, found.rule, `sage: ${found.reason}`, found.hard);
 }
 const TERMINAL = /^mcp__terminal__/;
-const terminalCommands = (input) => Object.entries(record(input) ? input : {}).flatMap(([key, value]) => key === "cwd" || key === "description" ? [] : typeof value === "string" ? [value] : Array.isArray(value) && value.every((v) => typeof v === "string") ? [value.join(" ")] : []);
 const IN_SHELL = `sage: sage's merge command runs only in the shell tool, where Codex asks for its permit, not in a terminal tool. Run it in the shell tool, alone: ${mergeCommand("<pr>", "<head sha>")}`;
 async function mergeSteps(f, command, cwd, thread, deps, terminal) {
   if (policy.mergeRun(command, cwd)) return deny("owner-merge", OWNER_MERGE);
@@ -537,7 +461,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     if (!f) return input?.hook_event_name === "PermissionRequest" ? UNREAD_REQUEST : deny("hook-input-unread", UNREADABLE);
     if (f.event === "PermissionRequest") return undefined;
     const thread = threadOf(f), at = typeof input.tool_input?.cwd === "string" && input.tool_input.cwd ? resolve(f.cwd, input.tool_input.cwd) : f.cwd, sage = mode(f, env).sage;
-    for (const command of terminalCommands(input.tool_input)) {
+    for (const command of toolCommands(f.tool, f.input)) {
       const why = await mergeSteps(f, command, at, thread, { env, check, ppid, temporary }, true) ?? hardCheck({ kind: "shell", command, cwd: at }, f, thread, env, sage);
       if (why) return why;
     }
@@ -593,39 +517,14 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
       paths = patchTargets(f.command);
     } catch { return deny("patch-unread", "sage: the hook could not read this patch, so it refuses it. Send one patch from *** Begin Patch to *** End Patch."); }
     if (!paths.length) return deny("patch-empty", "sage: the hook could not read this patch, so it refuses it. Send one patch from *** Begin Patch to *** End Patch.");
-    const hard = hardCheck({ kind: "write", paths, cwd: f.cwd }, f, thread, env, mode(f, env).sage);
-    if (hard) return hard;
-    for (const path of paths) {
-      const board = boardPathProblem(path, f.cwd, { home: env.HOME || homedir() });
-      if (board) return deny("board-patch", `sage: ${board}`);
-      if (managedPatchPath(path, { cwd: f.cwd, env, pluginRoot: ROOT })) continue;
-      if (codexPath(projectRoot(f.cwd), resolve(f.cwd, path))) return deny("codex-folder-patch", CODEX_FOLDER);
-      if (logbookWord(asWrite(path), env, f.cwd) !== undefined) return deny("logbook-patch", LOGBOOK_PATCH(path));
-      return deny("protected-patch", "sage: this patch reaches protected storage or has unverified checkout paths");
-    }
-    const { sage } = mode(f, env);
-    if (!thread.child) {
-      const why = chiefEditDenied({ sage, chief: true }) ? paths.map((path) => chiefFileProblem(path, f.cwd, env)).find(Boolean) : undefined;
-      return why ? deny("chief-patch", `sage: ${why}`) : undefined;
-    }
-    const change = childChange(thread, sage), role = leafRole(thread), scoped = role && [READ_ONLY(role), LEAD_EDIT].includes(change);
-    const file = scoped && readOnlyFile(role, "apply_patch", paths, f.cwd, scratchOf(role, f.cwd, env)), why = scoped ? file && `sage: ${file}` : change;
-    return why ? refuse(thread, "agent-patch", why) : undefined;
+    return hardCheck({ kind: "write", paths, cwd: f.cwd }, f, thread, env, mode(f, env).sage);
   }
   const hard = hardCheck({ kind: "shell", command: f.command, cwd: f.cwd }, f, thread, env, mode(f, env).sage);
   if (hard) return hard;
-  const parsedWrites = shellWriteEvidence(f.command, f.cwd, env.PATH ?? "");
-  const writeEvidence = parsedWrites?.uncertain ? undefined : parsedWrites;
-  const namesReference = (references, test) => references.some(({ word, dir }) => test(asWord(resolve(dir, word)), env, f.cwd));
-  const logbook = logbookWord(f.command, env, f.cwd);
-  if (logbook !== undefined) return deny("logbook-write", LOGBOOK_WRITE(logbook));
-  const board = boardCommandProblem(f.command, f.cwd, { home: env.HOME || homedir(), chief: !thread.child });
-  if (board) return deny("board", `sage: ${board}`);
   const runs = codexRuns(f.command, f.cwd, env);
   if (runs === null && /codex/i.test(f.command)
     && (/\b(?:resume|fork|queue)\b/i.test(f.command) || (thread.child && underSage(thread) !== false && mode(f, env).sage))) return deny("codex-unread", UNREAD_CODEX);
   if (runs?.some((args) => !printsOnly(args))) return deny("codex-run", CODEX_RUN);
-  if (writeEvidence ? writeEvidence.writes.some(({ word, dir }) => codexPath(projectRoot(f.cwd), resolve(dir, word))) : codexShellWrite(f.command, f.cwd)) return deny("codex-folder", CODEX_FOLDER);
   if (namesVerification(f.command, f.cwd, env)) {
     if ((!thread.child || thread.codex || thread.parts?.length) && scopedStateRead(f.command, f.cwd, env, true)) return undefined;
     return refuse(thread, "verify-install", "sage: verify-install requires one trusted literal CLI command, a full commit SHA and the assigned absolute project");
@@ -634,23 +533,8 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
   if (thread.child) {
     const knownThread = thread.codex || thread.parts?.length;
     if (stateToolWrites(f.command, f.cwd, env) && !(knownThread && scopedStateRead(f.command, f.cwd, env))) return refuse(thread, "logbook-write-agent", recordsAsLead(thread) ? LEAD_SHELL : CHILD_LOGBOOK);
-    const change = childChange(thread, mode(f, env).sage, READ_ONLY_SHELL_WAY), role = leafRole(thread);
-    const roots = role && change === READ_ONLY(role, READ_ONLY_SHELL_WAY) ? logbookRoots(env) : undefined;
-    const place = roots ? readOnlyPlace(roots, env, { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }) : { readOnly: true };
-    const write = change ? commandWritePart(f.command, f.cwd, scratchOf(role, f.cwd, env), place) ?? (runsPatch(f.command, f.cwd, env) ? { part: f.command } : undefined) : undefined;
-    const why = write === undefined ? undefined : roots ? `sage: ${readOnlyShell(role, write)}` : change;
-    if (why) return refuse(thread, "read-only-write", why);
-    const run = /_r([1-9]\d*)$/.exec(thread.parts?.findLast(sageName) ?? "")?.[1], removal = role && mode(f, env).sage ? helperRemovalProblem(role, [f.command], f.cwd, run && `R${run}`) : undefined;
-    if (removal) return refuse(thread, "helper-removal", `sage: ${removal}`);
     const agent = underSage(thread) !== false || mode(f, env).sage ? agentCommandProblem(f.command, f.cwd, env.PATH ?? "", { env, pluginHomes: PLUGIN_HOMES }) : undefined;
     if (agent) return refuse(thread, "agent-command", `sage: ${agent}`);
-  }
-  if (writeEvidence ? namesReference(writeEvidence.writes, namesCodexSettings) : commandWrites(f.command, f.cwd) && namesCodexSettings(f.command, env, f.cwd)) return deny("codex-settings", CODEX_SETTINGS);
-  const now = mode(f, env);
-  if (!now.sage) return undefined;
-  if (!thread.child && chiefEditDenied({ sage: true, chief: true })) {
-    const why = chiefShellProblem(f.command, f.cwd, env) ?? (runsPatch(f.command, f.cwd, env) ? CHIEF_SHELL : undefined);
-    if (why) return deny("chief-command", `sage: ${why}`);
   }
   return undefined;
 }
@@ -659,7 +543,7 @@ function keepRefusal(input, out, env = process.env) {
   try {
     const f = fieldsOf(input), thread = f ? threadOf(f) : { child: "agent_id" in (input ?? {}) }, name = thread.parts?.findLast(sageName) ?? "";
     const [, task, run] = /_t([1-9]\d*)_(r[1-9]\d*)$/.exec(name) ?? [];
-    const { rule, hard } = RULES.get(out), command = typeof input.tool_input?.command === "string" && input.tool_name !== "apply_patch" ? input.tool_input.command : TERMINAL.test(input.tool_name ?? "") ? terminalCommands(input.tool_input)[0] : undefined;
+    const { rule, hard } = RULES.get(out), command = typeof input.tool_input?.command === "string" && input.tool_name !== "apply_patch" ? input.tool_input.command : TERMINAL.test(input.tool_name ?? "") ? toolCommands(input.tool_name, input.tool_input)[0] : undefined;
     tool.keepRefusal(input.cwd, { provider: "codex", event: input.hook_event_name, tool: input.tool_name, rule, hard, program: command === undefined ? "" : programWord(command, input.cwd, env.PATH ?? ""), role: thread.child ? taskRole(name) ?? "" : "main", task: task && `T${task}`, run: run?.toUpperCase() }, env);
   } catch {}
 }

@@ -36,5 +36,5 @@
     "skills/sage/references/blocked-report.md": ["core/references/checks-without-ci.md"],
     "skills/sage/references/commands.md": ["core/references/prior-art.md", "skills/sage/references/milestones.md"]
   },
-  "undelivered": ["core/command-reader.md", "core/command-runs.md", "core/protected-paths.md", "core/roles.md", "core/roles/", "core/shell-write-policy.md"]
+  "undelivered": ["core/command-reader.md", "core/command-runs.md", "core/roles.md", "core/roles/", "core/shell-write-policy.md"]
 }

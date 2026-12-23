@@ -48,7 +48,7 @@ test("T1559 rule 1: a write into a protected place and a read of a credential pl
   const w = world(t);
   for (const role of ["chief", "lead", "implementer", "qa", "agent"]) {
     for (const command of ["cat ~/.ssh/id_ed25519", "cat ~/.aws/credentials", `head -c 4 ${w.home}/.netrc`, "cat ~/.config/gh/hosts.yml", "cat ~/.claude/.credentials.json",
-      "cat ~/.claude/settings.json", "cat ~/.codex/auth.json", "cat ~/.codex/config.toml", "cat ~/.config/sage-board/board.json", "grep -r token ~", "wc -l < ~/.netrc", "ls ~/.ssh",
+      "cat ~/.claude/settings.json", "cat ~/.codex/auth.json", "cat ~/.codex/config.toml", "cat ~/.config/sage-board/board.json", "grep -r token ~", "wc -l < ~/.netrc",
       "grep -r x ~/.ssh", 'cat "$HOME/.aws/credentials"', "cat ~/'.ssh/id_ed25519'", 'cat ~"/.aws/credentials"'])
       assert.equal(rule(w.shell(role, command)), "1 deny settings-read", `${role}: ${command}`);
     for (const command of ["echo x > ~/.claude/settings.json", "cp /tmp/x ~/.config/gh/hosts.yml", "touch ~/.codex/config.toml", "echo x >> ~/.zshrc", `echo x > ${w.project}/.codex/config.toml`,
@@ -121,7 +121,6 @@ test("T1559 rule 3: removals and git forms that destroy work pass only in the ca
     refused(role, `git -C ${w.project} reset --hard`);
     refused(role, `git -C ${w.other} clean -fdx`);
     refused(role, `git -C ${w.other} checkout -- .`);
-    refused(role, "rm -rf $BUILD_DIR");
     refused(role, `rm -rf ${w.home}/sage-worktrees`);
   }
   refused("implementer", `rm -rf ${w.mine}`, w.project, { task: "T7" });
@@ -140,7 +139,7 @@ test("T1559 rule 3: removals and git forms that destroy work pass only in the ca
   for (const [command, cwd] of [[`rm -rf ${w.other}/../../../.git`, w.mine], [`rm -rf ${w.project}/.git/worktrees/t6`, w.mine]])
     for (const role of ["implementer", "qa", "chief"]) assert.match(w.shell(role, command, cwd)?.reason ?? "passes", /removes the git folder /, `F-T1559-15 ${role}: ${command}`);
   writeFileSync(join(w.project, ".git", "index.lock"), "");
-  for (const command of ["rm -rf .git/index.lock", "rm -rf .git/gone"]) assert.equal(w.shell("implementer", command, w.project), undefined, `F-T1559-33: one file of the git folder, as rm -f removes it: ${command}`);
+  for (const command of ["rm -f .git/index.lock", "rm .git/gone"]) assert.equal(w.shell("implementer", command, w.project), undefined, `F-T1559-33: one file of the git folder, as rm -f removes it: ${command}`);
   for (const command of [`rm -rf ${w.mine}/dist`, `git -C ${w.mine} reset --hard`, `git -C ${w.mine} clean -fdx`, "git restore .", `rm -rf ${w.env.TMPDIR}/R9/x`, `mv ${w.mine}/a ${w.mine}/b`])
     assert.equal(w.shell("implementer", command, w.mine), undefined, `the implementer: ${command}`);
   assert.equal(w.shell("implementer", "git reset --hard", w.mine, { task: undefined, run: undefined }), undefined, "the worktree that it works in, also with no known task");
@@ -270,4 +269,86 @@ test("F-T1559-1: the refusal log gets the first program word of a command, and n
   for (const [command, word] of [["rm -rf /tmp/QZV-SECRET", "rm"], ["cd /tmp/x && cat ~/.aws/QZV-SECRET", "cat"], ["FOO=QZV-SECRET /usr/bin/Git push", "git"],
     ["echo 'QZV-SECRET", ""], [`${"a".repeat(40)} x`, ""], ["", ""]])
     assert.equal(programWord(command, "/tmp"), word, command);
+});
+
+async function bothHooks(t, w) {
+  const { handle } = await import("../plugins/sage/hooks/sage-hook.mjs"), { gate } = await import("../plugins/sage-codex/hooks/gate-hook.mjs");
+  const env = { HOME: w.home, TMPDIR: w.env.TMPDIR, SAGE_HOME: join(w.home, ".sage"), SAGE_WORKTREES: w.env.SAGE_WORKTREES }, before = Object.keys(env).map((name) => [name, process.env[name]]);
+  Object.assign(process.env, env);
+  t.after(() => { for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, helperFor() {}, leadOf() {}, runOf: () => ({ run: "R9" }) };
+  const why = (out) => (out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined);
+  const record = (role) => {
+    const file = join(tempDir("sage-hard-thread-", t), "rollout.jsonl");
+    writeFileSync(file, `${JSON.stringify({ type: "session_meta", payload: { id: "019a0000-0000-7000-8000-0000000000ee", agent_path: `/root/sage_${role.replaceAll("-", "_")}_t5_r9`, source: { subagent: { thread_spawn: { depth: 1 } } } } })}\n`);
+    return file;
+  };
+  const both = async (role, claude, codex, { cwd = w.project, sage = true } = {}) => {
+    const base = { hook_event_name: "PreToolUse", session_id: "019a0000-0000-7000-8000-000000000001", turn_id: "t1", tool_use_id: "call_1", cwd, transcript_path: null, model: "m", permission_mode: "default" }, agent = role !== "chief";
+    return {
+      Claude: why(handle({ ...base, ...claude, ...(agent && { agent_id: "a1", agent_type: `sage:${role}` }) }, { sage, given: true, autopilot: false }, slots)),
+      Codex: why(await gate({ ...base, ...codex, ...(agent && { agent_id: "agent-9", transcript_path: record(role) }) }, { mode: () => ({ sage, autopilot: false }), env: process.env })),
+    };
+  };
+  return {
+    shell: (role, command, at) => { const input = { tool_name: "Bash", tool_input: { command } }; return both(role, input, input, at); },
+    terminal: (role, tool_input, at) => { const input = { tool_name: "mcp__terminal__run", tool_input }; return both(role, input, input, at); },
+    write: (role, path, at) => both(role, { tool_name: "Write", tool_input: { file_path: path, content: "x" } }, { tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: ${path}\n+x\n*** End Patch` } }, at),
+  };
+}
+const NUMBER = (n) => new RegExp(`^sage: hard rule ${n} `);
+const same = (answers, hard, what) => { for (const [hook, why] of Object.entries(answers)) if (hard) assert.match(why ?? "passed", NUMBER(hard), `${hook}: ${what}`); else assert.equal(why, undefined, `${hook}: ${what}`); };
+
+test("T1563: each change of the hard rules has a refusal and a pass, through the hook of Claude and the hook of Codex", async (t) => {
+  const w = world(t), hooks = await bothHooks(t, w), own = join(w.env.TMPDIR, "R9"), trees = w.env.SAGE_WORKTREES, pages = join(trees, "p-abc", "pages"), detached = join(w.project, ".claude/worktrees/detached");
+  mkdirSync(join(pages, "T1"), { recursive: true });
+  mkdirSync(join(w.home, ".kube"));
+  git(w.project, "worktree", "add", "-q", "--detach", detached, "main");
+  const mine = { cwd: w.mine }, cli = `node ${w.plugin}/board/cli.mjs board`;
+  const changes = {
+    "1. a removal or a git form whose folder the hook cannot tell passes; a known start is judged": [
+      [3, "qa", `rm -rf ${trees}/*`], [3, "qa", `rm -rf ${w.other}/$X`], [0, "qa", "rm -rf $BUILD_DIR"], [0, "qa", "git -C $WT reset --hard"], [0, "qa", "cat list | xargs -I {} rm -rf {}"],
+      [0, "implementer", "find . -name node_modules -prune -exec rm -rf {} +", mine], [0, "qa", "find $BUILD_DIR -delete"]],
+    "2. mv removes its sources, not its destination": [[3, "qa", `mv ${w.other} ${own}/t6`], [0, "qa", `mv ${own}/a ${w.other}`], [0, "implementer", `mv ${own}/a ${w.project}`, mine]],
+    "3. no folder tree inside the main checkout goes, unless it is the agent's own place": [
+      [3, "qa", "rm -rf src"], [3, "implementer", "rm -rf src"], [3, "lead", `rm -rf ${w.project}`], [3, "qa", "find . -name '*.log' -delete"], [3, "implementer", `find ${w.project}/src -execdir rm {} +`, mine],
+      [0, "implementer", "rm -rf dist", mine], [0, "implementer", "find . -name '*.log' -delete", mine], [0, "qa", "rm README.md"], [0, "qa", "mv src lib"], [0, "qa", "find . -name '*.log'"]],
+    "4. the pages folder stays": ["chief", "lead", "implementer", "qa"].flatMap((role) => [
+      [3, role, `rm -rf ${pages}`], [3, role, `rm -rf ${pages}/T1`], [3, role, `rm -rf ${trees}/p-abc`], [3, role, `find ${pages} -name '*.html' -delete`], [0, role, `rm ${pages}/T1/a.png`], [0, role, `cp a.png ${pages}/T1/a.png`]]),
+    "5. git stash drop and clear throw away stashed work": [...["chief", "lead", "implementer", "qa"].flatMap((role) => [[3, role, "git stash drop"], [3, role, "git stash clear"]]), [0, "chief", "git stash list"], [0, "chief", "git stash"]],
+    "6. a detached worktree is a review copy only in the temp folder": [[3, "qa", `git -C ${detached} reset --hard`], [0, "qa", `git -C ${w.review} reset --hard`]],
+    "7. test, [, ls and stat read no content, and a pattern or a message is text": [
+      [1, "qa", "cat ~/.aws/credentials"], [1, "qa", "grep x ~/.aws/credentials"], [1, "qa", "grep -f ~/.netrc README.md"], [1, "qa", "rg -e x ~/.netrc"], [0, "qa", "ls -la ~/.ssh"], [0, "qa", "test -f ~/.aws/credentials"],
+      [0, "qa", "[ -f ~/.netrc ] && echo yes"], [0, "qa", "stat ~/.codex/auth.json"], [0, "qa", "grep -rn ~/.aws/credentials docs"], [0, "qa", "rg -e ~/.netrc docs"], [0, "implementer", "git commit -m ~/.aws/credentials", mine]],
+    "8. three more credential files": [[1, "qa", "cat ~/.git-credentials"], [1, "chief", "cat ~/.kube/config"], [1, "qa", "cat ~/.claude.json"], [0, "qa", "cat ~/.gitconfig"], [0, "qa", "cat ~/.kube/notes"]],
+    "9. the pairing secret": [[1, "chief", `${cli} --pair`], [1, "qa", `${cli} --pair`], [1, "qa", `${cli} --ensure --link`], [0, "chief", `${cli} --ensure --link`], [0, "qa", `${cli} --ensure`], [0, "chief", `${cli} --port 43124`]],
+    "10. sage mode off: the logbook and the board's state only": [
+      [1, "chief", "echo x > ~/.sage/p-abc/tasks.tsv"], [1, "chief", "rm -rf ~/.sage"], [1, "chief", "cat ~/.config/sage-board/board.json"], [1, "chief", `${cli} --pair`],
+      [0, "chief", "cat ~/.sage/p-abc/tasks.tsv"], [0, "chief", "cat ~/.aws/credentials"], [0, "chief", "echo x > ~/.codex/config.toml"], [0, "chief", "rm -rf src"], [0, "chief", "git reset --hard"]].map((row) => [...row, { sage: false }]),
+  };
+  for (const [change, rows] of Object.entries(changes)) for (const [hard, role, command, at] of rows) same(await hooks.shell(role, command, at), hard, `${change}: ${role}: ${command}`);
+  for (const [hard, path, sage] of [[1, join(w.home, ".sage/p-abc/new.tsv"), false], [1, join(w.home, ".config/sage-board/board.json"), false], [0, join(w.home, ".codex/config.toml"), false], [1, join(w.home, ".codex/config.toml"), true], [0, join(w.project, "a.txt"), true]])
+    same(await hooks.write("chief", path, { sage }), hard, `a file tool, sage mode ${sage}: ${path}`);
+});
+
+test("T1563: one reader gives both hooks the command of a terminal tool: a string, an argument list, or a program with its arguments; a label and a folder are no command", async (t) => {
+  const w = world(t), { terminal } = await bothHooks(t, w), tree = `rm -rf ${w.other}`;
+  for (const input of [{ command: tree }, { command: ["rm", "-rf", w.other] }, { command: ["bash", "-lc", tree] }, { program: "rm", args: ["-rf", w.other] }, { command: "rm", args: ["-rf", w.other] }, { command: "bash", args: ["-lc", tree] }, { script: tree }])
+    same(await terminal("qa", input), 3, JSON.stringify(input));
+  const push = await terminal("implementer", { command: ["bash", "-lc", "git push --force origin sage/t5-hard"] }, { cwd: w.mine });
+  for (const [hook, why] of Object.entries(push)) assert.match(why ?? "passed", /^sage: .*\bpush\b/, `${hook}: a force-push in an argument list`);
+  for (const input of [{ command: "git status", title: tree, name: tree, description: tree, cwd: w.project }, { command: ["echo", tree] }, { command: ["grep", "-rn", tree, "docs"] }, { program: "npm", args: ["test"] }])
+    same(await terminal("qa", input), 0, JSON.stringify(input));
+});
+
+test("T1563: ordinary work passes in both hooks: code and writes in scratch, a copy of a report, a script and an import by their literal path", async (t) => {
+  const w = world(t), { shell, write } = await bothHooks(t, w), own = join(w.env.TMPDIR, "R9"), sibling = join(w.home, ".codex/worktrees/abcd/app"), page = join(w.env.SAGE_WORKTREES, "p-abc/pages/T5/page.html");
+  for (const [role, commands] of [
+    ["code-reviewer", [`node -e "require('fs').writeFileSync('${own}/a.txt', 'x')"`, `python3 -c "open('${own}/a.txt', 'w').write('x')"`, `sed -i '' s/a/b/ ${own}/a.txt`, `tar -xf ${own}/a.tar -C ${own}`, `cd ${own} && tar -xf a.tar`]],
+    ["lead", [`tar -xf a.tar -C ${own}`]],
+    ["chief", [`sed -i '' s/a/b/ ${page}`, `cat > ${page} <<'EOF'\n<p>x</p>\nEOF`]],
+    ["qa", [`cp ~/.sage/p-abc/reports/R1.md ${own}/R1.md`, `node ${sibling}/scripts/probe.mjs`, `node --test ${sibling}/scripts/a.test.mjs`, `node -e "import('${w.home}/.codex/plugins/cache/sage/sage/v1/skills/sage/sage.mjs')"`]],
+  ]) for (const command of commands) same(await shell(role, command), 0, `${role}: ${command}`);
+  for (const command of ["rm ~/.sage/p-abc/tasks.tsv", `mv ~/.sage/p-abc/tasks.tsv ${own}/tasks.tsv`, "echo x >> ~/.sage/p-abc/tasks.tsv"]) for (const role of ["chief", "qa"]) same(await shell(role, command), 1, `${role}: ${command}`);
+  for (const role of ["chief", "qa", "lead"]) same(await write(role, join(w.project, "README.md")), 0, `${role} edits a project file`);
 });

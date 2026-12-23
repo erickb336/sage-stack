@@ -318,7 +318,7 @@ test("T560: a review child's unreadable report gets one fix chance at its first 
   for (const role of ["implementer", "arena_judge"]) assert.equal(gate(stop({ agent_transcript_path: transcript(`/root/sage_${role}_t12_r40`), last_assistant_message: unreadable })).decision, undefined, `${role} backs no verdict, so it is not read`);
 });
 
-test("T947: a review or QA child's medium or high finding carries a proof that the proof check can rerun: the first stop without one, or with a refused one, gets one fix chance", () => {
+test("T947: a review or QA child's medium or high finding carries a proof that the proof check can rerun: the first stop without one gets one fix chance", () => {
   const stopOf = (message, again = false, path = "/root/sage_code_reviewer_t12") => gate(stop({ agent_transcript_path: transcript(path), last_assistant_message: message, stop_hook_active: again }));
   const report = (finding) => FULL.replace("RESULT PASS", "RESULT FINDINGS").replace("FINDINGS none", `FINDINGS\n${finding}`);
   const RULE = /\. Under each medium or high finding, give its proof on indented lines: proof: <one command, run from the repository root of the head> and saw: <the one output line that shows the problem>, or proof: screenshot <path> and steps: <the url and the actions>\./;
@@ -326,21 +326,12 @@ test("T947: a review or QA child's medium or high finding carries a proof that t
     ["- K1 medium a.js:1 an empty name saves a row", /^sage: K1 is medium and has no proof line\./],
     ["- K1 high a.js:1 a crash\n  proof: npm test", /^sage: K1's proof has no saw line\./],
     ["- K1 medium a page\n  proof: screenshot /tmp/r40/a.png", /^sage: K1's proof has no steps line\./],
-    ["- K1 medium a.js:1 a stuck job\n  proof: kill 1\n  saw: done", /^sage: K1's proof "kill 1" is refused: an agent never signals or controls a real process/],
-    ["- K1 medium a.js:1 a stuck job\n  proof: /bin/ps -ax\n  saw: node", /^sage: K1's proof "\/bin\/ps -ax" is refused: a proof never reads the real process list, so "\/bin\/ps" is refused: the proof check reruns the proof/],
-    ["- K1 medium a.js:1 a bad file\n  proof: npm test > out.txt\n  saw: not ok 1", /^sage: K1's proof "npm test > out\.txt" is refused: it writes outside the scratch folder\./],
     ["- K1 low a.js:1 a nit\n- K2 medium a.js:2 a bad value", /^sage: K2 is medium and has no proof line\./],
-    ...["git reset --hard", "git clean -fdx", "git -C /Users/x/repo log", "npm test && git branch -D claude/t12", "git worktree add /tmp/w HEAD"].map((proof) =>
-      [`- K1 medium a.js:1 a bad value\n  proof: ${proof}\n  saw: not ok 1`, /^sage: K1's proof ".*" is refused: a proof runs git only to read its own working copy: git status, log, show, diff, rev-parse, ls-files, grep, cat-file, blame, with no -C, -c, --git-dir, --work-tree or --output\./]),
-    ["- K1 medium a.js:1 a bad value\n  proof: node -e \"console.log(1)\"\n  saw: 1", /^sage: K1's proof "node -e \\"console\.log\(1\)\\"" is refused: it runs inline code \(such as node -e or sh -c\), which the gate cannot check\./],
-    ["- K1 medium a.js:1 a bad file\n  proof: `npm test > out.txt`\n  saw: not ok 1", /^sage: K1's proof "npm test > out\.txt" is refused: it writes outside the scratch folder\./],
   ]) {
     for (const path of ["/root/sage_code_reviewer_t12", "/root/sage_qa_t12", "/root/sage_ux_reviewer_t12", "/root/sage_security_reviewer_t12"]) {
       const first = stopOf(report(finding), false, path);
       assert.equal(first.decision, "block", `${path}: ${finding}`);
       assert.match(first.reason, why, finding);
-      if (finding.includes("node -e")) assert.match(first.reason, /Use an existing test or fixture on this head with a path relative to the repository root\./);
-      assert.doesNotMatch(first.reason, /put the script in a file in your scratch folder/i);
       assert.match(first.reason, RULE, "the gate gives the way to write a proof");
       assert.equal(stopOf(report(finding), true, path).decision, undefined, `${path}: the second stop goes through`);
     }

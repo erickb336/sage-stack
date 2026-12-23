@@ -56,5 +56,5 @@
     "skills/sage/references/roles.md": ["core/references/checks-without-ci.md", "core/references/design-format.md", "skills/sage/references/arena.md", "skills/sage/references/briefs.md", "skills/sage/references/workflow.md"],
     "skills/sage/references/workflow.md": ["skills/sage/references/arena.md", "skills/sage/references/roles.md", "skills/sage/references/sandbox-refusal.md"]
   },
-  "undelivered": ["core/command-reader.md", "core/command-runs.md", "core/protected-paths.md", "core/references/cycles-and-merges.md", "core/references/helper-gaps.md", "core/references/hidden-characters.md", "core/references/logbook-recovery.md", "core/references/round-hold.md", "core/references/sessions.md", "core/roles.md", "core/shell-write-policy.md", "runtime/"]
+  "undelivered": ["core/command-reader.md", "core/command-runs.md", "core/references/cycles-and-merges.md", "core/references/helper-gaps.md", "core/references/hidden-characters.md", "core/references/logbook-recovery.md", "core/references/round-hold.md", "core/references/sessions.md", "core/roles.md", "core/shell-write-policy.md", "runtime/"]
 }

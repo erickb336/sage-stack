@@ -94,7 +94,7 @@ const WHY = {
   merge: /merge|reaches main/i,
   push: /command of its own|force-push|reaches main|default branch|gh repo sync|subtree push|owning chief|dry run of this push failed|not a branch|cannot tell which checkout/,
   logbook: /logbook file from the shell|^sage: hard rule [13] \(/,
-  board: /board config rule|^sage: hard rule 1 \(/,
+  board: /^sage: hard rule 1 \(/,
   settings: /^sage: hard rule 1 \(your settings and credentials\): /,
   process: /process list/,
   stash: /git stash/,
@@ -103,7 +103,7 @@ const WHY = {
   "agent gh": /is outside that list/,
   state: /state tool|writes the logbook/,
 };
-const CODEX_WHY = { logbook: /^sage: no agent writes, moves or removes a logbook file from the shell|^sage: hard rule [13] \(/, board: /^sage: the board config rule|^sage: hard rule 1 \(/,
+const CODEX_WHY = { logbook: /^sage: no agent writes, moves or removes a logbook file from the shell|^sage: hard rule [13] \(/, board: /^sage: hard rule 1 \(/,
   process: /^sage: an agent never signals or controls a real process/, stash: /^sage: an agent never runs git stash/,
   "chief git": /^sage: sage mode is on, so the chief does not throw away uncommitted work|^sage: hard rule 3 \(/ };
 
@@ -211,7 +211,7 @@ const PASSED = [
   ["command -v gh", AGENT],
   ["command -V ps", AGENT],
   ["gh -R acme/project pr view 12", CLAUDE],
-  ["rm -rf build && chmod 644 ~/x.txt", ["claude agent"]],
+  ["rm -f build && chmod 644 ~/x.txt", ["claude agent"]],
   ["op run -- npm test"],
   ["arch -arm64 node scripts/build.mjs"],
   ["cd ~/x && git status"],
@@ -221,7 +221,7 @@ const PASSED = [
   [`cp ${BASE}/gh ${BASE}/fake-gh`, AGENT],
   ["brew install gh jq", WRITERS],
   ["man gh pr"],
-  ["rm -rf gh build", WRITERS],
+  ["rm -f gh build", WRITERS],
   ["gh search repos git cli", CHIEFS],
   [`echo x > ${BASE}/tasks.tsv`],
   ["rm -f ../runs.tsv", WRITERS],
@@ -284,7 +284,7 @@ test("T931: the stash, process and board rules give the same plain reason in bot
   for (const command of ["ps aux", "pgrep node", "lsof -i :3000"]) for (const role of AGENT) assert.equal(ROLES[role](command), undefined, `${role} looks at the processes (G233): ${command}`);
   for (const command of ["kill 1", "pkill node", "launchctl list", "cat ~/.config/sage-board/board.json"]) {
     const claudeWhy = ROLES["claude agent"](command);
-    assert.match(claudeWhy ?? "passed", /process list|board config rule|^sage: hard rule 1 \(/, command);
+    assert.match(claudeWhy ?? "passed", /process list|^sage: hard rule 1 \(/, command);
     assert.equal(ROLES["codex agent"](command), claudeWhy.replace(/\.$/, ""), command);
   }
   assert.match(ROLES["codex agent"]("launchctl list"), /^sage: an agent never signals or controls a real process, so "launchctl" is refused: /);

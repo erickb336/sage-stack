@@ -61,10 +61,10 @@ not another source layer. Tests run each bundle outside the checkout.
 
 Task state, the state tool, the board, role rules and role text, the principles
 of each role, brief and report reading, the command reader and the shared
-policies live in core. The shared policies are the merge-command reading, the
-push rule, the logbook-write rule, the agent `gh` list, the stash, process and
-board config rules, the edit rules of the chief and of the read-only roles,
-and the mode phrases. Both providers call them.
+policies live in core. The shared policies are the four hard rules
+(`hard-rules.mjs`), the merge-command reading, the push rule, the agents'
+state-tool rule, the agent `gh` list, the stash and process rules, and the mode
+phrases. Both providers call them.
 
 The sandbox reader (`sandbox-state.mjs`) reads the sandbox keys of Claude Code's
 settings and of Codex's `config.toml`, kept as data. It names no host
@@ -73,7 +73,7 @@ configuration path: each provider passes the places of the files
 command shows both providers from either plugin. It never writes those files.
 
 The protected places (`protected-places.mjs`, T1518) are one table of the 17
-places that no agent command may write. The hook's read-only rule, `sage sandbox
+places that no agent command may write. Hard rule 1 of the hook, `sage sandbox
 entries` and the probe all read it. The probe
 (`skills/sage/probe.mjs` in each plugin) runs inside the sandbox, because the
 state tool is an excluded command. The lines of a place follow the kernel's

@@ -156,11 +156,11 @@ test("T1008: a finding lined up under the one on the FINDINGS line is its own fi
 });
 
 test("T1512: the stop reason names the problem and the way out, and each medium finding without a proof; a readable low report has none", () => {
-  const unread = stopReason(found("\n- K1 low noisy log, K2 high SQL injection"), process.cwd(), { who: "the hook" });
+  const unread = stopReason(found("\n- K1 low noisy log, K2 high SQL injection"), { who: "the hook" });
   assert.match(unread, /^sage: the hook cannot read your report: the line "- K1 low noisy log, K2 high SQL injection" under FINDINGS has the severity word "high" above the severity of its finding \(low\): write that finding as its own line - <key> <severity> <summary>, or put quoted output in backticks\./);
   assert.match(unread, /Start RESULT with CLEAN, PASS, FINDINGS, FAIL\..*where the key has a digit \(K1\)/, "F-T289-39, F-T289-58: the rule lists the four RESULT words and the key form");
-  assert.match(stopReason(found(lines("", "- K1 medium a.js:1 a bad value")), process.cwd(), { who: "the hook" }) ?? "", /^sage: K1 is medium and has no proof line\. Under each medium or high finding, give its proof/);
-  assert.equal(stopReason(underLow("    steps: load a high row count", "- K1 low the list is slow"), process.cwd(), { who: "the hook" }), undefined, "F-T289-62");
+  assert.match(stopReason(found(lines("", "- K1 medium a.js:1 a bad value")), { who: "the hook" }) ?? "", /^sage: K1 is medium and has no proof line\. Under each medium or high finding, give its proof/);
+  assert.equal(stopReason(underLow("    steps: load a high row count", "- K1 low the list is slow"), { who: "the hook" }), undefined, "F-T289-62");
 });
 
 for (const core of ["packages/sage-core", "plugins/sage/core", "plugins/sage-codex/core"]) {

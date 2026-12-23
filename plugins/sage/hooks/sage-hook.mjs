@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 const stateTool = await import("../skills/sage/sage.mjs").catch((error) => ({ error }));
 const core = await import("../core/index.mjs").catch((error) => ({ error }));
 const modePolicy = await import("./mode-policy.mjs").catch((error) => ({ error }));
-const filePolicy = await import("./file-policy.mjs").catch((error) => ({ error }));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const commandReader = await import("./command-reader.mjs").catch((error) => ({ error }));
 const spendReader = await import("./transcript-spend.mjs").catch((error) => ({ error }));
@@ -276,7 +275,7 @@ function handleEvent(input, state, slots) {
   const hard = event === "PreToolUse" ? hardCheck(input, state, main, slots) : undefined;
   if (hard?.hookSpecificOutput?.permissionDecision === "deny") return hard;
   const asked = hard;
-  const checked = event === "PreToolUse" ? (main ? chiefProblem(input) : agentWriteProblem(input, slots)) : undefined;
+  const checked = event === "PreToolUse" && !main ? agentWriteProblem(input, slots) : undefined;
   const [cmd, sub, done] = event === "PreToolUse" && main ? optionsOf(chiefWriteWords(input)?.words ?? []).pos : [];
   if (cmd === "run" && sub === "done") chiefStops(input, slots, (start) => start.run === done);
   const notChief = event === "PreToolUse" && main && !checked ? chiefIdProblem(input) : undefined;
@@ -286,23 +285,15 @@ function handleEvent(input, state, slots) {
     FILLED.set(input, filled);
     input = { ...input, tool_input: filled };
   }
-  if (why && main) return deny(event, "logbook-write-chief", `${why} Only sage.mjs changes the logbook: run the state tool's command for this change (node <path to skills/sage/sage.mjs> ...), as a command of its own. If no command does it, ask the user.`);
   if (why && input.agent_type === "sage:lead") return deny(event, "logbook-write-lead", `${why} A lead writes the logbook only with ${LEAD_FORM}. Report to the sage what else the logbook needs.`);
   if (why) return deny(event, "logbook-write-agent", `${why} Only the chief writes the logbook. An agent may run only ${READ_FORM}. Report what the logbook needs, and the chief records it.`);
-  const board = event === "PreToolUse" ? boardProblem(input, main) : undefined;
-  if (board) return deny(event, "board", board);
   const agent =(ours || (!main && state.sage)) && !CHIEF.test(input.agent_type ?? "");
   if (event === "PreToolUse" && agent && SHELL_TOOLS.test(input.tool_name ?? "")) {
     const ti = input.tool_input ?? {};
     const cwd = /^mcp__terminal__/.test(input.tool_name) && typeof ti.cwd === "string" ? ti.cwd : input.cwd ?? process.cwd();
-    const commands = runFields(ti);
-    const problem = commands.map(command => agentProblem(command, cwd)).find(Boolean);
+    const problem = commandsOf(input).map(command => agentProblem(command, cwd)).find(Boolean);
     if (problem) return deny(event, "agent-command", problem);
-    const write = state.sage && ours ? readOnlyWrite(input.agent_type, commands, cwd) ?? helperRemoval(input, commands, cwd, slots) : undefined;
-    if (write) return deny(event, "read-only-write", write);
   }
-  const file = event === "PreToolUse" && agent && state.sage && ours && FILE_TOOLS.test(input.tool_name ?? "") ? readOnlyFile(input) : undefined;
-  if (file) return deny(event, "read-only-file", file);
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
   const spawned = String(ti.subagent_type ?? "").toLowerCase();
@@ -328,15 +319,6 @@ function handleEvent(input, state, slots) {
     if (typeof why === "string") return deny(event, "spawn-refused", `${why} Report to the sage.`);
     if (why?.stopped) return deny(event, "spawn-stopped", why.stopped);
     helperKey = why?.helper && { ...why.helper, session: input.session_id, transcript: input.transcript_path };
-  }
-  const chiefAgent = !main && CHIEF.test(input.agent_type ?? "");
-  if (event === "PreToolUse" && FILE_TOOLS.test(tool) && (state.sage || chiefAgent)) {
-    if (filePolicy.error) return deny(event, "file-policy-missing", "the file policy cannot load, so this file change is refused. Reinstall or update the sage plugin.");
-    if (filePolicy.chiefEditDenied({ sage: Boolean(state.sage) || chiefAgent, chief: main || chiefAgent }) && !chiefMemoryWrite(input)) {
-      if (chiefAgent) return deny(event, "chief-agent-file", "you are a chief agent, so you do not change files yourself, in any mode. Give this change to a sage:implementer.");
-      const why = filePaths(ti).map((path) => { try { return core.chiefFileProblem(path, input.cwd ?? process.cwd()); } catch { return "the sage core cannot load, so the hook refuses this file change of the chief. Reinstall or update the sage plugin."; } }).find(Boolean);
-      if (why) return deny(event, "file-policy", why);
-    }
   }
   if (event !== "PreToolUse" || (!state.sage && !nestedSpawn)) return undefined;
   let leadMark;
@@ -387,13 +369,10 @@ function handleEvent(input, state, slots) {
   if (SHELL_TOOLS.test(tool)) {
     const cwd = /^mcp__terminal__/.test(tool) && ti.cwd !== undefined ? ti.cwd : input.cwd ?? process.cwd();
     if (typeof cwd !== "string" || !cwd) return deny(event, "command-folder", "the command folder is not a path, so the hook cannot check this command.");
-    for (const command of new Set(runFields(ti))) {
+    for (const command of commandsOf(input)) {
       const result = main ? gitGate(event, command, state, cwd, input.session_id ?? null) : undefined;
       if (result?.hookSpecificOutput?.permissionDecision === "deny") return result;
     }
-    const chief = main ? runFields(ti).map((command) => { try { return core.chiefShellProblem(command, cwd); } catch { return "the sage core cannot load, so the hook refuses this shell command of the chief. Reinstall or update the sage plugin."; } }).find(Boolean) : undefined;
-    if (chief) return deny(event, "chief-command", chief);
-    return asked;
   }
   return asked;
 }
@@ -403,37 +382,21 @@ const pushText = (text) => gitThen(text, "push");
 const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
 
 const quoted = (name) => `"${[...String(name).replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`‘-‟＂]/gu, "")].slice(0, 60).join("")}"`;
-const quotedWord = (word) => {
-  const text = [...String(word).replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`‘-‟＂]/gu, "")];
-  return `"${text.length <= 160 ? text.join("") : `${text.slice(0, 60).join("")}…${text.slice(-90).join("")}`}"`;
-};
 const READ_FORM = `node <path to skills/sage/sage.mjs> <${core.READ_LIST}> [--project <path>]`;
 const PLAIN = /^[\w./=:@,+-]+(?:[ \t]+[\w./=:@,+-]+)*$/;
-const fields = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(fields) : []);
+const commandsOf = (input) => core.toolCommands(input.tool_name, input.tool_input);
 const fold = (text) => text.normalize("NFKC").toLowerCase();
-function rootsOf(strict) {
+function rootsOf() {
   let raw;
   try {
     raw = stateTool.sageRoot(process.env);
     const roots = [raw, core.sharedRoot(process.env)];
     roots.forEach(canonical);
     return roots;
-  } catch (e) {
-    if (strict) throw e;
-    return raw ? [raw] : [];
-  }
+  } catch { return raw ? [raw] : []; }
 }
 const from = (cwd, path) => (isAbsolute(path) ? path : `${isAbsolute(cwd) ? cwd : resolve(cwd)}/${path}`);
 const filePaths = (ti) => { const paths = [ti.file_path, ti.notebook_path].filter((path) => path !== undefined); return paths.length ? paths : [""]; };
-function underRoot(input) {
-  const roots = [stateTool.sageRoot(process.env), core.sharedRoot(process.env)].map(canonical);
-  for (const given of filePaths(input.tool_input ?? {})) {
-    const path = canonical(from(input.cwd ?? process.cwd(), String(given)));
-    const root = roots.find((r) => path === r || path.startsWith(r + sep));
-    if (root) return `the sage root ${root} (${path})`;
-  }
-  return undefined;
-}
 function chiefMemoryWrite(input) {
   const path = input.tool_input?.file_path;
   if (!/^(?:Write|Edit|MultiEdit)$/.test(input.tool_name ?? "") || typeof path !== "string" || path.split(/[/\\]/).includes("..")) return false;
@@ -457,20 +420,6 @@ function chiefMemoryWrite(input) {
     return false;
   }
 }
-function chiefProblem(input) {
-  if (FILE_TOOLS.test(input.tool_name ?? "")) {
-    try {
-      const at = underRoot(input);
-      return at && `the chief never writes under ${at} with a file tool.`;
-    } catch {
-      return undefined;
-    }
-  }
-  if (!SHELL_TOOLS.test(input.tool_name ?? "")) return undefined;
-  const word = shellWrite(input.tool_input ?? {}, input.cwd ?? process.cwd());
-  return word === undefined ? undefined : `the chief never writes, moves or removes a logbook file from the shell (${quotedWord(word)} is in the sage root or the shared root, or holds one).`;
-}
-const shellWrite = (ti, cwd) => runFields(ti).map((text) => core.logbookWrite(text, cwd, rootsOf(false))).find((word) => word !== undefined);
 const TASK = /^T[1-9]\d*$/;
 const TEAM = ["implementer", "code-reviewer", "security-reviewer", "ux-reviewer", "qa"];
 const REVIEWERS = [...TEAM.slice(1), "evidence-review"];
@@ -649,7 +598,7 @@ function reportProblem(input, text) {
   const missing = core.missingFields(REPORT_FIELDS, text);
   if (missing.length) return `sage: your report has no ${missing.join(", ")}. End with the report of the sage:report skill: ${REPORT_FIELDS.join(", ")}, each at the start of a line that is not in a list or a code block, with "none" where a field has nothing.${input.agent_type === "sage:lead" ? " A lead that waits for its own background work may end its turn again instead: the work's notice wakes it, and it keeps its lead slot until its report." : ""}`;
   const role = input.agent_type.slice("sage:".length).toLowerCase();
-  return REVIEWERS.includes(role) && core.stopReason(text, input.cwd ?? process.cwd(), { who: "the hook", proof: TEAM.slice(1).includes(role) });
+  return REVIEWERS.includes(role) && core.stopReason(text, { who: "the hook", proof: TEAM.slice(1).includes(role) });
 }
 function keepSpend(input, folder = input.cwd, run) {
   if (stateTool.error || spendReader.error) return;
@@ -774,26 +723,26 @@ function hardActs(input) {
   const tool = input.tool_name ?? "", ti = input.tool_input ?? {}, cwd = input.cwd ?? process.cwd();
   if (SHELL_TOOLS.test(tool)) {
     const at = /^mcp__terminal__/.test(tool) && typeof ti.cwd === "string" && ti.cwd ? from(cwd, ti.cwd) : cwd;
-    return [...new Set(runFields(ti))].map((command) => ({ kind: "shell", command, cwd: at }));
+    return commandsOf(input).map((command) => ({ kind: "shell", command, cwd: at }));
   }
   if (FILE_TOOLS.test(tool)) return [{ kind: "write", paths: filePaths(ti), cwd }];
   if (READ_TOOLS.test(tool)) return [{ kind: "read", paths: [tool === "Grep" ? ti.path || cwd : ti.file_path], cwd, search: tool === "Grep" }];
   return [];
 }
 function hardCheck(input, state, main, slots) {
-  const ours = OURS.test(input.agent_type ?? ""), acts = (main ? state.sage : ours || state.sage) ? hardActs(input) : [];
-  if (!acts.length) return undefined;
-  const event = input.hook_event_name, writes = !READ_TOOLS.test(input.tool_name ?? "");
-  if (core.error) return writes ? deny(event, "hard-rules-missing", `the sage core cannot load (${core.error?.message ?? core.error}), so the hook cannot check the owner's four hard rules, and it refuses this call. Reinstall or update the sage plugin.`) : undefined;
+  const event = input.hook_event_name, tool = input.tool_name ?? "", off = !state.sage && !(!main && OURS.test(input.agent_type ?? "")), writes = FILE_TOOLS.test(tool) || SHELL_TOOLS.test(tool);
+  if (!writes && !READ_TOOLS.test(tool)) return undefined;
+  if (core.error) return writes && !off ? deny(event, "hard-rules-missing", `the sage core cannot load (${core.error?.message ?? core.error}), so the hook cannot check the owner's four hard rules, and it refuses this call. Reinstall or update the sage plugin.`) : undefined;
   const memory = (main || CHIEF.test(input.agent_type ?? "")) && chiefMemoryWrite(input) ? [dirname(from(input.cwd ?? process.cwd(), input.tool_input.file_path))] : [];
   const session = input.session_id ?? null;
   let caller;
   try { caller = hardCaller(input, main, slots); } catch { caller = { role: main ? "chief" : "agent" }; }
   const ctx = {
-    ...caller, env: process.env, roots: rootsOf(false), folders: { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }, plugin: ROOT, own: memory, ask: true, stateFix: AGENT_STATE,
+    ...caller, env: process.env, roots: rootsOf(), folders: { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }, plugin: ROOT, own: memory, off, ask: true, stateFix: AGENT_STATE,
     pushHooks: { owner: session === undefined ? undefined : (dir, branch) => stateTool.branchBar(realpathSync.native(dir), branch, session), identity: (dir) => core.commitIdentity(stateTool.storeDir(dir)), stable: (dir) => core.stableOn(stateTool.storeDir(dir)) },
   };
-  if (main && SHELL_TOOLS.test(input.tool_name ?? "") && [...new Set(commandFields(input.tool_input ?? {}))].filter((command) => core.firstUpload(command) || core.firstMove(command)).length > 1)
+  const acts = hardActs(input);
+  if (main && !off && acts.filter(({ command }) => command && (core.firstUpload(command) || core.firstMove(command))).length > 1)
     return deny(event, "first-upload-many", "the input names more than one first-upload command. Send one command so the user approves one destination.", 4);
   let asked;
   try {
@@ -809,24 +758,18 @@ function hardCheck(input, state, main, slots) {
   return asked;
 }
 function agentWriteProblem(input, slots) {
-  const file = FILE_TOOLS.test(input.tool_name ?? "");
-  if (!file && !SHELL_TOOLS.test(input.tool_name ?? "")) return undefined;
+  if (!SHELL_TOOLS.test(input.tool_name ?? "")) return undefined;
   try {
-    return agentCheck(input, file, slots);
+    return agentCheck(input, slots);
   } catch (e) {
-    return `the hook could not check this agent's ${file ? "file change" : "command"} (${e?.message ?? e}), so it refuses it.`;
+    return `the hook could not check this agent's command (${e?.message ?? e}), so it refuses it.`;
   }
 }
-function agentCheck(input, file, slots) {
+function agentCheck(input, slots) {
   const ti = input.tool_input ?? {};
-  const roots = rootsOf(true);
-  if (file) {
-    const at = underRoot(input);
-    return at && `an agent never writes under ${at}.`;
-  }
   if (ti.dangerouslyDisableSandbox) return "an agent never runs a command outside the sandbox (dangerouslyDisableSandbox).";
   const cwd = input.cwd ?? process.cwd();
-  const texts = runFields(ti);
+  const texts = commandsOf(input);
   for (const text of texts) {
     let runs;
     try {
@@ -846,26 +789,6 @@ function agentCheck(input, file, slots) {
       const why = twice ? `--${twice} is given twice (T275).` : leadProblem(input, cmd, pos, opt, slots);
       return why?.fill ? { tool_input: { ...ti, command: `${command} ${why.fill}` } } : why;
     }
-  }
-  const word = texts.map((t) => core.logbookWrite(t, cwd, roots)).find((w) => w !== undefined);
-  return word === undefined ? undefined : `an agent never writes, moves or removes a logbook file from the shell: ${quotedWord(word)} is in the sage root or the shared root, or holds one.`;
-}
-function boardProblem(input, chief) {
-  const tool = input.tool_name ?? "", ti = input.tool_input ?? {}, home = process.env.HOME || homedir();
-  if (core.error) return /sage-board/i.test(fields(ti).join("\n")) ? `the board config rule (T229) could not load (${core.error?.message ?? core.error}), so a call that names the board config is refused.` : undefined;
-  let cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
-  if (/^(?:Read|Write|Edit|MultiEdit|NotebookEdit)$/.test(tool)) {
-    const path = [ti.file_path, ti.notebook_path].find((p) => typeof p === "string" && p);
-    return path ? core.boardPathProblem(path, cwd, { home }) : undefined;
-  }
-  if (tool === "Grep" || tool === "Glob") return core.boardPathProblem(typeof ti.path === "string" && ti.path ? ti.path : ".", cwd, { home, search: true });
-  if (!SHELL_TOOLS.test(tool)) return undefined;
-  const terminal = /^mcp__terminal__/.test(tool) && typeof ti.cwd === "string" && ti.cwd ? ti.cwd : undefined;
-  if (terminal) cwd = from(cwd, terminal.replace(/^~(?=\/|$)/, home));
-  const uncertain = terminal !== undefined && /[$`~]/.test(terminal.replace(/^~(?=\/|$)/, ""));
-  for (const text of runFields(terminal ? { ...ti, cwd: undefined } : ti)) {
-    const why = core.boardCommandProblem(text, cwd, { home, uncertain, chief });
-    if (why) return why;
   }
   return undefined;
 }
@@ -894,12 +817,6 @@ function real(path, strict = false) {
   }
 }
 
-function commandFields(ti) {
-  return fields(Array.isArray(ti.command) ? { ...ti, command: ti.command.join(" ") } : ti);
-}
-
-const runFields = (ti) => commandFields({ ...ti, description: undefined });
-
 function gitGate(event, command, state, cwd, session) {
   const merge = mergeRun(command, cwd);
   if (!merge) return undefined;
@@ -918,38 +835,6 @@ function gitGate(event, command, state, cwd, session) {
 
 const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
 export const agentProblem = (command, cwd, path = process.env.PATH ?? "") => core.agentGhProblem(command, cwd, path)?.text ?? core.agentCommandProblem(command, cwd, path, { pluginHomes: PLUGIN_HOMES });
-
-function readOnlyRole(agentType) {
-  const role = String(agentType).replace(/^sage:/i, "").toLowerCase();
-  try { return { role, denied: core.roleEditDenied({ sage: true, role }), known: true }; } catch { return { role, denied: true }; }
-}
-const scratchOf = (role, cwd) => core.readOnlyScratch?.(role, () => stateTool.pagesRoot(realpathSync.native(cwd), process.env));
-export function readOnlyWrite(agentType, commands, cwd) {
-  const { role, denied, known } = readOnlyRole(agentType);
-  if (!denied) return undefined;
-  let place = { readOnly: true };
-  try { if (known && role !== "lead") place = core.readOnlyPlace(rootsOf(true), process.env, { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }); } catch {}
-  const scratch = scratchOf(role, cwd);
-  for (const command of commands) {
-    let write;
-    try { write = core.commandWritePart(command, cwd, scratch, place); } catch { write = { part: command }; }
-    if (write === undefined) continue;
-    try { return core.readOnlyShell(role, write); } catch { return `in sage mode, the ${role} agent changes no files, also not from the shell, and the sage core cannot load, so the hook refuses this command. Reinstall or update the sage plugin.`; }
-  }
-  return undefined;
-}
-function helperRemoval(input, commands, cwd, slots) {
-  const { role } = readOnlyRole(input.agent_type);
-  let run;
-  try { run = slots.runOf(input.agent_id)?.run; } catch {}
-  try { return core.helperRemovalProblem(role, commands, cwd, run); } catch { return `in sage mode, the ${role} agent removes a folder tree only in its own run's scratch folder, and the sage core cannot load, so the hook refuses this command. Reinstall or update the sage plugin.`; }
-}
-export function readOnlyFile(input) {
-  const { role, denied } = readOnlyRole(input.agent_type);
-  if (!denied) return undefined;
-  const ti = input.tool_input ?? {}, cwd = input.cwd ?? process.cwd(), paths = [ti.file_path, ti.notebook_path].filter((p) => p !== undefined);
-  try { return core.readOnlyFile(role, input.tool_name, paths, cwd, scratchOf(role, cwd)); } catch { return `in sage mode, the ${role} agent changes no project files, and the sage core cannot load, so the hook refuses this ${input.tool_name}. Reinstall or update the sage plugin.`; }
-}
 
 export function programsRun(command, cwd, path = process.env.PATH ?? "", options) {
   if (commandReader.error) throw commandReader.error;
@@ -999,8 +884,8 @@ function keepRefusal(input, out, slots) {
   try {
     const helper = slots.helperFor(input.agent_id), lead = !helper && slots.leadOf(input.agent_id), mine = helper || lead || undefined;
     const role = helper ? helper.role : lead ? "lead" : agentEvent(input) ? String(input.agent_type ?? "").replace(OURS, "") : "main";
-    const { rule, hard } = RULES.get(out), command = SHELL_TOOLS.test(input.tool_name ?? "") ? runFields(input.tool_input ?? {})[0] : undefined;
-    const program = command === undefined || core.error ? "" : core.programWord(command, input.cwd ?? process.cwd());
+    const { rule, hard } = RULES.get(out), command = SHELL_TOOLS.test(input.tool_name ?? "") && !core.error ? commandsOf(input)[0] : undefined;
+    const program = command === undefined ? "" : core.programWord(command, input.cwd ?? process.cwd());
     stateTool.keepRefusal(realpathSync.native(mine?.folder ?? input.cwd), { provider: "claude", event: input.hook_event_name, tool: input.tool_name, rule, hard, program, role: /^[a-z][a-z-]{0,31}$/.test(role) ? role : "", task: mine?.task, run: mine?.run });
   } catch {}
 }
@@ -1538,17 +1423,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     beat(input, state, session);
   } catch (e) {
     let commands;
-    try { commands = commandFields(input?.tool_input ?? {}); } catch {}
+    try { commands = commandsOf(input); } catch {}
     const tools = (re) => re.test(input?.tool_name ?? "");
     const agentWrite = agentEvent(input) && (tools(FILE_TOOLS) || tools(SHELL_TOOLS));
     const fileWrite = tools(FILE_TOOLS);
-    let chiefWrite;
-    try {
-      chiefWrite = tools(SHELL_TOOLS) && shellWrite(input.tool_input ?? {}, input.cwd ?? process.cwd()) !== undefined;
-    } catch {
-      chiefWrite = tools(SHELL_TOOLS);
-    }
-    if (input?.hook_event_name === "PreToolUse" && ((!commands && tools(SHELL_TOOLS)) || commands?.some(command => mentionsMerge(command) || pushText(command)) || agentWrite || fileWrite || chiefWrite || tools(AGENT_TOOLS) || (agentEvent(input) && tools(/^SendMessage$/)))) {
+    if (input?.hook_event_name === "PreToolUse" && ((!commands && tools(SHELL_TOOLS)) || commands?.some(command => mentionsMerge(command) || pushText(command)) || agentWrite || fileWrite || tools(AGENT_TOOLS) || (agentEvent(input) && tools(/^SendMessage$/)))) {
       process.stdout.write(JSON.stringify(deny("PreToolUse", "hook-error", `the hook could not check this command (${e?.message ?? e}), so it refuses it. Tell the user.`)));
     } else if (input && ["SubagentStart", "SubagentStop", "PostToolUse", "PostToolUseFailure", "Stop"].includes(input.hook_event_name)) {
       process.stderr.write(`sage: agent slots could not be updated (${e?.message ?? e}); reserved capacity stays charged.\n`);

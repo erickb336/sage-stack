@@ -314,19 +314,18 @@ test("R2611: the gate requires sage mode and autopilot on in the session's mode 
   }
 });
 
-test("F-T663-21: the gate treats every run of merge.mjs as a merge: only the exact form, from the root thread", async () => {
+test("F-T663-21: the gate treats every run of sage's own merge.mjs as a merge: only the exact form, from the root thread; a project's script of that name runs (F-T1563-10)", async () => {
   clearPermits();
   const w = world();
   const FORM = `sage: run sage's merge command in its one form, alone: ${mergeCommand("<pr>", "<head sha>")}`;
   const script = MERGE;
   for (const command of [`SAGE_HOME=${w.home} ${COMMAND}`, `node "${script}" 41 ${SHA}`, `"${process.execPath}" "${script}" 41 ${SHA} --admin`, `${COMMAND} && echo done`,
-    `cd ${w.project} && ${COMMAND}`, `bash -c '${COMMAND}'`, `"${process.execPath}" "${script}" 041 ${SHA}`, `"${process.execPath}" ./merge.mjs 41 ${SHA}`,
-    `"${process.execPath}" "${join(SCRATCH, "copy", "skills", "sage", "merge.mjs")}" 41 ${SHA}`]) {
+    `cd ${w.project} && ${COMMAND}`, `bash -c '${COMMAND}'`, `"${process.execPath}" "${script}" 041 ${SHA}`]) {
     assert.equal(denied(await w.run(w.input(command))), FORM, command);
   }
   assert.equal(denied(await w.run(w.input(COMMAND, { agent_id: "agent-1" }))), "sage: an agent never merges. Report the pull request as ready", "a child");
   assert.deepEqual([w.checks, permits()], [[], []]);
-  assert.equal(denied(await w.run(w.input(`cat "${script}"`))), undefined, "a read of the file is no merge");
+  for (const command of [`cat "${script}"`, `"${process.execPath}" ./merge.mjs 41 ${SHA}`, `node "${join(w.project, "scripts", "merge.mjs")}" 41`]) assert.equal(denied(await w.run(w.input(command))), undefined, command);
   assert.equal(denied(await w.run(w.input(`gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}`))),
     "sage: in Codex, only sage's merge command merges, on autopilot, as the chief's instructions say. Without autopilot, the owner merges the pull request in GitHub", "gh pr merge never runs");
 });
