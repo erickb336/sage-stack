@@ -2144,7 +2144,7 @@ test("T932: the evidence review that the sage starts keeps its report for its ru
 test("T936: a reviewer's git that throws away work in the checkout is refused and runs in a scratch worktree; its other git runs; the chief's note with rm runs", () => {
   const s = session();
   s.send(prompt("sage mode"));
-  const reviewer = { agent_id: "t936-cr", agent_type: "sage:code-reviewer" }, implementer = { agent_id: "t936-imp", agent_type: "sage:implementer" };
+  const reviewer = { agent_id: "t936-cr", agent_type: "sage:code-reviewer" }, implementer = briefedHelper(s, "implementer", "R1");
   for (const command of ["git reset --hard", "git checkout -- .", "git clean -fd", "git restore ."]) {
     assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", HARD(3), command);
     assert.equal(s.send(bash(command, FEATURE, implementer)), undefined, `the implementer: ${command}`);
@@ -3565,7 +3565,7 @@ test("T197, T815, T1498: an agent runs every gh read, gh pr create, comment and 
   for (const command of ["gh auth token", "gh workflow disable tests.yml", "gh workflow enable tests.yml"]) assert.equal(f.send(command, false), undefined, `the chief keeps its own gh: ${command}`);
   for (const command of [`${f.hard} auth token`, `${f.linked} auth token`, `cp ${f.gh} /tmp/x`, "alias m='gh pr view'"]) assert.equal(f.send(command), undefined, `${command} (a limit of the hook)`);
   for (const command of ["brew install gh jq", "find . -name gh -type f", "du -sh gh node_modules", "cp gh backup", "man gh pr", "tree gh src",
-    "rm -rf gh build", "tar -czf out.tgz gh docs", "npm view gh version", "op run -- gh pr view 41", "op run -- gh auth status", "chronic gh repo delete o/r"]) {
+    "rm -f gh build", "tar -czf out.tgz gh docs", "npm view gh version", "op run -- gh pr view 41", "op run -- gh auth status", "chronic gh repo delete o/r"]) {
     assert.equal(f.send(command), undefined, command);
   }
 });
@@ -5740,6 +5740,78 @@ test("T1560: two starts that gave no event take no report and get no renewal: th
   qa.stop(undefined, CLEAN_QA);
   assert.deepEqual(recorded(qa.run), ["done", [], [["qa-pass", s.head()]]]);
   for (const { run } of dead) assert.deepEqual(recorded(run), ["running", [], []]);
+});
+
+test("T1587: a start that gave no agent frees its run at once: two starts of one message that the app stopped each start again, each run's report is recorded in its own run, and a run whose call is open or whose agent lives refuses a second start", () => {
+  const { s, spawn, recorded, whole } = reviewing(), agents = [spawn("code-reviewer"), spawn("security-reviewer")], old = spawn("qa"), oldPlace = helperSlots(s).at(-1), main = old.agent.transcript_path;
+  const again = ({ run, agent }, id = `again-${run}`) => denied(s.send(tool("Agent", { subagent_type: agent.agent_type, prompt: `${firstLine(run)}\n${BRIEF}`, name: run }, { tool_use_id: id, transcript_path: main, cwd: s.dir, ...LEAD }))) ?? "starts";
+  const one = ({ run }) => new RegExp(`^sage: ${run} already has its helper`), lead = join(dirname(main), "s1/subagents/agent-lead-a.jsonl");
+  const calls = [["assistant", agents.map(({ run }) => ({ type: "tool_use", id: `help-${run}`, name: "Agent", input: {} })), { stop_reason: "tool_use" }]];
+  const leadSays = (records) => (mkdirSync(dirname(lead), { recursive: true }), writeFileSync(lead, transcriptOf("lead-a", "Run R1 · task T1", records)));
+  leadSays(calls);
+  for (const agent of agents) assert.match(again(agent, "twin"), one(agent), "a second call of the same message: the first call has no result yet");
+  leadSays([...calls, ["user", agents.map(({ run }) => ({ type: "tool_result", tool_use_id: `help-${run}`, is_error: true, content: "The call was stopped." }))]]);
+  assert.deepEqual(agents.map((agent) => again(agent)), ["starts", "starts"]);
+  assert.equal(helperSlots(s).length, 3, "the two dead places are free: they do not count as helpers");
+  for (const agent of agents.toReversed()) {
+    agent.write(says(LOWS));
+    agent.starts();
+    s.send(resultOf(`again-${agent.run}`, agent.agent.agent_id, LEAD));
+    assert.equal(slotsOf(s).runOf(agent.agent.agent_id)?.run, agent.run);
+    assert.match(again(agent, "third"), one(agent), "a live agent keeps its run");
+  }
+  for (const agent of agents) agent.stop();
+  assert.deepEqual(agents.map(({ run }) => recorded(run)), [whole("review-clean"), whole("security-clean")]);
+  ageSlots(s, 11, [oldPlace]);
+  assert.equal(again(old), "starts", "a place that the ten-minute rule removed does not hold its run");
+});
+
+test("T1587, F-T1587-6: an implementer that wakes after its turn ended keeps the task of its brief: its own worktree passes from the project's folder, another task's worktree does not", () => {
+  const { s, start } = reviewing(), folder = tempDir("sage-woken-"), kid = start(says("I wait for the test run."), "implementer");
+  const [own, other] = ["t1", "t2"].map((name) => {
+    if (name === "t2") spawnSync("git", ["-C", s.dir, "branch", "claude/t2", "claude/t1"]);
+    spawnSync("git", ["-C", s.dir, "worktree", "add", "-q", join(folder, name), `claude/${name}`]);
+    return join(folder, name);
+  });
+  kid.stop(undefined, "I wait for the test run.");
+  s.send(ended(kid.agent.agent_id, kid.agent.agent_type, { ...kid.agent, agent_transcript_path: kid.path, last_assistant_message: "I wait for the test run." }));
+  assert.equal(slotsOf(s).runOf(kid.agent.agent_id), undefined, "its place is gone");
+  const answers = (tree) => [`git -C ${tree} reset --hard HEAD`, `git worktree remove --force ${tree}`, `rm -rf ${tree}`].map((command) => (denied(s.send(bash(command, s.dir, kid.agent))) ?? "passes").replace(HARD(3), "rule 3: ").slice(0, 6));
+  assert.deepEqual([own, other].map(answers), [Array(3).fill("passes"), Array(3).fill("rule 3")]);
+});
+
+for (const [name, form] of [["alone", (done) => done], ["with a second command in one call", (done, status) => `${done} && ${status}`], ["and the chief runs another command first", (done, status) => status]]) test(`T1587, F-T1587-4: when the stop hook of the chief's review never ran, the chief's run done ${name} records the report first`, () => {
+  const { s, recorded, whole } = reviewing(), [run, busy] = ["code-reviewer", "qa"].map((role) => s.sage("run", "add", "T1", "--role", role).split(" ")[0]), main = join(tempDir("sage-background-"), "s1.jsonl"), where = { cwd: s.dir, transcript_path: main };
+  for (const [id, of, role, records] of [["rev-1", run, "code-reviewer", says(LOWS)], ["qa-1", busy, "qa", says("I wait for the test run.")]]) {
+    const path = join(dirname(main), `s1/subagents/agent-${id}.jsonl`), brief = `${firstLine(of)}\n${BRIEF}`;
+    assert.equal(denied(s.send(spawnAgent(`sage:${role}`, brief, id, where))), undefined);
+    s.send(resultOf(id, id, where));
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, transcriptOf(id, brief, records));
+  }
+  assert.equal(denied(s.send(bash(form(`node ${TOOL} run done ${run} --status done --tokens 5000`, `node ${TOOL} status`), s.dir, { transcript_path: main }))), undefined);
+  assert.deepEqual([run, busy].map(recorded), [whole("review-clean"), ["running", [], []]]);
+  assert.equal(slotsOf(s).runOf("qa-1")?.run, busy, "an agent that waits keeps its place");
+});
+
+for (const [name, given] of [["the name", (run) => ({ name: run, description: "check" })], ["the description", (run) => ({ description: `${run} check the head` })]]) test(`T1587, F-T1587-5: a review that the chief starts with a heading as its first line takes its run from ${name}, its report is recorded with or without its stop hook, and a run of another task or role is never taken`, () => {
+  const { s, recorded, whole } = reviewing(), main = join(tempDir("sage-heading-"), "s1.jsonl"), where = { cwd: s.dir, transcript_path: main };
+  const start = (run, id, role = "code-reviewer", first = `# ${firstLine(run)}`) => {
+    const brief = `${first}\n${BRIEF}`, path = join(dirname(main), `s1/subagents/agent-${id}.jsonl`), agent = { agent_id: id, agent_type: `sage:${role}`, ...where };
+    assert.equal(denied(s.send(tool("Agent", { subagent_type: `sage:${role}`, prompt: brief, ...given(run) }, { tool_use_id: id, ...where }))), undefined);
+    s.send(resultOf(id, id, where));
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, transcriptOf(id, brief, says(LOWS)));
+    return () => s.send(ended(id, agent.agent_type, { ...agent, stop_hook_active: false, agent_transcript_path: path, last_assistant_message: LOWS }));
+  };
+  const [heard, missed, other] = ["code-reviewer", "code-reviewer", "qa"].map((role) => s.sage("run", "add", "T1", "--role", role).split(" ")[0]);
+  assert.equal(start(heard, "rev-1")(), undefined);
+  start(missed, "rev-2");
+  s.send({ hook_event_name: "Stop", stop_hook_active: true, background_tasks: [], ...where });
+  start(other, "rev-3")();
+  start("R3", "qa-1", "qa", firstLine("R3"))();
+  assert.deepEqual([heard, missed, other].map(recorded), [whole("review-clean"), whole("review-clean"), ["running", [], []]]);
+  assert.deepEqual([heard, missed, other, "R3"].map((run) => existsSync(join(s.sage("logbook"), "kept", `${run}.json`))), [true, true, false, false]);
 });
 
 for (const [when, early, reminder] of [

@@ -81,10 +81,13 @@ writeFileSync(join(modes, `${stateKey({ session_id: SESSION.codex })}.json`), JS
 
 const CODEX_CHILD = join(BASE, "codex-child.jsonl");
 writeFileSync(CODEX_CHILD, JSON.stringify({ type: "session_meta", payload: { id: "child", session_id: SESSION.codex, agent_path: "/root/sage_implementer_t2_r1", source: { subagent: { thread_spawn: { depth: 1 } } } } }) + "\n");
+const CLAUDE_MAIN = join(BASE, "claude.jsonl");
+mkdirSync(join(BASE, "claude", "subagents"), { recursive: true });
+writeFileSync(join(BASE, "claude", "subagents", "agent-agent-1.jsonl"), JSON.stringify({ type: "user", agentId: "agent-1", message: { role: "user", content: "Run R1 · task T1" } }) + "\n");
 
 const ROLES = {
   "claude chief": (command, extra) => run(CLAUDE_HOOK, { hook_event_name: "PreToolUse", session_id: SESSION.claude, cwd: PROJECT, tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command } }, extra),
-  "claude agent": (command, extra) => run(CLAUDE_HOOK, { hook_event_name: "PreToolUse", session_id: SESSION.claude, cwd: PROJECT, tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command }, agent_id: "agent-1", agent_type: "sage:implementer" }, extra),
+  "claude agent": (command, extra) => run(CLAUDE_HOOK, { hook_event_name: "PreToolUse", session_id: SESSION.claude, cwd: PROJECT, tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command }, agent_id: "agent-1", agent_type: "sage:implementer", transcript_path: CLAUDE_MAIN }, extra),
   "codex chief": (command, extra) => run(CODEX_HOOK, { hook_event_name: "PreToolUse", session_id: SESSION.codex, turn_id: "t1", cwd: PROJECT, tool_name: "Bash", tool_use_id: "call_1", tool_input: { command } }, extra),
   "codex agent": (command, extra) => run(CODEX_HOOK, { hook_event_name: "PreToolUse", session_id: SESSION.codex, turn_id: "t1", cwd: PROJECT, tool_name: "Bash", tool_use_id: "call_1", tool_input: { command }, agent_id: "agent-1", transcript_path: CODEX_CHILD }, extra),
 };
