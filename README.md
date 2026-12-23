@@ -108,7 +108,7 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 - **Each task** has a priority, P0 to P3, and the least route for its size; a risk flag adds the security review. A **cycle** is one full set of fresh reviews and QA on one commit.
 - **Findings.** A medium or high finding goes to a repair round. A low finding never blocks a merge.
 - **One core.** Claude Code and Codex share the routes, the rules, the logbook and the board, so a Claude chief and a Codex chief can work on one project ([One core for Claude and Codex](docs/guide/how-it-works.md#one-core-for-claude-and-codex)).
-- **Rules in code.** The hooks and the state tool hold the rules, and the merge check reads the verdicts ([What the hook does not stop](docs/guide/sandbox.md#what-the-hook-does-not-stop)).
+- **Four hard rules in code.** The hooks guard your settings, main, finished work and your yes ([The four hard rules](docs/guide/how-it-works.md#the-four-hard-rules)). The rest is guidance that each agent reads, and the merge check reads the verdicts.
 
 ## The board
 

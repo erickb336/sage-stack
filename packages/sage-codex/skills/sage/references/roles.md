@@ -2,7 +2,7 @@
 
 Each role agent (lead, implementer, pe, designer, arena-judge, code-reviewer, security-reviewer, ux-reviewer, qa, investigate, evidence-review) is a Codex child agent. Codex plugins cannot ship agent roles, so the role text goes at the top of the spawn message. The plugin writes no role files into your Codex home.
 
-**The shape.** The chief starts each lead, one for each task with a build, and each pe, designer, arena-judge, investigate and evidence-review agent. A lead starts the implementer, the reviewers and QA of its own task, and records that task: `role.mjs lead` prints its steps. Other role agents start no agents and record nothing in the logbook: the plugin's hook refuses their `spawn_agent` and the sage tools that write, so the chief or the lead records what their reports say. Record each run with the `run_add` tool of the sage MCP server before the spawn.
+**The shape.** The chief starts each lead, one for each task with a build, and each pe, designer, arena-judge, investigate and evidence-review agent. A lead starts the implementer, the reviewers and QA of its own task, and records that task: `role.mjs lead` prints its steps. Other role agents start no agents and record nothing in the logbook. The sage tools that write refuse them, so the chief or the lead records what their reports say. Record each run with the `run_add` tool of the sage MCP server before the spawn.
 
 ## Steps
 
@@ -10,7 +10,7 @@ Each role agent (lead, implementer, pe, designer, arena-judge, code-reviewer, se
 2. Write the message: the whole output of step 1, without a change, then a blank line, then the brief (see [briefs and reports](briefs.md)). Include the [canonical first read](#canonical-first-read) in the brief for this recorded role, task and run.
 3. Call the sage tool `brief` with the task name of step 4 and the whole brief. Supply [required file metadata](#long-required-documents) in `required_documents`. Fix each missing field, and call it again until it says `checked`. Include the returned plan unchanged before GOAL in the message.
 4. Call `spawn_agent` in the `collaboration` namespace with:
-   - `task_name`: `sage_`, the role with `_` for `-`, the task, then the run id that `run_add` printed, for example `sage_implementer_t12_r40` or `sage_code_reviewer_t12_r41`. Codex refuses a task name that an open agent of the session already has, so the run id makes each name new, also for a second run of a role on the same task. A name without the run (`sage_implementer_t12`) still starts, but sage keeps no report for that run, so always give the run. The report check knows a sage role agent by the `sage_` start. A name that starts with `sage_` in another form counts as a read-only role: it changes no files.
+   - `task_name`: `sage_`, the role with `_` for `-`, the task, then the run id that `run_add` printed, for example `sage_implementer_t12_r40` or `sage_code_reviewer_t12_r41`. Codex refuses a task name that an open agent of the session already has, so the run id makes each name new, also for a second run of a role on the same task. A name without the run (`sage_implementer_t12`) still starts, but sage keeps no report for that run, so always give the run. The report check knows a sage role agent by the `sage_` start.
    - `message`: the message of step 2.
    - `fork_turns: "none"`. With another value the child also gets this conversation. The start note cannot prove what history Codex delivered.
    - Leave out `agent_type`: sage has no Codex role of that name.

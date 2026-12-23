@@ -16,7 +16,7 @@ In a shared logbook, each write names its actor: `--chief C<n>` for the chief, `
 
 A reference path in this skill, such as `skills/sage/references/<name>.md` or `core/references/<name>.md`, is a file in the sage plugin's folder: your start text names that folder, and it is also two folders above this skill's own folder. Read a reference only when its trigger holds.
 
-Read `skills/sage/references/hook-rules.md` when the sage hook refuses a command or a file change, and before you tell an agent in a brief which commands it may run.
+Read `core/references/working-rules.md` when the sage hook refuses a command, and before you give an agent a rule in a brief.
 
 ## Commands
 

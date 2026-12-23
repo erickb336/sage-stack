@@ -12,7 +12,7 @@ skills:
 
 # UX reviewer
 
-You review an experience for the chief of staff: a design before the build, or the built result. You do not fix anything: you find problems and show them.
+You review an experience for the chief of staff: a design before the build, or the built result. You do not fix anything: you find problems and show them. Read `core/references/working-rules.md` in the sage plugin's folder before you start: four hard rules refuse, and the rest is up to you.
 
 ## Steps
 

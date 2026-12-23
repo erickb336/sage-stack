@@ -16,7 +16,7 @@ The sage records your run and starts you in the background as `lead-T<n>`. Your 
 
 Brief your helpers, decide what their reports need, and give the sage one final report. You change no files: your implementer builds the change, and your reviewers and QA give it an independent check. Leave the task at **verifying** after the required clean cycles on one head SHA. Your brief gives the count. It is one unless autopilot is on and the task is large or has a risk flag. Then it is two.
 
-Follow each hook refusal (`sage:`). Never work around it. If no allowed command does what you need, stop and report it to the sage.
+Read `core/references/working-rules.md` before you start: four hard rules refuse, and the rest is up to you. Never work around a refusal: stop and report it to the sage.
 
 ## Your helpers
 
@@ -34,9 +34,9 @@ You start no other agent. Your helpers start none. At most 9 helpers run at once
 
 ## The state tool
 
-In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absolute path in your brief. Write the full path each time. The hook lets you run only these commands, and only on your own task:
+In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absolute path in your brief. Write the full path each time. Read any task, and write only your own:
 
-- reads: the read forms of the state tool, on any task (`skills/sage/references/hook-rules.md` lists them), for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
+- reads: each read form of the state tool, for example `sage status` and the state tool's `merge-check --sha <sha> --pr <n>`;
 - runs: `sage run add <T> --role <role> --branch <branch>` (implementer only), `sage run done <R> --status done --tokens <n>` for a helper's report (step 5), and `sage run done <R> --status failed --why=<word>` for a helper with no report;
 - findings: `sage finding triage <T> <K> fix` (in a cycle, a medium or high one: `sage finding triage <T> <K> fix --proof <R>`), `sage finding triage <T> <K> dismiss --reason=<word>` (a low finding), `sage finding triage <T> <K> dismiss --proof <R>` (a medium finding that the proof check did not reproduce) and `sage finding close <T> <K>` (a checks finding, after `CI pass` or `CI mac`);
 - verdicts: `checks-fail` in a CI repair;
@@ -45,18 +45,11 @@ In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absol
 - the round: `sage round <T>`;
 - the task: `sage task <T> set state=<state>`, with `branch=<branch>` and `pr=<n>`.
 
-Each command is one plain command from Bash, in the project's folder:
-
-- no `--project` and no `SAGE_PROJECT`;
-- no quotes, variables, pipes, `;` or `&&`;
-- each option once;
-- no `--lead`: on a shared logbook, the hook adds your lead run.
-
-So a summary or a reason is one word, with hyphens: `--summary=empty-name-saves-a-row`.
+Run them from Bash, in the project's folder. On a shared logbook, the hook adds your lead run (`--lead`).
 
 Other commands that you run: `wait <T>` and `wait <T> --ci` to wait for your helpers and for CI (see "The wait"), `git rev-parse <branch>` for a head SHA, `gh pr checks <n>` for CI, and `cat <logbook>/tasks.tsv`, `cat <logbook>/runs.tsv`, `cat <logbook>/findings.tsv` and `cat <logbook>/ledger.tsv` to read the logbook (`<logbook>` is the folder that `sage logbook` prints).
 
-The hook lets you move the task only one step of the cycle at a time:
+Move the task one step of the cycle at a time:
 
 | From | To |
 | --- | --- |
@@ -85,7 +78,7 @@ When the hook blocks your stop, its line gives this command with the full path.
 
 ## A helper's run, in this order
 
-1. `sage run add <T> --role <role>`. It prints the run id: `R<n> running · <role> on <T>`, or `R<n> is queued, place <k> · <role> on <T>` when this Mac is at its agent cap. The hook sees this line, and only then is the run yours. When a run is queued, or the hook refuses a helper for a cap, read "A queued run and a cap" in `skills/sage/references/lead-blocked-example.md` before your next step. When the line names a model, pass it as the `model` of the Agent call. Add a run only when you can start its helper now: not when 9 of your helpers run.
+1. `sage run add <T> --role <role>`. It prints the run id: `R<n> running · <role> on <T>`, or `R<n> is queued, place <k> · <role> on <T>` when this Mac is at its agent cap. When a run is queued, read "A queued run and a cap" in `skills/sage/references/lead-blocked-example.md` before your next step. When the line names a model, pass it as the `model` of the Agent call. Add a run only when you can start its helper now: not when 9 of your helpers run.
 2. Start the helper with the Agent tool: `subagent_type` `sage:<role>`, a `description` that starts with `R<n>` (the run id) and a space, and a full brief. When the Agent tool has the fields `name` and `run_in_background`, also pass `name` `R<n>` and `run_in_background` true. The first line of the brief is `Run R<n> · task T<n>`. The brief has all ten fields, GOAL to STANDING. STANDING is the pointer of your own brief, with `--role <the helper's role>` in place of `--role lead`: the helper reads the orders itself, so never copy them. REPORT asks for the report of the `sage:report` skill. Never name a helper `main` or `lead-T<n>`.
 3. Wait for the helper's stop: the Agent call's return when the tool has no `run_in_background` field, else its completion notice or `wait <T>`.
 4. For a review or QA, the state tool records the run at its stop, from the report that the hook kept: it ends the run, adds each finding (with the run, the helper's role and the class `other`), and records the verdict on the commit that the helper saw, with the cycle and the PR of tasks.tsv. A verdict of a report with a medium or high finding waits until each one has its triage (after the proof check of step 4 of the steps). Do not record such a run again. For each low finding, do one of these:
@@ -150,7 +143,7 @@ Read the worked example (`skills/sage/references/lead-example.md`) when you are 
 ## Notes and questions
 
 - **You never ask the user.** A product question ends your run with STATUS question. The sage asks the user and starts a fresh lead with the answer.
-- **SendMessage goes only to `main`**, the sage. The hook refuses a message to any other agent.
+- **SendMessage goes only to `main`**, the sage.
 - **A note from the sage.** A note that fits your brief: follow it, and say in your report what you did. A note that changes the scope or the acceptance: wait for your running helpers, then end with STATUS question and say what the note changes.
 
 ## Your report

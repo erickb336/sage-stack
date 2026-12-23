@@ -14,4 +14,4 @@ The chief reads this playbook at the moment that its line in the chief's text na
    - Answers: add it, keep it as a note only, or skip.
    - If the owner does not answer: nothing changes in sage.
 4. **After the answer:** a task builds the check, and the rules that it replaces are retired. Keep the rule table. A `lesson kept` message tells the owner the lesson once, and where it lives now.
-5. **The owner learns:** **seal the lesson.** Give a mistake that comes back a fix that holds by itself, and prove that the fix catches the old mistake. Example: agents twice ran the real process list in tests. Now the hook refuses that command and names the fake one to use.
+5. **The owner learns:** **seal the lesson.** Give a mistake that comes back a fix that holds by itself, and prove that the fix catches the old mistake. Example: a check of the state tool held a made-up task id. Now the `no-hard-coded-ids` lint rule refuses such an id and names the fix.

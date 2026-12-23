@@ -31,6 +31,24 @@ export const RULE_POINTERS = Object.freeze({
       "packages/sage-codex/skills/sage/references/briefs.md",
     ],
   },
+  "working-rules": {
+    task: "T1563",
+    texts: [
+      "packages/sage-claude/agents/lead.md",
+      "packages/sage-core/roles/arena-judge.md",
+      "packages/sage-core/roles/chief-of-staff.md",
+      "packages/sage-core/roles/code-reviewer.md",
+      "packages/sage-core/roles/designer.md",
+      "packages/sage-core/roles/evidence-review.md",
+      "packages/sage-core/roles/implementer.md",
+      "packages/sage-core/roles/investigate.md",
+      "packages/sage-core/roles/lead.md",
+      "packages/sage-core/roles/pe.md",
+      "packages/sage-core/roles/qa.md",
+      "packages/sage-core/roles/security-reviewer.md",
+      "packages/sage-core/roles/ux-reviewer.md",
+    ],
+  },
   "checks-without-ci": {
     task: "T1586",
     texts: [

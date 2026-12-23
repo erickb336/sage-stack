@@ -16,7 +16,7 @@
 - **Hooks:**
   - The Claude hooks are hand-written.
   - Only verified events go in the Codex hook manifest.
-- A rule that matters goes into code (the sage hook or the state tool), with a test. An instruction in a prompt alone is not enough.
+- **Rules:** in the hooks, only the four hard rules refuse (`packages/sage-core/hard-rules.mjs`), each with a test. The state tool checks the facts of the logbook, such as a state, a verdict or a count. Each other rule for an agent is one line in `packages/sage-core/references/working-rules.md`, not a new hook rule.
 - The routes, states and verdict kinds live in the state tool. The design page and the chief's instructions describe them; change all three together.
 - Change the README's graphics in `scripts/graphics.mjs`, then run `npm run graphics`. Never edit an SVG by hand.
 - Write at 80% of Simplified Technical English (`writing/ste-80.md`). Use sage's approved words from `writing/dictionary.md`.

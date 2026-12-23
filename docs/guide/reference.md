@@ -8,7 +8,7 @@ The state tool is `skills/sage/sage.mjs` in the plugin's folder; the chief runs 
 
 <!-- The commands table comes from the code (scripts/guide-tables.mjs): change the code, then run npm run build. -->
 
-An agent runs only the read forms: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable`. Every other form writes the logbook.
+Any agent may run the read forms: `help`, `status`, `logbook`, `standing [--all]`, `config`, `task <T>`, `log <T>`, `finding show <T> <key>`, `pages <T>`, `merge-check --sha <sha>`, `board <T> --view task`, `stats [--task <T>]`, `worktrees`, `storage [plan]`, `prior-art [<topic>]`, `sandbox [entries]`, `trial list`, `scorecard` and `stable`. Every other form writes the logbook: only the chief and a lead record there.
 
 | Command | Who runs it |
 | --- | --- |
