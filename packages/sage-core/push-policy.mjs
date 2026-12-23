@@ -5,7 +5,7 @@ import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-pol
 import { identityWords, sh } from "./agent-rules.mjs";
 import { GH_READ_MS, GIT_READ_MS, PUSH_DRY_RUN_MS, readTime, SlowRead, timedOut } from "./host-limits.mjs";
 import { ghReadLimit } from "./pull-request.mjs";
-import { literalNames } from "./shell-write-policy.mjs";
+import { gitChanges, literalNames } from "./shell-write-policy.mjs";
 import { STABLE } from "./stable.mjs";
 
 export function gitHubRepository(url) {
@@ -37,7 +37,7 @@ const TAG = "this push sends a tag. Nothing was sent. sage mode pushes branches 
 const SETTING = /^(?:user\.(?:email|name)|push\.(?:default|followTags)|remote\.[\w-]+\.push)=/i;
 const FLAG = /^(-[qvnud46]+|--(all|branches|tags|delete|set-upstream|porcelain|quiet|verbose|atomic|progress|prune|(no-)?(dry-run|verify|follow-tags)|recurse-submodules=no|push-option=.+))$/;
 const FORCED = /^(-[^-o]*f|--(force|mi))/, DELETE = /^(-[^-o]*d|--delete$)/;
-const MAIN = /^(?:main|master)$/i, MOVES = /^(?:checkout|switch|branch|config|remote|symbolic-ref)$/i, READS = /^(?:--show-current|--short|--list|--get|get-url|-v)$/;
+const MAIN = /^(?:main|master)$/i, MOVES = /^(?:checkout|switch|branch|config|remote|symbolic-ref)$/i;
 const UNREAD = /^(?:[^:+][^:]*:)?(?:refs\/)?(?:heads\/)?\$[^:/]*$/;
 const LOCAL = (url) => /^file:/i.test(url) || !/^[^/]*:/.test(url);
 const TO_STABLE = `${STABLE} is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs. Push the task's branch and open a pull request.`;
@@ -61,7 +61,7 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
       const why = sub === "push" ? pushWhy(run, run.dir ?? cwd, uncertainDirectory, hooks, earlier) : sendsOtherwise(run.word, run.args);
       if (why) return why;
       earlier.run ||= programName(run.word) !== "cd";
-      earlier.moved ||= MOVES.test(sub) && !run.args.some((a) => READS.test(a));
+      earlier.moved ||= MOVES.test(sub) && gitChanges(run.args);
       if (sub === "tag") earlier.tags.push(...run.args);
     }
     return undefined;

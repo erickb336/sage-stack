@@ -835,7 +835,7 @@ test("a commit answer with no list of parents gets its own reason, not that it h
   assert.match(denied(s.send(bash(CREATE))) ?? "not refused", NOT_FIRST(`GitHub's answer for commit ${ROOT_SHA} has no list of parents\\. `));
 });
 
-const AGENT_GH = /^sage: hard rule [124] \([^)]*\): an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "gh [^"]+" is outside that list\.$/;
+const AGENT_GH = /^sage: hard rule [124] \([^)]*\): an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "gh [^"]+" is outside that list\. Put the command in your report\.?$/;
 test("only the exact gh api form from the main session can ask; no other form asks (T24 DESTINATION-NOT-BOUND, MULTI-URL-ORIGIN)", () => {
   const s = firstSession();
   const agent = { agent_id: "a1", agent_type: "sage:implementer" };
@@ -2145,11 +2145,11 @@ test("T936: a reviewer's git that throws away work in the checkout is refused an
   const s = session();
   s.send(prompt("sage mode"));
   const reviewer = { agent_id: "t936-cr", agent_type: "sage:code-reviewer" }, implementer = briefedHelper(s, "implementer", "R1");
-  for (const command of ["git reset --hard", "git checkout -- .", "git clean -fd", "git restore ."]) {
+  for (const command of ["git reset --hard", "git checkout -- .", "git clean -fd", "git restore .", "git -C $WT reset --hard"]) {
     assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", HARD(3), command);
     assert.equal(s.send(bash(command, FEATURE, implementer)), undefined, `the implementer: ${command}`);
   }
-  for (const command of ["git commit -am 'a fix'", "git add -A", "git branch -D claude/t1", "git config user.email a@b.example", "git apply fix.patch", "git worktree add .claude/worktrees/x claude/t1", "git -C $WT reset --hard", "git worktree add /sage-t936-not-created/wt claude/t1", `git worktree add --detach ${SCRATCH}/head HEAD`, `git -C ${SCRATCH}/head reset --hard HEAD~1`, `cd ${SCRATCH} && git -C head checkout main`, "git fetch origin", "git apply --check fix.patch", `chmod +x ${SCRATCH}/ps`, `awk '{print > "out.txt"}' a.txt`]) {
+  for (const command of ["git commit -am 'a fix'", "git add -A", "git branch -D claude/t1", "git config user.email a@b.example", "git apply fix.patch", "git worktree add .claude/worktrees/x claude/t1", "git worktree add /sage-t936-not-created/wt claude/t1", `git worktree add --detach ${SCRATCH}/head HEAD`, `git -C ${SCRATCH}/head reset --hard HEAD~1`, `cd ${SCRATCH} && git -C head checkout main`, "git fetch origin", "git apply --check fix.patch", `chmod +x ${SCRATCH}/ps`, `awk '{print > "out.txt"}' a.txt`]) {
     assert.equal(s.send(bash(command, FEATURE, reviewer)), undefined, command);
   }
   for (const command of [`node ${TOOL} log T1 "rm of the old files" --why rm`, `node ${TOOL} log - "tee the log" --why "cp, mv and rm"`, "npm install", "man tee", "git checkout main"]) {
@@ -3333,9 +3333,9 @@ test("F-T815-17, F-T815-6: command -v and -V run nothing; gh api with a bundled 
   const refusal = (command) => denied(s.send(bash(command, FEATURE, AGENT)));
   for (const command of ["command -v gh", "command -V ps", "command -v ps && echo found", "command -pv pkill"]) assert.equal(refusal(command), undefined, command);
   assert.match(refusal("command pkill x") ?? "", HARD(3), "command <program> runs it");
-  assert.match((refusal("command gh pr close 1")) ?? "", /"gh pr close" is outside that list\.$/);
+  assert.match((refusal("command gh pr close 1")) ?? "", /"gh pr close" is outside that list\. Put the command in your report\.?$/);
   for (const [command, method] of [["gh api -iXDELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX DELETE repos/o/r/git/refs/heads/x", "DELETE"], ["gh api -iX POST repos/o/r/issues", "POST"]]) {
-    assert.match((refusal(command)) ?? "", new RegExp(`"gh api ${method}" is outside that list\\.$`), command);
+    assert.match((refusal(command)) ?? "", new RegExp(`"gh api ${method}" is outside that list\\. Put the command in your report\\.?$`), command);
   }
   assert.equal(refusal("gh api -i repos/o/r/pulls"), undefined, "a GET with -i passes");
 });
@@ -3561,7 +3561,7 @@ test("T197, T815, T1498: an agent runs every gh read, gh pr create, comment and 
     "gh repo edit --visibility public", "env gh repo delete o/r", "bash -c 'gh repo delete o/r'", "echo $(gh repo delete o/r --yes)", "echo o/r | xargs gh repo delete",
     "gh auth status -t", "gh auth status --show-token", "gh workflow disable tests.yml",
     "gh api repos/o/r -X POST", "gh api repos/o/r --method=PATCH", "gh api repos/o/r -f name=changed", "gh api repos/o/r --input data.json", "gh api repos/o/r -X GET --method DELETE",
-  ]) assert.match(denied(f.send(command)) ?? "", /is outside that list\.$|reaches main only through a pull request|merge only with/, command);
+  ]) assert.match(denied(f.send(command)) ?? "", /is outside that list\. Put the command in your report\.?$|reaches main only through a pull request|merge only with/, command);
   for (const command of ["gh auth token", "gh workflow disable tests.yml", "gh workflow enable tests.yml"]) assert.equal(f.send(command, false), undefined, `the chief keeps its own gh: ${command}`);
   for (const command of [`${f.hard} auth token`, `${f.linked} auth token`, `cp ${f.gh} /tmp/x`, "alias m='gh pr view'"]) assert.equal(f.send(command), undefined, `${command} (a limit of the hook)`);
   for (const command of ["brew install gh jq", "find . -name gh -type f", "du -sh gh node_modules", "cp gh backup", "man gh pr", "tree gh src",
@@ -6658,7 +6658,7 @@ test("T621 F-T621-11, T815: a heredoc body in a text flag of gh pr passes", () =
   const body = "$(cat <<'EOF'\n--web\nEOF\n)";
   const pass = [`gh pr create --title t --body "${body}"`, `gh pr create --title t --body="${body}"`, `gh pr create -t "${body}" -b b`, `gh pr comment 41 --body "${body}"`, `gh pr edit 41 --title "${body}"`];
   for (const command of pass) assert.equal(denied(f.send(command)), undefined, command);
-  assert.match(denied(f.send(`gh repo delete acme/project --body "${body}"`)) ?? "", /"gh repo delete" is outside that list\.$/);
+  assert.match(denied(f.send(`gh repo delete acme/project --body "${body}"`)) ?? "", /"gh repo delete" is outside that list\. Put the command in your report\.?$/);
 });
 
 const pause = (s, active = true) => s.send({ hook_event_name: "SubagentStop", ...LEAD, stop_hook_active: active, last_assistant_message: "I'm waiting for the background CI wait to report." });

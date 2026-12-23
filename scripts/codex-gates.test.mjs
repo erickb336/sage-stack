@@ -201,7 +201,7 @@ async function shellChecks(t, cwd = CWD, role = "qa", sage = true) {
 }
 
 test("T1559: both hooks call the one hard-rules module, so an agent gets one refusal text for each hard rule, and its normal work passes", async t => {
-  const implementer = await shellChecks(t, CWD, "implementer"), NO_AGENT_GH = /^sage: hard rule [124] \([^)]*\): an agent runs gh reads .*" is outside that list\.$/;
+  const implementer = await shellChecks(t, CWD, "implementer"), NO_AGENT_GH = /^sage: hard rule [124] \([^)]*\): an agent runs gh reads .*" is outside that list\. Put the command in your report\.?$/;
   const refused = [
     ["cat ~/.aws/credentials", HARD(1)], ["cp ~/.ssh/id_ed25519 /tmp/k", HARD(1)], ["gh auth token", NO_AGENT_GH],
     ["gh api -X PUT repos/o/r/pulls/41/merge", NO_AGENT_GH], ["gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=x", NO_AGENT_GH],
@@ -1517,7 +1517,7 @@ test("no thread sends input to the main thread, in any spelling that Codex reads
 
 test("in sage mode an agent runs core's gh reads, gh pr create, comment and edit, and gh api with GET, as in the Claude hook; the chief's gh meets only the merge and push rules (T909, T1498)", async (t) => {
   const g = fixed({ sage: true, autopilot: true }), child = sageChild(t, "/root/sage_implementer_t1_r1");
-  const NO_GH = /^sage: (?:hard rule 1 \([^)]*\): )?an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "(gh [^"]+)" is outside that list$/;
+  const NO_GH = /^sage: (?:hard rule 1 \([^)]*\): )?an agent runs gh reads \(view, list, status, checks, diff, watch, gh search, and gh api with GET\) that print no token, and of the writes only gh pr create, comment and edit\. "(gh [^"]+)" is outside that list\. Put the command in your report$/;
   const refused = [["gh pr close 1", "gh pr close"], ["gh issue close 1", "gh issue close"], ["gh pr ready 41", "gh pr ready"], ["env FOO=1 gh alias set x y", "gh alias set"],
     ["gh api -X DELETE repos/o/r/git/refs/heads/x", "gh api DELETE"], ["gh api repos/o/r/pulls/41/merge -X PUT", "gh api PUT"], ["gh repo sync", "gh repo sync"], ["gh workflow disable tests.yml", "gh workflow disable"],
     ["gh release create v1", "gh release create"], ["gh repo edit --visibility public", "gh repo edit"], ["gh auth status -t", "gh auth status"], ["gh auth status --show-token", "gh auth status"], ["gh auth token", "gh auth token"]];

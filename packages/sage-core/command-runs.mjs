@@ -46,4 +46,4 @@ export function agentGh({ group, sub, method, args = [] }) {
   if (group === "api") return method === "GET";
   return group === "status" || group === "search" || GH_READS.has(sub) || (group === "pr" && ["create", "comment", "edit"].includes(sub));
 }
-export const agentGhWhy = (run) => `an agent runs gh reads (${[...GH_READS].join(", ")}, gh search, and gh api with GET) that print no token, and of the writes only gh pr create, comment and edit. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} is outside that list.`;
+export const agentGhWhy = (run) => `an agent runs gh reads (${[...GH_READS].join(", ")}, gh search, and gh api with GET) that print no token, and of the writes only gh pr create, comment and edit. ${JSON.stringify(["gh", run.group, run.group === "api" ? run.method : run.sub].filter(Boolean).join(" "))} is outside that list. Put the command in your report.`;

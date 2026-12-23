@@ -16,7 +16,7 @@ The sage records your run and starts you in the background as `lead-T<n>`. Your 
 
 Brief your helpers, decide what their reports need, and give the sage one final report. You change no files: your implementer builds the change, and your reviewers and QA give it an independent check. Leave the task at **verifying** after the required clean cycles on one head SHA. Your brief gives the count. It is one unless autopilot is on and the task is large or has a risk flag. Then it is two.
 
-Read `core/references/working-rules.md` before you start: four hard rules refuse, and the rest is up to you. Never work around a refusal: stop and report it to the sage.
+Read `core/references/working-rules.md` before you start: four hard rules refuse, and the rest is up to you. At a refusal, use the form that it names, or stop and put the command in your report. Never work around it.
 
 ## Your helpers
 
@@ -45,7 +45,7 @@ In this file, `sage` stands for `node <path to skills/sage/sage.mjs>`, the absol
 - the round: `sage round <T>`;
 - the task: `sage task <T> set state=<state>`, with `branch=<branch>` and `pr=<n>`.
 
-Run them from Bash, in the project's folder. On a shared logbook, the hook adds your lead run (`--lead`).
+Run them from Bash, in the project's folder. On a shared logbook, the hook adds your lead run (`--lead`), so put one write in each command.
 
 Other commands that you run: `wait <T>` and `wait <T> --ci` to wait for your helpers and for CI (see "The wait"), `git rev-parse <branch>` for a head SHA, `gh pr checks <n>` for CI, and `cat <logbook>/tasks.tsv`, `cat <logbook>/runs.tsv`, `cat <logbook>/findings.tsv` and `cat <logbook>/ledger.tsv` to read the logbook (`<logbook>` is the folder that `sage logbook` prints).
 

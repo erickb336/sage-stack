@@ -305,17 +305,17 @@ async function bothHooks(t, w) {
   const env = { HOME: w.home, TMPDIR: w.env.TMPDIR, SAGE_HOME: join(w.home, ".sage"), SAGE_WORKTREES: w.env.SAGE_WORKTREES }, before = Object.keys(env).map((name) => [name, process.env[name]]);
   Object.assign(process.env, env);
   t.after(() => { for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
-  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, helperFor() {}, leadOf() {}, runOf: () => ({ run: "R9" }) };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, helperFor() {}, leadOf() {} };
   const why = (out) => (out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined);
   const record = (role) => {
     const file = join(tempDir("sage-hard-thread-", t), "rollout.jsonl");
     writeFileSync(file, `${JSON.stringify({ type: "session_meta", payload: { id: "019a0000-0000-7000-8000-0000000000ee", agent_path: `/root/sage_${role.replaceAll("-", "_")}_t5_r9`, source: { subagent: { thread_spawn: { depth: 1 } } } } })}\n`);
     return file;
   };
-  const both = async (role, claude, codex, { cwd = w.project, sage = true } = {}) => {
+  const both = async (role, claude, codex, { cwd = w.project, sage = true, task } = {}) => {
     const base = { hook_event_name: "PreToolUse", session_id: "019a0000-0000-7000-8000-000000000001", turn_id: "t1", tool_use_id: "call_1", cwd, transcript_path: null, model: "m", permission_mode: "default" }, agent = role !== "chief";
     return {
-      Claude: why(handle({ ...base, ...claude, ...(agent && { agent_id: "a1", agent_type: `sage:${role}` }) }, { sage, given: true, autopilot: false }, slots)),
+      Claude: why(handle({ ...base, ...claude, ...(agent && { agent_id: "a1", agent_type: `sage:${role}` }) }, { sage, given: true, autopilot: false }, { ...slots, runOf: () => ({ run: "R9", task }) })),
       Codex: why(await gate({ ...base, ...codex, ...(agent && { agent_id: "agent-9", transcript_path: record(role) }) }, { mode: () => ({ sage, autopilot: false }), env: process.env })),
     };
   };
@@ -335,8 +335,8 @@ test("T1563: each change of the hard rules has a refusal and a pass, through the
   git(w.project, "worktree", "add", "-q", "--detach", detached, "main");
   const mine = { cwd: w.mine }, state = `node ${w.plugin}/skills/sage/sage.mjs`, scratch = `HOME=${own}/h CLAUDE_CONFIG_DIR=${own}/h/.claude CODEX_HOME=${own}/h/.codex`, cli = `node ${w.plugin}/board/cli.mjs board`;
   const changes = {
-    "1. a removal or a git form whose folder the hook cannot tell passes; a known start is judged": [
-      [3, "qa", `rm -rf ${trees}/*`], [3, "qa", `rm -rf ${w.other}/$X`], [0, "qa", "rm -rf $BUILD_DIR"], [0, "qa", "git -C $WT reset --hard"], [0, "qa", "cat list | xargs -I {} rm -rf {}"],
+    "1. a removal whose folder the hook cannot tell passes, a git form counts in the current checkout; a known start is judged": [
+      [3, "qa", `rm -rf ${trees}/*`], [3, "qa", `rm -rf ${w.other}/$X`], [0, "qa", "rm -rf $BUILD_DIR"], [3, "qa", "git -C $WT reset --hard"], [0, "qa", "cat list | xargs -I {} rm -rf {}"],
       [0, "implementer", "find . -name node_modules -prune -exec rm -rf {} +", mine], [0, "qa", "find $BUILD_DIR -delete"]],
     "1b. a pattern stands for the names that it matches": [
       [0, "implementer", `mv ${w.env.TMPDIR}/t9-*.log ${own}/`, mine], [0, "qa", `rm -rf ${trees}/no-such-*`], [3, "qa", `rm -rf ${trees}/p-a*`], [3, "qa", `mv ${w.project}/.claude/worktrees/det* ${own}/`], [3, "qa", `rm -rf ${w.env.TMPDIR}/*`]],
@@ -421,8 +421,9 @@ test("F-T1563-34: both hooks count git checkout <file> and git rm -f as git chec
     writeFileSync(join(tree, dir, "a.js"), "x");
   }
   git(w.project, "branch", "docs");
-  const lost = ["git checkout src/a.js", "git checkout -q src/a.js", "git checkout src", "git checkout src/*.js", "git checkout HEAD src/a.js", "git checkout main src", "git checkout main gone.js", "git checkout --theirs src/a.js", "git rm -f src/a.js", "git rm -rf src", "git rm --force src/a.js"];
-  const free = ["git checkout main", "git checkout docs", "git checkout -b x origin/main", "git checkout -qB x origin/main", "git checkout --track origin/x", "git checkout -t origin/x", "git checkout --orphan src", "git checkout --detach origin/main", "git checkout $BRANCH", "git rm src/a.js", "git rm -r --cached -f src", "git rm -nf src/a.js"];
+  const lost = ["git checkout src/a.js", "git checkout -q src/a.js", "git checkout src", "git checkout src/*.js", "git checkout HEAD src/a.js", "git checkout main src", "git checkout main gone.js", "git checkout --theirs src/a.js", "git rm -f src/a.js", "git rm -rf src", "git rm --force src/a.js",
+    "git checkout '*.js'", 'git checkout "src/[ab].js"', "git checkout package*.json", "git checkout sr?", "git checkout :/", "git checkout ':!docs'"];
+  const free = ["git checkout main", "git checkout docs", "git checkout -b x origin/main", "git checkout -qB x origin/main", "git checkout --track origin/x", "git checkout -t origin/x", "git checkout --orphan src", "git checkout --detach origin/main", "git checkout $BRANCH", "git checkout HEAD@{1}", "git checkout @{-1}", "git checkout \"$(git branch --list 'x*')\"", "git rm src/a.js", "git rm -r --cached -f src", "git rm -nf src/a.js"];
   for (const role of ["chief", "lead", "implementer", "qa"]) {
     for (const command of lost) {
       same(await shell(role, command), 3, `${role}: ${command}`);
@@ -431,6 +432,48 @@ test("F-T1563-34: both hooks count git checkout <file> and git rm -f as git chec
     for (const command of free) same(await shell(role, command), 0, `${role}: ${command}`);
   }
   for (const command of [...lost, ...free]) same(await shell("implementer", command, { cwd: w.mine }), 0, `the implementer in its own worktree: ${command}`);
+});
+
+test("F-T1563-55: both hooks judge a git command that throws work away in a folder they cannot read by the current checkout; a folder that the line sets is judged by its path, and rm -rf of a variable stays free", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w), top = '"$(git rev-parse --show-toplevel)"', own = join(w.env.TMPDIR, "R9", "head");
+  const acts = ["reset --hard", "checkout .", "checkout -- a.js", "restore a.js", "clean -fd", "switch -f main", "rm -f a.js"], free = ["status", "checkout main", "restore --staged a.js", "clean -nd", "rm --cached a.js"];
+  const unread = (act) => [`cd ${top} && git ${act}`, `git -C ${top} ${act}`, `git -C "$PWD" ${act}`, `git -C "$(pwd)/packages" ${act}`, `ROOT=$(git rev-parse --show-toplevel); cd "$ROOT" && git ${act}`, `cd $REPO; git -C packages ${act}`];
+  for (const role of ["chief", "lead", "qa", "implementer"]) {
+    for (const act of acts) for (const command of unread(act)) for (const [hook, why] of Object.entries(await shell(role, command))) assert.match(why ?? "passed", /^sage: hard rule 3 .*the project's checkout .*Write the folder as a literal path/, `${hook}, on main: ${role}: ${command}`);
+    for (const act of free) for (const command of unread(act)) same(await shell(role, command), 0, `on main: ${role}: ${command}`);
+    for (const command of ['rm -rf "$tmp"', 'cd "$tmp" && rm -rf out', 'cd "$tmp" && find . -delete', 'mv "$a" "$b"', `WT=${own}; cd $WT && git reset --hard`, `WT=${own}; git -C $WT clean -fd`,
+      `WT=${own}; cat > ${own}/a.py <<'EOF'\nit's "$WT\nEOF\ngit -C $WT checkout -- a.js`, `WT=${own}; echo "$(git -C "$WT" status)"; cd "$WT" && git checkout .`]) same(await shell(role, command), 0, `${role}: ${command}`);
+    for (const command of [`WT=${w.project}; cd $WT && git reset --hard`, `WT=${w.other}; git -C "$WT" checkout .`, `WT=${w.other}; echo "$(date)"; cat <<EOF\nx\nEOF\ngit -C $WT checkout .`]) for (const cwd of [w.project, w.mine]) same(await shell(role, command, { cwd }), 3, `${role}: ${command}`);
+  }
+  for (const act of acts) for (const command of unread(act)) {
+    same(await shell("implementer", command, { cwd: w.mine }), 0, `the implementer in its own worktree: ${command}`);
+    same(await shell("qa", command, { cwd: w.mine }), 3, `QA in the task's worktree: ${command}`);
+  }
+  for (const command of [`WT=${w.mine}; cd $WT && git checkout .`, `if cd ${w.mine}; then git reset --hard; fi`]) same(await shell("implementer", command, { task: "T5" }), 0, `the implementer from main: ${command}`);
+});
+
+test("F-T1563-49: both hooks let a read of git branch, config, remote or symbolic-ref stand before a push; a change there still needs the branch by its name", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w);
+  git(w.mine, "commit", "-q", "--allow-empty", "-m", "work");
+  for (const role of ["chief", "implementer"]) {
+    for (const read of ["git branch", "git branch -vv", "git branch -a", "git branch --contains HEAD", "git branch --show-current", "git config user.email", "git config --get user.email", "git config --list", "git config get user.email", "git remote", "git remote -v", "git remote show origin", "git remote get-url origin", "git symbolic-ref HEAD", "git symbolic-ref --short HEAD"])
+      for (const push of ["git push", "git push -u origin HEAD"]) same(await shell(role, `${read} && ${push}`, { cwd: w.mine }), 0, `${role}: ${read} && ${push}`);
+    for (const change of ["git checkout main", "git switch main", "git branch -M main", "git branch -f x", "git config push.default matching", "git config --unset push.default", "git remote set-url origin x", "git remote add x y", "git symbolic-ref HEAD refs/heads/main"])
+      for (const [hook, why] of Object.entries(await shell(role, `${change} && git push`, { cwd: w.mine }))) assert.match(why ?? "passed", /^sage: hard rule 2 .*Name the branch/, `${hook}: ${role}: ${change} && git push`);
+  }
+});
+
+test("F-T1563-58: a helper of the type chief-of-staff records no answer of the owner, no setting and no verdict, in both hooks; the chief does, and the helper still reads", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w), tool = `node ${join(w.plugin, "skills/sage/sage.mjs")}`;
+  for (const cwd of [w.project, w.mine]) {
+    for (const [hard, form] of [[4, "gate answer G1 1"], [4, "config max_agents=99"], [2, `verdict T5 --kind qa --sha ${SHA} --result pass`]]) {
+      same(await shell("chief-of-staff", `${tool} ${form}`, { cwd }), hard, `the helper: ${form}`);
+      const chief = await shell("chief", `${tool} ${form}`, { cwd });
+      if (!form.startsWith("config")) same(chief, 0, `the chief: ${form}`);
+      else assert.equal(chief.Claude, undefined, "Claude: the chief sets a limit");
+    }
+    same(await shell("chief-of-staff", `${tool} status`, { cwd }), 0, "the helper reads");
+  }
 });
 
 test("T1563: one reader gives both hooks the command of a terminal tool: a string, an argument list, or a program with its arguments; a label and a folder are no command", async (t) => {

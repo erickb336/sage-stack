@@ -14,7 +14,8 @@
 - A target counts through its real path, so a link or `..` does not hide it.
 - A folder that holds a place counts only for a program that changes the whole tree, such as `rm`, `find -delete` or `chmod -R`. `cp x ~/` writes beside the places, so it passes.
 - For `mv`, only the sources count as removed.
-- `git checkout <word>` throws work away when the word names a path of the folder and no commit, or when a second word follows it.
+- `git checkout <word>` throws work away when the word names a path of the folder and no commit, or when a second word follows it. A word with `*`, `?`, `[` or a leading `:` is a path, because no branch name can hold these.
+- A git command that throws work away in a folder that the reader cannot tell counts in the current checkout, as a push does (`push-policy.mjs`). A plain value that the same command sets is read (`literalNames`).
 - `test`, `[`, `ls` and `stat` show no content. The pattern of `grep` or `rg` and the message of `git commit -m` are text.
 
-**Limits.** The reader keeps the literal start of a word: `~/.ssh/*` names `~/.ssh`. A path with no literal start passes: a variable, a pattern, a run-time path, the `{}` of `find -exec` or `xargs`, code inside a script or an interpreter, and a wrapper program that the reader does not know. These are documented limits, not new code (standing order 70).
+**Limits.** The reader keeps the literal start of a word: `~/.ssh/*` names `~/.ssh`. Else a path with no literal start passes: a variable, a pattern, a run-time path, the `{}` of `find -exec` or `xargs`, code inside a script or an interpreter, and a wrapper program that the reader does not know. These are documented limits, not new code (standing order 70).

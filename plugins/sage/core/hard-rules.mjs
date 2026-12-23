@@ -183,12 +183,13 @@ function gitPlace(target, cwd, c) {
   if (tree.linked) return branchOf(tree.root) || !inTemp(tree.root) || taskHome(tree.root, checkout, c) ? `the worktree ${tree.root}, which is not yours` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }
+const UNREAD = " The hook cannot read the folder of this command, so it judged the current checkout. Write the folder as a literal path.";
 function destroyShell(command, cwd, c) {
-  for (const { part, kind, form, paths } of destroyParts(command, cwd, knownOf(c))) {
+  for (const { part, kind, form, paths, unread } of destroyParts(command, cwd, knownOf(c))) {
     if (kind === "stash" && /^(?:drop|clear)$/.test(form)) return answer(3, "destroy", `${quoted(part)} throws away stashed work, and every worktree of a repository shares one stash list. Leave the stash, or ask the owner.`);
     for (const path of paths) {
       const place = kind === "git" ? gitPlace(path, cwd, c) : removalPlace(path, cwd, c, kind === "rm");
-      if (place) return answer(3, "destroy", `${quoted(part)} ${kind === "git" ? "throws away uncommitted work in" : "removes"} ${place}. You may do this only in your own place: ${OWN(c)}. To remove a worktree, run git worktree remove <path> without --force: git refuses a worktree with changes. Else ask the owner.`);
+      if (place) return answer(3, "destroy", `${quoted(part)} ${kind === "git" ? "throws away uncommitted work in" : "removes"} ${place}. You may do this only in your own place: ${OWN(c)}. To remove a worktree, run git worktree remove <path> without --force: git refuses a worktree with changes. Else ask the owner.${unread ? UNREAD : ""}`);
     }
   }
   return undefined;
@@ -221,7 +222,7 @@ function stateArgs(args) {
 }
 export const ROLE_LOGBOOK = "role agents report; only the chief records the logbook. Put this in your report.";
 function stateRule([cmd, ...args] = [], c) {
-  if (c.role === "chief" || typeof cmd !== "string") return undefined;
+  if ((c.role === "chief" && !c.subagent) || typeof cmd !== "string") return undefined;
   const { pos, opt } = stateArgs(args), form = formOf(cmd, pos, opt), lead = c.role === "lead", kind = lead && cmd === "verdict" && !Object.hasOwn(LEAD_KINDS, opt.kind ?? "");
   if (form.kind === "read") return undefined;
   const hard = form.kind === "owner" || cmd === "config" ? 4 : cmd === "stable" || (cmd === "verdict" && !lead) || kind ? 2 : 0;

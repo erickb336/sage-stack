@@ -1,4 +1,4 @@
-import { flowOf, shellCommands, programsRun } from "./command-reader.mjs";
+import { flowOf, pastBodies, readDelimiter, shellCommands, programsRun } from "./command-reader.mjs";
 import { OUTPUT_TARGETS, curlTargets, ghTargets, given, gitOutputTargets, optionsOf } from "./output-writes.mjs";
 import { GIT_VALUE, gitSubcommand, programName } from "./command-policy.mjs";
 import { GIT_READ_MS, timeLeft } from "./host-limits.mjs";
@@ -104,6 +104,10 @@ function gitTargets(args, destroys) {
     change ||= /^(?:set|unset|rename-section|remove-section|edit)$/.test(operands[0] ?? "") || (operands.length > 1 && !/^(?:get|list)$/.test(operands[0]));
     return change ? file : [];
   }
+  if (sub === "remote" || sub === "symbolic-ref") {
+    const words = rest.filter((a) => !a.startsWith("-"));
+    return (sub === "remote" ? words.length && !/^(?:show|get-url)$/.test(words[0]) : words.length > 1) ? places : [];
+  }
   if (sub === "clone" || sub === "init") {
     const operands = [], gitDirs = [];
     for (let i = 0; i < rest.length; i++) {
@@ -139,6 +143,7 @@ function gitTargets(args, destroys) {
   }
   return [];
 }
+export const gitChanges = (args) => [gitTargets(args)].flat().length > 0;
 let seenPaths;
 const onePass = (work) => { const outer = seenPaths; seenPaths ??= new Map(); try { return work(); } finally { seenPaths = outer; } };
 function realPath(path, links = 40) {
@@ -363,16 +368,21 @@ const setsName = (name) => new RegExp(String.raw`(?<![\w$])${name}\+?=|\$\{${nam
 const HOME_SET = setsName("HOME");
 function scanNames(text) {
   const bare = new Map(), uses = [], bad = new Set(), add = (name, at) => bare.set(name, [...(bare.get(name) ?? []), at]);
-  let state = "plain";
+  const states = ["plain"], heredocs = [];
   for (let i = 0; i < text.length;) {
-    const c = text[i];
-    if (state === "single") { if (c === "'") state = "plain"; }
+    const c = text[i], state = states.at(-1);
+    if (state === "single") { if (c === "'") states.pop(); }
     else if (c === "\\") { i += 2; continue; }
-    else if (c === '"') state = state === "plain" ? "double" : "plain";
-    else if (state === "plain" && c === "'") state = "single";
+    else if (c === '"') { if (state === "double") states.pop(); else states.push("double"); }
+    else if (state === "plain" && c === "'") states.push("single");
     else if (state === "plain" && c === "#" && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) { while (i < text.length && text[i] !== "\n") i++; continue; }
-    else if (state === "plain" && text.startsWith("<<", i)) { if (text[i + 2] !== "<") return undefined; i += 3; continue; }
-    else if (state === "double" && (c === "`" || text.startsWith("$(", i))) return undefined;
+    else if (state === "plain" && text.startsWith("<<<", i)) { i += 3; continue; }
+    else if (state === "plain" && text.startsWith("<<", i)) { i = readDelimiter(text, i + 2, heredocs); continue; }
+    else if (state === "plain" && c === "\n" && heredocs.length) { i = pastBodies(text, i + 1, heredocs); continue; }
+    else if (text.startsWith("$(", i)) { states.push("plain"); i += 2; continue; }
+    else if (state === "plain" && c === "(") states.push("plain");
+    else if (state === "plain" && c === ")") { if (states.length > 1) states.pop(); }
+    else if (state === "double" && c === "`") return undefined;
     else if (c === "$") {
       if (state === "plain" && text[i + 1] === "'") return undefined;
       const use = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/.exec(text.slice(i));
@@ -387,14 +397,15 @@ function scanNames(text) {
       continue;
     }
     const word = /^[A-Za-z_]\w*/.exec(text.slice(i));
-    if (word && !/\w/.test(text[i - 1] ?? "")) { add(word[0], i); i += word[0].length; continue; }
+    if (word && !/\w/.test(text[i - 1] ?? "")) { if (word[0] === "case" && states.length > 1) return undefined; add(word[0], i); i += word[0].length; continue; }
     i++;
   }
-  return state === "plain" ? { bare, uses, bad } : undefined;
+  return states.length === 1 ? { bare, uses, bad } : undefined;
 }
 export function literalNames(text, known = {}) {
   if (!text.includes("$")) return text;
-  const scan = scanNames(text);
+  let scan;
+  try { scan = scanNames(text); } catch {}
   if (!scan || scan.bare.has("IFS")) return text;
   const commands = shellCommands(text), nodes = flowOf(commands)?.nodes ?? [], values = new Map();
   nodes.forEach((node, k) => {
@@ -434,13 +445,19 @@ export const destroyParts = (text, cwd, options) => onePass(() => {
   const { programs, home } = evidenceOf(text, cwd, options);
   return programs.filter(({ run, wrapper }) => !wrapper && Object.hasOwn(REMOVES, programName(run.word))).map((entry) => {
     const { word, args, literals } = entry.run, name = programName(word), known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
-    const sub = name === "git" ? gitSubcommand(args, 0) : "";
+    const sub = name === "git" ? gitSubcommand(args, 0) : "", kept = /^(?:worktree|stash)$/.test(sub), dir = entry.run.dir ?? cwd;
     const isFile = (tree, file) => {
-      const folder = resolve(entry.run.dir ?? cwd, knownPart(tree, home) ?? "."), path = resolve(folder, file.split(GLOB)[0]);
+      if (/^:|[*?[]/.test(args[known.lastIndexOf(file)].slice(0, file.length))) return true;
+      const folder = resolve(dir, knownPart(tree, home) ?? "."), path = resolve(folder, file.split(GLOB)[0]);
       return existsSync(path) && !(path !== folder && isCommit(folder, file));
     };
-    const targets = REMOVES[name](known, isFile).filter((target) => !entry.uncertainDirectory || isAbsolute(knownPart(target, home) ?? ""));
-    return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set(targets.flatMap((target) => removedPaths(target, home, entry.run.dir ?? cwd)))] };
+    const targets = REMOVES[name](known, isFile), unread = targets.filter((target) => {
+      const folder = knownPart(target, home);
+      return folder === undefined || (entry.uncertainDirectory && !isAbsolute(folder));
+    });
+    const judged = name === "git" && !kept && unread.length ? [dir] : [];
+    const paths = targets.filter((target) => !unread.includes(target)).flatMap((target) => removedPaths(target, home, dir));
+    return { part: [word, ...args].join(" "), kind: kept ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set([...judged, ...paths])], unread: judged.length > 0 };
   });
 });
 export const PATH_LIMIT = 4096;

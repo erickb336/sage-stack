@@ -639,7 +639,7 @@ function readExpanding(src, i, stop, out, host) {
   return { text, i: i + 1 };
 }
 
-function readDelimiter(src, i, heredocs, cmd) {
+export function readDelimiter(src, i, heredocs, cmd) {
   const strip = src[i] === "-";
   if (strip) i++;
   while (src[i] === " " || src[i] === "\t") i++;
@@ -684,3 +684,4 @@ function readBodies(src, i, heredocs, out) {
   }
   return Math.min(i, src.length);
 }
+export const pastBodies = (src, i, heredocs) => readBodies(src, i, heredocs.splice(0).map((h) => ({ ...h, expand: false, cmd: { bodies: [] } })));

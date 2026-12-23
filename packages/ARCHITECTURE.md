@@ -102,7 +102,8 @@ cannot, so the module refuses there with the command for the owner. No
 other guard of a hook refuses a call, except the answers of the start record
 (a queued run, a lead with no run, an agent that already runs). When the hook or
 core fails, `fault-rule.mjs` loads with no other module: it refuses only a call
-that can touch a hard rule.
+that can touch a hard rule. In Codex, when the gate itself does not load or
+answer, the launcher (`launch.mjs`) refuses only a merge or a push.
 
 The Claude hook still holds rules that only Claude can run, such as the
 start record and the stop notes. Move such a rule into core behind an explicit
